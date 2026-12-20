@@ -322,7 +322,12 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	traces := trace.NewService(pool)
 	trace.Register(contract, traces)
 	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
-	ledger.Register(contract, ledger.NewService(pool), meter)
+	ledgerService := ledger.NewService(pool).WithVerifyDeadline(cfg.StatementTimeout())
+	verifications, err := ledger.NewVerifications(ledgerService, executions)
+	if err != nil {
+		return nil, err
+	}
+	ledger.Register(contract, ledgerService, meter, verifications)
 	records.Register(contract, records.NewService(pool))
 	mcp.Register(contract, mcp.Config{Version: version, Challenge: mcpChallenge(st.oauth.Enabled, oauth.NewIdentity(cfg.BaseURL))})
 	testbuild.Register(contract, testbuild.Hooks{
@@ -489,6 +494,9 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, historyD
 		return nil, err
 	}
 	if _, err := runs.RegisterHistory(executions, historyDays); err != nil {
+		return nil, err
+	}
+	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions); err != nil {
 		return nil, err
 	}
 	return executions, nil

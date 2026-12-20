@@ -74,3 +74,31 @@ func (s *Service) ConsumeDaily(ctx context.Context, tenantID string, name Name, 
 	})
 	return taken, err
 }
+
+// DailyUsage is how much of a per-day limit an organization used on a UTC day.
+type DailyUsage struct {
+	// Limit is the units per day; nil when the limit is unset.
+	Limit *int64
+	// Used is the units taken on the day.
+	Used int64
+	// ResetsAt is the start of the next UTC day, when the units are renewed.
+	ResetsAt time.Time
+}
+
+// DailyUsage is the use of the named per-day limit of an organization on the UTC day of at. It only reads.
+func (s *Service) DailyUsage(ctx context.Context, tenantID string, name Name, at time.Time) (DailyUsage, error) {
+	limit, ok, err := s.source.OrgLimit(ctx, tenantID, name)
+	if err != nil {
+		return DailyUsage{}, err
+	}
+	used, err := s.DailyUsed(ctx, tenantID, name, at)
+	if err != nil {
+		return DailyUsage{}, err
+	}
+	u := DailyUsage{Used: used, ResetsAt: NextUTCDayStart(at)}
+	if ok {
+		l := int64(limit) // a limit is a positive whole number by rule (positiveInteger)
+		u.Limit = &l
+	}
+	return u, nil
+}

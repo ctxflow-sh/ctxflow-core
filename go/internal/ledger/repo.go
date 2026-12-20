@@ -192,10 +192,10 @@ func readHead(ctx context.Context, tx db.TenantTx, c Context) (Head, error) {
 // verifyTimeoutMessage is what a verification that ran past the statement timeout tells the caller.
 const verifyTimeoutMessage = "The chain is too long to verify in one request; the check ran past the time limit"
 
-// verifyTimeout turns a statement timeout into the declared UNAVAILABLE, keeping err for the log; any other error
-// passes through.
+// verifyTimeout turns a statement timeout or the total deadline of the check into the declared UNAVAILABLE, keeping err
+// for the log; any other error passes through (a client that went away is a cancellation, not a timeout).
 func verifyTimeout(err error) error {
-	if db.IsStatementTimeout(err) {
+	if db.IsStatementTimeout(err) || errors.Is(err, context.DeadlineExceeded) {
 		return errors.Join(apierr.New(apierr.Unavailable, verifyTimeoutMessage), err)
 	}
 	return err

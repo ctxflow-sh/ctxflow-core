@@ -2435,6 +2435,48 @@ export type LedgerTimelineBucketBody = {
     start: string;
 };
 
+export type LedgerVerificationBody = {
+    done: number;
+    error: string | null;
+    finishedAt: string | null;
+    heartbeatAt: string | null;
+    id: string;
+    note: LedgerVerificationNoteBody | null;
+    paused: boolean;
+    phase: 'floor' | 'chain' | 'head' | null;
+    phaseCount: number;
+    phaseIndex: number;
+    requestedAt: string;
+    result: LedgerVerificationResultBody | null;
+    startedAt: string | null;
+    status: 'queued' | 'running' | 'succeeded' | 'failed';
+    total: number | null;
+};
+
+export type LedgerVerificationLimitBody = {
+    perDay: number | null;
+    resetsAt: string;
+    usedToday: number;
+};
+
+export type LedgerVerificationNoteBody = {
+    lastSeq: number;
+};
+
+export type LedgerVerificationResultBody = {
+    checked: number;
+    error: LedgerVerifyErrorBody | null;
+    floor: number | null;
+    floorRaised: boolean;
+    ok: boolean;
+    upTo: number;
+};
+
+export type LedgerVerificationsBody = {
+    limit: LedgerVerificationLimitBody;
+    verifications: Array<LedgerVerificationBody>;
+};
+
 export type LedgerVerifyBody = {
     checked: number;
     error?: LedgerVerifyErrorBody;
@@ -4913,6 +4955,90 @@ export type GetLedgerTimelineResponses = {
 };
 
 export type GetLedgerTimelineResponse = GetLedgerTimelineResponses[keyof GetLedgerTimelineResponses];
+
+export type ListLedgerVerificationsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        limit?: number;
+    };
+    url: '/environments/{environmentId}/ledger/verifications';
+};
+
+export type ListLedgerVerificationsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListLedgerVerificationsError = ListLedgerVerificationsErrors[keyof ListLedgerVerificationsErrors];
+
+export type ListLedgerVerificationsResponses = {
+    200: LedgerVerificationsBody;
+};
+
+export type ListLedgerVerificationsResponse = ListLedgerVerificationsResponses[keyof ListLedgerVerificationsResponses];
+
+export type StartLedgerVerificationData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/ledger/verifications';
+};
+
+export type StartLedgerVerificationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type StartLedgerVerificationError = StartLedgerVerificationErrors[keyof StartLedgerVerificationErrors];
+
+export type StartLedgerVerificationResponses = {
+    202: LedgerVerificationBody;
+};
+
+export type StartLedgerVerificationResponse = StartLedgerVerificationResponses[keyof StartLedgerVerificationResponses];
+
+export type GetLedgerVerificationData = {
+    body?: never;
+    path: {
+        environmentId: string;
+        verificationId: string;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/ledger/verifications/{verificationId}';
+};
+
+export type GetLedgerVerificationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetLedgerVerificationError = GetLedgerVerificationErrors[keyof GetLedgerVerificationErrors];
+
+export type GetLedgerVerificationResponses = {
+    200: LedgerVerificationBody;
+};
+
+export type GetLedgerVerificationResponse = GetLedgerVerificationResponses[keyof GetLedgerVerificationResponses];
 
 export type GetEnvironmentMetricsData = {
     body?: never;

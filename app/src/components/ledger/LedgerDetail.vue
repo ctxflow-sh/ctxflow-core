@@ -34,6 +34,8 @@ const props = defineProps<{
   /** Null while the page of the table has not loaded (the detail does not wait for it). */
   head: LedgerHeadBody | null;
   floor: LedgerFloorBody | null;
+  /** The event where the last verification found the chain broken. */
+  brokenSeq?: number | null;
   /** The `seq` the "Open previous" and "Open next" links go to. */
   prevSeq: number;
   nextSeq: number;
@@ -138,6 +140,12 @@ const TOKEN_CLASS: Record<string, string> = {
       >
       <Badge v-if="isHead" variant="soft" data-testid="ledger-head-badge"
         >Head</Badge
+      >
+      <Badge
+        v-if="brokenSeq === event.seq"
+        variant="destructive"
+        data-testid="ledger-verify-badge-break"
+        >Chain breaks here</Badge
       >
     </h2>
     <p class="mt-0.5 text-muted-foreground" data-testid="ledger-subtitle">

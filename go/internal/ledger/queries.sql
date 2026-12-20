@@ -73,6 +73,23 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @
 ORDER BY seq
 LIMIT @page_size::int;
 
+-- name: ChainRange :many
+-- The next rows of a chain after a seq, by seq, up to and including to_seq: one step of a background verification.
+SELECT seq, kind, received_at, event_time, trace_id, span_id, content_hash, payload, hash, prev_hash, redacted_at
+FROM evidence_event
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
+  AND seq > @after_seq::bigint AND seq <= @to_seq::bigint
+ORDER BY seq
+LIMIT @page_size::int;
+
+-- name: ChainContentSeen :many
+-- The resource and scope contents stored in the seq range (after_seq, to_seq]: what a verification that resumes has
+-- already seen. Only these two kinds are read, by the partial content index.
+SELECT kind, content_hash
+FROM evidence_event
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
+  AND kind IN ('resource', 'scope') AND seq > @after_seq::bigint AND seq <= @to_seq::bigint;
+
 -- name: ChainHead :one
 -- The stored head of the chain.
 SELECT seq, hash

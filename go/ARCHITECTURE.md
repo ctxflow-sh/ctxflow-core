@@ -203,6 +203,17 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   (default 90), 1000 per step, never an active one and never the latest finished one (succeeded or failed) of each
   kind and scope. It reads the oldest finished rows by their own index. The purge of an environment, a project
   or an organization deletes its executions (`ctxflow_purge_step`).
+- **Chain verification (`ledger.verify`, kind of `internal/ledger`).** An environment kind with three phases: `floor` (the
+  first step reads the retention floor and the head: the walk ends at that head), `chain` (each step checks 50,000 events
+  from the cursor with the rules of the synchronous check, `VerifyState`, reading the range `(cursor, head]` by the
+  `seq` index) and `head` (the last step checks that the end of the walk is the head of the start). The cursor holds
+  the next `seq`, the hash before it, the floor in force and the counts; the progress is `done`/`total` events inside
+  `chain` and the note is the last event checked. A step rebuilds the set of resources and scopes seen from
+  `(floor, cursor]` (the partial content index, a few rows), so a step can run in any process, after a restart too. When
+  the retention raises the floor above the cursor the walk goes on from the new floor (its first event must link to the
+  floor's stored hash) and the result says `floorRaised`. A chain failure ends the execution as `succeeded` with
+  `result.ok: false`; `failed` is for a verification that could not finish. Starting one takes a unit of
+  `verify.per_day` (an active one is returned instead, with no unit).
 - **Test build.** `POST /api/_test/runs/{kind}` works an execution to its end in the request and answers with its final
   state. The execution keeps a queue row (due in five minutes), so one that does not end is resumed by the queue; an
   execution already active for the kind (the periodic one queued at start) is the one that runs.
