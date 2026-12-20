@@ -19,8 +19,6 @@ import type { LedgerVerificationBody } from "@/generated/api/types.gen";
 interface Followed {
   projectId: string;
   environmentId: string;
-  /** Owners and admins are told when it ends, on any page. */
-  notify: boolean;
 }
 
 /** The verifications followed, by environment (one run is active per environment). */
@@ -44,17 +42,7 @@ export function verificationsQuery(environmentId: string) {
 
 /** Follows the active verification of an environment: it is read every moment until it ends. */
 export function followVerification(entry: Followed): void {
-  const known = followed.get(entry.environmentId);
-  followed.set(entry.environmentId, {
-    ...entry,
-    notify: entry.notify || known?.notify === true,
-  });
-}
-
-/** Stops following an environment that nobody is told about (the page it was shown on closed). */
-export function releaseVerification(environmentId: string): void {
-  if (followed.get(environmentId)?.notify === false)
-    followed.delete(environmentId);
+  followed.set(entry.environmentId, entry);
 }
 
 /** Whether the last read of the verifications of an environment failed. */
@@ -120,8 +108,8 @@ export function useVerifyWatcher(): void {
       const newest = data.verifications[0];
       if (newest === undefined || isEnded(newest)) {
         followed.delete(entry.environmentId);
-        if (newest !== undefined && entry.notify && mayAct.value)
-          tell(entry, newest);
+        // Who may act is known by now, even when the role loaded after the run began.
+        if (newest !== undefined && mayAct.value) tell(entry, newest);
       }
     } catch {
       failing.add(entry.environmentId);
@@ -139,7 +127,33 @@ export function useVerifyWatcher(): void {
     timer = setTimeout(() => void tick(), VERIFY_POLL_MS);
   }
 
-  // Following starts from the page (a run seen or started); the loop starts with the first entry.
+  /** A page loaded while a run is active: the environment on screen is read once and its active run is followed. */
+  async function discover(entry: Followed): Promise<void> {
+    try {
+      const data = await queryClient.query({
+        ...verificationsQuery(entry.environmentId),
+        staleTime: 0,
+      });
+      const newest = data.verifications[0];
+      if (newest !== undefined && !isEnded(newest)) followVerification(entry);
+    } catch {
+      // The ledger page shows its own error; a page without it has nothing to say about a read that failed.
+    }
+  }
+  // On load and when the environment changes, for who is told how a run ended (the role may load after the page).
+  watch(
+    () => [route.params.id, route.params.environmentId, mayAct.value] as const,
+    ([projectId, environmentId, may]) => {
+      if (
+        may &&
+        typeof projectId === "string" &&
+        typeof environmentId === "string"
+      )
+        void discover({ projectId, environmentId });
+    },
+    { immediate: true },
+  );
+  // Following also starts from the page (a run seen or started); the loop starts with the first entry.
   watch(() => followed.size, schedule, { immediate: true });
   onScopeDispose(() => {
     stopped = true;

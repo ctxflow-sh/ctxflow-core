@@ -285,7 +285,7 @@ func withScope(ctx context.Context, c *db.Capture, s Scope, fn func(ctx context.
 // startAt queues an execution and its first step, due at runAt, and works the queue. When one of the kind and scope is
 // already active it queues nothing and returns the active one.
 func (r *Runner) startAt(ctx context.Context, e *entry, scope Scope, input json.RawMessage, requestedBy string, runAt time.Time) (Execution, error) {
-	ex, started, err := r.queue(ctx, e, scope, input, requestedBy, runAt)
+	ex, started, err := r.queue(ctx, e, scope, input, requestedBy, runAt, nil)
 	if started {
 		r.Kick()
 	}
@@ -293,7 +293,9 @@ func (r *Runner) startAt(ctx context.Context, e *entry, scope Scope, input json.
 }
 
 // queue inserts an execution and queues its first step in one transaction, or finds the active one (started false).
-func (r *Runner) queue(ctx context.Context, e *entry, scope Scope, input json.RawMessage, requestedBy string, runAt time.Time) (ex Execution, started bool, err error) {
+// admit, when set, runs in that transaction after the execution is inserted and before its step is queued, only when
+// the execution is new: an error from it rolls the insert back and is returned.
+func (r *Runner) queue(ctx context.Context, e *entry, scope Scope, input json.RawMessage, requestedBy string, runAt time.Time, admit AdmitFunc) (ex Execution, started bool, err error) {
 	if err := scope.check(e.level); err != nil {
 		return Execution{}, false, err
 	}
@@ -301,8 +303,13 @@ func (r *Runner) queue(ctx context.Context, e *entry, scope Scope, input json.Ra
 	for range 3 {
 		var row JobExecution
 		err = r.pool.WithSQLTx(ctx, func(ctx context.Context, c *db.Capture) error {
-			enqueue := func(ctx context.Context, job *gue.Job) error { return r.client.EnqueueTx(ctx, job, c.SQLTx()) }
 			return withScope(ctx, c, scope, func(ctx context.Context, h db.Handle) (err error) {
+				enqueue := func(ctx context.Context, job *gue.Job) error {
+					if err := admitIn(ctx, h, admit); err != nil {
+						return err
+					}
+					return r.client.EnqueueTx(ctx, job, c.SQLTx())
+				}
 				row, started, err = queueExecution(ctx, h, enqueue, e, scope, input, requestedBy, runAt)
 				return err
 			})
@@ -316,6 +323,21 @@ func (r *Runner) queue(ctx context.Context, e *entry, scope Scope, input json.Ra
 		return r.toExecution(row), started, nil
 	}
 	return Execution{}, false, errActiveEnded
+}
+
+// AdmitFunc decides, in the transaction that inserts a new execution of a tenant scope, whether it may start. It is not
+// called when the scope already has an active execution. An error stops the start and rolls the insert back.
+type AdmitFunc func(ctx context.Context, tx db.TenantTx) error
+
+func admitIn(ctx context.Context, h db.Handle, admit AdmitFunc) error {
+	if admit == nil {
+		return nil
+	}
+	tx, ok := h.(db.TenantTx)
+	if !ok {
+		return errors.New("runs: an admission needs the scope of a tenant")
+	}
+	return admit(ctx, tx)
 }
 
 var errActiveEnded = errors.New("runs: the active execution ended while it was read")
@@ -440,7 +462,7 @@ func (r *Runner) RunNow(ctx context.Context, kind string, scope Scope, input jso
 		return Execution{}, fmt.Errorf("%w: %q", ErrUnknownKind, kind)
 	}
 	ctx = txmode.Background(ctx)
-	ex, started, err := r.queue(ctx, e, scope, input, requestedBy, time.Now().Add(rescueDelay))
+	ex, started, err := r.queue(ctx, e, scope, input, requestedBy, time.Now().Add(rescueDelay), nil)
 	if err != nil {
 		return Execution{}, err
 	}

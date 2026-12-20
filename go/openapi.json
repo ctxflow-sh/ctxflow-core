@@ -24354,7 +24354,7 @@
           "VALIDATION"
         ],
         "x-guard": "permission",
-        "x-mcp-description": "Use it to check that the ledger of an environment has not been altered. It costs one of the daily verifications of the organization, unless one is already running. Then read `getLedgerVerification` until `status` is `succeeded` or `failed`.",
+        "x-mcp-description": "Use it to check that the ledger of an environment has not been altered. It costs one of the daily verifications of the organization, unless one is already running. Owners and admins only. Then read `getLedgerVerification` until `status` is `succeeded` or `failed`.",
         "x-mcp-expose": true,
         "x-permission": {
           "environment": [

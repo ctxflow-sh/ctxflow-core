@@ -41,8 +41,8 @@ type VerifyResult struct {
 	OK bool `json:"ok"`
 	// Checked is the events checked.
 	Checked int64 `json:"checked"`
-	// UpTo is the last event the verification covers: the head when it started (or the floor, when the retention
-	// removed that head while it ran).
+	// UpTo is the last event the verification covers: the head when it started, or the floor when the floor rose above
+	// that head while it ran (the events up to the floor were removed).
 	UpTo int64 `json:"upTo"`
 	// Floor is the seq of the retention floor at the end; nil for a chain never cut.
 	Floor *int64 `json:"floor"`
@@ -139,22 +139,29 @@ func checkChainRange(ctx context.Context, tx db.TenantTx, c Context, cur verifyC
 	if err != nil {
 		return verifyStep{}, err
 	}
-	if floor != nil && (cur.Floor == nil || floor.Seq > cur.Floor.Seq) {
-		cur.Floor = &verifyFloor{Seq: floor.Seq, Hash: floor.Hash, ReceivedAt: floor.ReceivedAt}
-		if floor.Seq >= cur.Next {
-			// The event after the floor must link to the floor's stored hash: the state checks it on that event.
-			cur.Total -= floor.Seq - (cur.Next - 1)
-			cur.Next = floor.Seq + 1
-			hash := floor.Hash
-			cur.PrevHash = &hash
-			cur.Raised = true
-		}
-	}
+	applyFloor(&cur, floor)
 	state, err := resumeVerify(ctx, tx, c, cur)
 	if err != nil {
 		return verifyStep{}, err
 	}
 	return walkChain(ctx, tx, c, cur, state)
+}
+
+// applyFloor takes the floor read now into the cursor. When it is at or above the next event to check, the events
+// before it are gone: the walk goes on from the floor (the event after it must link to the floor's stored hash, which
+// the state checks on that event), the events still to check are counted again and the result says the floor rose.
+func applyFloor(cur *verifyCursor, floor *Floor) {
+	if floor == nil || (cur.Floor != nil && floor.Seq <= cur.Floor.Seq) {
+		return
+	}
+	cur.Floor = &verifyFloor{Seq: floor.Seq, Hash: floor.Hash, ReceivedAt: floor.ReceivedAt}
+	if floor.Seq >= cur.Next {
+		cur.Next = floor.Seq + 1
+		hash := floor.Hash
+		cur.PrevHash = &hash
+		cur.Total = cur.Checked + max(cur.HeadSeq-floor.Seq, 0)
+		cur.Raised = true
+	}
 }
 
 // resumeVerify rebuilds the state of the walk at the cursor: the resource and scope contents between the floor and the
@@ -176,22 +183,32 @@ func resumeVerify(ctx context.Context, tx db.TenantTx, c Context, cur verifyCurs
 	return ResumeVerifyState(floor, cur.Next, cur.PrevHash, seen), nil
 }
 
-// walkChain checks events from the state up to the head of the cursor, a step at most.
+// walkChain checks events from the state up to the head of the cursor, a step at most. The step reads the floor once
+// at its start, and a retention cut commits in its own transactions while the step reads its pages: a gap in the seq
+// or a page that comes back empty may be the floor having risen past the walk, so the floor is read again before
+// either is called a failure, and the walk goes on from the new floor when it covers the expected seq.
 func walkChain(ctx context.Context, tx db.TenantTx, c Context, cur verifyCursor, state *VerifyState) (verifyStep, error) {
 	for pages := 0; pages < verifyStepPages && state.ExpectedSeq <= cur.HeadSeq; pages++ {
 		page, err := readRange(ctx, tx, c, state.ExpectedSeq-1, cur.HeadSeq)
 		if err != nil {
 			return verifyStep{}, err
 		}
-		if len(page) == 0 { // rows are missing before the head: the walk ends short of it
-			return failVerify(cur, state.ExpectedSeq-1, "chain head mismatch"), nil
+		f := checkPage(c, state, page, &cur)
+		if f == nil {
+			continue
 		}
-		for _, row := range page {
-			if f := state.Verify(c, row); f != nil {
-				return failVerify(cur, f.Seq, f.Reason), nil
-			}
-			cur.Checked++
+		if len(page) != 0 && f.Reason != "gap in seq" {
+			return failVerify(cur, f.Seq, f.Reason), nil
 		}
+		next, err := rollFloor(ctx, tx, c, &cur, state)
+		if err != nil {
+			return verifyStep{}, err
+		}
+		if next == nil {
+			return failVerify(cur, f.Seq, f.Reason), nil
+		}
+		state = next
+		pages-- // the jump is not a page read
 	}
 	cur.Next, cur.PrevHash = state.ExpectedSeq, state.PrevHash
 	if state.ExpectedSeq > cur.HeadSeq {
@@ -202,6 +219,33 @@ func walkChain(ctx context.Context, tx db.TenantTx, c Context, cur verifyCursor,
 		progress.Note = VerifyNote{LastSeq: cur.Next - 1}
 	}
 	return verifyStep{Progress: progress, Cursor: cur}, nil
+}
+
+// checkPage runs the checks over a page and counts the events that passed. An empty page is a failure: rows are
+// missing before the head, so the walk ends short of it.
+func checkPage(c Context, state *VerifyState, page []StoredEvent, cur *verifyCursor) *Failure {
+	if len(page) == 0 {
+		return &Failure{Seq: state.ExpectedSeq - 1, Reason: "chain head mismatch"}
+	}
+	for _, row := range page {
+		if f := state.Verify(c, row); f != nil {
+			return f
+		}
+		cur.Checked++
+	}
+	return nil
+}
+
+// rollFloor reads the floor again at the point the walk reached. When it covers the next event the walk goes on from
+// it and the new state is returned; nil means the floor does not explain the failure.
+func rollFloor(ctx context.Context, tx db.TenantTx, c Context, cur *verifyCursor, state *VerifyState) (*VerifyState, error) {
+	cur.Next, cur.PrevHash = state.ExpectedSeq, state.PrevHash
+	floor, err := readFloor(ctx, tx, c)
+	if err != nil || floor == nil || floor.Seq < cur.Next {
+		return nil, err
+	}
+	applyFloor(cur, floor)
+	return resumeVerify(ctx, tx, c, *cur)
 }
 
 // closeVerify is the last step: the end of the walk must be the head the verification started with. A head the

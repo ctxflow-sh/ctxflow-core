@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import {
   computed,
   inject,
-  onScopeDispose,
   provide,
   reactive,
   ref,
@@ -15,7 +14,6 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import {
   followVerification,
   isRetrying,
-  releaseVerification,
   verificationsQuery,
 } from "@/composables/useVerifyWatcher";
 import { errorMessage, errorStatus } from "@/lib/errors";
@@ -92,12 +90,10 @@ function readLedgerVerify(ids: { projectId: string; environmentId: string }) {
   watch(
     () => run.value?.id,
     (id) => {
-      if (id !== undefined)
-        followVerification({ ...ids, notify: canStart.value });
+      if (id !== undefined) followVerification(ids);
     },
     { immediate: true },
   );
-  onScopeDispose(() => releaseVerification(ids.environmentId));
 
   // The pace of the phase that counts events, from the last reads.
   const samples = ref<PaceSample[]>([]);
@@ -155,7 +151,7 @@ function readLedgerVerify(ids: { projectId: string; environmentId: string }) {
               },
       );
       // Followed from here too: the page may be left before the read of the list brings the run.
-      followVerification({ ...ids, notify: canStart.value });
+      followVerification(ids);
       focusRequest.value += 1;
     } catch (e) {
       if (errorStatus(e) === 429) {

@@ -241,3 +241,18 @@ func (k *Registered[In, Cursor, Result]) Start(ctx context.Context, scope Scope,
 	}
 	return k.r.start(ctx, k.e, scope, input, requestedBy)
 }
+
+// StartAdmitted is Start for a caller that must decide, in the transaction of the insert, whether a new execution
+// may exist (a quota): admit runs only when the execution is new, and an error from it creates nothing. It returns
+// the active execution and started false when there was one, so the caller knows whether it created a run.
+func (k *Registered[In, Cursor, Result]) StartAdmitted(ctx context.Context, scope Scope, in In, requestedBy string, admit AdmitFunc) (ex Execution, started bool, err error) {
+	input, err := json.Marshal(in)
+	if err != nil {
+		return Execution{}, false, fmt.Errorf("runs: encode input: %w", err)
+	}
+	ex, started, err = k.r.queue(ctx, k.e, scope, input, requestedBy, time.Now(), admit)
+	if started {
+		k.r.Kick()
+	}
+	return ex, started, err
+}

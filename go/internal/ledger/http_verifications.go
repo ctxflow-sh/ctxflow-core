@@ -135,11 +135,11 @@ func registerStartVerification(a *api.API, v *Verifications, meter Meter) {
 		SuccessStatus: http.StatusAccepted,
 		Audience:      api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP: &api.MCP{Expose: true, Description: "Use it to check that the ledger of an environment has not been altered. It costs one of the daily verifications of the organization, " +
-			"unless one is already running. Then read `getLedgerVerification` until `status` is `succeeded` or `failed`."},
+			"unless one is already running. Owners and admins only. Then read `getLedgerVerification` until `status` is `succeeded` or `failed`."},
 		Errors: []apierr.Code{apierr.NotFound, apierr.RateLimited},
 	}, guard.Can("environment", "update"),
 		func(ctx context.Context, t guard.Tenant, in *startVerificationInput) (*startVerificationOutput, error) {
-			ex, started, err := v.Start(ctx, t.TenantID, t.ProjectID, in.EnvironmentID, t.Actor.ID, takeVerifyUnit(meter, t.TenantID, v.now))
+			ex, started, err := v.Start(ctx, t.TenantID, t.ProjectID, in.EnvironmentID, t.Actor.ID, takeVerifyUnitIn(meter, t.TenantID, v.now))
 			if err != nil {
 				return nil, err
 			}

@@ -38,9 +38,10 @@ func (v *Verifications) scopeOf(ctx context.Context, tenantID, limitProjectID, e
 }
 
 // Start starts a verification of the environment and returns it. When one is already queued or running it returns that
-// one (started false) and takes no unit of the limit. Otherwise admit runs first (it takes the unit of the daily limit,
-// and may refuse) and then the verification is queued.
-func (v *Verifications) Start(ctx context.Context, tenantID, limitProjectID, environmentID, requestedBy string, admit func(ctx context.Context) error) (ex runs.Execution, started bool, err error) {
+// one (started false) and takes no unit of the limit. Otherwise admit runs in the transaction that creates the run
+// (it takes the unit of the daily limit, and may refuse): the unit is spent only if the run exists, so two starts at
+// once make one run and one unit, and started tells which start made it.
+func (v *Verifications) Start(ctx context.Context, tenantID, limitProjectID, environmentID, requestedBy string, admit runs.AdmitFunc) (ex runs.Execution, started bool, err error) {
 	scope, err := v.scopeOf(ctx, tenantID, limitProjectID, environmentID)
 	if err != nil {
 		return runs.Execution{}, false, err
@@ -52,13 +53,7 @@ func (v *Verifications) Start(ctx context.Context, tenantID, limitProjectID, env
 	if len(latest) > 0 && (latest[0].Status == runs.Queued || latest[0].Status == runs.Running) {
 		return latest[0], false, nil
 	}
-	if admit != nil {
-		if err := admit(ctx); err != nil {
-			return runs.Execution{}, false, err
-		}
-	}
-	ex, err = v.kind.Start(ctx, scope, struct{}{}, requestedBy)
-	return ex, err == nil, err
+	return v.kind.StartAdmitted(ctx, scope, struct{}{}, requestedBy, admit)
 }
 
 // Get is one verification of the environment.

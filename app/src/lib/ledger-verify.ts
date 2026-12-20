@@ -170,12 +170,17 @@ export interface PhaseProgress {
 export function phaseProgress(run: LedgerVerificationBody): PhaseProgress {
   if (run.phase !== "chain")
     return { counts: false, done: 0, total: 1, percent: 0 };
-  const total = run.total;
+  // Never more done than total, never a negative total (the floor may rise above the head the run started with).
+  const total = run.total === null ? null : Math.max(run.total, 0);
+  const done =
+    total === null
+      ? Math.max(run.done, 0)
+      : Math.min(Math.max(run.done, 0), total);
   const percent =
-    total === null || total <= 0
+    total === null || total === 0
       ? 0
-      : Math.min(100, Math.floor((run.done / total) * 100));
-  return { counts: true, done: run.done, total, percent };
+      : Math.min(100, Math.floor((done / total) * 100));
+  return { counts: true, done, total, percent };
 }
 
 const NUMBER = new Intl.NumberFormat("en-US");

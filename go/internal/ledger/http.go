@@ -9,6 +9,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/runs"
 )
 
 // VerifyErrorBody is the first failure of a verification.
@@ -37,6 +39,7 @@ type verifyOutput struct{ Body VerifyBody }
 // Meter takes one unit of a per-day limit of an organization; the limits module implements it.
 type Meter interface {
 	ConsumeDaily(ctx context.Context, tenantID string, name limits.Name, at time.Time) (bool, error)
+	ConsumeDailyIn(ctx context.Context, tx db.TenantTx, tenantID string, name limits.Name, at time.Time) (bool, error)
 	// DailyUsage reads what an organization used of a per-day limit, taking nothing.
 	DailyUsage(ctx context.Context, tenantID string, name limits.Name, at time.Time) (limits.DailyUsage, error)
 }
@@ -80,8 +83,26 @@ func takeVerifyUnit(meter Meter, tenantID string, now func() time.Time) func(ctx
 			return err
 		}
 		if !taken {
-			return apierr.New(apierr.RateLimited, "Daily chain verification limit reached for this organization. Try again after 00:00 UTC.")
+			return errVerifyLimit()
 		}
 		return nil
 	}
+}
+
+// takeVerifyUnitIn is takeVerifyUnit in the transaction that creates the run: the unit is kept only if the run is.
+func takeVerifyUnitIn(meter Meter, tenantID string, now func() time.Time) runs.AdmitFunc {
+	return func(ctx context.Context, tx db.TenantTx) error {
+		taken, err := meter.ConsumeDailyIn(ctx, tx, tenantID, limits.VerifyPerDay, now())
+		if err != nil {
+			return err
+		}
+		if !taken {
+			return errVerifyLimit()
+		}
+		return nil
+	}
+}
+
+func errVerifyLimit() error {
+	return apierr.New(apierr.RateLimited, "Daily chain verification limit reached for this organization. Try again after 00:00 UTC.")
 }

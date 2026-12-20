@@ -75,6 +75,19 @@ func (s *Service) ConsumeDaily(ctx context.Context, tenantID string, name Name, 
 	return taken, err
 }
 
+// ConsumeDailyIn is ConsumeDaily in the transaction of the caller: the unit is taken or given back with the rest of
+// that transaction (a use case that spends a unit only if its own write commits).
+func (s *Service) ConsumeDailyIn(ctx context.Context, tx db.TenantTx, tenantID string, name Name, at time.Time) (bool, error) {
+	limit, ok, err := s.source.OrgLimit(ctx, tenantID, name)
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return true, nil
+	}
+	return takeUnit(ctx, tx, tenantID, name, at, int64(limit))
+}
+
 // DailyUsage is how much of a per-day limit an organization used on a UTC day.
 type DailyUsage struct {
 	// Limit is the units per day; nil when the limit is unset.

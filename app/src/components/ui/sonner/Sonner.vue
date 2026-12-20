@@ -11,12 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Toaster as Sonner } from "vue-sonner";
 
-// The region is labelled "Notifications" and nothing more (vue-sonner appends the label of its hotkey, which this
-// replaces with one no key press can match).
-const props = withDefaults(defineProps<ToasterProps>(), {
-  containerAriaLabel: "",
-  hotkey: () => ["Notifications"],
-});
+const props = defineProps<ToasterProps>();
 </script>
 
 <template>
