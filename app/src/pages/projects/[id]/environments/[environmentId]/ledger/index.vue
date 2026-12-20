@@ -151,6 +151,21 @@ const detailTime = computed(() =>
     ? null
     : Date.parse(detailEvent.value.receivedAt),
 );
+// When the event the last verification failed at was received: the overview marks that time.
+const brokenRead = useWindowRead(reads, {
+  query: () => readableEventQuery(view.environmentId, verify.brokenSeq ?? 0),
+  enabled: () => verify.brokenSeq !== null,
+  secondary: true,
+});
+const brokenTime = computed(() => {
+  const read = brokenRead.data.value;
+  return read !== null &&
+    read !== undefined &&
+    read.seq === verify.brokenSeq &&
+    read.event !== null
+    ? Date.parse(read.event.receivedAt)
+    : null;
+});
 const timeline = useLedgerTimeline({
   reads,
   environmentId: view.environmentId,
@@ -553,7 +568,8 @@ const link = computed(
                   :window-buckets="timeline.windowBuckets.value"
                   :open-seq="openSeq"
                   :open-time="detailTime"
-                  :broken-seq="null"
+                  :broken-seq="verify.brokenSeq"
+                  :broken-time="brokenTime"
                   :head-seq="page.head.seq"
                   :floor="page.floor"
                   :retention-from="page.retentionFrom"

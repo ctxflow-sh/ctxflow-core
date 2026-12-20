@@ -28,6 +28,8 @@ const props = defineProps<
     /** The overview buckets; null while they are read. */
     overview: LedgerTimelineBucketBody[] | null;
     windowBuckets: LedgerTimelineBucketBody[];
+    /** When the event the last verification failed at was received; null when none or still unknown. */
+    brokenTime: number | null;
     retentionFrom: string | null;
     retentionDays: number | null;
     /** A read of the timeline failed; the card says so and offers Retry. */
@@ -104,6 +106,7 @@ function zoomToEvent(): void {
           :buckets="overview"
           :window="window"
           :skeleton="skeleton"
+          :broken-time="brokenTime"
           @update:window="emit('update:window', $event)"
         />
         <div

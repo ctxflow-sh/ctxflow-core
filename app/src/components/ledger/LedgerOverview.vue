@@ -23,6 +23,8 @@ const props = defineProps<{
   buckets: LedgerTimelineBucketBody[] | null;
   window: TimeWindow;
   skeleton: boolean;
+  /** When the event the last verification failed at was received: drawn as a red line. */
+  brokenTime: number | null;
 }>();
 const emit = defineEmits<{ "update:window": [TimeWindow] }>();
 
@@ -42,6 +44,12 @@ const left = computed(
 const width = computed(
   () => ((props.window.to - props.window.from) / span.value) * 100,
 );
+/** Where the break line stands, in percent of the range; null when it is unknown or outside. */
+const breakAt = computed(() => {
+  const t = props.brokenTime;
+  if (t === null || t < props.range.from || t > props.range.to) return null;
+  return ((t - props.range.from) / span.value) * 100;
+});
 const ticks = computed(() => overviewTicks(props.range));
 const valueText = computed(() => {
   const stamp = (t: number): string =>
@@ -180,6 +188,13 @@ function onKey(event: KeyboardEvent): void {
           class="pointer-events-none absolute inset-y-0 right-0 bg-card/45"
           :style="{ width: `${Math.max(0, 100 - left - width)}%` }"
           aria-hidden="true"
+        />
+        <div
+          v-if="breakAt !== null"
+          class="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-destructive"
+          :style="{ left: `${breakAt}%` }"
+          data-testid="ledger-overview-break"
+          aria-label="The chain breaks here"
         />
       </template>
       <div
