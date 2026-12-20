@@ -115,6 +115,12 @@ export const environmentRoutes: RouteRecordRaw[] = [
     meta: { layout: "default" },
   },
   {
+    path: `${BASE}/ledger`,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/ledger/index.vue"),
+    meta: { layout: "default" },
+  },
+  {
     // Old link of one trace: it opens in the split of the explorer (`#span-<ref>` becomes `span`).
     path: `${BASE}/traces/:traceRef`,
     redirect: (to) => {

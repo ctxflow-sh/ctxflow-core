@@ -19,8 +19,17 @@ const props = withDefaults(
     busy?: boolean;
     /** Fixed at the bottom of a panel: top border, sidebar background and compact padding. */
     docked?: boolean;
+    /** `data-testid` of the Newer and Older buttons. */
+    newerTestid?: string;
+    olderTestid?: string;
   }>(),
-  { order: "newest first", busy: false, docked: false },
+  {
+    order: "newest first",
+    busy: false,
+    docked: false,
+    newerTestid: "pagination-newer",
+    olderTestid: "pagination-older",
+  },
 );
 defineEmits<{ newer: []; older: [] }>();
 /** A wait that starts this soon after a press is the press's. */
@@ -60,7 +69,7 @@ watch(
         variant="outline"
         size="sm"
         :disabled="!hasNewer || busy"
-        data-testid="pagination-newer"
+        :data-testid="newerTestid"
         @click="
           press('newer');
           $emit('newer');
@@ -78,7 +87,7 @@ watch(
         variant="outline"
         size="sm"
         :disabled="!hasOlder || busy"
-        data-testid="pagination-older"
+        :data-testid="olderTestid"
         @click="
           press('older');
           $emit('older');

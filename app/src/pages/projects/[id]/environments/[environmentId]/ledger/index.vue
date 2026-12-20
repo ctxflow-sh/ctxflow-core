@@ -1,0 +1,502 @@
+<script setup lang="ts">
+import { useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useEventListener, useMediaQuery, useTitle } from "@vueuse/core";
+import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import EdgePage from "@/components/app/EdgePage.vue";
+import LedgerDetail from "@/components/ledger/LedgerDetail.vue";
+import LedgerEnds from "@/components/ledger/LedgerEnds.vue";
+import LedgerHashSearch from "@/components/ledger/LedgerHashSearch.vue";
+import LedgerTable from "@/components/ledger/LedgerTable.vue";
+import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
+import PaginationBar from "@/components/views/PaginationBar.vue";
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
+import SplitView from "@/components/views/SplitView.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useEnvironmentView } from "@/composables/useEnvironmentView";
+import { useQueryParam } from "@/composables/useQueryParam";
+import { useAfterDelay } from "@/composables/useAfterDelay";
+import { useViewBusy } from "@/composables/useViewBusy";
+import { useViewLoading } from "@/composables/useViewLoading";
+import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
+import { errorStatus } from "@/lib/errors";
+import { parseSeq, withGaps } from "@/lib/ledger";
+import { readableEventQuery } from "@/lib/ledger-reads";
+import {
+  findLedgerEventOptions,
+  getEnvironmentSettingsOptions,
+  listLedgerEventsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
+
+const view = useEnvironmentView();
+const route = useRoute();
+const router = useRouter();
+const queryClient = useQueryClient();
+const param = useQueryParam();
+const reads = useViewReads("Ledger", view);
+const loading = useViewLoading(reads);
+
+/** Rows the page shows as placeholders: the first load, and a page change. */
+const FIRST_PLACEHOLDERS = 6;
+const PAGE_PLACEHOLDERS = 8;
+/** From this width the detail has room next to the list and the head opens by itself. */
+const wide = useMediaQuery("(min-width: 768px)");
+
+// The event open in the detail (`?seq=`) and the page of the table (`?cursor=`).
+const openSeq = computed(() => parseSeq(param("seq")));
+const cursor = computed(() => param("cursor") || undefined);
+/** The event the table page starts at when the link has no cursor: set by a link with `?seq=` and by opening an event the page lacks. */
+const anchor = ref<number | null>(
+  cursor.value === undefined ? openSeq.value : null,
+);
+
+/** What the table page asks for: the cursor of the link, else the page that starts at the anchor, else the head. */
+function pageQuery(): { cursor?: string; at?: number } {
+  if (cursor.value !== undefined) return { cursor: cursor.value };
+  return anchor.value === null ? {} : { at: anchor.value };
+}
+
+const listRead = useWindowRead(reads, {
+  query: () =>
+    listLedgerEventsOptions({
+      path: { environmentId: view.environmentId },
+      query: pageQuery(),
+    }),
+});
+const detailRead = useWindowRead(reads, {
+  query: () => readableEventQuery(view.environmentId, openSeq.value ?? 0),
+  enabled: () => openSeq.value !== null,
+  // Apart from the table: a failed event read must not hold the page back.
+  secondary: true,
+});
+
+const page = computed(() => listRead.data.value ?? null);
+const events = computed(() => page.value?.events ?? []);
+/** The edge of the page the user came from: the first or last `seq` of that page, for the gap row between the two. */
+const edge = ref<{
+  cursor: string;
+  seq: number;
+  from: "newer" | "older";
+} | null>(null);
+const rows = computed(() => {
+  const p = page.value;
+  if (p === null) return [];
+  const cameFrom = edge.value?.cursor === cursor.value ? edge.value : null;
+  // The head page starts at the head; the oldest page ends at the floor when only a floor cut the chain.
+  let above: number | null = null;
+  if (p.newerCursor === null) above = p.head.seq + 1;
+  else if (cameFrom?.from === "older") above = cameFrom.seq;
+  let below: number | null = null;
+  if (p.olderCursor === null)
+    below = p.retentionFrom === null ? (p.floor?.seq ?? 0) : null;
+  else if (cameFrom?.from === "newer") below = cameFrom.seq;
+  return withGaps(p.events, { above, below });
+});
+const empty = computed(
+  () => page.value !== null && page.value.head.hash === null,
+);
+// The days of the retention are in the settings; without them the texts say "the retention".
+const settings = useQuery(
+  computed(() => ({
+    ...getEnvironmentSettingsOptions({
+      path: {
+        projectId: view.projectId,
+        environmentId: view.environmentId,
+      },
+    }),
+    enabled: view.ready.value,
+    retry: false,
+  })),
+);
+const retentionDays = computed(
+  () => settings.data.value?.ledgerRetentionDays ?? null,
+);
+/** A page is on its way over one already shown. */
+const paging = computed(
+  () => page.value !== null && listRead.status.value === "pending",
+);
+// Like every loading part, the placeholder rows wait: a quick page shows none.
+const pagingLate = useAfterDelay(() => paging.value);
+const placeholder = computed(() => {
+  if (page.value === null) return FIRST_PLACEHOLDERS;
+  return pagingLate.value ? PAGE_PLACEHOLDERS : 0;
+});
+/** The event of the detail: undefined while it loads, null when it cannot be read. */
+const detailEvent = computed(() => {
+  const read = detailRead.data.value;
+  return read !== null && read !== undefined && read.seq === openSeq.value
+    ? read.event
+    : undefined;
+});
+const detailFailed = computed(
+  () => openSeq.value !== null && detailRead.error.value !== null,
+);
+/** The last row is the oldest event that can be read, and the retention cut the chain there. */
+const showRetentionNote = computed(() => {
+  const p = page.value;
+  const last = events.value.at(-1);
+  if (p === null || last === undefined || p.olderCursor !== null) return false;
+  return p.floor !== null || (p.retentionFrom !== null && last.seq > 1);
+});
+useTitle(() => `Ledger · ${view.environmentName.value} · ctxflow`);
+
+/** The search for the neighbour of the open event: running, found nothing, or failed. */
+const neighbour = ref<{
+  dir: "prev" | "next";
+  status: "loading" | "missing" | "error";
+} | null>(null);
+
+/** Writes the query of the page: `seq` and the table page; the rest stays. */
+function go(
+  change: { seq?: number | null; cursor?: string | null },
+  how: "push" | "replace" = "replace",
+): void {
+  const query = { ...route.query };
+  if (change.seq !== undefined) {
+    if (change.seq === null) delete query.seq;
+    else query.seq = String(change.seq);
+  }
+  if (change.cursor !== undefined) {
+    if (change.cursor === null) delete query.cursor;
+    else query.cursor = change.cursor;
+  }
+  void router[how]({ query });
+}
+
+/** Opens an event; when the table page lacks it the table moves to a page that starts at it. */
+function openEvent(seq: number): void {
+  neighbour.value = null;
+  if (events.value.some((e) => e.seq === seq)) {
+    go({ seq });
+    return;
+  }
+  anchor.value = seq;
+  go({ seq, cursor: null });
+}
+function openHead(): void {
+  if (page.value !== null) openEvent(page.value.head.seq);
+}
+/** Closes the detail and puts the focus back on its row. */
+async function closeDetail(): Promise<void> {
+  const seq = openSeq.value;
+  go({ seq: null });
+  if (seq === null) return;
+  await nextTick();
+  document
+    .querySelector<HTMLElement>(`[data-testid="ledger-row"][data-seq="${seq}"]`)
+    ?.focus();
+}
+// Esc closes the detail, unless the user is typing (the search clears itself).
+useEventListener(document, "keydown", (event: KeyboardEvent) => {
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  const target = event.target;
+  if (
+    target instanceof HTMLElement &&
+    (target.closest("input, textarea, select") !== null ||
+      target.closest("[role=dialog]") !== null)
+  )
+    return;
+  if (openSeq.value !== null) void closeDetail();
+});
+
+// The head opens by itself, once, on a wide screen and a link with no event.
+let autoOpened = false;
+watch(
+  page,
+  (p) => {
+    if (autoOpened || p === null) return;
+    autoOpened = true;
+    if (openSeq.value === null && p.head.hash !== null && wide.value)
+      go({ seq: p.head.seq });
+  },
+  { immediate: true },
+);
+
+function older(): void {
+  const next = page.value?.olderCursor;
+  const last = events.value.at(-1);
+  if (!next || last === undefined) return;
+  edge.value = { cursor: next, seq: last.seq, from: "older" };
+  go({ cursor: next }, "push");
+}
+function newer(): void {
+  const next = page.value?.newerCursor;
+  const first = events.value[0];
+  if (!next || first === undefined) return;
+  edge.value = { cursor: next, seq: first.seq, from: "newer" };
+  go({ cursor: next }, "push");
+}
+
+// Neighbours of the open event.
+const openIndex = computed(() =>
+  events.value.findIndex((e) => e.seq === openSeq.value),
+);
+const olderKnown = computed(
+  () => events.value[openIndex.value + 1]?.seq ?? null,
+);
+const newerKnown = computed(() =>
+  openIndex.value > 0 ? (events.value[openIndex.value - 1]?.seq ?? null) : null,
+);
+const prevSeq = computed(() => olderKnown.value ?? (openSeq.value ?? 1) - 1);
+const nextSeq = computed(() => newerKnown.value ?? (openSeq.value ?? 0) + 1);
+/** The nearest event older than `seq` that can be read. */
+async function findOlder(seq: number): Promise<number | null> {
+  const found = await queryClient.query(
+    listLedgerEventsOptions({
+      path: { environmentId: view.environmentId },
+      query: { at: seq - 1, limit: 1 },
+    }),
+  );
+  const first = found.events[0];
+  return first !== undefined && first.seq < seq ? first.seq : null;
+}
+/** The nearest event newer than `seq` that can be read: the page of `seq` reads upward through its newer cursor. */
+async function findNewer(seq: number): Promise<number | null> {
+  const here = await queryClient.query(
+    listLedgerEventsOptions({
+      path: { environmentId: view.environmentId },
+      query: { at: seq, limit: 1 },
+    }),
+  );
+  if (here.newerCursor === null) return null;
+  const up = await queryClient.query(
+    listLedgerEventsOptions({
+      path: { environmentId: view.environmentId },
+      query: { cursor: here.newerCursor, limit: 1 },
+    }),
+  );
+  const first = up.events[0];
+  return first !== undefined && first.seq > seq ? first.seq : null;
+}
+async function openNeighbour(dir: "prev" | "next"): Promise<void> {
+  const seq = openSeq.value;
+  if (seq === null) return;
+  const known = dir === "prev" ? olderKnown.value : newerKnown.value;
+  if (known !== null) {
+    openEvent(known);
+    return;
+  }
+  neighbour.value = { dir, status: "loading" };
+  try {
+    const target = await (dir === "prev" ? findOlder(seq) : findNewer(seq));
+    if (target === null) neighbour.value = { dir, status: "missing" };
+    else openEvent(target);
+  } catch {
+    neighbour.value = { dir, status: "error" };
+  }
+}
+watch(openSeq, () => (neighbour.value = null));
+
+// The hash search drives the loading bar of the shell while it asks.
+const shellBar = useViewBusy();
+const SEARCH_OWNER = -1;
+const searching = ref(false);
+/** What the shell bar shows beside the table's reads: the search, the event, the neighbour. */
+const barBusy = computed(
+  () =>
+    searching.value ||
+    neighbour.value?.status === "loading" ||
+    (openSeq.value !== null && detailRead.status.value === "pending"),
+);
+watch(barBusy, (on) => {
+  if (on) shellBar.value = SEARCH_OWNER;
+  else if (shellBar.value === SEARCH_OWNER) shellBar.value = null;
+});
+onScopeDispose(() => {
+  if (shellBar.value === SEARCH_OWNER) shellBar.value = null;
+});
+async function findByHash(hash: string): Promise<"found" | "notfound"> {
+  searching.value = true;
+  try {
+    const event = await queryClient.query(
+      findLedgerEventOptions({
+        path: { environmentId: view.environmentId, hash },
+      }),
+    );
+    openEvent(event.seq);
+    return "found";
+  } catch (error) {
+    if (errorStatus(error) === 404) return "notfound";
+    throw error;
+  } finally {
+    searching.value = false;
+  }
+}
+
+/** Reads the page again; a cursor the server refuses is dropped. */
+function retry(): void {
+  if (cursor.value !== undefined && errorStatus(listRead.error.value) === 400) {
+    anchor.value = null;
+    go({ cursor: null });
+  } else void listRead.refresh();
+}
+const link = computed(
+  () => `${window.location.origin}${route.path}?seq=${openSeq.value ?? ""}`,
+);
+</script>
+
+<template>
+  <EnvironmentBoundary :env="view">
+    <EdgePage workspace class="min-w-0" data-testid="ledger-page">
+      <ViewHeader title="Ledger">
+        <LedgerHashSearch v-if="page !== null && !empty" :find="findByHash" />
+      </ViewHeader>
+      <SplitView
+        :open="openSeq !== null && !empty"
+        storage-key="ctxflow.ledger-split"
+        label="Ledger event"
+        close-testid="ledger-detail-close"
+        back-testid="ledger-detail-back"
+        detail-testid="ledger-detail"
+        @close="closeDetail"
+      >
+        <template #detail-header>
+          <span class="font-semibold" data-testid="ledger-detail-title"
+            >Ledger event <b>{{ openSeq }}</b></span
+          >
+        </template>
+        <template #detail>
+          <LedgerDetail
+            v-if="openSeq !== null"
+            :seq="openSeq"
+            :event="detailEvent"
+            :failed="detailFailed"
+            :head="page?.head ?? null"
+            :floor="page?.floor ?? null"
+            :prev-seq="prevSeq"
+            :next-seq="nextSeq"
+            :neighbour="neighbour"
+            :path-of="view.pathOf"
+            :link="link"
+            @open-prev="openNeighbour('prev')"
+            @open-next="openNeighbour('next')"
+            @go-head="openHead"
+            @retry="detailRead.refresh()"
+          />
+        </template>
+        <template #list>
+          <div class="flex min-h-full flex-col">
+            <Alert
+              v-if="listRead.error.value !== null"
+              variant="destructive"
+              class="m-4 w-auto"
+              data-testid="ledger-page-error"
+            >
+              <AlertTitle>The ledger did not load</AlertTitle>
+              <AlertDescription class="space-y-3">
+                <p>
+                  The server did not answer the read of this environment's
+                  ledger.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="ledger-page-retry"
+                  @click="retry"
+                  >Retry</Button
+                >
+              </AlertDescription>
+            </Alert>
+            <template v-else-if="page === null">
+              <div
+                v-if="loading.skeleton.value"
+                aria-busy="true"
+                data-testid="ledger-loading"
+              >
+                <div class="border-b border-border px-4 py-2">
+                  <Skeleton class="h-4 w-2/3" />
+                </div>
+                <div class="px-4 pt-3">
+                  <LedgerTable
+                    :rows="[]"
+                    :open="null"
+                    :placeholder="FIRST_PLACEHOLDERS"
+                  />
+                </div>
+              </div>
+            </template>
+            <template v-else>
+              <LedgerEnds
+                :head="page.head"
+                :floor="page.floor"
+                :retention-from="page.retentionFrom"
+                :retention-days="retentionDays"
+                @open-head="openHead"
+              />
+              <PanelEmpty
+                v-if="empty"
+                variant="centered"
+                class="p-8"
+                data-testid="ledger-empty"
+              >
+                <h3 class="text-base font-semibold">
+                  The ledger has no events yet
+                </h3>
+                <p class="mt-1 text-sm text-muted-foreground">
+                  Every span, resource and scope this environment receives is
+                  added to the chain with its hash.
+                </p>
+                <p class="text-sm text-muted-foreground">
+                  Send telemetry with an ingest key and the first events appear
+                  here.
+                </p>
+                <Button as-child class="mt-3.5">
+                  <RouterLink :to="view.keysHref"
+                    >Set up an ingest key</RouterLink
+                  >
+                </Button>
+              </PanelEmpty>
+              <template v-else>
+                <!-- The timeline card of the viewer goes here, above the events (task T4). -->
+                <div class="flex items-center gap-3 px-4 pt-3 pb-2">
+                  <h2 class="text-sm font-semibold">Events</h2>
+                  <p class="ml-auto text-xs text-muted-foreground">
+                    Newest first. The gutter joins each event to the one before
+                    it.
+                  </p>
+                </div>
+                <div class="px-4" :aria-busy="paging">
+                  <LedgerTable
+                    :rows="rows"
+                    :open="openSeq"
+                    :placeholder="placeholder"
+                    @open="openEvent"
+                  />
+                  <p
+                    v-if="showRetentionNote && !paging"
+                    class="flex items-center gap-2 py-3 text-xs text-muted-foreground"
+                    data-testid="ledger-retention-note"
+                  >
+                    Older events were removed by the retention{{
+                      retentionDays === null ? "" : ` of ${retentionDays} days`
+                    }}.{{
+                      page.floor === null
+                        ? ""
+                        : ` The chain continues from the floor at seq ${page.floor.seq}.`
+                    }}
+                  </p>
+                </div>
+                <PaginationBar
+                  docked
+                  class="sticky bottom-0 z-20 mt-auto"
+                  :shown="events.length"
+                  noun="events"
+                  :has-newer="page.newerCursor !== null"
+                  :has-older="page.olderCursor !== null"
+                  :busy="paging"
+                  newer-testid="ledger-page-newer"
+                  older-testid="ledger-page-older"
+                  @newer="newer"
+                  @older="older"
+                />
+              </template>
+            </template>
+          </div>
+        </template>
+      </SplitView>
+    </EdgePage>
+  </EnvironmentBoundary>
+</template>
