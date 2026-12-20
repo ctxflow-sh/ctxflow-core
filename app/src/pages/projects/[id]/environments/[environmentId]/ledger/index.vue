@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useEventListener, useMediaQuery, useTitle } from "@vueuse/core";
-import type { LedgerEventsPageBody } from "@/generated/api/types.gen";
 import {
   computed,
   nextTick,
@@ -50,6 +49,7 @@ import {
   getEnvironmentSettingsOptions,
   listLedgerEventsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import type { LedgerEventsPageBody } from "@/generated/api/types.gen";
 
 const view = useEnvironmentView();
 const route = useRoute();
@@ -87,22 +87,20 @@ function linkedWindow(): TimeWindow | null {
 }
 const linked = urlCursor.value === undefined ? null : linkedWindow();
 const linkedWhole = urlCursor.value !== undefined && param("window") === "all";
-/** The window the cursor of the link was made for: a cursor belongs to one window ("" is the whole chain). */
-const cursorWindow = ref(
-  linked === null
-    ? ""
-    : `${queryBounds(linked).from}/${queryBounds(linked).to}`,
-);
+/** The key of a window: its read bounds ("" is the whole chain). A cursor belongs to one window. */
+function windowKey(w: TimeWindow | null): string {
+  if (w === null) return "";
+  const { from, to } = queryBounds(w);
+  return `${from}/${to}`;
+}
+/** The window the cursor of the link was made for. */
+const cursorWindow = ref(windowKey(linked));
 /** The window the table follows (the timeline window, narrower than the whole chain), as its read bounds. */
 const followedWindow = ref<TimeWindow | null>(linked);
 const tableBounds = computed(() =>
   followedWindow.value === null ? null : queryBounds(followedWindow.value),
 );
-const tableKey = computed(() =>
-  tableBounds.value === null
-    ? ""
-    : `${tableBounds.value.from}/${tableBounds.value.to}`,
-);
+const tableKey = computed(() => windowKey(followedWindow.value));
 /** The cursor of the link, when it was made for the window the table follows now. */
 const cursor = computed(() =>
   cursorWindow.value === tableKey.value ? urlCursor.value : undefined,
@@ -319,11 +317,7 @@ function moveWindow(next: TimeWindow): void {
 watch(timeline.tableWindow, (w) => {
   if (timeline.tableMovedByUser.value) return;
   // The window of the link was placed: the cursor of the link is for it.
-  if (
-    w !== null &&
-    cursorWindow.value === queryBounds(w).from + "/" + queryBounds(w).to
-  )
-    return;
+  if (w !== null && cursorWindow.value === windowKey(w)) return;
   if (openSeq.value !== null) anchor.value = openSeq.value;
   if (urlCursor.value !== undefined) go({ cursor: null });
 });
@@ -377,12 +371,12 @@ function go(
     delete query.window;
     delete query.windowFrom;
     delete query.windowTo;
-    const window = change.cursor === null ? null : change.window;
-    if (window === "all") {
+    const scope = change.cursor === null ? null : change.window;
+    if (scope === "all") {
       query.window = "all";
-    } else if (window) {
-      query.windowFrom = window.from;
-      query.windowTo = window.to;
+    } else if (scope) {
+      query.windowFrom = scope.from;
+      query.windowTo = scope.to;
     }
   }
   navigation = router[how]({ query });

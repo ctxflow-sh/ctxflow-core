@@ -108,9 +108,19 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
   const originOf = (
     w: TimeWindow,
   ): { user: boolean; whole: boolean } | undefined => origin.get(toRaw(w));
-  /** True when `w` reaches both ends of `r` (the end of the range is `END_MARGIN_MS` past now, so it has every event). */
-  const covers = (w: TimeWindow, r: TimeWindow): boolean =>
-    w.from <= r.from && w.to >= r.to - END_MARGIN_MS;
+  /** Which ends of the range `r` the window `w` holds (the end of the range is `END_MARGIN_MS` past now, so `w` has every event). */
+  const reachOf = (
+    w: TimeWindow,
+    r: TimeWindow,
+  ): { oldest: boolean; newest: boolean } => ({
+    oldest: w.from <= r.from,
+    newest: w.to >= r.to - END_MARGIN_MS,
+  });
+  /** True when `w` reaches both ends of `r`. */
+  const covers = (w: TimeWindow, r: TimeWindow): boolean => {
+    const { oldest, newest } = reachOf(w, r);
+    return oldest && newest;
+  };
   function place(w: TimeWindow, user: boolean, whole: boolean): void {
     origin.set(w, { user, whole });
     win.value = w;
@@ -123,6 +133,8 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
     pinned = false;
     place(w, true, covers(w, r));
   }
+  /** The bounds the reads use before the first window is settled (they are disabled then). */
+  const idleBounds = queryBounds({ from: 0, to: 1 });
   const bounds = computed(() =>
     settled.value === null ? null : queryBounds(settled.value),
   );
@@ -146,7 +158,7 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
       getLedgerTimelineOptions({
         path,
         query: {
-          ...(bounds.value ?? queryBounds({ from: 0, to: 1 })),
+          ...(bounds.value ?? idleBounds),
           buckets: WINDOW_BUCKETS,
         },
       }),
@@ -171,7 +183,7 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
       listLedgerEventsOptions({
         path,
         query: {
-          ...(bounds.value ?? queryBounds({ from: 0, to: 1 })),
+          ...(bounds.value ?? idleBounds),
           limit: EVENTS_LIMIT,
         },
       }),
@@ -308,9 +320,7 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
     /** Which ends of the kept range the window `w` holds: its oldest event and (up to now) its newest. */
     reach: (w: TimeWindow): { oldest: boolean; newest: boolean } => {
       const r = range.value;
-      return r === null
-        ? { oldest: true, newest: true }
-        : { oldest: w.from <= r.from, newest: w.to >= r.to - END_MARGIN_MS };
+      return r === null ? { oldest: true, newest: true } : reachOf(w, r);
     },
     /** Asks for the end of the range again (a read of the page). */
     refreshEnd: () => (end.value = endNow()),
