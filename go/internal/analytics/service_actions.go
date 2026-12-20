@@ -232,7 +232,7 @@ func actionCallItems(ctx context.Context, tx db.TenantTx, env db.Environment, pa
 // actionCallOf is the API item of a head row and its built call.
 func actionCallOf(environmentID string, h headRow, call *actionCallRow, agentID, turnSpanID, conversation *string, titles map[string]*string) ActionCall {
 	item := ActionCall{
-		ID: h.SpanRef, TraceRef: call.TraceRef, ToolName: call.ToolName, Status: call.Status, Remote: call.Remote,
+		ID: h.SpanRef, LedgerSeq: h.Seq, TraceRef: call.TraceRef, ToolName: call.ToolName, Status: call.Status, Remote: call.Remote,
 		Sides: sidesOf(call.Sides), UserRef: call.UserRef, AgentID: agentID, DurationMs: roundMs(call.DurationMs),
 		OccurredAt: occurredAt(call.StartedAtText, h.ReceivedAt),
 	}

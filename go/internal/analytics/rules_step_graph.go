@@ -55,6 +55,7 @@ type mentionPair struct{ Input, Output versionRef }
 type graphStep struct {
 	TraceID, SpanID, Name string
 	ParentSpanID          *string
+	Seq                   int64 // ledger seq of the current version of the span
 	Writer, Failed        bool
 	Superseded            bool
 	StartedText           *string

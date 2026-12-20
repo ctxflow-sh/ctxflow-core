@@ -56,7 +56,7 @@ func assembleTurnCalls(operations []*turnOperation, writes []recordWrite, calls 
 	out.modelTransport = make([]ModelTransport, len(as.groups))
 	for i, g := range as.groups {
 		out.modelTransport[i] = ModelTransport{
-			LlmCallRef: g.ref, LlmCall: trace.SpanLinkOf(place.envID, place.traceID, g.ref), Operations: doneAll(g.ops),
+			LlmCallRef: g.ref, LlmCall: trace.SpanLinkOf(place.envID, place.traceID, g.ref, g.seq), Operations: doneAll(g.ops),
 		}
 	}
 	return out
@@ -65,6 +65,7 @@ func assembleTurnCalls(operations []*turnOperation, writes []recordWrite, calls 
 // transportGroup is the transport operations of one model call.
 type transportGroup struct {
 	ref string
+	seq int64
 	ops []*opNode
 }
 
@@ -119,7 +120,7 @@ func (as *assembler) placeOperations(operations []*turnOperation) {
 		case pv.row.modelTransport:
 			g, ok := as.groupOf[pv.row.llmCallRef]
 			if !ok {
-				g = &transportGroup{ref: pv.row.llmCallRef}
+				g = &transportGroup{ref: pv.row.llmCallRef, seq: pv.row.llmCallSeq}
 				as.groupOf[pv.row.llmCallRef] = g
 				as.groups = append(as.groups, g)
 			}
@@ -311,6 +312,7 @@ func (in turnCallInput) operationOf(r *DetailSpan, tools, hostCalls []*DetailSpa
 			op.modelTransport = isModelCallRow(host)
 			op.mcpTransport = !op.modelTransport
 			op.llmCallRef = host.SpanID
+			op.llmCallSeq = host.Seq
 		}
 	}
 	return op
@@ -428,7 +430,7 @@ func orderedByStart(spans []*DetailSpan) []*DetailSpan {
 }
 
 func (in turnCallInput) toolCallOf(t *DetailSpan, group, access string, declared *string, activity CallActivity) ToolCall {
-	link := trace.SpanLinkOf(in.envID, in.trace.TraceID, t.SpanID)
+	link := trace.SpanLinkOf(in.envID, in.trace.TraceID, t.SpanID, t.Seq)
 	return ToolCall{
 		ID: t.SpanID, SpanRef: link.SpanRef, Span: link, ToolName: callNameOf(t),
 		Side: valueOr(t.ToolSide, "client"), Kind: t.ToolKind, Tool: isToolRowSpan(t), Status: shownStatus(t.ToolStatus, t.EndedAt),

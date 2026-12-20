@@ -29,7 +29,24 @@ export function traceTo(
   };
 }
 
+/** A router location of the ledger viewer with one event open. */
+interface LedgerLocation {
+  path: string;
+  query: { seq: string };
+}
+
+/** The ledger viewer with the event of this seq open (a ledger seq, never a turn position). */
+export function ledgerTo(
+  pathOf: PathOf,
+  target: { seq: number },
+): LedgerLocation {
+  return { path: pathOf("ledger"), query: { seq: String(target.seq) } };
+}
+
 /** The exact received span in the trace explorer: its trace open with the span selected. */
-export function spanTo(pathOf: PathOf, link: SpanLink): TraceLocation {
+export function spanTo(
+  pathOf: PathOf,
+  link: Pick<SpanLink, "traceRef" | "spanRef">,
+): TraceLocation {
   return traceTo(pathOf, link.traceRef, link.spanRef);
 }

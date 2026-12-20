@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 import { writtenVersion } from "@/lib/turn-view";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import type { RecordsWriteBody as RecordWrite } from "@/generated/api/types.gen";
 
@@ -130,6 +131,13 @@ defineEmits<{ select: [key: string] }>();
             @click.stop
             >Trace</RouterLink
           >
+          <LedgerSeqLink
+            v-if="w.span !== null"
+            :seq="w.span.ledgerSeq"
+            label="Ledger"
+            testid="write-ledger-link"
+            class="ml-2"
+          />
         </TableCell>
       </TableRow>
     </TableBody>

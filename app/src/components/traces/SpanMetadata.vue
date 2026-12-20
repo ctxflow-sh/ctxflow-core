@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RouterLink } from "vue-router";
 import { computed } from "vue";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
@@ -101,6 +102,7 @@ const facts = computed(() => [
         data-testid="span-run-link"
         >Open pipeline run</RouterLink
       >
+      <LedgerSeqLink :seq="span.ledgerSeq" testid="span-ledger-link" />
     </div>
     <dl class="mt-4 divide-y text-sm">
       <div

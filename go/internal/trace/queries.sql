@@ -10,7 +10,7 @@ WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_
 -- Candidate rows of a received-time sort, in index order (span_received_desc_idx): the window, the filters and the
 -- keyset, cut to the first candidates + 1 rows; superseded says that a later version of the span exists. The caller drops the
 -- superseded rows, so only the candidates are probed for newer versions.
-SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name, c.kind, c.service_name, c.scope_name, c.scope_version, c.started_at, c.ended_at, c.received_at, c.duration_ms, c.status, NULL AS sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = c.tenant_id AND later.project_id = c.project_id
+SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name, c.kind, c.service_name, c.scope_name, c.scope_version, c.started_at, c.ended_at, c.received_at, c.duration_ms, c.status, c.seq, NULL AS sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = c.tenant_id AND later.project_id = c.project_id
             AND later.environment_id = c.environment_id AND later.trace_id = c.trace_id
             AND later.span_id = c.span_id AND later.seq > c.seq) AS superseded
 FROM (
@@ -36,7 +36,7 @@ ORDER BY c.received_at DESC NULLS LAST, c.span_ref ASC;
 -- Candidate rows of a received-time sort, in index order (span_received_desc_idx): the window, the filters and the
 -- keyset, cut to the first candidates + 1 rows; superseded says that a later version of the span exists. The caller drops the
 -- superseded rows, so only the candidates are probed for newer versions.
-SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name, c.kind, c.service_name, c.scope_name, c.scope_version, c.started_at, c.ended_at, c.received_at, c.duration_ms, c.status, NULL AS sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = c.tenant_id AND later.project_id = c.project_id
+SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name, c.kind, c.service_name, c.scope_name, c.scope_version, c.started_at, c.ended_at, c.received_at, c.duration_ms, c.status, c.seq, NULL AS sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = c.tenant_id AND later.project_id = c.project_id
             AND later.environment_id = c.environment_id AND later.trace_id = c.trace_id
             AND later.span_id = c.span_id AND later.seq > c.seq) AS superseded
 FROM (
@@ -60,7 +60,7 @@ ORDER BY c.received_at ASC NULLS LAST, c.span_ref ASC;
 
 -- name: ListSpansByDuration :many
 -- Candidate rows of the duration sort (a window of one day at most): sorted in memory, cut to the first candidates + 1 rows.
-SELECT k.trace_ref, k.span_ref, k.trace_id, k.span_id, k.parent_span_id, k.name, k.kind, k.service_name, k.scope_name, k.scope_version, k.started_at, k.ended_at, k.received_at, k.duration_ms, k.status, k.sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = k.tenant_id AND later.project_id = k.project_id
+SELECT k.trace_ref, k.span_ref, k.trace_id, k.span_id, k.parent_span_id, k.name, k.kind, k.service_name, k.scope_name, k.scope_version, k.started_at, k.ended_at, k.received_at, k.duration_ms, k.status, k.seq, k.sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = k.tenant_id AND later.project_id = k.project_id
             AND later.environment_id = k.environment_id AND later.trace_id = k.trace_id
             AND later.span_id = k.span_id AND later.seq > k.seq) AS superseded
 FROM (
@@ -87,7 +87,7 @@ ORDER BY CASE WHEN @ascending::bool THEN k.sort_num END ASC NULLS LAST, CASE WHE
 
 -- name: ListSpansByText :many
 -- Candidate rows of the name, service and status sorts (a window of one day at most), as ListSpansByDuration.
-SELECT k.trace_ref, k.span_ref, k.trace_id, k.span_id, k.parent_span_id, k.name, k.kind, k.service_name, k.scope_name, k.scope_version, k.started_at, k.ended_at, k.received_at, k.duration_ms, k.status, NULL AS sort_num, k.sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = k.tenant_id AND later.project_id = k.project_id
+SELECT k.trace_ref, k.span_ref, k.trace_id, k.span_id, k.parent_span_id, k.name, k.kind, k.service_name, k.scope_name, k.scope_version, k.started_at, k.ended_at, k.received_at, k.duration_ms, k.status, k.seq, NULL AS sort_num, k.sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = k.tenant_id AND later.project_id = k.project_id
             AND later.environment_id = k.environment_id AND later.trace_id = k.trace_id
             AND later.span_id = k.span_id AND later.seq > k.seq) AS superseded
 FROM (
@@ -342,7 +342,7 @@ GROUP BY s.trace_ref;
 
 -- name: TraceSpans :many
 -- The latest version of the spans of a trace, by span id; one span only, or every span but it, when asked.
-SELECT t.trace_ref, t.span_ref, t.trace_id, t.span_id, t.parent_span_id, t.name, t.kind, t.service_name, t.scope_name, t.scope_version, t.started_at, t.ended_at, t.received_at, t.duration_ms, t.status
+SELECT t.trace_ref, t.span_ref, t.trace_id, t.span_id, t.parent_span_id, t.name, t.kind, t.service_name, t.scope_name, t.scope_version, t.started_at, t.ended_at, t.received_at, t.duration_ms, t.status, t.seq
 FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.*
   FROM span n

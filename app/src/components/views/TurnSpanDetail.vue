@@ -5,6 +5,7 @@ import { RouterLink } from "vue-router";
 import CopyId from "@/components/app/CopyId.vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { formatDateTime, formatMs, MS_ELAPSED } from "@/lib/format";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import type { TraceSpanSummary as SpanSummary } from "@/generated/api/types.gen";
 
@@ -60,6 +61,7 @@ const facts = computed<[string, string][]>(() => [
         data-testid="turn-span-trace-link"
         >Open in Traces</RouterLink
       >
+      <LedgerSeqLink :seq="span.ledgerSeq" testid="turn-span-ledger-link" />
       <CopyId :value="span.spanId" label="span id" testid="turn-span-id" />
     </div>
     <dl

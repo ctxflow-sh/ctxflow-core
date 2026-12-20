@@ -43,6 +43,7 @@ defineProps<{
       <OperationMark :op="op" kind="declared" />
       <OperationMark :op="op" kind="unpaired" />
       <OperationMark :op="op" kind="span" />
+      <OperationMark :op="op" kind="ledger" />
     </div>
     <details
       v-if="op.transport.length > 0"

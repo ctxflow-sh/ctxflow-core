@@ -178,6 +178,7 @@ func usersPageOf(rows []userTotalsRow, limit int, asOf int64, unattributed total
 // ActionCall is one logical tool call.
 type ActionCall struct {
 	ID                string
+	LedgerSeq         int64 // ledger seq of the head row of the call
 	TraceRef          string
 	ToolName          string
 	Status            *string
@@ -229,6 +230,7 @@ type headRow struct {
 	TraceID    string
 	SpanID     string
 	SpanRef    string
+	Seq        int64
 	ReceivedAt string
 }
 

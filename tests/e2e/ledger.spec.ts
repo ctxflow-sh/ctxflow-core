@@ -359,6 +359,60 @@ test("the detail links to the span in Traces", async ({
   expect(url).toContain(detail.spanRef!);
 });
 
+test("a user follows a span from Traces to its ledger event and back", async ({
+  page,
+  context,
+  seed,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs_sql", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+
+  // Open a span in Traces: the spans tab, the first row's link.
+  await page.goto(
+    `/projects/${tenant.projectId}/environments/${tenant.environmentId}/traces?tab=spans`,
+  );
+  await expect(page.getByTestId("span-row").first()).toBeVisible();
+  await page.getByTestId("span-link").first().click();
+  await expect(page.getByTestId("span-detail")).toBeVisible();
+  const opened = new URL(page.url()).searchParams;
+  const traceRef = opened.get("trace");
+  const spanRef = opened.get("span");
+  expect(traceRef).toBeTruthy();
+  expect(spanRef).toBeTruthy();
+
+  // "View in ledger" opens that event: the same trace and span ids as its detail in the API.
+  await page.getByTestId("span-ledger-link").click();
+  await expect(page).toHaveURL(
+    (url) => url.pathname.endsWith("/ledger") && url.searchParams.has("seq"),
+  );
+  const seq = Number(seqOfUrl(page));
+  expect(seq).toBeGreaterThanOrEqual(1);
+  await expect(page.getByTestId("ledger-fact-seq")).toHaveText(String(seq));
+  const event = await getEvent(page, tenant, seq);
+  expect(event.kind).toBe("span");
+  expect(event.traceRef).toBe(traceRef);
+  expect(event.spanRef).toBe(spanRef);
+  await expect(page.getByTestId("ledger-fact-trace-id")).toContainText(
+    event.traceId!,
+  );
+  await expect(page.getByTestId("ledger-fact-span-id")).toContainText(
+    event.spanId!,
+  );
+
+  // "Open span in Traces" leads back to the same span.
+  await page.getByTestId("ledger-open-span").click();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname.endsWith("/traces") &&
+      url.searchParams.get("trace") === traceRef &&
+      url.searchParams.get("span") === spanRef,
+  );
+  await expect(page.getByTestId("span-detail")).toBeVisible();
+});
+
 test("a user opens events by ?seq=, keyboard and hash search", async ({
   page,
   context,

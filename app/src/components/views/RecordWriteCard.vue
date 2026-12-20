@@ -12,6 +12,7 @@ import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { ChevronRight } from "@lucide/vue";
 import { displayName, turnLabel } from "#shared/display-name";
 import OperationLine from "@/components/views/OperationLine.vue";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import type { RecordsWriteBody as RecordWrite } from "@/generated/api/types.gen";
 
@@ -116,6 +117,11 @@ const fromLines = computed(() => {
               data-testid="write-origin-span-link"
               >span</RouterLink
             >
+            <LedgerSeqLink
+              :seq="write.origin.span.ledgerSeq"
+              label="ledger"
+              testid="write-origin-ledger-link"
+            />
           </li>
           <OperationLine
             v-else-if="line === 'call' && write.call !== null"
