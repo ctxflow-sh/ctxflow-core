@@ -44,6 +44,8 @@ type Serve struct {
 	// Jobs is "off" to stop this process from running the background jobs (an external scheduler runs
 	// `ctxflow sweep` instead); empty or "on" runs them.
 	Jobs string `env:"CTXFLOW_JOBS"`
+	// JobsHistoryDays is how many days the history of finished background executions is kept (CTXFLOW_JOBS_HISTORY_DAYS).
+	JobsHistoryDays int `env:"CTXFLOW_JOBS_HISTORY_DAYS" envDefault:"90"`
 	// DBStatementTimeout is the statement_timeout of the transactions of requests (CTXFLOW_DB_STATEMENT_TIMEOUT): a Go
 	// duration ("90s", "2m") or a number of seconds; "0" turns it off; empty means the default of 60 seconds. Jobs are exempt.
 	DBStatementTimeout string `env:"CTXFLOW_DB_STATEMENT_TIMEOUT"`
@@ -59,6 +61,9 @@ type Serve struct {
 func (c Serve) Addr() string {
 	return net.JoinHostPort(c.Host, c.Port)
 }
+
+// maxJobsHistoryDays is the longest history of background executions: ten years.
+const maxJobsHistoryDays = 3650
 
 // JobsEnabled reports whether this process runs the background jobs.
 func (c Serve) JobsEnabled() bool { return c.Jobs != "off" }
@@ -139,6 +144,9 @@ func (c Serve) validate() error {
 	errs = append(errs, c.validateAuth()...)
 	if c.Jobs != "" && c.Jobs != "on" && c.Jobs != "off" {
 		errs = append(errs, fmt.Errorf("CTXFLOW_JOBS must be on or off, got %q", c.Jobs))
+	}
+	if c.JobsHistoryDays < 1 || c.JobsHistoryDays > maxJobsHistoryDays {
+		errs = append(errs, fmt.Errorf("CTXFLOW_JOBS_HISTORY_DAYS must be a number of days from 1 to %d, got %d", maxJobsHistoryDays, c.JobsHistoryDays))
 	}
 	errs = append(errs, c.validateSPADir())
 	if c.Port != "" {

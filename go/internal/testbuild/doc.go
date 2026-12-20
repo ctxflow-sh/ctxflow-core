@@ -14,6 +14,9 @@ import (
 type Hooks struct {
 	// RunJob runs a background job now, by name (`purge:sweep`), and returns what it reported. It returns jobs.ErrUnknown for another name.
 	RunJob func(ctx context.Context, name string) (json.RawMessage, error)
+	// RunExecution runs an execution of a background kind to its end, without the queue, and returns it as JSON (its final
+	// state). An empty tenant is the scope of the instance. It returns runs.ErrUnknownKind for a kind that is not registered.
+	RunExecution func(ctx context.Context, kind, tenantID, projectID, environmentID string, input json.RawMessage) (json.RawMessage, error)
 	// PurgeIdle returns when no purge sweep kicked by a delete is running or queued.
 	PurgeIdle func(context.Context) error
 	// CIMDDocument registers the metadata document a client id answers with, in place of a fetch over the network.

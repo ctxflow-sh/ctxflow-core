@@ -44,6 +44,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/runs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
@@ -201,8 +202,10 @@ type assembly struct {
 	handler  http.Handler
 	licenses *license.Service
 	trigger  *jobclaim.Trigger
-	purger   *purge.Service
-	ingester *ingest.Service
+	// executions works the queue of the background executions (platform/runs).
+	executions *runs.Runner
+	purger     *purge.Service
+	ingester   *ingest.Service
 	// bg tracks the work that outlives a request or a tick (activation, ignored tallies, kicked rebuilds and purges).
 	bg *background.Group
 }
@@ -271,13 +274,26 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	license.Register(contract, licenses)
 	runner := jobs.New(pool, logger)
 	trigger := jobclaim.NewTrigger(ctx, pool, runner, bg, logger, cfg.JobsEnabled())
-	authenticator.SetActivity(trigger.Kick)
+	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
+	if err != nil {
+		return nil, err
+	}
+	if !offline { // the offline build has no configuration: it registers no kind
+		if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
+			return nil, err
+		}
+	}
+	activity := func() {
+		trigger.Kick()
+		executions.Activity()
+	}
+	authenticator.SetActivity(activity)
 	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses, bg)
 	if err != nil {
 		return nil, err
 	}
 	purger := tenancy.purger
-	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, bg, trigger.Kick)
+	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, bg, activity)
 	if err != nil {
 		return nil, err
 	}
@@ -314,12 +330,15 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		CIMDDocument:  oauthSvc.RegisterTestDocument,
 		RevokeConsent: oauthSvc.RevokeConsent,
 		Entitler:      licenses,
+		RunExecution: func(ctx context.Context, kind string, tenantID, projectID, environmentID string, input json.RawMessage) (json.RawMessage, error) {
+			return runExecution(ctx, executions, kind, runs.EnvironmentScope(tenantID, projectID, environmentID), input)
+		},
 	})
 	apiHandler, err := contract.Handler()
 	if err != nil {
 		return nil, fmt.Errorf("build the API: %w", err)
 	}
-	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, trigger: trigger, purger: purger, ingester: ingester, bg: bg}, nil
+	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, trigger: trigger, executions: executions, purger: purger, ingester: ingester, bg: bg}, nil
 }
 
 // listenAndServe serves the handler of a; activity starts the background jobs, so none runs before the listener is open
@@ -337,6 +356,7 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 		}
 		// An upgrade leaves chains to rebuild: that work does not wait for the first request.
 		a.trigger.RunAtStart(projection.JobName)
+		a.executions.Boot()
 		a.bg.Go(func() { a.trigger.WarnMissingRows(txmode.Background(runCtx)) })
 	}
 	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, httpGrace, ready); err != nil {
@@ -389,6 +409,23 @@ func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, ru
 var errSkipped = errors.New("task skipped: another process is running it")
 
 // runTask runs a job now and returns what it reported (the `purge:sweep` report includes the erasures).
+// runExecution runs an execution of a kind to its end, outside the queue, and returns it as JSON: the test route. An
+// empty tenant is the scope of the instance.
+func runExecution(ctx context.Context, executions *runs.Runner, kind string, scope runs.Scope, input json.RawMessage) (json.RawMessage, error) {
+	if scope.TenantID == "" {
+		scope = runs.InstanceScope()
+	}
+	ex, err := executions.RunNow(ctx, kind, scope, input, "")
+	if err != nil {
+		return nil, err
+	}
+	out, err := json.Marshal(ex)
+	if err != nil {
+		return nil, fmt.Errorf("encode execution: %w", err)
+	}
+	return out, nil
+}
+
 func runTask(ctx context.Context, runner *jobs.Runner, name string) (json.RawMessage, error) {
 	outcome, report, err := runner.RunReport(ctx, name)
 	if err == nil && outcome == jobs.Skipped {

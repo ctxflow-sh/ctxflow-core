@@ -1,0 +1,426 @@
+package runs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/vgarvardt/gue/v6"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
+)
+
+const (
+	// queueName is the gue queue of the steps of this library.
+	queueName = "runs"
+	// unknownKindDelay is how long a step of a kind this process does not know waits: another process (a newer
+	// version during a rolling deploy) may know it.
+	unknownKindDelay = 5 * time.Minute
+	// retryAfterFailure is the wait before the next look at the queue when the last one failed.
+	retryAfterFailure = 30 * time.Second
+	// retryWhenBusy is the wait before the next look when a step is due but another process holds it (so this one could
+	// not take it): without it, every request would look again at once.
+	retryWhenBusy = 5 * time.Second
+	// DefaultPausedAfter is how old the heartbeat of a running execution is before it is reported as paused.
+	DefaultPausedAfter = 2 * time.Minute
+)
+
+// ErrUnknownKind is returned for a kind that was never registered.
+var ErrUnknownKind = errors.New("unknown kind")
+
+// Config of a Runner.
+type Config struct {
+	// Enabled is false for a process that must not work the queue (CTXFLOW_JOBS=off): Boot, Kick and Activity do nothing
+	// there. Start still queues executions, for another process to work.
+	Enabled bool
+	// PausedAfter is the age of the heartbeat from which a running execution is reported as paused (zero means DefaultPausedAfter).
+	PausedAfter time.Duration
+}
+
+// Runner holds the kinds and works the queue on demand.
+type Runner struct {
+	pool   *db.Pool
+	bg     *background.Group
+	base   context.Context
+	log    *slog.Logger
+	cfg    Config
+	client *gue.Client
+	worker *gue.Worker
+	// stuck is set when a step could not be committed or rescheduled, so the drain stops instead of taking it again at once.
+	stuck atomic.Bool
+
+	mu    sync.Mutex
+	kinds map[string]*entry
+	// draining is set while a goroutine works the queue; again asks that goroutine for one more pass.
+	draining, again bool
+	// pending says the queue may hold work, due at wake (zero: now). Activity reads it and makes no query.
+	pending bool
+	wake    time.Time
+}
+
+// NewRunner returns a Runner on pool. base is the context of the process: the work it starts outlives the request that
+// started it, runs under base and is tracked by bg so that a shutdown can wait for it. It makes no database call.
+func NewRunner(base context.Context, pool *db.Pool, bg *background.Group, log *slog.Logger, cfg Config) (*Runner, error) {
+	if cfg.PausedAfter <= 0 {
+		cfg.PausedAfter = DefaultPausedAfter
+	}
+	r := &Runner{pool: pool, bg: bg, base: txmode.Background(base), log: log, cfg: cfg, kinds: map[string]*entry{}}
+	client, err := gue.NewClient(pool.SQL(), gue.WithClientLogger(log))
+	if err != nil {
+		return nil, fmt.Errorf("runs: queue client: %w", err)
+	}
+	r.client = client
+	// Every step goes to one handler (the unknown-type function): the kind is the job type and is looked up there.
+	r.worker, err = gue.NewWorker(client, gue.WorkMap{},
+		gue.WithWorkerQueue(queueName),
+		gue.WithWorkerPollStrategy(gue.RunAtPollStrategy),
+		gue.WithWorkerLogger(log),
+		gue.WithWorkerUnknownJobWorkFunc(r.work),
+		gue.WithWorkerHooksJobUndone(func(_ context.Context, j *gue.Job, err error) {
+			r.stuck.Store(true)
+			r.log.Error("queued step could not be committed", "kind", j.Type, "error", err.Error())
+		}),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("runs: queue worker: %w", err)
+	}
+	return r, nil
+}
+
+func (r *Runner) add(e *entry) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, dup := r.kinds[e.name]; dup {
+		return fmt.Errorf("runs: kind %q is already registered", e.name)
+	}
+	r.kinds[e.name] = e
+	return nil
+}
+
+func (r *Runner) entry(name string) *entry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.kinds[name]
+}
+
+// Boot is what the process owes at start: it queues the first execution of each periodic kind that has none, and works
+// the queue once, off the caller's path. It is the only call that reads the queue without being asked to.
+func (r *Runner) Boot() {
+	if !r.cfg.Enabled || r.base.Err() != nil {
+		return
+	}
+	r.mu.Lock()
+	var periodic []*entry
+	for _, e := range r.kinds {
+		if e.interval > 0 {
+			periodic = append(periodic, e)
+		}
+	}
+	r.mu.Unlock()
+	r.bg.Go(func() {
+		for _, e := range periodic {
+			if _, err := r.startAt(r.base, e, InstanceScope(), e.zeroInput, "", time.Now()); err != nil {
+				r.log.Error("periodic kind not queued", "kind", e.name, "error", err.Error())
+			}
+		}
+		r.Kick()
+	})
+}
+
+// Activity is for the code that sees request activity. It makes no query: it looks at what the runner already knows,
+// and only when a queued step is due does it start working the queue (see Kick).
+func (r *Runner) Activity() {
+	r.mu.Lock()
+	due := r.pending && !time.Now().Before(r.wake)
+	r.mu.Unlock()
+	if due {
+		r.Kick()
+	}
+}
+
+// Kick works the queue off the caller's path until no step is due, and returns at once. A Kick while the queue is
+// being worked asks for one more pass.
+func (r *Runner) Kick() {
+	if !r.cfg.Enabled || r.base.Err() != nil {
+		return
+	}
+	r.mu.Lock()
+	if r.draining {
+		r.again = true
+		r.mu.Unlock()
+		return
+	}
+	r.draining = true
+	r.mu.Unlock()
+	r.bg.Go(r.drain)
+}
+
+// drain works the queue, then looks once at when the next step is due and remembers it.
+func (r *Runner) drain() {
+	for {
+		r.mu.Lock()
+		r.again = false
+		r.mu.Unlock()
+		stuck := r.workAll()
+		pending, wake := r.nextWake(stuck)
+		r.mu.Lock()
+		if r.again && !stuck && r.base.Err() == nil {
+			r.mu.Unlock()
+			continue
+		}
+		r.pending, r.wake, r.draining = pending, wake, false
+		r.mu.Unlock()
+		return
+	}
+}
+
+// workAll works steps until none is due, or the process stops, or a step could not be committed.
+func (r *Runner) workAll() (stuck bool) {
+	r.stuck.Store(false)
+	for r.base.Err() == nil {
+		ctx, _ := r.pool.Capture(r.base)
+		if !r.worker.WorkOne(ctx) {
+			return false
+		}
+		if r.stuck.Load() {
+			return true
+		}
+	}
+	return false
+}
+
+// nextWake reads when the earliest queued step is due. After a failure it asks to look again later.
+func (r *Runner) nextWake(stuck bool) (pending bool, wake time.Time) {
+	var next *time.Time
+	err := db.WithoutTenant(r.base, r.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (err error) {
+		next, err = dueQueueRun(ctx, tx)
+		return err
+	})
+	switch {
+	case err != nil:
+		r.log.Error("queue not read", "error", err.Error())
+		return true, time.Now().Add(retryAfterFailure)
+	case next == nil:
+		return false, time.Time{}
+	case stuck && next.Before(time.Now().Add(retryAfterFailure)):
+		return true, time.Now().Add(retryAfterFailure)
+	case !next.After(time.Now()):
+		return true, time.Now().Add(retryWhenBusy)
+	}
+	return true, *next
+}
+
+// queueArgs is all that a queued step carries: the state is in the execution.
+type queueArgs struct {
+	ExecutionID string `json:"execution_id"`
+}
+
+// queued is the queue row of the next step of an execution.
+func queued(kind, executionID string, runAt time.Time) (*gue.Job, error) {
+	args, err := json.Marshal(queueArgs{ExecutionID: executionID})
+	if err != nil {
+		return nil, fmt.Errorf("runs: encode queue arguments: %w", err)
+	}
+	return &gue.Job{Queue: queueName, Type: kind, Args: args, RunAt: runAt}, nil
+}
+
+// enqueueFunc puts a step in the queue in the transaction the caller works in.
+type enqueueFunc func(ctx context.Context, job *gue.Job) error
+
+// withScope runs fn in the transaction of c with the tenant of the scope (none for the instance).
+func withScope(ctx context.Context, c *db.Capture, s Scope, fn func(ctx context.Context, h db.Handle) error) error {
+	if s.TenantID == "" {
+		return c.WithoutTenant(ctx, func(ctx context.Context, tx db.Unscoped) error { return fn(ctx, tx) })
+	}
+	return c.WithTenant(ctx, s.TenantID, func(ctx context.Context, tx db.TenantTx) error { return fn(ctx, tx) })
+}
+
+// startAt queues an execution and its first step, due at runAt, and works the queue. When one of the kind and scope is
+// already active it queues nothing and returns the active one.
+func (r *Runner) startAt(ctx context.Context, e *entry, scope Scope, input json.RawMessage, requestedBy string, runAt time.Time) (Execution, error) {
+	if err := scope.check(e.level); err != nil {
+		return Execution{}, err
+	}
+	// The active execution may end between the conflict and the read of it: look again.
+	for range 3 {
+		var row JobExecution
+		var started bool
+		err := r.pool.WithSQLTx(ctx, func(ctx context.Context, c *db.Capture) error {
+			enqueue := func(ctx context.Context, job *gue.Job) error { return r.client.EnqueueTx(ctx, job, c.SQLTx()) }
+			return withScope(ctx, c, scope, func(ctx context.Context, h db.Handle) (err error) {
+				row, started, err = queueExecution(ctx, h, enqueue, e, scope, input, requestedBy, runAt)
+				return err
+			})
+		})
+		if errors.Is(err, errActiveEnded) {
+			continue
+		}
+		if err != nil {
+			return Execution{}, err
+		}
+		if started {
+			r.Kick()
+		}
+		return r.toExecution(row), nil
+	}
+	return Execution{}, errActiveEnded
+}
+
+var errActiveEnded = errors.New("runs: the active execution ended while it was read")
+
+// queueExecution inserts the execution and enqueues its first step, or reads the active execution.
+func queueExecution(ctx context.Context, h db.Handle, enqueue enqueueFunc, e *entry, scope Scope, input json.RawMessage, requestedBy string, runAt time.Time) (JobExecution, bool, error) {
+	id := uuid.NewString()
+	inserted, err := addExecution(ctx, h, id, e.name, scope, input, len(e.phases), requestedBy)
+	if err != nil {
+		return JobExecution{}, false, err
+	}
+	if !inserted {
+		row, err := activeExecution(ctx, h, e.name, scope)
+		if errors.Is(err, db.ErrNoRows) {
+			return JobExecution{}, false, errActiveEnded
+		}
+		return row, false, err
+	}
+	job, err := queued(e.name, id, runAt)
+	if err != nil {
+		return JobExecution{}, false, err
+	}
+	if err := enqueue(ctx, job); err != nil {
+		return JobExecution{}, false, fmt.Errorf("runs: queue first step: %w", err)
+	}
+	row, err := readExecution(ctx, h, id, scope)
+	return row, true, err
+}
+
+func (r *Runner) start(ctx context.Context, e *entry, scope Scope, input json.RawMessage, requestedBy string) (Execution, error) {
+	return r.startAt(ctx, e, scope, input, requestedBy, time.Now())
+}
+
+// readScoped runs fn in a read transaction in the tenant of the scope.
+func (r *Runner) readScoped(ctx context.Context, s Scope, fn func(ctx context.Context, h db.Handle) error) error {
+	if s.TenantID == "" {
+		return db.WithoutTenant(ctx, r.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error { return fn(ctx, tx) })
+	}
+	return db.WithTenant(ctx, r.pool, s.TenantID, db.Options{Snapshot: true}, func(ctx context.Context, tx db.TenantTx) error { return fn(ctx, tx) })
+}
+
+// Get returns one execution of the scope, or a NOT_FOUND error when the scope has none with this id (an execution of
+// another tenant is never told apart from one that does not exist).
+func (r *Runner) Get(ctx context.Context, scope Scope, id string) (Execution, error) {
+	var row JobExecution
+	err := r.readScoped(ctx, scope, func(ctx context.Context, h db.Handle) (err error) {
+		row, err = readExecution(ctx, h, id, scope)
+		return err
+	})
+	if errors.Is(err, db.ErrNoRows) {
+		return Execution{}, apierr.NewNotFound("Execution not found")
+	}
+	if err != nil {
+		return Execution{}, err
+	}
+	return r.toExecution(row), nil
+}
+
+// List returns the executions of the scope, newest first, at most limit of them. A kind narrows it ("" for all).
+func (r *Runner) List(ctx context.Context, scope Scope, kind string, limit int) ([]Execution, error) {
+	var rows []JobExecution
+	err := r.readScoped(ctx, scope, func(ctx context.Context, h db.Handle) (err error) {
+		rows, err = readExecutions(ctx, h, scope, kind, limit)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Execution, len(rows))
+	for i, row := range rows {
+		out[i] = r.toExecution(row)
+	}
+	return out, nil
+}
+
+// toExecution maps a row and derives the paused flag from the clock.
+func (r *Runner) toExecution(row JobExecution) Execution {
+	ex := Execution{
+		ID: row.ID, Kind: row.Kind, Status: Status(row.Status),
+		Scope: Scope{TenantID: deref(row.TenantID), ProjectID: deref(row.ProjectID), EnvironmentID: deref(row.EnvironmentID)},
+		Phase: deref(row.Phase), PhaseIndex: int(row.PhaseIndex), PhaseCount: int(row.PhaseCount),
+		Done: row.Done, Total: row.Total, Note: row.Note, Input: row.Input, Result: row.Result,
+		Attempts: int(row.Attempts), Error: deref(row.Error), RequestedBy: deref(row.RequestedBy),
+		RequestedAt: row.RequestedAt, StartedAt: row.StartedAt, HeartbeatAt: row.HeartbeatAt, FinishedAt: row.FinishedAt,
+	}
+	ex.Paused = ex.Status == Running && ex.HeartbeatAt != nil && time.Since(*ex.HeartbeatAt) > r.cfg.PausedAfter
+	return ex
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// RunNow starts an execution of the kind and works it to its end in the calling goroutine, one transaction per step,
+// without the queue; it returns the execution in its final state. It exists for the test build, which answers a test
+// when the work is over. It fails when an execution of the kind and scope is already active.
+func (r *Runner) RunNow(ctx context.Context, kind string, scope Scope, input json.RawMessage, requestedBy string) (Execution, error) {
+	e := r.entry(kind)
+	if e == nil {
+		return Execution{}, fmt.Errorf("%w: %q", ErrUnknownKind, kind)
+	}
+	if err := scope.check(e.level); err != nil {
+		return Execution{}, err
+	}
+	ctx = txmode.Background(ctx)
+	var id string
+	err := r.pool.WithSQLTx(ctx, func(ctx context.Context, c *db.Capture) error {
+		return withScope(ctx, c, scope, func(ctx context.Context, h db.Handle) error {
+			id = uuid.NewString()
+			inserted, err := addExecution(ctx, h, id, e.name, scope, input, len(e.phases), requestedBy)
+			if err == nil && !inserted {
+				err = fmt.Errorf("runs: an execution of %q is already active in this scope", kind)
+			}
+			return err
+		})
+	})
+	if err != nil {
+		return Execution{}, err
+	}
+	for {
+		var more bool
+		retry, err := r.directStep(ctx, e, scope, id, &more)
+		if err != nil {
+			return Execution{}, err
+		}
+		if !more {
+			return r.Get(ctx, scope, id)
+		}
+		select {
+		case <-time.After(retry):
+		case <-ctx.Done():
+			return Execution{}, ctx.Err()
+		}
+	}
+}
+
+// directStep works one step of an execution outside the queue. more is set while the execution is not over; retry is
+// the wait before the step is tried again after a failure (zero after a step that went through).
+func (r *Runner) directStep(ctx context.Context, e *entry, scope Scope, id string, more *bool) (retry time.Duration, err error) {
+	err = r.pool.WithSQLTx(ctx, func(ctx context.Context, c *db.Capture) error {
+		w := &stepWork{r: r, c: c, e: e, id: id, enqueue: func(context.Context, *gue.Job) error { return nil }, direct: true}
+		var res stepResult
+		res, err := w.run(ctx, scope)
+		retry, *more = res.retryIn, res.more
+		return err
+	})
+	return retry, err
+}

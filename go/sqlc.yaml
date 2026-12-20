@@ -225,3 +225,10 @@ sql:
         <<: *gogen
         package: jobclaim
         out: internal/jobclaim
+  - <<: *module
+    queries: internal/platform/runs/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: runs
+        out: internal/platform/runs
