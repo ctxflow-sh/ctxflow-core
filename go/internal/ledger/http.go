@@ -3,7 +3,9 @@ package ledger
 import (
 	"context"
 	"net/http"
+	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -32,17 +34,32 @@ type verifyInput struct {
 
 type verifyOutput struct{ Body VerifyBody }
 
-// Register declares the ledger reads on a.
-func Register(a *api.API, s *Service) {
+// Meter takes one unit of a per-day limit of an organization; the limits module implements it.
+type Meter interface {
+	ConsumeDaily(ctx context.Context, tenantID string, name limits.Name, at time.Time) (bool, error)
+}
+
+// Register declares the ledger reads on a. meter counts the verifications of an organization per UTC day.
+func Register(a *api.API, s *Service, meter Meter) {
 	api.Register(a, api.Operation{
 		ID: "verifyEvidenceChain", Method: http.MethodGet, Path: "/environments/{environmentId}/chain/verify", Tags: []string{"Environments"},
 		Summary: "Verify the evidence chain of an environment",
 		Description: "From its retention floor to the head, in one snapshot: gapless `seq`, `prev_hash` links, hashes, derived columns, " +
-			"resources and scopes, head. Read-only; reads the whole remaining chain, so owners and admins only.",
+			"resources and scopes, head. Read-only; reads the whole remaining chain, so owners and admins only. " +
+			"Each call counts against the daily verification limit of the organization (429 over it, nothing is read), and " +
+			"it must finish within the request statement timeout (503 when the chain is too long to verify in one request).",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false},
-		Errors: []apierr.Code{apierr.NotFound},
+		Errors: []apierr.Code{apierr.NotFound, apierr.RateLimited, apierr.Unavailable},
 	}, guard.Can("environment", "update"),
 		func(ctx context.Context, t guard.Tenant, in *verifyInput) (*verifyOutput, error) {
+			// Counted before anything is read, so a refused call reads nothing.
+			taken, err := meter.ConsumeDaily(ctx, t.TenantID, limits.VerifyPerDay, s.now())
+			if err != nil {
+				return nil, err
+			}
+			if !taken {
+				return nil, apierr.New(apierr.RateLimited, "Daily chain verification limit reached for this organization. Try again after 00:00 UTC.")
+			}
 			v, err := s.Verify(ctx, t.TenantID, t.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return nil, err
