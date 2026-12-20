@@ -1589,6 +1589,67 @@ test("a window with 101 to 500 events draws its marks and no density note", asyn
   await expect(marks(page)).toHaveCount(0);
 });
 
+test("reloading a paged table URL keeps the page, in window mode and in whole-chain mode", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  test.setTimeout(240_000);
+  page.setDefaultTimeout(15_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  await spreadReceiveTimes(admin, tenant, 7);
+  const chain = await readTimed(page, tenant);
+  await openTimeline(page, tenant);
+  const windowLine = page.getByTestId("ledger-table-window");
+  const query = () => new URL(page.url()).searchParams;
+
+  // Window mode: Older writes the window bounds next to the cursor; a reload shows the same page of the same window.
+  const inWindow = eventsInWindow(chain, await windowOf(page));
+  expect(inWindow.length).toBeGreaterThan(PAGE_SIZE * 2);
+  await expect(windowLine).toBeVisible();
+  await expect.poll(() => rowSeqs(page)).toEqual(inWindow.slice(0, PAGE_SIZE));
+  await page.getByTestId("ledger-page-older").click();
+  const secondPage = inWindow.slice(PAGE_SIZE, PAGE_SIZE * 2);
+  await expect.poll(() => rowSeqs(page)).toEqual(secondPage);
+  await expect.poll(() => query().get("cursor")).not.toBeNull();
+  expect(query().get("windowFrom")).not.toBeNull();
+  expect(query().get("windowTo")).not.toBeNull();
+  expect(query().get("window")).toBeNull();
+  const windowBefore = await windowOf(page);
+  await page.reload();
+  await expect(page.getByTestId("ledger-page")).toBeVisible();
+  await expect.poll(() => rowSeqs(page)).toEqual(secondPage);
+  await expect.poll(() => windowOf(page)).toEqual(windowBefore);
+  await expect(windowLine).toBeVisible();
+  await expect(page.getByTestId("ledger-page-error")).toHaveCount(0);
+
+  // Whole-chain mode: the URL says `window=all`; a reload keeps the page and the mode.
+  await page.getByTestId("ledger-table-window-all").click();
+  await expect(windowLine).toHaveCount(0);
+  await expect
+    .poll(() => rowSeqs(page))
+    .toEqual(chain.slice(0, PAGE_SIZE).map((e) => e.seq));
+  await page.getByTestId("ledger-page-older").click();
+  const wholeSecond = chain.slice(PAGE_SIZE, PAGE_SIZE * 2).map((e) => e.seq);
+  await expect.poll(() => rowSeqs(page)).toEqual(wholeSecond);
+  await expect.poll(() => query().get("window")).toBe("all");
+  expect(query().get("windowFrom")).toBeNull();
+  expect(query().get("windowTo")).toBeNull();
+  expect(query().get("cursor")).not.toBeNull();
+  await page.reload();
+  await expect(page.getByTestId("ledger-page")).toBeVisible();
+  await expect.poll(() => rowSeqs(page)).toEqual(wholeSecond);
+  await expect(windowLine).toHaveCount(0);
+  await expect(page.getByTestId("ledger-table-window-all")).toHaveCount(0);
+  await expect(page.getByTestId("ledger-page-error")).toHaveCount(0);
+  expect(query().get("window")).toBe("all");
+});
+
 test("a slow window read shows the loading state, a failed one shows its error with a retry", async ({
   page,
   context,
