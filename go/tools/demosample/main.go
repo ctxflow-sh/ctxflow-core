@@ -1,5 +1,5 @@
 // Command demosample builds the sample data of the demo agent: one OTLP/JSON ExportTraceServiceRequest, gzipped, at
-// internal/demoagent/sample/demo.otlp.json.gz. The scenario is a support assistant (trix) of a fictional logistics
+// internal/demosample/demo.otlp.json.gz. The scenario is a support assistant (trix) of a fictional logistics
 // company, and it is deterministic: a seeded generator, no wall clock. Times are milliseconds from the start of the
 // fixture (1970-01-01T00:00:00Z); the loader shifts them so that the data ends a few minutes before the load.
 //
@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	defaultOut     = "internal/demoagent/sample/demo.otlp.json.gz"
+	defaultOut     = "internal/demosample/demo.otlp.json.gz"
 	semconvFile    = "internal/semconv/VERSION"
 	defaultSemconv = "0.6.0"
 	seed           = 0x7e57ab1e
