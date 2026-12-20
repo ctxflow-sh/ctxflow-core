@@ -181,17 +181,21 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   queues the first execution of each periodic kind and works the queue once; `Runner.Activity` is called with
   `trigger.Kick` on request activity and makes no query: it looks at an in-memory "a step may be due at T" mark that
   the last pass of the queue left, and works the queue when it is due or when the last look is older than five minutes
-  (so a step that another process left when it stopped is found while requests arrive). An idle server makes no query.
+  (so a step that another process left when it stopped is found while requests arrive). While there is activity that
+  costs at most two indexed queries every five minutes (the work of the queue and the look at what is due); an idle
+  server makes none.
   `ctxflow sweep` (all jobs, or the name `runs`) queues the periodic kinds that have none and works what is due, with
   `CTXFLOW_JOBS=off` too. A retry or a periodic
   kind waits for the next activity after its time. `CTXFLOW_JOBS=off` turns `Boot`, `Kick` and `Activity` off; `Start`
   still queues.
 - **Retries** follow the kind's `Retry` (attempts and backoff); after the last one the execution is `failed` with its
   `error` and `attempts`. A failure outside the step (the database was not reachable, the commit failed) goes to the
-  queue's own backoff (5 s doubling to 5 minutes); after eight such tries the execution is closed as `failed` too. A
+  queue's own backoff (5 s doubling to 5 minutes); after eight such tries the execution is closed as `failed` too. Only
+  those failures count against the eight: a retry of the kind, or a wait for a kind this process does not know (a rolling
+  deploy), queues a new row. A
   retry waits for activity after its time, and an execution waiting for its retry is not reported as paused until the
-  backoff and the pause threshold have both passed. If Neon suspends the database while a connection is half open, the
-  step ends at its context deadline (the statement timeout plus ten seconds) and the client drops the connection; the
+  backoff and the pause threshold have both passed. If Neon suspends the database while a connection is half open (not verified against Neon yet; the first real
+  use will exercise it), the step ends at its context deadline (the statement timeout plus ten seconds) and the client drops the connection; the
   step transaction is short, so Postgres releases its locks when it sees the connection gone, and the queue row is
   taken again. Two active executions of one kind and scope cannot exist (a unique index): `Start` returns the
   active one.

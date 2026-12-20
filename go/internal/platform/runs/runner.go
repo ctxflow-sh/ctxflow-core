@@ -35,8 +35,9 @@ const (
 	resumeEvery = 5 * time.Minute
 	// DefaultStepTimeout is the statement timeout of the transaction of a step.
 	DefaultStepTimeout = time.Minute
-	// maxQueueAttempts is how many times a step may fail outside the kind's own retry (the database was not
-	// reachable, the commit failed) before its execution is closed as failed.
+	// maxQueueAttempts is how many times the queue row of a step may fail outside the step (the database was not
+	// reachable, the commit failed) before its execution is closed as failed. A retry of the kind, or a wait for a
+	// kind this process does not know, queues a new row and does not count.
 	maxQueueAttempts = 8
 	// DefaultPausedAfter is how old the heartbeat of a running execution is before it is reported as paused.
 	DefaultPausedAfter = 2 * time.Minute
@@ -465,7 +466,7 @@ func (r *Runner) RunNow(ctx context.Context, kind string, scope Scope, input jso
 // the wait before the step is tried again after a failure (zero after a step that went through).
 func (r *Runner) directStep(ctx context.Context, e *entry, scope Scope, id string, fresh bool, more *bool) (retry time.Duration, err error) {
 	err = r.pool.WithSQLTx(ctx, func(ctx context.Context, c *db.Capture) error {
-		w := &stepWork{r: r, c: c, e: e, id: id, enqueue: func(context.Context, *gue.Job) error { return nil }, direct: fresh}
+		w := &stepWork{r: r, c: c, e: e, id: id, enqueue: func(ctx context.Context, job *gue.Job) error { return r.client.EnqueueTx(ctx, job, c.SQLTx()) }, inline: true, direct: fresh}
 		var res stepResult
 		res, err := w.run(ctx, scope)
 		retry, *more = res.retryIn, res.more

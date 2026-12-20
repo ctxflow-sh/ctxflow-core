@@ -94,7 +94,9 @@ $$;
 -- Deletes up to p_limit finished executions that ended more than p_days days ago, oldest first. It never deletes an
 -- active one, nor the latest finished one (succeeded or failed, by request time) of its kind and scope. Candidates come
 -- from job_execution_finished_idx; the check of the latest one reads the scope index with equality (or IS NULL for the
--- instance), never IS NOT DISTINCT FROM, which cannot use it. Returns how many it deleted.
+-- instance), never IS NOT DISTINCT FROM, which cannot use it. Only the two scopes that exist today are handled (the
+-- instance, and an environment with its tenant, project and environment): a row with a tenant but no environment is
+-- never trimmed, and the scope check of the library does not allow one. Returns how many it deleted.
 CREATE FUNCTION public.ctxflow_job_execution_trim(p_days integer, p_limit integer) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''

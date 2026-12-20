@@ -105,7 +105,7 @@ func closePool(logger *slog.Logger, pool *db.Pool, clock *stopClock) {
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usage = "usage: ctxflow serve | ctxflow openapi [--public] | ctxflow migrate [up|status] | ctxflow sweep [job...] | ctxflow span rebuild [options] | ctxflow oauth-client add|list|disable|remove ..."
+const usage = "usage: ctxflow serve | ctxflow openapi [--public] | ctxflow migrate [up|status] | ctxflow sweep [job...|runs] | ctxflow span rebuild [options] | ctxflow oauth-client add|list|disable|remove ..."
 
 func main() {
 	os.Exit(run(os.Args[1:]))

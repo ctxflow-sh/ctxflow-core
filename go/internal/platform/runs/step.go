@@ -38,6 +38,8 @@ type stepWork struct {
 	id string
 	// enqueue puts the next step in the queue, in the same transaction.
 	enqueue enqueueFunc
+	// inline is set for a step worked outside the queue (RunNow): it queues no next step, the caller goes on.
+	inline bool
 	// direct is set for a step outside the queue (RunNow): there is no queue row to replace, and a periodic kind queues
 	// no successor.
 	direct bool
@@ -69,9 +71,18 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 		r.log.Error("queued step without an execution, dropped", "kind", j.Type)
 		return nil
 	}
+	// A step that waits (a retry, a kind this process does not know) is queued again as a new row, not rescheduled by
+	// gue, so that the error count of a queue row counts only the failures outside the step (see maxQueueAttempts).
+	later := func(after time.Duration) error {
+		job, err := queued(j.Type, args.ExecutionID, time.Now().Add(after))
+		if err != nil {
+			return err
+		}
+		return r.client.EnqueueTx(ctx, job, j.Tx())
+	}
 	e := r.entry(j.Type)
 	if e == nil {
-		return gue.ErrRescheduleJobIn(unknownKindDelay, "kind not registered in this process")
+		return later(unknownKindDelay)
 	}
 	var scope Scope
 	var found bool
@@ -88,12 +99,12 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 	w := &stepWork{r: r, c: c, e: e, id: args.ExecutionID, enqueue: func(ctx context.Context, job *gue.Job) error {
 		return r.client.EnqueueTx(ctx, job, j.Tx())
 	}}
-	if int(j.ErrorCount) >= maxQueueAttempts { // the step keeps failing outside the kind's retry: stop here
+	if int(j.ErrorCount) >= maxQueueAttempts { // the step keeps failing outside the step itself: stop here
 		last := "unknown error"
 		if j.LastError != nil {
 			last = *j.LastError
 		}
-		_, err := w.closeFailed(ctx, scope, int(j.ErrorCount), fmt.Sprintf("the step could not be completed after %d tries: %s", j.ErrorCount, clip(last)))
+		_, err := w.closeFailed(ctx, scope, int(j.ErrorCount), fmt.Sprintf("the queue could not run the step (database or commit failure) after %d tries: %s", j.ErrorCount, clip(last)))
 		return err
 	}
 	res, err := w.run(ctx, scope)
@@ -101,7 +112,7 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 		return err
 	}
 	if res.retryIn > 0 {
-		return gue.ErrRescheduleJobIn(res.retryIn, "step failed")
+		return later(res.retryIn)
 	}
 	return nil
 }
@@ -224,6 +235,9 @@ func (w *stepWork) advance(ctx context.Context, h db.Handle, stored0 *int64, pha
 	s.cursor = out.cursor
 	if err := writeProgress(ctx, h, w.id, s, false); err != nil {
 		return stepResult{}, err
+	}
+	if w.inline {
+		return stepResult{more: true}, nil
 	}
 	job, err := queued(w.e.name, w.id, time.Now())
 	if err != nil {
