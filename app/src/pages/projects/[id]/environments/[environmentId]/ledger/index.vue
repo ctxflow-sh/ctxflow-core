@@ -77,7 +77,7 @@ const urlCursor = computed(() => param("cursor") || undefined);
 const anchor = ref<number | null>(
   urlCursor.value === undefined ? openSeq.value : null,
 );
-/** The window a link carries (`?windowFrom=&windowTo=`, written next to the cursor of a windowed table); null without a valid one. */
+/** The window a link carries (`?windowFrom=&windowTo=`, or `?window=all` for the whole chain, written next to the cursor of a windowed table); null without a valid one. */
 function linkedWindow(): TimeWindow | null {
   const from = isoBound(param("windowFrom"));
   const to = isoBound(param("windowTo"));
@@ -86,6 +86,7 @@ function linkedWindow(): TimeWindow | null {
   return w.from < w.to ? w : null;
 }
 const linked = urlCursor.value === undefined ? null : linkedWindow();
+const linkedWhole = urlCursor.value !== undefined && param("window") === "all";
 /** The window the cursor of the link was made for: a cursor belongs to one window ("" is the whole chain). */
 const cursorWindow = ref(
   linked === null
@@ -272,6 +273,7 @@ const timeline = useLedgerTimeline({
       ? { seq: detailEvent.value.seq, time: detailTime.value }
       : null,
   linked: () => linked,
+  linkedWhole: () => linkedWhole,
   fallback: () => {
     const first = events.value[0];
     return first === undefined ? null : Date.parse(first.receivedAt);
@@ -353,7 +355,7 @@ function go(
     seq?: number | null;
     cursor?: string | null;
     /** The window of a windowed table, written with its cursor; null for the whole chain. */
-    window?: { from: string; to: string } | null;
+    window?: { from: string; to: string } | "all" | null;
   },
   how: "push" | "replace" = "replace",
 ): void {
@@ -366,11 +368,15 @@ function go(
     if (change.cursor === null) delete query.cursor;
     else query.cursor = change.cursor;
     // The window travels with the cursor: no cursor, no window; a cursor of the whole chain has none.
+    delete query.window;
     delete query.windowFrom;
     delete query.windowTo;
-    if (change.cursor !== null && change.window) {
-      query.windowFrom = change.window.from;
-      query.windowTo = change.window.to;
+    const window = change.cursor === null ? null : change.window;
+    if (window === "all") {
+      query.window = "all";
+    } else if (window) {
+      query.windowFrom = window.from;
+      query.windowTo = window.to;
     }
   }
   navigation = router[how]({ query });
@@ -466,7 +472,7 @@ function older(): void {
   if (!next || last === undefined) return;
   edge.value = { cursor: next, seq: last.seq, from: "older" };
   cursorWindow.value = tableKey.value;
-  go({ cursor: next, window: tableBounds.value }, "push");
+  go({ cursor: next, window: tableBounds.value ?? "all" }, "push");
 }
 function newer(): void {
   const next = page.value?.newerCursor;
@@ -474,7 +480,7 @@ function newer(): void {
   if (!next || first === undefined) return;
   edge.value = { cursor: next, seq: first.seq, from: "newer" };
   cursorWindow.value = tableKey.value;
-  go({ cursor: next, window: tableBounds.value }, "push");
+  go({ cursor: next, window: tableBounds.value ?? "all" }, "push");
 }
 
 // Neighbours of the open event.

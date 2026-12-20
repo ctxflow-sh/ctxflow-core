@@ -42,6 +42,8 @@ export interface LedgerTimelineSource {
   fallback: () => number | null;
   /** The window a link asks for (its `windowFrom` and `windowTo`): the first window when there is one. */
   linked: () => TimeWindow | null;
+  /** The link asks for the whole chain (`window=all`): the first window is the whole range, in whole-chain mode. */
+  linkedWhole: () => boolean;
 }
 
 /**
@@ -118,6 +120,7 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
     const r = range.value;
     if (r === null) return;
     const w = clampWindow(next, r);
+    pinned = false;
     place(w, true, covers(w, r));
   }
   const bounds = computed(() =>
@@ -197,6 +200,50 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
   // The window starts around the open event; a later event moves it only when it is too near an edge. A
   // change of the range alone (its end grows with the clock) never moves it.
   let skip: number | null = null;
+  // The window of a link is the user's: the event the link opens never recentres it (until another event
+  // opens or the user moves the window).
+  let pinned = false;
+  let pinnedSeq: number | null = null;
+  /** The first window: the one of the link, else around the open event or the first row. */
+  function placeFirst(
+    r: TimeWindow,
+    placed: number | null,
+    fallback: number | null,
+  ): void {
+    const link = source.linked();
+    const whole = source.linkedWhole();
+    if (link !== null || whole) {
+      const w = clampWindow(whole || link === null ? r : link, r);
+      place(w, true, whole || covers(w, r));
+      pinned = true;
+      return;
+    }
+    const at = placed ?? fallback;
+    if (at === null) return;
+    const w = initialWindow(at, r);
+    place(w, false, covers(w, r));
+  }
+  /** Moves the window to the open event when it is too near an edge (or out of the window). */
+  function followOpen(
+    r: TimeWindow,
+    current: TimeWindow,
+    seq: number,
+    placed: number | null,
+  ): void {
+    if (pinned) {
+      pinnedSeq ??= seq;
+      if (seq === pinnedSeq) return;
+      pinned = false;
+    }
+    if (skip === seq) {
+      skip = null;
+      return;
+    }
+    if (placed !== null && !inMiddle(current, placed)) {
+      const w = centreWindow(current, placed, r);
+      place(w, false, originOf(current)?.whole === true);
+    }
+  }
   watch(
     [range, source.open, source.fallback],
     ([r, open, fallback], previous) => {
@@ -210,28 +257,8 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
         open === null
           ? null
           : spreadTime(shownEvents.value, open.seq, open.time);
-      if (current === null) {
-        const link = source.linked();
-        if (link !== null) {
-          const w = clampWindow(link, r);
-          place(w, true, covers(w, r));
-          return;
-        }
-        const at = placed ?? fallback;
-        if (at === null) return;
-        const w = initialWindow(at, r);
-        place(w, false, covers(w, r));
-        return;
-      }
-      if (open === null) return;
-      if (skip === open.seq) {
-        skip = null;
-        return;
-      }
-      if (placed !== null && !inMiddle(current, placed)) {
-        const w = centreWindow(current, placed, r);
-        place(w, false, originOf(current)?.whole === true);
-      }
+      if (current === null) placeFirst(r, placed, fallback);
+      else if (open !== null) followOpen(r, current, open.seq, placed);
     },
     { immediate: true },
   );
