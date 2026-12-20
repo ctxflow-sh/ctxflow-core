@@ -1,6 +1,8 @@
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
+import type postgres from "postgres";
 import { shiftFixtureToNow } from "./support/harness.ts";
-import type { Tenant } from "./support/seed.ts";
+import { seedSession, type Tenant } from "./support/seed.ts";
+import { E2E_ENV } from "./global-setup.ts";
 import { expect, test } from "./fixtures.ts";
 
 /** What the page reads, as the public API returns it (`listLedgerEvents`, `getLedgerEvent`). */
@@ -1502,4 +1504,364 @@ test("the timeline works on a narrow viewport", async ({
   const after = await windowChangedFrom(page, before);
   expect(spanOf(after)).toBeLessThan(spanOf(before));
   await noHorizontalOverflow(page);
+});
+
+/** The verification the public API returns (`listLedgerVerifications`): the part these tests read. */
+interface Verification {
+  id: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  result: {
+    ok: boolean;
+    checked: number;
+    upTo: number;
+    error: { seq: number; reason: string } | null;
+  } | null;
+}
+
+/**
+ * Holds an ACCESS EXCLUSIVE lock on the ledger table, as the superuser, until the returned function runs: a
+ * verification started meanwhile stays running (phase 1) because its step waits on the lock, so the states of an
+ * active run can be read. The suite runs one worker, so nothing else reads the ledger meanwhile; open the page before
+ * taking it (the table of the page reads the ledger too) and always release it.
+ */
+async function holdLedger(admin: postgres.Sql): Promise<() => Promise<void>> {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let locked!: () => void;
+  const ready = new Promise<void>((resolve) => (locked = resolve));
+  const transaction = admin.begin(async (sql) => {
+    await sql`lock table evidence_event in access exclusive mode`;
+    locked();
+    await held;
+  });
+  await Promise.race([ready, transaction]);
+  return async () => {
+    release();
+    await transaction;
+  };
+}
+
+/** Signs in a member of `tenant` with `role` in `context` (a fresh user). */
+async function signInAs(
+  context: BrowserContext,
+  admin: postgres.Sql,
+  tenant: Tenant,
+  role: "member" | "viewer" | "admin",
+  baseURL: string,
+) {
+  const cookie = await seedSession(
+    admin,
+    tenant,
+    process.env[E2E_ENV.authSecret] ?? "",
+    role,
+  );
+  const [name = "", value = ""] = cookie.split(/=(.*)/s);
+  await context.addCookies([{ name, value, url: baseURL }]);
+}
+
+const verifyStatus = (page: Page) => page.getByTestId("ledger-verify-status");
+const verifyButton = (page: Page) => page.getByTestId("ledger-verify");
+
+const latestVerification = async (page: Page, tenant: Tenant) => {
+  const body = await getJson<{ verifications: Verification[] }>(
+    page,
+    `${apiPath(tenant)}/verifications`,
+  );
+  return body.verifications[0];
+};
+
+test("an owner verifies the chain from the Ledger page: status row with progress, success toast, last result", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  const { head } = await getJson<LedgerPage>(
+    page,
+    `${apiPath(tenant)}/events?limit=1`,
+  );
+  await openLedger(page, tenant);
+
+  // UI-T5-1, UI-T5-4: idle for an owner: the button and "No verification yet".
+  await expect(verifyStatus(page)).toHaveAttribute("data-phase", "idle");
+  await expect(page.getByTestId("ledger-verify-last")).toHaveAttribute(
+    "data-result",
+    "none",
+  );
+  await expect(verifyStatus(page)).toContainText("No verification yet");
+  await expect(verifyButton(page)).toBeEnabled();
+  await expect(verifyButton(page)).toContainText("Verify chain");
+
+  const release = await holdLedger(admin);
+  try {
+    // UI-T5-2: pressing it shows the active state at once and disables the button.
+    await verifyButton(page).click();
+    await expect(verifyStatus(page)).toHaveAttribute(
+      "data-phase",
+      /^(queued|running)$/,
+    );
+    await expect(verifyButton(page)).toContainText("Verifying…");
+    await expect(verifyButton(page)).toBeDisabled();
+    await expect(verifyStatus(page)).toContainText("Verifying…");
+
+    // UI-T5-7: the run is in phase 1 of 3 (the lock holds its first step); the step line and the bar come from it.
+    await expect(verifyStatus(page)).toHaveAttribute("data-phase", "running");
+    await expect(page.getByTestId("ledger-verify-phase")).toContainText(
+      "Step 1 of 3 · Reading the floor and the head",
+    );
+    const bar = page.getByTestId("ledger-verify-progress");
+    await expect(bar).toHaveAttribute("data-phase-index", "1");
+    await expect(bar).toHaveAttribute("data-phase-count", "3");
+    await expect(
+      page.getByRole("progressbar", {
+        name: "Verify chain progress of the current step",
+      }),
+    ).toBeVisible();
+    await expect(page.getByTestId("ledger-verify-message")).toContainText(
+      "It continues if you leave this page.",
+    );
+    // The same run, as the API says: one verification, running, not over.
+    const active = await latestVerification(page, tenant);
+    expect(active?.status).toBe("running");
+    expect(active?.result).toBeNull();
+    // UI-T5-3: pressing again while it is active is not possible (disabled), and no second run exists.
+    expect(
+      (
+        await getJson<{ verifications: Verification[] }>(
+          page,
+          `${apiPath(tenant)}/verifications`,
+        )
+      ).verifications,
+    ).toHaveLength(1);
+  } finally {
+    await release();
+  }
+
+  // UI-T5-18: the success toast, then the idle row with the intact result.
+  const toast = page.getByTestId("ledger-verify-toast-ok");
+  await expect(toast).toBeVisible({ timeout: 30_000 });
+  const shownAt = Date.now();
+  await expect(toast).toContainText(`Chain verified up to event ${head.seq}`);
+  await expect(page.getByTestId("ledger-verify-toast-close")).toBeVisible();
+  await expect(verifyStatus(page)).toHaveAttribute("data-phase", "idle");
+  const last = page.getByTestId("ledger-verify-last");
+  await expect(last).toHaveAttribute("data-result", "ok");
+  await expect(last).toContainText(`intact up to #${head.seq}`);
+  await expect(verifyButton(page)).toBeEnabled();
+  const done = await latestVerification(page, tenant);
+  expect(done?.status).toBe("succeeded");
+  expect(done?.result?.ok).toBe(true);
+  expect(done?.result?.upTo).toBe(head.seq);
+
+  // It closes by itself after 6 s (decision 2): not before about 5 s, and gone by 10 s.
+  await expect(toast).toBeHidden({ timeout: 10_000 });
+  const lived = Date.now() - shownAt;
+  expect(lived).toBeGreaterThanOrEqual(5_000);
+  expect(lived).toBeLessThanOrEqual(10_000);
+  await expect(last).toContainText(`intact up to #${head.seq}`);
+});
+
+test("a member sees a running verification read-only: the status row and no button, limit line or toast", async ({
+  page,
+  context,
+  seed,
+  admin,
+  playwright,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await signInAs(context, admin, tenant, "member", baseURL ?? "");
+  const { head } = await getJson<LedgerPage>(
+    page,
+    `${apiPath(tenant)}/events?limit=1`,
+  );
+  await openLedger(page, tenant);
+
+  // UI-T5-1, UI-T5-16: the member sees the row ("No verification yet") and no button.
+  await expect(verifyStatus(page)).toHaveAttribute("data-phase", "idle");
+  await expect(verifyStatus(page)).toContainText("No verification yet");
+  await expect(verifyButton(page)).toHaveCount(0);
+
+  // An owner starts a verification (through the API) while the ledger is held, so it stays running.
+  const owner = await playwright.request.newContext({
+    baseURL: baseURL ?? "",
+    extraHTTPHeaders: {
+      cookie: await seedSession(
+        admin,
+        tenant,
+        process.env[E2E_ENV.authSecret] ?? "",
+        "owner",
+      ),
+      origin: baseURL ?? "",
+    },
+  });
+  const release = await holdLedger(admin);
+  try {
+    const started = await owner.post(`${apiPath(tenant)}/verifications`);
+    expect(started.status()).toBe(202);
+    // An idle page does not poll: the member sees the run on coming back to the page (client-side navigation).
+    await page.getByTestId("nav-traces").click();
+    await expect(page).toHaveURL(/\/traces/);
+    await page.getByRole("link", { name: "Ledger", exact: true }).click();
+    await expect(verifyStatus(page)).toHaveAttribute("data-phase", "running", {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("ledger-verify-phase")).toContainText(
+      "Step 1 of 3 · Reading the floor and the head",
+    );
+    await expect(page.getByTestId("ledger-verify-progress")).toHaveAttribute(
+      "data-phase-count",
+      "3",
+    );
+    await expect(verifyButton(page)).toHaveCount(0);
+    await expect(page.getByTestId("ledger-verify-limit")).toHaveCount(0);
+  } finally {
+    await release();
+  }
+
+  // The run ends: the row turns to the last result and the member gets no toast, here or later.
+  await expect(verifyStatus(page)).toHaveAttribute("data-phase", "idle", {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId("ledger-verify-last")).toContainText(
+    `intact up to #${head.seq}`,
+  );
+  await page.waitForTimeout(1_500);
+  await expect(page.getByTestId("ledger-verify-toast-ok")).toHaveCount(0);
+  await expect(page.getByTestId("ledger-verify-toast-failure")).toHaveCount(0);
+  await expect(verifyButton(page)).toHaveCount(0);
+  await expect(page.getByTestId("ledger-verify-limit")).toHaveCount(0);
+  await owner.dispose();
+});
+
+test("a failed verification shows a persistent toast on any page that opens the breaking event", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  // No product surface can change a stored event (the ledger is append-only). As the integration suite does, the
+  // test edits the payload of one span event as the superuser with the triggers off: its hash no longer matches.
+  const [target] = await admin<{ seq: number }[]>`
+    select seq::int as seq from evidence_event
+    where environment_id = ${tenant.environmentId} and kind = 'span' order by seq limit 1 offset 3`;
+  if (target === undefined) throw new Error("no span event to edit");
+  await admin.begin(async (sql) => {
+    await sql`set local session_replication_role = replica`;
+    await sql`update evidence_event set payload = jsonb_set(payload, '{span,name}', '"edited"')
+      where environment_id = ${tenant.environmentId} and seq = ${target.seq}`;
+  });
+  await openLedger(page, tenant);
+
+  const release = await holdLedger(admin);
+  try {
+    await verifyButton(page).click();
+    await expect(verifyStatus(page)).toHaveAttribute("data-phase", "running");
+    // UI-T5-17, UI-T5-20: away from the Ledger page (client-side navigation) there is no indicator; the toast
+    // still comes there.
+    await page.getByTestId("nav-traces").click();
+    await expect(page).toHaveURL(/\/traces/);
+    await expect(verifyStatus(page)).toHaveCount(0);
+  } finally {
+    await release();
+  }
+
+  // UI-T5-19: the failure toast names the event and the reason, and stays until it is closed.
+  const toast = page.getByTestId("ledger-verify-toast-failure");
+  await expect(toast).toBeVisible({ timeout: 30_000 });
+  await expect(toast).toContainText(
+    `The chain fails at event ${target.seq}: hash mismatch`,
+  );
+  await expect(page.getByTestId("ledger-verify-toast-close")).toBeVisible();
+  await expect(page.getByTestId("ledger-verify-toast-ok")).toHaveCount(0);
+  await page.waitForTimeout(8_000);
+  await expect(toast).toBeVisible();
+  const failed = await latestVerification(page, tenant);
+  expect(failed?.status).toBe("succeeded");
+  expect(failed?.result?.ok).toBe(false);
+  expect(failed?.result?.error).toEqual({
+    seq: target.seq,
+    reason: "hash mismatch",
+  });
+
+  // UI-T5-21: "View event" closes the toast and opens the breaking event on the Ledger page.
+  await page.getByTestId("ledger-verify-toast-view-event").click();
+  await expect(toast).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/ledger\\?(.*&)?seq=${target.seq}`));
+  await expect(page.getByTestId("ledger-detail")).toBeVisible();
+  await expect(page.getByTestId("ledger-fact-seq")).toHaveText(
+    String(target.seq),
+  );
+  await expect(page.getByTestId("ledger-verify-badge-break")).toContainText(
+    "Chain breaks here",
+  );
+  // The table row of the breaking event carries the red dot.
+  await expect(row(page, target.seq).getByTestId("ledger-dot")).toHaveAttribute(
+    "data-broken",
+    "true",
+  );
+
+  // UI-T5-4, UI-T5-5: the idle row keeps the failed result and opens the same event.
+  const last = page.getByTestId("ledger-verify-last");
+  await expect(verifyStatus(page)).toHaveAttribute("data-phase", "idle");
+  await expect(last).toHaveAttribute("data-result", "failed");
+  await expect(last).toContainText(
+    `failed at event #${target.seq}: hash mismatch`,
+  );
+  await expect(page.getByTestId("ledger-verify-view-event")).toBeVisible();
+});
+
+test("after a full page load of another page the final toast still shows when the run ends", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  const { head } = await getJson<LedgerPage>(
+    page,
+    `${apiPath(tenant)}/events?limit=1`,
+  );
+  await openLedger(page, tenant);
+
+  const release = await holdLedger(admin);
+  try {
+    await verifyButton(page).click();
+    await expect(verifyStatus(page)).toHaveAttribute("data-phase", "running");
+    // UI-T5-20 and the owner decision after the T5 review: a full load (not a client-side navigation) of another
+    // page of the environment follows the active run.
+    await page.goto(
+      `/projects/${tenant.projectId}/environments/${tenant.environmentId}`,
+    );
+    await expect(page.getByTestId("nav-traces")).toBeVisible();
+    await expect(verifyStatus(page)).toHaveCount(0);
+  } finally {
+    await release();
+  }
+
+  await expect(page.getByTestId("ledger-verify-toast-ok")).toContainText(
+    `Chain verified up to event ${head.seq}`,
+    { timeout: 30_000 },
+  );
 });

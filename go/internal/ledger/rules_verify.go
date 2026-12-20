@@ -64,6 +64,21 @@ func NewVerifyState(floor *Floor) *VerifyState {
 	return s
 }
 
+// ResumeVerifyState is the state of a verification that goes on at seq next, after the row whose hash is prev: floor is
+// the retention floor in force (nil: the chain was never cut) and seen the contents stored between the floor and next.
+func ResumeVerifyState(floor *Floor, next int64, prev *string, seen SeenContent) *VerifyState {
+	s := NewVerifyState(floor)
+	s.ExpectedSeq = next
+	s.PrevHash = prev
+	for _, h := range seen.Resources {
+		s.seen[KindResource][h] = true
+	}
+	for _, h := range seen.Scopes {
+		s.seen[KindScope][h] = true
+	}
+	return s
+}
+
 func sameText(a, b *string) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }

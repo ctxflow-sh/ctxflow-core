@@ -61,6 +61,16 @@ func (s *Server) stop() {
 	}
 }
 
+// Kill ends the process at once with SIGKILL, as a crash or a deploy that does not wait would, and waits for it to be
+// gone. The database keeps whatever the process had not committed.
+func (s *Server) Kill() {
+	if s.hasExited() {
+		return
+	}
+	_ = s.cmd.Process.Kill()
+	<-s.exited
+}
+
 // tailBuffer keeps the last 64 KB written to it.
 type tailBuffer struct {
 	mu  sync.Mutex

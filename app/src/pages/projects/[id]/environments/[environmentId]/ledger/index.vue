@@ -9,6 +9,8 @@ import LedgerEnds from "@/components/ledger/LedgerEnds.vue";
 import LedgerHashSearch from "@/components/ledger/LedgerHashSearch.vue";
 import LedgerTimeline from "@/components/ledger/LedgerTimeline.vue";
 import LedgerTable from "@/components/ledger/LedgerTable.vue";
+import LedgerVerifyButton from "@/components/ledger/LedgerVerifyButton.vue";
+import LedgerVerifyStatus from "@/components/ledger/LedgerVerifyStatus.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
@@ -19,6 +21,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useLedgerTimeline } from "@/composables/useLedgerTimeline";
+import { useLedgerVerify } from "@/composables/useLedgerVerify";
+import { viewEventRequest } from "@/composables/useVerifyWatcher";
 import { useQueryParam } from "@/composables/useQueryParam";
 import { useAfterDelay } from "@/composables/useAfterDelay";
 import { useViewBusy } from "@/composables/useViewBusy";
@@ -40,6 +44,11 @@ const queryClient = useQueryClient();
 const param = useQueryParam();
 const reads = useViewReads("Ledger", view);
 const loading = useViewLoading(reads);
+// The verification of the chain: the button, the status row and the toasts of the layout share it.
+const verify = useLedgerVerify({
+  projectId: view.projectId,
+  environmentId: view.environmentId,
+});
 
 /** Rows the page shows as placeholders: the first load, and a page change. */
 const FIRST_PLACEHOLDERS = 6;
@@ -366,6 +375,10 @@ async function openNeighbour(dir: "prev" | "next"): Promise<void> {
   }
 }
 watch(openSeq, () => (neighbour.value = null));
+// "View event" of a toast, while this page is on screen.
+watch(viewEventRequest, (request) => {
+  if (request?.environmentId === view.environmentId) openEvent(request.seq);
+});
 
 // The hash search drives the loading bar of the shell while it asks.
 const shellBar = useViewBusy();
@@ -421,6 +434,7 @@ const link = computed(
     <EdgePage workspace class="min-w-0" data-testid="ledger-page">
       <ViewHeader title="Ledger">
         <LedgerHashSearch v-if="page !== null && !empty" :find="findByHash" />
+        <LedgerVerifyButton v-if="page !== null && !empty" />
       </ViewHeader>
       <SplitView
         :open="openSeq !== null && !empty"
@@ -441,6 +455,7 @@ const link = computed(
             v-if="openSeq !== null"
             :seq="openSeq"
             :event="detailEvent"
+            :broken-seq="verify.brokenSeq"
             :failed="detailFailed"
             :head="page?.head ?? null"
             :floor="page?.floor ?? null"
@@ -504,6 +519,7 @@ const link = computed(
                 :retention-days="retentionDays"
                 @open-head="openHead"
               />
+              <LedgerVerifyStatus v-if="!empty" @view-event="openEvent" />
               <PanelEmpty
                 v-if="empty"
                 variant="centered"
@@ -570,6 +586,7 @@ const link = computed(
                     :rows="rows"
                     :open="openSeq"
                     :placeholder="placeholder"
+                    :broken-seq="verify.brokenSeq"
                     @open="openEvent"
                   />
                   <p

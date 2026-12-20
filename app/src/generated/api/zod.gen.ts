@@ -2536,9 +2536,60 @@ export const zLedgerTimelineBody = z.object({
     to: z.iso.datetime()
 });
 
+export const zLedgerVerificationLimitBody = z.object({
+    perDay: z.int().gte(1).nullable(),
+    resetsAt: z.iso.datetime(),
+    usedToday: z.int().gte(0)
+});
+
+export const zLedgerVerificationNoteBody = z.object({
+    lastSeq: z.int().gte(0)
+});
+
 export const zLedgerVerifyErrorBody = z.object({
     reason: z.string(),
     seq: z.int()
+});
+
+export const zLedgerVerificationResultBody = z.object({
+    checked: z.int().gte(0),
+    error: zLedgerVerifyErrorBody.nullable(),
+    floor: z.int().gte(0).nullable(),
+    floorRaised: z.boolean(),
+    ok: z.boolean(),
+    upTo: z.int().gte(0)
+});
+
+export const zLedgerVerificationBody = z.object({
+    done: z.int().gte(0),
+    error: z.string().nullable(),
+    finishedAt: z.iso.datetime().nullable(),
+    heartbeatAt: z.iso.datetime().nullable(),
+    id: z.string(),
+    note: zLedgerVerificationNoteBody.nullable(),
+    paused: z.boolean(),
+    phase: z.enum([
+        'floor',
+        'chain',
+        'head'
+    ]).nullable(),
+    phaseCount: z.int().gte(0),
+    phaseIndex: z.int().gte(0),
+    requestedAt: z.iso.datetime(),
+    result: zLedgerVerificationResultBody.nullable(),
+    startedAt: z.iso.datetime().nullable(),
+    status: z.enum([
+        'queued',
+        'running',
+        'succeeded',
+        'failed'
+    ]),
+    total: z.int().gte(0).nullable()
+});
+
+export const zLedgerVerificationsBody = z.object({
+    limit: zLedgerVerificationLimitBody,
+    verifications: z.array(zLedgerVerificationBody)
 });
 
 export const zLedgerVerifyBody = z.object({
@@ -4107,6 +4158,29 @@ export const zGetLedgerTimelineQuery = z.object({
 });
 
 export const zGetLedgerTimelineResponse = zLedgerTimelineBody;
+
+export const zListLedgerVerificationsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zListLedgerVerificationsQuery = z.object({
+    limit: z.int().gte(1).lte(50).optional().default(10)
+});
+
+export const zListLedgerVerificationsResponse = zLedgerVerificationsBody;
+
+export const zStartLedgerVerificationPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zStartLedgerVerificationResponse = zLedgerVerificationBody;
+
+export const zGetLedgerVerificationPath = z.object({
+    environmentId: z.string().min(1),
+    verificationId: z.string().min(1)
+});
+
+export const zGetLedgerVerificationResponse = zLedgerVerificationBody;
 
 export const zGetEnvironmentMetricsPath = z.object({
     environmentId: z.string().min(1)

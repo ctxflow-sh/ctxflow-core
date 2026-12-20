@@ -16,6 +16,8 @@ defineProps<{
   open: number | null;
   /** Placeholder rows to show instead of the events while a page is on its way (0: the events). */
   placeholder: number;
+  /** The event where the last verification found the chain broken: its dot is red and its link dashed. */
+  brokenSeq?: number | null;
 }>();
 const emit = defineEmits<{ open: [seq: number] }>();
 
@@ -115,6 +117,8 @@ const GUTTER =
           <td
             :class="[
               GUTTER,
+              brokenSeq === row.event.seq &&
+                'before:border-dashed before:border-destructive!',
               'border-b border-border',
               i === 0 && 'before:top-1/2',
               i === rows.length - 1 && 'before:bottom-1/2',
@@ -122,11 +126,14 @@ const GUTTER =
           >
             <span
               :class="[
-                'absolute top-1/2 left-3 -mt-[5px] size-2.5 rounded-full border-[1.5px] border-primary',
-                open === row.event.seq
-                  ? 'bg-primary shadow-[0_0_24px_var(--primary)]'
-                  : 'bg-card',
+                'absolute top-1/2 left-3 -mt-[5px] size-2.5 rounded-full border-[1.5px]',
+                brokenSeq === row.event.seq
+                  ? 'border-destructive bg-destructive'
+                  : open === row.event.seq
+                    ? 'border-primary bg-primary shadow-[0_0_24px_var(--primary)]'
+                    : 'border-primary bg-card',
               ]"
+              :data-broken="brokenSeq === row.event.seq ? 'true' : undefined"
               :data-open="open === row.event.seq ? 'true' : undefined"
               data-testid="ledger-dot"
             />

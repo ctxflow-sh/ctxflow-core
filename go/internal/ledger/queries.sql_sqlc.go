@@ -37,6 +37,54 @@ func (q *Queries) AddMonthSpans(ctx context.Context, arg AddMonthSpansParams) er
 	return err
 }
 
+const chainContentSeen = `-- name: ChainContentSeen :many
+SELECT kind, content_hash
+FROM evidence_event
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
+  AND kind IN ('resource', 'scope') AND seq > $4::bigint AND seq <= $5::bigint
+`
+
+type ChainContentSeenParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	AfterSeq      int64
+	ToSeq         int64
+}
+
+type ChainContentSeenRow struct {
+	Kind        string
+	ContentHash string
+}
+
+// The resource and scope contents stored in the seq range (after_seq, to_seq]: what a verification that resumes has
+// already seen. Only these two kinds are read, by the partial content index.
+func (q *Queries) ChainContentSeen(ctx context.Context, arg ChainContentSeenParams) ([]ChainContentSeenRow, error) {
+	rows, err := q.db.Query(ctx, chainContentSeen,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.AfterSeq,
+		arg.ToSeq,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChainContentSeenRow
+	for rows.Next() {
+		var i ChainContentSeenRow
+		if err := rows.Scan(&i.Kind, &i.ContentHash); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const chainFloor = `-- name: ChainFloor :one
 SELECT seq, hash, received_at
 FROM evidence_chain_floor
@@ -134,6 +182,78 @@ func (q *Queries) ChainPage(ctx context.Context, arg ChainPageParams) ([]ChainPa
 	var items []ChainPageRow
 	for rows.Next() {
 		var i ChainPageRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.Kind,
+			&i.ReceivedAt,
+			&i.EventTime,
+			&i.TraceID,
+			&i.SpanID,
+			&i.ContentHash,
+			&i.Payload,
+			&i.Hash,
+			&i.PrevHash,
+			&i.RedactedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const chainRange = `-- name: ChainRange :many
+SELECT seq, kind, received_at, event_time, trace_id, span_id, content_hash, payload, hash, prev_hash, redacted_at
+FROM evidence_event
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
+  AND seq > $4::bigint AND seq <= $5::bigint
+ORDER BY seq
+LIMIT $6::int
+`
+
+type ChainRangeParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	AfterSeq      int64
+	ToSeq         int64
+	PageSize      int32
+}
+
+type ChainRangeRow struct {
+	Seq         int64
+	Kind        string
+	ReceivedAt  time.Time
+	EventTime   *time.Time
+	TraceID     *string
+	SpanID      *string
+	ContentHash string
+	Payload     []byte
+	Hash        string
+	PrevHash    *string
+	RedactedAt  *time.Time
+}
+
+// The next rows of a chain after a seq, by seq, up to and including to_seq: one step of a background verification.
+func (q *Queries) ChainRange(ctx context.Context, arg ChainRangeParams) ([]ChainRangeRow, error) {
+	rows, err := q.db.Query(ctx, chainRange,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.AfterSeq,
+		arg.ToSeq,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChainRangeRow
+	for rows.Next() {
+		var i ChainRangeRow
 		if err := rows.Scan(
 			&i.Seq,
 			&i.Kind,
