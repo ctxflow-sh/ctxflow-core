@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -170,6 +170,8 @@ type setupOutput struct {
 	Hint        string `json:"hint"`
 	Error       string `json:"error,omitempty"`
 	Code        string `json:"code,omitempty"`
+	// Warnings are problems that did not stop the setup.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // setupDeps are the services that `setup` calls, built like the server builds them but with no route and no
@@ -251,9 +253,10 @@ func (d *setupDeps) setupAdmin(ctx context.Context, a setupArgs, out *setupOutpu
 	}
 	out.Admin.ID, out.Admin.Email, out.Admin.Password = session.User.ID, session.User.Email, a.password
 	out.Hint = "Add " + a.email + " to CTXFLOW_INSTANCE_ADMINS of the server to use the instance-admin routes. The secrets above are shown once."
-	// The sign-up opened a session that nobody gets the token of: drop it, so no dead credential stays.
+	// The sign-up opened a session that nobody gets the token of: drop it, so no dead credential stays. It is only
+	// clean-up: a failure is a warning, and the steps go on.
 	if err := d.accounts.SignOut(ctx, session.Token); err != nil {
-		return session.User, atStep("admin session", err)
+		out.Warnings = append(out.Warnings, "the session opened by the sign-up could not be deleted: "+errorLine(err))
 	}
 	return session.User, nil
 }
@@ -449,11 +452,25 @@ func setupCodeOf(err error) string {
 	return codeStepFailed
 }
 
+// jsonRequested reports whether args ask for --json, also as --json=<bool>, when the flags could not be parsed.
+func jsonRequested(args []string) bool {
+	for _, arg := range args {
+		name, value, hasValue := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+		if name != "json" || !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if on, err := strconv.ParseBool(value); !hasValue || (err == nil && on) {
+			return true
+		}
+	}
+	return false
+}
+
 // runSetupCommand is the `ctxflow setup` subcommand: it returns the exit code.
 func runSetupCommand(ctx context.Context, args []string, getenv func(string) string, out, errOut io.Writer) int {
 	a, err := parseSetupArgs(args)
 	if err != nil {
-		a.json = slices.Contains(args, "--json") || slices.Contains(args, "-json")
+		a.json = jsonRequested(args)
 		return reportSetup(a, &setupOutput{}, coded(codeInvalidInput, err), out, errOut)
 	}
 	if a.help {
@@ -481,6 +498,9 @@ func reportSetup(a setupArgs, result *setupOutput, runErr error, out, errOut io.
 		printSetupJSON(result, out)
 	case result.Admin.ID != "":
 		printSetupText(result, out)
+	}
+	for _, w := range result.Warnings {
+		say(errOut, "setup: warning: %s\n", w)
 	}
 	if runErr == nil {
 		return exitOK
@@ -517,11 +537,13 @@ type setupFailureOut struct {
 }
 
 func printSetupJSON(result *setupOutput, out io.Writer) {
-	var doc any = result
+	var b []byte
+	var err error
 	if result.Admin.ID == "" {
-		doc = setupFailureOut{Error: result.Error, Code: result.Code}
+		b, err = json.MarshalIndent(setupFailureOut{Error: result.Error, Code: result.Code}, "", "  ")
+	} else {
+		b, err = json.MarshalIndent(result, "", "  ")
 	}
-	b, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		say(out, "{\"error\":%q,\"code\":%q}\n", err.Error(), codeStepFailed)
 		return
