@@ -1,7 +1,8 @@
 # Git hooks (https://lefthook.dev). `pnpm install` installs them; skip them in an emergency with `LEFTHOOK=0 git commit`.
 # They only touch the staged files and never run tests: CI runs the full checks.
 pre-commit:
-  parallel: true
+  # One job after the other: the go and go-integration jobs both run golangci-lint, which refuses to run twice at once.
+  parallel: false
   jobs:
     - name: web
       group:

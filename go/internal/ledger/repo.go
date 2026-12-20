@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
 
@@ -186,4 +187,16 @@ func readHead(ctx context.Context, tx db.TenantTx, c Context) (Head, error) {
 		return Head{}, fmt.Errorf("ledger: read head: %w", err)
 	}
 	return Head(row), nil
+}
+
+// verifyTimeoutMessage is what a verification that ran past the statement timeout tells the caller.
+const verifyTimeoutMessage = "The chain is too long to verify in one request; the check ran past the time limit"
+
+// verifyTimeout turns a statement timeout into the declared UNAVAILABLE, keeping err for the log; any other error
+// passes through.
+func verifyTimeout(err error) error {
+	if db.IsStatementTimeout(err) {
+		return errors.Join(apierr.New(apierr.Unavailable, verifyTimeoutMessage), err)
+	}
+	return err
 }

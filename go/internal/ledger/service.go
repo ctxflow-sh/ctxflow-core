@@ -153,13 +153,28 @@ type Verification struct {
 // Verify checks the chain from its retention floor to its head in one snapshot: gapless seq, prev_hash links, hashes,
 // the columns derived from the payloads, that every span references a resource and a scope stored earlier (and still
 // stored), and the head. It reads the whole remaining chain and writes nothing.
-func (s *Service) Verify(ctx context.Context, tenantID, limitProjectID, environmentID string) (out Verification, err error) {
+//
+// admit runs once the environment is known to exist for the caller and before any of the chain is read: an error from
+// it (a usage limit) stops the verification. A nil admit admits. A check that runs past the statement timeout fails
+// with UNAVAILABLE and a message that says the chain is too long to verify in one request.
+func (s *Service) Verify(ctx context.Context, tenantID, limitProjectID, environmentID string, admit func(ctx context.Context) error) (out Verification, err error) {
+	if admit != nil {
+		// Resolve the environment first, in its own short transaction: no unit is taken for a 404.
+		err = db.WithEnvironment(ctx, s.pool, tenantID, limitProjectID, environmentID, db.EnvironmentOptions{Snapshot: true},
+			func(context.Context, db.TenantTx, db.Environment) error { return nil })
+		if err == nil {
+			err = admit(ctx)
+		}
+		if err != nil {
+			return Verification{}, err
+		}
+	}
 	err = db.WithEnvironment(ctx, s.pool, tenantID, limitProjectID, environmentID, db.EnvironmentOptions{Snapshot: true},
 		func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 			out, err = verifyChain(ctx, tx, Context{TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID})
 			return err
 		})
-	return out, err
+	return out, verifyTimeout(err)
 }
 
 func verifyChain(ctx context.Context, tx db.TenantTx, c Context) (Verification, error) {

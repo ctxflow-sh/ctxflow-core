@@ -58,8 +58,9 @@ func (e entitlementsBody) withoutDates(t *testing.T) entitlementsBody {
 	return e
 }
 
-// freeNoLimits is what an instance with no named limit and no cert answers.
-var freeNoLimits = entitlementsBody{Plan: "free", Features: []featureBody{}, Limits: map[string]float64{}}
+// freeNoLimits is what an instance with no named limit configured and no cert answers: only the limits that have a
+// default (verify.per_day) appear, with their effective value.
+var freeNoLimits = entitlementsBody{Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"verify.per_day": 20}}
 
 // entSuite is what the cases of TestEntitlements share.
 type entSuite struct {
@@ -146,10 +147,10 @@ func assertNotAMember(t *testing.T, r harness.Resp) {
 }
 
 func (es *entSuite) overHTTP(t *testing.T) {
-	t.Run("free plan: limits come from the named-limit env vars, none when unset", func(t *testing.T) {
+	t.Run("free plan: limits come from the named-limit env vars, a limit with a default always, the others only when set", func(t *testing.T) {
 		harness.Equal(t, "plain", entitlements(t, es.plain, es.plainCookie), freeNoLimits)
 		limited := freeNoLimits
-		limited.Limits = map[string]float64{"spans.per_month": 1000, "spans.hard_cap_factor": 1.5, "export.per_day": 3}
+		limited.Limits = map[string]float64{"spans.per_month": 1000, "spans.hard_cap_factor": 1.5, "export.per_day": 3, "verify.per_day": 20}
 		harness.Equal(t, "limited", entitlements(t, es.limited, es.limitedCookie), limited)
 	})
 	t.Run("requireFeature fails closed: 403 feature_not_licensed on the free plan", func(t *testing.T) {
