@@ -320,7 +320,11 @@ func assertOnlyVerifyCounter(t *testing.T, tenantID string, before harness.Tenan
 
 // lockLedger holds an ACCESS EXCLUSIVE lock on evidence_event, as the superuser, until the test ends or unlock runs:
 // a read of the ledger waits on it, so the chain check runs into the request statement timeout whatever the length of
-// the chain. Nothing else the request reads (session, organization, usage counter) touches that table.
+// the chain. Nothing else the request reads (session, organization, usage counter) touches that table. Trade-off: a
+// plain read of the ledger blocks on nothing narrower (row locks do not stop reads, and a long chain would cost
+// thousands of rows of ingest), so the lock is on the whole table. It only reaches this package's tests, which run one
+// after another: every package works on its own copy of the database. Keep the window short: take it right before the
+// call under test and release it right after.
 func lockLedger(t *testing.T) (unlock func()) {
 	t.Helper()
 	ctx := context.Background()
@@ -360,6 +364,7 @@ func (l *ledgerSuite) defaultLimit(t *testing.T) {
 	before := harness.SnapshotTenant(t, tenant.TenantID)
 	over := l.verify(t, cookie, tenant)
 	harness.AssertCode(t, over, http.StatusTooManyRequests, "RATE_LIMITED")
+	harness.Equal(t, "Retry-After of the 429", over.Header.Get("Retry-After"), "")
 	harness.AssertUnchanged(t, tenant.TenantID, before)
 }
 
@@ -387,6 +392,7 @@ func (l *ledgerSuite) limit(t *testing.T) {
 	start := time.Now()
 	over := l.verify(t, cookieA, a)
 	harness.AssertCode(t, over, http.StatusTooManyRequests, "RATE_LIMITED")
+	harness.Equal(t, "Retry-After of the 429", over.Header.Get("Retry-After"), "")
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("the refused call took %v: it waited on the ledger", elapsed)
 	}
@@ -418,8 +424,8 @@ func (l *ledgerSuite) timeout(t *testing.T) {
 	if !e.Defined {
 		t.Errorf("UNAVAILABLE is not declared by verifyEvidenceChain: %s", r.Body)
 	}
-	if e.Message == "" {
-		t.Errorf("the error carries no message: %s", r.Body)
+	if msg := strings.ToLower(e.Message); !strings.Contains(msg, "too long") || !strings.Contains(msg, "one request") {
+		t.Errorf("the message does not say the chain is too long to verify in one request: %q", e.Message)
 	}
 	if elapsed := time.Since(start); elapsed < 900*time.Millisecond {
 		t.Errorf("answered after %v: it did not wait for the statement timeout", elapsed)
@@ -427,5 +433,7 @@ func (l *ledgerSuite) timeout(t *testing.T) {
 	unlock()
 	harness.Equal(t, "ledger rows", harness.Events(t, tenant), rows)
 	// the chain is intact: without the lock the same call verifies it
+	harness.Equal(t, "counter after the timeout (the 503 used one unit)", verifiesToday(t, tenant.TenantID), new(1))
 	harness.Equal(t, "verify after the lock", harness.OKExact[harness.VerifyBody](t, l.verify(t, cookie, tenant)), harness.VerifyBody{OK: true, Checked: 3})
+	harness.Equal(t, "counter after the second verify", verifiesToday(t, tenant.TenantID), new(2))
 }
