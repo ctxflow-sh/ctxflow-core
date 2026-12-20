@@ -1,0 +1,204 @@
+import { refDebounced } from "@vueuse/core";
+import { computed, ref, watch } from "vue";
+import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
+import { spreadTime } from "@/lib/ledger-lanes";
+import {
+  centreWindow,
+  clampWindow,
+  inMiddle,
+  initialWindow,
+  queryBounds,
+  type TimeWindow,
+} from "@/lib/ledger-timeline";
+import {
+  getLedgerTimelineOptions,
+  listLedgerEventsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
+
+/** Buckets of the overview, and of the window (for its density). */
+const OVERVIEW_BUCKETS = 180;
+const WINDOW_BUCKETS = 100;
+/** The most events the API returns in one read. */
+const EVENTS_LIMIT = 100;
+/** The wait after the last move of the window before it is read: a drag asks once, not at every pixel. */
+const SETTLE_MS = 200;
+/** The overview runs this far past now, so an event that has just arrived is inside it. */
+const END_MARGIN_MS = 60_000;
+
+/** What the timeline of the ledger page asks of the page. */
+export interface LedgerTimelineSource {
+  reads: ViewReads;
+  environmentId: string;
+  /** The retention start: undefined until the page has read it, null when the chain is kept whole. */
+  retentionFrom: () => string | null | undefined;
+  /** The event open in the detail with the time it was received; null when none is open or it is still loading. */
+  open: () => { seq: number; time: number } | null;
+  /** The time the window centres on when no event is open (the first row of the table). */
+  fallback: () => number | null;
+}
+
+/**
+ * The state of the timeline of the ledger: the kept range, the window of the lanes (where it starts
+ * and how it follows the open event) and the reads that fill it: the overview of the whole range,
+ * and the buckets and events of the window.
+ */
+export function useLedgerTimeline(source: LedgerTimelineSource) {
+  const { reads, environmentId } = source;
+  const path = { environmentId };
+  const end =
+    Math.ceil((Date.now() + END_MARGIN_MS) / END_MARGIN_MS) * END_MARGIN_MS;
+
+  // Without a retention the range starts at the oldest readable event: `at=1` lands on it.
+  const oldest = useWindowRead(reads, {
+    query: () => listLedgerEventsOptions({ path, query: { at: 1, limit: 1 } }),
+    enabled: () => source.retentionFrom() === null,
+    secondary: true,
+  });
+  const start = computed<number | null>(() => {
+    const retention = source.retentionFrom();
+    if (retention === undefined) return null;
+    const iso = retention ?? oldest.data.value?.events[0]?.receivedAt;
+    return iso === undefined ? null : Date.parse(iso);
+  });
+  const range = computed<TimeWindow | null>(() =>
+    start.value !== null && start.value < end
+      ? { from: start.value, to: end }
+      : null,
+  );
+
+  const overviewRead = useWindowRead(reads, {
+    query: () => {
+      const r = range.value ?? { from: end - 1, to: end };
+      const bounds = queryBounds(r);
+      return getLedgerTimelineOptions({
+        path,
+        query: { ...bounds, buckets: OVERVIEW_BUCKETS },
+      });
+    },
+    enabled: () => range.value !== null,
+    secondary: true,
+  });
+
+  const win = ref<TimeWindow | null>(null);
+  const settled = refDebounced(win, SETTLE_MS);
+  function setWindow(next: TimeWindow): void {
+    const r = range.value;
+    if (r !== null) win.value = clampWindow(next, r);
+  }
+  const bounds = computed(() =>
+    settled.value === null ? null : queryBounds(settled.value),
+  );
+  const bucketsRead = useWindowRead(reads, {
+    query: () =>
+      getLedgerTimelineOptions({
+        path,
+        query: {
+          ...(bounds.value ?? queryBounds({ from: 0, to: 1 })),
+          buckets: WINDOW_BUCKETS,
+        },
+      }),
+    enabled: () => bounds.value !== null,
+    secondary: true,
+  });
+  const eventsRead = useWindowRead(reads, {
+    query: () =>
+      listLedgerEventsOptions({
+        path,
+        query: {
+          ...(bounds.value ?? queryBounds({ from: 0, to: 1 })),
+          limit: EVENTS_LIMIT,
+        },
+      }),
+    enabled: () => bounds.value !== null,
+    secondary: true,
+  });
+
+  // The window starts around the open event; a later event moves it only when it is too near an edge.
+  let skip: number | null = null;
+  watch(
+    [range, source.open, source.fallback],
+    ([r, open, fallback]) => {
+      if (r === null) return;
+      const current = win.value;
+      const placed =
+        open === null
+          ? null
+          : spreadTime(
+              eventsRead.data.value?.events ?? [],
+              open.seq,
+              open.time,
+            );
+      if (current === null) {
+        const at = placed ?? fallback;
+        if (at !== null) win.value = initialWindow(at, r);
+        return;
+      }
+      if (open === null) return;
+      if (skip === open.seq) {
+        skip = null;
+        return;
+      }
+      if (placed !== null && !inMiddle(current, placed)) {
+        win.value = centreWindow(current, placed, r);
+      }
+    },
+    { immediate: true },
+  );
+
+  const recorded = computed(() => {
+    const buckets = bucketsRead.data.value?.buckets;
+    return buckets === undefined
+      ? null
+      : buckets.reduce((sum, b) => sum + b.events, 0);
+  });
+  const waiting = computed(
+    () =>
+      win.value !== null &&
+      (win.value !== settled.value ||
+        bucketsRead.status.value === "pending" ||
+        eventsRead.status.value === "pending"),
+  );
+  const loadingOverview = computed(
+    () =>
+      range.value !== null &&
+      overviewRead.data.value === undefined &&
+      overviewRead.error.value === null,
+  );
+  const failed = computed(
+    () =>
+      [overviewRead, bucketsRead, eventsRead, oldest].find(
+        (r) => r.error.value !== null,
+      ) !== undefined,
+  );
+
+  return {
+    range,
+    window: win,
+    setWindow,
+    /** The next move of the window came from the lanes: the opened event does not recentre it. */
+    skipRecentre: (seq: number) => (skip = seq),
+    overview: computed(() => overviewRead.data.value?.buckets ?? null),
+    windowBuckets: computed(() => bucketsRead.data.value?.buckets ?? []),
+    events: computed(() => eventsRead.data.value?.events ?? []),
+    recorded,
+    /** A read of the window or the overview is on its way. */
+    busy: computed(() => waiting.value || loadingOverview.value),
+    /** Nothing of the timeline has been read yet. */
+    skeleton: computed(
+      () =>
+        !failed.value &&
+        (range.value === null ||
+          win.value === null ||
+          loadingOverview.value ||
+          bucketsRead.data.value === undefined),
+    ),
+    failed,
+    retry: async (): Promise<void> => {
+      await Promise.all(
+        [overviewRead, bucketsRead, eventsRead, oldest]
+          .filter((r) => r.error.value !== null)
+          .map((r) => r.refresh()),
+      );
+    },
+  };
+}

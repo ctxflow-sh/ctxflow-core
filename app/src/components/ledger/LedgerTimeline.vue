@@ -1,0 +1,203 @@
+<script setup lang="ts">
+/**
+ * The timeline card of the ledger page: the overview of the whole kept chain with the brush, the
+ * bar (zoom, range and scale of the window), the lanes with the chain thread and a help footer.
+ * It holds no data of its own: the page reads and passes the window, and this asks it to move.
+ */
+import { formatDate } from "#shared/format-time";
+import { computed, ref } from "vue";
+import LedgerKindGlyph from "@/components/ledger/LedgerKindGlyph.vue";
+import LedgerLanes from "@/components/ledger/LedgerLanes.vue";
+import LedgerOverview from "@/components/ledger/LedgerOverview.vue";
+import { Button } from "@/components/ui/button";
+import {
+  MIN_SPAN_MS,
+  centreWindow,
+  rangeLabel,
+  scaleLabel,
+  zoomWindow,
+  type TimeWindow,
+} from "@/lib/ledger-timeline";
+import { BLOCK_GAP_PX, spreadTime, type LaneView } from "@/lib/ledger-lanes";
+import type { LedgerTimelineBucketBody } from "@/generated/api/types.gen";
+
+const props = defineProps<
+  LaneView & {
+    /** The overview buckets; null while they are read. */
+    overview: LedgerTimelineBucketBody[] | null;
+    windowBuckets: LedgerTimelineBucketBody[];
+    retentionFrom: string | null;
+    retentionDays: number | null;
+  }
+>();
+const emit = defineEmits<{
+  "update:window": [TimeWindow];
+  open: [seq: number];
+  step: [direction: "prev" | "next"];
+}>();
+
+/** The longest window "Zoom to event" opens, ms. */
+const EVENT_ZOOM_MAX_MS = 60_000;
+const width = ref(0);
+const span = computed(() => props.window.to - props.window.from);
+const atMin = computed(() => span.value <= MIN_SPAN_MS * 1.0001);
+const atMax = computed(
+  () => span.value >= (props.range.to - props.range.from) * 0.9999,
+);
+const centre = computed(() => (props.window.from + props.window.to) / 2);
+
+function zoom(factor: number): void {
+  emit(
+    "update:window",
+    zoomWindow(props.window, factor, centre.value, props.range),
+  );
+}
+function whole(): void {
+  emit("update:window", { ...props.range });
+}
+/** A window where the events of the millisecond of the open event show as blocks, the event in the middle. */
+function zoomToEvent(): void {
+  const ms = props.openTime;
+  if (ms === null || props.openSeq === null) return;
+  const at = spreadTime(props.events, props.openSeq, ms);
+  const sameMs = props.events.filter(
+    (e) => Date.parse(e.receivedAt) === ms,
+  ).length;
+  const room = Math.max(sameMs, 3) * BLOCK_GAP_PX;
+  const next = Math.min(
+    EVENT_ZOOM_MAX_MS,
+    Math.max(MIN_SPAN_MS, (width.value || 900) / room),
+  );
+  emit(
+    "update:window",
+    centreWindow({ from: at, to: at + next }, at, props.range),
+  );
+}
+</script>
+
+<template>
+  <div class="mx-4 mt-3">
+    <section
+      class="overflow-hidden rounded-xl border border-border bg-card"
+      aria-label="Ledger timeline"
+      :aria-busy="skeleton"
+      data-testid="ledger-timeline"
+    >
+      <LedgerOverview
+        :range="range"
+        :buckets="overview"
+        :window="window"
+        :skeleton="skeleton"
+        @update:window="emit('update:window', $event)"
+      />
+      <div
+        class="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-y border-border bg-muted/55 px-3 py-2 text-xs"
+        data-testid="ledger-bar"
+      >
+        <div
+          v-if="skeleton"
+          class="h-7 w-48 animate-pulse rounded-lg bg-muted motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <template v-else>
+          <div class="inline-flex gap-1.5" role="group" aria-label="Zoom">
+            <Button
+              variant="outline"
+              size="xs"
+              aria-label="Zoom in"
+              :disabled="atMin"
+              data-testid="ledger-zoom-in"
+              @click="zoom(0.5)"
+              >+</Button
+            >
+            <Button
+              variant="outline"
+              size="xs"
+              aria-label="Zoom out"
+              :disabled="atMax"
+              data-testid="ledger-zoom-out"
+              @click="zoom(2)"
+              >−</Button
+            >
+            <Button
+              variant="outline"
+              size="xs"
+              data-testid="ledger-zoom-all"
+              @click="whole"
+              >Whole chain</Button
+            >
+            <Button
+              v-if="openSeq !== null && openTime !== null"
+              variant="outline"
+              size="xs"
+              data-testid="ledger-zoom-event"
+              @click="zoomToEvent"
+              >Zoom to event</Button
+            >
+          </div>
+          <span
+            class="text-foreground tabular-nums"
+            data-testid="ledger-range"
+            >{{ rangeLabel(window) }}</span
+          >
+          <span class="text-muted-foreground" data-testid="ledger-scale">{{
+            scaleLabel(window, width || 900)
+          }}</span>
+          <span
+            class="ml-auto hidden items-center gap-3 text-muted-foreground lg:inline-flex"
+            aria-hidden="true"
+          >
+            <span class="inline-flex items-center gap-1.5"
+              ><LedgerKindGlyph kind="span" /> Event</span
+            >
+            <span class="inline-flex items-center gap-1.5"
+              ><LedgerKindGlyph kind="span" erased /> Erased</span
+            >
+            <span class="inline-flex items-center gap-1.5"
+              ><span
+                class="inline-block w-[18px] border-t-[1.5px] border-primary"
+              />
+              Chain link</span
+            >
+          </span>
+        </template>
+      </div>
+      <LedgerLanes
+        :window="window"
+        :range="range"
+        :events="events"
+        :recorded="recorded"
+        :buckets="windowBuckets"
+        :open-seq="openSeq"
+        :open-time="openTime"
+        :broken-seq="brokenSeq"
+        :head-seq="headSeq"
+        :floor="floor"
+        :at-chain-start="atChainStart"
+        :loading="loading"
+        :skeleton="skeleton"
+        @update:window="emit('update:window', $event)"
+        @open="emit('open', $event)"
+        @step="emit('step', $event)"
+        @resize="width = $event"
+      />
+      <p
+        class="hidden flex-wrap gap-x-4 border-t border-border px-3 py-2 text-xs text-muted-foreground md:flex"
+      >
+        The line joins each event to the next by seq. Drag the lanes or the
+        window to move in time, wheel or + − to zoom, ← → to open the previous
+        or next event.
+      </p>
+    </section>
+    <p
+      v-if="retentionFrom !== null"
+      class="pt-1.5 text-xs text-muted-foreground"
+      data-testid="ledger-overview-note"
+    >
+      The overview starts at {{ formatDate(retentionFrom) }}: older events were
+      removed by the retention{{
+        retentionDays === null ? "" : ` of ${retentionDays} days`
+      }}.
+    </p>
+  </div>
+</template>
