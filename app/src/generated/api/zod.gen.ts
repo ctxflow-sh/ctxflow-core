@@ -4123,7 +4123,7 @@ export const zListLedgerEventsPath = z.object({
 });
 
 export const zListLedgerEventsQuery = z.object({
-    limit: z.int().gte(1).lte(100).optional().default(50),
+    limit: z.int().gte(1).lte(500).optional().default(50),
     at: z.int().gte(1).optional(),
     atTime: z.iso.datetime().optional(),
     from: z.iso.datetime().optional(),

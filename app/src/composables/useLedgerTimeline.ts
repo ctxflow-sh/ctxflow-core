@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
 import { spreadTime } from "@/lib/ledger-lanes";
 import {
+  DENSE_LIMIT,
   centreWindow,
   clampWindow,
   inMiddle,
@@ -22,8 +23,8 @@ import {
 /** Buckets of the overview, and of the window (for its density). */
 const OVERVIEW_BUCKETS = 180;
 const WINDOW_BUCKETS = 100;
-/** The most events the API returns in one read. */
-const EVENTS_LIMIT = 100;
+/** The most events the API returns in one read: a window of up to this many events draws its marks. */
+const EVENTS_LIMIT = DENSE_LIMIT;
 /** The wait after the last move of the window before it is read: a drag asks once, not at every pixel. */
 const SETTLE_MS = 200;
 /** The overview runs this far past now, so an event that has just arrived is inside it. */
@@ -100,6 +101,19 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
   const bounds = computed(() =>
     settled.value === null ? null : queryBounds(settled.value),
   );
+  /**
+   * The window the events table follows: the settled window while it covers less than the whole kept
+   * range, else null (the table pages the whole chain). The end of the range is `END_MARGIN_MS` past now,
+   * so a window that reaches within that margin of it has every event.
+   */
+  const tableWindow = computed<TimeWindow | null>(() => {
+    const w = settled.value;
+    const r = range.value;
+    if (w === null || r === null) return null;
+    return w.from <= r.from && w.to >= r.to - END_MARGIN_MS ? null : w;
+  });
+  /** The window moved and its reads have not started yet (the debounce is running). */
+  const settling = computed(() => win.value !== settled.value);
   const bucketsRead = useWindowRead(reads, {
     query: () =>
       getLedgerTimelineOptions({
@@ -160,9 +174,14 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
   let skip: number | null = null;
   watch(
     [range, source.open, source.fallback],
-    ([r, open, fallback]) => {
+    ([r, open, fallback], previous) => {
+      const [lastRange, lastOpen] = previous;
       if (r === null) return;
       const current = win.value;
+      // Once placed, the window follows the open event or the range, not the rows of the table.
+      const sameOpen =
+        open?.seq === lastOpen?.seq && open?.time === lastOpen?.time;
+      if (current !== null && r === lastRange && sameOpen) return;
       const placed =
         open === null
           ? null
@@ -213,6 +232,10 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
   return {
     range,
     window: win,
+    /** The window the reads follow: the one that stayed still for the debounce. */
+    settled,
+    settling,
+    tableWindow,
     setWindow,
     /** The next move of the window came from the lanes: the opened event does not recentre it. */
     skipRecentre: (seq: number) => (skip = seq),

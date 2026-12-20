@@ -81,7 +81,7 @@ type TimelineBody struct {
 
 type eventsInput struct {
 	EnvironmentID string              `path:"environmentId" minLength:"1" doc:"The environment."`
-	Limit         int32               `query:"limit" default:"50" minimum:"1" maximum:"100" doc:"Events per page."`
+	Limit         int32               `query:"limit" default:"50" minimum:"1" maximum:"500" doc:"Events per page."`
 	At            api.Optional[int64] `query:"at" minimum:"1" doc:"Start the page at this seq and go to older events."`
 	AtTime        string              `query:"atTime" format:"date-time" doc:"Start the page at the first event received at or after this time and go to older events."`
 	From          string              `query:"from" format:"date-time" doc:"Only events received at or after this time."`

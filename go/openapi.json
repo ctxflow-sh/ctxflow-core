@@ -23210,7 +23210,7 @@
             "schema": {
               "default": 50,
               "description": "Events per page.",
-              "maximum": 100,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }

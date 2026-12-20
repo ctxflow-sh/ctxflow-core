@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useEventListener, useMediaQuery, useTitle } from "@vueuse/core";
-import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
+import type { LedgerEventsPageBody } from "@/generated/api/types.gen";
+import {
+  computed,
+  nextTick,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import EdgePage from "@/components/app/EdgePage.vue";
 import LedgerDetail from "@/components/ledger/LedgerDetail.vue";
@@ -32,6 +40,11 @@ import { errorStatus } from "@/lib/errors";
 import { parseSeq, withGaps } from "@/lib/ledger";
 import { readableEventQuery } from "@/lib/ledger-reads";
 import {
+  queryBounds,
+  rangeLabel,
+  type TimeWindow,
+} from "@/lib/ledger-timeline";
+import {
   findLedgerEventOptions,
   getEnvironmentSettingsOptions,
   listLedgerEventsOptions,
@@ -53,21 +66,48 @@ const verify = useLedgerVerify({
 /** Rows the page shows as placeholders: the first load, and a page change. */
 const FIRST_PLACEHOLDERS = 6;
 const PAGE_PLACEHOLDERS = 8;
+/** A change of the table window this soon after a move of the user came from that move (the read waits 200 ms). */
+const USER_MOVE_MS = 1000;
 /** From this width the detail has room next to the list and the head opens by itself. */
 const wide = useMediaQuery("(min-width: 768px)");
 
 // The event open in the detail (`?seq=`) and the page of the table (`?cursor=`).
 const openSeq = computed(() => parseSeq(param("seq")));
-const cursor = computed(() => param("cursor") || undefined);
+const urlCursor = computed(() => param("cursor") || undefined);
 /** The event the table page starts at when the link has no cursor: set by a link with `?seq=` and by opening an event the page lacks. */
 const anchor = ref<number | null>(
-  cursor.value === undefined ? openSeq.value : null,
+  urlCursor.value === undefined ? openSeq.value : null,
+);
+/** The window the cursor of the link was made for: a cursor belongs to one window ("" is the whole chain). */
+const cursorWindow = ref("");
+/** The window the table follows (the timeline window, narrower than the whole chain), as its read bounds. */
+const followedWindow = ref<TimeWindow | null>(null);
+const tableBounds = computed(() =>
+  followedWindow.value === null ? null : queryBounds(followedWindow.value),
+);
+const tableKey = computed(() =>
+  tableBounds.value === null
+    ? ""
+    : `${tableBounds.value.from}/${tableBounds.value.to}`,
+);
+/** The cursor of the link, when it was made for the window the table follows now. */
+const cursor = computed(() =>
+  cursorWindow.value === tableKey.value ? urlCursor.value : undefined,
 );
 
-/** What the table page asks for: the cursor of the link, else the page that starts at the anchor, else the head. */
-function pageQuery(): { cursor?: string; at?: number } {
-  if (cursor.value !== undefined) return { cursor: cursor.value };
-  return anchor.value === null ? {} : { at: anchor.value };
+/**
+ * What the table page asks for: the window of the timeline, then the cursor of the link, else the page that
+ * starts at the anchor, else the newest page.
+ */
+function pageQuery(): {
+  from?: string;
+  to?: string;
+  cursor?: string;
+  at?: number;
+} {
+  const bounds = tableBounds.value ?? {};
+  if (cursor.value !== undefined) return { ...bounds, cursor: cursor.value };
+  return anchor.value === null ? bounds : { ...bounds, at: anchor.value };
 }
 
 const listRead = useWindowRead(reads, {
@@ -84,8 +124,18 @@ const detailRead = useWindowRead(reads, {
   secondary: true,
 });
 
-const page = computed(() => listRead.data.value ?? null);
-const events = computed(() => page.value?.events ?? []);
+// The chain-wide parts of the answer (head, floor, retention) stay on screen when a later read of the table
+// fails, so the timeline and the ends line do not disappear with it.
+const lastPage = shallowRef<LedgerEventsPageBody | null>(null);
+watch(
+  () => listRead.data.value,
+  (data) => {
+    if (data !== undefined && data !== null) lastPage.value = data;
+  },
+  { immediate: true },
+);
+const page = computed(() => listRead.data.value ?? lastPage.value);
+const events = computed(() => listRead.data.value?.events ?? []);
 /** The edge of the page the user came from: the first or last `seq` of that page, for the gap row between the two. */
 const edge = ref<{
   cursor: string;
@@ -97,12 +147,14 @@ const rows = computed(() => {
   if (p === null) return [];
   const cameFrom = edge.value?.cursor === cursor.value ? edge.value : null;
   // The head page starts at the head; the oldest page ends at the floor when only a floor cut the chain.
+  // Inside a window the newest and oldest pages end at the window, not at the chain: no gap row there.
+  const whole = tableBounds.value === null;
   let above: number | null = null;
-  if (p.newerCursor === null) above = p.head.seq + 1;
+  if (p.newerCursor === null) above = whole ? p.head.seq + 1 : null;
   else if (cameFrom?.from === "older") above = cameFrom.seq;
   let below: number | null = null;
   if (p.olderCursor === null)
-    below = p.retentionFrom === null ? (p.floor?.seq ?? 0) : null;
+    below = whole && p.retentionFrom === null ? (p.floor?.seq ?? 0) : null;
   else if (cameFrom?.from === "newer") below = cameFrom.seq;
   return withGaps(p.events, { above, below });
 });
@@ -125,9 +177,20 @@ const settings = useQuery(
 const retentionDays = computed(
   () => settings.data.value?.ledgerRetentionDays ?? null,
 );
-/** A page is on its way over one already shown. */
+/** A page is on its way over one already shown, or the window it follows is still moving. */
 const paging = computed(
-  () => page.value !== null && listRead.status.value === "pending",
+  () =>
+    page.value !== null &&
+    (listRead.status.value === "pending" || timeline.settling.value),
+);
+/** The window has no readable event. */
+const windowEmpty = computed(
+  () =>
+    tableBounds.value !== null &&
+    page.value !== null &&
+    events.value.length === 0 &&
+    !paging.value &&
+    listRead.status.value === "success",
 );
 // Like every loading part, the placeholder rows wait: a quick page shows none.
 const pagingLate = useAfterDelay(() => paging.value);
@@ -180,6 +243,10 @@ const timeline = useLedgerTimeline({
     return first === undefined ? null : Date.parse(first.receivedAt);
   },
 });
+// The timeline reads after the table (it starts from the table's first row), so the table follows its window here.
+watch(timeline.tableWindow, (w) => (followedWindow.value = w), {
+  immediate: true,
+});
 /** The wait of the timeline reads, after the shared delay: the lanes and the loading bar show it. */
 const timelineLate = useAfterDelay(() => timeline.busy.value);
 /** The window the card draws before the first one is known. */
@@ -194,6 +261,21 @@ watch(page, () => timeline.refreshEnd());
 useEventListener(document, "visibilitychange", () => {
   if (document.visibilityState === "visible") timeline.refreshEnd();
 });
+// The window moved by the user shows the newest page of the new window; one moved to follow the open event
+// (a recentre, the first window) shows the page that starts at that event.
+let lastUserMove = 0;
+/** The window the user asked for (the lanes, the brush, the keys): the table starts again at its newest page. */
+function moveWindow(next: TimeWindow): void {
+  lastUserMove = Date.now();
+  anchor.value = null;
+  if (urlCursor.value !== undefined) go({ cursor: null });
+  timeline.setWindow(next);
+}
+watch(tableKey, () => {
+  if (Date.now() - lastUserMove < USER_MOVE_MS) return;
+  if (openSeq.value !== null) anchor.value = openSeq.value;
+  if (urlCursor.value !== undefined) go({ cursor: null });
+});
 // The flag that keeps the window still after an open from the lanes lasts for that event only.
 watch(openSeq, (seq) => timeline.keepSkipFor(seq));
 watch(detailFailed, (failed) => {
@@ -203,7 +285,13 @@ watch(detailFailed, (failed) => {
 const showRetentionNote = computed(() => {
   const p = page.value;
   const last = events.value.at(-1);
-  if (p === null || last === undefined || p.olderCursor !== null) return false;
+  if (
+    p === null ||
+    last === undefined ||
+    p.olderCursor !== null ||
+    tableBounds.value !== null
+  )
+    return false;
   return p.floor !== null || (p.retentionFrom !== null && last.seq > 1);
 });
 useTitle(() => `Ledger · ${view.environmentName.value} · ctxflow`);
@@ -321,6 +409,7 @@ function older(): void {
   const last = events.value.at(-1);
   if (!next || last === undefined) return;
   edge.value = { cursor: next, seq: last.seq, from: "older" };
+  cursorWindow.value = tableKey.value;
   go({ cursor: next }, "push");
 }
 function newer(): void {
@@ -328,6 +417,7 @@ function newer(): void {
   const first = events.value[0];
   if (!next || first === undefined) return;
   edge.value = { cursor: next, seq: first.seq, from: "newer" };
+  cursorWindow.value = tableKey.value;
   go({ cursor: next }, "push");
 }
 
@@ -508,9 +598,9 @@ const link = computed(
                 >
               </AlertDescription>
             </Alert>
-            <template v-else-if="page === null">
+            <template v-if="page === null">
               <div
-                v-if="loading.skeleton.value"
+                v-if="loading.skeleton.value && listRead.error.value === null"
                 aria-busy="true"
                 data-testid="ledger-loading"
               >
@@ -584,7 +674,7 @@ const link = computed(
                   :lookup-failed="tableLookupFailed"
                   :loading="timelineLate"
                   :skeleton="timeline.skeleton.value"
-                  @update:window="timeline.setWindow"
+                  @update:window="moveWindow"
                   @open="openFromLanes"
                   @step="(direction) => void stepFromLanes(direction)"
                   @retry="timeline.retry()"
@@ -597,8 +687,40 @@ const link = computed(
                     it.
                   </p>
                 </div>
-                <div class="px-4" :aria-busy="paging">
+                <div
+                  v-if="followedWindow !== null"
+                  class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 text-xs text-muted-foreground"
+                  data-testid="ledger-table-window"
+                >
+                  <p>
+                    Showing the events of the timeline window
+                    <span class="tabular-nums">{{
+                      rangeLabel(followedWindow)
+                    }}</span>
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="ml-auto"
+                    data-testid="ledger-table-window-all"
+                    @click="moveWindow(timelineRange)"
+                    >Show the whole chain</Button
+                  >
+                </div>
+                <div
+                  v-if="listRead.error.value === null"
+                  class="px-4"
+                  :aria-busy="paging"
+                >
+                  <p
+                    v-if="windowEmpty"
+                    class="py-6 text-center text-sm text-muted-foreground"
+                    data-testid="ledger-table-window-empty"
+                  >
+                    No event recorded in this window.
+                  </p>
                   <LedgerTable
+                    v-else
                     :rows="rows"
                     :open="openSeq"
                     :placeholder="placeholder"

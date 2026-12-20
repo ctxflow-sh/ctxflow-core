@@ -19,7 +19,7 @@ export interface TimeWindow {
 /** The narrowest window: far below the millisecond the API stores. */
 export const MIN_SPAN_MS = 0.05;
 /** The lanes draw each event up to this many in the window (the page size limit of the API). */
-export const DENSE_LIMIT = 100;
+export const DENSE_LIMIT = 500;
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;

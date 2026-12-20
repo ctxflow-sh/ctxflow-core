@@ -84,7 +84,10 @@ const GUTTER =
       </tr>
     </tbody>
     <tbody v-else>
-      <template v-for="(row, i) in rows" :key="i">
+      <template
+        v-for="(row, i) in rows"
+        :key="row.type === 'gap' ? `gap-${row.from}` : row.event.seq"
+      >
         <tr v-if="row.type === 'gap'" class="h-[30px]" data-testid="ledger-gap">
           <td
             :class="[
