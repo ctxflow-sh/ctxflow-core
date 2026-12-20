@@ -40,7 +40,7 @@ type stepWork struct {
 	enqueue enqueueFunc
 	// inline is set for a step worked outside the queue (RunNow): it queues no next step, the caller goes on.
 	inline bool
-	// direct is set for a step outside the queue (RunNow): there is no queue row to replace, and a periodic kind queues
+	// direct is set when the execution was started by RunNow: its queue row is only a rescue, and a periodic kind queues
 	// no successor.
 	direct bool
 }

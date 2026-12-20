@@ -191,14 +191,13 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
 - **Retries** follow the kind's `Retry` (attempts and backoff); after the last one the execution is `failed` with its
   `error` and `attempts`. A failure outside the step (the database was not reachable, the commit failed) goes to the
   queue's own backoff (5 s doubling to 5 minutes); after eight such tries the execution is closed as `failed` too. Only
-  those failures count against the eight: a retry of the kind, or a wait for a kind this process does not know (a rolling
-  deploy), queues a new row. A
-  retry waits for activity after its time, and an execution waiting for its retry is not reported as paused until the
-  backoff and the pause threshold have both passed. If Neon suspends the database while a connection is half open (not verified against Neon yet; the first real
-  use will exercise it), the step ends at its context deadline (the statement timeout plus ten seconds) and the client drops the connection; the
-  step transaction is short, so Postgres releases its locks when it sees the connection gone, and the queue row is
-  taken again. Two active executions of one kind and scope cannot exist (a unique index): `Start` returns the
-  active one.
+  those failures count against the eight: a retry of the kind, or a wait for a kind this process does not know (a
+  rolling deploy), queues a new row. A retry waits for activity after its time, and an execution waiting for its retry
+  is not reported as paused until the backoff and the pause threshold have both passed. If Neon suspends the database
+  while a connection is half open (not verified against Neon yet; the first real use will exercise it), the step ends
+  at its context deadline (the statement timeout plus ten seconds) and the client drops the connection; the step
+  transaction is short, so Postgres releases its locks when it sees the connection gone, and the queue row is taken
+  again. Two active executions of one kind and scope cannot exist (a unique index): `Start` returns the active one.
 - **History.** The periodic kind `runs.history` deletes the finished executions older than `CTXFLOW_JOBS_HISTORY_DAYS`
   (default 90), 1000 per step, never an active one and never the latest finished one (succeeded or failed) of each
   kind and scope. It reads the oldest finished rows by their own index. The purge of an environment, a project
