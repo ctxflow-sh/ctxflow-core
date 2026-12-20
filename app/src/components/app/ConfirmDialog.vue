@@ -63,7 +63,7 @@ const matches = computed(
 const nameInput = ref<InstanceType<typeof Input> | null>(null);
 /** A typed-name dialog opens on its field; the others keep the alert dialog default (Cancel). */
 function focusName(event: Event): void {
-  const el = nameInput.value?.$el;
+  const el: unknown = nameInput.value?.$el;
   if (props.expected === undefined || !(el instanceof HTMLElement)) return;
   event.preventDefault();
   // After the primitive's own move to Cancel (next tick).

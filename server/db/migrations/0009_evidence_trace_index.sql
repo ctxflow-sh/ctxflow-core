@@ -1,1 +1,0 @@
-CREATE INDEX "evidence_event_chain_trace_seq_idx" ON "evidence_event" USING btree ("tenant_id","project_id","environment_id","trace_id","seq");

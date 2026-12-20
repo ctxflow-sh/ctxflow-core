@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Conversation header (M3): the conversation name, then who, which agent, when, how long, how many
+ * Conversation header: the conversation name, then who, which agent, when, how long, how many
  * turns and the issue icons of the whole conversation. The conversation and trace ids are behind one popover with
  * copy buttons: never inline.
  */
@@ -9,12 +9,6 @@ import { RouterLink } from "vue-router";
 import { computed } from "vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { Fingerprint } from "@lucide/vue";
-import type { SpanLink } from "#shared/trace-read";
-import type {
-  AgentRef,
-  ConversationTopics,
-  OmissionCounts,
-} from "#shared/agent-read";
 import { displayName } from "#shared/display-name";
 import CopyId from "@/components/app/CopyId.vue";
 import IssueIcons from "@/components/views/IssueIcons.vue";
@@ -25,6 +19,12 @@ import {
 } from "@/components/ui/popover";
 import { formatDateTime, formatSeconds } from "@/lib/format";
 import { spanTo } from "@/lib/trace-links";
+import type {
+  AnalyticsAgentRef as AgentRef,
+  AnalyticsConversationTopics as ConversationTopics,
+  AnalyticsOmissionCounts as OmissionCounts,
+  TraceSpanLink as SpanLink,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   user: string | null;
@@ -79,7 +79,7 @@ const duration = computed(() =>
 
 <template>
   <header
-    class="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-border bg-card px-4 py-3"
+    class="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-1 border-b border-border px-3.5 py-2"
     data-testid="conversation-header"
   >
     <div class="min-w-0 basis-full sm:basis-0 sm:flex-1">

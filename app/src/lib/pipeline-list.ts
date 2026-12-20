@@ -4,6 +4,10 @@
  */
 import { PIPELINE_GROUP_BYS, type PipelineGroupBy } from "#shared/pipelines";
 
+/** What "did not get through" means: shown next to the count of a run, a group and the Health figure. */
+export const NOT_THROUGH_HINT =
+  "Inputs of a failed step that no output was derived from and that no later successful run of the same step took. They never reached the next stage.";
+
 /** URL params of the search and the filters; they are the query params of the API of the same name. */
 export const PIPELINE_FILTER_KEYS = [
   "q",

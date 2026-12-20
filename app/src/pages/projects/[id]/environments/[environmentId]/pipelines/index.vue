@@ -4,6 +4,8 @@
  * filter and keyset paging, or the same runs grouped by pipeline, worker, status or day with each group
  * opening to its runs. The state is in the URL.
  */
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
 import {
@@ -15,9 +17,12 @@ import {
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import ChipGroup from "@/components/views/ChipGroup.vue";
 import LinkTabs from "@/components/views/LinkTabs.vue";
 import NotInstrumented from "@/components/views/NotInstrumented.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
+import Panel from "@/components/views/Panel.vue";
+import Toolbar from "@/components/views/Toolbar.vue";
 import PipelineFilters from "@/components/views/PipelineFilters.vue";
 import PipelineRunGroups from "@/components/views/PipelineRunGroups.vue";
 import PipelineRunList from "@/components/views/PipelineRunList.vue";
@@ -36,9 +41,12 @@ import { useQueryParam } from "@/composables/useQueryParam";
 import { useUrlCursor } from "@/composables/useUrlCursor";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
 import { isLocalZone } from "#shared/format-time";
 import { PIPELINE_GROUP_BYS } from "#shared/pipelines";
+import {
+  getPipelineFacetsOptions,
+  listPipelineRunsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const PAGE_SIZE = 20;
 const STATUSES = [
@@ -157,6 +165,17 @@ const groupTabs = computed(() => [
     to: { query: queryWith({ groupBy: g }) },
   })),
 ]);
+/** Filters in use (the status and the grouping are tabs of the bar): the number on the Filters button below `md`. */
+const activeFilters = computed(() => {
+  const f = filters.value;
+  return [
+    f.q,
+    f.name,
+    f.worker,
+    f.step,
+    f.artifactKind !== "" && f.artifactRef !== "" ? "artifact" : "",
+  ].filter((v) => v !== "").length;
+});
 const clearTo = computed(() => ({
   query: queryWith({
     status: undefined,
@@ -178,22 +197,20 @@ const {
   refresh,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.pipelines.list.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...sliceQuery.value,
+    listPipelineRunsOptions({
+      path: { environmentId: env.environmentId },
+      query: {
         groupBy: groupBy.value ?? undefined,
         cursor: groupBy.value === null ? pager.cursor.value : undefined,
         limit: PAGE_SIZE,
+        ...sliceQuery.value,
       },
     }),
 });
 // The filter options fill in when they arrive: the list does not wait for them.
 const { data: facets } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.pipelines.facets.queryOptions({
-      input: { environmentId: env.environmentId },
-    }),
+    getPipelineFacetsOptions({ path: { environmentId: env.environmentId } }),
   secondary: true,
 });
 const loading = useViewLoading(reads);
@@ -221,7 +238,7 @@ const hasResults = computed(() =>
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto max-w-6xl">
+    <EdgePage workspace>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -241,20 +258,25 @@ const hasResults = computed(() =>
         :keys="env.keys.value"
         @check="env.recheck"
       >
-        <ViewError v-if="error" what="the pipeline runs" @retry="refresh()" />
-        <ListSkeleton v-else-if="loading.skeleton.value && !page" />
+        <ViewError
+          v-if="error"
+          class="m-3"
+          what="the pipeline runs"
+          @retry="refresh()"
+        />
+        <ListSkeleton v-else-if="loading.skeleton.value && !page" class="p-3" />
         <NotInstrumented
           v-else-if="page && !page.instrumented"
+          class="m-3"
           testid="pipelines-not-instrumented"
         />
-        <BusyRegion v-else-if="page" v-bind="loading.region.value">
-          <div class="mb-3 flex flex-col gap-3">
-            <PipelineFilters
-              :model-value="filters"
-              :facets="facets ?? null"
-              @update:model-value="setFilters"
-            />
-            <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <BusyRegion
+          v-else-if="page"
+          class="flex min-h-0 flex-1 flex-col"
+          v-bind="loading.region.value"
+        >
+          <Toolbar :active-count="activeFilters">
+            <template #leading>
               <LinkTabs
                 :tabs="statusTabs"
                 :current="status ?? 'all'"
@@ -262,69 +284,75 @@ const hasResults = computed(() =>
                 testid="pipeline-status-filter"
                 item-testid="pipeline-status-"
               />
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs whitespace-nowrap text-muted-foreground"
-                  >Group by</span
-                >
-                <LinkTabs
-                  class="flex-wrap"
-                  :tabs="groupTabs"
-                  :current="groupBy ?? 'none'"
-                  label="Group by"
-                  testid="pipeline-group-by"
-                  item-testid="pipeline-group-by-"
-                />
-              </div>
-            </div>
-          </div>
-          <template v-if="groupPage !== null && groupBy !== null">
-            <PipelineRunGroups
-              v-if="hasResults"
-              :groups="groupPage.groups"
-              :group-by="groupBy"
-              :open="openGroups"
-              :environment-id="env.environmentId"
-              :query="sliceQuery"
+            </template>
+            <template #filters="{ inSheet }">
+              <PipelineFilters
+                :model-value="filters"
+                :facets="facets ?? null"
+                :in-sheet="inSheet"
+                @update:model-value="setFilters"
+              />
+            </template>
+            <template #trailing>
+              <span class="text-xs whitespace-nowrap text-muted-foreground"
+                >Group by</span
+              >
+              <ChipGroup
+                :options="groupTabs"
+                :current="groupBy ?? 'none'"
+                label="Group by"
+                testid="pipeline-group-by"
+                item-testid="pipeline-group-by-"
+              />
+            </template>
+          </Toolbar>
+          <Panel scroll>
+            <template v-if="groupPage !== null && groupBy !== null">
+              <PipelineRunGroups
+                v-if="hasResults"
+                :groups="groupPage.groups"
+                :group-by="groupBy"
+                :open="openGroups"
+                :environment-id="env.environmentId"
+                :query="sliceQuery"
+                :row-to="rowTo"
+                @toggle="toggleGroup"
+              />
+              <p
+                v-if="groupPage.groupsTruncated"
+                class="px-3 py-2 text-xs text-muted-foreground"
+                data-testid="pipeline-groups-truncated"
+              >
+                Only the newest groups are shown.
+              </p>
+            </template>
+            <PipelineRunList
+              v-else-if="rows.length > 0"
+              :rows="rows"
               :row-to="rowTo"
-              @toggle="toggleGroup"
             />
-            <p
-              v-if="groupPage.groupsTruncated"
-              class="mt-2 text-xs text-muted-foreground"
-              data-testid="pipeline-groups-truncated"
+            <PanelEmpty
+              v-if="!hasResults && filtered"
+              class="flex flex-wrap items-center gap-x-3"
+              data-testid="pipelines-no-results"
             >
-              Only the newest groups are shown.
-            </p>
-          </template>
-          <PipelineRunList
-            v-else-if="rows.length > 0"
-            :rows="rows"
-            :row-to="rowTo"
-          />
-          <p
-            v-if="!hasResults && filtered"
-            class="flex flex-wrap items-center gap-x-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-            data-testid="pipelines-no-results"
-          >
-            No pipeline runs match these filters.
-            <RouterLink
-              :to="clearTo"
-              class="text-primary underline-offset-2 hover:underline"
-              data-testid="pipelines-clear-filters"
-              >Clear filters</RouterLink
-            >
-          </p>
-          <p
-            v-else-if="!hasResults"
-            class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-            data-testid="pipelines-empty"
-          >
-            No pipeline runs in the window.
-          </p>
+              No pipeline runs match these filters.
+              <RouterLink
+                :to="clearTo"
+                class="text-primary underline-offset-2 hover:underline"
+                data-testid="pipelines-clear-filters"
+                >Clear filters</RouterLink
+              >
+            </PanelEmpty>
+            <PanelEmpty v-else-if="!hasResults" data-testid="pipelines-empty">
+              No pipeline runs in the window.
+            </PanelEmpty>
+          </Panel>
           <PaginationBar
             v-if="
               groupPage === null && (rows.length > 0 || pager.hasNewer.value)
             "
+            docked
             :noun="rows.length === 1 ? 'run' : 'runs'"
             :shown="rows.length"
             :has-newer="pager.hasNewer.value"
@@ -335,6 +363,6 @@ const hasResults = computed(() =>
           />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

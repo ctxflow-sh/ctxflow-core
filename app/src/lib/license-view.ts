@@ -1,10 +1,19 @@
 /** View helpers of the license screens. The server resolves the state; the UI only shows it. */
 import { z } from "zod";
 import { errorReason, errorStatus } from "@/lib/errors";
-import type { LicenseState } from "#shared/license";
+import type { LicenseStatusBody } from "@/generated/api/types.gen";
+
+type LicenseState = LicenseStatusBody["state"];
+
+/** The license the instance holds now, which a confirmed activation replaces. */
+export interface CurrentLicense {
+  state: LicenseState;
+  plan: string | null;
+  exp: number | null;
+}
 
 /** A paid feature: internal name plus its display label. */
-export interface LicenseFeature {
+interface LicenseFeature {
   name: string;
   label: string;
 }

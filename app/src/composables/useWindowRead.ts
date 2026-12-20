@@ -5,6 +5,7 @@ import {
   type QueryFunction,
   type QueryFunctionContext,
   type QueryKey,
+  type SkipToken,
 } from "@tanstack/vue-query";
 import {
   computed,
@@ -235,25 +236,25 @@ function readStatus(
   return query.status.value === "error" ? "error" : "idle";
 }
 
-/** The options of one read: what `orpc.<domain>.<procedure>.queryOptions({ input })` returns. */
-interface WindowQuery<T> {
-  queryKey: QueryKey;
-  queryFn: QueryFunction<T, QueryKey>;
+/** The options of one read: what a generated `<operation>Options({ path, query })` returns. */
+interface WindowQuery<T, K extends QueryKey> {
+  queryKey: MaybeRefOrGetter<K>;
+  queryFn?: QueryFunction<T, K> | SkipToken;
 }
 
 /**
- * One read of a view over a window of time (the oRPC `queryOptions` of a procedure, with the
- * range in its input). It does not block the page: the page renders at once and shows its loading
+ * One read of a view over a window of time (the generated query options of an operation, with the
+ * range in its parameters). It does not block the page: the page renders at once and shows its loading
  * state. The answer is cached by procedure + input, so going back to a range just left shows its
  * data with no request. The request keeps running when the page is left (the answer is waiting
  * in the cache when the user comes back); it stops on the user's Cancel, when the page asks for
  * another query, or on `refresh`. `data` changes together for every read of the view (never two
  * ranges at once).
  */
-export function useWindowRead<T>(
+export function useWindowRead<T, K extends QueryKey = QueryKey>(
   reads: ViewReads,
   options: {
-    query: MaybeRefOrGetter<WindowQuery<T>>;
+    query: MaybeRefOrGetter<WindowQuery<T, K>>;
     /** Fills in later: the view does not wait for it (no skeleton, no progress). */
     secondary?: boolean;
     /** False while the view does not show what this read is for (another tab): no request, no data. */
@@ -270,8 +271,8 @@ export function useWindowRead<T>(
   const active = computed(
     () => toValue(options.enabled) !== false && reads.env.ready.value,
   );
-  let frozen: WindowQuery<T> | null = null;
-  const built = computed<WindowQuery<T>>(() => {
+  let frozen: WindowQuery<T, K> | null = null;
+  const built = computed<WindowQuery<T, K>>(() => {
     // Held while a range is put back: the key moves once, to its final value.
     if (reads.hold.value && frozen !== null) return frozen;
     frozen = toValue(options.query);
@@ -280,7 +281,7 @@ export function useWindowRead<T>(
   // The state of the environment is part of the key: what was read before its first data is
   // stale after it, and a read still on its way must not be joined across that change.
   const queryKey = computed<QueryKey>(() => [
-    ...built.value.queryKey,
+    ...toValue(built.value.queryKey),
     reads.env.state.value,
   ]);
   const key = computed(() => JSON.stringify(queryKey.value));
@@ -324,9 +325,13 @@ export function useWindowRead<T>(
         try {
           // Not `{ ...ctx }`: reading the `signal` getter of the context makes query-core cancel
           // (and revert) the query when its last observer leaves, losing the answer.
-          const value = await built.value.queryFn({
+          const fetchPage = built.value.queryFn;
+          if (typeof fetchPage !== "function") {
+            throw new Error("A window read needs a query function");
+          }
+          const value = await fetchPage({
             client: ctx.client,
-            queryKey: built.value.queryKey,
+            queryKey: toValue(built.value.queryKey),
             meta: ctx.meta,
             signal: entry.controller.signal,
           });

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Members and pending invitations of the active organization. */
-import { useQueryClient } from "@tanstack/vue-query";
+import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -18,13 +18,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useAuthClient } from "@/composables/useAuthClient";
+import {
+  cancelInvitation,
+  inviteMember,
+  leaveOrganization,
+  removeMember as removeMemberRequest,
+  transferOrganizationOwnership,
+  updateMemberRole,
+} from "@/generated/api/sdk.gen";
 import { useFullOrganization } from "@/composables/useFullOrganization";
 import { useOrganizationChange } from "@/composables/useOrganizationChange";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
+import { copyText } from "@/lib/clipboard";
 import { errorMessage, errorStatus } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import { invitationLink } from "@/lib/invitation-link";
+import { authProvidersQueryOptions } from "@/lib/query-client";
 import { emailError } from "@/lib/validation";
 import type { MemberRow } from "@/lib/account-data";
 import {
@@ -36,6 +45,18 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { parseOrgRole, ROLE_DESCRIPTIONS, type OrgRole } from "#shared/access";
+import EdgePage from "@/components/app/EdgePage.vue";
+import PageNote from "@/components/app/PageNote.vue";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 
 useTitle("Members · ctxflow");
 
@@ -50,6 +71,10 @@ const query = useFullOrganization();
 const organization = computed(() => query.data.value ?? null);
 const refresh = () =>
   queryClient.invalidateQueries({ queryKey: ["full-organization"] });
+
+const { data: providers } = useQuery(authProvidersQueryOptions());
+/** The invitation just created, when the instance cannot mail it: its link is shown to be sent by hand. */
+const createdLink = ref<{ email: string; url: string } | null>(null);
 
 const email = ref("");
 const role = ref<OrgRole>("viewer");
@@ -94,9 +119,8 @@ const changeRole = (member: MemberRow, role: OrgRole) =>
   run(
     member,
     () =>
-      useAuthClient().organization.updateMemberRole({
-        memberId: member.id,
-        role,
+      updateMemberRole({
+        body: { memberId: member.id, role },
       }),
     "Could not change the role.",
     "Role updated.",
@@ -105,8 +129,7 @@ const changeRole = (member: MemberRow, role: OrgRole) =>
 const removeMember = (member: MemberRow) =>
   run(
     member,
-    () =>
-      useAuthClient().organization.removeMember({ memberIdOrEmail: member.id }),
+    () => removeMemberRequest({ body: { memberIdOrEmail: member.id } }),
     "Could not remove the member.",
     "Member removed.",
   );
@@ -116,7 +139,10 @@ const transferOwnership = (member: MemberRow) =>
     member,
     async () => {
       try {
-        await orpc.org.transferOwnership.call({ memberId: member.id });
+        await transferOrganizationOwnership({
+          body: { memberId: member.id },
+          throwOnError: true,
+        });
         return { error: null };
       } catch (error) {
         return { error };
@@ -132,7 +158,7 @@ async function leave(): Promise<void> {
   const organizationName = organization.value?.name ?? "the organization";
   const left = await run(
     null,
-    () => useAuthClient().organization.leave({ organizationId }),
+    () => leaveOrganization({ body: { organizationId } }),
     "Could not leave the organization.",
     null, // said once, after the page change
   );
@@ -160,14 +186,21 @@ async function invite(): Promise<void> {
     return;
   }
   pending.value = true;
-  const { error } = await useAuthClient().organization.inviteMember({
-    email: email.value.trim(),
-    role: role.value,
+  const invitedEmail = email.value.trim();
+  createdLink.value = null;
+  const { data, error } = await inviteMember({
+    body: { email: invitedEmail, role: role.value },
   });
   pending.value = false;
   if (error) {
     toast.error(errorMessage(error, "Could not send the invitation."));
     return;
+  }
+  if (providers.value && !providers.value.mail) {
+    createdLink.value = {
+      email: invitedEmail,
+      url: invitationLink(providers.value.baseUrl, data.id),
+    };
   }
   email.value = "";
   toast.success("Invitation created.");
@@ -175,8 +208,8 @@ async function invite(): Promise<void> {
 }
 
 async function cancel(invitationId: string): Promise<void> {
-  const { error } = await useAuthClient().organization.cancelInvitation({
-    invitationId,
+  const { error } = await cancelInvitation({
+    body: { invitationId },
   });
   if (error) {
     toast.error(errorMessage(error, "Could not cancel the invitation."));
@@ -187,60 +220,58 @@ async function cancel(invitationId: string): Promise<void> {
 </script>
 
 <template>
-  <section class="mx-auto flex max-w-3xl flex-col gap-6">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Members</h1>
-      <p class="text-sm text-muted-foreground">
-        Roles apply to the whole organization.
-      </p>
-    </div>
+  <EdgePage data-testid="members-page">
+    <ViewHeader title="Members" />
+    <PageNote>Roles apply to the whole organization.</PageNote>
 
     <form
       v-if="can({ invitation: ['create'] })"
-      class="flex flex-col gap-1.5"
+      class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3.5 py-2"
       novalidate
       @submit.prevent="invite"
     >
-      <div class="flex flex-wrap items-end gap-3">
-        <div class="flex min-w-full flex-1 flex-col gap-1.75 sm:min-w-56">
-          <Label for="invite-email">Invite by email</Label>
-          <Input
-            id="invite-email"
-            v-model="email"
-            type="email"
-            placeholder="teammate@example.com"
-            data-testid="invite-email"
-            :aria-invalid="emailInvalid"
-            :aria-describedby="emailInvalid ? 'invite-email-error' : undefined"
-            :disabled="pending"
-          />
-        </div>
-        <div class="flex w-32 flex-col gap-1.75">
-          <Label for="invite-role">Role</Label>
-          <Select v-model="role">
-            <SelectTrigger
-              id="invite-role"
-              data-testid="invite-role"
-              class="w-full"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent class="max-w-72">
-              <SelectItem
-                v-for="r in INVITE_ROLES"
-                :key="r"
-                :value="r"
-                :description="ROLE_DESCRIPTIONS[r]"
-                :data-testid="`invite-role-option-${r}`"
-                >{{ r }}</SelectItem
-              >
-            </SelectContent>
-          </Select>
-        </div>
-        <Button type="submit" data-testid="invite-submit" :disabled="pending">
-          Invite
-        </Button>
-      </div>
+      <Label for="invite-email" class="text-sm">Invite by email</Label>
+      <Input
+        id="invite-email"
+        v-model="email"
+        size="sm"
+        type="email"
+        placeholder="teammate@example.com"
+        class="w-full sm:w-72"
+        data-testid="invite-email"
+        :aria-invalid="emailInvalid"
+        :aria-describedby="emailInvalid ? 'invite-email-error' : undefined"
+        :disabled="pending"
+      />
+      <Label for="invite-role" class="sr-only">Role</Label>
+      <Select v-model="role">
+        <SelectTrigger
+          id="invite-role"
+          data-testid="invite-role"
+          size="sm"
+          class="w-28"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent class="max-w-72">
+          <SelectItem
+            v-for="r in INVITE_ROLES"
+            :key="r"
+            :value="r"
+            :description="ROLE_DESCRIPTIONS[r]"
+            :data-testid="`invite-role-option-${r}`"
+            >{{ r }}</SelectItem
+          >
+        </SelectContent>
+      </Select>
+      <Button
+        type="submit"
+        size="sm"
+        data-testid="invite-submit"
+        :disabled="pending || email.trim() === ''"
+      >
+        Invite
+      </Button>
       <p
         v-if="emailInvalid"
         id="invite-email-error"
@@ -253,53 +284,103 @@ async function cancel(invitationId: string): Promise<void> {
     </form>
 
     <div
+      v-if="createdLink"
+      role="status"
+      class="flex shrink-0 flex-col gap-2 border-b border-border px-3.5 py-3"
+    >
+      <p class="text-sm" data-testid="invitation-link">
+        Mail is not configured on this server. Send this link to
+        {{ createdLink.email }}.
+      </p>
+      <div class="flex items-center gap-2">
+        <Input
+          size="sm"
+          readonly
+          aria-label="Invitation link"
+          class="font-mono text-xs"
+          data-testid="invitation-link-url"
+          :model-value="createdLink.url"
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="invitation-link-copy"
+          @click="copyText(createdLink.url)"
+          >Copy</Button
+        >
+      </div>
+    </div>
+
+    <div
       v-if="!organization && query.isPending.value"
-      class="flex flex-col gap-2"
+      class="flex flex-col gap-2 px-3.5 py-3"
       data-testid="members-loading"
       aria-busy="true"
     >
       <span class="sr-only">Loading…</span>
-      <Skeleton class="h-10 w-full" /><Skeleton class="h-10 w-full" /><Skeleton
-        class="h-10 w-full"
+      <Skeleton class="h-8 w-full" /><Skeleton class="h-8 w-full" /><Skeleton
+        class="h-8 w-full"
       />
     </div>
-    <MembersTable
-      v-else
-      :members="members"
-      :current-user-id="currentUserId"
-      :can-manage="can({ member: ['update'] })"
-      :is-owner="myRole === 'owner'"
-      :busy-id="busyId"
-      :organization-name="organization?.name"
-      @change-role="changeRole"
-      @remove="removeMember"
-      @transfer="transferOwnership"
-      @leave="leave"
-    />
+    <Panel v-else :border="['b']">
+      <template #header>
+        <PanelHeader title="Members" :count="members.length" />
+      </template>
+      <MembersTable
+        :members="members"
+        :current-user-id="currentUserId"
+        :can-manage="can({ member: ['update'] })"
+        :is-owner="myRole === 'owner'"
+        :busy-id="busyId"
+        :organization-name="organization?.name"
+        @change-role="changeRole"
+        @remove="removeMember"
+        @transfer="transferOwnership"
+        @leave="leave"
+      />
+    </Panel>
 
-    <div
-      v-if="pendingInvitations.length"
-      class="rounded-xl border border-border bg-card"
-    >
-      <Table data-testid="invitation-list">
-        <TableHeader>
+    <Panel v-if="pendingInvitations.length" :border="['b']">
+      <template #header>
+        <PanelHeader
+          title="Pending invitations"
+          :count="pendingInvitations.length"
+        />
+      </template>
+      <Table size="dense" :class="CARD_TABLE" data-testid="invitation-list">
+        <TableHeader :class="CARD_HEAD">
           <TableRow>
             <TableHead>Pending invitation</TableHead>
             <TableHead>Role</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody :class="CARD_BODY">
           <TableRow
             v-for="i in pendingInvitations"
             :key="i.id"
+            :class="CARD_ROW"
             :data-testid="`invitation-row-${i.email}`"
           >
-            <TableCell>{{ i.email }}</TableCell>
-            <TableCell
+            <TableCell :class="CARD_CELL" class="max-md:col-span-2">{{
+              i.email
+            }}</TableCell>
+            <TableCell :class="CARD_CELL"
               ><Badge variant="outline">{{ i.role }}</Badge></TableCell
             >
-            <TableCell class="text-right">
+            <TableCell :class="CARD_CELL" class="text-right">
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="invitation-copy-link"
+                :aria-label="`Copy the invitation link for ${i.email}`"
+                :disabled="!providers"
+                @click="
+                  providers && copyText(invitationLink(providers.baseUrl, i.id))
+                "
+                >Copy link</Button
+              >
               <Button
                 v-if="can({ invitation: ['cancel'] })"
                 variant="ghost"
@@ -312,6 +393,6 @@ async function cancel(invitationId: string): Promise<void> {
           </TableRow>
         </TableBody>
       </Table>
-    </div>
-  </section>
+    </Panel>
+  </EdgePage>
 </template>

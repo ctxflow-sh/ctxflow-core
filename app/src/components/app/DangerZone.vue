@@ -1,21 +1,23 @@
 <script setup lang="ts">
 /**
- * Delete of a project, environment, organization or account. It opens `ConfirmDialog` with the impact
+ * Delete of a project, environment, organization or account, as a settings section with a destructive title. It opens `ConfirmDialog` with the impact
  * summary and asks to type the name. Presentational: the parent sends the request and sets `deleting`.
  */
-import { TriangleAlertIcon } from "@lucide/vue";
 import { computed, useId } from "vue";
 import { RouterLink } from "vue-router";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import ImpactSummary from "@/components/app/ImpactSummary.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import PanelHeader from "@/components/views/PanelHeader.vue";
+import SettingsRow from "@/components/views/SettingsRow.vue";
 import {
   rolesLabel,
   type BlockedOrganization,
   type DeleteImpact,
   type DeleteScope,
 } from "@/lib/account-data";
+import { plural } from "@/lib/format";
 
 const props = withDefaults(
   defineProps<{
@@ -95,22 +97,14 @@ const blocked = computed(() => props.blockedBy.length > 0);
 <template>
   <section
     v-if="canManage || mayDelete"
-    class="flex flex-col gap-5"
+    class="flex flex-col"
     :data-testid="`danger-zone-${scope}`"
     :aria-labelledby="titleId"
   >
-    <div
-      class="flex flex-col gap-4 rounded-xl border border-destructive/40 bg-card p-5"
-    >
-      <h2
-        :id="titleId"
-        class="flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-destructive uppercase"
-      >
-        <TriangleAlertIcon class="size-3.5" aria-hidden="true" />
-        Danger zone
-      </h2>
+    <PanelHeader :id="titleId" title="Danger zone" tone="destructive" />
 
-      <Alert v-if="blocked" status="warning" data-testid="danger-blocked">
+    <div v-if="blocked" class="border-b border-border px-3.5 py-3">
+      <Alert status="warning" data-testid="danger-blocked">
         <AlertTitle class="font-medium"
           >You cannot delete your account yet</AlertTitle
         >
@@ -124,7 +118,8 @@ const blocked = computed(() => props.blockedBy.length > 0);
               You are the only owner of
               <strong>{{ b.organization }}</strong> with
               <span data-testid="danger-blocked-roles">{{
-                (b.others && rolesLabel(b.others)) || `${b.members} members`
+                (b.others && rolesLabel(b.others)) ||
+                plural(b.members, "member")
               }}</span>: transfer the owner role or delete the organization.
               <RouterLink
                 v-if="b.id === activeOrganizationId"
@@ -141,33 +136,26 @@ const blocked = computed(() => props.blockedBy.length > 0);
           </ul>
         </AlertDescription>
       </Alert>
-
-      <div
-        v-if="mayDelete"
-        class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div class="flex flex-col gap-0.5">
-          <h3 class="text-sm font-medium">{{ copy.title }}</h3>
-          <p class="text-sm text-muted-foreground">{{ copy.body }}</p>
-        </div>
-        <Button
-          variant="destructive"
-          class="shrink-0"
-          :disabled="blocked || deleting"
-          :data-testid="`delete-open-${scope}`"
-          @click="confirmOpen = true"
-        >
-          {{ copy.button }}
-        </Button>
-      </div>
-      <p
-        v-else
-        class="text-sm text-muted-foreground"
-        :data-testid="`danger-readonly-${scope}`"
-      >
-        Only an owner can delete the {{ copy.noun }}.
-      </p>
     </div>
+
+    <SettingsRow v-if="mayDelete" :label="copy.title" :description="copy.body">
+      <Button
+        variant="destructive"
+        size="sm"
+        :disabled="blocked || deleting"
+        :data-testid="`delete-open-${scope}`"
+        @click="confirmOpen = true"
+      >
+        {{ copy.button }}
+      </Button>
+    </SettingsRow>
+    <p
+      v-else
+      class="border-b border-border px-3.5 py-3 text-sm text-muted-foreground"
+      :data-testid="`danger-readonly-${scope}`"
+    >
+      Only an owner can delete the {{ copy.noun }}.
+    </p>
 
     <ConfirmDialog
       v-model:open="confirmOpen"

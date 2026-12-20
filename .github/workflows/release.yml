@@ -20,7 +20,23 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: read
     steps:
+      # The tag is pushed on a commit of main: its CI run is the one of the push to main. No image is built without it.
+      - name: Require CI success
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CI --commit "$GITHUB_SHA" --event push --status success --json conclusion --jq length)
+          if [ "$passed" -lt 1 ]; then
+            running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CI --commit "$GITHUB_SHA" --event push --json status --jq '[.[] | select(.status != "completed")] | length')
+            if [ "$running" -ge 1 ]; then
+              echo "CI is still running for $GITHUB_SHA: wait for it and re-run this job." >&2
+            else
+              echo "no successful CI push run for $GITHUB_SHA" >&2
+            fi
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - id: check
         env:
@@ -62,7 +78,51 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: VERSION=${{ steps.check.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=ctxflow-core
           cache-to: type=gha,mode=max,scope=ctxflow-core
+
+  mcp-registry:
+    # Lists the MCP server (go/internal/mcp) in the official MCP Registry as sh.ctxflow/mcp, with the
+    # version of the tag. Text and URL: .github/mcp-registry/server.json (the version is set here, never by
+    # hand). Domain auth over HTTP: the registry reads https://ctxflow.sh/.well-known/mcp-registry-auth
+    # (another repository) and checks the signature made with the secret MCP_REGISTRY_ED25519_KEY (PEM).
+    name: Publish to the MCP Registry
+    needs: image
+    timeout-minutes: 10
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          TAG: ${{ github.ref_name }}
+          KEY: ${{ secrets.MCP_REGISTRY_ED25519_KEY }}
+          REGISTRY: https://registry.modelcontextprotocol.io
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync(process.argv[1]));s.version=process.argv[2];fs.writeFileSync(process.argv[3],JSON.stringify(s))' \
+            .github/mcp-registry/server.json "$version" "$work/server.json"
+          printf '%s\n' "$KEY" > "$work/key.pem"
+          ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          printf '%s' "$ts" > "$work/ts"
+          openssl pkeyutl -sign -rawin -inkey "$work/key.pem" -in "$work/ts" -out "$work/sig"
+          sig=$(od -An -v -tx1 "$work/sig" | tr -d ' \n')
+          code=$(curl -sS -o "$work/auth.json" -w '%{http_code}' -X POST "$REGISTRY/v0/auth/http" \
+            -H 'Content-Type: application/json' \
+            -d "{\"domain\":\"ctxflow.sh\",\"timestamp\":\"$ts\",\"signed_timestamp\":\"$sig\"}")
+          if [ "$code" != "200" ]; then echo "registry auth failed: $code" >&2; head -c 400 "$work/auth.json" >&2; exit 1; fi
+          token=$(node -p 'require(process.argv[1]).registry_token' "$work/auth.json")
+          echo "::add-mask::$token"
+          code=$(curl -sS -o "$work/publish.json" -w '%{http_code}' -X POST "$REGISTRY/v0/publish" \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $token" --data-binary @"$work/server.json")
+          head -c 600 "$work/publish.json"; echo
+          if [ "$code" = "400" ] && grep -q version_already_exists "$work/publish.json"; then
+            echo "sh.ctxflow/mcp@$version is already listed (rerun)"; exit 0
+          fi
+          if [ "$code" != "200" ]; then echo "registry publish failed: $code" >&2; exit 1; fi

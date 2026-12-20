@@ -1,0 +1,9 @@
+{
+  "metrics": {
+    "dupl": 58,
+    "dupl-integration": 0,
+    "lint-ignore": 0,
+    "nolint": 0,
+    "nosec": 0
+  }
+}

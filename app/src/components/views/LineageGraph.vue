@@ -1,17 +1,20 @@
 <script setup lang="ts">
 /**
  * The lineage of the context of a turn as a graph: Source → Version served → Chunk →
- * Retrieval → Answer. It augments the chunk list, which stays below as the text equivalent. Nodes
+ * Retrieval → Answer. It lives in the Lineage tab of the turn panel; the chunk list of the turn
+ * body is its text equivalent. The picked item (`selected`, an `item_ref`) lights its path and dims
+ * the rest, as the step graph of a run does. Nodes
  * are HTML boxes over an SVG of edges, so they keep native focus, names and truncation. A stale
- * node differs by shape (double border and an icon) and by its word, not only by colour; red is
- * for a failed call only. The entrance animation runs once on mount and not at all with
+ * node differs by its icon, its tint and its word, not only by colour; red is for a failed call
+ * only. It is on the same canvas as the step graph: dotted background, zoom
+ * buttons, minimap, drag to pan, nodes that can be moved. The page scrolls with the plain wheel; the
+ * zoom is ctrl/cmd + wheel or pinch. The entrance animation runs once on mount and not at all with
  * `prefers-reduced-motion: reduce`.
  */
 
 import { useLineagePlayed } from "@/composables/useLineagePlayed";
-import { ref, computed, watch, onMounted, onBeforeUnmount, useId } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import {
-  ChevronRight,
   CircleCheck,
   CircleHelp,
   CircleMinus,
@@ -23,30 +26,51 @@ import {
 } from "@lucide/vue";
 import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
-import type { TurnDetail } from "#shared/agent-read";
-import GraphCanvas from "@/components/views/GraphCanvas.vue";
+import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
+import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
+import GraphLegend from "@/components/views/GraphLegend.vue";
+import GraphNodeCard from "@/components/views/GraphNodeCard.vue";
+import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
+import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
+import { useMovedLayout } from "@/composables/useMovedLayout";
+import { CANVAS_INSETS } from "@/lib/graph-canvas";
+import { moveNodes } from "@/lib/graph-layout";
 import {
   buildLineageGraph,
+  COLUMN_PITCH,
   layoutGraph,
+  lineagePath,
+  nodeOf,
   type GraphEdge,
   type GraphNode,
   type NodeState,
 } from "@/lib/lineage-graph";
-import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
-import type { CallRow } from "@/lib/turn-view";
+import {
+  EDGE_LABEL_ATTENTION,
+  EDGE_STROKE,
+  NODE_LOOK,
+  type LegendItem,
+  type NodeLook,
+} from "@/lib/graph-style";
+import type { StateTone } from "@/lib/state-tone";
+import { RETRIEVAL_NOT_MEASURED, type CallRow } from "@/lib/turn-view";
 
 const props = defineProps<{
   turn: TurnDetail;
   calls: CallRow[];
   /** Anchor of the chunk list, for "+N more". */
   listHref: string;
+  /** The `item_ref` of the picked item: its path is lit and the rest dimmed. */
+  selected?: string | null;
+  /** Signals the retrieval needs and are not measured: the empty state says so. */
+  missingRetrieval?: MissingSignal[];
 }>();
-const emit = defineEmits<{ openChunk: [ref: string] }>();
+const emit = defineEmits<{ pick: [ref: string]; clear: [] }>();
 
 /**
  * Phone width (Tailwind `sm`): the graph turns vertical and groups the chunks by document. It
- * only counts once mounted, so the first client render equals the server render.
+ * only counts once mounted, so the first render equals the one before mount.
  */
 const mounted = useMounted();
 const phoneQuery = useMediaQuery("(max-width: 639px)");
@@ -61,18 +85,44 @@ const graph = computed(() =>
 
 const orientation = computed(() => (phone.value ? "vertical" : "horizontal"));
 const canvas = ref<{ focusNode: (id: string) => Promise<void> } | null>(null);
-/** Pixel layout of the graph for the room the canvas has. */
-function build(room: number) {
-  const g = graph.value;
-  return g === null ? null : layoutGraph(g, orientation.value, room);
-}
 
-/** Open on its own with a stale or unclear chunk, and always on a phone; the reader can toggle. */
-const userOpen = ref<boolean | null>(null);
-const open = computed(
-  () => userOpen.value ?? (phone.value || graph.value?.attention === true),
+/** Smallest zoom of the first view and the height the canvas takes: its content, between the least and a share of the window. */
+const FIT_MIN_ZOOM = 0.7;
+const HEIGHT = { min: 176, maxViewport: 0.6 } as const;
+const {
+  build,
+  onMove,
+  reset: resetMoves,
+  moved,
+} = useMovedLayout<GraphNode, GraphEdge>(
+  (room) => {
+    const g = graph.value;
+    // The layout fits the room the buttons and the edge of the box leave.
+    return g === null
+      ? null
+      : layoutGraph(
+          g,
+          orientation.value,
+          room - CANVAS_INSETS.left - CANVAS_INSETS.right,
+        );
+  },
+  (layout, places) => moveNodes(layout, places, COLUMN_PITCH),
+  [graph, orientation],
 );
-const bodyId = useId();
+
+const section = ref<HTMLElement | null>(null);
+defineExpose({
+  /** Focuses the node of an item (its chunk, or its group); the first node of the graph when it has none. */
+  async focusItem(itemRef: string): Promise<void> {
+    const g = graph.value;
+    const node = g === null ? undefined : nodeOf(g, itemRef);
+    if (node !== undefined) await canvas.value?.focusNode(node.id);
+    else
+      section.value
+        ?.querySelector<HTMLElement>('[data-testid="graph-node"]')
+        ?.focus();
+  },
+});
 
 async function toggleDocument(key: string): Promise<void> {
   const next = new Set(expanded.value);
@@ -83,11 +133,29 @@ async function toggleDocument(key: string): Promise<void> {
   await canvas.value?.focusNode(`source:${key}`);
 }
 function press(n: GraphNode): void {
-  if (n.ref !== null) emit("openChunk", n.ref);
-  else if (n.toggles !== null) void toggleDocument(n.toggles);
+  if (n.ref !== null) {
+    // Pressing the picked node again lets go of it.
+    if (n.ref === props.selected) emit("clear");
+    else emit("pick", n.ref);
+  } else if (n.toggles !== null) void toggleDocument(n.toggles);
 }
 const pressable = (n: GraphNode): boolean =>
   n.ref !== null || n.toggles !== null;
+
+/** The path of the picked item; null with no pick, or when its document is out of the graph. */
+const highlight = computed(() => {
+  const g = graph.value;
+  return g === null || props.selected == null
+    ? null
+    : lineagePath(g, props.selected);
+});
+const nodeAttrs = (n: GraphNode): Record<string, string | undefined> => ({
+  "data-highlighted": highlight.value?.nodes.has(n.id) ? "true" : undefined,
+  "aria-pressed": n.ref === null ? undefined : String(n.ref === props.selected),
+});
+const edgeAttrs = (e: GraphEdge): Record<string, string | undefined> => ({
+  "data-highlighted": highlight.value?.edges.has(e.id) ? "true" : undefined,
+});
 
 const ICON: Record<NodeState, Component> = {
   current: CircleCheck,
@@ -105,20 +173,42 @@ const TONE: Record<NodeState, StateTone> = {
   not_measured: "neutral",
   failed: "failed",
 };
-const LOOK: Record<NodeState, string> = {
-  current: "border-success/60",
-  stale:
-    "border-warning bg-warning/5 shadow-[0_0_0_2px_var(--card),0_0_0_3px_var(--warning)]",
-  ambiguous: "border-dashed border-muted-foreground/70",
-  unknown: "border-dashed border-muted-foreground/50",
-  not_measured: "border-border",
-  failed: "border-destructive bg-destructive/5",
+const LOOK: Record<NodeState, NodeLook> = {
+  current: "plain",
+  stale: "attention",
+  ambiguous: "unclear",
+  unknown: "unclear",
+  not_measured: "plain",
+  failed: "failed",
 };
-const EDGE: Record<string, string> = {
-  neutral: "stroke-muted-foreground/70",
-  attention: "stroke-warning",
-  failed: "stroke-destructive",
+/** Edge colour by tone: the data colour, or the one of the state it tells about. */
+const EDGE: Record<GraphEdge["tone"], string> = {
+  neutral: EDGE_STROKE.data,
+  attention: EDGE_STROKE.attention,
+  failed: EDGE_STROKE.failed,
 };
+const LEGEND: LegendItem[] = [
+  { label: "Source known", line: "solid" },
+  { label: "Source not known", line: "dotted" },
+  { label: "Current", state: { icon: CircleCheck, tone: "ok", look: "plain" } },
+  {
+    label: "Stale",
+    state: { icon: FileClock, tone: "attention", look: "attention" },
+  },
+  {
+    label: "Unknown",
+    state: { icon: CircleHelp, tone: "neutral", look: "unclear" },
+  },
+  {
+    label: "Unclear",
+    state: { icon: Split, tone: "neutral", look: "unclear" },
+  },
+  {
+    label: "Not measured",
+    state: { icon: CircleMinus, tone: "neutral", look: "plain" },
+  },
+  { label: "Failed", state: { icon: CircleX, tone: "failed", look: "failed" } },
+];
 const iconOf = (n: GraphNode): Component =>
   n.state === "stale" && n.deleted ? Trash2 : ICON[n.state];
 
@@ -130,58 +220,30 @@ const signature = computed(() => {
 });
 const animating = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
-let skipEntrance = false;
-/** The reader opened the graph: that always plays, the same data or not. */
-let opened = false;
-function play(force: boolean): void {
+onMounted(() => {
   const seen = played.value.includes(signature.value);
-  if (!seen) played.value = [...played.value, signature.value];
-  if (!force && (seen || skipEntrance)) return;
+  if (seen) return;
+  played.value = [...played.value, signature.value];
   animating.value = true;
   timer = setTimeout(() => (animating.value = false), 1300);
-}
-onMounted(() => {
-  if (open.value) play(false);
 });
-watch(open, (now) => {
-  if (now && mounted.value) play(opened);
-  opened = false;
-});
-function toggle(): void {
-  skipEntrance = false;
-  opened = !open.value;
-  userOpen.value = !open.value;
-}
 onBeforeUnmount(() => clearTimeout(timer));
 </script>
 
 <template>
   <section
     v-if="graph"
-    :class="['lg-root mb-3', animating ? 'lg-animating' : '']"
+    ref="section"
+    :class="['mb-2', animating ? 'lg-animating' : '']"
     data-testid="lineage-graph-section"
   >
     <div class="flex items-center gap-1.5">
-      <button
-        type="button"
-        class="inline-flex min-w-0 items-center gap-1.5 rounded-md py-1 pr-1.5 text-left text-sm outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        :aria-expanded="open"
-        :aria-controls="bodyId"
-        data-testid="lineage-graph-toggle"
-        @click="toggle"
-      >
-        <ChevronRight
-          :class="[
-            'size-4 shrink-0 text-muted-foreground transition-transform',
-            open ? 'rotate-90' : '',
-          ]"
-          aria-hidden="true"
-        />
+      <h3 class="flex items-baseline gap-1.5 text-sm">
         <span class="font-medium">Lineage</span>
-        <span class="text-muted-foreground" data-testid="graph-summary">{{
-          graph.summary
-        }}</span>
-      </button>
+        <span class="text-muted-foreground" data-testid="graph-summary">
+          {{ graph.summary }}</span
+        >
+      </h3>
       <InfoPopover
         label="the lineage graph"
         text="Each line goes from a document to the version the agent was served, to the chunk it received. Whether the model used a chunk in its answer is not collected in this version."
@@ -189,51 +251,64 @@ onBeforeUnmount(() => clearTimeout(timer));
       />
     </div>
 
-    <div v-if="open" :id="bodyId" class="mt-1">
-      <GraphCanvas
+    <div class="mt-1">
+      <LazyFlowCanvas
         ref="canvas"
         :build="build"
+        testid="lineage-graph"
         :label="`Lineage of the context delivered: ${graph.summary}`"
-        scroll-label="Lineage graph, scrolls sideways (arrow keys)"
+        :fit-min-zoom="FIT_MIN_ZOOM"
+        :height="HEIGHT"
+        scrolls-page
+        controls
+        :minimap="orientation === 'horizontal'"
+        background
+        arrows
+        draggable
+        :moved="moved"
         :pressable="pressable"
-        :look="(n: GraphNode) => LOOK[n.state]"
+        :look="(n: GraphNode) => NODE_LOOK[LOOK[n.state]]"
+        :node-attrs="nodeAttrs"
+        :edge-attrs="edgeAttrs"
+        :highlight="highlight"
         :expanded-of="
           (n: GraphNode) => (n.toggles !== null ? n.expanded : undefined)
         "
-        :edge-class="(e: GraphEdge) => EDGE[e.tone] ?? ''"
+        :edge-class="
+          (e: GraphEdge) =>
+            e.dotted && e.tone === 'neutral' ? EDGE_STROKE.dotted : EDGE[e.tone]
+        "
+        :label-class="EDGE_LABEL_ATTENTION"
         @press="press"
+        @move="onMove"
+        @reset-layout="resetMoves"
       >
         <template #node="{ node: n }">
-          <span class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
-            <component
-              :is="iconOf(n)"
-              :class="['size-3.5 shrink-0', TONE_TEXT[TONE[n.state]]]"
-              aria-hidden="true"
-            />
-            <Database
-              v-if="n.kind === 'record'"
-              class="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-              data-testid="graph-record-mark"
-            />
-            <span class="min-w-0 truncate" aria-hidden="true">{{
-              n.label
-            }}</span>
-            <span
-              v-if="n.changedAfter"
-              class="size-1.5 shrink-0 rounded-full bg-muted-foreground"
-              aria-hidden="true"
-              data-testid="graph-changed-after"
-            />
-          </span>
-          <span
-            v-if="n.sub"
-            class="min-w-0 truncate text-xs text-muted-foreground"
-            aria-hidden="true"
-            >{{ n.sub }}</span
+          <GraphNodeCard
+            :icon="iconOf(n)"
+            :tone="TONE[n.state]"
+            :label="n.label"
+            :sub="n.sub"
           >
+            <template #lead>
+              <Database
+                v-if="n.kind === 'record'"
+                class="size-3.5 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+                data-testid="graph-record-mark"
+              />
+            </template>
+            <template #trail>
+              <span
+                v-if="n.changedAfter"
+                class="size-1.5 shrink-0 rounded-full bg-muted-foreground"
+                aria-hidden="true"
+                data-testid="graph-changed-after"
+              />
+            </template>
+          </GraphNodeCard>
         </template>
-      </GraphCanvas>
+      </LazyFlowCanvas>
 
       <p
         v-if="graph.hiddenChunks > 0"
@@ -268,27 +343,21 @@ onBeforeUnmount(() => clearTimeout(timer));
         >
       </p>
 
-      <ul
-        class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-        data-testid="graph-legend"
-      >
-        <li class="flex items-center gap-1.5">
-          <span class="size-3 rounded-sm border border-success/60" />Current
-        </li>
-        <li class="flex items-center gap-1.5">
-          <span
-            class="size-3 rounded-sm border border-warning shadow-[0_0_0_1px_var(--card),0_0_0_2px_var(--warning)]"
-          />Stale
-        </li>
-        <li class="flex items-center gap-1.5">
-          <span
-            class="size-3 rounded-sm border border-dashed border-muted-foreground/70"
-          />Unclear or unknown
-        </li>
-        <li class="flex items-center gap-1.5">
-          <span class="size-3 rounded-sm border border-border" />Not measured
-        </li>
-      </ul>
+      <GraphLegend class="mt-2" :items="LEGEND" testid="graph-legend" />
     </div>
   </section>
+  <PlainUnavailable
+    v-else-if="(missingRetrieval?.length ?? 0) > 0"
+    :text="RETRIEVAL_NOT_MEASURED"
+    label="retrieval"
+    testid="unavailable-retrieval-lineage"
+    :missing="missingRetrieval ?? []"
+  />
+  <p
+    v-else
+    class="px-3.5 py-3 text-sm text-muted-foreground"
+    data-testid="panel-lineage-empty"
+  >
+    This turn delivered no chunks or records, so there is no lineage to show.
+  </p>
 </template>

@@ -1,21 +1,35 @@
-/** Links from any item to the trace explorer: one place builds the path and the span anchor. */
-import type { SpanLink } from "#shared/trace-read";
+import type { TraceSpanLink as SpanLink } from "@/generated/api/types.gen";
+/** Links from any item to the trace explorer: one place builds the path and the trace/span query. */
+
+/** What "Observed" means on a trace: its figures are those of the spans ctxflow has received so far. */
+export const OBSERVED_HINT =
+  "Seen by ctxflow: the span count, errors and duration come from the spans received so far (earliest start to latest end). A trace that is still arriving can grow.";
 
 /** Path builder of a view of the environment (`useEnvPathOf`, `view.pathOf`). */
 export type PathOf = (segment: string) => string;
 
-/** The trace explorer page of a trace (hashed ref). */
-function traceTo(pathOf: PathOf, traceRef: string): string {
-  return pathOf(`traces/${traceRef}`);
+/** A router location of the trace explorer with a trace (and optionally a span) open in its split. */
+interface TraceLocation {
+  path: string;
+  query: { trace: string; span?: string };
 }
 
-/** The exact received span in the trace explorer: the trace page with the span selected. */
-export function spanTo(
+/** The trace explorer with one trace open (hashed ref), and its span selected when given. */
+export function traceTo(
   pathOf: PathOf,
-  link: SpanLink,
-): { path: string; hash: string } {
+  traceRef: string,
+  spanRef?: string,
+): TraceLocation {
   return {
-    path: traceTo(pathOf, link.traceRef),
-    hash: `#span-${link.spanRef}`,
+    path: pathOf("traces"),
+    query:
+      spanRef === undefined
+        ? { trace: traceRef }
+        : { trace: traceRef, span: spanRef },
   };
+}
+
+/** The exact received span in the trace explorer: its trace open with the span selected. */
+export function spanTo(pathOf: PathOf, link: SpanLink): TraceLocation {
+  return traceTo(pathOf, link.traceRef, link.spanRef);
 }

@@ -9,24 +9,27 @@ import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import LicenseActivate, {
-  type CurrentLicense,
-} from "@/components/app/LicenseActivate.vue";
+import EdgePage from "@/components/app/EdgePage.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import LicenseActivate from "@/components/app/LicenseActivate.vue";
 import {
   activationFailure,
   takeActivationToken,
   type ActivationState,
+  type CurrentLicense,
 } from "@/lib/license-view";
+import { operationKey } from "@/lib/api-client";
 import { errorReason } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import {
+  activateLicenseMutation,
+  getLicenseStatusOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 useTitle("Activate license · ctxflow");
 
 const router = useRouter();
 const queryClient = useQueryClient();
-const activateMutation = useMutation(
-  orpc.license.activate.create.mutationOptions(),
-);
+const activateMutation = useMutation(activateLicenseMutation());
 
 const state = ref<ActivationState>("loading");
 const plan = ref<string | null>(null);
@@ -37,9 +40,7 @@ const pendingToken = ref<string | null>(null);
 /** A reload after success has no token: the page shows success when the instance is active. */
 async function showCurrentStatus(): Promise<void> {
   try {
-    const status = await queryClient.fetchQuery(
-      orpc.license.status.get.queryOptions(),
-    );
+    const status = await queryClient.query(getLicenseStatusOptions());
     plan.value = status.plan;
     state.value = status.state === "active" ? "success" : "invalid";
   } catch {
@@ -54,9 +55,7 @@ onMounted(async () => {
     return;
   }
   try {
-    const status = await queryClient.fetchQuery(
-      orpc.license.status.get.queryOptions(),
-    );
+    const status = await queryClient.query(getLicenseStatusOptions());
     if (!status.canManage) {
       state.value = "forbidden";
       return;
@@ -82,23 +81,27 @@ async function confirm(): Promise<void> {
   state.value = "loading";
   try {
     const result = await activateMutation.mutateAsync({
-      activation_token: token,
-      replace: current.value !== null && current.value.state !== "unlicensed",
+      body: {
+        activation_token: token,
+        replace: current.value !== null && current.value.state !== "unlicensed",
+      },
     });
     plan.value = result.plan;
     state.value = "success";
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: orpc.license.status.key() }),
       queryClient.invalidateQueries({
-        queryKey: orpc.instance.entitlements.key(),
+        queryKey: operationKey("getLicenseStatus"),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: operationKey("getEntitlements"),
       }),
     ]);
   } catch (e) {
     if (errorReason(e) === "replace_required") {
       // The instance got a license since the page loaded: show it and ask again, never auto-confirm.
       try {
-        const status = await queryClient.fetchQuery({
-          ...orpc.license.status.get.queryOptions(),
+        const status = await queryClient.query({
+          ...getLicenseStatusOptions(),
           staleTime: 0,
         });
         askToConfirm(token, status);
@@ -120,14 +123,17 @@ function cancel(): void {
 </script>
 
 <template>
-  <div class="flex justify-center pt-8" data-testid="license-activate-page">
-    <LicenseActivate
-      :state="state"
-      :plan="plan"
-      :current="current"
-      @action="router.push('/license')"
-      @confirm="confirm"
-      @cancel="cancel"
-    />
-  </div>
+  <EdgePage data-testid="license-activate-page">
+    <ViewHeader title="Activate license" />
+    <div class="flex justify-center px-4 pt-8">
+      <LicenseActivate
+        :state="state"
+        :plan="plan"
+        :current="current"
+        @action="router.push('/license')"
+        @confirm="confirm"
+        @cancel="cancel"
+      />
+    </div>
+  </EdgePage>
 </template>

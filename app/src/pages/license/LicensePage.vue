@@ -4,6 +4,8 @@ import { useMutation } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, type Ref } from "vue";
 import { toast } from "vue-sonner";
+import EdgePage from "@/components/app/EdgePage.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 import LicensePanel from "@/components/app/LicensePanel.vue";
 import OrgPlanPanel from "@/components/app/OrgPlanPanel.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -15,8 +17,13 @@ import {
   useLicenseStatus,
 } from "@/composables/useLicenseStatus";
 import { useOrgRole } from "@/composables/useOrgRole";
-import { orpc } from "@/lib/orpc";
 import { licenseErrorMessage } from "@/lib/license-view";
+import {
+  activateLicenseMutation,
+  pasteLicenseCertMutation,
+  refreshOrgCertMutation,
+  renewLicenseMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 useTitle("License · ctxflow");
 
@@ -42,14 +49,10 @@ const busy = ref(false);
 const instanceError = ref<string | null>(null);
 const orgError = ref<string | null>(null);
 
-const activateMutation = useMutation(
-  orpc.license.activate.create.mutationOptions(),
-);
-const certMutation = useMutation(orpc.license.cert.create.mutationOptions());
-const renewMutation = useMutation(orpc.license.renew.create.mutationOptions());
-const orgRefreshMutation = useMutation(
-  orpc.license.orgCert.refresh.mutationOptions(),
-);
+const activateMutation = useMutation(activateLicenseMutation());
+const certMutation = useMutation(pasteLicenseCertMutation());
+const renewMutation = useMutation(renewLicenseMutation());
+const orgRefreshMutation = useMutation(refreshOrgCertMutation());
 
 /** Runs a license request, then reloads what the page shows. */
 async function run(
@@ -72,13 +75,13 @@ async function run(
 
 const activate = (key: string) =>
   run(
-    () => activateMutation.mutateAsync({ key, replace: true }),
+    () => activateMutation.mutateAsync({ body: { key, replace: true } }),
     instanceError,
     "License activated.",
   );
 const applyCert = (cert: string) =>
   run(
-    () => certMutation.mutateAsync({ cert }),
+    () => certMutation.mutateAsync({ body: { cert } }),
     instanceError,
     "Certificate applied.",
   );
@@ -89,10 +92,11 @@ const refreshOrg = () =>
 </script>
 
 <template>
-  <div class="flex flex-col gap-12" data-testid="license-page">
+  <EdgePage data-testid="license-page">
+    <ViewHeader title="License" />
     <div
       v-if="canManage && statusError && !status"
-      class="mx-auto flex w-full max-w-3xl flex-col items-start gap-3"
+      class="flex flex-col items-start gap-3 px-3.5 py-4"
     >
       <Alert status="destructive" data-testid="license-load-error">
         <AlertTitle>Could not load the license</AlertTitle>
@@ -109,14 +113,14 @@ const refreshOrg = () =>
     </div>
     <div
       v-else-if="canManage && loading && !status"
-      class="mx-auto flex w-full max-w-3xl flex-col gap-4"
+      class="flex flex-col gap-3 px-3.5 py-4"
       data-testid="license-loading"
       role="status"
       aria-label="Loading the license"
     >
-      <Skeleton class="h-10 w-64" />
+      <Skeleton class="h-8 w-full" />
+      <Skeleton class="h-24 w-full" />
       <Skeleton class="h-32 w-full" />
-      <Skeleton class="h-48 w-full" />
     </div>
     <LicensePanel
       v-else-if="status?.canManage"
@@ -136,5 +140,5 @@ const refreshOrg = () =>
       :error="orgError"
       @refresh="refreshOrg"
     />
-  </div>
+  </EdgePage>
 </template>

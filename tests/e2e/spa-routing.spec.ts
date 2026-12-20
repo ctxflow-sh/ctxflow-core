@@ -1,3 +1,4 @@
+import { shiftFixtureToNow } from "./support/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 /** The traces explorer of an environment: a nested route, `projects/:id/environments/:environmentId/traces`. */
@@ -9,7 +10,9 @@ test("a deep link to a nested route renders, and again after a reload", async ({
   context,
   seed,
 }) => {
-  const tenant = await seed.ingestedTenant("ctxobs");
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
   await seed.signIn(context, tenant);
   await page.goto(tracesPath(tenant.projectId, tenant.environmentId));
   await expect(page.getByTestId("trace-explorer")).toBeVisible();

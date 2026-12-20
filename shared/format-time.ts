@@ -1,10 +1,10 @@
 /**
  * Time formatters shared by the views and by `displayName`. One rule for the whole UI: a time of
- * day shows in the viewer's time zone with a short zone label (`09:41 CET`). The server does not
- * know the zone, so the server render and the first client render use UTC and say `UTC`; once the
+ * day shows in the viewer's time zone with a short zone label (`09:41 CET`). The app does not
+ * know the zone before it is mounted, so the first render uses UTC and says `UTC`; once the
  * app is mounted (`markClientZone`) the same calls, which read a reactive flag, render local time.
  * Whole days (`15 Nov`) are days of the same zone, and a day filter sends the instants that day
- * starts and ends in it. Only the server's daily buckets stay UTC days, and say so.
+ * starts and ends in it. Only the API's daily buckets stay UTC days, and say so.
  */
 import { ref } from "vue";
 
@@ -67,8 +67,8 @@ export function hourMinuteOf(at: Date): string {
   }).format(at);
 }
 
-/** `22 Nov, 09:41 CET` from an ISO 8601 string; `—` for an empty or invalid one. */
-export function formatDateTime(iso: string): string {
+/** `22 Nov, 09:41 CET` from an ISO 8601 string (`22 Nov, 09:41` without the zone); `—` for an empty or invalid one. */
+export function formatDateTime(iso: string, withZone = true): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return NO_TIME;
   const text = formatter("dateTime", {
@@ -78,7 +78,7 @@ export function formatDateTime(iso: string): string {
     minute: "2-digit",
     hourCycle: "h23",
   }).format(at);
-  return `${text} ${zoneLabel(at)}`;
+  return withZone ? `${text} ${zoneLabel(at)}` : text;
 }
 
 /** Hours, minutes and seconds in the active zone, with the fraction of a second when present: `09:46:41.2 CET`; `—` for an empty or invalid time. */

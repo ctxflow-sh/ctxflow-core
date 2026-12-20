@@ -5,7 +5,6 @@
  */
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { RouterLink } from "vue-router";
-import type { ActionTotals, ActionUsersPage } from "#shared/actions";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -15,7 +14,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import InfoPopover from "@/components/views/InfoPopover.vue";
 import { formatDateTime } from "@/lib/format";
+import { LOCAL_HINT, REMOTE_HINT } from "@/lib/turn-view";
+import { TIGHT } from "@/lib/table-cards";
+import type {
+  AnalyticsActionTotalsBody as ActionTotals,
+  AnalyticsActionUsersPageBody as ActionUsersPage,
+} from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
 
@@ -29,20 +35,32 @@ defineEmits<{ selectUser: [userRef: string]; selectUnattributed: [] }>();
 
 /** Last call time, or a dash when the bucket has no calls. */
 function lastCall(t: ActionTotals): string {
-  return t.lastCallAt === null ? "-" : formatDateTime(t.lastCallAt);
+  return t.lastCallAt === null ? "-" : formatDateTime(t.lastCallAt, false);
 }
 </script>
 
 <template>
-  <div class="rounded-lg border border-border bg-card">
-    <Table data-testid="action-users-table">
+  <div>
+    <Table size="dense" :class="TIGHT" data-testid="action-users-table">
       <TableHeader>
         <TableRow>
           <TableHead>End user</TableHead>
           <TableHead class="text-right">Calls</TableHead>
           <TableHead class="text-right">Failed</TableHead>
-          <TableHead class="text-right">Remote</TableHead>
-          <TableHead class="text-right">Local</TableHead>
+          <TableHead class="text-right"
+            ><span class="inline-flex items-center gap-1"
+              >Remote<InfoPopover
+                label="remote calls"
+                :text="REMOTE_HINT"
+                testid="action-users-remote-info" /></span
+          ></TableHead>
+          <TableHead class="text-right"
+            ><span class="inline-flex items-center gap-1"
+              >Local<InfoPopover
+                label="local calls"
+                :text="LOCAL_HINT"
+                testid="action-users-local-info" /></span
+          ></TableHead>
           <TableHead>Last call</TableHead>
         </TableRow>
       </TableHeader>
@@ -91,7 +109,7 @@ function lastCall(t: ActionTotals): string {
           data-testid="action-unattributed-row"
           @click="$emit('selectUnattributed')"
         >
-          <TableCell class="text-sm">
+          <TableCell class="text-sm whitespace-normal">
             Unattributed
             <span class="text-xs text-muted-foreground"
               >(the turn names no user)</span

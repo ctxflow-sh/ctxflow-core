@@ -1,13 +1,12 @@
 <script setup lang="ts">
-/** Usage overview of an environment: stale and delivered context, issues by kind and trace quality. */
+/** Context quality of an environment (route `/usage`): stale and delivered context, issues by kind and trace quality. */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
-import { computed } from "vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useIssueCounts } from "@/composables/useIssueCounts";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import UsageOverview from "@/components/views/UsageOverview.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
@@ -16,20 +15,25 @@ import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime } from "@/lib/format";
+import {
+  getDeliveredContextOptions,
+  getEnvironmentMetricsOptions,
+  getOmissionSummaryOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const env = useEnvironmentView();
-useTitle(() => `Usage · ${env.environmentName.value} · ctxflow`);
+useTitle(() => `Context quality · ${env.environmentName.value} · ctxflow`);
 
-const reads = useViewReads("Usage", env);
+const reads = useViewReads("Context quality", env);
 const {
   data: metrics,
   error: metricsError,
   refresh: refreshMetrics,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.metrics.queryOptions({
-      input: { environmentId: env.environmentId, ...env.range.value },
+    getEnvironmentMetricsOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.range.value },
     }),
 });
 const {
@@ -38,8 +42,9 @@ const {
   refresh: refreshOmissions,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.omissions.summary.queryOptions({
-      input: { environmentId: env.environmentId, ...env.range.value },
+    getOmissionSummaryOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.range.value },
     }),
 });
 
@@ -49,8 +54,9 @@ const {
   refresh: refreshDelivered,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.data.delivered.queryOptions({
-      input: { environmentId: env.environmentId, ...env.range.value },
+    getDeliveredContextOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.range.value },
     }),
 });
 
@@ -80,18 +86,11 @@ async function retry(): Promise<void> {
     refreshCounts(),
   ]);
 }
-
-/** The applied range, as the server answered it. */
-const rangeLabel = computed(() => {
-  const from = metrics.value?.range.from ?? env.range.value.from;
-  const to = metrics.value?.range.to ?? env.range.value.to;
-  return `${formatDateTime(from)} to ${formatDateTime(to)}`;
-});
 </script>
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto max-w-6xl">
+    <EdgePage>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -99,11 +98,8 @@ const rangeLabel = computed(() => {
         @select="env.setRange"
         @apply="env.setCustomRange"
       />
-      <ViewHeader title="Usage">
-        <Badge variant="outline" data-testid="usage-range">{{
-          rangeLabel
-        }}</Badge>
-        <Badge variant="outline">All agents</Badge>
+      <ViewHeader title="Context quality">
+        <Badge variant="outline" class="max-xl:hidden">All agents</Badge>
       </ViewHeader>
       <EnvironmentGate
         :state="env.state.value"
@@ -115,6 +111,7 @@ const rangeLabel = computed(() => {
       >
         <ViewError
           v-if="metricsError || omissionsError || deliveredError"
+          class="m-4"
           what="the usage figures"
           @retry="retry"
         />
@@ -126,6 +123,7 @@ const rangeLabel = computed(() => {
         <BusyRegion
           v-else-if="metrics && omissions && delivered"
           v-bind="loading.region.value"
+          class="flex flex-col"
         >
           <UsageOverview
             :metrics="metrics"
@@ -141,6 +139,6 @@ const rangeLabel = computed(() => {
           />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

@@ -10,17 +10,16 @@ import LedgerRetention from "@/components/app/LedgerRetention.vue";
 import MembersTable from "@/components/app/MembersTable.vue";
 import OrgSettings from "@/components/app/OrgSettings.vue";
 import ProjectExport from "@/components/app/ProjectExport.vue";
-import TwoFactorSettings from "@/components/app/TwoFactorSettings.vue";
 import VolumeBanner from "@/components/app/VolumeBanner.vue";
-import TwoFactorStep from "@/components/auth/TwoFactorStep.vue";
 import { Button } from "@/components/ui/button";
 import type {
   DeleteImpact,
   EndUserCounts,
   MemberRow,
 } from "@/lib/account-data";
-import type { SharedData } from "#shared/end-user-erasure";
-import type { QuotaUsage } from "#shared/limits";
+import type { QuotaUsage } from "@/lib/quota-usage";
+
+import type { ErasureSharedBody as SharedData } from "@/generated/api/types.gen";
 
 /** Fixed clock so "2 min ago" is the same on every render. */
 const NOW = Date.parse("2026-12-05T12:00:00Z");
@@ -60,15 +59,15 @@ const accountImpact: DeleteImpact = {
 };
 
 const members: MemberRow[] = [
-  { id: "m1", userId: "u1", email: "ana@acme.io", role: "owner" },
-  { id: "m2", userId: "u2", email: "luis@acme.io", role: "admin" },
-  { id: "m3", userId: "u3", email: "marta@acme.io", role: "member" },
-  { id: "m4", userId: "u4", email: "pau@acme.io", role: "viewer" },
+  { id: "m1", userId: "u1", email: "ana@example.com", role: "owner" },
+  { id: "m2", userId: "u2", email: "luis@example.com", role: "admin" },
+  { id: "m3", userId: "u3", email: "marta@example.com", role: "member" },
+  { id: "m4", userId: "u4", email: "pau@example.com", role: "viewer" },
 ];
 const twoOwners: MemberRow[] = [
-  { id: "m1", userId: "u1", email: "ana@acme.io", role: "owner" },
-  { id: "m2", userId: "u2", email: "luis@acme.io", role: "owner" },
-  { id: "m3", userId: "u3", email: "marta@acme.io", role: "viewer" },
+  { id: "m1", userId: "u1", email: "ana@example.com", role: "owner" },
+  { id: "m2", userId: "u2", email: "luis@example.com", role: "owner" },
+  { id: "m3", userId: "u3", email: "marta@example.com", role: "viewer" },
 ];
 
 const noShared = {
@@ -114,20 +113,6 @@ const overQuota: QuotaUsage = {
 const overCap: QuotaUsage = { ...overQuota, spans: 5_000_312 };
 const underQuota: QuotaUsage = { ...overQuota, spans: 310_000 };
 
-const OTPAUTH =
-  "otpauth://totp/ctxflow:ana%40acme.io?secret=JBSWY3DPEHPK3PXP&issuer=ctxflow";
-const BACKUP_CODES = [
-  "k3f9a-02xqz",
-  "p81dm-7vnc4",
-  "zt5hw-q9b0e",
-  "m2y6r-3ujdf",
-  "c7ln1-8gk5s",
-  "w4a0x-b6tpe",
-  "h9qv2-5ydmz",
-  "e1s8u-n3rcj",
-  "j6b3k-0wafg",
-  "x5o7t-4ilhv",
-];
 const confirmCase = ref<"typed" | "loading" | "plain" | null>(null);
 const open = (c: "typed" | "loading" | "plain"): void => {
   confirmCase.value = c;
@@ -200,7 +185,7 @@ const noop = (): void => {};
         v-model:open="confirmOpen"
         :title="
           confirmCase === 'plain'
-            ? 'Remove marta@acme.io?'
+            ? 'Remove marta@example.com?'
             : 'Delete project “checkout-agent”?'
         "
         :expected="confirmCase === 'plain' ? undefined : 'checkout-agent'"
@@ -318,7 +303,7 @@ const noop = (): void => {};
           data-testid="kit-account-ok"
         >
           <AccountSettings
-            email="ana@acme.io"
+            email="ana@example.com"
             :impact="accountImpact"
             :now="NOW"
           />
@@ -328,45 +313,12 @@ const noop = (): void => {};
           data-testid="kit-account-blocked"
         >
           <AccountSettings
-            email="ana@acme.io"
+            email="ana@example.com"
             :impact="accountImpact"
             :now="NOW"
             :blocked-by="[{ id: 'org-1', organization: 'Acme', members: 5 }]"
           />
         </div>
-      </div>
-    </div>
-
-    <div class="flex flex-col gap-3" data-testid="kit-two-factor">
-      <h3 class="text-sm font-medium">
-        Two-factor authentication · off, enrolling, wrong code, backup codes, on
-      </h3>
-      <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <TwoFactorSettings :enabled="false" />
-        <TwoFactorSettings
-          :enabled="false"
-          :setup="{ secret: 'JBSW Y3DP EHPK 3PXP', otpauthUri: OTPAUTH }"
-        />
-        <TwoFactorSettings
-          :enabled="false"
-          :setup="{ secret: 'JBSW Y3DP EHPK 3PXP', otpauthUri: OTPAUTH }"
-          code-error
-        />
-        <TwoFactorSettings :enabled="true" :backup-codes="BACKUP_CODES" />
-        <TwoFactorSettings :enabled="true" :backup-remaining="8" />
-      </div>
-    </div>
-
-    <div class="flex flex-col gap-3" data-testid="kit-two-factor-step">
-      <h3 class="text-sm font-medium">
-        Sign-in step · code, backup code, error
-      </h3>
-      <div
-        class="grid grid-cols-1 items-start justify-items-center gap-6 lg:grid-cols-3"
-      >
-        <TwoFactorStep />
-        <TwoFactorStep error />
-        <TwoFactorStep pending />
       </div>
     </div>
 

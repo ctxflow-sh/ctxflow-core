@@ -7,6 +7,7 @@
 import { Plus } from "@lucide/vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
+import DescribedPanel from "@/components/app/DescribedPanel.vue";
 import CredentialDialogs from "@/components/app/CredentialDialogs.vue";
 import CredentialRows from "@/components/app/CredentialRows.vue";
 import { Button } from "@/components/ui/button";
@@ -21,13 +22,19 @@ import {
 } from "@/components/ui/select";
 import { useCredentialFlow } from "@/composables/useCredentialFlow";
 import { useOrgRole } from "@/composables/useOrgRole";
-import { orpc } from "@/lib/orpc";
 import { ORG_ROLES, ROLE_DESCRIPTIONS } from "#shared/access";
 import {
   SERVICE_KEY_MAX_DAYS_LIMIT,
   SERVICE_KEY_ROLES,
   type ServiceKeyRole,
 } from "#shared/credentials";
+import {
+  createServiceKeyMutation,
+  listProjectsOptions,
+  listServiceKeysOptions,
+  revokeServiceKeyMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import { operationKey } from "@/lib/api-client";
 
 /** Value of the project select that means no project: the key reaches the whole organization. */
 const WHOLE_ORGANIZATION = "all";
@@ -36,8 +43,8 @@ const NOTE_ID = "service-keys-note";
 const { can, role: myRole } = useOrgRole();
 const queryClient = useQueryClient();
 
-const keysQuery = useQuery(orpc.credentials.serviceKeys.list.queryOptions());
-const projectsQuery = useQuery(orpc.projects.list.queryOptions());
+const keysQuery = useQuery(listServiceKeysOptions());
+const projectsQuery = useQuery(listProjectsOptions());
 const projectName = computed(
   () => new Map((projectsQuery.data.value ?? []).map((p) => [p.id, p.name])),
 );
@@ -74,12 +81,8 @@ const expiryDays = computed<number | null | undefined>(() => {
     : null;
 });
 
-const createKey = useMutation(
-  orpc.credentials.serviceKeys.create.mutationOptions(),
-);
-const revokeKey = useMutation(
-  orpc.credentials.serviceKeys.revoke.mutationOptions(),
-);
+const createKey = useMutation(createServiceKeyMutation());
+const revokeKey = useMutation(revokeServiceKeyMutation());
 
 function openCreate(): void {
   name.value = "";
@@ -91,7 +94,7 @@ function openCreate(): void {
 
 async function reload(): Promise<void> {
   await queryClient.invalidateQueries({
-    queryKey: orpc.credentials.serviceKeys.list.key(),
+    queryKey: operationKey("listServiceKeys"),
   });
 }
 
@@ -102,17 +105,21 @@ function createKeyConfirmed(): Promise<boolean> | undefined {
   if (name.value.trim() === "" || expiryDays.value === null) return;
   return create(() =>
     createKey.mutateAsync({
-      name: name.value,
-      role: role.value,
-      projectId:
-        project.value === WHOLE_ORGANIZATION ? undefined : project.value,
-      expiresInDays: expiryDays.value ?? undefined,
+      body: {
+        name: name.value,
+        role: role.value,
+        projectId:
+          project.value === WHOLE_ORGANIZATION ? undefined : project.value,
+        expiresInDays: expiryDays.value ?? undefined,
+      },
     }),
   );
 }
 
 function revokeConfirmed(): Promise<void> {
-  return revoke((target) => revokeKey.mutateAsync({ keyId: target.id }));
+  return revoke((target) =>
+    revokeKey.mutateAsync({ path: { keyId: target.id } }),
+  );
 }
 
 function scopeOf(row: { projectId?: string | null }): string | null {
@@ -124,26 +131,28 @@ function scopeOf(row: { projectId?: string | null }): string | null {
 </script>
 
 <template>
-  <section class="flex flex-col gap-3" data-testid="service-keys">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div class="flex flex-col gap-0.5">
-        <h2 class="text-lg font-semibold tracking-[-0.01em]">Service keys</h2>
-        <p class="text-sm text-muted-foreground">
-          {{
-            canCreate || myRole === null
-              ? "Owned by the organization. For CI and automation."
-              : "You can see the keys. Members and admins create and revoke them."
-          }}
-        </p>
-      </div>
+  <DescribedPanel
+    title="Service keys"
+    :border="['r', 'b']"
+    data-testid="service-keys"
+  >
+    <template #actions>
       <Button
+        size="xs"
         :disabled="!canCreate || pending"
         :aria-describedby="canCreate ? undefined : NOTE_ID"
         data-testid="service-key-create"
         @click="openCreate"
         ><Plus />Create service key</Button
       >
-    </div>
+    </template>
+    <template #description>
+      {{
+        canCreate || myRole === null
+          ? "Owned by the organization. For CI and automation."
+          : "You can see the keys. Members and admins create and revoke them."
+      }}
+    </template>
 
     <CredentialRows
       :pending="keysQuery.isPending.value"
@@ -161,7 +170,7 @@ function scopeOf(row: { projectId?: string | null }): string | null {
     <p
       v-if="!canCreate && myRole !== null"
       :id="NOTE_ID"
-      class="text-[13px] text-muted-foreground"
+      class="px-3.5 py-2 text-[13px] text-muted-foreground"
       data-testid="service-keys-note"
     >
       Your role is {{ myRole }}. Ask a member or an admin of the organization to
@@ -278,5 +287,5 @@ function scopeOf(row: { projectId?: string | null }): string | null {
         </div>
       </template>
     </CredentialDialogs>
-  </section>
+  </DescribedPanel>
 </template>

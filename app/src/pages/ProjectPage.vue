@@ -16,7 +16,6 @@ import QueryState from "@/components/app/QueryState.vue";
 import RenameForm from "@/components/app/RenameForm.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCancelDeletion } from "@/composables/useCancelDeletion";
@@ -29,15 +28,37 @@ import { useProjectEnvironments } from "@/composables/useProjectEnvironments";
 import { usePurgeNow } from "@/composables/usePurgeNow";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import { plural } from "@/lib/format";
 import { otlpEndpoint } from "@/lib/otlp";
 import { integerRangeError, parseNumberInput } from "@/lib/validation";
-import type { PendingDeletion as PendingItem } from "#shared/purge";
 import {
   DEFAULT_TEXT_RETENTION_DAYS,
   MAX_TEXT_RETENTION_DAYS,
-  type ProjectSettings,
 } from "#shared/tenancy";
+import EdgePage from "@/components/app/EdgePage.vue";
+import SettingsRow from "@/components/views/SettingsRow.vue";
+import SettingsSection from "@/components/views/SettingsSection.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import {
+  createEnvironmentMutation,
+  deleteProjectMutation,
+  getProjectDeleteImpactOptions,
+  getProjectOptions,
+  getUsageOptions,
+  listDeletedEnvironmentsQueryKey,
+  purgeEnvironmentMutation,
+  renameProjectMutation,
+  restoreEnvironmentMutation,
+  updateProjectSettingsMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import {
+  getEnvironmentPendingImpact,
+  listDeletedEnvironments,
+} from "@/generated/api/sdk.gen";
+import type {
+  ProjectsSettingsBody as ProjectSettings,
+  PurgePendingDeletionBody as PendingItem,
+} from "@/generated/api/types.gen";
 
 const route = useRoute();
 const router = useRouter();
@@ -47,16 +68,14 @@ const eid = encodeURIComponent(id);
 const endpoint = otlpEndpoint(location.origin);
 const { can } = useOrgRole();
 
-const projectQuery = useQuery(
-  orpc.projects.get.queryOptions({ input: { projectId: id } }),
-);
+const projectQuery = useQuery(getProjectOptions({ path: { projectId: id } }));
 const project = projectQuery.data;
 // The key the shell reads too: a new environment shows in the switcher at once.
 const { data: environments, reload: reloadEnvironments } =
   useProjectEnvironments(id);
 useTitle(() => `${project.value?.name ?? "Project"} · ctxflow`);
 
-/** Text settings: «Store text» and how many days the text is kept. */
+/** Text settings: "Store text" and how many days the text is kept. */
 const settings = ref<ProjectSettings | null>(null);
 const days = ref<number | null>(DEFAULT_TEXT_RETENTION_DAYS);
 watch(
@@ -71,9 +90,7 @@ watch(
   },
   { immediate: true },
 );
-const saveProjectSettings = useMutation(
-  orpc.projects.updateSettings.mutationOptions(),
-);
+const saveProjectSettings = useMutation(updateProjectSettingsMutation());
 const saving = computed(() => saveProjectSettings.isPending.value);
 const canEditSettings = computed(() => can({ project: ["update"] }));
 const daysError = computed(() =>
@@ -85,8 +102,8 @@ async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
   if (saving.value) return;
   try {
     const saved = await saveProjectSettings.mutateAsync({
-      projectId: id,
-      ...patch,
+      path: { projectId: id },
+      body: patch,
     });
     settings.value = saved;
     days.value = saved.textRetentionDays;
@@ -100,14 +117,17 @@ async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
 const canManage = computed(() => can({ project: ["delete"] }));
 const now = useClientNow();
 const { impact, open: deleteOpen } = useDeleteImpact(
-  orpc.projects.deleteImpact.queryOptions({ input: { projectId: id } }),
+  getProjectDeleteImpactOptions({ path: { projectId: id } }),
 );
-const renameProject = useMutation(orpc.projects.update.mutationOptions());
+const renameProject = useMutation(renameProjectMutation());
 const renaming = computed(() => renameProject.isPending.value);
 
 async function rename(newName: string): Promise<void> {
   try {
-    await renameProject.mutateAsync({ projectId: id, name: newName });
+    await renameProject.mutateAsync({
+      path: { projectId: id },
+      body: { name: newName },
+    });
     toast.success("Project renamed.");
     await queryClient.invalidateQueries();
   } catch (e) {
@@ -118,13 +138,15 @@ async function rename(newName: string): Promise<void> {
 /* Environments deleted in the last days: they stay listed until they are purged. */
 const { list: deletedEnvironments, refresh: refreshDeleted } =
   usePendingDeletions(
-    orpc.projects.deletedEnvironments.queryKey({ input: { projectId: id } }),
-    () => orpc.projects.deletedEnvironments.call({ projectId: id }),
+    listDeletedEnvironmentsQueryKey({ path: { projectId: id } }),
+    () =>
+      listDeletedEnvironments({
+        path: { projectId: id },
+        throwOnError: true,
+      }).then((r) => r.data),
     canManage,
   );
-const restoreEnvironment = useMutation(
-  orpc.projectEnvironments.environments.restore.mutationOptions(),
-);
+const restoreEnvironment = useMutation(restoreEnvironmentMutation());
 const { restoring, cancel } = useCancelDeletion({
   noun: "environment",
   who: "owners and admins",
@@ -133,35 +155,37 @@ const { restoring, cancel } = useCancelDeletion({
 });
 function cancelDeletion(env: PendingItem): Promise<boolean> {
   return cancel(env.id, () =>
-    restoreEnvironment.mutateAsync({ projectId: id, environmentId: env.id }),
+    restoreEnvironment.mutateAsync({
+      path: { projectId: id, environmentId: env.id },
+    }),
   );
 }
 
 /* "Delete now" of an environment: asks for the name, then the row shows "Purging…" until it is gone. */
-const purgeEnvironment = useMutation(
-  orpc.projectEnvironments.environments.purge.mutationOptions(),
-);
+const purgeEnvironment = useMutation(purgeEnvironmentMutation());
 const purgeNow = usePurgeNow({
   noun: "environment",
   who: "owners and admins",
   readImpact: (envId) =>
-    orpc.projectEnvironments.environments.pendingImpact.call({
-      projectId: id,
-      environmentId: envId,
-    }),
+    getEnvironmentPendingImpact({
+      path: { projectId: id, environmentId: envId },
+      throwOnError: true,
+    }).then((r) => r.data),
   items: () => deletedEnvironments.value,
   refresh: refreshDeleted,
   onGone: reloadEnvironments,
 });
 function confirmPurge(): Promise<void> {
   return purgeNow.confirm((envId) =>
-    purgeEnvironment.mutateAsync({ projectId: id, environmentId: envId }),
+    purgeEnvironment.mutateAsync({
+      path: { projectId: id, environmentId: envId },
+    }),
   );
 }
 
-const deleteProject = useMutation(orpc.projects.delete.mutationOptions());
+const deleteProject = useMutation(deleteProjectMutation());
 const { deleting, remove } = useConfirmedDelete({
-  request: () => deleteProject.mutateAsync({ projectId: id }),
+  request: () => deleteProject.mutateAsync({ path: { projectId: id } }),
   label: "Project",
   scope: "project",
   cancelHint: "from the Projects list",
@@ -175,9 +199,6 @@ const { deleting, remove } = useConfirmedDelete({
 /* Page tabs, kept in the URL (`?tab=`) so a link or a reload opens the same one. */
 const PAGE_TABS = ["environments", "export", "settings"] as const;
 type PageTab = (typeof PAGE_TABS)[number];
-/** Underline style of the page tab triggers. */
-const TAB_CLASS =
-  "flex-none rounded-none border-0 border-b-2 border-transparent bg-transparent px-0.5 pb-2.5 text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent";
 const canExport = computed(() => can({ project: ["export"] }));
 const pageTab = computed<PageTab>({
   get: () => {
@@ -231,7 +252,7 @@ async function showKeys(slug?: string): Promise<void> {
 /* Export: plain downloads, streamed by the server. */
 const exportBase = `/api/v1/projects/${eid}/export`;
 // Same query as the shell's: one request serves both.
-const usageQuery = useQuery(orpc.instance.usage.get.queryOptions());
+const usageQuery = useQuery(getUsageOptions());
 const exhausted = computed(() => {
   const e = usageQuery.data.value?.exports;
   return e !== undefined && e.limit !== null && e.used >= e.limit;
@@ -245,9 +266,7 @@ const csvHref = {
   text: `${exportBase}?format=csv&type=text`,
 };
 
-const createEnvironment = useMutation(
-  orpc.projectEnvironments.environments.create.mutationOptions(),
-);
+const createEnvironment = useMutation(createEnvironmentMutation());
 /** True from the submit until the environments are read again: no second submit meanwhile. */
 const pending = ref(false);
 
@@ -255,7 +274,10 @@ async function create(envName: string): Promise<void> {
   if (pending.value) return;
   pending.value = true;
   try {
-    await createEnvironment.mutateAsync({ projectId: id, name: envName });
+    await createEnvironment.mutateAsync({
+      path: { projectId: id },
+      body: { name: envName },
+    });
     await reloadEnvironments();
   } catch (e) {
     toast.error(errorMessage(e, "Could not create the environment."));
@@ -267,38 +289,36 @@ async function create(envName: string): Promise<void> {
 
 <template>
   <QueryState
+    page
     :pending="projectQuery.isPending.value"
     :error="projectQuery.error.value"
     @retry="projectQuery.refetch()"
   >
-    <section class="mx-auto flex max-w-3xl flex-col gap-6">
-      <div>
+    <EdgePage>
+      <ViewHeader v-if="project" :title="project.name" testid="project-title">
         <RouterLink
           to="/projects"
           class="text-sm text-muted-foreground hover:underline"
-          >Projects</RouterLink
+          >All projects</RouterLink
         >
-        <h1
-          class="text-2xl font-semibold tracking-[-0.02em]"
-          data-testid="project-title"
-        >
-          {{ project?.name }}
-        </h1>
-        <p class="font-mono text-[13px] text-muted-foreground">
-          {{ project?.slug }}
-        </p>
-        <p class="text-[13px] text-muted-foreground">
+      </ViewHeader>
+      <div
+        class="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-b border-border px-3.5 py-2 text-[13px] text-muted-foreground"
+        data-testid="project-facts"
+      >
+        <span class="font-mono">{{ project?.slug }}</span>
+        <span>
           Project id
           <CopyId :value="id" label="project id" testid="project-id" />
-        </p>
-        <p class="text-[13px] text-muted-foreground">
+        </span>
+        <span>
           OTLP endpoint
           <CopyId
             :value="endpoint"
             label="OTLP endpoint"
             testid="project-endpoint"
           />
-        </p>
+        </span>
       </div>
 
       <ProjectStart
@@ -308,50 +328,53 @@ async function create(envName: string): Promise<void> {
         @create-key="showKeys()"
       />
 
-      <Tabs v-model="pageTab" class="gap-6">
-        <TabsList
-          class="h-auto w-full justify-start gap-6 rounded-none border-b border-border bg-transparent p-0"
-          aria-label="Project sections"
+      <Tabs v-model="pageTab" class="min-h-0 flex-1 gap-0">
+        <div
+          class="flex min-h-10 shrink-0 items-center border-b border-border px-3"
         >
-          <TabsTrigger
-            value="environments"
-            :class="TAB_CLASS"
-            data-testid="project-tab-environments"
-            >Environments</TabsTrigger
-          >
-          <TabsTrigger
-            v-if="canExport"
-            value="export"
-            :class="TAB_CLASS"
-            data-testid="project-tab-export"
-            >Export</TabsTrigger
-          >
-          <TabsTrigger
-            value="settings"
-            :class="TAB_CLASS"
-            data-testid="project-tab-settings"
-            >Project settings</TabsTrigger
-          >
-        </TabsList>
+          <TabsList variant="underline" aria-label="Project sections">
+            <TabsTrigger
+              value="environments"
+              data-testid="project-tab-environments"
+              >Environments</TabsTrigger
+            >
+            <TabsTrigger
+              v-if="canExport"
+              value="export"
+              data-testid="project-tab-export"
+              >Export</TabsTrigger
+            >
+            <TabsTrigger value="settings" data-testid="project-tab-settings"
+              >Project settings</TabsTrigger
+            >
+          </TabsList>
+        </div>
 
-        <TabsContent value="environments" class="flex flex-col gap-8">
-          <EnvironmentList
-            v-if="environments"
-            :project-id="id"
-            :environments="environments"
-            :deleted="deletedEnvironments ?? []"
-            :now="now"
-            :can-create="can({ environment: ['create'] })"
-            :can-manage="canManage"
-            :can-read-keys="can({ apiKey: ['read'] })"
-            :creating="pending"
-            :restoring="restoring.size > 0"
-            :purging="purgeNow.purging.value"
-            @create="create"
-            @cancel="cancelDeletion"
-            @purge="purgeNow.ask"
-            @show-keys="showKeys"
-          />
+        <TabsContent
+          value="environments"
+          class="grid min-h-0 flex-1 lg:grid-cols-5"
+        >
+          <div
+            class="flex min-w-0 flex-col border-border max-lg:border-b lg:col-span-3 lg:border-r"
+          >
+            <EnvironmentList
+              v-if="environments"
+              :project-id="id"
+              :environments="environments"
+              :deleted="deletedEnvironments ?? []"
+              :now="now"
+              :can-create="can({ environment: ['create'] })"
+              :can-manage="canManage"
+              :can-read-keys="can({ apiKey: ['read'] })"
+              :creating="pending"
+              :restoring="restoring.size > 0"
+              :purging="purgeNow.purging.value"
+              @create="create"
+              @cancel="cancelDeletion"
+              @purge="purgeNow.ask"
+              @show-keys="showKeys"
+            />
+          </div>
 
           <PurgeNowDialog
             v-model:open="purgeNow.open.value"
@@ -368,19 +391,16 @@ async function create(envName: string): Promise<void> {
           <ProjectKeys
             v-if="can({ apiKey: ['read'] }) && environments?.length"
             v-model="selectedEnv"
+            class="lg:col-span-2"
             :project-id="id"
             :environments="environments"
             @changed="reloadEnvironments"
           />
         </TabsContent>
 
-        <TabsContent
-          v-if="canExport"
-          value="export"
-          class="flex flex-col gap-6"
-        >
-          <section
-            class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+        <TabsContent v-if="canExport" value="export" class="min-h-0 flex-1">
+          <SettingsSection
+            title="Export project data"
             data-testid="project-export-section"
             @click="onExportClick"
           >
@@ -391,107 +411,103 @@ async function create(envName: string): Promise<void> {
               can-export
               :exhausted="exhausted"
             />
-          </section>
+          </SettingsSection>
         </TabsContent>
 
-        <TabsContent value="settings" class="flex flex-col gap-6">
-          <section
+        <TabsContent value="settings" class="min-h-0 flex-1">
+          <SettingsSection
             v-if="settings"
-            class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
-            aria-labelledby="text-settings"
+            title="Text"
             data-testid="text-settings"
           >
-            <h2
-              id="text-settings"
-              class="text-lg font-semibold tracking-[-0.01em]"
-            >
-              Text
-            </h2>
-            <div class="flex items-start justify-between gap-4">
-              <div class="flex flex-col gap-1">
-                <Label for="store-text">Store text</Label>
+            <SettingsRow label="Store text" for="store-text">
+              <div class="flex items-center gap-3">
+                <Switch
+                  id="store-text"
+                  :model-value="settings.storeText"
+                  :disabled="!canEditSettings || saving"
+                  data-testid="store-text"
+                  @update:model-value="
+                    (v: boolean) => saveSettings({ storeText: v })
+                  "
+                />
                 <p
-                  class="text-sm text-muted-foreground"
+                  class="text-xs text-muted-foreground"
                   data-testid="store-text-help"
                 >
                   <template v-if="settings.storeText"
                     >Prompts, answers, chunks and tool results are kept for
-                    {{ settings.textRetentionDays }} days, then deleted.
-                    Metrics, hashes and lineage stay.</template
+                    {{ plural(settings.textRetentionDays, "day") }}, then
+                    deleted. Metrics, hashes and lineage stay.</template
                   ><template v-else
                     >Off: ingestion rejects spans that carry text. Text already
                     stored is deleted after
-                    {{ settings.textRetentionDays }} days.</template
+                    {{ plural(settings.textRetentionDays, "day") }}.</template
                   >
                 </p>
               </div>
-              <Switch
-                id="store-text"
-                :model-value="settings.storeText"
-                :disabled="!canEditSettings || saving"
-                data-testid="store-text"
-                @update:model-value="
-                  (v: boolean) => saveSettings({ storeText: v })
-                "
-              />
-            </div>
+            </SettingsRow>
             <form
-              class="flex items-end gap-3"
               @submit.prevent="
                 daysValid &&
                 days !== null &&
                 saveSettings({ textRetentionDays: days })
               "
             >
-              <div class="flex flex-col gap-1.75">
-                <Label for="text-retention">Keep text (days)</Label>
-                <Input
-                  id="text-retention"
-                  :model-value="days ?? ''"
-                  type="number"
-                  min="1"
-                  :aria-invalid="!daysValid"
-                  :aria-describedby="
-                    daysValid ? undefined : 'text-retention-error'
-                  "
-                  :max="MAX_TEXT_RETENTION_DAYS"
-                  class="w-28 tabular-nums"
-                  data-testid="text-retention"
-                  :disabled="!canEditSettings || saving"
-                  @update:model-value="
-                    (v: string | number) => (days = parseNumberInput(v))
-                  "
-                />
-              </div>
-              <Button
-                v-if="canEditSettings"
-                type="submit"
-                variant="outline"
-                aria-label="Save text retention"
-                data-testid="text-retention-save"
-                :disabled="
-                  saving || !daysValid || days === settings.textRetentionDays
-                "
-              >
-                Save
-              </Button>
+              <SettingsRow label="Keep text (days)" for="text-retention">
+                <div class="flex items-center gap-2">
+                  <Input
+                    id="text-retention"
+                    size="sm"
+                    :model-value="days ?? ''"
+                    type="number"
+                    min="1"
+                    :aria-invalid="!daysValid"
+                    :aria-describedby="
+                      daysValid ? undefined : 'text-retention-error'
+                    "
+                    :max="MAX_TEXT_RETENTION_DAYS"
+                    class="w-28 tabular-nums"
+                    data-testid="text-retention"
+                    :disabled="!canEditSettings || saving"
+                    @update:model-value="
+                      (v: string | number) => (days = parseNumberInput(v))
+                    "
+                  />
+                  <Button
+                    v-if="canEditSettings"
+                    type="submit"
+                    variant="outline"
+                    size="sm"
+                    aria-label="Save text retention"
+                    data-testid="text-retention-save"
+                    :disabled="
+                      saving ||
+                      !daysValid ||
+                      days === settings.textRetentionDays
+                    "
+                  >
+                    Save
+                  </Button>
+                </div>
+                <p
+                  v-if="daysError !== null"
+                  id="text-retention-error"
+                  class="mt-1 text-sm text-destructive"
+                  data-testid="text-retention-error"
+                >
+                  {{ daysError }}
+                </p>
+              </SettingsRow>
             </form>
             <p
               v-if="!canEditSettings"
-              class="text-sm text-muted-foreground"
+              class="border-b border-border px-3.5 py-2 text-sm text-muted-foreground"
               data-testid="text-settings-readonly"
             >
               {{ OWNER_OR_ADMIN_ONLY }}
             </p>
-            <p
-              v-if="daysError !== null"
-              id="text-retention-error"
-              class="text-sm text-destructive"
-              data-testid="text-retention-error"
-            >
-              {{ daysError }}
-            </p>
-          </section>
+          </SettingsSection>
           <template v-if="canManage && now !== null">
             <RenameForm
               scope="project"
@@ -511,6 +527,6 @@ async function create(envName: string): Promise<void> {
           </template>
         </TabsContent>
       </Tabs>
-    </section>
+    </EdgePage>
   </QueryState>
 </template>

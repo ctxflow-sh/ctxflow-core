@@ -1,7 +1,4 @@
 node_modules
-.nitro
-.output
-.data
 dist
 .env
 .env.*
@@ -9,8 +6,4 @@ dist
 .quality
 test-results
 playwright-report
-.wrangler
-.dev.vars*
 
-# Minified API contract for the SPA (scripts/client-contract.ts).
-app/src/generated

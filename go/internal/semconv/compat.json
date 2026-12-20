@@ -1,0 +1,1086 @@
+[
+ {
+  "name": "otel-genai",
+  "rows": [
+   {
+    "source": "gen_ai.conversation.id",
+    "target": "ctxflow.conversation.id"
+   },
+   {
+    "source": "gen_ai.operation.name",
+    "target": "ctxflow.agent.operation",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "invoke_*",
+       "invoke"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "gen_ai.agent.id",
+    "when": [
+     {
+      "key": "gen_ai.operation.name",
+      "prefix": "invoke_"
+     }
+    ],
+    "target": "ctxflow.agent.id"
+   },
+   {
+    "source": "gen_ai.agent.name",
+    "when": [
+     {
+      "key": "gen_ai.operation.name",
+      "prefix": "invoke_"
+     }
+    ],
+    "target": "ctxflow.agent.name"
+   },
+   {
+    "source": "gen_ai.workflow.name",
+    "when": [
+     {
+      "key": "gen_ai.operation.name",
+      "equals": "invoke_workflow"
+     }
+    ],
+    "target": "ctxflow.agent.name"
+   },
+   {
+    "source": "gen_ai.operation.name",
+    "target": "ctxflow.tool.kind",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "execute_tool",
+       "tool"
+      ],
+      [
+       "retrieval",
+       "retrieval"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "mcp.method.name",
+    "when": [
+     {
+      "key": "mcp.method.name",
+      "equals": "tools/call"
+     },
+     {
+      "key": "gen_ai.operation.name",
+      "absent": true
+     }
+    ],
+    "target": "ctxflow.tool.kind",
+    "transform": {
+     "kind": "const",
+     "value": "tool"
+    }
+   },
+   {
+    "source": "mcp.method.name",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "mcp"
+    }
+   },
+   {
+    "source": "mcp.method.name",
+    "target": "ctxflow.call.operation"
+   },
+   {
+    "source": "mcp.resource.uri",
+    "target": "ctxflow.call.target"
+   },
+   {
+    "source": "mcp.session.id",
+    "target": "ctxflow.call.pair_id",
+    "transform": {
+     "kind": "join",
+     "with": "jsonrpc.request.id",
+     "separator": ":"
+    }
+   },
+   {
+    "source": "gen_ai.tool.name",
+    "target": "ctxflow.tool.name"
+   },
+   {
+    "source": "gen_ai.tool.call.id",
+    "target": "ctxflow.tool.call_id"
+   },
+   {
+    "source": "gen_ai.operation.name",
+    "target": "ctxflow.llm.operation",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "chat",
+       "chat"
+      ],
+      [
+       "text_completion",
+       "text_completion"
+      ],
+      [
+       "generate_content",
+       "generate_content"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "gen_ai.response.model",
+    "target": "ctxflow.llm.model"
+   },
+   {
+    "source": "gen_ai.request.model",
+    "target": "ctxflow.llm.model"
+   },
+   {
+    "source": "gen_ai.provider.name",
+    "target": "ctxflow.llm.provider"
+   },
+   {
+    "source": "gen_ai.system",
+    "target": "ctxflow.llm.provider"
+   },
+   {
+    "source": "gen_ai.usage.input_tokens",
+    "target": "ctxflow.llm.tokens.input",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "gen_ai.usage.prompt_tokens",
+    "target": "ctxflow.llm.tokens.input",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "gen_ai.usage.output_tokens",
+    "target": "ctxflow.llm.tokens.output",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "gen_ai.usage.completion_tokens",
+    "target": "ctxflow.llm.tokens.output",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "gen_ai.usage.cache_read.input_tokens",
+    "target": "ctxflow.llm.tokens.cache_read",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "gen_ai.usage.cache_creation.input_tokens",
+    "target": "ctxflow.llm.tokens.cache_write",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "gen_ai.usage.cache_write.input_tokens",
+    "target": "ctxflow.llm.tokens.cache_write",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "gen_ai.usage.reasoning.output_tokens",
+    "target": "ctxflow.llm.tokens.reasoning",
+    "transform": {
+     "kind": "to_int"
+    }
+   }
+  ]
+ },
+ {
+  "name": "openinference",
+  "rows": [
+   {
+    "source": "openinference.span.kind",
+    "target": "ctxflow.agent.operation",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "AGENT",
+       "invoke"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "openinference.span.kind",
+    "target": "ctxflow.tool.kind",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "TOOL",
+       "tool"
+      ],
+      [
+       "RETRIEVER",
+       "retrieval"
+      ],
+      [
+       "RERANKER",
+       "rerank"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "tool.name",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "TOOL"
+     }
+    ],
+    "target": "ctxflow.tool.name"
+   },
+   {
+    "source": "openinference.span.kind",
+    "target": "ctxflow.llm.operation",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "LLM",
+       "llm"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "llm.model_name",
+    "target": "ctxflow.llm.model"
+   },
+   {
+    "source": "llm.provider",
+    "target": "ctxflow.llm.provider"
+   },
+   {
+    "source": "llm.system",
+    "target": "ctxflow.llm.provider"
+   },
+   {
+    "source": "llm.token_count.prompt",
+    "target": "ctxflow.llm.tokens.input",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "llm.token_count.completion",
+    "target": "ctxflow.llm.tokens.output",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "llm.token_count.prompt_details.cache_read",
+    "target": "ctxflow.llm.tokens.cache_read",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "llm.token_count.prompt_details.cache_write",
+    "target": "ctxflow.llm.tokens.cache_write",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "llm.token_count.completion_details.reasoning",
+    "target": "ctxflow.llm.tokens.reasoning",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "retrieval.documents.{i}.document.id",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RETRIEVER"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_ids"
+   },
+   {
+    "source": "ctxflow_core.hash.retrieval.documents.{i}.document.content",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RETRIEVER"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_hashes"
+   },
+   {
+    "source": "retrieval.documents.{i}.document.score",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RETRIEVER"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_scores"
+   },
+   {
+    "source": "retrieval.documents.{i}.document.metadata",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RETRIEVER"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_metadata",
+    "transform": {
+     "kind": "json_text"
+    }
+   },
+   {
+    "source": "reranker.output_documents.{i}.document.id",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RERANKER"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_ids"
+   },
+   {
+    "source": "ctxflow_core.hash.reranker.output_documents.{i}.document.content",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RERANKER"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_hashes"
+   },
+   {
+    "source": "reranker.output_documents.{i}.document.score",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RERANKER"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_scores"
+   },
+   {
+    "source": "reranker.output_documents.{i}.document.metadata",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RERANKER"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_metadata",
+    "transform": {
+     "kind": "json_text"
+    }
+   },
+   {
+    "source": "scope.name",
+    "from": "scope",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "present": true
+     }
+    ],
+    "target": "ctxflow.agent.backend",
+    "transform": {
+     "kind": "strip_prefix",
+     "prefix": "openinference.instrumentation."
+    }
+   }
+  ]
+ },
+ {
+  "name": "openllmetry",
+  "rows": [
+   {
+    "source": "traceloop.association.properties.session_id",
+    "target": "ctxflow.conversation.id"
+   },
+   {
+    "source": "traceloop.association.properties.user_id",
+    "target": "ctxflow.end_user.id"
+   },
+   {
+    "source": "traceloop.span.kind",
+    "target": "ctxflow.agent.operation",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "agent",
+       "invoke"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "traceloop.entity.name",
+    "when": [
+     {
+      "key": "traceloop.span.kind",
+      "equals": "agent"
+     }
+    ],
+    "target": "ctxflow.agent.name"
+   },
+   {
+    "source": "traceloop.span.kind",
+    "target": "ctxflow.tool.kind",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "tool",
+       "tool"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "traceloop.entity.name",
+    "when": [
+     {
+      "key": "traceloop.span.kind",
+      "equals": "tool"
+     }
+    ],
+    "target": "ctxflow.tool.name"
+   },
+   {
+    "source": "llm.request.type",
+    "target": "ctxflow.llm.operation",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "chat",
+       "chat"
+      ],
+      [
+       "completion",
+       "text_completion"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "gen_ai.usage.cache_creation.input_tokens",
+    "target": "ctxflow.llm.tokens.cache_write",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "gen_ai.usage.reasoning_tokens",
+    "target": "ctxflow.llm.tokens.reasoning",
+    "transform": {
+     "kind": "to_int"
+    }
+   }
+  ]
+ },
+ {
+  "name": "langfuse",
+  "rows": [
+   {
+    "source": "langfuse.session.id",
+    "target": "ctxflow.conversation.id"
+   },
+   {
+    "source": "langfuse.user.id",
+    "target": "ctxflow.end_user.id"
+   },
+   {
+    "source": "langfuse.observation.type",
+    "target": "ctxflow.agent.operation",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "agent",
+       "invoke"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "langfuse.observation.type",
+    "target": "ctxflow.tool.kind",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "tool",
+       "tool"
+      ],
+      [
+       "retriever",
+       "retrieval"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "span.name",
+    "from": "name",
+    "when": [
+     {
+      "key": "langfuse.observation.type",
+      "equals": "tool"
+     }
+    ],
+    "target": "ctxflow.tool.name"
+   },
+   {
+    "source": "span.name",
+    "from": "name",
+    "when": [
+     {
+      "key": "langfuse.observation.type",
+      "equals": "agent"
+     }
+    ],
+    "target": "ctxflow.agent.name"
+   },
+   {
+    "source": "langfuse.observation.type",
+    "target": "ctxflow.llm.operation",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "generation",
+       "llm"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "langfuse.observation.model.name",
+    "target": "ctxflow.llm.model"
+   },
+   {
+    "source": "langfuse.observation.usage_details",
+    "target": "ctxflow.llm.tokens.input",
+    "transform": {
+     "kind": "json_int",
+     "field": "input"
+    }
+   },
+   {
+    "source": "langfuse.observation.usage_details",
+    "target": "ctxflow.llm.tokens.input",
+    "transform": {
+     "kind": "json_int",
+     "field": "prompt_tokens"
+    }
+   },
+   {
+    "source": "langfuse.observation.usage_details",
+    "target": "ctxflow.llm.tokens.input",
+    "transform": {
+     "kind": "json_int",
+     "field": "input_tokens"
+    }
+   },
+   {
+    "source": "langfuse.observation.usage_details",
+    "target": "ctxflow.llm.tokens.output",
+    "transform": {
+     "kind": "json_int",
+     "field": "output"
+    }
+   },
+   {
+    "source": "langfuse.observation.usage_details",
+    "target": "ctxflow.llm.tokens.output",
+    "transform": {
+     "kind": "json_int",
+     "field": "completion_tokens"
+    }
+   },
+   {
+    "source": "langfuse.observation.usage_details",
+    "target": "ctxflow.llm.tokens.output",
+    "transform": {
+     "kind": "json_int",
+     "field": "output_tokens"
+    }
+   }
+  ]
+ },
+ {
+  "name": "vercel-ai",
+  "rows": [
+   {
+    "source": "ai.operationId",
+    "target": "ctxflow.llm.operation",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "ai.generateText.doGenerate",
+       "llm"
+      ],
+      [
+       "ai.streamText.doStream",
+       "llm"
+      ],
+      [
+       "ai.generateObject.doGenerate",
+       "llm"
+      ],
+      [
+       "ai.streamObject.doStream",
+       "llm"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "ai.response.model",
+    "target": "ctxflow.llm.model"
+   },
+   {
+    "source": "ai.model.id",
+    "target": "ctxflow.llm.model"
+   },
+   {
+    "source": "ai.model.provider",
+    "target": "ctxflow.llm.provider"
+   },
+   {
+    "source": "ai.usage.inputTokens",
+    "target": "ctxflow.llm.tokens.input",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "ai.usage.promptTokens",
+    "target": "ctxflow.llm.tokens.input",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "ai.usage.outputTokens",
+    "target": "ctxflow.llm.tokens.output",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "ai.usage.completionTokens",
+    "target": "ctxflow.llm.tokens.output",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "ai.usage.inputTokenDetails.cacheReadTokens",
+    "target": "ctxflow.llm.tokens.cache_read",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "ai.usage.cachedInputTokens",
+    "target": "ctxflow.llm.tokens.cache_read",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "ai.usage.inputTokenDetails.cacheWriteTokens",
+    "target": "ctxflow.llm.tokens.cache_write",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "ai.usage.outputTokenDetails.reasoningTokens",
+    "target": "ctxflow.llm.tokens.reasoning",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "ai.usage.reasoningTokens",
+    "target": "ctxflow.llm.tokens.reasoning",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "ai.operationId",
+    "target": "ctxflow.tool.kind",
+    "transform": {
+     "kind": "enum",
+     "values": [
+      [
+       "ai.toolCall",
+       "tool"
+      ]
+     ]
+    }
+   },
+   {
+    "source": "ai.toolCall.name",
+    "target": "ctxflow.tool.name"
+   },
+   {
+    "source": "ai.toolCall.id",
+    "target": "ctxflow.tool.call_id"
+   }
+  ]
+ },
+ {
+  "name": "otel-core",
+  "rows": [
+   {
+    "source": "session.id",
+    "target": "ctxflow.conversation.id"
+   },
+   {
+    "source": "user.id",
+    "target": "ctxflow.end_user.id"
+   },
+   {
+    "source": "enduser.id",
+    "target": "ctxflow.end_user.id"
+   },
+   {
+    "source": "error.type",
+    "when": [
+     {
+      "key": "error.type",
+      "present": true
+     }
+    ],
+    "target": "ctxflow.call.status",
+    "transform": {
+     "kind": "const",
+     "value": "error"
+    }
+   },
+   {
+    "source": "db.system.name",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "db"
+    }
+   },
+   {
+    "source": "db.system",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "db"
+    }
+   },
+   {
+    "source": "http.request.method",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "http"
+    }
+   },
+   {
+    "source": "http.method",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "http"
+    }
+   },
+   {
+    "source": "url.template",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "http"
+    }
+   },
+   {
+    "source": "url.path",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "http"
+    }
+   },
+   {
+    "source": "url.scheme",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "http"
+    }
+   },
+   {
+    "source": "ctxflow_core.derived.url_source",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "http"
+    }
+   },
+   {
+    "source": "db.operation.name",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "db"
+    }
+   },
+   {
+    "source": "db.operation",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "db"
+    }
+   },
+   {
+    "source": "db.collection.name",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "db"
+    }
+   },
+   {
+    "source": "db.sql.table",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "db"
+    }
+   },
+   {
+    "source": "db.query.summary",
+    "target": "ctxflow.call.protocol",
+    "transform": {
+     "kind": "const",
+     "value": "db"
+    }
+   },
+   {
+    "source": "http.request.method",
+    "when": [
+     {
+      "key": "mcp.method.name",
+      "absent": true
+     },
+     {
+      "key": "db.system.name",
+      "absent": true
+     },
+     {
+      "key": "db.system",
+      "absent": true
+     }
+    ],
+    "target": "ctxflow.call.operation"
+   },
+   {
+    "source": "http.method",
+    "when": [
+     {
+      "key": "mcp.method.name",
+      "absent": true
+     },
+     {
+      "key": "db.system.name",
+      "absent": true
+     },
+     {
+      "key": "db.system",
+      "absent": true
+     }
+    ],
+    "target": "ctxflow.call.operation"
+   },
+   {
+    "source": "db.operation.name",
+    "target": "ctxflow.call.operation"
+   },
+   {
+    "source": "db.operation",
+    "target": "ctxflow.call.operation"
+   },
+   {
+    "source": "url.path",
+    "when": [
+     {
+      "key": "mcp.method.name",
+      "absent": true
+     },
+     {
+      "key": "db.system.name",
+      "absent": true
+     },
+     {
+      "key": "db.system",
+      "absent": true
+     }
+    ],
+    "target": "ctxflow.call.target"
+   },
+   {
+    "source": "db.collection.name",
+    "when": [
+     {
+      "key": "mcp.method.name",
+      "absent": true
+     }
+    ],
+    "target": "ctxflow.call.target"
+   },
+   {
+    "source": "db.sql.table",
+    "when": [
+     {
+      "key": "mcp.method.name",
+      "absent": true
+     }
+    ],
+    "target": "ctxflow.call.target"
+   },
+   {
+    "source": "db.query.summary",
+    "when": [
+     {
+      "key": "mcp.method.name",
+      "absent": true
+     }
+    ],
+    "target": "ctxflow.call.target"
+   },
+   {
+    "source": "url.template",
+    "when": [
+     {
+      "key": "mcp.method.name",
+      "absent": true
+     },
+     {
+      "key": "db.system.name",
+      "absent": true
+     },
+     {
+      "key": "db.system",
+      "absent": true
+     }
+    ],
+    "target": "ctxflow.call.target_template"
+   },
+   {
+    "source": "http.route",
+    "when": [
+     {
+      "key": "mcp.method.name",
+      "absent": true
+     },
+     {
+      "key": "db.system.name",
+      "absent": true
+     },
+     {
+      "key": "db.system",
+      "absent": true
+     }
+    ],
+    "target": "ctxflow.call.target_template"
+   },
+   {
+    "source": "server.address",
+    "target": "ctxflow.call.host"
+   },
+   {
+    "source": "net.peer.name",
+    "target": "ctxflow.call.host"
+   },
+   {
+    "source": "server.port",
+    "target": "ctxflow.call.port",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "net.peer.port",
+    "target": "ctxflow.call.port",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "url.scheme",
+    "target": "ctxflow.call.scheme"
+   },
+   {
+    "source": "db.system.name",
+    "target": "ctxflow.call.system"
+   },
+   {
+    "source": "db.system",
+    "target": "ctxflow.call.system"
+   },
+   {
+    "source": "http.response.status_code",
+    "target": "ctxflow.call.status_code",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "http.status_code",
+    "target": "ctxflow.call.status_code",
+    "transform": {
+     "kind": "to_int"
+    }
+   },
+   {
+    "source": "graphql.operation.type",
+    "target": "ctxflow.call.graphql_type"
+   }
+  ]
+ }
+]

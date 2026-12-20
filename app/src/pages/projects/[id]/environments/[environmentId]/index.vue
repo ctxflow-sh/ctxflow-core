@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
- * Health, the landing view of an environment (B1): four primary tiles in state colour with their
+ * Health, the landing view of an environment: four primary tiles in state colour with their
  * drill-down, a secondary row, "Needs attention" (at most 5 linked rows) and one folded "Not
  * measured" line. At most one alert: a rejected key, else a silent agent outside Development.
  * Before the first data the gate shows the empty or waiting state instead.
  */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
@@ -13,7 +14,6 @@ import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import AlertLine from "@/components/views/AlertLine.vue";
 import AttentionRows from "@/components/views/AttentionRows.vue";
@@ -21,23 +21,25 @@ import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import HealthKpiGroup from "@/components/views/HealthKpiGroup.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import Sparkline from "@/components/views/Sparkline.vue";
-import StateCard from "@/components/views/StateCard.vue";
+import KpiStrip from "@/components/views/KpiStrip.vue";
+import KpiTile from "@/components/views/KpiTile.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import HealthSkeleton from "@/components/views/skeletons/HealthSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { SIGNAL_CATALOG } from "#shared/capabilities";
-import type { Figure, Ratio } from "#shared/data-views";
+import type { Figure } from "@/lib/figure";
 import { sideTone } from "#shared/environment-status";
 import {
   HEALTH_FIGURE_LABEL,
   HEALTH_TILES,
   type HealthTileId,
 } from "#shared/health";
-import { dataGroups } from "@/lib/health-data";
+import { dataGroups, type KpiGroup } from "@/lib/health-data";
 import { ISSUES } from "@/lib/issues";
 import {
   formatDateTime,
   formatPerTurn,
+  plural,
   formatRatio,
   formatSeconds,
 } from "@/lib/format";
@@ -45,6 +47,9 @@ import type { StateTone } from "@/lib/state-tone";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Button } from "@/components/ui/button";
 import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import { getEnvironmentHealthOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type { AnalyticsRatio as Ratio } from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Health · ${env.environmentName.value} · ctxflow`);
@@ -56,8 +61,9 @@ const {
   refresh,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.health.queryOptions({
-      input: { environmentId: env.environmentId, ...env.range.value },
+    getEnvironmentHealthOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.range.value },
     }),
 });
 const loading = useViewLoading(reads);
@@ -85,6 +91,11 @@ const groups = computed(() =>
       })
     : [],
 );
+
+/** The groups of the data side that go in one column of the grid, in the order asked. */
+function column(ids: KpiGroup["id"][]): KpiGroup[] {
+  return ids.flatMap((id) => groups.value.filter((g) => g.id === id));
+}
 
 interface TileSpec {
   unit: string;
@@ -206,7 +217,7 @@ const secondary = computed((): SecondaryStat[] => {
       value:
         failedRetrievals === null
           ? "—"
-          : `${failedRetrievals.numerator} of ${failedRetrievals.denominator}`,
+          : `${failedRetrievals.numerator} of ${plural(failedRetrievals.denominator, "call")}`,
       to: conversations("failed-retrieval"),
       spark: null,
       tone: (failedRetrievals?.numerator ?? 0) > 0 ? "failed" : "neutral",
@@ -227,12 +238,15 @@ const secondary = computed((): SecondaryStat[] => {
     {
       id: "index-lag",
       label: HEALTH_FIGURE_LABEL["index-lag"],
-      value: lag?.medianS == null ? "—" : formatSeconds(lag.medianS),
+      value:
+        lag?.medianSeconds == null
+          ? "not measured"
+          : formatSeconds(lag.medianSeconds),
       to: env.pathOf("index-health"),
       spark: null,
       tone: "neutral",
       why:
-        lag?.medianS == null && h.indexLag.status !== "unavailable"
+        lag?.medianSeconds == null && h.indexLag.status !== "unavailable"
           ? {
               text: "No source change reached the index in this range: the lag is measured from the pipeline's source reads to its index writes.",
               unlockedBy: null,
@@ -290,7 +304,8 @@ const alert = computed(() => {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto flex max-w-6xl flex-col gap-4 sm:gap-5">
+    <EdgePage>
+      <ViewHeader title="Health" />
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -298,34 +313,29 @@ const alert = computed(() => {
         @select="env.setRange"
         @apply="env.setCustomRange"
       />
-      <h1
-        class="text-2xl font-semibold tracking-[-0.02em]"
-        data-testid="view-title"
-      >
-        Health
-      </h1>
 
-      <AlertLine
-        v-if="alert?.kind === 'rejected'"
-        tone="failed"
-        :action="{ label: 'Keys', to: env.keysHref }"
-      >
-        Data rejected: key
-        <strong class="font-medium">{{ alert.rejection.keyName }}</strong>
-        {{
-          alert.rejection.reason === "revoked"
-            ? "is revoked and still in use."
-            : "is sent with a wrong secret."
-        }}
-      </AlertLine>
-      <AlertLine
-        v-else-if="alert?.kind === 'silent'"
-        tone="attention"
-        :action="{ label: 'Data received', to: env.pathOf('data-received') }"
-      >
-        No data since {{ formatDateTime(alert.since) }}.
-      </AlertLine>
-
+      <div v-if="alert" class="border-b border-border px-4 py-2">
+        <AlertLine
+          v-if="alert.kind === 'rejected'"
+          tone="failed"
+          :action="{ label: 'Keys', to: env.keysHref }"
+        >
+          Data rejected: key
+          <strong class="font-medium">{{ alert.rejection.keyName }}</strong>
+          {{
+            alert.rejection.reason === "revoked"
+              ? "is revoked and still in use."
+              : "is sent with a wrong secret."
+          }}
+        </AlertLine>
+        <AlertLine
+          v-else
+          tone="attention"
+          :action="{ label: 'Data received', to: env.pathOf('data-received') }"
+        >
+          No data since {{ formatDateTime(alert.since) }}.
+        </AlertLine>
+      </div>
       <EnvironmentGate
         :state="env.state.value"
         :loading="loading"
@@ -334,16 +344,21 @@ const alert = computed(() => {
         :keys="env.keys.value"
         @check="env.recheck"
       >
-        <ViewError v-if="error" what="the health figures" @retry="refresh()" />
+        <ViewError
+          v-if="error"
+          class="m-4"
+          what="the health figures"
+          @retry="refresh()"
+        />
         <HealthSkeleton v-else-if="loading.skeleton.value && !health" />
         <BusyRegion
           v-else-if="health"
           v-bind="loading.region.value"
-          class="flex flex-col gap-4 sm:gap-5"
+          class="flex min-h-0 flex-1 flex-col"
         >
           <section
             v-if="emptyRange"
-            class="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:px-5"
+            class="m-4 flex flex-col gap-3 border border-dashed border-border px-4 py-4 sm:flex-row sm:items-center sm:px-5"
             data-testid="health-empty-range"
           >
             <p class="flex-1 text-sm">
@@ -363,12 +378,9 @@ const alert = computed(() => {
               >
             </div>
           </section>
-          <template v-else>
-            <div
-              class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4"
-              data-testid="health-tiles"
-            >
-              <StateCard
+          <template v-if="!emptyRange">
+            <KpiStrip :cols="4" data-testid="health-tiles">
+              <KpiTile
                 v-for="t in tiles"
                 :key="t.id"
                 :title="HEALTH_FIGURE_LABEL[t.id]"
@@ -394,23 +406,14 @@ const alert = computed(() => {
                     ><DocLinkedText :text="t.f.unlockedBy" />
                   </p>
                 </template>
-              </StateCard>
-            </div>
+              </KpiTile>
+            </KpiStrip>
 
-            <ul
-              class="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-5"
-              data-testid="health-secondary"
-            >
-              <li
-                v-for="(s, i) in secondary"
+            <KpiStrip :cols="5" data-testid="health-secondary">
+              <div
+                v-for="s in secondary"
                 :key="s.id"
-                :class="[
-                  'relative border-border',
-                  i % 2 === 1 && 'border-l',
-                  i >= 2 && 'border-t sm:border-t-0',
-                  i === 2 && 'sm:border-l',
-                  i === 4 && 'sm:border-l',
-                ]"
+                class="relative border-r border-b border-border"
               >
                 <InfoPopover
                   v-if="s.why"
@@ -418,23 +421,23 @@ const alert = computed(() => {
                   :text="s.why.text"
                   :unlocked-by="s.why.unlockedBy"
                   :docs-path="s.why.docsPath"
-                  class="absolute top-2.5 right-3 z-10"
+                  class="absolute top-2 right-2.5 z-10"
                   :testid="`secondary-${s.id}-info`"
                 />
                 <RouterLink
                   :to="s.to"
-                  class="flex h-full items-center justify-between gap-2 px-4 py-3 transition-colors hover:bg-accent/30"
+                  class="flex h-full items-center justify-between gap-2 px-4 py-2 transition-colors hover:bg-accent/30"
                   :data-testid="`secondary-${s.id}`"
                 >
-                  <span class="flex flex-col">
+                  <span class="flex min-w-0 flex-col">
                     <span
-                      class="text-xs text-muted-foreground"
+                      class="truncate pr-5 text-xs text-muted-foreground"
                       data-testid="secondary-label"
                       >{{ s.label }}</span
                     >
                     <span
                       :class="[
-                        'text-lg font-semibold tabular-nums',
+                        'font-mono text-[15px] font-medium tabular-nums',
                         s.tone === 'attention' && 'text-warning',
                         s.tone === 'failed' && 'text-destructive',
                       ]"
@@ -445,27 +448,57 @@ const alert = computed(() => {
                   <Sparkline
                     v-if="s.spark"
                     :values="s.spark"
-                    class="text-muted-foreground"
+                    class="shrink-0 text-muted-foreground"
                   />
                 </RouterLink>
-              </li>
-            </ul>
-
-            <AttentionRows
-              :items="health.attention"
-              :more="health.moreAttention"
-              :path-of="env.pathOf"
-              :range="range"
-            />
+              </div>
+            </KpiStrip>
           </template>
 
-          <div class="flex flex-col gap-4" data-testid="health-data">
-            <HealthKpiGroup v-for="g in groups" :key="g.id" :group="g" />
+          <div
+            class="grid grid-cols-1 md:grid-cols-2 lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:overflow-auto"
+          >
+            <div
+              class="flex flex-col border-b border-border md:border-r lg:border-b-0"
+            >
+              <AttentionRows
+                v-if="!emptyRange"
+                :items="health.attention"
+                :more="health.moreAttention"
+                :path-of="env.pathOf"
+                :range="range"
+              />
+              <HealthKpiGroup
+                v-for="g in column(['freshness'])"
+                :key="g.id"
+                :group="g"
+                :class="!emptyRange && 'border-t border-border'"
+              />
+            </div>
+            <div
+              class="flex flex-col border-b border-border lg:border-r lg:border-b-0"
+            >
+              <HealthKpiGroup
+                v-for="g in column(['ingest', 'artifacts'])"
+                :key="g.id"
+                :group="g"
+                class="not-first:border-t not-first:border-border"
+              />
+            </div>
+            <div
+              class="flex flex-col border-b border-border md:col-span-2 lg:col-span-1 lg:border-b-0"
+            >
+              <HealthKpiGroup
+                v-for="g in column(['pipelines'])"
+                :key="g.id"
+                :group="g"
+              />
+            </div>
           </div>
 
           <details
             v-if="health.notMeasured.length > 0"
-            class="group rounded-lg border border-border px-4 py-2.5 text-sm sm:px-5"
+            class="group border-t border-border px-4 py-2 text-[13px]"
             data-testid="not-measured"
           >
             <summary
@@ -506,6 +539,6 @@ const alert = computed(() => {
           </details>
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

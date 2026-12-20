@@ -4,8 +4,16 @@ import { computed } from "vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
-import type { SpanSummary, TraceLinks } from "#shared/trace-read";
-import { formatDateTime } from "@/lib/format";
+import {
+  formatDateTime,
+  formatMs,
+  MS_ELAPSED,
+  spanStatusText,
+} from "@/lib/format";
+import type {
+  TraceLinks,
+  TraceSpanSummary as SpanSummary,
+} from "@/generated/api/types.gen";
 const props = defineProps<{
   span: SpanSummary;
   spans: SpanSummary[];
@@ -34,7 +42,7 @@ const children = computed(() =>
 const { copy } = useClipboard();
 const facts = computed(() => [
   ["Service", props.span.serviceName ?? "—"],
-  ["Status", props.span.status],
+  ["Status", spanStatusText(props.span.status)],
   ["Kind", props.span.kind],
   [
     "Scope",
@@ -52,16 +60,13 @@ const facts = computed(() => [
     "Duration",
     props.span.durationMs === null
       ? "—"
-      : `${props.span.durationMs.toFixed(2)} ms`,
+      : formatMs(props.span.durationMs, MS_ELAPSED),
   ],
   ["Parent span ID", props.span.parentSpanId ?? "—"],
 ]);
 </script>
 <template>
-  <section
-    class="min-w-0 rounded-lg border bg-card p-4"
-    data-testid="span-detail"
-  >
+  <section class="min-w-0 border-b border-border p-3" data-testid="span-detail">
     <p class="text-xs font-medium text-muted-foreground uppercase">
       Selected span
     </p>

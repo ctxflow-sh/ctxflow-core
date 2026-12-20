@@ -1,0 +1,199 @@
+// Package limits holds the named limits of an organization: their configured values, the counters that
+// meter them and the pure rules around them. The effective value of a limit (license first, then the
+// configuration) comes from the license module; this package asks for it through a small interface.
+package limits
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+)
+
+// Name is the stable name of a limit. The code carries names, never figures: the value of each comes
+// from the configuration or a license, and no value means no limit.
+type Name string
+
+// The limits.
+const (
+	// SpansPerMonth is the spans an organization may ingest per UTC month before the quota warning.
+	SpansPerMonth Name = "spans.per_month"
+	// SpansHardCapFactor multiplies SpansPerMonth to give the hard cap at which ingest answers 429.
+	SpansHardCapFactor Name = "spans.hard_cap_factor"
+	// ExportPerDay is the manual project exports an organization may start per UTC day.
+	ExportPerDay Name = "export.per_day"
+	// MembersMax is the members plus pending invitations an organization may hold.
+	MembersMax Name = "members.max"
+	// ProjectsMax is the projects an organization may hold, with those in their grace period after a delete.
+	ProjectsMax Name = "projects.max"
+	// RetentionMaxDays is the most days a ledger retention may be set to.
+	RetentionMaxDays Name = "retention.max_days"
+)
+
+// spec says where a limit is configured and which values it accepts.
+type spec struct {
+	env     string
+	integer bool
+	min     float64
+	rule    string
+}
+
+const (
+	positiveInteger = "a positive integer"
+	atLeastOne      = "a number of at least 1"
+)
+
+// specs lists every limit, in the order the effective limits are reported.
+var specs = []struct {
+	name Name
+	spec spec
+}{
+	{SpansPerMonth, spec{"CTXFLOW_LIMITS_SPANS_PER_MONTH", true, 1, positiveInteger}},
+	{SpansHardCapFactor, spec{"CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR", false, 1, atLeastOne}},
+	{ExportPerDay, spec{"CTXFLOW_LIMITS_EXPORT_PER_DAY", true, 1, positiveInteger}},
+	{MembersMax, spec{"CTXFLOW_LIMITS_MEMBERS_MAX", true, 1, positiveInteger}},
+	{ProjectsMax, spec{"CTXFLOW_LIMITS_PROJECTS_MAX", true, 1, positiveInteger}},
+	{RetentionMaxDays, spec{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, 1, positiveInteger}},
+}
+
+// Names lists the limit names.
+func Names() []Name {
+	out := make([]Name, len(specs))
+	for i, s := range specs {
+		out[i] = s.name
+	}
+	return out
+}
+
+// ParseName returns the limit called s, if there is one.
+func ParseName(s string) (Name, bool) {
+	for _, known := range specs {
+		if string(known.name) == s {
+			return known.name, true
+		}
+	}
+	return "", false
+}
+
+// Configured is the value of each limit that the configuration sets; a limit that is absent has no value.
+type Configured map[Name]float64
+
+// Parse reads the configured limits through getenv. An unset or empty variable means no value. Every invalid
+// value is reported, in one error.
+func Parse(getenv func(string) string) (Configured, error) {
+	out := Configured{}
+	var problems []string
+	for _, s := range specs {
+		raw := strings.TrimSpace(getenv(s.spec.env))
+		if raw == "" {
+			continue
+		}
+		n, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < s.spec.min || (s.spec.integer && n != math.Trunc(n)) {
+			problems = append(problems, fmt.Sprintf("%s must be %s (got %q)", s.spec.env, s.spec.rule, raw))
+			continue
+		}
+		out[s.name] = n
+	}
+	if len(problems) > 0 {
+		return nil, fmt.Errorf("invalid limits configuration: %s", strings.Join(problems, "; "))
+	}
+	return out, nil
+}
+
+// HardCapOf is the spans at which ingest stops (SpansPerMonth times SpansHardCapFactor, rounded up) for the
+// effective limits, or false when either is unset (no cap).
+func HardCapOf(limits map[string]float64) (int64, bool) {
+	quota, okQuota := limits[string(SpansPerMonth)]
+	factor, okFactor := limits[string(SpansHardCapFactor)]
+	if !okQuota || !okFactor {
+		return 0, false
+	}
+	return int64(math.Ceil(quota * factor)), true
+}
+
+// UTCMonthStart is the start of the UTC month of at.
+func UTCMonthStart(at time.Time) time.Time {
+	y, m, _ := at.UTC().Date()
+	return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
+}
+
+// NextUTCMonthStart is the start of the UTC month after the one of at.
+func NextUTCMonthStart(at time.Time) time.Time {
+	return UTCMonthStart(at).AddDate(0, 1, 0)
+}
+
+// NextUTCDayStart is the start of the UTC day after the one of at.
+func NextUTCDayStart(at time.Time) time.Time {
+	y, m, d := at.UTC().Date()
+	return time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC)
+}
+
+// Effective is the effective value of each limit that has one, by name (see license.Entitlements): a limit that is
+// absent has no limit. It holds the rules that apply a limit to a request.
+type Effective map[string]float64
+
+// Check is LIMIT_EXCEEDED when one more would pass a count limit; current is the count that exists. A limit below the
+// current use only stops new items.
+func (e Effective) Check(name Name, current int64) error {
+	if ceiling, ok := e[string(name)]; ok && float64(current) >= ceiling {
+		return apierr.NewLimitExceeded(string(name), ceiling)
+	}
+	return nil
+}
+
+// CheckCeiling is LIMIT_EXCEEDED when value is above the limit (equal passes).
+func (e Effective) CheckCeiling(name Name, value float64) error {
+	if ceiling, ok := e[string(name)]; ok && value > ceiling {
+		return apierr.NewLimitExceeded(string(name), ceiling)
+	}
+	return nil
+}
+
+// CheckCeilingOrForever is CheckCeiling for a setting where nil means "no end": nil is above any limit.
+func (e Effective) CheckCeilingOrForever(name Name, value *int) error {
+	if value == nil {
+		if ceiling, ok := e[string(name)]; ok {
+			return apierr.NewLimitExceeded(string(name), ceiling)
+		}
+		return nil
+	}
+	return e.CheckCeiling(name, float64(*value))
+}
+
+// CapToLimit is a default for a setting with a ceiling: value capped at the limit, and the limit itself when value is
+// nil ("no end"). Without a limit, value as it is.
+func (e Effective) CapToLimit(name Name, value *float64) *float64 {
+	ceiling, ok := e[string(name)]
+	if !ok {
+		return value
+	}
+	if value == nil || *value > ceiling {
+		return &ceiling
+	}
+	return value
+}
+
+// Cap is value capped at the limit; without a limit, value as it is.
+func (e Effective) Cap(name Name, value int) int {
+	if ceiling, ok := e[string(name)]; ok {
+		return int(math.Min(float64(value), ceiling))
+	}
+	return value
+}
+
+// CapNullable is Cap for a setting where nil means "no end": the limit itself when there is one.
+func (e Effective) CapNullable(name Name, value *int) *int {
+	if value == nil {
+		if ceiling, ok := e[string(name)]; ok {
+			n := int(ceiling)
+			return &n
+		}
+		return nil
+	}
+	n := e.Cap(name, *value)
+	return &n
+}

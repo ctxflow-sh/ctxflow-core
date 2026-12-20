@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import "vue-sonner/style.css";
-import { computed, onErrorCaptured, onMounted, ref, watch } from "vue";
+import { computed, onErrorCaptured, ref, watch } from "vue";
 import { RouterView, useRoute } from "vue-router";
-import { toast } from "vue-sonner";
 import ErrorPage from "@/components/app/ErrorPage.vue";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import AuthLayout from "@/layouts/AuthLayout.vue";
 import DefaultLayout from "@/layouts/DefaultLayout.vue";
-import { takeFlash } from "@/lib/flash";
 
 const route = useRoute();
 // A page of another route or of other route params (another project, environment, run) is a new
@@ -31,11 +29,6 @@ watch(
   () => route.fullPath,
   () => (failure.value = null),
 );
-
-onMounted(() => {
-  const message = takeFlash();
-  if (message !== null) toast.success(message);
-});
 </script>
 
 <template>

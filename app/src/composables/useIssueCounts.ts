@@ -1,18 +1,13 @@
 import { toValue, type MaybeRefOrGetter } from "vue";
-import { orpc } from "@/lib/orpc";
 import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
-
-type IssueCountsInput = Exclude<
-  NonNullable<
-    Parameters<
-      typeof orpc.envActivity.conversations.issueCounts.queryOptions
-    >[0]
-  >["input"],
-  symbol
->;
+import type { Options } from "@/generated/api/sdk.gen";
+import type { GetConversationIssueCountsData } from "@/generated/api/types.gen";
+import { getConversationIssueCountsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /** The slice of conversations that is counted: the input of the read without its environment. */
-export type IssueCountsSlice = Omit<IssueCountsInput, "environmentId">;
+type IssueCountsSlice = NonNullable<
+  Options<GetConversationIssueCountsData>["query"]
+>;
 
 /**
  * Conversations with each issue over a slice, as a secondary read of the view: the bars fill in
@@ -25,8 +20,9 @@ export function useIssueCounts(
 ) {
   return useWindowRead(reads, {
     query: () =>
-      orpc.envActivity.conversations.issueCounts.queryOptions({
-        input: { environmentId, ...toValue(slice) },
+      getConversationIssueCountsOptions({
+        path: { environmentId },
+        query: { ...toValue(slice) },
       }),
     secondary: true,
   });

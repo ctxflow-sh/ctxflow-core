@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures.ts";
-import { seedSession } from "../integration/seed.ts";
+import { seedSession } from "./support/seed.ts";
 import { E2E_ENV } from "./global-setup.ts";
 
 test("an admin creates and revokes a service key and creates a personal token", async ({

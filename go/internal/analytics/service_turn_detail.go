@@ -1,0 +1,416 @@
+package analytics
+
+import (
+	"context"
+	"sort"
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
+)
+
+const (
+	declaredSourceVersion = "ctxflow.source_version"
+	declaredSourceHash    = "ctxflow.source_hash"
+)
+
+// ContextItemView is one item a tool call returned, with the facts the pages show of it.
+type ContextItemView struct {
+	Rank           int
+	Kind           string
+	Ref            string
+	Score          *float64
+	DeclaredSource map[string]string
+	HasContentHash bool
+	ChunkOrdinal   *int
+	Version        *VersionFacts
+	SourceTitle    *string
+	Lineage        ItemLineage
+}
+
+// ToolCallView is a tool call of the turn with its items and its activity.
+type ToolCallView struct {
+	ToolCall
+	ContextItems          []ContextItemView
+	ContextItemsTruncated bool
+}
+
+// TurnStepContext is the step a turn runs in.
+type TurnStepContext struct {
+	RunRef     *string
+	RunName    *string
+	StepName   string
+	StepStatus string
+	Attempt    *int32
+}
+
+// TurnDetail is one turn with its tool calls, items, omissions and conversation.
+type TurnDetail struct {
+	TurnSummary
+	Span            trace.SpanLink
+	Step            *TurnStepContext
+	Conversation    *ConversationContext
+	ConversationKey *string
+	Agent           *AgentRef
+	PrincipalRef    *string
+	Closed          bool
+	ToolCalls       []ToolCallView
+	OutsideTool     CallActivity
+	ProtocolCalls   ProtocolCalls
+	ModelTransport  []ModelTransport
+	Omissions       []Omission
+	Unavailable     []UnavailableOmissionKind
+}
+
+// ReadTurn is one turn with its tool calls and the items they returned; NOT_FOUND when the environment has no such turn.
+func (s *Service) ReadTurn(ctx context.Context, c tenant.Context, environmentID, turnRef string) (out TurnDetail, err error) {
+	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		view, err := loadTurn(ctx, tx, env, turnRef)
+		if err != nil {
+			return err
+		}
+		if view == nil {
+			return apierr.New(apierr.NotFound, "Turn not found")
+		}
+		out, err = readTurnDetail(ctx, tx, env, *view)
+		return err
+	})
+	return out, err
+}
+
+func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView) (TurnDetail, error) {
+	kinds, err := loadKindSet(ctx, tx, env)
+	if err != nil {
+		return TurnDetail{}, err
+	}
+	in := turnCallInput{envID: env.EnvironmentID, trace: view.Trace, turnSpanID: view.SpanID, stepSpanRef: view.Turn.Step.Value}
+	writeIDs := []int64{}
+	for _, w := range in.recordWriteSpans() {
+		writeIDs = append(writeIDs, w.ID)
+	}
+	if in.artifacts, err = loadRecordArtifacts(ctx, tx, env, writeIDs); err != nil {
+		return TurnDetail{}, err
+	}
+	read := readTurnCalls(in)
+	calls := make([]*DetailSpan, 0, len(read.Calls))
+	for _, c := range read.Calls {
+		calls = append(calls, view.Trace.ByID[c.ID])
+	}
+	items, err := loadItems(ctx, tx, env, calls, maxItemsPerCall+1)
+	if err != nil {
+		return TurnDetail{}, err
+	}
+	omissions, err := omissionsOfTurns(ctx, tx, env, newRetrievesMemo(), []TurnView{view}, kinds)
+	if err != nil {
+		return TurnDetail{}, err
+	}
+	context, err := conversationContextOf(ctx, tx, env, view, kinds)
+	if err != nil {
+		return TurnDetail{}, err
+	}
+	step, err := stepContextOf(ctx, tx, env, view)
+	if err != nil {
+		return TurnDetail{}, err
+	}
+	views, err := itemViews(ctx, tx, env, view, read.Calls, items)
+	if err != nil {
+		return TurnDetail{}, err
+	}
+	toolCalls := make([]ToolCallView, len(read.Calls))
+	for i, c := range read.Calls {
+		shown := views[c.ID]
+		if shown == nil {
+			shown = []ContextItemView{}
+		}
+		toolCalls[i] = ToolCallView{ToolCall: c, ContextItems: shown, ContextItemsTruncated: len(items[c.ID]) > maxItemsPerCall}
+	}
+	var seq *int
+	if context != nil {
+		seq = &context.Position
+	}
+	detail := TurnDetail{
+		TurnSummary: turnSummaryOf(view, seq, omissionCountsOf(kinds.Available, countsByKind(omissions[view.Ref]))),
+		Span:        trace.SpanLinkOf(env.EnvironmentID, view.TraceID, view.SpanID), Step: step, Conversation: context,
+		ConversationKey: view.ConversationKey, Agent: agentRefOfTurn(view), PrincipalRef: view.Turn.EndUser, Closed: view.Turn.EndedAt != nil,
+		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: nonNilTransport(read.ModelTransport),
+		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable,
+	}
+	return detail, nil
+}
+
+func nonNilTransport(m []ModelTransport) []ModelTransport {
+	if m == nil {
+		return []ModelTransport{}
+	}
+	return m
+}
+
+func nonNilOmissions(o []Omission) []Omission {
+	if o == nil {
+		return []Omission{}
+	}
+	return o
+}
+
+// conversationContextOf is where the turn sits in its conversation; nil when it names none.
+func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environment, open TurnView, kinds kindSet) (*ConversationContext, error) {
+	if open.ConversationKey == nil {
+		return nil, nil
+	}
+	all, err := loadConversationFacts(ctx, tx, env, []string{*open.ConversationKey}, kinds)
+	if err != nil {
+		return nil, err
+	}
+	facts, ok := all[*open.ConversationKey]
+	if !ok {
+		return nil, nil
+	}
+	at := -1
+	for i, t := range facts.Turns {
+		if t.Ref == open.Ref {
+			at = i
+		}
+	}
+	first, last := turnBounds(facts.Turns)
+	out := &ConversationContext{
+		TurnCount: len(facts.Turns), Position: at + 1, Topics: facts.Topics, Title: facts.Title,
+		OmissionsByKind: omissionCountsOf(kinds.Available, facts.counts()),
+		StartedAt:       isoOfMs(first), EndedAt: isoOfMs(last), FirstSeen: isoMillisOf(open.Turn.StartedAt, first),
+	}
+	if at > 0 {
+		out.PrevTurnRef = &facts.Turns[at-1].Ref
+	}
+	if at >= 0 && at+1 < len(facts.Turns) {
+		out.NextTurnRef = &facts.Turns[at+1].Ref
+	}
+	return out, nil
+}
+
+// turnBounds is the first start and the last end among the turns, in milliseconds; nil when none has one.
+func turnBounds(turns []TurnView) (first, last *int64) {
+	for _, t := range turns {
+		if st := msOf(t.Turn.StartedAt); st != nil && (first == nil || *st < *first) {
+			first = st
+		}
+		if en := msOf(t.Turn.EndedAt); en != nil && (last == nil || *en > *last) {
+			last = en
+		}
+	}
+	return first, last
+}
+
+// stepContextOf is the step the turn runs in, with its run; nil for a turn outside any step.
+func stepContextOf(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView) (*TurnStepContext, error) {
+	if view.Turn.Step.Value == nil {
+		return nil, nil
+	}
+	st := view.Trace.ByID[*view.Turn.Step.Value]
+	if st == nil {
+		return nil, nil
+	}
+	runRef := view.Trace.Labels.Spans[st.SpanID].Run.Value
+	if runRef == nil {
+		runRef = st.PipelineRef
+	}
+	out := &TurnStepContext{RunRef: runRef, StepName: st.Name, StepStatus: "ok", Attempt: st.StepAttempt}
+	if st.StepName != nil {
+		out.StepName = *st.StepName
+	}
+	if st.Status == "error" {
+		out.StepStatus = "failed"
+	}
+	if runRef != nil {
+		name, err := loadRunName(ctx, tx, env, *runRef)
+		if err != nil {
+			return nil, err
+		}
+		out.RunName = name
+	}
+	return out, nil
+}
+
+// flatItem is an item with the call that returned it.
+type flatItem struct {
+	call ToolCall
+	row  ItemRow
+}
+
+// itemFacts are the facts the items of a turn are shown with.
+type itemFacts struct {
+	docVersions, recVersions map[string]map[string]VersionFacts
+	titles                   map[string]string
+	ordinals                 map[string]int
+}
+
+// shownItems are the first maxItemsPerCall items of each call, call by call.
+func shownItems(calls []ToolCall, items map[string][]ItemRow) []flatItem {
+	var flat []flatItem
+	for _, c := range calls {
+		rows := items[c.ID]
+		for _, r := range rows[:min(len(rows), maxItemsPerCall)] {
+			flat = append(flat, flatItem{c, r})
+		}
+	}
+	return flat
+}
+
+// loadItemFacts reads the titles, version series and chunk numbers of the sources of the items.
+func loadItemFacts(ctx context.Context, tx db.TenantTx, env db.Environment, flat []flatItem) (itemFacts, error) {
+	var documents, records, titled, chunkSources, chunkRefs []string
+	for _, f := range flat {
+		id := f.row.Declared[declaredSourceID]
+		if id == "" {
+			continue
+		}
+		titled = append(titled, id)
+		if f.row.Kind == "record" {
+			records = append(records, id)
+		} else {
+			documents = append(documents, id)
+		}
+		if f.row.Kind == "chunk" && f.row.Identified {
+			chunkSources = append(chunkSources, id)
+			chunkRefs = append(chunkRefs, f.row.ItemRef)
+		}
+	}
+	var out itemFacts
+	var err error
+	if out.docVersions, err = loadSourceVersions(ctx, tx, env, uniqueStrings(documents), "document"); err != nil {
+		return out, err
+	}
+	if out.recVersions, err = loadSourceVersions(ctx, tx, env, uniqueStrings(records), "record"); err != nil {
+		return out, err
+	}
+	if out.titles, err = loadSourceTitles(ctx, tx, env, uniqueStrings(titled)); err != nil {
+		return out, err
+	}
+	out.ordinals, err = loadChunkOrdinals(ctx, tx, env, uniqueStrings(chunkSources), uniqueStrings(chunkRefs))
+	return out, err
+}
+
+// shownLineageItem is a shown item as the lineage engine takes it: its retrieval time is the call start, else the turn start.
+func shownLineageItem(view TurnView, f flatItem) LineageItem {
+	row := f.row
+	item := LineageItem{Kind: row.Kind, ItemRef: row.ItemRef, Verifiable: row.Verifiable, Declared: row.Declared}
+	if t := itemTime(view, f.call); t != nil {
+		us := t.UnixMicro()
+		item.T = &us
+	}
+	_, item.TOrigin = lineageTime(view, f.call)
+	return item
+}
+
+// itemViewOf is one item with its title, version, number and lineage.
+func itemViewOf(f flatItem, facts itemFacts, item LineageItem, ev EvaluatedItem) ContextItemView {
+	row := f.row
+	id := row.Declared[declaredSourceID]
+	series := facts.docVersions[id]
+	if row.Kind == "record" {
+		series = facts.recVersions[id]
+	}
+	versionOf := func(key *string) *VersionFacts {
+		if key == nil || id == "" {
+			return nil
+		}
+		if vf, ok := series[*key]; ok {
+			return &vf
+		}
+		return nil
+	}
+	v := ContextItemView{
+		Rank: row.Rank, Kind: row.Kind, Ref: row.ItemRef, Score: row.Score, DeclaredSource: row.Declared, HasContentHash: row.ContentHash != nil,
+	}
+	v.Version = versionOf(versionKey(nonEmpty(row.Declared[declaredSourceVersion]), nonEmpty(row.Declared[declaredSourceHash])))
+	if t, ok := facts.titles[id]; ok && id != "" {
+		v.SourceTitle = &t
+	}
+	if n, ok := facts.ordinals[chunkKey(id, row.ItemRef)]; ok && row.Kind == "chunk" && row.Identified {
+		v.ChunkOrdinal = &n
+	}
+	v.Lineage = itemLineageOf(item, ev, versionOf, id != "")
+	return v
+}
+
+// itemViews are the items of each call (the first maxItemsPerCall) with their titles, versions, numbers and lineage.
+func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, calls []ToolCall, items map[string][]ItemRow) (map[string][]ContextItemView, error) {
+	flat := shownItems(calls, items)
+	facts, err := loadItemFacts(ctx, tx, env, flat)
+	if err != nil {
+		return nil, err
+	}
+	lineage := make([]LineageItem, len(flat))
+	for i, f := range flat {
+		lineage[i] = shownLineageItem(view, f)
+	}
+	evaluated, err := evaluateItems(ctx, tx, env, lineage)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]ContextItemView{}
+	for i, f := range flat {
+		out[f.call.ID] = append(out[f.call.ID], itemViewOf(f, facts, lineage[i], evaluated[i]))
+	}
+	return out, nil
+}
+
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func uniqueStrings(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func isoOfMs(ms *int64) *string {
+	if ms == nil {
+		return nil
+	}
+	s := wire.ISO(time.UnixMilli(*ms))
+	return &s
+}
+
+// isoMillisOf is the time of the turn start, else the first start of the conversation, else the epoch.
+func isoMillisOf(start *time.Time, first *int64) string {
+	if start != nil {
+		return wire.ISO(*start)
+	}
+	if first != nil {
+		return wire.ISO(time.UnixMilli(*first))
+	}
+	return wire.ISO(time.UnixMilli(0))
+}
+
+// itemTime is the instant of a retrieval: the start of the call, else the start of the turn; nil when neither exists.
+func itemTime(view TurnView, call ToolCall) *time.Time {
+	if s := view.Trace.ByID[call.ID]; s != nil && s.StartedAt != nil {
+		return s.StartedAt
+	}
+	return view.Turn.StartedAt
+}
+
+func lineageTime(view TurnView, call ToolCall) (t, origin *string) {
+	if s := view.Trace.ByID[call.ID]; s != nil && s.StartedAt != nil {
+		o := "tool_call"
+		return isoPtr(s.StartedAt), &o
+	}
+	if view.Turn.StartedAt != nil {
+		o := "turn"
+		return isoPtr(view.Turn.StartedAt), &o
+	}
+	return nil, nil
+}

@@ -175,6 +175,9 @@ restore() {
   psql -d "$target" -v ON_ERROR_STOP=1 -qc "GRANT CREATE ON SCHEMA public TO ctxflow_key_resolver, ctxflow_chain_scanner, ctxflow_purger" || die "cannot prepare the schema"
   pg_restore --single-transaction --exit-on-error --no-password --dbname "$target" "$file" || die "pg_restore failed"
   psql -d "$target" -v ON_ERROR_STOP=1 -qc "REVOKE CREATE ON SCHEMA public FROM ctxflow_key_resolver, ctxflow_chain_scanner, ctxflow_purger" || die "cannot clean up the schema"
+  # A restored database has no planner statistics: without this the first queries can pick bad plans until autovacuum runs.
+  # As the owner role, like `ctxflow migrate`: a non-superuser admin would skip the tables it does not own, without an error.
+  PGUSER=ctxflow PGPASSWORD="${CTXFLOW_OWNER_PASSWORD:-}" psql -d "$target" -qc "ANALYZE" || log "WARNING: ANALYZE failed; run it by hand"
   log "restored into $target"
 }
 

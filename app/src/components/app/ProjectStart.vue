@@ -7,8 +7,8 @@
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { ArrowRight, Check } from "@lucide/vue";
-import type { EnvironmentRow } from "#shared/environment-status";
-import { environmentPath } from "@/lib/nav";
+import { environmentKeysPath, environmentPath } from "@/lib/nav";
+import type { EnvironmentsRowBody as EnvironmentRow } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   projectId: string;
@@ -29,14 +29,14 @@ const firstWithKey = computed(() =>
 
 <template>
   <ol
-    class="grid gap-2 rounded-xl border border-border bg-card p-2 sm:grid-cols-3"
+    class="grid divide-y divide-border border-b border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0"
     aria-label="Getting started"
     data-testid="project-start"
   >
     <li>
       <button
         type="button"
-        class="flex h-full w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        class="flex h-full w-full items-start gap-3 px-3.5 py-2 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         data-testid="project-start-key"
         @click="emit('create-key')"
       >
@@ -64,7 +64,7 @@ const firstWithKey = computed(() =>
         </span>
       </button>
     </li>
-    <li class="flex items-start gap-3 rounded-lg px-3 py-2.5">
+    <li class="flex items-start gap-3 px-3.5 py-2">
       <span
         class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium"
         :class="
@@ -85,14 +85,14 @@ const firstWithKey = computed(() =>
           To the OTLP endpoint above, with the key.
           <RouterLink
             v-if="firstWithKey"
-            :to="environmentPath(projectId, firstWithKey.id, 'keys')"
+            :to="environmentKeysPath(projectId, firstWithKey.id)"
             class="text-primary underline-offset-4 hover:underline"
             >Setup snippets</RouterLink
           >
         </span>
       </span>
     </li>
-    <li class="flex items-start gap-3 rounded-lg px-3 py-2.5">
+    <li class="flex items-start gap-3 px-3.5 py-2">
       <span
         class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-border text-[11px] font-medium text-muted-foreground"
         aria-hidden="true"

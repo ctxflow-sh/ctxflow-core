@@ -11,7 +11,12 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import OrgPendingBanner from "@/components/app/OrgPendingBanner.vue";
 import PurgeNowDialog from "@/components/app/PurgeNowDialog.vue";
-import { useAuthClient } from "@/composables/useAuthClient";
+import {
+  getPendingOrganizationImpact,
+  purgeOrganizationNow,
+  restoreOrganization,
+  setActiveOrganization,
+} from "@/generated/api/sdk.gen";
 import { useCancelDeletion } from "@/composables/useCancelDeletion";
 import { useClientNow } from "@/composables/useClientNow";
 import {
@@ -22,7 +27,7 @@ import { usePendingOrganizations } from "@/composables/usePendingOrganizations";
 import { usePurgeNow } from "@/composables/usePurgeNow";
 import { useSession } from "@/composables/useSession";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import { listDeletedOrganizationsQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
 
 useTitle("Pending deletion · ctxflow");
 
@@ -32,7 +37,7 @@ const session = useSession();
 const queryClient = useQueryClient();
 const afterOrganizationChange = useOrganizationChange();
 // The list stays as it is until the navigation: a reset would show "not pending deletion" first.
-const keepPendingList = keepQueries(orpc.org.deleted.list.queryKey());
+const keepPendingList = keepQueries(listDeletedOrganizationsQueryKey());
 const hasActiveOrganization = computed(
   () => session.value?.session.activeOrganizationId != null,
 );
@@ -55,7 +60,10 @@ const purgeNow = usePurgeNow({
   noun: "organization",
   who: "owners",
   readImpact: (orgId) =>
-    orpc.org.pendingImpact.get.call({ organizationId: orgId }),
+    getPendingOrganizationImpact({
+      query: { organizationId: orgId },
+      throwOnError: true,
+    }).then((r) => r.data),
   // Only this page's organization: the purge of another one must not move this page.
   items: () => pendingOrganizations.value.filter((o) => o.id === id),
   refresh: refreshPending,
@@ -69,12 +77,20 @@ const purgeNow = usePurgeNow({
 });
 const purging = computed(() => purgeNow.purging.value.has(id));
 function purge(): Promise<void> {
-  return purgeNow.confirm(() => orpc.org.purge.call({ organizationId: id }));
+  return purgeNow.confirm(() =>
+    purgeOrganizationNow({
+      body: { organizationId: id },
+      throwOnError: true,
+    }).then((r) => r.data),
+  );
 }
 
 async function cancelDeletion(): Promise<void> {
   const restored = await cancel(id, () =>
-    orpc.org.restore.call({ organizationId: id }),
+    restoreOrganization({
+      body: { organizationId: id },
+      throwOnError: true,
+    }).then((r) => r.data),
   );
   if (!restored) {
     // Gone (404) or past its grace period (409): the list drops it and the banner goes.
@@ -82,8 +98,8 @@ async function cancelDeletion(): Promise<void> {
     return;
   }
   // Only now can it be the active organization.
-  const { error } = await useAuthClient().organization.setActive({
-    organizationId: id,
+  const { error } = await setActiveOrganization({
+    body: { organizationId: id },
   });
   if (error) {
     toast.error(errorMessage(error, "Could not switch organization."));
@@ -93,7 +109,7 @@ async function cancelDeletion(): Promise<void> {
   await router.push("/projects");
   // Spared above, so it still lists the organization just restored.
   void queryClient.invalidateQueries({
-    queryKey: orpc.org.deleted.list.queryKey(),
+    queryKey: listDeletedOrganizationsQueryKey(),
   });
 }
 </script>

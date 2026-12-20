@@ -13,7 +13,7 @@ test("login: the sign-in link needs the terms, and the accepted version is remem
   page.on("request", (request) => {
     if (
       request.method() === "POST" &&
-      request.url().includes("/api/auth/sign-in/magic-link")
+      request.url().includes("/api/v1/auth/sign-in/magic-link")
     )
       sends.push(request.url());
   });

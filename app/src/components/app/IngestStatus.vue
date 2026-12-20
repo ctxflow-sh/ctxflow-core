@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
  * The ingest status line of an environment. Agent and ingestion apart: "Agent ● 2 min ago ·
- * Ingestion ● 5 min ago", "Agent ◌ silent 7 days · Ingestion ● 5 min ago"; the ingestion part is
+ * Ingestion ● 5 min ago", "Agent ◌ no data for 7 days · Ingestion ● 5 min ago"; the ingestion part is
  * left out when it never sent anything. `rejected` and `no key` come from the keys and replace
  * both: "rejected: key revoked → Keys". `compact` (mobile bar, menus) shows the worst of the two
  * dots and the short word of that side; both states stay in the text for screen readers. `now` is
- * null until the page has mounted, so the server render and the first client render agree.
+ * null until the page has mounted, so the first render and the render after mount agree.
  */
 import { RouterLink } from "vue-router";
 import { computed } from "vue";
@@ -13,15 +13,17 @@ import type { RouteLocationRaw } from "vue-router";
 import {
   ingestTone,
   sideTone,
-  type EnvironmentStatus,
   type IngestState,
   type SideState,
-  type SideStatus,
 } from "#shared/environment-status";
 import StatusDot from "@/components/app/StatusDot.vue";
 import { REJECTION_LABEL, formatAgo } from "@/lib/api-keys";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, plural } from "@/lib/format";
 import { TONE_TEXT } from "@/lib/state-tone";
+import type {
+  EnvironmentsSideBody as SideStatus,
+  EnvironmentsStatusBody as EnvironmentStatus,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   status: EnvironmentStatus;
@@ -41,14 +43,14 @@ const LABEL: Record<SideName, string> = {
   ingestion: "Ingestion",
 };
 
-/** What one side says: "2 min ago", "silent 7 days" (short: "7 d"), "waiting". */
+/** What one side says: "2 min ago", "no data for 7 days" (short: "no data 7 d"), "waiting". */
 function sayOf(side: SideStatus, short: boolean): string {
   if (side.state === "waiting") return "waiting";
   if (side.lastEventAt === null || props.now === null)
-    return side.state === "silent" ? "silent" : "receiving";
+    return side.state === "silent" ? "no data" : "receiving";
   if (side.state === "receiving") return formatAgo(side.lastEventAt, props.now);
   const days = Math.floor((props.now - Date.parse(side.lastEventAt)) / DAY_MS);
-  return short ? `silent ${days} d` : `silent ${days} days`;
+  return short ? `no data ${days} d` : `no data for ${plural(days, "day")}`;
 }
 
 /** The sides that exist, in line order. */
@@ -68,11 +70,15 @@ const sides = computed(() => {
 
 const RANK: Record<SideState, number> = { silent: 3, waiting: 2, receiving: 1 };
 /** The side that reads worst (agent on a tie): the one dot of the compact form. */
-const worst = computed(() =>
-  sides.value.reduce((a, b) =>
-    RANK[b.side.state] > RANK[a.side.state] ? b : a,
-  ),
-);
+const worst = computed(() => {
+  const [first] = sides.value;
+  if (first === undefined)
+    throw new Error("an ingest status has an agent side");
+  return sides.value.reduce(
+    (a, b) => (RANK[b.side.state] > RANK[a.side.state] ? b : a),
+    first,
+  );
+});
 
 /** The keys decide: the line is one phrase for both sides. */
 const blocked = computed(

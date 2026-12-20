@@ -1,0 +1,158 @@
+{
+  "source": "expected figures of the agent trace fixtures: turns, tool calls and retrieved chunks",
+  "ctxobs": {
+    "spans": 559,
+    "turns": 26,
+    "tool_calls": 52,
+    "conversations": 12,
+    "retrieved_chunks": 74,
+    "tool_calls_client": 26,
+    "tool_calls_server": 26
+  },
+  "ctxobs_sql": {
+    "spans": 38,
+    "turns": 9,
+    "tool_calls": 20,
+    "conversations": 4,
+    "retrieved_chunks": 0,
+    "tool_calls_client": 10,
+    "tool_calls_server": 10
+  },
+  "ctxobs_unst": {
+    "spans": 127,
+    "turns": 26,
+    "tool_calls": 52,
+    "conversations": 12,
+    "retrieved_chunks": 64,
+    "tool_calls_client": 26,
+    "tool_calls_server": 26
+  },
+  "usage": {
+    "note": "metrics = {numerator, denominator} or {unavailable: reason substring}; omissions = count per kind or {unavailable: reason substring}. byConversation (conversation key -> kind -> count) is the per-conversation split of the summed figures of the fixture runs. Stale context is {numerator, denominator} = stale / known (current + stale) or {unavailable: reason substring}; stale_context counts per kind like the other omissions. staleContextCoverage = the known/unknown split of the retrieved chunks (unique per turn): total, known, ambiguous, unknown by reason code. Synthesized turns (trace-root, no agent.turn span) are outside stale context and stale_context, as in the omissions. The usage judgement (context_ignored) was removed: those figures are no longer pinned.",
+    "ctxobs": {
+      "source": "Used chunks 9/61: default 5/26 + deterministic 4/35 = 9/61 (the core has no id mode, so it shows the sum). Omissions: context_ignored 52, no_retrieval 6, tool_failed 1 (stale_context 12 and unattributed 2 are out of scope). Stale context: 'source_stale / retrieved' 6/26 (default) + 6/35 (deterministic) = 12/61 and 'stale-context state unknown' 0/26 + 0/35. stale_context 12 = 6 in e6162f04 + 6 in bca31e69. The summary counts only high-confidence omissions, so no_retrieval is 1 here (the turn with no tool call at all); the other 5 of the 6 turns used tools but no retrieval and are listed with low confidence (byConversation counts the list, so it still has all 6). Tool calls linked counts the logical calls that have a server row and a tool-call row, and a retrieval tool with a name of its own (the MCP search calls) is a tool call, so tool calls linked is 24/26 here (kind tool only would give 5/5).",
+      "metrics": {
+        "retrievals-with-ids": {
+          "numerator": 21,
+          "denominator": 21
+        },
+        "tool-calls-linked": {
+          "numerator": 24,
+          "denominator": 26
+        },
+        "turns-rebuilt": {
+          "numerator": 24,
+          "denominator": 26
+        },
+        "stale-context": {
+          "numerator": 12,
+          "denominator": 61
+        }
+      },
+      "omissions": {
+        "no_retrieval": 1,
+        "tool_failed": 1,
+        "stale_context": 12
+      },
+      "byConversation": {
+        "b58b2d8b-ce81-45bf-89fc-e9e3d390ffb4": {
+          "no_retrieval": 1
+        },
+        "40b878c1-e094-4ea5-97d6-22fb711dc5a1": {
+          "no_retrieval": 2,
+          "tool_failed": 1
+        },
+        "fb2f01c6-52f2-422d-9fe3-ec88c544abfa": {
+          "no_retrieval": 1
+        },
+        "bca31e69-ced7-4c26-a6ca-24b39820d973": {
+          "stale_context": 6
+        },
+        "e6162f04-c09c-492c-b0ad-c83800397a53": {
+          "stale_context": 6
+        },
+        "0c784149-7d0e-4d1e-b2c4-bbc8065fa4b6": {
+          "no_retrieval": 1
+        },
+        "34300482-d788-4ce9-9bdc-c8ad91bd082e": {
+          "no_retrieval": 1
+        }
+      },
+      "staleContextCoverage": {
+        "total": 61,
+        "known": 61,
+        "ambiguous": 0,
+        "unknown": {},
+        "status": "available"
+      }
+    },
+    "ctxobs_unst": {
+      "source": "Unstructured database fixture: 16/56 used, context_ignored 40; no_retrieval 6, tool_failed 1. Stale context: 'a deletion always wins': 3 items of conversation ad5bd5b7 (turn 57, retrieved 17:29:57) come from politicas/coche-empresa, deleted at 17:28:16 (source event id 49), so they are stale (source_deleted) even without hash; the other 53 of the 56 are unknown (no_item_hash). The summary counts only high-confidence omissions, so no_retrieval is 1 here (the turn with no tool call at all); the other 5 of the 6 turns used tools but no retrieval and are listed with low confidence (byConversation counts the list, so it still has all 6).",
+      "metrics": {
+        "stale-context": {
+          "numerator": 3,
+          "denominator": 3
+        }
+      },
+      "omissions": {
+        "no_retrieval": 1,
+        "tool_failed": 1,
+        "stale_context": 3
+      },
+      "byConversation": {
+        "ad5bd5b7-cb87-4e37-8350-cc751a9188e3": {
+          "no_retrieval": 1,
+          "stale_context": 3
+        },
+        "bc26d722-e9c6-4605-a452-066fb2b49b00": {
+          "no_retrieval": 2,
+          "tool_failed": 1
+        },
+        "f31a1cd3-8db3-49f5-b842-dfa2e56dc410": {
+          "no_retrieval": 1
+        },
+        "7c871d8e-10f9-4f13-b401-ae437abce329": {
+          "no_retrieval": 1
+        },
+        "6b6cb9a9-dce1-4d5b-abad-dae5825fb7ef": {
+          "no_retrieval": 1
+        }
+      },
+      "staleContextCoverage": {
+        "status": "partial",
+        "total": 56,
+        "known": 3,
+        "ambiguous": 0,
+        "unknown": {
+          "no_item_hash": 53
+        }
+      }
+    },
+    "ctxobs_sql": {
+      "source": "SQL API database fixture: the agent reads records, not chunks: no retriever spans with chunk ids. A record read is retrieval with ids. no_retrieval is 0 for the agent (it has record reads, which are retrieval tool calls): two turns without a read get a low-confidence no_retrieval (byConversation). tool_failed 2 here (permission_denied is out of scope: the core counts it as tool_failed)",
+      "metrics": {
+        "stale-context": {
+          "unavailable": "Source reads"
+        }
+      },
+      "omissions": {
+        "no_retrieval": 0,
+        "tool_failed": 2,
+        "stale_context": {
+          "unavailable": "Source reads"
+        }
+      },
+      "byConversation": {
+        "19df0976-31c5-4d45-ba4a-3cbd93f72496": {
+          "no_retrieval": 1
+        },
+        "9bb839b0-fd97-4105-9cb5-a21609c35409": {
+          "no_retrieval": 1
+        },
+        "a3ac7d60-e979-404d-b2f8-ab35ef13db52": {
+          "tool_failed": 2
+        }
+      }
+    }
+  }
+}

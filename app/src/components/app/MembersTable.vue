@@ -37,6 +37,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { MemberRow } from "@/lib/account-data";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 import { parseOrgRole, ROLE_DESCRIPTIONS, type OrgRole } from "#shared/access";
 
 const props = defineProps<{
@@ -84,8 +91,8 @@ type Action =
 const action = ref<Action | null>(null);
 /** `action` is kept after close so the dialog text does not flicker during the close animation. */
 const open = ref(false);
-function ask(a: Action): void {
-  action.value = a;
+function ask(next: Action): void {
+  action.value = next;
   open.value = true;
 }
 /**
@@ -125,11 +132,11 @@ function byTestId(id: string): HTMLElement | null {
 }
 /** The control that opened the dialog, else its row, else the table: focus never falls to the page body. */
 function focusOpener(): void {
-  const a = action.value;
-  if (a === null) return;
-  const email = a.member.email;
+  const pending = action.value;
+  if (pending === null) return;
+  const email = pending.member.email;
   const ids =
-    a.kind === "promote"
+    pending.kind === "promote"
       ? [`role-select-${email}`, `member-actions-${email}`]
       : [`member-actions-${email}`, `role-select-${email}`];
   const target =
@@ -192,21 +199,22 @@ const TEXT = {
 } as const;
 
 function confirm(): void {
-  const a = action.value;
-  if (a === null) return;
+  const pending = action.value;
+  if (pending === null) return;
   open.value = false;
   refocus = true;
-  if (a.kind === "remove") emit("remove", a.member);
-  else if (a.kind === "transfer") emit("transfer", a.member);
-  else if (a.kind === "promote") emit("change-role", a.member, "owner");
+  if (pending.kind === "remove") emit("remove", pending.member);
+  else if (pending.kind === "transfer") emit("transfer", pending.member);
+  else if (pending.kind === "promote")
+    emit("change-role", pending.member, "owner");
   else emit("leave");
 }
 </script>
 
 <template>
-  <div ref="root" tabindex="-1" class="rounded-xl border border-border bg-card">
-    <Table data-testid="member-table">
-      <TableHeader>
+  <div ref="root" tabindex="-1" class="outline-none">
+    <Table size="dense" :class="CARD_TABLE" data-testid="member-table">
+      <TableHeader :class="CARD_HEAD">
         <TableRow>
           <TableHead>Member</TableHead>
           <TableHead class="w-40">Role</TableHead>
@@ -215,14 +223,18 @@ function confirm(): void {
           >
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TableBody :class="CARD_BODY">
         <TableRow
           v-for="m in members"
           :key="m.id"
+          :class="CARD_ROW"
           tabindex="-1"
           :data-testid="`member-row-${m.email}`"
         >
-          <TableCell class="whitespace-normal">
+          <TableCell
+            :class="CARD_CELL"
+            class="whitespace-normal max-md:col-span-2"
+          >
             <div class="flex flex-wrap items-center gap-2">
               <span>{{ m.email }}</span>
               <Badge v-if="isSelf(m)" variant="outline">You</Badge>
@@ -249,7 +261,7 @@ function confirm(): void {
             </p>
           </TableCell>
 
-          <TableCell>
+          <TableCell :class="CARD_CELL">
             <Select
               v-if="canTouch(m)"
               :model-value="m.role"
@@ -278,7 +290,7 @@ function confirm(): void {
             <Badge v-else variant="soft">{{ m.role }}</Badge>
           </TableCell>
 
-          <TableCell class="text-right">
+          <TableCell :class="CARD_CELL" class="text-right">
             <DropdownMenu v-if="canTouch(m) || isSelf(m)">
               <DropdownMenuTrigger as-child>
                 <Button

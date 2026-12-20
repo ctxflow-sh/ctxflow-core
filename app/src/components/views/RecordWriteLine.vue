@@ -9,11 +9,15 @@ import { ref, computed, useId } from "vue";
 import { useRoute, RouterLink } from "vue-router";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { ChevronRight } from "@lucide/vue";
-import type { RecordWriteView, StepSummary } from "#shared/call-operations";
 import { displayName } from "#shared/display-name";
 import ProvenanceSheet from "@/components/views/ProvenanceSheet.vue";
 import { spanTo } from "@/lib/trace-links";
-import { formatMs, recordText, writeText } from "@/lib/turn-view";
+import { formatMs } from "@/lib/format";
+import { recordText, writeText } from "@/lib/turn-view";
+import type {
+  AnalyticsRecordWriteBody as RecordWriteView,
+  AnalyticsStepSummaryBody as StepSummary,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   w: RecordWriteView;

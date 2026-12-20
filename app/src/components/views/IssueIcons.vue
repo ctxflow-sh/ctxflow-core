@@ -3,9 +3,9 @@
  * The issues of one conversation as icon + count, in the fixed state palette.
  */
 import { computed } from "vue";
-import type { OmissionCounts } from "#shared/agent-read";
 import { ISSUE_LIST } from "@/lib/issues";
 import { TONE_TEXT } from "@/lib/state-tone";
+import type { AnalyticsOmissionCounts as OmissionCounts } from "@/generated/api/types.gen";
 
 const props = defineProps<{ counts: OmissionCounts }>();
 

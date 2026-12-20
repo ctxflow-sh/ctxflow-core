@@ -4,8 +4,10 @@ From zero to your first traces in ctxflow. `<core>` is the base URL of your ctxf
 
 ## 1. Sign in
 
-Open `<core>/login`. Three ways:
+Open `<core>/login`. Ways to sign in:
 
+- **First visit to a new instance with password sign-in**: `<core>/login` opens `<core>/setup`. Enter your name, an email and a password (12 to 128 characters) to create the first administrator, who is signed in at once. The email must be one of the addresses in `CTXFLOW_INSTANCE_ADMINS` (any listed address may do it). With none configured, the page says so: set at least one, restart the service and press "Try again". Once the first user exists, `<core>/setup` goes to `<core>/login`.
+- **Email and password**: shown when `CTXFLOW_AUTH_METHODS` includes `password`.
 - **Email link**: enter your email. You receive a link that works once and expires in 5 minutes.
 - **Google** and **GitHub**: each shown only when the operator configured it (see Operator notes).
 
@@ -13,13 +15,13 @@ The operator can require terms acceptance: with `CTXFLOW_LEGAL_TERMS_URL` set (a
 
 ## 2. Create your organization
 
-On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours).
+On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours). Each pending invitation has a "Copy link" action, and on an instance without mail the page also shows the link right after you invite: send it to them yourself. A new person opens the link, creates an account for the invited email (when password sign-in is on) and joins; someone with an account signs in as that email.
 
 ## 3. Create a project and an environment
 
 Open `<core>/projects` and create a project. It starts with three environments, always in this order: Development (`dev`), Staging (`staging`) and Production (`prod`). Add more on the project page. An environment is where data from one deployment of your agent goes, and each one has its own keys and its own views.
 
-The project page shows the project id, the OTLP endpoint (with a copy button) and, for every environment, its id and links to its views (Conversations, Tools, Documents, Usage).
+The project page shows the project id, the OTLP endpoint (with a copy button) and, for every environment, its id and links to its views (Conversations, Tools, Documents, Context quality).
 
 ## 4. Create an API key
 
@@ -49,7 +51,7 @@ The OTLP endpoint is also shown on the project page and on the empty-project scr
 
 ## 6. See the results in the web app
 
-Open the project page and use the links of the environment, or the sidebar, which lists the views of the environment shown in the top bar (the one you opened last, on pages that belong to the organization). The bar shows the environment and one line with the state of its ingest: receiving, silent (no data for over 24 hours), rejected (a revoked or wrong key is still in use), waiting for data, or no key. Use the environment menu to switch environment or project.
+Open the project page and use the links of the environment, or the sidebar, which lists the views of the environment shown in the top bar (the one you opened last, on pages that belong to the organization). The bar shows the environment and one line with the state of its ingest: receiving, silent (no data for over 24 hours), rejected (a revoked or wrong key is still in use), waiting for data, or no key. Use the environment menu to switch environment or project. The keys and the other settings of the environment (ledger retention, name, deletion) are under **Environment settings** in the user menu at the bottom of the sidebar.
 
 A new environment shows one of two screens instead of the views:
 
@@ -58,32 +60,32 @@ A new environment shows one of two screens instead of the views:
 
 The views:
 
-| View          | What you find                                                                                                                                                                                                                                                                                                                                |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Conversations | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                                                                                                                                                       |
-| Turn timeline | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version, and a mark of whether the source was current, see "Is the context current?"), tool calls (client and server side) and tokens. The chunks are the context delivered to the model in the turn. |
-| Tools         | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                                                                                |
-| Documents     | The documents your agent retrieved (by `source_id`): times retrieved, turns, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                                                                                                                            |
-| Usage         | The items (chunks and records) delivered to the model (total, per turn, turns by items delivered, documents delivered most), the metrics M3, M4, M5 and C6 and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                                               |
-| Index         | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, lag from source to index (see "Data views" below). Needs S9.                                                                                                                                                                               |
-| Sources       | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs S10.                                                                                                                                                                                         |
-| Data received | S1 to S11: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                                                                               |
+| View            | What you find                                                                                                                                                                                                                                                                                                                                |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Conversations   | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                                                                                                                                                       |
+| Turn timeline   | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version, and a mark of whether the source was current, see "Is the context current?"), tool calls (client and server side) and tokens. The chunks are the context delivered to the model in the turn. |
+| Tools           | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                                                                                |
+| Documents       | The documents your agent retrieved (by `source_id`): times retrieved, turns, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                                                                                                                            |
+| Context quality | The items (chunks and records) delivered to the model (total, per turn, turns by items delivered, documents delivered most), the metrics retrievals with ids, tool calls linked, turns rebuilt and stale context and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                         |
+| Index           | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, lag from source to index (see "Data views" below). Needs index writes.                                                                                                                                                                     |
+| Sources         | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs source reads.                                                                                                                                                                                |
+| Data received   | Every signal: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                                                                            |
 
-**"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S4 Retrieval with ids: "Retriever spans with document.id and score". Send that data and the figure appears; nothing else to configure. The signals:
+**"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example retrieval ids Retrieval with IDs: "Retriever spans with document.id and score". Send that data and the figure appears; nothing else to configure. The signals:
 
-| Signal | Name               | Unlocked by                                                                                                                                                                 |
-| ------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| S1     | Turn               | Agent spans (`agent.turn` of the ctxflow SDK, OTel GenAI `invoke_agent`, OpenInference AGENT/CHAIN)                                                                         |
-| S2     | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Tools)                                                                                     |
-| S3     | Tools              | Tool spans (`execute_tool`, OpenInference TOOL, ctxflow SDK tool calls)                                                                                                     |
-| S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                                                                                                |
-| S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)                                                                                  |
-| S6     | Item content hash  | Item text hashes (`ctxflow.retrieval.item_hashes`) from the ctxflow SDK, or the collector for other libraries                                                               |
-| S7     | Usage              | Not collected: the usage judgement was removed (`ctxflow.usage` spans are accepted and ignored)                                                                             |
-| S9     | Index writes       | `ingest.upsert` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/)                                                  |
-| S10    | Source reads       | `ingest.parse` spans of the ctxflow SDK in your ingestion (a `data.write` span, a record write, counts too), see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/) |
+| Signal          | Name               | Unlocked by                                                                                                                                                                 |
+| --------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent-turns`   | Turn               | Agent spans (`agent.turn` of the ctxflow SDK, OTel GenAI `invoke_agent`, OpenInference AGENT/CHAIN)                                                                         |
+| `identity`      | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Tools)                                                                                     |
+| `tools`         | Tools              | Tool spans (`execute_tool`, OpenInference TOOL, ctxflow SDK tool calls)                                                                                                     |
+| `retrieval-ids` | Retrieval with IDs | Retriever spans with `document.id` and score                                                                                                                                |
+| `item-metadata` | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)                                                                                  |
+| `item-hash`     | Item content hash  | Item text hashes (`ctxflow.retrieval.item_hashes`) from the ctxflow SDK, or the collector for other libraries                                                               |
+| `usage`         | Usage              | Not collected: the usage judgement was removed (`ctxflow.usage` spans are accepted and ignored)                                                                             |
+| `index-writes`  | Index writes       | `ingest.upsert` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/)                                                  |
+| `source-reads`  | Source reads       | `ingest.parse` spans of the ctxflow SDK in your ingestion (a `data.write` span, a record write, counts too), see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/) |
 
-S8 (Ingestion) and S11 (Target system) are **not collected as signals of their own**: the Data received page shows them as such, not as "n/a". The ingestion spans count as S9 and S10.
+Ingestion and Target system are **not collected as signals of their own**: the Data received page shows them as such, not as "n/a". The ingestion spans count as index writes and source reads.
 
 ## 7. Read the results through the API
 
@@ -102,7 +104,7 @@ The secret is shown once. Revoke a credential on the same page. These keys are n
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/projects"
 ```
 
-A Bearer request that has no session cookie is not subject to the origin check of mutating requests. The web app uses its session cookie on the same endpoints. In the browser console you can call `fetch("/api/v1/...")` with it. With `curl`, copy the HttpOnly cookie from the developer tools (Application, Cookies, `<core>`): `better-auth.session_token` over `http`, `__Secure-better-auth.session_token` over `https`, sent as `-H "Cookie: <cookie name>=<cookie value>"`.
+A Bearer request that has no session cookie is not subject to the origin check of mutating requests. The web app uses its session cookie on the same endpoints. In the browser console you can call `fetch("/api/v1/...")` with it. With `curl`, copy the HttpOnly cookie from the developer tools (Application, Cookies, `<core>`): `ctxflow.session_token` over `http`, `__Secure-ctxflow.session_token` over `https`, sent as `-H "Cookie: <cookie name>=<cookie value>"`.
 
 The examples below use `-H "Authorization: Bearer <key>"`.
 
@@ -119,31 +121,31 @@ curl -H "Authorization: Bearer <key>" "<core>/api/v1/projects/<projectId>/enviro
 
 Data is not instant. The SDK (or the collector) sends spans after the turn ends. Then ctxflow ingests them: the same request writes them to the ledger and to the `span` tables. Conversations and turns are not stored: they are computed when you read, so they show as soon as the spans are ingested. Expect a few seconds after the agent finishes, because the sender exports in batches.
 
-To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11, plus calls, record reads and record writes (`derived`). An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
+To check what has arrived, ask the capabilities endpoint. It lists every signal, plus calls, record reads and record writes (`derived`). An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
 
-| Field                                          | Meaning                                                                                                                                              |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `present`, `firstSeen`, `lastSeen`, `coverage` | Whether the signal arrived, when, and over how many units (null when it has no denominator)                                                          |
-| `collected`                                    | `false` for S8 and S11: this version never records them                                                                                              |
-| `state`                                        | `active`, `stopped` (S2-S6 seen, then silent while turns keep arriving: last seen over 7 days before the last turn), `never_seen` or `not_collected` |
-| `stoppedDaysAgo`                               | Days between the signal's `lastSeen` and the last turn; only when `stopped`                                                                          |
-| `emitsOnChange`                                | `true` for S9 and S10: they arrive only when the ingestion runs, so a quiet ingestion is not a stopped one                                           |
-| `unlockedBy`, `docsPath`                       | What unlocks an absent signal, and the guide on the docs site (`https://docs.ctxflow.sh/...`); null while the signal is present                      |
-| `unlocks`                                      | Metrics, omission kinds and views that need the signal: `{ kind, id, label }`                                                                        |
+| Field                                          | Meaning                                                                                                                                                                      |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `present`, `firstSeen`, `lastSeen`, `coverage` | Whether the signal arrived, when, and over how many units (null when it has no denominator)                                                                                  |
+| `collected`                                    | `false` for ingestion and target system: this version never records them                                                                                                     |
+| `state`                                        | `active`, `stopped` (identity to item content hash seen, then silent while turns keep arriving: last seen over 7 days before the last turn), `never_seen` or `not_collected` |
+| `stoppedDaysAgo`                               | Days between the signal's `lastSeen` and the last turn; only when `stopped`                                                                                                  |
+| `emitsOnChange`                                | `true` for index writes and source reads: they arrive only when the ingestion runs, so a quiet ingestion is not a stopped one                                                |
+| `unlockedBy`, `docsPath`                       | What unlocks an absent signal, and the guide on the docs site (`https://docs.ctxflow.sh/...`); null while the signal is present                                              |
+| `unlocks`                                      | Metrics, omission kinds and views that need the signal: `{ kind, id, label }`                                                                                                |
 
 The response has a `derived` list too, with three rows that are no S-signal: `calls` (HTTP, database and MCP calls), `record_reads` and `record_writes`, each `{ id, name, side, present, lastSeen, unlockedBy }`. The Data received page shows them in the group of their `side` (`agent` or `ingestion`).
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/capabilities"
 # {"environmentId":"...",
-#  "signals":[{"signal":"S10","name":"Source reads","present":false,
+#  "signals":[{"signal":"source-reads","name":"Source reads","present":false,
 #   "firstSeen":null,"lastSeen":null,"coverage":null,"unlockedBy":"ingest.parse spans of the ctxflow SDK ...",
 #   "collected":true,"state":"never_seen","stoppedDaysAgo":null,"emitsOnChange":true,
 #   "docsPath":"https://docs.ctxflow.sh/instrument/ingestion/",
-#   "unlocks":[{"kind":"metric","id":"C6","label":"..."},{"kind":"view","id":"sources","label":"Source freshness"}]}, ...]}
+#   "unlocks":[{"kind":"metric","id":"stale-context","label":"..."},{"kind":"view","id":"sources","label":"Source freshness"}]}, ...]}
 ```
 
-If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log).
+If the agent turns signal stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log).
 
 ### Conversations, turns and turn detail
 
@@ -152,7 +154,7 @@ List the conversations of an environment, newest first (the user id is shown as 
 ```sh
 curl -H "Authorization: Bearer <key>" \
   "<core>/api/v1/environments/<environmentId>/conversations?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
-# {"items":[{"id":12,"key":"...","agent":{"id":3,"serviceName":"my-agent",...},"principalRef":"luis",
+# {"items":[{"id":12,"key":"...","agent":{"id":3,"serviceName":"my-agent",...},"principalRef":"alice",
 #            "firstSeen":"...","lastSeen":"...","turnCount":2}],"nextCursor":"..."}
 ```
 
@@ -172,7 +174,7 @@ curl -H "Authorization: Bearer <key>" \
   "<core>/api/v1/environments/<environmentId>/conversations/<conversationRef>/turns"
 ```
 
-One turn with its tokens, model, status, tool calls (`side` client or server, `kind`, `pairId` linking both sides of a call), the context items they returned (`ref`, `score`, `declaredC1`, `hasContentHash`) and its `omissions` (see below):
+One turn with its tokens, model, status, tool calls (`side` client or server, `kind`, `pairId` linking both sides of a call), the context items they returned (`ref`, `score`, `declaredSource`, `hasContentHash`) and its `omissions` (see below):
 
 ```sh
 curl -H "Authorization: Bearer <key>" \
@@ -199,35 +201,35 @@ Metrics of an environment. Every metric is a numerator over a denominator; the `
 curl -H "Authorization: Bearer <key>" \
   "<core>/api/v1/environments/<environmentId>/metrics?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&agent=3"
 # {"environmentId":"...","range":{"from":"...","to":"..."},"agentId":3,
-#  "metrics":[{"id":"M3","label":"...","unit":"retrieval calls","definition":"...","status":"available",
+#  "metrics":[{"id":"retrievals-with-ids","label":"...","unit":"retrieval calls","definition":"...","status":"available",
 #              "numerator":3,"denominator":4,"ratio":0.75,"reason":null}, ...]}
 ```
 
 Query: `from` (inclusive) and `to` (exclusive) are required, ISO 8601 with a time zone offset or `Z`, on the start time of the turn (a missing bound, or `from` not before `to`, is `400`); `agent` (optional), the numeric agent id (`agent.id` of the conversations list; an agent of another environment answers `404`).
 
-| Id   | What it counts (numerator / denominator)                                                                                                   | Unit            |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
-| `M3` | Retrieval calls that returned at least one item with an id / all retrieval calls                                                           | retrieval calls |
-| `M4` | Tool calls seen by the **server** whose turn names a conversation and a user / all of them                                                 | tool calls      |
-| `M5` | Turns whose remote client tool calls all have a server twin and whose context items are all resolved / all agent turns                     | turns           |
-| `C6` | Retrieved items whose source was deleted or had another hash when retrieved (stale) / items whose source state is known (current or stale) | retrieved items |
+| Id                    | What it counts (numerator / denominator)                                                                                                   | Unit            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| `retrievals-with-ids` | Retrieval calls that returned at least one item with an id / all retrieval calls                                                           | retrieval calls |
+| `tool-calls-linked`   | Tool calls seen by the **server** whose turn names a conversation and a user / all of them                                                 | tool calls      |
+| `turns-rebuilt`       | Turns whose remote client tool calls all have a server twin and whose context items are all resolved / all agent turns                     | turns           |
+| `stale-context`       | Retrieved items whose source was deleted or had another hash when retrieved (stale) / items whose source state is known (current or stale) | retrieved items |
 
 Notes:
 
-- **M4 is the share of server-seen tool calls tied to a user and a conversation.** It counts **calls the server saw only** (a client and server pair counts once; a tool that returns retrieved items is a tool call). A tool that runs inside your agent process and sends no span from a server (for example a client-only function tool) is a client call and is not in M4: with only such calls M4 is `0` of `0`. M4 is about calls the server side saw and could tie to a user and a conversation.
-- **C6 is the stale-context rate, and it has a coverage.** Items whose state is `unknown` or `ambiguous` are never counted as current or stale: they are in `coverage` (see "Is the context current?"). Its `status` is `available` (every item has a known state), `partial` (the figures cover the known items only) or `unavailable` (no item has a known state: no figure, never 0). It needs S4 and S10; S9 and `ctxflow.source_hash` raise the share of known items.
-- **`unavailable`.** A metric whose signals are missing in the environment comes with `"status":"unavailable"`, `numerator`, `denominator` and `ratio` as `null`, and a `reason` that names the missing signal and what unlocks it. It is never `0`. `M3` is unavailable only when the environment has recorded no retrieval call at all. An available metric with denominator 0 has `ratio: null` and a `reason`.
+- **Tool calls linked is the share of server-seen tool calls tied to a user and a conversation.** It counts **calls the server saw only** (a client and server pair counts once; a tool that returns retrieved items is a tool call). A tool that runs inside your agent process and sends no span from a server (for example a client-only function tool) is a client call and is not in tool calls linked: with only such calls tool calls linked is `0` of `0`. tool calls linked is about calls the server side saw and could tie to a user and a conversation.
+- **Stale context is the stale-context rate, and it has a coverage.** Items whose state is `unknown` or `ambiguous` are never counted as current or stale: they are in `coverage` (see "Is the context current?"). Its `status` is `available` (every item has a known state), `partial` (the figures cover the known items only) or `unavailable` (no item has a known state: no figure, never 0). It needs retrieval ids and source reads; index writes and `ctxflow.source_hash` raise the share of known items.
+- **`unavailable`.** A metric whose signals are missing in the environment comes with `"status":"unavailable"`, `numerator`, `denominator` and `ratio` as `null`, and a `reason` that names the missing signal and what unlocks it. It is never `0`. `retrievals-with-ids` is unavailable only when the environment has recorded no retrieval call at all. An available metric with denominator 0 has `ratio: null` and a `reason`.
 
 ### Omissions
 
 What a turn shows it lacks. There are four kinds today. Each comes with a reason and the ids of the evidence behind it. One more kind of the architecture (`unattributed`) is not computed.
 
-| Kind               | Definition                                                                                                                                                                                                                                                                                                                             | Needs                                                                             |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `no_retrieval`     | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval). A turn that used tools but no retrieval is listed with `confidence: low` (it may be an action that needs no documents) and is not counted. | S1 turn, S3 tools, and retrieval calls in the environment                         |
-| `tool_failed`      | A tool call, client or server side, with status `error`; a tool that returns retrieved items (a native or MCP search tool) is a tool call. The client and the server call of one pair count once.                                                                                                                                      | S3 tools                                                                          |
-| `retrieval_failed` | A retrieval call that is no tool call (the generic retrieval span of a framework or SDK, or a rerank) with status `error`, client or server side. One per call; a call is either `tool_failed` or `retrieval_failed`.                                                                                                                  | S1 turns, and retrieval calls recorded                                            |
-| `stale_context`    | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                                                                                                                                      | S4 retrieval with ids, S10 source reads, and at least one item with a known state |
+| Kind               | Definition                                                                                                                                                                                                                                                                                                                             | Needs                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `no_retrieval`     | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval). A turn that used tools but no retrieval is listed with `confidence: low` (it may be an action that needs no documents) and is not counted. | agent turns turn, tools tools, and retrieval calls in the environment                                 |
+| `tool_failed`      | A tool call, client or server side, with status `error`; a tool that returns retrieved items (a native or MCP search tool) is a tool call. The client and the server call of one pair count once.                                                                                                                                      | tools tools                                                                                           |
+| `retrieval_failed` | A retrieval call that is no tool call (the generic retrieval span of a framework or SDK, or a rerank) with status `error`, client or server side. One per call; a call is either `tool_failed` or `retrieval_failed`.                                                                                                                  | agent turns turns, and retrieval calls recorded                                                       |
+| `stale_context`    | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                                                                                                                                      | retrieval ids retrieval with ids, source reads source reads, and at least one item with a known state |
 
 **Availability.** A kind whose signals are missing is `unavailable` with a `reason`. It is never counted as 0, and its rows are not listed (without the signals they would be false: with no retrieval recorded, every turn would lack one). `no_retrieval` also needs retrieval calls to exist in the environment.
 
@@ -253,38 +255,38 @@ curl -H "Authorization: Bearer <key>" \
 
 Both take `from`, `to` and `agent` as in Metrics; the list also takes `kind` (`no_retrieval`, `tool_failed`, `retrieval_failed` or `stale_context`), `limit` and `cursor`. The omissions of one turn are also inside its detail (`omissions`), for the available kinds only. Every omission has `confidence`: `high`, or `low` when the evidence allows another reading. Low-confidence omissions appear in the list and in the turn detail, but not in the counts (summary, conversation and turn counters, Health). There is no per-conversation omissions endpoint.
 
-### Is the context current? (C4, C6)
+### Is the context current? (chunk validity, source state)
 
-For each chunk the agent retrieved, ctxflow says whether the document it came from was still the published one at the moment of the retrieval. It does this at read time from what your instrumented ingestion reports (see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/)): the chunks it writes to the index (**index writes**, S9) and the versions of the documents it reads (**source reads**, S10). ctxflow never connects to your index or your sources. Without these spans every chunk is `unknown`: ctxflow never guesses. A change made outside the instrumented ingestion is not seen.
+For each chunk the agent retrieved, ctxflow says whether the document it came from was still the published one at the moment of the retrieval. It does this at read time from what your instrumented ingestion reports (see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/)): the chunks it writes to the index (**index writes**, index writes) and the versions of the documents it reads (**source reads**, source reads). ctxflow never connects to your index or your sources. Without these spans every chunk is `unknown`: ctxflow never guesses. A change made outside the instrumented ingestion is not seen.
 
 **The mark of a chunk** (turn detail, and `lineage` in the API) has two parts:
 
-- **Source state (C6)**, the main mark:
+- **Source state (stale context)**, the main mark:
   - `current`: the hash of the chunk equals the hash the source published at that time (`hash_match`).
   - `stale`: the source had been deleted (`source_deleted`) or its hash differed from the chunk's (`hash_mismatch`).
   - `ambiguous`: the retrieval fell inside the uncertainty window of the change (`within_poll_window`), or in a gap that a resync closes (`resync_gap`), or several sources or indexes disagree (`multiple_sources`, `multiple_indexes`). It may have been current or stale.
-  - `unknown`: ctxflow lacks something to judge. The reason says what: no `ctxflow.source_id` on the item (`no_source_id`), no `ctxflow.source_hash` (`no_item_hash`), no read of the source was seen before the retrieval (`source_not_observed`), the source read has a version but no hash of the original (`source_level_n1`), the source read has no hash (`no_published_hash`), no source reads at all (`no_source_signal`) or no start time for the retrieval (`no_retrieval_time`).
-- **Index validity (C4)**, a second label: "in the index at that time", "removed from the index before", "not yet indexed", or "index state ambiguous". It is separate from C6: a chunk can be in the index and still stale against its source.
+  - `unknown`: ctxflow lacks something to judge. The reason says what: no `ctxflow.source_id` on the item (`no_source_id`), no `ctxflow.source_hash` (`no_item_hash`), no read of the source was seen before the retrieval (`source_not_observed`), the source read has a version but no hash of the original (`source_level_versions_only`), the source read has no hash (`no_published_hash`), no source reads at all (`no_source_signal`) or no start time for the retrieval (`no_retrieval_time`).
+- **Index validity (chunk validity)**, a second label: "in the index at that time", "removed from the index before", "not yet indexed", or "index state ambiguous". It is separate from stale context: a chunk can be in the index and still stale against its source.
 
-**The C6 card** (Usage view and `C6` in `/metrics`) shows the share of stale items over the items with a known state. Next to it, always, the coverage: how many items are known, how many are **ambiguous**, and how many are unknown, split by reason. The card is `available` when every item is known, `partial` when some are not (the rate covers the known ones only), and `n/a` when none is known (no rate, never 0 %). "C6 on 3 of 5 sources" counts the sources with at least one known item. Items retrieved before the first source read stay unknown; only later retrievals can be judged.
+**The stale context card** (Context quality view and `stale-context` in `/metrics`) shows the share of stale items over the items with a known state. Next to it, always, the coverage: how many items are known, how many are **ambiguous**, and how many are unknown, split by reason. The card is `available` when every item is known, `partial` when some are not (the rate covers the known ones only), and `n/a` when none is known (no rate, never 0 %). "C6 on 3 of 5 sources" counts the sources with at least one known item. Items retrieved before the first source read stay unknown; only later retrievals can be judged.
 
 **`stale_context`** is the omission made of the stale items: one per turn and chunk, with `source_deleted` or `hash_mismatch` as reason. It is `unavailable` until at least one item has a known state.
 
 What to send to unlock each part:
 
-| You want                                     | You need                                                                                                                                                         |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Any C6 verdict, the C6 card, `stale_context` | S10: the ctxflow SDK in your ingestion (`ingest.parse`), and `ctxflow.source_id` and `ctxflow.source_version` on the retrieved items                             |
-| A hash to compare (otherwise `no_item_hash`) | `ctxflow.source_hash` on the retrieved items, see [Source identity](https://docs.ctxflow.sh/instrument/retrieval/#source-identity) (the SDK ingestion writes it) |
-| Whether the chunk was in the index (C4)      | S9: the ctxflow SDK in your ingestion (`ingest.upsert`)                                                                                                          |
+| You want                                                           | You need                                                                                                                                                         |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any stale context verdict, the stale context card, `stale_context` | source reads: the ctxflow SDK in your ingestion (`ingest.parse`), and `ctxflow.source_id` and `ctxflow.source_version` on the retrieved items                    |
+| A hash to compare (otherwise `no_item_hash`)                       | `ctxflow.source_hash` on the retrieved items, see [Source identity](https://docs.ctxflow.sh/instrument/retrieval/#source-identity) (the SDK ingestion writes it) |
+| Whether the chunk was in the index (chunk validity)                | index writes: the ctxflow SDK in your ingestion (`ingest.upsert`)                                                                                                |
 
 ### Actions per user
 
-Tool calls of the agent grouped by the user its turns name (`user.id`). One action is one logical call: the client and the server call of one pair count once. Retrieval and rerank calls are not actions. Needs S3 (tools); the user needs S2, otherwise calls go to the `unattributed` bucket, never dropped. Query: `from`, `to`, `agent` as in Metrics, plus `limit` and `cursor`.
+Tool calls of the agent grouped by the user its turns name (`user.id`). One action is one logical call: the client and the server call of one pair count once. Retrieval and rerank calls are not actions. Needs tools (tools); the user needs identity, otherwise calls go to the `unattributed` bucket, never dropped. Query: `from`, `to`, `agent` as in Metrics, plus `limit` and `cursor`.
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/actions/users?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
-# {"items":[{"userRef":"luis","calls":5,"failures":1,"remoteCalls":3,"localCalls":2,"lastCallAt":"..."}],
+# {"items":[{"userRef":"alice","calls":5,"failures":1,"remoteCalls":3,"localCalls":2,"lastCallAt":"..."}],
 #  "nextCursor":null,"summary":{"totals":{...},"users":1,"byTool":[{"toolName":"write_note","calls":5,"failures":1}]},
 #  "unattributed":{"calls":0,...},"unavailable":null}
 ```
@@ -292,9 +294,9 @@ curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId
 The calls themselves, newest first. `user=<id>` keeps one user, `unattributed=true` the calls with no user (both together answer `400`):
 
 ```sh
-curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/actions/calls?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&user=luis&limit=20"
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/actions/calls?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&user=alice&limit=20"
 # {"items":[{"id":5,"toolName":"write_note","status":"error","remote":true,"sides":["client","server"],
-#            "userRef":"luis","agentId":3,"conversationId":2,"conversationRef":"...","turnId":7,"turnRef":"...","conversationKey":"...","occurredAt":"..."}],
+#            "userRef":"alice","agentId":3,"conversationId":2,"conversationRef":"...","turnId":7,"turnRef":"...","conversationKey":"...","occurredAt":"..."}],
 #  "nextCursor":null,"unavailable":null}
 ```
 
@@ -302,27 +304,27 @@ When the tool calls were not received, `unavailable` carries the reason and no n
 
 ### Data views
 
-Four views read the index writes and source reads of your instrumented ingestion (S9, S10) and what the agent retrieved (S4). They are per environment, like `/metrics`, with the required range `from` (inclusive) and `to` (exclusive), ISO 8601 (a missing bound is `400`). The daily series covers the range, cut to its last 366 days. Every response echoes the range it applied (`range: { from, to, defaulted, label }`).
+Four views read the index writes and source reads of your instrumented ingestion (index writes, source reads) and what the agent retrieved (retrieval ids). They are per environment, like `/metrics`, with the required range `from` (inclusive) and `to` (exclusive), ISO 8601 (a missing bound is `400`). The daily series covers the range, cut to its last 366 days. Every response echoes the range it applied (`range: { from, to, defaulted, label }`).
 
 Every figure is `{ status, value, reason, unlockedBy, docsPath }`. `status` is `available`, `partial` (the value may be off: `reason` says why) or `unavailable` (`value: null`; `unlockedBy` and `docsPath` say what to add). A missing signal is never a 0. Ratios come as `{ numerator, denominator, ratio }`.
 
-| View            | Endpoint                                                            | Needs                           | Figures                                                                                                                                            |
-| --------------- | ------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Index health    | `GET /api/v1/environments/<environmentId>/data/index-health`        | S9 (lag also S10 with hashes)   | `coverage` (C1 per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
-| Sources         | `GET .../data/sources?cursor&limit`                                 | S10 (the index columns also S9) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`            |
-| Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | S4 and S9                       | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                              |
-| Data received   | `GET .../capabilities`                                              | none                            | see "When data appears"                                                                                                                            |
+| View            | Endpoint                                                            | Needs                                              | Figures                                                                                                                                                         |
+| --------------- | ------------------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Index health    | `GET /api/v1/environments/<environmentId>/data/index-health`        | index writes (lag also source reads with hashes)   | `coverage` (declared source per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
+| Sources         | `GET .../data/sources?cursor&limit`                                 | source reads (the index columns also index writes) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`                         |
+| Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | retrieval ids and index writes                     | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                                           |
+| Data received   | `GET .../capabilities`                                              | none                                               | see "When data appears"                                                                                                                                         |
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/index-health?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z"
 # {"environmentId":"...","asOf":"...","range":{"from":"2027-01-01T00:00:00.000Z","to":"2027-02-01T00:00:00.000Z","defaulted":false,"label":"..."},
-#  "coverage":{"indexes":[{"indexName":"kb_chunks","level":"N2","liveChunks":120,
+#  "coverage":{"indexes":[{"indexName":"kb_chunks","level":"content-hashes","liveChunks":120,
 #     "coverage":{"status":"available","value":{"numerator":114,"denominator":120,"ratio":0.95},"reason":null,"unlockedBy":null,"docsPath":null}}],
 #    "total":{...}},
 #  "idStability":{"status":"available","value":[{"idMode":"deterministic","stability":{...}}],...},
 #  "daily":{"status":"available","value":{"range":{...},"total":42,"peak":15,
 #     "days":[{"day":"2027-01-15","inserts":10,"updates":3,"deletes":2,"total":15,"baselines":0}]},...},
-#  "lag":{"status":"available","value":{"medianS":42,"p95S":180,"maxS":300,"measured":12,
+#  "lag":{"status":"available","value":{"medianSeconds":42,"p95Seconds":180,"maxS":300,"measured":12,
 #     "pending":{"count":1,"oldestAgeS":3600},"uncertaintyS":120},...}}
 ```
 
@@ -334,7 +336,7 @@ curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId
 #  "totals":{"observed":{"status":"available","value":50,...},"changedInRange":{...},
 #            "deletedStillIndexed":{...},"indexBehind":{...}},
 #  "items":[{"sourceName":"policies","sourceId":"politicas/vacaciones","version":"9f2c...","hash":"9f2c...",
-#            "level":"N2","op":"delete","lastChangedAt":"...","firstObservedAt":"...",
+#            "level":"content-hashes","op":"delete","lastChangedAt":"...","firstObservedAt":"...",
 #            "liveChunks":{"status":"available","value":3,...},
 #            "indexUpToDate":{...},"deletedStillIndexed":{"status":"available","value":true,...}}],
 #  "nextCursor":null}
@@ -345,7 +347,7 @@ The order is: deleted in the source but still indexed, then index behind the sou
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/never-retrieved?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&level=documents"
 # {"environmentId":"...","range":{...},"result":{"status":"partial","reason":"...","value":{
-#   "guard":{"matchRate":{"numerator":9,"denominator":10,"ratio":0.9},"s4Coverage":{...},"complete":false},
+#   "guard":{"matchRate":{"numerator":9,"denominator":10,"ratio":0.9},"retrievalIdCoverage":{...},"complete":false},
 #   "total":{"numerator":30,"denominator":120,"ratio":0.25},
 #   "page":{"level":"documents","items":[{"sourceId":"kb/old-faq","indexName":"kb_chunks","liveChunks":4,
 #       "neverRetrievedChunks":4,"fullyNeverRetrieved":true,"inIndexSince":"..."}],"nextCursor":null}}, ...}}
@@ -355,7 +357,7 @@ A document is listed when at least one of its live chunks was never retrieved in
 
 ### Consulted catalog
 
-What the agent retrieves (the context delivered to the model), per project: the documents (grouped by the `source_id` of your C1 metadata) with how many times they were retrieved, in how many turns, and the versions seen. A chunk counts once per turn, however many searches or reranks returned it. Add `environment`, `from` and `to` to narrow it:
+What the agent retrieves (the context delivered to the model), per project: the documents (grouped by the `source_id` of your declared source metadata) with how many times they were retrieved, in how many turns, and the versions seen. A chunk counts once per turn, however many searches or reranks returned it. Add `environment`, `from` and `to` to narrow it:
 
 ```sh
 curl -H "Authorization: Bearer <key>" \
@@ -374,33 +376,32 @@ curl -G -H "Authorization: Bearer <key>" \
 
 ## Operator notes
 
-Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production` and these variables. It listens on `PORT` (default 3000) and `HOST` (default all interfaces):
+Run `ctxflow serve` (the Docker image does it by default) with these variables. It listens on `PORT` (default 3000) and `HOST` (default all interfaces). The full list of variables is in the [README](../README.md#configuration).
 
-| Variable                                                   | Required   | Purpose                                                                                                      |
-| ---------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------ |
-| `CTXFLOW_DATABASE_URL`                                     | yes        | Postgres connection as the `ctxflow_app` role                                                                |
-| `BETTER_AUTH_SECRET`                                       | yes        | 32+ characters (`openssl rand -base64 32`)                                                                   |
-| `BETTER_AUTH_URL`                                          | yes        | Public base URL of the server                                                                                |
-| `CTXFLOW_SERVICE_KEY_MAX_DAYS`                             | no         | Most days a service key may live (1 to 36500); unset = 90. See Authentication                                |
-| `CTXFLOW_SMTP_URL`                                         | see mail   | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                        |
-| `CTXFLOW_MAIL_FROM`                                        | with SMTP  | Sender address, for example `ctxflow@example.com`                                                            |
-| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`                             | no         | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required         |
-| `CTXFLOW_MAIL_TRANSPORT`                                   | no         | `log`: write emails (links) to the server log instead of sending. Trials only                                |
-| `CTXFLOW_GOOGLE_CLIENT_ID`, `CTXFLOW_GOOGLE_CLIENT_SECRET` | no         | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                                       |
-| `CTXFLOW_GITHUB_CLIENT_ID`, `CTXFLOW_GITHUB_CLIENT_SECRET` | no         | Enable GitHub sign-in. Authorization callback URL of the GitHub OAuth app: `<core>/api/auth/callback/github` |
-| `CTXFLOW_TRUSTED_IP_HEADER`                                | no         | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                        |
-| `CTXFLOW_DATABASE_MIGRATION_URL`                           | migrations | Postgres connection as the owner role `ctxflow`, only for `pnpm db:migrate` (see Database)                   |
+| Variable                                                   | Required   | Purpose                                                                                                                                                                            |
+| ---------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CTXFLOW_DATABASE_URL`                                     | yes        | Postgres connection as the `ctxflow_app` role                                                                                                                                      |
+| `CTXFLOW_AUTH_SECRET`                                      | yes        | 32+ characters (`openssl rand -base64 32`)                                                                                                                                         |
+| `CTXFLOW_BASE_URL`                                         | yes        | Public base URL of the server                                                                                                                                                      |
+| `CTXFLOW_SERVICE_KEY_MAX_DAYS`                             | no         | Most days a service key may live (1 to 36500); unset = 90. See Authentication                                                                                                      |
+| `CTXFLOW_AUTH_METHODS`                                     | no         | Comma-separated `password` and `magic-link`; unset = `password`, plus `magic-link` when mail is configured. `magic-link` needs mail                                                |
+| `CTXFLOW_SMTP_URL`                                         | see mail   | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                                                                                              |
+| `CTXFLOW_MAIL_FROM`                                        | with SMTP  | Sender address, for example `ctxflow@example.com`                                                                                                                                  |
+| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`                             | no         | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required                                                                               |
+| `CTXFLOW_MAIL_TRANSPORT`                                   | no         | `log`: write emails (links) to the server log instead of sending. Trials only                                                                                                      |
+| `CTXFLOW_GOOGLE_CLIENT_ID`, `CTXFLOW_GOOGLE_CLIENT_SECRET` | no         | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                                                                                                             |
+| `CTXFLOW_GITHUB_CLIENT_ID`, `CTXFLOW_GITHUB_CLIENT_SECRET` | no         | Enable GitHub sign-in. Authorization callback URL of the GitHub OAuth app: `<core>/api/auth/callback/github`                                                                       |
+| `CTXFLOW_TRUSTED_IP_HEADER`                                | no         | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                                                                                              |
+| `CTXFLOW_DATABASE_MIGRATION_URL`                           | migrations | Postgres connection as the owner role `ctxflow`, for `ctxflow migrate`, and for the image in its default `auto` mode, where the container does not start without it (see Database) |
 
-**Mail.** Sign-in links and invitations are sent by SMTP. A built server (`node .output/server/index.mjs`, whatever `NODE_ENV` is) refuses to start unless `CTXFLOW_SMTP_URL` (with `CTXFLOW_MAIL_FROM`) or `CTXFLOW_MAIL_TRANSPORT=log` is set. The `log` transport prints a startup warning: anyone who can read the server log can sign in with the links, so use it only for a local or self-hosted trial. If sending fails, the user sees "We could not send the sign-in email" and the cause is in the server log.
+**Mail.** Sign-in links and invitations are sent by SMTP. With `magic-link` in `CTXFLOW_AUTH_METHODS`, the server refuses to start unless `CTXFLOW_SMTP_URL` (with `CTXFLOW_MAIL_FROM`) or `CTXFLOW_MAIL_TRANSPORT=log` is set; without it, mail is optional and invitations are created but not sent: the members page shows the link to copy and send by hand. When `CTXFLOW_AUTH_METHODS` is unset, the email link is on exactly when mail is configured. The `log` transport prints a startup warning: anyone who can read the server log can sign in with the links, so use it only for a local or self-hosted trial. If sending fails, the user sees "We could not send the sign-in email" and the cause is in the server log.
 
-**Database and migrations.** The server does not migrate by itself. Before the first start, and after every upgrade, run the migrations from a checkout of the repository (it needs `pnpm install`), as the owner role, not as `ctxflow_app`:
+**Database and migrations.** The server does not migrate by itself, except in the Docker image with its default `CTXFLOW_UPGRADE_MODE=auto` (the entrypoint runs `ctxflow migrate`, then the server). Outside the image (a binary or `go run`), run the migrations as the owner role, not as `ctxflow_app`, before the first start and after every upgrade (after an upgrade that changes the projection, also `ctxflow span rebuild`):
 
 ```sh
-CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow pnpm db:migrate
+CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow ctxflow migrate
 ```
 
-The roles must exist first. They need a Postgres superuser once (or, on PostgreSQL 16+, an admin with `CREATEROLE`, `CREATEDB` and `BYPASSRLS`, as Neon's `neondb_owner`): `ctxflow` (owner, `NOSUPERUSER NOBYPASSRLS`), `ctxflow_app` (`LOGIN`, the role of `CTXFLOW_DATABASE_URL`) and the three `NOLOGIN BYPASSRLS` roles `ctxflow_key_resolver`, `ctxflow_chain_scanner` and `ctxflow_purger`, all granted to the owner. With `docker compose` this happens on the first start of an empty volume (`docker/initdb/01-roles.sh`); on any other Postgres run that script as the admin (`POSTGRES_USER`, `POSTGRES_DB`, `PGHOST`, `PGPASSWORD` set, and `CTXFLOW_OWNER_PASSWORD`, `CTXFLOW_APP_PASSWORD`). A migration that needs a missing role stops with a message that names it. Details: README, "Database roles".
-
-**A warning in migration 0004 is harmless.** On a fresh database `pnpm db:migrate` prints PostgreSQL notices from migration `0004_api_key_rls` such as `no privileges could be revoked` or `no privileges were granted`. They come from a grant order that migration `0011_resolver_acl` corrects right after, and it checks the result (it fails if the function is still open to everyone). If `pnpm db:migrate` ends without an error, the database is correct. The 0004 file is not edited, because databases that already applied it must keep the same history.
+The roles must exist first. They need a Postgres superuser once (or, on PostgreSQL 16+, an admin with `CREATEROLE`, `CREATEDB` and `BYPASSRLS`, as the admin role of many managed providers): `ctxflow` (owner, `NOSUPERUSER NOBYPASSRLS`), `ctxflow_app` (`LOGIN`, the role of `CTXFLOW_DATABASE_URL`) and the three `NOLOGIN BYPASSRLS` roles `ctxflow_key_resolver`, `ctxflow_chain_scanner` and `ctxflow_purger`, all granted to the owner. With `docker compose` this happens on the first start of an empty volume (`docker/initdb/01-roles.sh`); on any other Postgres run that script as the admin (`POSTGRES_USER`, `POSTGRES_DB`, `PGHOST`, `PGPASSWORD` set, and `CTXFLOW_OWNER_PASSWORD`, `CTXFLOW_APP_PASSWORD`), or use the image command `bootstrap-roles`. A migration that needs a missing role stops with a message that names it. Details: README, "Database roles". The upgrade modes: README, "Upgrades".
 
 **Behind a reverse proxy.** The sign-in rate limit counts requests per client address. By default the address is the socket address, so behind a proxy every user shares the proxy's address and one bucket: a few sign-ins from different people can lock each other out. Set `CTXFLOW_TRUSTED_IP_HEADER` to the name of a header that your proxy sets with the client IP and **replaces** when a client sends it (for example `x-real-ip`). Do not set it when no such proxy exists: a client could then choose its own address.

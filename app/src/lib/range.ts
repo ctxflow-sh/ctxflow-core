@@ -91,7 +91,7 @@ function dayOfBound(value: string, role: BoundRole): string {
 }
 
 /** Which end of the range a bound is: a day `to` is inclusive, so the API applies the next midnight. */
-export type BoundRole = "from" | "to";
+type BoundRole = "from" | "to";
 
 /**
  * The ISO instant the API applies for a bound: a day `from` is the start of that day in the viewer's
@@ -148,9 +148,10 @@ function rangeBody(from: string, to: string): string | null {
     return `${startDay} ${startHour} \u2013 ${endHour}`;
   }
   if (!timed && startText === endText) return startText;
-  const [d1 = "", m1 = ""] = startText.split(" ");
-  const [d2 = "", m2 = ""] = endText.split(" ");
-  if (!timed && !withYear && m1 === m2) return `${d1}\u2013${d2} ${m1}`;
+  const [startDayOfMonth = "", startMonth = ""] = startText.split(" ");
+  const [endDayOfMonth = "", endMonth = ""] = endText.split(" ");
+  if (!timed && !withYear && startMonth === endMonth)
+    return `${startDayOfMonth}\u2013${endDayOfMonth} ${startMonth}`;
   return `${startText} \u2013 ${endText}`;
 }
 

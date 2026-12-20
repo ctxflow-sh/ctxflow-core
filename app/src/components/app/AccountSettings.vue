@@ -1,10 +1,14 @@
 <script setup lang="ts">
 /**
- * Account settings: who is signed in and "delete my account". With the account delete blocked the button is off
+ * Account settings: who is signed in, the password (when the account has one) and "delete my account". With the account delete blocked the button is off
  * and the zone says which organization to hand over or delete. Presentational.
  */
 import DangerZone from "@/components/app/DangerZone.vue";
+import EdgePage from "@/components/app/EdgePage.vue";
+import PageNote from "@/components/app/PageNote.vue";
+import PasswordSection from "@/components/app/PasswordSection.vue";
 import type { BlockedOrganization, DeleteImpact } from "@/lib/account-data";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 defineProps<{
   email: string;
@@ -15,24 +19,36 @@ defineProps<{
   /** Id of the active organization, to link to its Members page. */
   activeOrganizationId?: string | null;
   deleting?: boolean;
+  /** Show the password card: password sign-in is on and the account has a password. */
+  canChangePassword?: boolean;
+  changingPassword?: boolean;
+  passwordError?: string;
+  /** Changes after each successful change: the card is rebuilt with empty fields. */
+  passwordVersion?: number;
 }>();
-defineEmits<{ delete: [] }>();
+defineEmits<{
+  delete: [];
+  changePassword: [current: string, next: string];
+}>();
 /** Open state of the delete confirmation, so the page can load the impact when it opens. */
 const confirmOpen = defineModel<boolean>("open", { default: false });
 </script>
 
 <template>
-  <section
-    class="mx-auto flex max-w-3xl flex-col gap-6"
-    data-testid="account-settings"
-  >
-    <div>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Account</h1>
-      <p class="text-sm text-muted-foreground">
-        Signed in as
-        <span class="font-mono text-[13px] text-foreground">{{ email }}</span>.
-      </p>
-    </div>
+  <EdgePage data-testid="account-settings">
+    <ViewHeader title="Account" />
+    <PageNote>
+      Signed in as
+      <span class="font-mono text-[13px] text-foreground">{{ email }}</span>.
+    </PageNote>
+
+    <PasswordSection
+      v-if="canChangePassword"
+      :key="passwordVersion"
+      :changing="changingPassword"
+      :error="passwordError"
+      @change="(current, next) => $emit('changePassword', current, next)"
+    />
 
     <DangerZone
       v-model:open="confirmOpen"
@@ -45,5 +61,5 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
       :deleting="deleting"
       @delete="$emit('delete')"
     />
-  </section>
+  </EdgePage>
 </template>

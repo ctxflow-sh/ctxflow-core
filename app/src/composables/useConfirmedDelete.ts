@@ -3,7 +3,7 @@ import { toast } from "vue-sonner";
 import { cancelNotice, type DeleteScope } from "@/lib/account-data";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { errorMessage } from "@/lib/errors";
-import type { DeleteResult } from "#shared/purge";
+import type { PurgeDeleteResultBody as DeleteResult } from "@/generated/api/types.gen";
 
 /**
  * The delete of a project, environment or organization behind a `DangerZone`: sends the delete request,

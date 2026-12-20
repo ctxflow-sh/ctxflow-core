@@ -1,5 +1,11 @@
-import type { QueryFunction, QueryKey } from "@tanstack/vue-query";
-import { watch, type ComputedRef, type Ref, type ShallowRef } from "vue";
+import type { QueryFunction, QueryKey, SkipToken } from "@tanstack/vue-query";
+import {
+  watch,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  type Ref,
+  type ShallowRef,
+} from "vue";
 import { useKeysetPager } from "@/composables/useKeysetPager";
 import {
   useWindowRead,
@@ -8,14 +14,14 @@ import {
   type ViewReads,
 } from "@/composables/useWindowRead";
 
-/** A contract call as a read takes it: what `orpc.<domain>.<procedure>.queryOptions({ input })` returns. */
-export interface WindowCall<T> {
-  queryKey: QueryKey;
-  queryFn: QueryFunction<T, QueryKey>;
+/** An API call as a read takes it: what a generated `<operation>Options({ path, query })` returns. */
+interface WindowCall<T, K extends QueryKey> {
+  queryKey: MaybeRefOrGetter<K>;
+  queryFn?: QueryFunction<T, K> | SkipToken;
 }
 
 /** What a read gives the page. */
-export interface WindowRead<T> {
+interface WindowRead<T> {
   data: ShallowRef<T | null | undefined>;
   error: ComputedRef<Error | null>;
   status: Ref<ReadStatus>;
@@ -37,16 +43,19 @@ interface PagedInput {
  * fetch runs again when the environment gets its data. The read belongs to `reads` (the loading
  * state of the page).
  */
-export function usePagedDataView<T extends { nextCursor: string | null }>(
+export function usePagedDataView<
+  T extends { nextCursor: string | null },
+  K extends QueryKey = QueryKey,
+>(
   reads: ViewReads,
   env: EnvironmentView,
-  query: (input: PagedInput) => WindowCall<T>,
+  query: (input: PagedInput) => WindowCall<T, K>,
 ): WindowRead<T> & {
   pager: ReturnType<typeof useKeysetPager>;
   older: () => void;
 } {
   const pager = useKeysetPager();
-  const { data, error, status, refresh } = useWindowRead<T>(reads, {
+  const { data, error, status, refresh } = useWindowRead<T, K>(reads, {
     query: () =>
       query({
         environmentId: env.environmentId,

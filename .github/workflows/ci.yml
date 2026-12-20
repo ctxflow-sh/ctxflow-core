@@ -7,13 +7,14 @@ on:
     branches: [main, staging]
 
 # A new push to a pull request cancels its older run. Runs of a push (main, staging) are never
-# cancelled: Deploy waits for the CI of each commit on main.
+# cancelled.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # First: the longest job, so it takes a runner first.
+  # The Go integration suite (go/integration, its own module): builds the binary with `-tags testbuild`, migrates the empty
+  # database and runs every package in parallel. It does not need node or pnpm: the servers serve a placeholder web app.
   integration:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
@@ -31,24 +32,30 @@ jobs:
           --health-interval 2s
           --health-retries 15
     steps:
-      - name: Database URLs
+      - uses: actions/checkout@v7
+      # A service container cannot take server flags: set the same limits as the local cluster (go/integration/harness/cluster.go)
+      # and restart it. The suite runs many servers at once; the default of 100 connections is not enough.
+      # The restart can publish the server on another host port: the URLs are written after it.
+      - name: Database server limits and URLs
         env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
           PGPORT: ${{ job.services.postgres.ports['5432'] }}
+          CONTAINER: ${{ job.services.postgres.id }}
         run: |
+          psql -d ctxflow -c "ALTER SYSTEM SET max_connections = 1000" -c "ALTER SYSTEM SET shared_buffers = '256MB'"
+          docker restart "$CONTAINER"
+          PGPORT=$(docker port "$CONTAINER" 5432/tcp | head -n1 | sed 's/.*://')
+          export PGPORT
+          for _ in $(seq 30); do pg_isready -q && break; sleep 1; done
+          test "$(psql -d ctxflow -tAc 'SHOW max_connections')" = 1000
           {
             echo "PGPORT=$PGPORT"
             echo "CTXFLOW_IT_ADMIN_URL=postgres://postgres:postgres@localhost:$PGPORT/ctxflow"
             echo "CTXFLOW_IT_OWNER_URL=postgres://ctxflow:ctxflow@localhost:$PGPORT/ctxflow"
             echo "CTXFLOW_IT_APP_URL=postgres://ctxflow_app:ctxflow_app@localhost:$PGPORT/ctxflow"
           } >> "$GITHUB_ENV"
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          # A self-hosted runner keeps its pnpm store; the Actions cache only downloads it again (slowly).
-          cache: ${{ vars.CI_RUNNER != 'self-hosted' && 'pnpm' || '' }}
-      - run: pnpm install --frozen-lockfile
       - name: Create database roles
         run: sh docker/initdb/01-roles.sh
         env:
@@ -56,8 +63,15 @@ jobs:
           POSTGRES_DB: ctxflow
           PGHOST: localhost
           PGPASSWORD: postgres
-      # Builds the app once (global setup), then starts .output/server/index.mjs.
-      - run: pnpm test:integration
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          # Same rule as the other Go jobs: a self-hosted runner keeps its own Go caches.
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: |
+            go/go.sum
+            go/integration/go.sum
+      - run: make -C go integration
 
   gates:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -72,25 +86,47 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
-      - run: pnpm check:journal
-      - run: pnpm check:contract
-      - run: pnpm check:routes
+      # The committed OpenAPI document of the Go core and the web app's client generated from it must be current.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: go/go.sum
+      - run: pnpm check:api
       - run: pnpm typecheck
-      - run: pnpm test:unit
       - run: pnpm build
-      # A production build must not hold code that exists only in the test build (test keyring, test routes).
-      - run: pnpm check:bundle
-      # The Workers build (what deploy.yml ships) must build and stay free of test-build code too.
-      - run: pnpm build:workers && pnpm check:bundle
-      # The committed Ajv validators must match their schemas.
-      - run: pnpm schemas:compile && git diff --exit-code server/semconv server/ingest
       # Ratchet: fails if any count rose or the committed baseline is higher than actual.
       - run: pnpm quality:ci
 
+  # The Go core (go/): build, vet, golangci-lint, govulncheck and the quality ratchet. The tools are pinned in
+  # go/tools.mod, apart from the dependencies of the binary.
+  go:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          # Same rule as pnpm in the gates job: a self-hosted runner keeps its own Go caches.
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: |
+            go/go.sum
+            go/integration/go.sum
+      # `make check` builds golangci-lint with the `layers` analyzer (about 30 s). The build is cached by the hash of its inputs;
+      # make keeps a stamp of the same hash in bin/ and rebuilds only when it differs. A self-hosted runner keeps its own checkout state, so it skips this.
+      - if: vars.CI_RUNNER != 'self-hosted'
+        uses: actions/cache@v4
+        with:
+          path: go/bin
+          key: custom-gcl-${{ runner.os }}-${{ hashFiles('go/.custom-gcl.yml', 'go/tools.mod', 'go/tools/layers/**') }}
+      - run: make check
+
   # Builds the image on every run. On a push to staging it also pushes it, amd64 only, to the
-  # private package ctxflow-core-staging (tags `staging` and `sha-<commit>`) for the end-to-end
-  # tests of the SDKs. Its own package: GHCR visibility is per package, and the release package
-  # ctxflow-core becomes public, so a staging tag there would publish unreleased code.
+  # package ctxflow-core-staging (tags `staging` and `sha-<commit>`), separate from the release
+  # package ctxflow-core, so the end-to-end tests of the SDKs can pull the staging build.
   image:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
@@ -125,6 +161,104 @@ jobs:
           platforms: linux/amd64
           cache-from: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,scope=ctxflow-core' || '' }}
           cache-to: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,mode=max,scope=ctxflow-core' || '' }}
+
+  # Upgrade test: a database with data, created by the image of the previous release, is upgraded by the
+  # image of this commit (migrations, rebuild, reads). Needs Docker, so it builds the image here. It only runs
+  # when PREVIOUS_VERSION is 0.7.0 or later (the Go core): no earlier release has a path to the Go core, so
+  # with an earlier PREVIOUS_VERSION every step below is skipped and the job passes.
+  upgrade:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Reads the previous release image (a package of this repository) with the workflow token.
+      packages: read
+    env:
+      # The previous release (tag v$PREVIOUS_VERSION, image ghcr.io/ctxflow-sh/ctxflow-core:$PREVIOUS_VERSION). Update it when a release is cut.
+      # Below 0.7.0 (or empty) the job skips its steps; it runs when this is 0.7.0 or later.
+      PREVIOUS_VERSION: 0.6.0
+      # Prefix of the containers and networks of the test: the cleanup step removes what a cancelled run left.
+      CTXFLOW_UPGRADE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      # Local tag of the previous image when it is built from its release tag (see "Previous release image").
+      BUILT_PREVIOUS_IMAGE: ctxflow-core:previous-${{ github.run_id }}-${{ github.run_attempt }}
+      # Local tag of the image of this commit; unique per run, because a self-hosted runner shares its Docker.
+      CURRENT_IMAGE: ctxflow-core:upgrade-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+      # The test needs a previous release that is already the Go core.
+      - name: Gate on the previous release
+        id: gate
+        run: |
+          if [ -n "$PREVIOUS_VERSION" ] && [ "$(printf '%s\n0.7.0\n' "$PREVIOUS_VERSION" | sort -V | head -n1)" = "0.7.0" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Upgrade test skipped: PREVIOUS_VERSION='$PREVIOUS_VERSION' is below 0.7.0, the first release of the Go core. It runs when PREVIOUS_VERSION is 0.7.0 or later."
+          fi
+      - uses: actions/setup-go@v6
+        if: steps.gate.outputs.run == 'true'
+        with:
+          go-version-file: go/go.mod
+          # Same rule as the other Go jobs: a self-hosted runner keeps its own Go caches.
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: go/integration/go.sum
+      # Same builder choice as the `image` job.
+      - uses: docker/setup-buildx-action@v3
+        if: steps.gate.outputs.run == 'true'
+        with:
+          driver: ${{ vars.CI_RUNNER == 'self-hosted' && 'docker' || 'docker-container' }}
+      # Builds the image of this commit (amd64) into the local Docker store; nothing is pushed.
+      - uses: docker/build-push-action@v6
+        if: steps.gate.outputs.run == 'true'
+        with:
+          context: .
+          push: false
+          load: true
+          tags: ${{ env.CURRENT_IMAGE }}
+          platforms: linux/amd64
+          cache-from: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,scope=ctxflow-core' || '' }}
+          cache-to: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,mode=max,scope=ctxflow-core' || '' }}
+      # A failed login must not block the fallback below.
+      - uses: docker/login-action@v3
+        if: steps.gate.outputs.run == 'true'
+        continue-on-error: true
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Pulls the previous release image. When the pull fails (no read access to the package), builds the image
+      # from the release tag instead. The `image` output is the image the test uses.
+      - name: Previous release image
+        if: steps.gate.outputs.run == 'true'
+        id: previous
+        run: |
+          image="ghcr.io/ctxflow-sh/ctxflow-core:$PREVIOUS_VERSION"
+          if docker pull "$image"; then
+            echo "::notice::Previous release image: pulled $image"
+          else
+            tmp=$(mktemp -d)
+            echo "PREVIOUS_SRC=$tmp" >> "$GITHUB_ENV"
+            git fetch --depth=1 origin tag "v$PREVIOUS_VERSION"
+            git archive "v$PREVIOUS_VERSION" | tar -x -C "$tmp"
+            docker buildx build --load -t "$BUILT_PREVIOUS_IMAGE" "$tmp"
+            image="$BUILT_PREVIOUS_IMAGE"
+            echo "::notice::Previous release image: pull failed, built from tag v$PREVIOUS_VERSION"
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      # Starts the previous image, ingests the agent-traces fixtures, upgrades to the current image and reads them back.
+      - run: make -C go upgrade
+        if: steps.gate.outputs.run == 'true'
+        env:
+          CTXFLOW_UPGRADE_FROM_IMAGE: ${{ steps.previous.outputs.image }}
+          CTXFLOW_UPGRADE_TO_IMAGE: ${{ env.CURRENT_IMAGE }}
+      # A self-hosted runner keeps what a timed-out or cancelled run left (the test dies before its teardown): remove the
+      # containers and networks of this run by their name prefix, then its images and files.
+      - if: always() && steps.gate.outputs.run == 'true'
+        run: |
+          docker ps -aq --filter "name=^/ctxflow-upgrade-$CTXFLOW_UPGRADE_RUN_ID-" | xargs -r docker rm -f -v
+          docker network ls -q --filter "name=^ctxflow-upgrade-$CTXFLOW_UPGRADE_RUN_ID-" | xargs -r docker network rm
+          docker image rm "$CURRENT_IMAGE" "$BUILT_PREVIOUS_IMAGE" || true
+          if [ -n "${PREVIOUS_SRC:-}" ]; then rm -rf "$PREVIOUS_SRC"; fi
 
   e2e:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -180,5 +314,65 @@ jobs:
         if: steps.browsers.outputs.cache-hit != 'true'
       - run: pnpm exec playwright install-deps chromium
         if: steps.browsers.outputs.cache-hit == 'true'
-      # Builds the app once (global setup), then starts .output/server/index.mjs.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: go/go.sum
+      # The global setup builds the Go binary (web app embedded), migrates with `ctxflow migrate` and starts it.
       - run: pnpm test:e2e
+
+  # After every job above is green on main, sends one deploy signal: a POST to the URL held in the secret
+  # DEPLOY_HOOK_URL, authorized with the secret DEPLOY_HOOK_TOKEN, with the commit sha as JSON. Neither secret
+  # is ever printed, and the response is discarded. Building, migrating and deploying happen outside this repository.
+  # The job fails when a secret is empty or the POST fails. It runs only in the upstream repository.
+  deploy-signal:
+    name: Deploy signal
+    needs: [integration, gates, image, upgrade, e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ctxflow-sh/ctxflow-core'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    # Environment restricted to the main branch: only code on main can read the secret.
+    environment: production
+    # One signal at a time; a started one is never cancelled.
+    concurrency:
+      group: deploy-signal
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      # A re-run or a queued older run must not signal for a commit that is no longer the head of main:
+      # the CI run of the newer commit sends its own signal.
+      - name: Check this commit is still main
+        id: fresh
+        run: |
+          git fetch --depth=1 origin main
+          head=$(git rev-parse FETCH_HEAD)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::$GITHUB_SHA is not the head of main ($head); no deploy signal sent."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Send the deploy signal
+        if: steps.fresh.outputs.current == 'true'
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
+          DEPLOY_HOOK_TOKEN: ${{ secrets.DEPLOY_HOOK_TOKEN }}
+        run: |
+          if [ -z "$DEPLOY_HOOK_URL" ] || [ -z "$DEPLOY_HOOK_TOKEN" ]; then
+            echo "::error::deploy hook is not configured"
+            exit 1
+          fi
+          body=$(printf '{"event_type":"deploy","client_payload":{"sha":"%s"}}' "$GITHUB_SHA")
+          # The token goes through a header file, never through the command line.
+          printf 'Authorization: Bearer %s\n' "$DEPLOY_HOOK_TOKEN" > "$RUNNER_TEMP/deploy-hook-header"
+          curl --silent --fail --output /dev/null --retry 3 --retry-delay 5 --max-time 30 \
+            -X POST -H 'Content-Type: application/json' -H "@$RUNNER_TEMP/deploy-hook-header" \
+            --data-binary "$body" "$DEPLOY_HOOK_URL" > /dev/null 2>&1 || {
+            rm -f "$RUNNER_TEMP/deploy-hook-header"
+            echo "::error::deploy signal failed"
+            exit 1
+          }
+          rm -f "$RUNNER_TEMP/deploy-hook-header"

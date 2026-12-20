@@ -1,7 +1,9 @@
 /** Layout of received spans on a relative elapsed axis (execution Gantt). */
 
+import { formatMs, MS_ELAPSED } from "@/lib/format";
+
 /** The timing fields of a span that the layout reads. */
-export interface SpanTiming {
+interface SpanTiming {
   startedAt: string | null;
   endedAt: string | null;
   durationMs: number | null;
@@ -92,9 +94,33 @@ export function spanTimeline<T extends SpanTiming>(spans: T[]): Timeline<T> {
   };
 }
 
-/** Elapsed time for axis and row labels: `0.250 ms`, `12.50 ms`, `1.24 s`. */
-export function formatElapsed(ms: number): string {
-  if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
-  if (ms > 0 && ms < 1) return `${ms.toFixed(3)} ms`;
-  return `${ms.toFixed(2)} ms`;
+/** A tick of the elapsed axis: where it sits (percent), its label and how the label hangs from it. */
+interface AxisTick {
+  pct: number;
+  label: string;
+  /** Tailwind class that keeps the label inside the axis at both ends. */
+  shift: string;
+}
+
+const TICK_SHIFT: Record<number, string> = {
+  0: "",
+  100: "-translate-x-full",
+};
+
+/** Ticks along the elapsed extent at `pcts` (default start, middle, end); a single 0 when nothing elapsed. */
+export function axisTicks(
+  extentMs: number,
+  pcts: readonly number[] = [0, 50, 100],
+): AxisTick[] {
+  const marks = extentMs > 0 ? pcts : [0];
+  return marks.map((pct) => ({
+    pct,
+    label: formatMs((extentMs * pct) / 100, MS_ELAPSED),
+    shift: TICK_SHIFT[pct] ?? "-translate-x-1/2",
+  }));
+}
+
+/** Duration label of a span row: its elapsed time, or a dash when it has none. */
+export function durationLabel(span: { durationMs: number | null }): string {
+  return span.durationMs === null ? "—" : formatMs(span.durationMs, MS_ELAPSED);
 }

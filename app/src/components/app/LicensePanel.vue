@@ -6,16 +6,10 @@ import CopyId from "@/components/app/CopyId.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import SettingsRow from "@/components/views/SettingsRow.vue";
+import SettingsSection from "@/components/views/SettingsSection.vue";
 import { Textarea } from "@/components/ui/textarea";
 import {
   STATE_DOT,
@@ -23,7 +17,8 @@ import {
   featureOf,
   formatEpochDay,
 } from "@/lib/license-view";
-import { GRACE_SECONDS, type LicenseStatus } from "#shared/license";
+import { GRACE_SECONDS } from "#shared/license";
+import type { LicenseStatusBody as LicenseStatus } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   status: LicenseStatus;
@@ -68,282 +63,259 @@ const expired = computed(() => props.status.state === "expired");
 </script>
 
 <template>
-  <section
-    class="mx-auto flex w-full max-w-3xl flex-col gap-6"
-    :data-testid="`license-${status.state}`"
-  >
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h2 class="text-2xl font-semibold tracking-[-0.02em]">
-          Instance license
-        </h2>
-        <p class="text-sm text-muted-foreground">
-          Applies to the whole instance, on every node.
-        </p>
+  <div class="flex flex-col" :data-testid="`license-${status.state}`">
+    <SettingsSection title="Instance license">
+      <template #actions>
+        <Badge variant="outline" class="gap-2" data-testid="license-state">
+          <span class="size-2 rounded-full" :class="STATE_DOT[status.state]" />
+          {{ STATE_LABEL[status.state] }}
+        </Badge>
+      </template>
+      <p
+        class="border-b border-border px-3.5 py-2 text-sm text-muted-foreground"
+      >
+        Applies to the whole instance, on every node.
+      </p>
+
+      <div
+        v-if="status.state === 'grace' && status.exp !== null"
+        class="border-b border-border px-3.5 py-2"
+      >
+        <Alert status="warning" data-testid="license-notice">
+          <AlertTitle>License not renewed</AlertTitle>
+          <AlertDescription
+            >Paid features stop on
+            {{ formatEpochDay(status.exp + GRACE_SECONDS) }}. Check that this
+            instance can reach the license server, or renew
+            now.</AlertDescription
+          >
+        </Alert>
       </div>
-      <Badge variant="outline" class="gap-2" data-testid="license-state">
-        <span class="size-2 rounded-full" :class="STATE_DOT[status.state]" />
-        {{ STATE_LABEL[status.state] }}
-      </Badge>
-    </div>
+      <div v-else-if="expired" class="border-b border-border px-3.5 py-2">
+        <Alert status="destructive" data-testid="license-notice">
+          <AlertTitle>License expired</AlertTitle>
+          <AlertDescription
+            >Paid features are off. Your data and ingest are not
+            affected.</AlertDescription
+          >
+        </Alert>
+      </div>
+      <div
+        v-else-if="
+          status.state === 'active' && status.subEndWarning && status.subEnd
+        "
+        class="border-b border-border px-3.5 py-2"
+      >
+        <Alert status="warning" data-testid="license-notice">
+          <AlertTitle
+            >Your subscription ends on
+            {{ formatEpochDay(status.subEnd) }}</AlertTitle
+          >
+          <AlertDescription
+            >Renew it before then to keep paid features.</AlertDescription
+          >
+        </Alert>
+      </div>
+      <div
+        v-if="status.clockSkewWarning"
+        class="border-b border-border px-3.5 py-2"
+      >
+        <Alert status="warning" data-testid="license-clock-skew">
+          <AlertTitle>Clock out of sync</AlertTitle>
+          <AlertDescription
+            >The clock of this instance differs from the license server by
+            {{ Math.abs(status.clockSkewSeconds ?? 0) }}
+            seconds.</AlertDescription
+          >
+        </Alert>
+      </div>
 
-    <Alert
-      v-if="status.state === 'grace' && status.exp !== null"
-      status="warning"
-      data-testid="license-notice"
-    >
-      <AlertTitle>License not renewed</AlertTitle>
-      <AlertDescription
-        >Paid features stop on {{ formatEpochDay(status.exp + GRACE_SECONDS) }}.
-        Check that this instance can reach the license server, or renew
-        now.</AlertDescription
+      <SettingsRow
+        label="Instance"
+        description="The id a license is bound to. Share it with support if asked."
       >
-    </Alert>
-    <Alert
-      v-else-if="expired"
-      status="destructive"
-      data-testid="license-notice"
-    >
-      <AlertTitle>License expired</AlertTitle>
-      <AlertDescription
-        >Paid features are off. Your data and ingest are not
-        affected.</AlertDescription
-      >
-    </Alert>
-    <Alert
-      v-else-if="
-        status.state === 'active' && status.subEndWarning && status.subEnd
-      "
-      status="warning"
-      data-testid="license-notice"
-    >
-      <AlertTitle
-        >Your subscription ends on
-        {{ formatEpochDay(status.subEnd) }}</AlertTitle
-      >
-      <AlertDescription
-        >Renew it before then to keep paid features.</AlertDescription
-      >
-    </Alert>
-    <Alert
-      v-if="status.clockSkewWarning"
-      status="warning"
-      data-testid="license-clock-skew"
-    >
-      <AlertTitle>Clock out of sync</AlertTitle>
-      <AlertDescription
-        >The clock of this instance differs from the license server by
-        {{ Math.abs(status.clockSkewSeconds ?? 0) }} seconds.</AlertDescription
-      >
-    </Alert>
-
-    <Card>
-      <CardHeader>
-        <CardTitle>Instance</CardTitle>
-        <CardDescription
-          >The id a license is bound to. Share it with support if
-          asked.</CardDescription
-        >
-      </CardHeader>
-      <CardContent>
         <CopyId
           :value="status.instanceId"
           label="instance id"
           testid="license-instance"
         />
-      </CardContent>
-    </Card>
+      </SettingsRow>
+    </SettingsSection>
 
-    <Card v-if="hasCert">
-      <CardHeader>
-        <CardTitle data-testid="license-plan">{{ status.plan }}</CardTitle>
-        <CardDescription>
-          {{
-            expired
-              ? "Last certificate of this instance."
-              : "Certificate of this instance."
-          }}
-        </CardDescription>
-      </CardHeader>
-      <CardContent class="flex flex-col gap-5">
-        <dl class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-3">
-          <div>
-            <dt class="text-muted-foreground">
-              {{ EXP_LABEL[status.state] }}
-            </dt>
-            <dd class="font-mono" data-testid="license-exp">
-              {{ expDate }}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-muted-foreground">Subscription ends</dt>
-            <dd class="font-mono" data-testid="license-sub-end">
-              {{ status.subEnd !== null ? formatEpochDay(status.subEnd) : "-" }}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-muted-foreground">Last renewal</dt>
-            <dd class="font-mono" data-testid="license-last-renewal">
-              {{
-                status.lastRenewedAt !== null
-                  ? formatEpochDay(status.lastRenewedAt)
-                  : "Pasted certificate"
-              }}
-            </dd>
-          </div>
-        </dl>
-
-        <div>
-          <p class="mb-2 text-sm text-muted-foreground">
-            {{ expired ? "Features (off)" : "Features in this license" }}
-          </p>
-          <p
-            v-if="features.length === 0"
-            class="text-sm text-muted-foreground"
-            data-testid="license-no-features"
+    <SettingsSection v-if="hasCert" title="Certificate">
+      <SettingsRow
+        label="Plan"
+        :description="
+          expired
+            ? 'Last certificate of this instance.'
+            : 'Certificate of this instance.'
+        "
+      >
+        <span class="font-mono text-sm" data-testid="license-plan">{{
+          status.plan
+        }}</span>
+      </SettingsRow>
+      <SettingsRow :label="EXP_LABEL[status.state]">
+        <span class="font-mono text-sm" data-testid="license-exp">{{
+          expDate
+        }}</span>
+      </SettingsRow>
+      <SettingsRow label="Subscription ends">
+        <span class="font-mono text-sm" data-testid="license-sub-end">{{
+          status.subEnd !== null ? formatEpochDay(status.subEnd) : "-"
+        }}</span>
+      </SettingsRow>
+      <SettingsRow label="Last renewal">
+        <span class="font-mono text-sm" data-testid="license-last-renewal">{{
+          status.lastRenewedAt !== null
+            ? formatEpochDay(status.lastRenewedAt)
+            : "Pasted certificate"
+        }}</span>
+      </SettingsRow>
+      <SettingsRow
+        :label="expired ? 'Features (off)' : 'Features in this license'"
+      >
+        <p
+          v-if="features.length === 0"
+          class="text-sm text-muted-foreground"
+          data-testid="license-no-features"
+        >
+          None.
+        </p>
+        <ul
+          v-else
+          class="flex flex-wrap gap-1.5"
+          data-testid="license-features"
+        >
+          <li
+            v-for="f in features"
+            :key="f.name"
+            :data-testid="`license-feature-${f.name}`"
           >
-            None.
-          </p>
-          <ul
-            v-else
-            class="flex flex-wrap gap-1.5"
-            data-testid="license-features"
-          >
-            <li
-              v-for="f in features"
-              :key="f.name"
-              :data-testid="`license-feature-${f.name}`"
+            <Badge
+              :variant="expired ? 'outline' : 'soft'"
+              :class="expired ? 'gap-2 opacity-50' : 'gap-2'"
+              :title="f.name"
+              >{{ f.label
+              }}<span class="font-mono text-[10px] opacity-60">{{
+                f.name
+              }}</span></Badge
             >
-              <Badge
-                :variant="expired ? 'outline' : 'soft'"
-                :class="expired ? 'gap-2 opacity-50' : 'gap-2'"
-                :title="f.name"
-                >{{ f.label
-                }}<span class="font-mono text-[10px] opacity-60">{{
-                  f.name
-                }}</span></Badge
-              >
-            </li>
-          </ul>
-        </div>
-      </CardContent>
-      <CardFooter class="gap-3">
+          </li>
+        </ul>
+      </SettingsRow>
+      <SettingsRow
+        label="Renewal"
+        description="Other nodes pick up the change within a minute."
+      >
         <Button
+          size="sm"
           :disabled="busy"
           data-testid="license-renew"
           @click="emit('renew')"
         >
           <RefreshCw /> Renew now
         </Button>
-        <p class="text-xs text-muted-foreground">
-          Other nodes pick up the change within a minute.
-        </p>
-      </CardFooter>
-    </Card>
+      </SettingsRow>
+    </SettingsSection>
 
-    <Alert
-      v-if="error"
-      status="destructive"
-      role="alert"
-      data-testid="license-error"
+    <div v-if="error" class="border-b border-border px-3.5 py-2">
+      <Alert status="destructive" role="alert" data-testid="license-error">
+        <AlertTitle>The request failed</AlertTitle>
+        <AlertDescription>{{ error }}</AlertDescription>
+      </Alert>
+    </div>
+
+    <SettingsSection
+      v-if="status.keyFromEnv"
+      title="License key"
+      data-testid="license-env"
     >
-      <AlertTitle>The request failed</AlertTitle>
-      <AlertDescription>{{ error }}</AlertDescription>
-    </Alert>
-
-    <Card v-if="status.keyFromEnv" data-testid="license-env">
-      <CardHeader>
-        <CardTitle>License key</CardTitle>
-        <CardDescription
-          >This instance reads its key from the environment. Change it there,
-          then restart.</CardDescription
-        >
-      </CardHeader>
-      <CardContent class="flex flex-col gap-1.75">
-        <span class="text-sm leading-none font-medium"
-          >CTXFLOW_LICENSE_KEY</span
-        >
+      <SettingsRow
+        label="CTXFLOW_LICENSE_KEY"
+        description="This instance reads its key from the environment. Change it there, then restart."
+      >
         <div
           role="textbox"
-          aria-labelledby="license-key-env-label"
+          aria-label="CTXFLOW_LICENSE_KEY"
           aria-readonly="true"
           aria-disabled="true"
-          class="flex h-9 items-center gap-2 rounded-md border border-input bg-muted/30 px-3 font-mono text-sm text-muted-foreground"
+          class="flex h-8 items-center gap-2 rounded-md border border-input bg-muted/30 px-3 font-mono text-sm text-muted-foreground"
           data-testid="license-key-env"
         >
           <Lock class="size-4" />
           <span aria-hidden="true">••••••••••••</span>
         </div>
-      </CardContent>
-    </Card>
+      </SettingsRow>
+    </SettingsSection>
 
-    <Card v-else-if="showActivation" data-testid="license-activation">
-      <CardHeader>
-        <CardTitle>Activate a license</CardTitle>
-        <CardDescription
-          >Enter the key from your purchase email. This instance sends its id
-          and domain to the license server.</CardDescription
+    <SettingsSection
+      v-else-if="showActivation"
+      title="Activate a license"
+      data-testid="license-activation"
+    >
+      <form @submit.prevent="key.trim() !== '' && emit('activate', key.trim())">
+        <SettingsRow
+          label="License key"
+          for="license-key"
+          description="Enter the key from your purchase email. This instance sends its id and domain to the license server."
         >
-      </CardHeader>
-      <CardContent class="flex flex-col gap-5">
-        <form
-          class="flex items-end gap-3"
-          @submit.prevent="key.trim() !== '' && emit('activate', key.trim())"
-        >
-          <div class="flex flex-1 flex-col gap-1.75">
-            <Label for="license-key">License key</Label>
+          <div class="flex items-center gap-2">
             <Input
               id="license-key"
               v-model="key"
+              size="sm"
               placeholder="XXXX-XXXX-XXXX"
               autocomplete="off"
               class="font-mono"
               data-testid="license-key"
             />
+            <Button
+              type="submit"
+              size="sm"
+              :disabled="busy || key.trim() === ''"
+              data-testid="license-activate"
+            >
+              <KeyRound /> Activate
+            </Button>
           </div>
-          <Button
-            type="submit"
-            :disabled="busy || key.trim() === ''"
-            data-testid="license-activate"
-          >
-            <KeyRound /> Activate
-          </Button>
+        </SettingsRow>
+      </form>
+      <details
+        class="group border-b border-border px-3.5 py-3 text-sm"
+        data-testid="license-offline"
+      >
+        <summary
+          class="cursor-pointer text-muted-foreground hover:text-foreground"
+          data-testid="license-offline-toggle"
+        >
+          No internet on this instance? Paste a certificate
+        </summary>
+        <form
+          class="mt-3 flex max-w-xl flex-col gap-2"
+          @submit.prevent="cert.trim() !== '' && emit('applyCert', cert.trim())"
+        >
+          <Label for="license-cert">Certificate</Label>
+          <Textarea
+            id="license-cert"
+            v-model="cert"
+            rows="4"
+            class="font-mono text-xs"
+            placeholder="Paste the signed certificate (JSON)"
+            data-testid="license-cert"
+          />
+          <div>
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              :disabled="busy || cert.trim() === ''"
+              data-testid="license-apply-cert"
+              >Apply certificate</Button
+            >
+          </div>
         </form>
-        <details class="group text-sm" data-testid="license-offline">
-          <summary
-            class="cursor-pointer text-muted-foreground hover:text-foreground"
-            data-testid="license-offline-toggle"
-          >
-            No internet on this instance? Paste a certificate
-          </summary>
-          <form
-            class="mt-3 flex flex-col gap-2"
-            @submit.prevent="
-              cert.trim() !== '' && emit('applyCert', cert.trim())
-            "
-          >
-            <Label for="license-cert">Certificate</Label>
-            <Textarea
-              id="license-cert"
-              v-model="cert"
-              rows="4"
-              class="font-mono text-xs"
-              placeholder="Paste the signed certificate (JSON)"
-              data-testid="license-cert"
-            />
-            <div>
-              <Button
-                type="submit"
-                variant="outline"
-                size="sm"
-                :disabled="busy || cert.trim() === ''"
-                data-testid="license-apply-cert"
-                >Apply certificate</Button
-              >
-            </div>
-          </form>
-        </details>
-      </CardContent>
-    </Card>
-  </section>
+      </details>
+    </SettingsSection>
+  </div>
 </template>

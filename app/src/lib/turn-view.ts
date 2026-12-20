@@ -11,21 +11,25 @@ import {
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   UNNAMED_TOOL,
-  type ContextItemView,
-  type OmissionCounts,
-  type ToolCallView,
-  type TurnDetail,
 } from "#shared/agent-read";
-import type { CallActivity, OperationView } from "#shared/call-operations";
 import type {
-  DeclaredOperation,
-  OperationAccess,
-} from "#shared/operation-access";
-import type { Omission } from "#shared/omissions";
+  AnalyticsToolCallBody as ToolCallView,
+  AnalyticsTurnDetailBody as TurnDetail,
+  AnalyticsOmissionBody as Omission,
+  AnalyticsOmissionCounts as OmissionCounts,
+  AnalyticsCallActivityBody as CallActivity,
+  AnalyticsOperationView as OperationView,
+  AnalyticsContextItemBody as ContextItemView,
+} from "@/generated/api/types.gen";
 import type { StateTone } from "@/lib/state-tone";
 import { chunkParts, displayName } from "#shared/display-name";
 import { declaredVersion } from "#shared/version-key";
-import { versionLabel } from "@/lib/format";
+import { formatMs, versionLabel } from "@/lib/format";
+
+/** `access` of an operation: read, write or unknown. */
+type OperationAccess = OperationView["access"];
+/** What the app declared with `ctxflow.data.operation`. */
+type DeclaredOperation = NonNullable<OperationView["declaredOperation"]>;
 
 /** The one state mark of a chunk row; null when the source is current. */
 interface ChunkFlag {
@@ -46,7 +50,7 @@ export interface ChunkRow {
    * `source_id`); for a record `<data.source> · <id>` or its declared title. Never empty.
    */
   document: string;
-  /** The data source of a record (C7); null for a chunk. */
+  /** The data source of a record; null for a chunk. */
   dataSource: string | null;
   /** `chunk N` (order of appearance in its document); null for a record and for an item with no id of its own. */
   ordinal: string | null;
@@ -94,7 +98,7 @@ export interface CallRow {
 }
 
 /** One part of the summary line: a figure and its state colour. */
-export interface SummaryPart {
+interface SummaryPart {
   text: string;
   tone: StateTone;
 }
@@ -129,7 +133,7 @@ export function sourceMoved(r: ChunkRow): boolean {
   if (l.latest === null) return false;
   if (l.sourceState === "stale" || l.latest.deleted) return true;
   // The same content hash is the same source: a new version label alone is no change.
-  const servedHash = r.item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
+  const servedHash = r.item.declaredSource?.[DECLARED_SOURCE_HASH] || null;
   if (servedHash !== null && servedHash === l.latest.hash) return false;
   return (
     declaredVersion(l.latest.version) !== null &&
@@ -174,9 +178,9 @@ function namesOf(item: ContextItemView): {
   ordinal: string | null;
   dataSource: string | null;
 } {
-  const sourceId = item.declaredC1?.[DECLARED_SOURCE_ID] || null;
+  const sourceId = item.declaredSource?.[DECLARED_SOURCE_ID] || null;
   if (item.kind === "record") {
-    const dataSource = item.declaredC1?.[DECLARED_DATA_SOURCE] || null;
+    const dataSource = item.declaredSource?.[DECLARED_DATA_SOURCE] || null;
     return {
       document: displayName({
         kind: "record",
@@ -200,9 +204,11 @@ function namesOf(item: ContextItemView): {
 /** The row of one chunk or record: its names come from `displayName`. */
 function chunkRowOf(item: ContextItemView): ChunkRow {
   const names = namesOf(item);
-  const declared = declaredVersion(item.declaredC1?.[DECLARED_SOURCE_VERSION]);
+  const declared = declaredVersion(
+    item.declaredSource?.[DECLARED_SOURCE_VERSION],
+  );
   const searched = item.lineage.versionsLookedUp;
-  const servedHash = item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
+  const servedHash = item.declaredSource?.[DECLARED_SOURCE_HASH] || null;
   return {
     item,
     kind: item.kind === "record" ? "record" : "chunk",
@@ -281,12 +287,12 @@ export function callRows(turn: TurnDetail): CallRow[] {
     return [
       {
         id: first.id,
-        // Same pick as the Tools view (`analytics/actions.repo.ts`): a tool row names the call (the
+        // Same pick as `bestNamed` in `go/internal/analytics/rules_turn_omissions.go`: a tool row names the call (the
         // server one first), else the server row, else the first.
         name: nameRow(spans).toolName,
         status,
         durationMs: durationOf(spans),
-        // Same rule as the Tools view (`analytics/actions.repo.ts`): a span that says remote, or a server span.
+        // Same rule as the Tools view (`remoteCalls` in `go/internal/analytics/http_body_actions.go`): a span that says remote, or a server span.
         remote: spans.some((s) => s.remote || s.side === "server"),
         spans,
         tool: spans.some((s) => s.tool),
@@ -322,7 +328,7 @@ export function lowNoRetrieval(turn: TurnDetail): Omission | null {
 }
 
 /** What the environment measures for a turn: a part it does not measure is left out of the summary. */
-export interface Measured {
+interface Measured {
   retrieval: boolean;
   tools: boolean;
   /** The server's `no_retrieval` omission is on this turn. */
@@ -428,10 +434,11 @@ export function tabTone(
   return null;
 }
 
-/** `420 ms`, `2.1 s`. */
-export function formatMs(ms: number): string {
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
-}
+/** Where a tool call ran: crossed a process boundary, or inside the agent. */
+export const REMOTE_HINT =
+  "Remote: the call crossed a process boundary (client and server spans).";
+export const LOCAL_HINT =
+  "Local: the tool ran inside the agent process; there is no server span.";
 
 /** The name of a tool for people: the tool without a name is "Unnamed tool". */
 export function toolLabel(toolName: string): string {
@@ -455,30 +462,35 @@ function methodTarget(method: string | null, target: string | null): string {
 }
 
 /** Parts of the line of an HTTP call; one with nothing at all reads `HTTP`. */
-function httpParts(op: OperationView): string[] {
+function httpParts(op: OperationView, withOutcome: boolean): string[] {
   const head = methodTarget(op.method, op.target);
   const host = hostPort(op.host, op.port);
   if (head === "" && host === null) return ["HTTP"];
-  const status = op.statusCode === null ? "" : String(op.statusCode);
+  const status =
+    op.statusCode === null || !withOutcome ? "" : String(op.statusCode);
   return [head, host ?? "", status];
 }
 
 /**
  * The line of an operation, parts joined by ` · `: `POST /customers/1003 · api.example.com · 201 ·
  * 120 ms`, `UPDATE client.orders · postgresql · 12 ms`, `resources/read · files-mcp · file:///a.pdf`. A
- * part the span did not report is left out.
+ * part the span did not report is left out. `withOutcome: false` leaves out the status code and the duration.
  */
-export function operationText(op: OperationView): string {
+export function operationText(
+  op: OperationView,
+  { withOutcome = true }: { withOutcome?: boolean } = {},
+): string {
   const parts: string[] = [];
   if (op.protocol === "http") {
-    parts.push(...httpParts(op));
+    parts.push(...httpParts(op, withOutcome));
   } else if (op.protocol === "db") {
     const head = methodTarget(op.method, op.target);
     parts.push(head === "" ? "Database" : head, op.system ?? "");
   } else {
     parts.push(op.method ?? "MCP", op.serverName ?? "", op.target ?? "");
   }
-  if (op.durationMs !== null) parts.push(formatMs(op.durationMs));
+  if (withOutcome && op.durationMs !== null)
+    parts.push(formatMs(op.durationMs));
   return parts.filter((p) => p !== "").join(" · ");
 }
 
@@ -567,3 +579,15 @@ export function targetText(t: {
   const text = parts.filter((p) => p !== "").join(" · ");
   return text === "" ? TARGET_FALLBACK[t.protocol] : text;
 }
+
+/** The span ref of the call that holds the items of a row: the span that returned them, else the first. */
+export function callSpanRef(row: CallRow): string | null {
+  return (
+    (row.spans.find((s) => s.contextItems.length > 0) ?? row.spans[0])
+      ?.spanRef ?? null
+  );
+}
+
+/** What the turn says where retrieval is not measured. */
+export const RETRIEVAL_NOT_MEASURED =
+  "Retrieval is not measured here. It needs the retrieval spans of the agent.";

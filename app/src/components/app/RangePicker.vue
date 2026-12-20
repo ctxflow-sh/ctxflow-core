@@ -77,6 +77,15 @@ const triggerText = computed(() =>
     : RANGE_PRESET_LABEL[props.preset],
 );
 
+/** The applied range in dates and times (viewer's zone): the one place the page says exactly what it covers. */
+const absolute = computed(
+  () => rangeText(props.range.from, props.range.to) ?? "",
+);
+/** Tooltip and description of the button: the dates first, then how the range counts. */
+const description = computed(() =>
+  absolute.value === "" ? RECEIVED_HINT : `${absolute.value}. ${RECEIVED_HINT}`,
+);
+
 const ordered = computed(
   () =>
     !isDay(fromDay.value) ||
@@ -150,19 +159,25 @@ function apply(): void {
 <template>
   <Teleport defer to="#context-range">
     <span
-      class="hidden shrink-0 cursor-help text-xs whitespace-nowrap text-muted-foreground sm:inline"
+      class="hidden shrink-0 cursor-help text-xs whitespace-nowrap text-muted-foreground lg:inline"
       data-testid="range-hint"
-      :title="RECEIVED_HINT"
+      :title="description"
       >by time received</span
     >
     <span
+      v-if="absolute !== '' && preset !== 'custom'"
+      class="hidden shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums 2xl:inline"
+      data-testid="range-absolute"
+      >{{ absolute }}</span
+    >
+    <span
       v-if="step"
-      class="hidden shrink-0 text-xs whitespace-nowrap text-muted-foreground md:inline"
+      class="hidden shrink-0 text-xs whitespace-nowrap text-muted-foreground xl:inline"
       role="status"
       data-testid="range-step"
       >{{ step }}</span
     >
-    <span :id="hintId" class="sr-only">{{ RECEIVED_HINT }}</span>
+    <span :id="hintId" class="sr-only">{{ description }}</span>
     <Popover v-model:open="open">
       <PopoverTrigger as-child>
         <button
@@ -173,7 +188,7 @@ function apply(): void {
           ]"
           :aria-busy="loading === true"
           :aria-describedby="hintId"
-          :title="RECEIVED_HINT"
+          :title="description"
           data-testid="range-picker"
           :data-preset="preset"
         >

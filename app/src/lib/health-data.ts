@@ -4,11 +4,15 @@
  * of the server in `why`, never a 0.
  */
 import type { RouteLocationRaw } from "vue-router";
-import type { Figure } from "#shared/data-views";
+import type { Figure } from "@/lib/figure";
 import { displayName } from "#shared/display-name";
-import type { HealthData, PipelineLastRun } from "#shared/health";
 import { formatDateTime, formatRatio, formatSeconds, plural } from "./format";
+import { NOT_THROUGH_HINT } from "./pipeline-list";
 import type { StateTone } from "./state-tone";
+import type {
+  AnalyticsPipelineLastRun as PipelineLastRun,
+  AnalyticsHealthDataBody as HealthData,
+} from "@/generated/api/types.gen";
 
 /** Why a tile has no value: the (i) next to its label. */
 interface KpiWhy {
@@ -27,6 +31,8 @@ interface Kpi {
   spark: number[] | null;
   tone: StateTone;
   why: KpiWhy | null;
+  /** Always-on explanation of the figure: the (i) next to its label when the tile has no `why`. */
+  hint?: string;
 }
 
 /** One line of a group's list (the last run of a pipeline, the last rejection of a key). */
@@ -55,7 +61,7 @@ export interface KpiGroup {
 }
 
 /** Links of the views behind the figures. */
-export interface KpiLinks {
+interface KpiLinks {
   /** The range of the page, kept on every link. */
   range: { from: string; to: string };
   pathOf: (segment: string) => string;
@@ -78,7 +84,7 @@ function whyOf(f: Figure<unknown>): KpiWhy | null {
 /** A tile of a figure: the value of `show` when there is one, else "—" and the why. */
 function tile<T>(
   f: Figure<T>,
-  base: Pick<Kpi, "id" | "label" | "to">,
+  base: Pick<Kpi, "id" | "label" | "to" | "hint">,
   show: (
     v: T,
   ) => Pick<Kpi, "value"> & Partial<Pick<Kpi, "sub" | "spark" | "tone">>,
@@ -213,7 +219,8 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           pipelines.notThrough,
           {
             id: "not-through",
-            label: "Inputs not through",
+            label: "Inputs that did not get through",
+            hint: NOT_THROUGH_HINT,
             to: to("pipelines", { groupBy: "status", open: "notThrough" }),
           },
           (v) => ({ value: String(v), tone: v === 0 ? "ok" : "attention" }),
@@ -324,7 +331,7 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           },
           (v) => ({
             value: formatRatio(v.turns.ratio) ?? NO_VALUE,
-            sub: `${v.turns.numerator} of ${plural(v.turns.denominator, "turn")}`,
+            sub: `${v.turns.numerator} of ${plural(v.turns.denominator, "turn")} with a known source state`,
             spark: v.byDay.map((d) => d.stale),
             tone: v.turns.numerator === 0 ? "ok" : "attention",
           }),

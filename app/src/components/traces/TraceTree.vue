@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { SpanSummary } from "#shared/trace-read";
+import type { TraceSpanSummary as SpanSummary } from "@/generated/api/types.gen";
 const props = defineProps<{ spans: SpanSummary[]; selected: string }>();
 const emit = defineEmits<{ select: [ref: string] }>();
 const forest = computed(() => {
@@ -60,10 +60,7 @@ const forest = computed(() => {
 });
 </script>
 <template>
-  <section
-    class="min-w-0 rounded-lg border bg-card p-4"
-    data-testid="trace-tree"
-  >
+  <section class="min-w-0 border-b border-border p-3" data-testid="trace-tree">
     <h2 class="mb-3 font-semibold">Received spans</h2>
     <template
       v-for="group in [

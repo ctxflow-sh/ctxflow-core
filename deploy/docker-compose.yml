@@ -42,7 +42,8 @@ x-backup-env: &backup-env
 services:
   postgres:
     profiles: ["internal-db"]
-    image: postgres:17.11
+    # Pinned by digest: the tag alone can move. Update the tag and the digest together, on purpose (see README, Files).
+    image: postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
     stop_grace_period: 60s
     shm_size: 256mb
     restart: unless-stopped
@@ -60,7 +61,7 @@ services:
       retries: 20
     logging: *logging
 
-  # One-shot: creates the four database roles (idempotent). Needs an admin that can create BYPASSRLS roles.
+  # One-shot: creates the five database roles (idempotent). Needs an admin that can create BYPASSRLS roles.
   bootstrap-roles:
     <<: *core
     command: ["bootstrap-roles"]
@@ -75,24 +76,16 @@ services:
         condition: service_healthy
         required: false
 
-  # One-shot: applies the migrations as the owner role. Runs on every `up`, so an upgrade migrates first.
-  migrate:
-    <<: *core
-    command: ["migrate"]
-    restart: "no"
-    environment:
-      CTXFLOW_DATABASE_MIGRATION_URL: postgres://ctxflow:${CTXFLOW_OWNER_PASSWORD}@${CTXFLOW_DB_HOST:-postgres}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
-    depends_on:
-      bootstrap-roles:
-        condition: service_completed_successfully
-
   core:
     <<: *core
     restart: unless-stopped
     environment:
+      # Owner role, used only by the start-up migration (CTXFLOW_UPGRADE_MODE=auto, the image default).
+      CTXFLOW_DATABASE_MIGRATION_URL: postgres://ctxflow:${CTXFLOW_OWNER_PASSWORD}@${CTXFLOW_DB_HOST:-postgres}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
+      CTXFLOW_UPGRADE_MODE: ${CTXFLOW_UPGRADE_MODE:-auto}
       CTXFLOW_DATABASE_URL: postgres://ctxflow_app:${CTXFLOW_APP_PASSWORD}@${CTXFLOW_DB_APP_HOST:-${CTXFLOW_DB_HOST:-postgres}}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
-      BETTER_AUTH_URL: https://${CTXFLOW_DOMAIN:-app.ctxflow.sh}
+      CTXFLOW_AUTH_SECRET: ${CTXFLOW_AUTH_SECRET:?set CTXFLOW_AUTH_SECRET in .env}
+      CTXFLOW_BASE_URL: https://${CTXFLOW_DOMAIN:?set CTXFLOW_DOMAIN in .env (CTXFLOW_BASE_URL is built from it)}
       CTXFLOW_SMTP_URL: ${CTXFLOW_SMTP_URL:-}
       CTXFLOW_MAIL_FROM: ${CTXFLOW_MAIL_FROM:-}
       CTXFLOW_MAIL_TRANSPORT: ${CTXFLOW_MAIL_TRANSPORT:-}
@@ -107,12 +100,14 @@ services:
       CTXFLOW_LICENSE_CERT: ${CTXFLOW_LICENSE_CERT:-}
       CTXFLOW_INSTANCE_ADMINS: ${CTXFLOW_INSTANCE_ADMINS:-}
       CTXFLOW_SIGNUP: ${CTXFLOW_SIGNUP:-}
+      CTXFLOW_AUTH_METHODS: ${CTXFLOW_AUTH_METHODS:-}
       CTXFLOW_SERVICE_KEY_MAX_DAYS: ${CTXFLOW_SERVICE_KEY_MAX_DAYS:-}
+      CTXFLOW_DB_STATEMENT_TIMEOUT: ${CTXFLOW_DB_STATEMENT_TIMEOUT:-}
       CTXFLOW_INGEST_MAX_BODY_BYTES: ${CTXFLOW_INGEST_MAX_BODY_BYTES:-}
       CTXFLOW_INGEST_MAX_EVENTS: ${CTXFLOW_INGEST_MAX_EVENTS:-}
       CTXFLOW_INGEST_MAX_LINKS: ${CTXFLOW_INGEST_MAX_LINKS:-}
       CTXFLOW_INGEST_MAX_ELEMENTS: ${CTXFLOW_INGEST_MAX_ELEMENTS:-}
-      CTXFLOW_LICENSE_SERVER_URL: ${CTXFLOW_LICENSE_SERVER_URL:-https://license.ctxflow.sh}
+      CTXFLOW_LICENSE_SERVER_URL: ${CTXFLOW_LICENSE_SERVER_URL:-}
       CTXFLOW_LEDGER_RETENTION_DAYS: ${CTXFLOW_LEDGER_RETENTION_DAYS:-}
       CTXFLOW_LIMITS_SPANS_PER_MONTH: ${CTXFLOW_LIMITS_SPANS_PER_MONTH:-}
       CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR: ${CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR:-}
@@ -123,7 +118,7 @@ services:
       # Caddy sets this header from the socket address and replaces any client value.
       CTXFLOW_TRUSTED_IP_HEADER: x-real-ip
     depends_on:
-      migrate:
+      bootstrap-roles:
         condition: service_completed_successfully
     healthcheck:
       test:
@@ -138,23 +133,39 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 20s
+      # Long: the first start of `core` can migrate a big database; failures inside it do not count.
+      start_period: 10m
 
   caddy:
-    image: caddy:2.11
+    image: caddy:2.11@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     ports:
       - "${CTXFLOW_HTTP_PORT:-80}:80"
       - "${CTXFLOW_HTTPS_PORT:-443}:443"
       - "${CTXFLOW_HTTPS_PORT:-443}:443/udp"
     environment:
-      CTXFLOW_DOMAIN: ${CTXFLOW_DOMAIN:-app.ctxflow.sh}
+      CTXFLOW_DOMAIN: ${CTXFLOW_DOMAIN:?set CTXFLOW_DOMAIN in .env}
     volumes:
       - ./Caddyfile.${CTXFLOW_EDGE_MODE:-direct}:/etc/caddy/Caddyfile:ro
       - ./cloudflare-ips.caddy:/etc/caddy/cloudflare-ips.caddy:ro
       - ./origin:/certs:ro
       - caddy_data:/data
       - caddy_config:/config
+    # The admin API of Caddy listens on the loopback of the container; it answers once the configuration is loaded.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:2019/config/",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     depends_on:
       core:
         condition: service_healthy
@@ -174,8 +185,8 @@ services:
     environment:
       <<: [*pg-admin, *backup-env]
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      core:
+        condition: service_healthy
     logging: *logging
 
   # Manual tools, same image: `docker compose run --rm --no-deps -T restore latest < backup.key`.

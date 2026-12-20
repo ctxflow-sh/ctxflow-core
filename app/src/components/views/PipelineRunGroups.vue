@@ -6,14 +6,17 @@
 import { useId } from "vue";
 import { ChevronRight } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
+import type { PipelineGroupBy } from "#shared/pipelines";
 import type {
-  PipelineGroupBy,
-  PipelineRunGroup,
-  PipelineRunSummary,
-  PipelinesQuery,
-} from "#shared/pipelines";
+  ListPipelineRunsData,
+  AnalyticsPipelineRunGroup as PipelineRunGroup,
+  AnalyticsPipelineRunSummary as PipelineRunSummary,
+} from "@/generated/api/types.gen";
 import PipelineGroupRuns from "@/components/views/PipelineGroupRuns.vue";
 import { formatDateTime, plural } from "@/lib/format";
+import { NOT_THROUGH_HINT } from "@/lib/pipeline-list";
+
+type PipelinesQuery = ListPipelineRunsData["query"];
 
 const props = defineProps<{
   groups: PipelineRunGroup[];
@@ -38,7 +41,7 @@ const queryOf = (key: string) => ({
 
 <template>
   <ul
-    class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card"
+    class="divide-y divide-border"
     data-testid="pipeline-groups"
     :data-group-by="groupBy"
   >
@@ -50,7 +53,7 @@ const queryOf = (key: string) => ({
     >
       <button
         type="button"
-        class="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-left outline-none hover:bg-accent/30 focus-visible:bg-accent/40"
+        class="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1.5 text-left text-[13px] outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
         :aria-expanded="open.includes(g.key)"
         :aria-controls="bodyId(g.key)"
         data-testid="pipeline-group-toggle"
@@ -69,24 +72,28 @@ const queryOf = (key: string) => ({
           >{{ g.label }}</span
         >
         <span
-          class="text-sm text-muted-foreground tabular-nums"
+          class="text-xs text-muted-foreground tabular-nums"
           data-testid="pipeline-group-runs-count"
           >{{ plural(g.runs, "run") }}</span
         >
         <span
           v-if="g.failedRuns > 0"
-          class="text-sm text-destructive tabular-nums"
+          class="text-xs text-destructive tabular-nums"
           data-testid="pipeline-group-failed"
           >{{ g.failedRuns }} failed</span
         >
         <span
           v-if="g.notThroughRuns > 0"
-          class="text-sm text-muted-foreground tabular-nums"
+          class="text-xs text-muted-foreground tabular-nums"
           data-testid="pipeline-group-not-through"
-          >{{ g.notThroughRuns }} not through</span
+          :title="NOT_THROUGH_HINT"
+          >{{ g.notThroughRuns }} with inputs that did not get through<span
+            class="sr-only"
+            >. {{ NOT_THROUGH_HINT }}</span
+          ></span
         >
         <span
-          class="text-sm text-muted-foreground tabular-nums"
+          class="text-xs text-muted-foreground tabular-nums"
           data-testid="pipeline-group-last"
           >last {{ formatDateTime(g.lastStartedAt) }}</span
         >

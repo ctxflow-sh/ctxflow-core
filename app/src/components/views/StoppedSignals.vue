@@ -6,7 +6,7 @@
  */
 import { TriangleAlert } from "@lucide/vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
-import { formatDay } from "@/lib/format";
+import { formatDay, plural } from "@/lib/format";
 import type { StoppedSignal } from "@/lib/signals";
 
 defineProps<{ signals: StoppedSignal[] }>();
@@ -33,8 +33,8 @@ defineProps<{ signals: StoppedSignal[] }>();
         :testid="`stopped-info-${s.signal}`"
       >
         <p>
-          Not seen for {{ s.daysAgo }} days while turns keep arriving. Check the
-          instrumentation of the agent.
+          Not seen for {{ plural(s.daysAgo, "day") }} while turns keep arriving.
+          Check the instrumentation of the agent.
         </p>
       </InfoPopover></span
     >

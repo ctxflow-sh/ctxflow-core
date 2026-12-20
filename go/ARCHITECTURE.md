@@ -1,0 +1,265 @@
+# Architecture of the Go core
+
+This file covers how the Go code is laid out and which rules the linters enforce. The rules for contributors are in [AGENTS.md](../AGENTS.md).
+
+## Structure
+
+```
+cmd/ctxflow/                 the binary (subcommands `serve`, `migrate`, `sweep`, `span rebuild`, `oauth-client`, `openapi`)
+internal/<module>/           one package per domain module
+    service.go               use case: business rules, unit of work
+    repo.go                  all database I/O of the module
+    rules.go                 pure functions (optional)
+    http.go                  transport: reads the request, calls service or repo, writes the response
+internal/platform/<x>/       cross-cutting code: config, db, httpserver, logging, api (the HTTP contract layer),
+                             apierr (the error catalogue and the domain error)
+tools/quality/               the ratchet, its own module (see Gates)
+```
+
+Dependencies go one way: `http -> service -> repo`. Rules are pure and any layer may call them. Reads may go `http -> repo`. A module never imports the internals of another module; it defines the small interface it needs (the consumer defines the interface). There is no `utils` package, no global state and no DI framework: `main` builds the objects and passes them down. The one exception is the process-wide settings of huma, set once in `api.installGlobals` (see the contract layer).
+
+Conventions: errors are values (`errors.Is` / `errors.As`, wrapped with `%w`), `context.Context` is the first argument of every I/O call, and loggers are passed in (`log/slog`).
+
+## Layers by file name
+
+The layer of a file is its name. The `layers` analyzer enforces it (see [Enforced rules](#enforced-rules)).
+
+| File                    | May import                                                                        | Must not import                                                 |
+| ----------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `repo*.go`, sqlc output | `pgx`, `go-jet`, the database handle                                              | `net/http`, the contract, other modules' internals              |
+| `service*.go`           | the repos and rules of its module, `context`, `slog`                              | `net/http`, the contract, `pgx`, `go-jet`                       |
+| `rules*.go`             | the standard library, `internal/platform` helpers, pure packages of other modules | `platform/db`, `os`, `net`, I/O, repos and services: it is pure |
+| `http*.go`              | `net/http`, the contract, services, repos                                         | `pgx`, `go-jet`, SQL                                            |
+
+## Libraries
+
+| Need                       | Library                                    |
+| -------------------------- | ------------------------------------------ |
+| Postgres driver and pool   | `jackc/pgx` v5                             |
+| Static SQL                 | `sqlc` (`sqlc.yaml`, `make sqlc`)          |
+| Dynamic SQL                | `go-jet` (`make jet`)                      |
+| Migrations                 | `goose`                                    |
+| OAuth authorization server | `zitadel/oidc` v3 (`op`) and `go-jose` v4  |
+| MCP server                 | `modelcontextprotocol/go-sdk`              |
+| OTLP types                 | `go.opentelemetry.io/proto/otlp`           |
+| JSON Schema validation     | `santhosh-tekuri/jsonschema` v6            |
+| Email                      | `wneessen/go-mail`                         |
+| Configuration              | `caarlos0/env` v11                         |
+| Logging                    | `log/slog` (JSON handler)                  |
+| OAuth client               | `golang.org/x/oauth2`                      |
+| HTTP contract              | `danielgtaylor/huma` v2 on `go-chi/chi` v5 |
+
+Only the libraries the code uses are in `go.mod`; the rest arrive with the work that needs them.
+
+## The HTTP contract layer
+
+`internal/platform/api` is the one place that declares, guards, validates, documents and answers an HTTP operation. The OpenAPI document (`openapi.json`) is produced from the operations it registers. A module's `http.go` calls `api.Register`:
+
+```go
+api.Register(a, api.Operation{
+    ID: "getHealth", Method: http.MethodGet, Path: "/health", Tags: []string{"Health"}, Summary: "...",
+    Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeInstance,
+    MCP: &api.MCP{Expose: false}, Errors: []apierr.Code{apierr.Degraded},
+}, guard.None(), handler) // handler: func(ctx, principal, *Input) (*Output, error)
+```
+
+- **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.Tenant`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and four constructors: `None`, `Session`, `InstanceAdmin`, `Permission(perms)`. The credential checks are the `guard.Authenticator` the server is built with: `internal/auth` implements it on the account tables (session cookie, service keys `ctxs_`, personal tokens `ctxp_`), and `auth.Middleware` adds the origin check for cookie mutations. `guard.DenyAll` refuses everything, for a server with no credentials. `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
+- **Order.** The guard runs before the input is parsed: 401 and 403 come before 400.
+- **Metadata.** `Operation` has no defaults: audience, status, and for a public operation scope and `mcp`, are explicit (a wrong declaration panics at boot). They are written to the document as `x-audience`, `x-status`, `x-scope`, `x-guard`, `x-permission`, `x-errors`, `x-mcp-expose`, `x-mcp-description`, `x-large-read`, and `API.Operations()` returns them typed, for the MCP server.
+- **Errors.** `internal/platform/apierr` is the catalogue of error codes (code, status, default message, typed data). Services and repos (the data layer included, which knows no HTTP) return `*apierr.Error`; the layer answers `{defined, code, status, message, data?}`. Only a code the operation declared (or its guard raises) is `defined: true`; any other is a logged 500. Everything huma raises on its own (validation as 400 `VALIDATION` with `data.issues`, malformed JSON, 413, 415), unknown routes, wrong methods and panics use the same envelope.
+- **Input.** Huma validates the input against the schema of the operation; the layer changes only what the contract needs. Extra body fields are stripped, not rejected; a repeated JSON key takes the last value. A query parameter with an empty value is a value and is validated (`?limit=` is a 400); a scalar given twice is a 400; a boolean is `true`, `false`, `1` or `0`. A failed schema is a 400 `VALIDATION` with `data.issues`, one issue per failed rule, in huma's order and wording; a missing required property is reported at the property (`path` ends with its name), so a form can show it on its field. A body that is empty (when required) or not JSON is a 400 `BAD_REQUEST` with huma's message, and an oversized one a 413. A project-scoped operation may not take `projectId` in the body (`Register` panics): the key rule reads the path and the query.
+- **Output check.** `go build -tags testbuild` validates what each handler returns against its response schema and answers a logged 500 on a mismatch; `LargeRead` operations are checked too. A normal build checks nothing. A handler returns non-nil slices (`[]`, not `null`).
+- **OpenAPI 3.1.** Built from the same declarations: `API.Spec(view)` returns the `internal` view (every operation) or the `public` one (audience public and status done), and `GET /api/v1/openapi.json` serves the public view. Schema names are the Go type names, prefixed with the package for types of a domain module. Errors are components (`<Code>Error`, `UndefinedError`).
+- **Safety nets.** `Register` records every route in a private registry. `API.Handler()` walks every route of the router (`chi.Walk`) and refuses to build when one is not in the registry: a hidden operation, a HEAD or OPTIONS route, a route added straight on chi, a second huma API. A route that is not a contract operation (a stream, a protocol of its own) goes through `api.Raw`, which also needs a guard.
+- **Registration rule.** `huma.Register`, `huma.Get`/`Post`/`Put`/`Patch`/`Delete`, `humachi.New` and any route registration on a chi router (`Get`, `Post`, `Method`, `Handle`, `Mount`, `Route`, ...) are allowed only in `internal/platform/api`. The boot check catches a violation at start.
+- **Globals.** huma has process-wide settings (`huma.NewError`, `huma.DefaultArrayNullable`). They are set once, in `api.installGlobals`, and nowhere else.
+
+`HEAD` on a `GET` route is answered like the `GET` without a body (guard included); `OPTIONS` is a 405.
+
+Known limits: numbers in a query follow Go's parsing (`1e3` is not an integer); form-urlencoded and multipart bodies are a 415 (no contract route takes them); when a query parameter is empty or repeated, only those issues are reported, not the ones huma finds in the same request.
+
+## Credential checks (`internal/auth`)
+
+Requests are checked against the account tables and their stored formats. Points to know:
+
+- A bearer `ctxs_` or `ctxp_` is a key and wins over a cookie. A JWT-shaped bearer is an OAuth access token: 401 with `WWW-Authenticate: Bearer error="invalid_token"`, off the MCP path (OAuth is on unless `CTXFLOW_OAUTH=off`, read in `internal/oauth/rules.go`). Any other bearer value (for example an ingest key) is ignored and the cookie path applies.
+- A key is read in short read-only transactions; one UPDATE counts the rate window and records the use of the key (`last_request`, `updated_at`). A request refused by the rate limit does not record a use A database failure on any path is a 500.
+- When a session is renewed on read, the server writes the session cookie again (`Set-Cookie`, same attributes as at sign-in, `Max-Age` 7 days): see `setSessionCookie` in `internal/auth/http.go`.
+- `auth.Middleware` carries the origin check for cookie mutations and lets the Authenticator set `Retry-After`, `WWW-Authenticate` and `Set-Cookie`; without it those headers are not sent.
+
+## The web app (`internal/spa`)
+
+`ctxflow serve` serves the Vue app (`app/`).
+
+- **Assets reach the binary** with `go:embed` of `internal/spa/web/`, or from a directory with `CTXFLOW_SPA_DIR` (it wins over the embedded copy; it must exist). The tree is the Vite output (`dist/app`) plus `public/`. `make spa` builds nothing: after `pnpm exec vite build` in the repository root it copies `dist/app` and `public/` into `internal/spa/web/` (git-ignored except `.gitkeep`), and the next `go build` embeds them. Without that step the binary builds (CI, `make check`) with an empty app: every page is a 404.
+- **Routing.** `api.Config.Fallback` answers what no route matched and is not under `/api` or `/v1` (those keep the JSON error envelope). It serves, in order: a static file (`/assets/*` with `public, max-age=31536000, immutable`, any other file of the tree with `public, max-age=3600, immutable`, a content-hash `ETag`, 304 and ranges); a missing `/assets/*` file is a 404; then `index.html` for a GET or HEAD that accepts HTML (`text/html`, a wildcard or no `Accept`) with `Cache-Control: no-cache` and `Vary: Accept`, so a deep link such as `/oauth/consent` loads the app. Anything else is a 404 with the JSON error envelope. The OAuth metadata paths (`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource` and below) are always a 404 when no route answers, never the app shell.
+- **Before routing** (`Handler.Wrap`): GET and HEAD of `/docs/**` redirect (301) to the docs site, and `/projects/:p/environments/:e/{actions,catalog,signals}` to `{tools,documents,data-received}` keeping the rest of the path and the query.
+- **Already covered elsewhere:** security headers on every response (`httpserver.SecurityHeaders`, wraps the whole server, static files included); `Cache-Control: private, no-store` under `/api` (`api.noStore`); the CSRF check of mutating `/api` routes (`auth.Middleware`); the client address (`CTXFLOW_TRUSTED_IP_HEADER`, `internal/auth`); the database role, the schema version and the license from the environment are checked once at start (`AssertAppRole`, `migrate.Verify`, `InstallEnvCert`).
+- **Trace id URLs.** `/projects/:p/environments/:e/turns/<32 hex>[/rest]` (GET, HEAD) redirects with 302 to the same URL with the ref of the earliest turn of the trace, keeping the rest and the query (`trace.TurnResolver`, `Handler.WithTurns`). The trace is read with the caller's session cookie only (`environment:read`; a bearer key is ignored) in the environment of the URL, labelled by the shared labeller. No usable session (none, forbidden, no active organization) leaves the request alone and the app loads; a trace with no turn there, an environment of another project or tenant, or a malformed percent escape is a 404 (`Turn not found`, `Environment not found`, `Not found`). A request with a malformed percent escape in the path never reaches the handler: Go's server answers 400.
+- **Static files** carry the security headers; the files of `public/` get a one hour `max-age` and the hashed build assets one year; the 404 body of a missing `/assets/*` file is the plain one.
+
+## Background work without crons
+
+There is no cron, no ticker and no queue. Physical clean-up (the purge sweep of what was soft-deleted, the retention
+sweeps) runs as named jobs of the process (`internal/platform/jobs`), started by activity (`internal/jobclaim`).
+Correctness never depends on a job: what a job does late, or not at all, only delays the removal of data that is
+already hidden from every read.
+
+- A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
+  build route answers with). A module registers its jobs on the runner when it is built:
+
+  | Job            | Module       | Interval  | Does                                                                                                                                              |
+  | -------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `purge:sweep`  | `purge`      | 1 hour    | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
+  | `text:sweep`   | `retention`  | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
+  | `ledger:sweep` | `retention`  | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
+  | `auth:sweep`   | `oauth`      | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
+  | `span:rebuild` | `projection` | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
+
+  The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
+
+- **Activity starts the jobs.** The table `job_run` (`name`, `started_at`) has one row per job, seeded far in the past,
+  so the first activity runs each of them (four rows, the claimed jobs; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
+  read and update it. The trigger rule: `Trigger.Kick` is called when (1) a request carries a session cookie that opens
+  (any `/api` route, `/api/v1/auth/session` included, but not a request without a valid cookie), (2) a key, personal
+  token or OAuth bearer resolves on a contract route, and (3) an OTLP ingest request's key resolves. Static files, the
+  app shell and health never reach it. A Kick during a claim in flight is dropped (an atomic flag, no time throttle), so
+  one busy client opens at most one claim transaction at a time. Off the response path, one statement sets `started_at = now()` for
+  each registered job whose `started_at` is older than its interval and returns the names it claimed; only those run,
+  in this process, tracked by the background group so that shutdown waits for them (a claim does not wait for a run in
+  progress: the job's own lock decides). Two requests, or two replicas, that race for a job cannot both claim it. A
+  request that does not reach the database (static files, the web app shell, health) never claims. A failed claim or run
+  is logged, not returned; the job is claimed again after its interval. At start the process warns about a claimed job
+  that has no `job_run` row (it would never run).
+- **The span rebuild is not claimed.** Ingest projects inline and advances the cursor, so a chain falls behind only when
+  the projection version changes (a deploy) or a cursor update loses a race while an old and a new version overlap. The job
+  is `OnDemand`: it runs once in the background at start (`Trigger.RunAtStart`, so the work does not wait for the first
+  request), when the instance rebuild status finds chains pending (the `Kicker`: it catches what an older instance
+  appended after the start run), by `ctxflow span rebuild` and by `ctxflow sweep span:rebuild`. It is not registered when
+  `CTXFLOW_UPGRADE_MODE` is `manual`, and `CTXFLOW_JOBS=off` skips the run at start (the status kick still works).
+- Every run takes the transaction-level advisory lock `pg_try_advisory_xact_lock(hashtextextended('ctxflow:job:<name>', 0))`
+  in a transaction on a dedicated connection that is opened for the run, outside the app pool (a lock held on a pool
+  connection could starve the job's own work of connections). That transaction stays open and idle for the whole run,
+  while the job works on pool connections, and ends (rollback, then the connection closes) after it. It is not a session-level lock because that is unsafe behind a transaction-mode pooler (PgBouncer):
+  the lock could stay on a server connection that the pooler hands to another client, and the unlock could hit another
+  backend. A transaction is pinned to one server connection, so this lock is safe there. The claim sets when a job
+  starts; the lock keeps a claimed run, a "Delete now" kick, `ctxflow sweep` and the test-build route from running one
+  job at once; a run that finds the lock taken skips (it logs `job skipped`). If the process dies, the transaction ends
+  and the lock goes; the sweep steps are idempotent, so the next run goes on. The idle transaction has
+  `SET LOCAL idle_in_transaction_session_timeout = 30min`, so the server does not kill it mid-run but still ends a hung one.
+- Inside one process each job also has a mutex: the claimed run, the "Delete now" kick and the test-build route all go
+  through `Runner.Run`, so they never overlap; a caller waits for the run in progress and runs again, so the work it did
+  just before is seen.
+- `ctxflow sweep [job...]` runs the named jobs (all by default) once, with the same lock, and exits non-zero when one
+  fails (2 for an unknown name). A job another process is running is skipped, which is not a failure. It does not touch
+  `job_run`. Use it from an external scheduler (a Kubernetes CronJob) with `CTXFLOW_JOBS=off` on the servers.
+- `CTXFLOW_JOBS=off` stops `serve` from claiming jobs on activity and from the run at start; any other value than `on` or `off` is refused.
+
+## Retention and erasure: hidden at read time
+
+Nothing a user can read depends on a job. What is expired is hidden by the read itself; the jobs above only do the
+physical clean-up later.
+
+- **Ledger retention (the floor).** An environment with `ledger_retention_days` N has a floor: the start of the UTC day
+  N days back, the same boundary the ledger sweep cuts at. `db.WithEnvironment` computes it in the lookup it already
+  does and gives it in `db.Environment.Floor` (nil: no retention). A reader of `span`, `span_text`, `evidence_event` or
+  any table with `received_at` of one environment must show only rows received at or after the floor:
+  - **sqlc:** `AND received_at >= @floor`, with `env.ReceivedFrom()` as the argument (the epoch when there is no floor, so
+    the query has one shape and still narrows on the received index).
+  - **jet:** `table.ReceivedAt.GT_EQ(postgres.TimestampzT(env.ReceivedFrom()))`.
+  - **A window `from`:** `env.RaiseToFloor(from)`, so the window starts no earlier than the floor. The floor goes on the rows of `span` itself, never on a child (`span_document`, `span_chunk`: they
+    follow their span through `span_id`).
+  - **No environment lookup** (a read of a whole project, as the catalog): read the floor of each live environment
+    (`ledger_retention_days` of `environment`, the same `date_trunc('day', now() at time zone 'UTC' - make_interval(...))`)
+    and put one range per environment.
+  - Already applied: the signals of the environment status (`ReadSignals` in `internal/environments`).
+- **Text retention.** `span_text` text is live when `value IS NOT NULL` and `received_at >= now() - make_interval(days =>
+project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
+  `expired_at` set) even before `text:sweep` runs: take the retention from the same `project` row the reader already
+  reads. The export of text hides it the same way (`TextAfter` marks the row `expiring`; the line shows no value and `expired_at` as of the read).
+- **Erasure.** A request deletes the `span` rows of the traces in its own transaction and the projection skips the
+  traces of a pending erasure (`projection.Service.Reproject` does too), so the data is hidden by the data layer; no
+  predicate is needed. `end_user_erasure_trace` lists what a pending request hides; a cancel projects those traces
+  again.
+- **Deleted environments, projects and organizations** are hidden by the row policies (RLS hides the `environment` row,
+  not the rows under it: a read that spans a whole project joins `environment` with `deleted_at IS NULL`).
+
+## Account flows (`internal/auth`, `/api/v1/auth/*` and `/api/auth/*`)
+
+The routes the app calls are operations of the API contract under `/api/v1/auth/` (`getSession` on `session`, `sign-in/email`, `sign-out`, `change-password`, `sign-in/magic-link`, `delete-user`, `sign-in/social`, and the `organization/*` operations of the organizations module); they are declared with `api.RegisterWire`, which documents the request and the answer in `openapi.json` while the handler writes the cookies and redirects itself. The routes a browser or a provider follows stay under `/api/auth/`: `magic-link/verify`, `delete-user/callback`, `callback/{provider}` and `error`, and the OAuth server. These routes answer failures with the error envelope of the API (`{ defined: false, code, status, message, data? }`, written by `api.WriteError`): the code of the rule, or the code of the status when the rule has none; each operation lists the statuses it answers (`Operation.Statuses`) as the undefined error of the document. The routes that stay under `/api/auth/` keep their own shapes. The session cookies are `ctxflow.session_token` and `ctxflow.dont_remember` (with `__Secure-` over https). The account entry points of the contract are `getAuthProviders`, `createFirstAdmin`, `joinWithInvitation` and `getPasswordStatus`. Every other account route is not served: the sign-up, reset and verification routes stay closed (404).
+
+- **Edge.** `auth.Middleware` rate-limits `/api/auth/*` and `/api/v1/auth/*` in memory (per process: with N replicas the limits are N times higher, and a restart resets them) per client address and path with these rules (3 requests per 10 s for sign-in and password change, 5 per minute for the magic link, 100 per 10 s otherwise, except `session`, which has no limit; 429 with `Retry-After` and `X-Retry-After`), and requires a trusted `Origin` or `Referer` on a mutating request that has a cookie.
+- **Mail.** `internal/platform/mail`: SMTP (go-mail) or the `log` transport, which writes `mail: to <address>: <subject>` and the text to the server log (the integration tests read the link there).
+- **Social sign-in.** `golang.org/x/oauth2` with PKCE (S256), for Google and GitHub. The state is a `verification` row plus a signed cookie; the provider must vouch for the email.
+- **Limits.** The rate-limit store is per process (N replicas allow N times the requests). `delete-user` answers 501 while no deleter is wired, and mails nothing. The `password` field of `delete-user` and `sign-in/social` with an ID token are not supported. The delete-by-link needs the purge module (it marks the organizations the user is alone in); the server wires it. Without a deleter `delete-user/callback` answers 501 and keeps the token.
+
+## MCP endpoint (`internal/mcp`, `/api/v1/mcp`)
+
+Stateless Streamable HTTP (go-sdk), POST only (GET and DELETE are 405), mounted with `api.Raw` and `guard.Bearer()`: the credential is read from `Authorization: Bearer` alone, never from the cookie. Tools are derived at runtime from the public operations that declare `mcp.expose` (`API.Tools()`): the input schema is flat (path, query and body fields in one object). A tool call runs the operation in process through the router (`API.Invoke`) with the Authorization header of the request and no cookie, so the guard and the input validation of the operation apply on every call. A result is the response body as text; a defined error is `{code, message, data?}` as a tool error, any other error is `INTERNAL`.
+
+An OAuth access token is accepted only when `guard.IsMCP(ctx)`: `Authenticator.Caller` resolves it with the function set by `SetBearerResolver` (`oauth.Service.ResolveOAuthBearer`). On a contract route it stays a 401. The 401 challenge of the endpoint is `oauth.Challenge`.
+
+Points to know:
+
+- The SDK's DNS-rebinding check (403 for a non-localhost `Host` on a loopback connection) is off: the endpoint takes only a bearer, never the cookie, and a reverse proxy on the same host would be refused by it.
+- A call to an unknown tool is a tool error `NOT_FOUND`. A request over the size limit of the operation is `PAYLOAD_TOO_LARGE`. The outer MCP request has no size cap of its own.
+- A body field with the name of a path or query parameter makes the boot fail: the flat input could not tell them apart.
+- **401 in a tool call:** a tool call that fails with 401 does not set `WWW-Authenticate` on the outer response (the sub-request marker suppresses it); the outer 401 of the endpoint carries the challenge. Other headers a sub-request asks for (`Retry-After`) do reach the outer response.
+
+## Schema changes
+
+`migrations/00001_baseline.sql` is the source of truth of the schema at the 0.6 release; no tool generates or checks it. A schema change is a new goose file after it (`00002_name.sql`, `-- +goose NO TRANSACTION` for `CREATE INDEX CONCURRENTLY`), written by hand. sqlc replays the files in order, so run `make sqlc` after a change, and `make jet` for the go-jet tables. See [README.md](README.md) (Migrations).
+
+## Gates
+
+Run from `go/` with `make check` (CI runs the same):
+
+- `go build ./...`, `go vet ./...`, `go test ./...`.
+- `sqlc diff` and `sqlc vet`: the generated `*_sqlc.go` is current and no query touches the tenant scope. No database needed.
+- `make migration-check` (`tools/migrationcheck`): the rules for migrations above `00001` (`CREATE INDEX` on the big tables must be `CONCURRENTLY` in a `-- +goose NO TRANSACTION` file, destructive DDL and writes to ledger tables need a `-- migration-check: allow <rule> -- <reason>` annotation) and the hash lock of released migrations (`migrations/migrations.lock.json`; `make migration-lock` adds new files and never rewrites an entry).
+- `golangci-lint` v2 (`.golangci.yml`): staticcheck, govet, errcheck, gosec, unused, ineffassign, gocognit (max 15), revive (its default rules, and exported symbols documented), modernize, exhaustive (a `default` counts as exhaustive), errchkjson, unparam, errname (error types are `XxxError`), dupl, misspell, depguard, nolintlint and `layers` (the analyzer below), with gofumpt and goimports as formatters. `make fmt` formats. `make` runs a golangci-lint build with `layers` inside (`bin/custom-gcl`, built from `.custom-gcl.yml`; `make lint-bin`).
+- `govulncheck ./...`.
+- The ratchet: `make quality` (`tools/quality`, a module of its own so that `dupl` stays out of `go.mod`) counts the suppression directives (nolint, nosec, lint:ignore) and `dupl`, and compares them with `quality-baseline.json`. A metric that rises fails; a baseline above the actual value fails too, so the file only goes down. `make quality-update` lowers every metric that fell; it never raises one. Do not edit the baseline by hand.
+  - `dupl` is the number of clone groups of at least 50 tokens (the dupl algorithm, the library that golangci-lint uses, a dependency of `tools/quality` only) in the hand-written Go code. A group is a set of two or more places with the same token sequence, however many places it has. The generated code (`*_sqlc.go`, `internal/platform/db/jet`), `testdata` and test files are not counted. The `dupl` linter of golangci-lint stays at its default threshold and stops large clones; the ratchet catches the small ones.
+  - The TypeScript ratchet (`pnpm quality`) also runs jscpd over the Go and SQL sources (`.jscpd.go.json`: hand-written `go/**/*.go` and the `queries*.sql` files; not the generated code, the SPA bundle or the baseline migration). Its metrics are `jscpd-go/clones` and `jscpd-go/duplicatedLinesPct`.
+
+## Enforced rules
+
+`tools/layers` is a `go/analysis` analyzer (its own module, type-aware) that golangci-lint runs as a module plugin. It covers every package of the module. The role of a file is its name: `repo*.go`, `service*.go`, `rules*.go`, `http*.go`, and the sqlc output `*_sqlc.go`. Test files are not analyzed. `tools/layers/testdata` has one case per bypass that the rules close; `go test` there runs in `make lint`.
+
+- **SQL doors.**
+  - `db.Q`, `db.Collect` and `db.CollectOne` (and the `db.Queryer` type) only in `repo*.go` and `*_sqlc.go`.
+  - Every selector that resolves to a method `Exec`, `Query` or `QueryRow` shaped `(context.Context, string, ...)` (`db.Queryer`, sqlc's `DBTX`, the pgx types, a type parameter constrained by such an interface) is checked: calls, method values (`f := q.Exec`) and method expressions alike. Only `*_sqlc.go` may use one, and only as a call whose query is a package-level constant (the shape sqlc emits), so a repo never writes a SQL string. `platform/db` and `platform/migrate` are the low-level exceptions.
+  - The statement of `Collect` must be jet's own `SelectStatement`, and no struct outside `platform/db` may embed a jet type: embedding it and overriding `Sql()` would pass the sealed interface with free text.
+- **Sqlc output.** A `*_sqlc.go` file gets the same checks as any file, and may import only `context`, `time` and `pgx`. `tools/quality` accepts a `*_sqlc.go` file only in an output directory listed in `sqlc.yaml`, and only as db, models or one file per listed query file. `make sqlc-check` (`tools/sqlccheck`) regenerates into a scratch directory and compares the full file set: a stale, missing or extra file fails. A generated-code header is valid only there and in the jet output; it exempts nothing.
+- **Jet.** Only the `postgres` package of `go-jet` may be imported (the other dialects, such as `mysql`, have their own free-text doors), and only from `repo*.go` and `internal/platform/db`; the same for the generated `internal/platform/db/jet`. Outside `internal/platform/db` these identifiers of `postgres` are banned, because they open free text or inline a value:
+  - Raw SQL: `RawStatement`, `Raw`, `RawBool`, `RawInt`, `RawFloat`, `RawString`, `RawBytea`, `RawDate`, `RawTime`, `RawTimez`, `RawTimestamp`, `RawTimestampz`.
+  - Free function, operator, token and name: `Func` (a function jet lacks gets a wrapper in `platform/db` with a closed list of names), `CustomExpression`, `BinaryOperator`, `Token`, `Window`, `NewTable`, `CTE`, `NewEnumValue`.
+  - Free identifiers, quoted by jet without escaping: every `*Column` constructor (`StringColumn`, ...; only the generated tables call them).
+  - Every other jet function or method with a `string` parameter, found by its signature (`AS`, `AsTable`, `WINDOW`, `ON_CONSTRAINT`, ...): the argument must be a constant plain identifier, and the method must be called directly, not taken as a value. The exceptions are the constructors that bind a `$n` parameter: `String`, `Text`, `StringArray`.
+  - Inlined arguments: `Timestampz` and `Timez` (use `TimestampzT` and the other bound constructors), `Decimal`, `DATE_TRUNC` with a timezone argument, and `CAST(x).AS(type)` (use the typed `AS_*` casts).
+  - Allowed on purpose: the generated tables and columns with `.From(derivedTable)`, the `*Exp` casts and every value constructor that binds a `$n` parameter. The list comes from a scan of the exports of jet v2.16; rescan it when jet is upgraded.
+- **Roles.**
+  - `rules*.go` may not import `platform/db`, `os`, `net`, `io/fs`, `database/sql` or `syscall`, and may not use a function declared in a `repo*.go`, `service*.go` or `*_sqlc.go` file, of its package or of another.
+  - `repo*.go`, `service*.go` and `rules*.go` may not import `net/http` or `internal/platform/api`.
+  - In a domain module (`internal/<module>`), a file that is not `repo*.go` uses only `db.WithTenant`, `WithEnvironment`, `WithoutTenant`, `Options`, `EnvironmentOptions`, `Environment`, `TenantTx`, `Unscoped`, `Handle`, `Pool`, the errors, `UniqueViolation` and the planner settings from `platform/db`.
+- **Imports.** `pgx`, `database/sql` and `lib/pq` only in `internal/platform/db`, `internal/platform/migrate` and sqlc output. `unsafe` only in `internal/platform/db`; `reflect` also in the contract layer (`internal/platform/api`, `apierr`), which builds schemas from Go types, but `reflect` `Method`, `MethodByName`, `Call` and `CallSlice` only in `internal/platform/db`. Dot imports nowhere. `huma` and `chi` only in `internal/platform/api`. `db.WithTenantSwitch` only from `internal/purge`. cgo (`import "C"`) nowhere.
+- **Enterprise code.** The root `LICENSE` puts under `ee/LICENSE` the content under any `ee/` directory and every file whose name contains `.ee.`; the rest is under the Elastic License 2.0. In Go, enterprise code goes in `*.ee.go` files inside the package of its module, or in an `ee/` subpackage. Such a file must start with `// SPDX-License-Identifier: LicenseRef-ctxflow-SUL`, and that header is not allowed in any other file. Today the only enterprise code is the paid and count-limit routes of the test build (`internal/testbuild/routes.ee.go`).
+- **General utilities live in `internal/platform`.** A top-level generic function declared outside `internal/platform` whose parameters, results and type-parameter constraints mention only type parameters, predeclared types and standard-library types is a general utility, and the analyzer reports it: move it to `internal/platform`. Methods, functions without type parameters and generic functions that use a type of this module or of a third-party package (`*api.API`, `db.TenantTx`, a domain type) are allowed. The rule is the narrow, checkable part of a wider one: a helper that does not know the domain belongs in `internal/platform`, written general (`encrypt(value, key)`, not `encryptPhone(value)`), in a package of its own concern (`slicesx` for slices and maps, `jsonx` for bulk JSON, `ptrx`, `lookup` for single-row results), and reused by every module. A non-generic helper copied across modules is the same smell, even though the analyzer cannot see it; the `dupl` ratchet is what notices it.
+- **Files the linter cannot see.** `tools/quality` fails on a build constraint other than `testbuild`, a GOOS or GOARCH file name, and cgo; `make lint` runs golangci-lint a second time with `--build-tags testbuild`, so the `testbuild` files are analyzed too.
+- **No suppression.**
+  - A `//nolint` of any linter, including `layers`, counts in the ratchet, whose baseline is 0, so it fails `make check`.
+  - `tools/quality` reads `.golangci.yml` and `.custom-gcl.yml`: `layers` must be enabled, no exclusion rule or path may touch it or anything beyond the generated output, the plugin build must be pinned to the golangci-lint version of `tools.mod`, and the Makefile must run the custom binary.
+  - golangci-lint does not exclude generated files from `layers`.
+  - The role is read from the real file name, not from a `//line` directive.
+- **Human names (`make human-check`).** Names must be readable domain names. Two checks, over the hand-written code only (not `*_sqlc.go`, the jet output or a file with a generated header); test files are included.
+  - The `humannames` analyzer (`tools/layers`, run by `go vet -vettool` through `tools/layers/cmd/humancheck`, with and without `-tags testbuild`) reports: a name (variable, constant, function, type, field, parameter) with a product taxonomy code as one of its words (`s4Unlock`, `C6Aggregate`, `needsKnownC6`: a word that matches `^[SCMN][0-9]{1,2}$` after the split on `_` and case changes); a numbered variant (a name that ends in a digit when its stem is declared in the same file: `ok2` next to `ok`); a file name with a code (`rules_lineage_c6.go`); guillemets or curly quotes in a comment; and an invisible character written raw in the source (format controls, private use, noncharacters, U+2028/2029: write it as an escape and give it a named constant). Digits that belong to a term are allowed (`sha256`, `base64`, `utf8`, `int64`, `http2`, `oauth2`, `x509`, `ipv4`, `s3`, `e2e`, `i18n`, `v1`, `rfc3339`, `p95`: the list is `realTerms` in `humannames.go`). `testdata/src/humannames` has a positive and a negative case for each rule.
+  - `tools/quality -human` applies the same two rules to the names in `queries*.sql`: CTE names, aliases (with or without `AS`) and sqlc query names that have a code word or end in a digit (`calls0`, `k2`, `s1`).
+  - The check fails on any hit, and `make check` runs it. It is not part of the golangci plugin; `make human-check` runs it.
+- **Owner approval.** A change to `.golangci.yml`, `.custom-gcl.yml`, `tools/layers`, `tools/quality`, `quality-baseline.json` or the lint targets of the `Makefile` needs the owner's approval, like `eslint.config.mjs` for the TypeScript side.
+
+Known gaps: a module importing another module's internals is not checked; SQL can still change the scope inside a transaction (`select set_config('app.tenant_id', ...)` in a query; `sqlc vet` stops it in static SQL, and `Options.VerifyScope` is the insurance); a hand-written file in the jet output directory is held only to the import and identifier rules (`make jet` regenerates it, but `make check` does not diff it).
+
+The database access is described in [internal/platform/db/README.md](internal/platform/db/README.md): the tenant transaction, the opaque handle, `db.Q` and `db.Collect`, PgBouncer, sqlc and go-jet.
+
+The linters, govulncheck, sqlc and the go-jet generator are pinned with the `tool` directive in `tools.mod`, a module apart from `go.mod` so their dependencies stay out of the binary. `make` runs them with `go tool -modfile=tools.mod`; there is nothing to install. Do not edit `.golangci.yml`, `tools/layers`, the ratchet or the baseline to make code pass; fix the code.

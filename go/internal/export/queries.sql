@@ -1,0 +1,49 @@
+-- name: FindProject :one
+-- The project of the tenant (id, name, slug).
+SELECT id, name, slug FROM project WHERE tenant_id = @tenant_id AND id = @id;
+
+-- name: ListEnvironments :many
+-- The live environments of a project, oldest first.
+SELECT id, name FROM environment
+WHERE tenant_id = @tenant_id AND project_id = @project_id
+ORDER BY created_at, id;
+
+-- name: MaxSeq :one
+-- The highest ledger seq of an environment (0 when it has no events): the cut of the export.
+SELECT COALESCE(max(seq), 0)::bigint AS seq FROM evidence_event
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id;
+
+-- name: HiddenTraces :many
+-- The traces of a pending end-user erasure among the given ones, with the time of the request.
+SELECT t.trace_id, e.requested_at
+FROM end_user_erasure_trace t
+JOIN end_user_erasure e ON e.id = t.erasure_id
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+  AND t.trace_id = ANY (@trace_ids::text[]);
+
+-- name: EventsAfter :many
+-- The next ledger rows of an environment after a seq, up to the cut, received at or after the retention floor.
+SELECT environment_id, seq, kind, received_at, event_time, trace_id, span_id, payload, hash, prev_hash, content_hash, redacted_at
+FROM evidence_event
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
+  AND seq > @after AND seq <= @cut AND received_at >= @received_from
+ORDER BY seq
+LIMIT @row_limit;
+
+-- name: TextAfter :many
+-- The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the retention floor.
+-- expiring marks a value past the text retention of its project (the sweep's rule, by the database clock): the
+-- caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
+-- the coalesce keeps the row and the scan from breaking.
+WITH retention AS (
+  SELECT p.text_retention_days FROM project p WHERE p.tenant_id = @tenant_id AND p.id = @project_id
+)
+SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."position", t.key, t.value, t.bytes,
+       t.truncated, t.received_at, t.expired_at,
+       coalesce(t.value IS NOT NULL AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
+       now()::timestamptz AS read_at
+FROM span_text t
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+  AND t.id > @after AND t.seq <= @cut AND t.received_at >= @received_from
+ORDER BY t.id
+LIMIT @row_limit;

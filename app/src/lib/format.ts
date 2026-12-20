@@ -1,7 +1,7 @@
 /** Display helpers for the data views. Every time of day renders in the viewer's zone and says which (see `#shared/format-time`). */
 
 import { displayName, type DisplayName } from "#shared/display-name";
-import type { VersionFacts } from "#shared/lineage";
+import type { AnalyticsVersionFacts as VersionFacts } from "@/generated/api/types.gen";
 
 export {
   formatClock,
@@ -49,11 +49,35 @@ function msBetween(from: string | null, to: string | null): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** `1.2 s` or `340 ms` between two ISO 8601 times; null when either is missing, empty or invalid. */
-function formatDuration(from: string | null, to: string | null): string | null {
-  const ms = msBetween(from, to);
-  if (ms === null) return null;
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+/** How `formatMs` writes a duration; every field is optional. */
+export interface MsOptions {
+  /** Decimals of a value in seconds (default 1). */
+  seconds?: number;
+  /** Below one second: decimals of the milliseconds, or `"round"` for whole ones; omitted prints the number as it is. */
+  millis?: number | "round";
+  /** Decimals of a value between 0 and 1 ms (default: as `millis`). */
+  subMillis?: number;
+  /** From a minute on write `2 min 5 s`. */
+  minutes?: boolean;
+}
+
+/** Elapsed time of a timeline: `0.25 ms`, `12.5 ms`, `775 ms`, `1.24 s` (trailing zeros are dropped). */
+export const MS_ELAPSED: MsOptions = { seconds: 2, millis: 2, subMillis: 3 };
+
+/** Time of a live trace: `340 ms`, `1.2 s`, `2 min 5 s`. */
+export const MS_LIVE: MsOptions = { millis: "round", minutes: true };
+
+/** A duration in milliseconds for people: `340 ms` or `1.2 s`; `options` change the digits (at most) and the minutes. */
+export function formatMs(ms: number, options: MsOptions = {}): string {
+  const { seconds = 1, millis, subMillis = millis, minutes = false } = options;
+  if (minutes && ms >= 60_000) {
+    const s = Math.round(ms / 1000);
+    return `${Math.floor(s / 60)} min ${s % 60} s`;
+  }
+  if (ms >= 1000) return `${Number((ms / 1000).toFixed(seconds))} s`;
+  const digits = ms > 0 && ms < 1 ? subMillis : millis;
+  if (digits === undefined) return `${ms} ms`;
+  return `${digits === "round" ? Math.round(ms) : Number(ms.toFixed(digits))} ms`;
 }
 
 /**
@@ -66,7 +90,7 @@ export function formatSpan(
 ): string | null {
   const ms = msBetween(from, to);
   if (ms === null || ms < 0) return null;
-  return ms < 60_000 ? formatDuration(from, to) : formatSeconds(ms / 1000);
+  return ms < 60_000 ? formatMs(ms) : formatSeconds(ms / 1000);
 }
 
 /**
@@ -96,6 +120,11 @@ export function formatPerTurn(perTurn: number): string {
 /** Mark of a span status, or null: only a failed call (`error`) is marked; `ok` and `unset` are not. */
 export function statusLabel(status: string | null): string | null {
   return status === "error" ? "Failed" : null;
+}
+
+/** Span status as shown: the OTel value, with `unset` read as "not set". */
+export function spanStatusText(status: string): string {
+  return status === "unset" ? "not set" : status;
 }
 
 /** Tooltip of the mark of a span status; undefined when it has no mark. */
@@ -151,7 +180,20 @@ export function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
+/** `3 chunks`, `1 chunk` for a free-text noun (a kind): a word that already ends in "s" stays as it is. */
+export function countOf(n: number, noun: string): string {
+  return plural(n, noun, noun.endsWith("s") ? noun : undefined);
+}
+
 /** `1 step`, `2 steps`; pass `many` for an irregular plural. */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** The words of each observer level (the slug is the wire value). */
+export const OBSERVER_LEVEL_LABEL: Readonly<
+  Record<"versions-only" | "content-hashes", string>
+> = {
+  "versions-only": "versions only",
+  "content-hashes": "content hashes",
+};

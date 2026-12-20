@@ -6,7 +6,7 @@ defineProps<{ note: string | null }>();
 <template>
   <p
     v-if="note !== null"
-    class="mb-4 rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground"
+    class="rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground"
     data-testid="window-note"
   >
     {{ note }}

@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { postTraces } from "../integration/harness.ts";
+import { postTraces, shiftFixtureToNow } from "./support/harness.ts";
 import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 async function choose(
@@ -30,6 +30,9 @@ async function pickToday(page: Page) {
   await expect(page).toHaveURL(/[?&]from=/);
   await expect(page.getByTestId("trace-row").first()).toBeVisible();
 }
+
+/** The span the URL selects in the trace split (`?span=`). */
+const spanOfUrl = (page: Page) => new URL(page.url()).searchParams.get("span");
 
 async function noHorizontalOverflow(page: Page) {
   expect(
@@ -143,7 +146,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
 }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 720 });
-  const tenant = await seed.ingestedTenant("ctxobs");
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
   const [counts] = await admin<
     { evidence: number; projected: number; traces: number }[]
   >`
@@ -153,9 +158,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       count(*)::int as projected, count(distinct trace_id)::int as traces
     from span where tenant_id = ${tenant.tenantId}
       and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}`;
-  expect(counts!.evidence).toBeGreaterThan(0);
-  expect(counts!.projected).toBeGreaterThan(0);
-  expect(counts!.traces).toBeGreaterThan(10);
+  expect(counts.evidence).toBeGreaterThan(0);
+  expect(counts.projected).toBeGreaterThan(0);
+  expect(counts.traces).toBeGreaterThan(10);
   const [chosen] = await admin<
     {
       trace_id: string;
@@ -184,10 +189,11 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await expect(page).toHaveTitle(/Traces · prod · ctxflow/);
   await expect(page.getByTestId("trace-tab-traces")).toBeVisible();
   await expect(page.getByTestId("trace-tab-spans")).toBeVisible();
-  await expect(page.getByText(/^Received .+ – .+/)).toBeVisible();
+  // The window the selector says it covers (its tooltip holds the dates).
+  await expect(page.getByTestId("range-picker")).toHaveAttribute("title", /\d/);
   const firstWindowText = await page
-    .getByText(/^Received .+ – .+/)
-    .textContent();
+    .getByTestId("range-picker")
+    .getAttribute("title");
 
   const isTraceResponse = (url: string) =>
     new URL(url).pathname ===
@@ -237,8 +243,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   expect.soft(traceRequestUrls.length).toBe(requestsBeforeNewer);
   page.off("request", observeTrace);
   expect
-    .soft(await page.getByText(/^Received .+ – .+/).textContent())
+    .soft(await page.getByTestId("range-picker").getAttribute("title"))
     .toBe(firstWindowText);
+  await expect(page.getByTestId("trace-pinned-window")).toHaveCount(0);
   for (const field of [
     "name",
     "service",
@@ -282,23 +289,18 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     "data-direction",
     "asc",
   );
-  await expect(page.getByTestId("trace-sort")).toHaveValue("name_asc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "name_asc",
+  );
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await nameHeader.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/[?&]sort=name_desc/);
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await expect(page.getByTestId("sort-icon-trace-name")).toHaveAttribute(
     "data-direction",
@@ -311,13 +313,12 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await page.getByTestId("sort-header-trace-spans").click();
   await expect(page).toHaveURL(/[?&]sort=spans_desc/);
   await expect(page).not.toHaveURL(/[?&](cursor|windowFrom|windowTo)=/);
-  await expect(page.getByTestId("trace-sort")).toHaveValue("spans_desc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "spans_desc",
+  );
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   const spanRequests: string[] = [];
   const observeSpan = (request: import("@playwright/test").Request) => {
@@ -347,38 +348,38 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     "data-direction",
     "asc",
   );
-  await expect(page.getByTestId("trace-sort")).toHaveValue("status_asc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "status_asc",
+  );
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await page.getByTestId("sort-header-span-status").click();
-  await expect(page.getByTestId("trace-sort")).toHaveValue("status_desc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "status_desc",
+  );
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await page.getByTestId("sort-header-span-duration").click();
   await page.getByTestId("sort-header-span-duration").click();
-  await expect(page.getByTestId("trace-sort")).toHaveValue("duration_asc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "duration_asc",
+  );
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await page.getByTestId("sort-header-span-name").click();
   await expect(page).toHaveURL(/[?&]sort=name_asc/);
   await page.getByTestId("trace-tab-traces").click();
   await expect(page).toHaveURL(/[?&]sort=name_asc/);
-  await expect(page.getByTestId("trace-sort")).toHaveValue("name_asc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "name_asc",
+  );
   const explorerPath = `/projects/${tenant.projectId}/environments/${tenant.environmentId}/traces`;
   const queryRequests: string[] = [];
   const observeRequest = (request: import("@playwright/test").Request) => {
@@ -423,8 +424,8 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   ]) {
     await page.getByTestId("range-picker").click();
     await page.getByTestId("range-custom").click();
-    await page.getByTestId("range-from").fill(from!);
-    await page.getByTestId("range-to").fill(to!);
+    await page.getByTestId("range-from").fill(from);
+    await page.getByTestId("range-to").fill(to);
     const before = queryRequests.length;
     await expect.soft(page.getByTestId("range-apply")).toBeDisabled();
     if (to) {
@@ -478,7 +479,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       return (
         received.length === 10 &&
         received.every((date): date is string => date !== null) &&
-        received.every((date, i) => i === 0 || date! >= received[i - 1]!)
+        received.every((date, i) => i === 0 || date >= received[i - 1])
       );
     })
     .toBe(true);
@@ -487,6 +488,10 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await expect(
     page.getByTestId("sidebar").locator("xpath=ancestor::*[@data-state][1]"),
   ).toHaveAttribute("data-state", "expanded");
+  // From `md` the filters sit in the toolbar; below it they are in the Filters sheet.
+  await expect(page.getByTestId("trace-filter-q")).toBeVisible();
+  await expect(page.getByTestId("trace-filters-open")).toHaveCount(0);
+  await page.setViewportSize({ width: 700, height: 900 });
   await expect(page.getByTestId("trace-filters-open")).toBeVisible();
   await page.getByTestId("trace-filters-open").click();
   await expect(page.getByTestId("trace-filters-sheet")).toBeVisible();
@@ -496,7 +501,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   ]) {
     const input = page.getByTestId(`trace-filter-${field}`);
     await expect(input).toBeVisible();
-    await input.fill(value!);
+    await input.fill(value);
     expect(
       await input.evaluate((element) => {
         const input = element as HTMLInputElement;
@@ -530,6 +535,8 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await page.getByTestId("trace-filters-open").click();
   await page.getByTestId("trace-filters-reset").click();
   await expect(page.getByTestId("trace-filters-sheet")).not.toBeVisible();
+  // Between `md` and `lg` the rows are cards with every field, as below `md`.
+  await page.setViewportSize({ width: 768, height: 900 });
   await choose(page.getByTestId("trace-limit"), page, "10", "10");
   await expect(page.getByTestId("sort-header-trace-name")).not.toBeVisible();
   await expect(page.getByTestId("trace-sort")).toBeVisible();
@@ -539,7 +546,10 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     "name_asc",
     "Trace name A–Z",
   );
-  await expect(page.getByTestId("trace-sort")).toHaveValue("name_asc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "name_asc",
+  );
   await expect(page.getByTestId("pagination-older")).toBeEnabled();
   await page.getByTestId("pagination-older").click();
   await expect(page.getByTestId("pagination-newer")).toBeEnabled();
@@ -587,30 +597,37 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await page.getByTestId("trace-tab-traces").click();
   await expect(page).not.toHaveURL(/[?&]tab=spans/);
   await expect(page.getByTestId("trace-row").first()).toBeVisible();
-  await page.getByTestId("trace-filter-q").fill(chosen!.trace_id);
+  await page.getByTestId("trace-filter-q").fill(chosen.trace_id);
   await page.getByTestId("trace-filters-apply").click();
   await expect(page.getByTestId("trace-row")).toHaveCount(1);
   await expect(page.getByTestId("trace-row").first()).toHaveAttribute(
     "data-trace-ref",
-    chosen!.trace_ref,
+    chosen.trace_ref,
   );
   await page.getByTestId("trace-filters-reset").click();
   await page.getByTestId("trace-tab-spans").click();
   await expect(page).toHaveURL(/[?&]tab=spans/);
-  await page.getByTestId("trace-filter-service").fill(chosen!.service_name);
-  await page.getByTestId("trace-filter-q").fill(chosen!.span_id);
+  await page.getByTestId("trace-filter-service").fill(chosen.service_name);
+  await page.getByTestId("trace-filter-q").fill(chosen.span_id);
   await page.getByTestId("trace-filters-apply").click();
   const row = page
     .getByTestId("span-row")
     .filter({ has: page.getByTestId("span-link") });
   await expect(row).toHaveCount(1);
-  await expect(row).toHaveAttribute("data-span-ref", chosen!.span_ref);
+  await expect(row).toHaveAttribute("data-span-ref", chosen.span_ref);
   await row.getByTestId("span-link").click();
   await expect(page).toHaveURL(
-    new RegExp(`/traces/${chosen!.trace_ref}.*#span-${chosen!.span_ref}$`),
+    (url) =>
+      url.pathname.endsWith("/traces") &&
+      url.searchParams.get("trace") === chosen.trace_ref &&
+      url.searchParams.get("span") === chosen.span_ref,
   );
-  expect(page.url()).not.toContain(chosen!.trace_id);
-  expect(page.url()).not.toContain(chosen!.span_id);
+  // The link carries opaque refs; the raw ids stay only in the search filter the user typed.
+  const opened = new URL(page.url()).searchParams;
+  for (const key of ["trace", "span"]) {
+    expect(opened.get(key)).not.toContain(chosen.trace_id);
+    expect(opened.get(key)).not.toContain(chosen.span_id);
+  }
   await expect(page.getByTestId("trace-detail")).toBeVisible();
   await expect(page.getByText("Observed trace", { exact: true })).toBeVisible();
   await expect(
@@ -618,37 +635,37 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       "This view shows received spans; it does not infer completeness.",
     ),
   ).toBeVisible();
-  await expect(page.getByTestId("span-detail")).toContainText(chosen!.name);
+  await expect(page.getByTestId("span-detail")).toContainText(chosen.name);
   const nodes = page.getByTestId("trace-tree-node");
   expect(await nodes.count()).toBeGreaterThanOrEqual(2);
   const selected = page.locator(
     '[data-testid="trace-tree-node"][aria-current="true"]',
   );
   await expect(selected).toHaveCount(1);
-  const selectedRef = chosen!.span_ref;
+  const selectedRef = chosen.span_ref;
   const another = page
     .locator('[data-testid="trace-tree-node"]:not([aria-current="true"])')
     .first();
   await another.click();
-  await expect
-    .poll(() => new URL(page.url()).hash)
-    .not.toBe(`#span-${selectedRef}`);
+  await expect.poll(() => spanOfUrl(page)).not.toBe(selectedRef);
   await expect(selected).toHaveCount(1);
-  const secondRef = new URL(page.url()).hash.replace(/^#span-/, "");
+  const secondRef = spanOfUrl(page) ?? "";
   expect(secondRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
   const [second] = await admin<{ name: string }[]>`
     select name from span where tenant_id = ${tenant.tenantId}
       and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}
-      and trace_id = ${chosen!.trace_id} and span_ref = ${secondRef}`;
+      and trace_id = ${chosen.trace_id} and span_ref = ${secondRef}`;
   expect(second).toBeTruthy();
-  await expect(page.getByTestId("span-detail")).toContainText(second!.name);
+  await expect(page.getByTestId("span-detail")).toContainText(second.name);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId("trace-tree")).toBeVisible();
   await expect(page.getByTestId("span-detail")).toBeVisible();
   await noHorizontalOverflow(page);
-  await page.getByTestId("back-to-traces").click();
-  await expect(page.getByTestId("trace-explorer")).toBeVisible();
+  // Below `md` the detail takes the whole area behind a Back button (the close button is for `md` up).
+  await page.getByTestId("split-back").click();
+  await expect(page.getByTestId("trace-detail")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]trace=/);
   await expect(page.getByTestId("trace-filters-open")).toBeVisible();
   await expect(page.getByTestId("trace-sort")).toBeVisible();
   await choose(
@@ -659,11 +676,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   );
   await expect(page).toHaveURL(/[?&]sort=service_asc/);
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await page.getByTestId("trace-filters-open").click();
   await expect(page.getByTestId("trace-filters-sheet")).toBeVisible();
@@ -731,12 +744,12 @@ test("a user explores received traces and spans on desktop and mobile", async ({
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(
-    `${explorerPath}/${ganttRef}#span-${byName.get("gantt.root")!.span_ref}`,
+    `${explorerPath}?trace=${ganttRef}&span=${byName.get("gantt.root")!.span_ref}`,
   );
   const timeline = page.getByTestId("trace-timeline");
   await expect(timeline).toBeVisible();
   await expect(page.getByTestId("trace-timeline-extent")).toContainText(
-    "100.00 ms",
+    "100 ms",
   );
   const timelineRows = timeline.getByTestId("trace-timeline-row");
   await expect(timelineRows).toHaveCount(7);
@@ -769,10 +782,10 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   }
   await expect(
     rowOf("gantt.tool").getByTestId("trace-timeline-duration"),
-  ).toHaveText("0.250 ms");
+  ).toHaveText("0.25 ms");
   await expect(
     rowOf("gantt.instant").getByTestId("trace-timeline-duration"),
-  ).toHaveText("0.00 ms");
+  ).toHaveText("0 ms");
   await expect(rowOf("gantt.generate")).toContainText("Error");
   await expect(rowOf("gantt.generate")).toContainText("gantt-service");
   // Bars sit on the axis in proportion to real offsets and durations (100 ms extent).
@@ -817,8 +830,8 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   // Selection stays in step across timeline, tree, URL hash and metadata.
   await rowOf("gantt.generate").click();
   await expect
-    .poll(() => new URL(page.url()).hash)
-    .toBe(`#span-${byName.get("gantt.generate")!.span_ref}`);
+    .poll(() => spanOfUrl(page))
+    .toBe(byName.get("gantt.generate")!.span_ref);
   await expect(rowOf("gantt.generate")).toHaveAttribute("aria-current", "true");
   await expect(
     page.locator('[data-testid="trace-tree-node"][aria-current="true"]'),
@@ -827,8 +840,8 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await rowOf("gantt.no-end").focus();
   await page.keyboard.press("Enter");
   await expect
-    .poll(() => new URL(page.url()).hash)
-    .toBe(`#span-${byName.get("gantt.no-end")!.span_ref}`);
+    .poll(() => spanOfUrl(page))
+    .toBe(byName.get("gantt.no-end")!.span_ref);
   await expect(page.getByTestId("span-detail")).toContainText("gantt.no-end");
   await page
     .locator('[data-testid="trace-tree-node"][title="gantt.tool"]')
@@ -932,7 +945,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     ]);
 
     await page.goto(
-      `${envPath}/traces/${step?.trace_ref}#span-${step?.span_ref}`,
+      `${envPath}/traces?trace=${step?.trace_ref}&span=${step?.span_ref}`,
     );
     await expect(selectedRow).toHaveAttribute(
       "data-span-ref",
@@ -944,13 +957,15 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     );
     await page.getByTestId("span-run-link").click();
     await expect(page).toHaveURL(`${envPath}/pipelines/${step?.run_ref}`);
+    await page.getByTestId("panel-tab-executions").click();
     await page.getByTestId("step-group-toggle").click();
     await page.getByTestId("step-toggle").click();
     await page.getByTestId("step-span-link").click();
     await expect(page).toHaveURL(
       (url) =>
-        url.pathname === `${envPath}/traces/${step?.trace_ref}` &&
-        url.hash === `#span-${step?.span_ref}`,
+        url.pathname === `${envPath}/traces` &&
+        url.searchParams.get("trace") === step?.trace_ref &&
+        url.searchParams.get("span") === step?.span_ref,
     );
     await expect(selectedRow).toHaveAttribute(
       "data-span-ref",
@@ -999,7 +1014,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     expect(asked.spans).toHaveLength(plain.spans.length);
 
     await page.goto(
-      `${envPath}/traces/${last?.trace_ref}#span-${last?.span_ref}`,
+      `${envPath}/traces?trace=${last?.trace_ref}&span=${last?.span_ref}`,
     );
     await expect(page.getByTestId("trace-truncated")).toBeVisible();
     await expect(selectedRow).toHaveAttribute(
@@ -1030,7 +1045,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     expect(call?.span_ref).toBeTruthy();
     await expect(row.getByTestId("action-span-link")).toHaveAttribute(
       "href",
-      `${envPath}/traces/${call?.trace_ref}#span-${call?.span_ref}`,
+      `${envPath}/traces?trace=${call?.trace_ref}&span=${call?.span_ref}`,
     );
 
     await row.getByTestId("action-turn-link").click();
@@ -1046,7 +1061,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
         .getByTestId("call-row")
         .filter({ has: open })
         .locator(
-          `[data-testid="call-span-link"][href$="#span-${call?.span_ref}"]`,
+          `[data-testid="call-span-link"][href$="&span=${call?.span_ref}"]`,
         ),
     ).toHaveCount(1);
 
@@ -1058,8 +1073,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       .click();
     await expect(page).toHaveURL(
       (url) =>
-        url.pathname === `${envPath}/traces/${call?.trace_ref}` &&
-        url.hash === `#span-${call?.span_ref}`,
+        url.pathname === `${envPath}/traces` &&
+        url.searchParams.get("trace") === call?.trace_ref &&
+        url.searchParams.get("span") === call?.span_ref,
     );
     await expect(selectedRow).toHaveAttribute(
       "data-span-ref",
@@ -1069,4 +1085,78 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       call?.name ?? "",
     );
   });
+});
+
+test("a trace opens in a split above the list, by click, by link and by the old URL", async ({
+  page,
+  context,
+  seed,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  const explorer = `/projects/${tenant.projectId}/environments/${tenant.environmentId}/traces`;
+  await page.goto(explorer);
+  const rows = page.getByTestId("trace-row");
+  await expect(rows.first()).toBeVisible();
+  await expect(page.getByTestId("trace-detail")).toHaveCount(0);
+
+  // A click opens the split: the detail is above the list and its row is the current one.
+  const ref = (await rows.first().getAttribute("data-trace-ref")) ?? "";
+  await rows.first().getByTestId("trace-link").click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("trace") === ref);
+  await expect(page.getByTestId("trace-detail")).toBeVisible();
+  await expect(page.getByTestId("trace-timeline")).toBeVisible();
+  await expect(page.getByTestId("span-detail")).toBeVisible();
+  await expect(
+    page.locator(`[data-testid="trace-row"][data-trace-ref="${ref}"]`),
+  ).toHaveAttribute("aria-current", "true");
+  const above = await page.evaluate(() => {
+    const detail = document
+      .querySelector('[data-testid="trace-detail"]')!
+      .getBoundingClientRect();
+    const list = document
+      .querySelector('[data-testid="trace-list"]')!
+      .getBoundingClientRect();
+    return detail.bottom <= list.top + 1;
+  });
+  expect(above).toBe(true);
+
+  // Selecting a span puts it in the URL.
+  await page.locator('[data-testid="trace-tree-node"]').nth(1).click();
+  await expect.poll(() => spanOfUrl(page)).not.toBeNull();
+  const pickedSpan = spanOfUrl(page) ?? "";
+
+  // The close button removes the trace from the URL and the detail from the page.
+  await page.getByTestId("back-to-traces").click();
+  await expect(page.getByTestId("trace-detail")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&](trace|span)=/);
+  await expect(
+    page.locator('[data-testid="trace-row"][aria-current="true"]'),
+  ).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByTestId("trace-detail")).toBeVisible();
+
+  // A deep link opens it directly.
+  await page.goto(`${explorer}?trace=${ref}`);
+  await expect(page.getByTestId("trace-detail")).toBeVisible();
+  await expect(page.getByTestId("trace-row").first()).toBeVisible();
+
+  // The old URL of a trace redirects to the split, keeping its span.
+  await page.goto(`${explorer}/${ref}`);
+  await expect(page).toHaveURL(
+    (url) => url.pathname === explorer && url.searchParams.get("trace") === ref,
+  );
+  await expect(page.getByTestId("trace-detail")).toBeVisible();
+  // An old link with a span (`#span-<ref>`) keeps the span.
+  await page.goto(`${explorer}/${ref}#span-${pickedSpan}`);
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get("trace") === ref &&
+      url.searchParams.get("span") === pickedSpan,
+  );
+  await expect(page.getByTestId("span-detail")).toBeVisible();
 });

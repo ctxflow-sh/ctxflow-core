@@ -9,41 +9,59 @@
 import { ref, computed, watch } from "vue";
 import { RouterLink } from "vue-router";
 import {
+  Blocks,
   CircleCheck,
   CircleHelp,
   CircleX,
   Database,
   FileClock,
+  FileText,
+  Hash,
   Hourglass,
   MessagesSquare,
+  Package,
   Split,
   Trash2,
   Undo2,
 } from "@lucide/vue";
 import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
-import {
-  LINK_REASON_TEXT,
-  type ProvenanceGraph,
-  type StepNode,
-  type VersionState,
-} from "#shared/provenance";
+import { LINK_REASON_TEXT } from "#shared/provenance";
 import CopyId from "@/components/app/CopyId.vue";
-import GraphCanvas from "@/components/views/GraphCanvas.vue";
+import GraphLegend from "@/components/views/GraphLegend.vue";
+import GraphNodeCard from "@/components/views/GraphNodeCard.vue";
+import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import { Button } from "@/components/ui/button";
+import { useMovedLayout } from "@/composables/useMovedLayout";
 import { formatDateTime } from "@/lib/format";
+import { moveNodes } from "@/lib/graph-layout";
+import {
+  EDGE_LABEL,
+  EDGE_MATCHED,
+  EDGE_STROKE,
+  NODE_LOOK,
+  type LegendItem,
+  type NodeLook,
+} from "@/lib/graph-style";
 import {
   artifactName,
   artifactVersion,
+  COLUMN_PITCH,
   layoutProvenance,
   projectProvenance,
   type ProvEdge,
   type ProvNode,
   type ProvState,
 } from "@/lib/provenance-graph";
-import { TONE_TEXT } from "@/lib/state-tone";
 import { displayName } from "#shared/display-name";
 import type { useProvenanceGraph } from "@/composables/useProvenanceGraph";
+import type {
+  AnalyticsArtifactNodeBody,
+  AnalyticsStepNode as StepNode,
+  AnalyticsProvenanceGraph as ProvenanceGraph,
+} from "@/generated/api/types.gen";
+
+type VersionState = AnalyticsArtifactNodeBody["versionState"];
 
 const props = defineProps<{
   graph: ProvenanceGraph;
@@ -52,20 +70,29 @@ const props = defineProps<{
   runTo: (runRef: string) => string;
   /** The reader's moves over the graph (depth, groups, re-centring): the owner reads, this only asks. */
   chain: ReturnType<typeof useProvenanceGraph>;
-  /** Leave out the numbered step list below the graph: the run page has its own steps section. */
-  hideSteps?: boolean;
 }>();
 
-/** Phone width (Tailwind `sm`): the graph turns vertical. Only once mounted, so SSR and the first render agree. */
+/** Phone width (Tailwind `sm`): the graph turns vertical. Only once mounted, so the first render and the render after mount agree. */
 const mounted = useMounted();
 const phoneQuery = useMediaQuery("(max-width: 639px)");
 const orientation = computed(() =>
   mounted.value && phoneQuery.value ? "vertical" : "horizontal",
 );
 const model = computed(() => projectProvenance(props.graph));
-function build(room: number) {
-  return layoutProvenance(model.value, orientation.value, room);
-}
+/** Smallest zoom of the first view: the chain starts at its first node, top left, and is panned from there. */
+const FIT_MIN_ZOOM = 0.8;
+/** The canvas takes the height of the chain, between the least and half of the window. */
+const HEIGHT = { min: 176, maxViewport: 0.5 } as const;
+const {
+  build,
+  onMove,
+  reset: resetMoves,
+  moved,
+} = useMovedLayout<ProvNode, ProvEdge>(
+  () => layoutProvenance(model.value, orientation.value),
+  (layout, places) => moveNodes(layout, places, COLUMN_PITCH),
+  [model, orientation],
+);
 
 const ICON: Record<ProvState, Component> = {
   current: CircleCheck,
@@ -79,33 +106,61 @@ const ICON: Record<ProvState, Component> = {
   open: Hourglass,
   turn: MessagesSquare,
 };
-const LOOK: Record<ProvState, string> = {
-  current: "border-success/60",
-  replaced:
-    "border-warning bg-warning/5 shadow-[0_0_0_2px_var(--card),0_0_0_3px_var(--warning)]",
-  deleted:
-    "border-warning bg-warning/5 shadow-[0_0_0_2px_var(--card),0_0_0_3px_var(--warning)]",
-  unknown: "border-dashed border-muted-foreground/50",
-  ambiguous: "border-dashed border-muted-foreground/70",
-  ok: "border-border",
-  failed: "border-destructive bg-destructive/5",
-  retried: "border-border",
-  open: "border-border",
-  turn: "border-border",
+const LOOK: Record<ProvState, NodeLook> = {
+  current: "plain",
+  replaced: "attention",
+  deleted: "attention",
+  unknown: "unclear",
+  ambiguous: "unclear",
+  ok: "plain",
+  failed: "failed",
+  retried: "plain",
+  open: "plain",
+  turn: "plain",
 };
-/** Steps are pills. */
-const look = (n: ProvNode): string =>
-  `${LOOK[n.state]} ${n.kind === "step" ? "rounded-full!" : ""}`;
+const look = (n: ProvNode): string => NODE_LOOK[LOOK[n.state]];
+/** The icon of the kind of an artifact, before its name: a step has only its status icon. */
+const KIND_ICON: Record<string, Component> = {
+  document: FileText,
+  chunk: Blocks,
+  record: Database,
+  "": Hash,
+};
+const kindIconOf = (n: ProvNode): Component | null =>
+  n.source.type === "artifact" ? (KIND_ICON[n.source.kind] ?? Package) : null;
+const LEGEND: LegendItem[] = [
+  { label: "step", state: { icon: CircleCheck, tone: "ok", look: "plain" } },
+  {
+    label: "item (document, chunk, record…)",
+    state: { icon: CircleCheck, tone: "ok", look: "plain", kind: FileText },
+  },
+  { label: "declared", line: "solid" },
+  { label: "matched", line: "matched" },
+  { label: "not observed", line: "dotted" },
+  { label: "current", state: { icon: CircleCheck, tone: "ok", look: "plain" } },
+  {
+    label: "replaced or deleted",
+    state: { icon: FileClock, tone: "attention", look: "attention" },
+  },
+  {
+    label: "unknown",
+    state: { icon: CircleHelp, tone: "neutral", look: "unclear" },
+  },
+  {
+    label: "unclear (several match)",
+    state: { icon: Split, tone: "neutral", look: "unclear" },
+  },
+  { label: "failed", state: { icon: CircleX, tone: "failed", look: "failed" } },
+];
 const iconOf = (n: ProvNode): Component => ICON[n.state];
 
 function edgeClass(e: ProvEdge): string {
   const s = e.source;
-  if (s.ended === "failed") return "stroke-destructive";
-  if (s.confidence === "unobserved")
-    return "stroke-muted-foreground/70 [stroke-dasharray:2_6] [stroke-linecap:round]";
+  if (s.ended === "failed") return EDGE_STROKE.failed;
+  if (s.confidence === "unobserved") return EDGE_STROKE.dotted;
   if (s.confidence === "matched" || s.match === "ambiguous")
-    return "stroke-muted-foreground/70 [stroke-dasharray:6_4]";
-  return "stroke-muted-foreground/70";
+    return EDGE_MATCHED;
+  return EDGE_STROKE.data;
 }
 const edgeAttrs = (e: ProvEdge) => ({
   "data-kind": e.source.kind,
@@ -213,12 +268,20 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
       {{ model.summary }}
     </p>
 
-    <GraphCanvas
+    <LazyFlowCanvas
       ref="canvas"
       :build="build"
       :label="`Provenance chain: ${model.summary}`"
-      scroll-label="Provenance chain, scrolls sideways (arrow keys)"
       testid="provenance-graph"
+      :fit-min-zoom="FIT_MIN_ZOOM"
+      :height="HEIGHT"
+      scrolls-page
+      controls
+      :minimap="orientation === 'horizontal'"
+      background
+      arrows
+      draggable
+      :moved="moved"
       :pressable="pressable"
       :look="look"
       :href-of="hrefOf"
@@ -226,104 +289,42 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
       :edge-class="edgeClass"
       :edge-attrs="edgeAttrs"
       :node-attrs="nodeAttrs"
-      label-class="text-muted-foreground"
-      class="lg-root"
+      :label-class="EDGE_LABEL"
       @press="press"
+      @move="onMove"
+      @reset-layout="resetMoves"
     >
       <template #node="{ node: n }">
-        <span class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
-          <component
-            :is="iconOf(n)"
-            :class="['size-3.5 shrink-0', TONE_TEXT[n.tone]]"
-            aria-hidden="true"
-          />
-          <Database
-            v-if="n.record"
-            class="size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <span
-            :class="[
-              'min-w-0 truncate',
-              n.state === 'retried' ? 'text-muted-foreground' : '',
-            ]"
-            aria-hidden="true"
-            >{{ n.label }}</span
-          >
-        </span>
-        <span
-          v-if="n.sub"
-          class="min-w-0 truncate text-xs text-muted-foreground"
-          aria-hidden="true"
-          >{{ n.sub }}</span
+        <GraphNodeCard
+          :icon="iconOf(n)"
+          :tone="n.tone"
+          :label="n.label"
+          :sub="n.sub"
+          :muted="n.state === 'retried'"
         >
+          <template #lead>
+            <component
+              :is="kindIconOf(n)"
+              v-if="kindIconOf(n)"
+              class="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+              data-testid="graph-kind-mark"
+            />
+          </template>
+        </GraphNodeCard>
       </template>
-    </GraphCanvas>
+    </LazyFlowCanvas>
 
-    <ul
-      class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-      data-testid="provenance-legend"
-    >
-      <li class="flex items-center gap-1.5">
-        <svg class="h-2 w-6" aria-hidden="true">
-          <line
-            x1="0"
-            y1="4"
-            x2="24"
-            y2="4"
-            class="stroke-muted-foreground"
-            stroke-width="2"
-          /></svg
-        >declared
-      </li>
-      <li class="flex items-center gap-1.5">
-        <svg class="h-2 w-6" aria-hidden="true">
-          <line
-            x1="0"
-            y1="4"
-            x2="24"
-            y2="4"
-            class="stroke-muted-foreground"
-            stroke-width="2"
-            stroke-dasharray="6 4"
-          /></svg
-        >matched
-      </li>
-      <li class="flex items-center gap-1.5">
-        <svg class="h-2 w-6" aria-hidden="true">
-          <line
-            x1="0"
-            y1="4"
-            x2="24"
-            y2="4"
-            class="stroke-muted-foreground"
-            stroke-width="2"
-            stroke-dasharray="2 5"
-            stroke-linecap="round"
-          /></svg
-        >not observed
-      </li>
-      <li class="flex items-center gap-1.5">
-        <span class="size-3 rounded-sm border border-success/60" />current
-      </li>
-      <li class="flex items-center gap-1.5">
-        <span
-          class="size-3 rounded-sm border border-warning shadow-[0_0_0_1px_var(--card),0_0_0_2px_var(--warning)]"
-        />replaced or deleted
-      </li>
-      <li class="flex items-center gap-1.5">
-        <span
-          class="size-3 rounded-sm border border-dashed border-muted-foreground/60"
-        />unknown or unclear
-      </li>
-      <li
+    <GraphLegend :items="LEGEND" testid="provenance-legend">
+      <span
         v-if="hasLoop"
         class="flex items-center gap-1.5"
         data-testid="provenance-loop-note"
       >
-        A curve under two nodes: the step wrote the version it took.
-      </li>
-    </ul>
+        A line that loops back, under or over two nodes: the step wrote the
+        version it took.
+      </span>
+    </GraphLegend>
 
     <div
       class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
@@ -487,7 +488,7 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
     </div>
 
     <ol
-      v-if="!hideSteps && steps.length > 0"
+      v-if="steps.length > 0"
       class="divide-y divide-border rounded-lg border border-border bg-card text-sm"
       data-testid="provenance-steps"
     >

@@ -1,10 +1,13 @@
-/** Shapes and copy helpers shared by the account and data components (release 0.4.0). */
+/** Shapes and copy helpers shared by the account and data components. */
 
 import { plural } from "@/lib/format";
 import type { OrgRole } from "#shared/access";
-
-import type { EndUserSearchResult } from "#shared/end-user-erasure";
-import type { DeleteImpact } from "#shared/purge";
+import type {
+  ErasureSearchBody as EndUserSearchResult,
+  OrganizationsAccountImpactBody,
+  OrganizationsOrganizationImpactBody,
+  PurgeDeleteImpactBody,
+} from "@/generated/api/types.gen";
 
 export { PURGE_GRACE_DAYS } from "#shared/purge";
 
@@ -12,7 +15,18 @@ export { PURGE_GRACE_DAYS } from "#shared/purge";
 export type DeleteScope =
   "project" | "environment" | "organization" | "account";
 
-export type { DeleteImpact };
+/**
+ * What a delete takes with it, whatever the scope: the counts every delete has, plus the ones only an
+ * organization delete (members, invitations) or an account delete (organizations that go with it) adds.
+ */
+export type DeleteImpact = PurgeDeleteImpactBody &
+  Partial<
+    Pick<
+      OrganizationsOrganizationImpactBody,
+      "membersLosingAccess" | "pendingInvitations"
+    >
+  > &
+  Partial<Pick<OrganizationsAccountImpactBody, "alsoDeletesOrganizations">>;
 
 /** Read-only line of a settings section for a role that may not edit it. */
 export const OWNER_OR_ADMIN_ONLY = "Only an owner or an admin can change this.";

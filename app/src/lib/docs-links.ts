@@ -3,35 +3,41 @@
  * signal ids and lineage reason codes to guide URLs.
  */
 import { DOCS, signalGuidePath } from "#shared/docs";
-import type { C4ReasonCode, C6ReasonCode } from "#shared/lineage";
+import type { AnalyticsItemLineageBody } from "@/generated/api/types.gen";
+
+/** A reason code of a lineage verdict: chunk validity or source state. */
+type LineageReasonCode =
+  | AnalyticsItemLineageBody["validityReasonCode"]
+  | AnalyticsItemLineageBody["sourceReasonCode"];
 
 /** Guide URL by lineage reason code. */
-const REASON_GUIDE: Partial<Record<C4ReasonCode | C6ReasonCode, string>> = {
+const REASON_GUIDE: Partial<Record<LineageReasonCode, string>> = {
   no_index_signal: DOCS.ingestion,
   never_observed: DOCS.sourceIdentity,
   no_source_signal: DOCS.ingestion,
   source_not_observed: DOCS.sourceIdentity,
-  source_level_n1: DOCS.sourceIdentity,
+  source_level_versions_only: DOCS.sourceIdentity,
   no_published_hash: DOCS.sourceIdentity,
   no_item_hash: DOCS.sourceIdentity,
 };
 
-/** Guide URL for a linked signal id (`S10`) or a reason code (`no_item_hash`); null when none applies. */
+/** Guide URL for a linked signal id (`source-reads`) or a reason code (`no_item_hash`); null when none applies. */
 export function guideHref(key: string): string | null {
-  if (key === "S9" || key === "S10") return signalGuidePath(key);
+  if (key === "index-writes" || key === "source-reads")
+    return signalGuidePath(key);
   return (REASON_GUIDE as Record<string, string | undefined>)[key] ?? null;
 }
 
 /** A piece of a text; `href` is set on the pieces that are a linked signal id. */
-export interface TextPart {
+interface TextPart {
   text: string;
   href: string | null;
 }
 
 const SIGNAL_TOKEN = /\b(index writes|source reads)\b/gi;
 const SIGNAL_OF_NAME: Record<string, string> = {
-  "index writes": "S9",
-  "source reads": "S10",
+  "index writes": "index-writes",
+  "source reads": "source-reads",
 };
 
 /** Splits `text` so every mention of a signal that has a guide section is a linked piece. */

@@ -1,0 +1,275 @@
+package harness
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// dbLogin holds the fixed logins of the test stack, set explicitly so a developer .env cannot change them.
+var dbLogin = struct{ owner, app, admin string }{owner: "ctxflow", app: "ctxflow_app", admin: "postgres"}
+
+// Directories of the checkout the suite runs in.
+var (
+	// goDir is the go/ module directory.
+	goDir string
+	// repoRoot is the repository root (the parent of go/).
+	repoRoot string
+)
+
+func init() {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		panic("integration: cannot locate the source directory")
+	}
+	goDir = filepath.Dir(filepath.Dir(filepath.Dir(file)))
+	repoRoot = filepath.Dir(goDir)
+}
+
+// Stack is a migrated database of a Postgres cluster, the built binary and the template the tests copy. One Stack serves
+// a whole `go test` run: cmd/itrun makes it once and hands it to every package through Env.
+type Stack struct {
+	// AdminURL, OwnerURL and AppURL reach the cluster (the database in their path is not the run's).
+	AdminURL string
+	OwnerURL string
+	AppURL   string
+	// Bin is the built `ctxflow` binary.
+	Bin string
+	// RunID names the databases of this run: the template (it_run_<id>) and the copies (it_pkg_<id>_*).
+	RunID string
+	// Down drops the databases of the run and releases its lease. It never stops the Postgres container.
+	Down func()
+}
+
+// Env is the environment that makes a test process use this stack without setting it up again.
+func (s *Stack) Env() []string {
+	return []string{
+		"CTXFLOW_IT_ADMIN_URL=" + s.AdminURL, "CTXFLOW_IT_OWNER_URL=" + s.OwnerURL, "CTXFLOW_IT_APP_URL=" + s.AppURL,
+		"CTXFLOW_IT_GO_BIN=" + s.Bin, "CTXFLOW_IT_RUN=" + s.RunID, "CTXFLOW_IT_PREPARED=1",
+	}
+}
+
+// builtBinary is the binary a run builds for itself: no two runs share a file.
+func builtBinary(runID string) string { return filepath.Join(goDir, "bin", "ctxflow-it-"+runID) }
+
+// binaryPath is the prebuilt binary under test: CTXFLOW_IT_GO_BIN (relative to go/).
+func binaryPath() string {
+	name := os.Getenv("CTXFLOW_IT_GO_BIN")
+	if filepath.IsAbs(name) {
+		return name
+	}
+	return filepath.Join(goDir, name)
+}
+
+// compose runs docker compose of the shared project on composeFile.
+func compose(ctx context.Context, composeFile string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "docker", "compose")
+	cmd.Args = append(cmd.Args, "-f", composeFile)
+	cmd.Args = append(cmd.Args, args...)
+	cmd.Dir = filepath.Dir(composeFile)
+	cmd.Stderr = os.Stderr
+	cmd.Env = append(os.Environ(), "COMPOSE_PROJECT_NAME="+sharedProject)
+	out, err := cmd.Output()
+	return string(out), err
+}
+
+// externalURLs reads CTXFLOW_IT_{ADMIN,OWNER,APP}_URL: all three or none.
+func externalURLs() (admin, owner, app string, external bool, err error) {
+	names := []string{"CTXFLOW_IT_ADMIN_URL", "CTXFLOW_IT_OWNER_URL", "CTXFLOW_IT_APP_URL"}
+	var given []string
+	for _, n := range names {
+		if os.Getenv(n) != "" {
+			given = append(given, n)
+		}
+	}
+	switch len(given) {
+	case 0:
+		return "", "", "", false, nil
+	case len(names):
+		return os.Getenv(names[0]), os.Getenv(names[1]), os.Getenv(names[2]), true, nil
+	}
+	return "", "", "", false, fmt.Errorf("set all of %s or none; got only %s", strings.Join(names, ", "), strings.Join(given, ", "))
+}
+
+// goEnv is the environment of `go build`: GOTMPDIR and GOCACHE default under ~/.cache because /tmp may be a
+// small tmpfs (Go does not create its scratch dir).
+func goEnv() ([]string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	env := os.Environ()
+	for _, d := range []struct{ name, dir string }{{"GOTMPDIR", ".cache/go-tmp"}, {"GOCACHE", ".cache/go-build"}} {
+		if os.Getenv(d.name) != "" {
+			continue
+		}
+		if err := root.MkdirAll(d.dir, 0o750); err != nil {
+			return nil, err
+		}
+		env = append(env, d.name+"="+filepath.Join(home, d.dir))
+	}
+	return env, nil
+}
+
+// buildBinary builds the server once with the testbuild tag (the test-only routes). The web app is not bundled (that
+// needs node): the servers serve a placeholder index.html from CTXFLOW_SPA_DIR instead, see writeSPAPlaceholder.
+func buildBinary(ctx context.Context, out string) error {
+	env, err := goEnv()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "go", "build", "-tags", "testbuild", "-o")
+	cmd.Args = append(cmd.Args, out, "./cmd/ctxflow")
+	cmd.Dir = goDir
+	cmd.Env = env
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+// migrate applies the goose migrations to the empty database as the owner role.
+func migrate(ctx context.Context, bin, ownerURL string) error {
+	cmd := exec.CommandContext(ctx, bin, "migrate")
+	cmd.Env = append(os.Environ(), "CTXFLOW_DATABASE_MIGRATION_URL="+ownerURL)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+// SetupStack gives the run its own migrated database in a Postgres cluster, builds the binary and returns the stack.
+// With all three CTXFLOW_IT_{ADMIN,OWNER,APP}_URL variables set (CI) the cluster is that one; with only some of them it
+// fails; with none it is the long-lived compose Postgres of the project ctxflow-it, started here only when it is not
+// running and never stopped. In both cases the run creates its own database it_run_<id>, migrates it and uses it as
+// the template of its package databases, so concurrent runs never share a database. The run holds a lease (an advisory
+// lock of its connection): the databases of runs whose lease is gone (killed hard) are dropped at the next setup.
+// Down drops the databases of the run. A failure, or the cancel of ctx (an interrupt), removes what was created before
+// it returns. CTXFLOW_IT_GO_BIN names a prebuilt binary and skips the build.
+func SetupStack(ctx context.Context) (_ *Stack, err error) {
+	admin, owner, app, external, err := externalURLs()
+	if err != nil {
+		return nil, err
+	}
+	if !external {
+		if admin, owner, app, err = ensureSharedPostgres(ctx); err != nil {
+			return nil, err
+		}
+	}
+	st := &Stack{AdminURL: admin, OwnerURL: owner, AppURL: app, RunID: newRunID()}
+	lease, err := acquireLease(ctx, admin, st.RunID)
+	if err != nil {
+		return nil, fmt.Errorf("lease: %w", err)
+	}
+	st.Down = func() {
+		dropRunDatabases(st.AdminURL, st.RunID)
+		_ = lease.Close(context.Background())
+	}
+	defer func() {
+		if err != nil {
+			st.Down()
+		}
+	}()
+	if err = sweepDeadRuns(ctx, admin); err != nil {
+		return nil, fmt.Errorf("sweep: %w", err)
+	}
+	if err = prepareBinary(ctx, st); err != nil {
+		return nil, err
+	}
+	if err = createRunDatabase(ctx, admin, st.RunID); err != nil {
+		return nil, fmt.Errorf("run database: %w", err)
+	}
+	if err = migrate(ctx, st.Bin, onDatabase(st.OwnerURL, runDBName(st.RunID))); err != nil {
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	return st, nil
+}
+
+// prepareBinary sets st.Bin: the prebuilt binary named by CTXFLOW_IT_GO_BIN, or one built for this run (removed by Down).
+func prepareBinary(ctx context.Context, st *Stack) error {
+	if os.Getenv("CTXFLOW_IT_GO_BIN") == "" {
+		st.Bin = builtBinary(st.RunID)
+		if err := buildBinary(ctx, st.Bin); err != nil {
+			return fmt.Errorf("build: %w", err)
+		}
+		return nil
+	}
+	st.Bin = binaryPath()
+	if _, err := os.Stat(st.Bin); err != nil {
+		return errors.New("CTXFLOW_IT_GO_BIN: " + err.Error())
+	}
+	return nil
+}
+
+// templateDB is the migrated database of the run (it_run_<id>) with no user in it that nothing connects to: every
+// test package and every NewEmptyInstance copies it (a database cannot be copied while anyone is connected to it). Run sets it.
+var templateDB string
+
+// postgresErrorObjectInUse is SQLSTATE 55006: the template database has connections.
+const postgresErrorObjectInUse = "55006"
+
+// copyDatabase makes the database name from the template database source. Two copies at once both read the template,
+// and Postgres allows one session on it: it retries while the template is busy.
+func copyDatabase(adminURL, name, source string) error {
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, onDatabase(adminURL, "postgres"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	stmt := "create database " + pgx.Identifier{name}.Sanitize() + " template " + pgx.Identifier{source}.Sanitize()
+	for attempt := 1; ; attempt++ {
+		_, err = conn.Exec(ctx, stmt)
+		var pgErr *pgconn.PgError
+		if err == nil || !errors.As(err, &pgErr) || pgErr.Code != postgresErrorObjectInUse || attempt >= 80 {
+			return err
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// dropDatabase removes a database, forcing its connections closed.
+func dropDatabase(adminURL, name string) {
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, onDatabase(adminURL, "postgres"))
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	_, _ = conn.Exec(ctx, "drop database if exists "+pgx.Identifier{name}.Sanitize()+" with (force)")
+}
+
+// spaDir is the directory the test servers serve the web app from (CTXFLOW_SPA_DIR).
+var spaDir string
+
+// writeSPAPlaceholder writes a minimal web app (an index.html): the app routes (/oauth/consent, /login...) answer as
+// in production, with the index, without a vite build or node. No integration test asserts on the app itself.
+func writeSPAPlaceholder() (string, error) {
+	dir, err := os.MkdirTemp("", "ctxflow-it-spa-")
+	if err != nil {
+		return "", err
+	}
+	const index = "<!doctype html><html><head><title>ctxflow</title></head><body><div id=\"app\"></div></body></html>\n"
+	return dir, os.WriteFile(filepath.Join(dir, "index.html"), []byte(index), 0o600)
+}
+
+// onDatabase returns the same server URL on another database.
+func onDatabase(rawURL, name string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		panic("integration: bad database URL: " + err.Error())
+	}
+	u.Path = "/" + name
+	return u.String()
+}

@@ -1,0 +1,55 @@
+package ingest
+
+import (
+	"encoding/base64"
+	"math/big"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
+)
+
+// Helpers that give what JavaScript gives, because the stored bytes and the limits depend on it: lengths count
+// UTF-16 code units, and JSON.stringify writes strings its own way.
+
+// base64Std is the standard padded base64 of data.
+func base64Std(data []byte) string { return base64.StdEncoding.EncodeToString(data) }
+
+// wellFormed is `String.prototype.isWellFormed`: no lone surrogate (WTF-8) and no byte that is not UTF-8.
+func wellFormed(s string) bool { return utf8.ValidString(s) }
+
+// jsQuote is JSON.stringify of a string.
+func jsQuote(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size <= 1 {
+			if surrogate, ok := wtf8Surrogate(s[i:]); ok {
+				b.WriteString(`\u` + strconv.FormatInt(int64(surrogate), 16))
+				i += 3
+				continue
+			}
+			b.WriteString("�")
+			i++
+			continue
+		}
+		jsonx.WriteEscaped(&b, r)
+		i += size
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// wtf8Surrogate reads the three bytes of a surrogate code unit written as WTF-8.
+func wtf8Surrogate(s string) (rune, bool) {
+	if len(s) < 3 || s[0] != 0xED || s[1] < 0xA0 || s[1] > 0xBF || s[2] < 0x80 || s[2] > 0xBF {
+		return 0, false
+	}
+	return rune(0xD000) | rune(s[1]&0x3F)<<6 | rune(s[2]&0x3F), true
+}
+
+func itoa(i int) string { return strconv.Itoa(i) }
+
+func bigInt(n int64) *big.Int { return big.NewInt(n) }

@@ -1,3 +1,0 @@
--- A `data.write` record event knows its trace, span and the tool call it ran in: the tool span and an index by trace for the rebuild and the join to the turn. Existing rows keep nulls; the replay of the chain (new adapter versions) fills them.
-ALTER TABLE "source_event" ADD COLUMN "tool_span_ref" text;--> statement-breakpoint
-CREATE INDEX "source_event_trace_idx" ON "source_event" USING btree ("tenant_id","project_id","environment_id","trace_ref") WHERE "source_event"."trace_ref" is not null;

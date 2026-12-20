@@ -17,6 +17,8 @@ import {
   isReloading,
   showLoadError,
 } from "@/lib/chunk-reload";
+import "@/lib/api-client";
+import { queryClient } from "@/lib/query-client";
 import { stashActivationTokenFromAddress } from "@/lib/license-token";
 import { createAppRouter } from "@/router";
 import "@/assets/css/main.css";
@@ -30,24 +32,7 @@ markClientZone();
 const router = createAppRouter();
 installChunkReload(router);
 
-const app = createApp(App)
-  .use(router)
-  // The server's answer is the truth: no automatic retries of a refused request.
-  .use(VueQueryPlugin, {
-    queryClientConfig: {
-      defaultOptions: {
-        // No refetch on focus or reconnect: the analytic reads are heavy and the views say when to read again.
-        queries: {
-          retry: false,
-          refetchOnWindowFocus: false,
-          refetchOnReconnect: false,
-        },
-        // A mutation's variables and result (license keys, activation tokens, API key secrets)
-        // must not outlive the component that sent it: drop it from the cache on unmount.
-        mutations: { gcTime: 0 },
-      },
-    },
-  });
+const app = createApp(App).use(router).use(VueQueryPlugin, { queryClient });
 
 // Mounted once the first navigation (and its guard) ended: before it the route is the start
 // location, which would pick the default layout on a login page.

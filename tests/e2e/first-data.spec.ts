@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
-import { ingestFixtureInto } from "../integration/harness.ts";
-import type { Tenant } from "../integration/seed.ts";
+import { ingestFixtureInto } from "./support/harness.ts";
+import type { Tenant } from "./support/seed.ts";
 import { expect, test } from "./fixtures.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -37,7 +37,7 @@ async function openWaitingThenIngest(
   await page.goto(
     `/projects/${tenant.projectId}/environments/${tenant.environmentId}/usage${query}`,
   );
-  await expect(page.getByTestId("usage-range")).toBeVisible();
+  await expect(page.getByTestId("range-picker")).toBeVisible();
   await expect(page.getByTestId("usage-grid")).toHaveCount(0);
   // Frozen: the poller must not notice the data before the clock has moved on.
   await page.clock.pauseAt(Date.now() + 5_000);

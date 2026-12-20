@@ -10,12 +10,19 @@ import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { toast } from "vue-sonner";
+import EdgePage from "@/components/app/EdgePage.vue";
 import EndUserData from "@/components/app/EndUserData.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { PURGE_GRACE_DAYS } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
-import type { EndUserSearchResult } from "#shared/end-user-erasure";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import {
+  cancelEndUserErasureMutation,
+  eraseEndUserMutation,
+  listEndUserErasuresOptions,
+  searchEndUserMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import type { ErasureSearchBody as EndUserSearchResult } from "@/generated/api/types.gen";
 
 const id = String(useRoute().params.id);
 useTitle("End-user data · ctxflow");
@@ -31,9 +38,7 @@ const cancellingId = ref<string | null>(null);
 // Only owners and admins may list them (the route needs the erase permission).
 const erasuresQuery = useQuery(
   computed(() => ({
-    ...orpc.projectEnvironments.endUsers.erasures.queryOptions({
-      input: { projectId: id },
-    }),
+    ...listEndUserErasuresOptions({ path: { projectId: id } }),
     enabled: canErase.value,
   })),
 );
@@ -47,15 +52,9 @@ async function refreshPending(): Promise<void> {
   await erasuresQuery.refetch();
 }
 
-const searchUser = useMutation(
-  orpc.projectEnvironments.endUsers.search.mutationOptions(),
-);
-const eraseUser = useMutation(
-  orpc.projectEnvironments.endUsers.erase.mutationOptions(),
-);
-const cancelUser = useMutation(
-  orpc.projectEnvironments.endUsers.cancel.mutationOptions(),
-);
+const searchUser = useMutation(searchEndUserMutation());
+const eraseUser = useMutation(eraseEndUserMutation());
+const cancelUser = useMutation(cancelEndUserErasureMutation());
 const searching = computed(() => searchUser.isPending.value);
 const erasing = computed(() => eraseUser.isPending.value);
 const cancelling = computed(() => cancelUser.isPending.value);
@@ -75,7 +74,7 @@ async function attempt<T>(
 
 async function search(userId: string): Promise<void> {
   const found = await attempt(
-    () => searchUser.mutateAsync({ projectId: id, userId }),
+    () => searchUser.mutateAsync({ path: { projectId: id }, body: { userId } }),
     "Could not search for this user.",
   );
   if (found !== null) result.value = found;
@@ -83,7 +82,7 @@ async function search(userId: string): Promise<void> {
 
 async function erase(userId: string): Promise<void> {
   const done = await attempt(
-    () => eraseUser.mutateAsync({ projectId: id, userId }),
+    () => eraseUser.mutateAsync({ path: { projectId: id }, body: { userId } }),
     "Could not erase the data of this user.",
   );
   if (done === null) return;
@@ -96,7 +95,7 @@ async function erase(userId: string): Promise<void> {
 async function cancelErase(userId: string): Promise<void> {
   cancellingId.value = userId;
   const done = await attempt(
-    () => cancelUser.mutateAsync({ projectId: id, userId }),
+    () => cancelUser.mutateAsync({ path: { projectId: id }, body: { userId } }),
     "Could not cancel the erasure.",
   );
   cancellingId.value = null;
@@ -111,32 +110,22 @@ async function cancelErase(userId: string): Promise<void> {
 </script>
 
 <template>
-  <section class="mx-auto flex max-w-3xl flex-col gap-6">
-    <div>
+  <EdgePage data-testid="end-users-page">
+    <ViewHeader title="End-user data" testid="end-users-title">
       <RouterLink
         :to="`/projects/${encodeURIComponent(id)}`"
         class="text-sm text-muted-foreground hover:underline"
-        >Project</RouterLink
+        >Back to project</RouterLink
       >
-      <h1
-        class="text-2xl font-semibold tracking-[-0.02em]"
-        data-testid="end-users-title"
-      >
-        End-user data
-      </h1>
-    </div>
+    </ViewHeader>
     <div
       v-if="noAccess"
-      class="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-12 text-center"
+      class="mx-auto flex max-w-md flex-col items-center gap-2 px-6 py-12 text-center"
       role="status"
       data-testid="end-users-no-access"
     >
-      <span
-        class="flex size-11 items-center justify-center rounded-full border border-border bg-card text-muted-foreground"
-      >
-        <Lock class="size-5" aria-hidden="true" />
-      </span>
-      <h2 class="text-lg font-semibold tracking-[-0.01em]">No access</h2>
+      <Lock class="size-5 text-muted-foreground" aria-hidden="true" />
+      <h2 class="text-base font-semibold">No access</h2>
       <p class="text-sm text-muted-foreground">
         Only an owner or an admin can search or erase end-user data.
       </p>
@@ -157,5 +146,5 @@ async function cancelErase(userId: string): Promise<void> {
       @erase="erase"
       @cancel-erase="cancelErase"
     />
-  </section>
+  </EdgePage>
 </template>

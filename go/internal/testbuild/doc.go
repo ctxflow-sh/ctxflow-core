@@ -1,0 +1,25 @@
+// Package testbuild registers the routes that exist only in the test build.
+//
+// With `-tags testbuild` Register adds the `/api/_test/*` routes the
+// integration suite uses; in a default build Register does nothing and the
+// routes are not compiled in.
+package testbuild
+
+import (
+	"context"
+	"encoding/json"
+)
+
+// Hooks are what the test routes call into: the modules hand them over, so this package imports none of them.
+type Hooks struct {
+	// RunJob runs a background job now, by name (`purge:sweep`), and returns what it reported. It returns jobs.ErrUnknown for another name.
+	RunJob func(ctx context.Context, name string) (json.RawMessage, error)
+	// PurgeIdle returns when no purge sweep kicked by a delete is running or queued.
+	PurgeIdle func(context.Context) error
+	// CIMDDocument registers the metadata document a client id answers with, in place of a fetch over the network.
+	CIMDDocument func(clientID string, document []byte)
+	// RevokeConsent revokes a consent of a user, as the connected apps screen does, with any user id.
+	RevokeConsent func(ctx context.Context, userID, consentID string) error
+	// Entitler gives the entitlements of an organization, for the paid-feature and limit routes.
+	Entitler Entitler
+}

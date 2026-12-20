@@ -7,16 +7,23 @@
  * into pixels for either orientation. Nodes and edges are identified by id (`source_id`,
  * `item_ref`); the name is only the visible label.
  */
-import { DECLARED_SOURCE_ID, type TurnDetail } from "#shared/agent-read";
-import type { C6State } from "#shared/lineage";
-import { edgePath } from "@/lib/graph-canvas";
-import { plural, statusHint, statusLabel } from "@/lib/format";
-import { formatMs, nowVersion, sourceMoved } from "@/lib/turn-view";
+import { DECLARED_SOURCE_ID } from "#shared/agent-read";
+import type {
+  AnalyticsTurnDetailBody as TurnDetail,
+  AnalyticsItemLineageBody,
+} from "@/generated/api/types.gen";
+import type { CanvasLayout, Orientation, PlacedNode } from "@/lib/graph-canvas";
+import { makeBase, measureEpoch, routedLayout } from "@/lib/graph-layout";
+import { formatMs, plural, statusHint, statusLabel } from "@/lib/format";
+import { nowVersion, sourceMoved } from "@/lib/turn-view";
 import type { CallRow, ChunkRow } from "@/lib/turn-view";
 
 type NodeKind =
   "source" | "version" | "chunk" | "record" | "retrieval" | "answer" | "group";
-export type NodeState = C6State | "not_measured" | "failed";
+/** The state of the source of a retrieved item. */
+type SourceState = AnalyticsItemLineageBody["sourceState"];
+
+export type NodeState = SourceState | "not_measured" | "failed";
 
 /** Columns from the source to the answer. */
 const COLUMNS = ["source", "version", "chunk", "retrieval", "answer"] as const;
@@ -44,6 +51,8 @@ export interface GraphNode {
   aria: string;
   /** Chunk nodes: the `item_ref`, the key of the row in the list. */
   ref: string | null;
+  /** The `item_ref` of every chunk the node stands for: its own for a chunk, those of its document for a group. */
+  members: string[];
   /** Source and group nodes of a groupable document: the key to expand or collapse. */
   toggles: string | null;
   expanded: boolean;
@@ -76,8 +85,6 @@ interface LineageGraph {
   hiddenRecords: number;
   /** "3 chunks, 1 stale, 1 unknown": the text of the group and of the toggle. */
   summary: string;
-  /** Some chunk is stale or ambiguous: the graph opens by itself on desktop. */
-  attention: boolean;
 }
 
 interface GraphOptions {
@@ -87,7 +94,7 @@ interface GraphOptions {
   expanded: ReadonlySet<string>;
 }
 
-const SEVERITY: Record<C6State, number> = {
+const SEVERITY: Record<SourceState, number> = {
   current: 0,
   unknown: 1,
   ambiguous: 2,
@@ -95,8 +102,8 @@ const SEVERITY: Record<C6State, number> = {
 };
 
 /** The worst state of a set: stale > ambiguous > unknown > current. */
-function worstState(states: readonly C6State[]): C6State {
-  return states.reduce<C6State>(
+function worstState(states: readonly SourceState[]): SourceState {
+  return states.reduce<SourceState>(
     (w, s) => (SEVERITY[s] > SEVERITY[w] ? s : w),
     "current",
   );
@@ -108,7 +115,7 @@ function cut(text: string): string {
 }
 
 /** One word for a chunk state, as the node says it. */
-function stateWord(state: C6State, deleted: boolean): string {
+function stateWord(state: SourceState, deleted: boolean): string {
   if (state === "stale") return deleted ? "deleted" : "stale";
   if (state === "ambiguous") return "unclear";
   return state;
@@ -141,7 +148,7 @@ function sourceKeyOf(r: ChunkRow): string {
   if (r.kind === "record") {
     return `record:${r.dataSource ?? ""}`;
   }
-  return r.item.declaredC1?.[DECLARED_SOURCE_ID] || "";
+  return r.item.declaredSource?.[DECLARED_SOURCE_ID] || "";
 }
 
 /** The source holds records (the `record:` prefix of the key keeps it apart from documents, also without a data source). */
@@ -223,8 +230,8 @@ function sourcesOf(entries: ChunkEntry[]): SourceEntry[] {
   return [...sources.values()];
 }
 
-function counts(states: readonly C6State[]): string {
-  const n = new Map<C6State, number>();
+function counts(states: readonly SourceState[]): string {
+  const n = new Map<SourceState, number>();
   for (const s of states) n.set(s, (n.get(s) ?? 0) + 1);
   return (["stale", "ambiguous", "unknown", "current"] as const)
     .filter((s) => n.has(s))
@@ -264,6 +271,7 @@ function makeNode(
     sub: null,
     aria: n.title,
     ref: null,
+    members: [],
     toggles: null,
     expanded: false,
     dotted: false,
@@ -308,6 +316,7 @@ function chunkNode(e: ChunkEntry): GraphNode {
     title: `${name} · ${r.item.ref}`,
     aria: `${record ? "Record " : ""}${name}, ${e.ranks.length > 1 ? "ranks" : "rank"} ${e.ranks.join(", ")}, ${detail.join(", ")}`,
     ref: r.item.ref,
+    members: [r.item.ref],
     dotted: e.sourceKey === "",
     changedAfter,
     deleted: e.deleted,
@@ -348,7 +357,7 @@ class Collector {
 function versionState(
   v: VersionEntry,
   unknownDoc: boolean,
-  states: C6State[],
+  states: SourceState[],
 ): NodeState {
   if (unknownDoc) return "unknown";
   return v.chunks.some((c) => c.moved) ? "stale" : worstState(states);
@@ -444,6 +453,7 @@ function groupNode(s: SourceEntry, name: string): GraphNode {
     sub: cut(summary),
     title: `${items} of ${name}, ${versions}: ${summary}`,
     aria: `${items} of ${name}, ${versions}, ${summary}`,
+    members: s.chunks.map((c) => c.row.item.ref),
     toggles: s.key,
     dotted: s.key === "",
   });
@@ -661,44 +671,53 @@ export function buildLineageGraph(
       retrievals.reduce((n, c) => n + c.chunks.length, 0),
       failedCalls,
     ),
-    attention: entries.some((e) =>
-      ["stale", "ambiguous"].includes(e.row.item.lineage.sourceState),
-    ),
   };
 }
 
-/** Where a node sits: its box. */
-interface Placed {
-  node: GraphNode;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  /** Order in the graph, the delay of the entrance. */
-  index: number;
-  column: number;
+/** The node that stands for an item: its own chunk node, else the group that holds it. */
+export function nodeOf(
+  graph: Pick<LineageGraph, "nodes">,
+  itemRef: string,
+): GraphNode | undefined {
+  const own = graph.nodes.filter((n) => n.members.includes(itemRef));
+  return own.find((n) => n.ref === itemRef) ?? own[0];
 }
 
-interface PlacedEdge {
-  edge: GraphEdge;
-  /** SVG path in canvas pixels. */
-  d: string;
-  /** Middle of the path, where the label sits. */
-  mx: number;
-  my: number;
-  /** Column of the source of the edge: edges draw from the left or the top, column by column. */
-  column: number;
+/**
+ * The path of one item through the graph: the node that stands for it (its chunk, or the group that
+ * holds it), everything upstream (version, source) and downstream (retrievals, answer), and the
+ * edges between them. A grouped item lights its whole group and every retrieval of the group, not only
+ * its own. Null when the item has no node (its document was left out of the budget).
+ */
+export function lineagePath(
+  graph: Pick<LineageGraph, "nodes" | "edges">,
+  itemRef: string,
+): { nodes: Set<string>; edges: Set<string> } | null {
+  const start = nodeOf(graph, itemRef);
+  if (start === undefined) return null;
+  const nodes = new Set<string>([start.id]);
+  const edges = new Set<string>();
+  const walk = (next: (e: GraphEdge) => [string, string]): void => {
+    const queue = [start.id];
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      for (const e of graph.edges) {
+        const [here, there] = next(e);
+        if (here !== id) continue;
+        edges.add(e.id);
+        if (!nodes.has(there)) {
+          nodes.add(there);
+          queue.push(there);
+        }
+      }
+    }
+  };
+  walk((e) => [e.from, e.to]);
+  walk((e) => [e.to, e.from]);
+  return { nodes, edges };
 }
 
-interface Layout {
-  width: number;
-  height: number;
-  nodes: Placed[];
-  edges: PlacedEdge[];
-}
-
-type Orientation = "horizontal" | "vertical";
-
+/** Width of a column with the gap after it, about: the order the edges appear in. */
+export const COLUMN_PITCH = 220;
 const NODE_H = 52;
 const GAP_SLOT = 12;
 const GAP_ROW = 40;
@@ -707,6 +726,21 @@ const GAP_COL = 44;
 const GAP_COL_LABEL = 96;
 const GAP_MIN = 28;
 const GAP_MIN_LABEL = 72;
+const GAP_FAN = 64;
+/** What a gap between two columns carries: nothing special, a label, or edges that fan into lanes. */
+type GapKind = "plain" | "label" | "fan";
+const GAP_PREF: Record<GapKind, number> = {
+  plain: GAP_COL,
+  label: GAP_COL_LABEL,
+  fan: GAP_FAN,
+};
+const GAP_LEAST: Record<GapKind, number> = {
+  plain: GAP_MIN,
+  label: GAP_MIN_LABEL,
+  fan: GAP_MIN,
+};
+/** Edges that share one end, from this many, are spread over lanes. */
+const FAN_LANES = 3;
 const MIN_W = 96;
 const MAX_W = 250;
 const PHONE_PITCH = 100;
@@ -813,17 +847,17 @@ function columnWidth(nodes: GraphNode[]): number {
 /** Widths and gaps of the columns for `room` pixels: gaps absorb the slack, then widths shrink. */
 function fitColumns(
   widths: number[],
-  labelled: boolean[],
+  kinds: GapKind[],
   room: number,
 ): { widths: number[]; gaps: number[] } {
-  const gaps = labelled.map((l) => (l ? GAP_COL_LABEL : GAP_COL));
+  const gaps = kinds.map((k) => GAP_PREF[k]);
   const sum = (a: number[]): number => a.reduce((x, y) => x + y, 0);
   const slack = room - sum(widths) - sum(gaps);
   if (slack >= 0) {
     const extra = Math.min(80, slack / Math.max(1, gaps.length));
     return { widths, gaps: gaps.map((g) => g + extra) };
   }
-  const tight = labelled.map((l) => (l ? GAP_MIN_LABEL : GAP_MIN));
+  const tight = kinds.map((k) => GAP_LEAST[k]);
   const left = room - sum(tight);
   const scale = Math.min(1, left / sum(widths));
   return {
@@ -832,15 +866,11 @@ function fitColumns(
   };
 }
 
-/**
- * Pixel layout. `horizontal`: columns left to right in `room` pixels, sized by their content.
- * `vertical` (phone): the columns become rows, source on top, answer at the bottom.
- */
-export function layoutGraph(
+function placeGraph(
   graph: LineageGraph,
   orientation: Orientation,
   room: number,
-): Layout {
+): CanvasLayout<GraphNode, GraphEdge> {
   const present = COLUMNS.filter((c) =>
     graph.nodes.some((n) => n.column === c),
   );
@@ -850,17 +880,27 @@ export function layoutGraph(
     graph,
     orientation === "vertical" ? phoneCapacity : Number.MAX_SAFE_INTEGER,
   );
+  const columnOf = new Map(graph.nodes.map((n) => [n.id, n.column]));
   const labelled = (c: Column): boolean =>
-    graph.edges.some(
-      (e) =>
-        e.label !== null &&
-        graph.nodes.find((n) => n.id === e.from)?.column === c,
-    );
-  const placed: Placed[] = [];
+    graph.edges.some((e) => e.label !== null && columnOf.get(e.from) === c);
+  /** Edges that leave column `c` and share an end fan out into lanes of the gap: it gets the room of a labelled gap. */
+  const crowded = (c: Column): boolean => {
+    const ends = new Map<string, number>();
+    for (const e of graph.edges) {
+      if (columnOf.get(e.from) !== c) continue;
+      for (const id of [e.from, e.to]) ends.set(id, (ends.get(id) ?? 0) + 1);
+    }
+    return [...ends.values()].some((n) => n >= FAN_LANES);
+  };
+  const kindOf = (c: Column): GapKind => {
+    if (labelled(c)) return "label";
+    return crowded(c) ? "fan" : "plain";
+  };
+  const placed: PlacedNode<GraphNode>[] = [];
   const put = (
     n: GraphNode,
     index: number,
-    box: Omit<Placed, "node" | "index" | "column">,
+    box: Pick<PlacedNode<GraphNode>, "x" | "y" | "width" | "height">,
   ): void => {
     placed.push({
       node: n,
@@ -875,7 +915,7 @@ export function layoutGraph(
       present.map((c) =>
         columnWidth(graph.nodes.filter((n) => n.column === c)),
       ),
-      present.slice(0, -1).map(labelled),
+      present.slice(0, -1).map(kindOf),
       room,
     );
     const xs = fit.widths.map(
@@ -905,7 +945,7 @@ export function layoutGraph(
   const pitch = Math.max(PHONE_PITCH, Math.floor(room / count));
   const rowGaps = present
     .slice(0, -1)
-    .map((c) => (labelled(c) ? GAP_ROW + 8 : GAP_ROW));
+    .map((c) => (kindOf(c) === "label" ? GAP_ROW + 8 : GAP_ROW));
   const yOf = (i: number): number =>
     i * NODE_H + rowGaps.slice(0, i).reduce((a, b) => a + b, 0);
   const width = Math.max(room, count * pitch);
@@ -922,27 +962,54 @@ export function layoutGraph(
   return finish(graph, placed, width, height, orientation);
 }
 
+const memo = new WeakMap<
+  LineageGraph,
+  Map<string, CanvasLayout<GraphNode, GraphEdge>>
+>();
+/** The room is rounded to this step. */
+const QUANTUM = 24;
+
+/**
+ * Pixel layout. `horizontal`: columns left to right in `room` pixels, sized by their content.
+ * `vertical` (phone): the columns become rows, source on top, answer at the bottom.
+ * Kept per graph and size (rounded to a step, so a resize lays out once per step, not per frame).
+ */
+export function layoutGraph(
+  graph: LineageGraph,
+  orientation: Orientation,
+  room: number,
+): CanvasLayout<GraphNode, GraphEdge> {
+  const qRoom = Math.max(QUANTUM, Math.floor(room / QUANTUM) * QUANTUM);
+  const key = `${measureEpoch()}|${orientation}|${qRoom}`;
+  const cache =
+    memo.get(graph) ?? new Map<string, CanvasLayout<GraphNode, GraphEdge>>();
+  memo.set(graph, cache);
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  const layout = placeGraph(graph, orientation, qRoom);
+  cache.set(key, layout);
+  return layout;
+}
+
+/** The layout of the canvas: the boxes as placed and every edge routed around them. */
 function finish(
   graph: LineageGraph,
-  placed: Placed[],
+  placed: PlacedNode<GraphNode>[],
   width: number,
   height: number,
   orientation: Orientation,
-): Layout {
-  const byId = new Map(placed.map((p) => [p.node.id, p]));
-  const edges: PlacedEdge[] = [];
-  for (const e of graph.edges) {
-    const a = byId.get(e.from);
-    const b = byId.get(e.to);
-    if (a === undefined || b === undefined) continue;
-    const { d, mx, my } = edgePath(a, b, orientation);
-    edges.push({
-      edge: e,
-      d,
-      mx,
-      my,
-      column: a.column,
-    });
-  }
-  return { width, height, nodes: placed, edges };
+): CanvasLayout<GraphNode, GraphEdge> {
+  const base = makeBase({
+    width,
+    height,
+    boxes: placed.map((p) => ({
+      id: p.node.id,
+      x: p.x,
+      y: p.y,
+      width: p.width,
+      height: p.height,
+      row: 0,
+    })),
+  });
+  return routedLayout(base, placed, graph.edges, orientation, COLUMN_PITCH);
 }

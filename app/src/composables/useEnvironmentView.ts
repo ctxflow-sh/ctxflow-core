@@ -1,4 +1,4 @@
-import { ORPCError } from "@orpc/client";
+import { isEnvironmentRead } from "@/lib/api-client";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
 import {
@@ -12,28 +12,29 @@ import {
 } from "vue";
 import { useRoute, useRouter, type LocationQuery } from "vue-router";
 import { toast } from "vue-sonner";
-import {
-  noIgnoredAttributes,
-  type EnvironmentCapabilities,
-  type SignalId,
-} from "#shared/capabilities";
+import { noIgnoredAttributes, type SignalId } from "#shared/capabilities";
 import { MAX_WINDOW_MS } from "#shared/call-operations";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useEnvironmentStatus } from "@/composables/useEnvironmentStatus";
 import { useProjectEnvironments } from "@/composables/useProjectEnvironments";
 import { readCookie, writeCookie } from "@/lib/cookie";
-import { errorStatus, isNotFound } from "@/lib/errors";
-import { environmentPath } from "@/lib/nav";
-import { orpc } from "@/lib/orpc";
+import { errorStatus, isNotFound, ApiError } from "@/lib/errors";
+import { environmentKeysPath, environmentPath } from "@/lib/nav";
 import {
   DEFAULT_RANGE_PRESET,
   fromDateInput,
   isoBound,
   presetFrom,
   rangePresetOf,
+  rangeText,
   type RangePreset,
 } from "@/lib/range";
 import { hasSignals, missingSignals } from "@/lib/signals";
+import {
+  getEnvironmentCapabilitiesOptions,
+  listApiKeysOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import type { AnalyticsEnvironmentCapabilitiesBody as EnvironmentCapabilities } from "@/generated/api/types.gen";
 
 /** `ms` rounded down to the minute. */
 const floorToMinute = (ms: number): number => ms - (ms % 60_000);
@@ -52,7 +53,7 @@ export interface RangeSnapshot {
 }
 
 /** What the environment has received: no key traffic, a key but no span yet, or data. */
-export type EnvironmentState = "empty" | "waiting" | "ready";
+type EnvironmentState = "empty" | "waiting" | "ready";
 
 /**
  * The failure a detail page shows as a whole-page error: the environment's own, else the page's
@@ -91,13 +92,11 @@ export function useEnvironmentView() {
 
   const environments = useProjectEnvironments(projectId);
   const capsQuery = useQuery(
-    orpc.envReads.capabilities.queryOptions({ input: { environmentId } }),
+    getEnvironmentCapabilitiesOptions({ path: { environmentId } }),
   );
   // Needs `apiKey:read`; a role without it gets no keys, which reads as "no key".
   const keysQuery = useQuery({
-    ...orpc.projectEnvironments.apiKeys.list.queryOptions({
-      input: { projectId, environmentId },
-    }),
+    ...listApiKeysOptions({ path: { projectId, environmentId } }),
     retry: false,
   });
   const keys = computed(() => keysQuery.data.value ?? []);
@@ -116,19 +115,19 @@ export function useEnvironmentView() {
   // A missing project or environment is a 404; any other failure is an error the user can retry.
   const error = computed<unknown>(() => {
     const failure = environments.error.value ?? capsQuery.error.value;
-    if (failure !== null && failure !== undefined) {
+    if (failure !== null) {
       return isNotFound(failure)
-        ? new ORPCError("NOT_FOUND", {
+        ? new ApiError("NOT_FOUND", {
             status: 404,
             message: "Environment not found",
           })
-        : new ORPCError("INTERNAL_SERVER_ERROR", {
+        : new ApiError("INTERNAL_SERVER_ERROR", {
             status: errorStatus(failure) ?? 502,
             message: "Could not load the environment",
           });
     }
     if (environments.data.value !== null && row.value === undefined) {
-      return new ORPCError("NOT_FOUND", {
+      return new ApiError("NOT_FOUND", {
         status: 404,
         message: "Environment not found",
       });
@@ -206,11 +205,7 @@ export function useEnvironmentView() {
     onFirstData(() => {
       // What was read before the first data is stale; the views read again.
       void queryClient.invalidateQueries({
-        queryKey: orpc.envReads.key(),
-        refetchType: "none",
-      });
-      void queryClient.invalidateQueries({
-        queryKey: orpc.envActivity.key(),
+        predicate: (query) => isEnvironmentRead(query.queryKey, environmentId),
         refetchType: "none",
       });
       // The status line moves on with the data without waiting for its own poll.
@@ -359,9 +354,14 @@ export function useEnvironmentView() {
   /** Says it when `callWindow` cut the range the user asked for (longer than 30 days); null otherwise. */
   const callWindowNote = computed<string | null>(() => {
     const { from, to } = range.value;
-    return Date.parse(to) - Date.parse(from) > MAX_WINDOW_MS
-      ? "This range is longer than 30 days: the call views show the last 30 days of it."
-      : null;
+    if (Date.parse(to) - Date.parse(from) <= MAX_WINDOW_MS) return null;
+    const shown = rangeText(callWindow.value.from, callWindow.value.to);
+    const suffix = shown === null ? "" : " (" + shown + ")";
+    return (
+      "This range is longer than 30 days: the call views show the last 30 days of it" +
+      suffix +
+      "."
+    );
   });
 
   /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
@@ -415,7 +415,7 @@ export function useEnvironmentView() {
     /** Path of a view of this environment (links). */
     pathOf: (segment: string) =>
       environmentPath(projectId, environmentId, segment),
-    /** Where the API keys of the environment are managed: its Keys view. */
-    keysHref: environmentPath(projectId, environmentId, "keys"),
+    /** Where the API keys of the environment are managed: the Keys section of its settings. */
+    keysHref: environmentKeysPath(projectId, environmentId),
   };
 }

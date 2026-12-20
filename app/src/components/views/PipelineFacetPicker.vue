@@ -35,7 +35,7 @@ const ENTRY =
     <PopoverTrigger as-child>
       <button
         type="button"
-        class="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
         :data-testid="testid"
       >
         {{ label }}<ChevronDown class="size-3.5" aria-hidden="true" />

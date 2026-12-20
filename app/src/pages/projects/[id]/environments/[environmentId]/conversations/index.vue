@@ -1,14 +1,17 @@
 <script setup lang="ts">
 /** Conversations of an environment: the range of the page and filters (issue, user, agent, document), keyset pagination and per-row issues. */
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import type { ConversationSummary } from "#shared/agent-read";
 import { ISSUES, issueSlugOf } from "@/lib/issues";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationList from "@/components/views/ConversationList.vue";
+import Panel from "@/components/views/Panel.vue";
+import Toolbar from "@/components/views/Toolbar.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
@@ -16,7 +19,10 @@ import BusyRegion from "@/components/views/BusyRegion.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
-import type { ConversationFilters as Filters } from "@/components/views/types";
+import {
+  activeFilterKeys,
+  type ConversationFilters as Filters,
+} from "@/components/views/types";
 import { useConversationsListQuery } from "@/composables/useConversationsListQuery";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useQueryParam } from "@/composables/useQueryParam";
@@ -24,7 +30,11 @@ import { useUrlCursor } from "@/composables/useUrlCursor";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useIssueCounts } from "@/composables/useIssueCounts";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
+import {
+  listConversationsOptions,
+  listEnvironmentAgentsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import type { AnalyticsConversationSummaryBody as ConversationSummary } from "@/generated/api/types.gen";
 
 const PAGE_SIZE = 20;
 
@@ -36,7 +46,7 @@ const router = useRouter();
 const listQuery = useConversationsListQuery(view.environmentId);
 
 const param = useQueryParam();
-/** Filters of the URL query. Without S2 the user filter is dropped. */
+/** Filters of the URL query. Without end-user identity the user filter is dropped. */
 function fromQuery(): Filters {
   return {
     principalRef: userDisabled.value ? "" : param("user"),
@@ -73,8 +83,10 @@ function stringParams(): Record<string, string> {
     ),
   );
 }
-/** The user filter needs S2: without it the field is disabled, cleared and never sent (known once the environment loaded). */
-const userDisabled = computed(() => view.ready.value && !view.has(["S2"]));
+/** The user filter needs end-user identity: without it the field is disabled, cleared and never sent (known once the environment loaded). */
+const userDisabled = computed(
+  () => view.ready.value && !view.has(["identity"]),
+);
 /** Filters and cursor live in the URL query, so Back from a turn restores the list. */
 const filters = ref<Filters>(fromQuery());
 const sameFilters = (a: Filters, b: Filters): boolean =>
@@ -97,7 +109,7 @@ watch(
   },
   { deep: true },
 );
-// Without S2 a `?user=` of the URL is dropped from it too.
+// Without end-user identity a `?user=` of the URL is dropped from it too.
 watch(
   userDisabled,
   (disabled) => {
@@ -116,8 +128,9 @@ watch(
 const reads = useViewReads("Conversations", view);
 const { data: agents } = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.agents.queryOptions({
-      input: { environmentId: view.environmentId, ...view.range.value },
+    listEnvironmentAgentsOptions({
+      path: { environmentId: view.environmentId },
+      query: { ...view.range.value },
     }),
   // The options of a filter: the list does not wait for them.
   secondary: true,
@@ -144,16 +157,16 @@ const {
   refresh,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.conversations.list.queryOptions({
-      input: {
-        environmentId: view.environmentId,
-        ...sliceQuery.value,
+    listConversationsOptions({
+      path: { environmentId: view.environmentId },
+      query: {
         limit: PAGE_SIZE,
         cursor: cursor.value,
         kind:
           filters.value.issue === null
             ? undefined
             : ISSUES[filters.value.issue].kind,
+        ...sliceQuery.value,
       },
     }),
 });
@@ -204,11 +217,13 @@ const issueUnavailable = computed(() => {
 const missingParts = computed(() => {
   const signals = missing.value.map((m) => m.signal);
   return [
-    signals.includes("S2") ? "user" : null,
-    signals.some((s) => s !== "S2") ? "some issues" : null,
+    signals.includes("identity") ? "user" : null,
+    signals.some((s) => s !== "identity") ? "some issues" : null,
   ].filter((p) => p !== null);
 });
-const missing = computed(() => view.missing(["S2", "S3", "S4"]));
+const missing = computed(() =>
+  view.missing(["identity", "tools", "retrieval-ids"]),
+);
 /** The count line says "0 conversations" only for a list that loaded and was filtered: not under an error, a not-measured state or an empty environment. */
 const showPagination = computed(
   () =>
@@ -220,12 +235,14 @@ const showPagination = computed(
       ((filtered.value || pager.hasNewer.value) &&
         missingIdentity.value.length === 0)),
 );
-const missingIdentity = computed(() => view.missing(["S2"]));
+const missingIdentity = computed(() => view.missing(["identity"]));
+/** Filters in use, the issue chip included: the number on the Filters button below `md`. */
+const activeFilters = computed(() => activeFilterKeys(filters.value).length);
 </script>
 
 <template>
   <EnvironmentBoundary :env="view">
-    <div class="mx-auto max-w-6xl">
+    <EdgePage workspace>
       <RangePicker
         :preset="view.rangePreset.value"
         :range="view.range.value"
@@ -244,87 +261,106 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       >
         <PlainUnavailable
           v-if="missing.length > 0"
-          class="mb-4"
+          class="mx-3 mt-3"
           :text="`Not measured here: ${missingParts.join(' and ')}.`"
           label="what is not measured"
           testid="unavailable-conversation-columns"
           :missing="missing"
         />
-        <ConversationFilters
-          v-model="filters"
-          :issue-counts="issueCounts ?? null"
-          :agents="agents ?? []"
-          :disabled="{ user: userDisabled }"
-        />
+        <Toolbar :active-count="activeFilters">
+          <template #filters="{ inSheet }">
+            <ConversationFilters
+              v-model="filters"
+              :issue-counts="issueCounts ?? null"
+              :agents="agents ?? []"
+              :disabled="{ user: userDisabled }"
+              :in-sheet="inSheet"
+            />
+          </template>
+        </Toolbar>
         <ViewError
           v-if="countsError"
-          class="mb-3"
+          class="mx-3 mt-3"
           what="the issue counts"
           @retry="refreshCounts()"
         />
-        <ViewError v-if="error" what="the conversations" @retry="refresh()" />
+        <ViewError
+          v-if="error"
+          class="m-3"
+          what="the conversations"
+          @retry="refresh()"
+        />
         <template v-else-if="page === null || page === undefined">
-          <ListSkeleton v-if="loading.skeleton.value" />
+          <ListSkeleton v-if="loading.skeleton.value" class="p-3" />
         </template>
-        <BusyRegion v-else v-bind="loading.region.value">
-          <PlainUnavailable
-            v-if="issueSpec && issueUnavailable"
-            :text="`${issueSpec.label} is not measured here. It needs ${issueSpec.needs}.`"
-            :label="issueSpec.label"
-            :reason="issueUnavailable.reason"
-            :unlocked-by="issueUnavailable.unlockedBy"
-            testid="unavailable-issue"
-          />
-          <ConversationList
-            v-else-if="rows.length > 0"
-            :rows="rows"
-            :row-to="(r) => view.pathOf(`conversations/${r.ref}`)"
-          />
-          <PlainUnavailable
-            v-else-if="missingIdentity.length > 0"
-            text="Conversations are not measured here. The agent does not say which user and conversation each call belongs to."
-            label="conversations"
-            testid="unavailable-conversations"
-            :missing="missingIdentity"
-          />
-          <p
-            v-else-if="!filtered"
-            class="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
-            data-testid="conversations-none"
-          >
-            No conversations yet in this environment.
-          </p>
-          <div
-            v-else
-            class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center"
-            data-testid="conversations-no-match"
-          >
-            <p class="text-sm">
-              No conversation
-              {{
-                issueSpec === null
-                  ? "matches these filters"
-                  : `with ${issueSpec.label.toLowerCase()} for these filters`
-              }}.
-            </p>
-            <div class="flex flex-wrap justify-center gap-4 text-sm">
-              <RouterLink
-                v-if="otherFilters && filters.issue !== null"
-                :to="{ query: { ...rangeParams(), issue: filters.issue } }"
-                class="text-primary underline-offset-2 hover:underline"
-                data-testid="no-match-widen"
-                >Only {{ issueSpec?.label.toLowerCase() }}</RouterLink
-              >
-              <RouterLink
-                :to="{ query: rangeParams() }"
-                class="text-primary underline-offset-2 hover:underline"
-                data-testid="no-match-clear"
-                >Clear filters</RouterLink
-              >
-            </div>
-          </div>
+        <BusyRegion
+          v-else
+          class="flex min-h-0 flex-1 flex-col"
+          v-bind="loading.region.value"
+        >
+          <Panel scroll>
+            <PlainUnavailable
+              v-if="issueSpec && issueUnavailable"
+              class="m-3"
+              :text="`${issueSpec.label} is not measured here. It needs ${issueSpec.needs}.`"
+              :label="issueSpec.label"
+              :reason="issueUnavailable.reason"
+              :unlocked-by="issueUnavailable.unlockedBy"
+              testid="unavailable-issue"
+            />
+            <ConversationList
+              v-else-if="rows.length > 0"
+              :rows="rows"
+              :row-to="(r) => view.pathOf(`conversations/${r.ref}`)"
+            />
+            <PlainUnavailable
+              v-else-if="missingIdentity.length > 0"
+              class="m-3"
+              text="Conversations are not measured here. The agent does not say which user and conversation each call belongs to."
+              label="conversations"
+              testid="unavailable-conversations"
+              :missing="missingIdentity"
+            />
+            <PanelEmpty
+              v-else-if="!filtered"
+              class="p-10 text-center"
+              data-testid="conversations-none"
+            >
+              No conversations yet in this environment.
+            </PanelEmpty>
+            <PanelEmpty
+              v-else
+              class="flex flex-col items-center gap-2 px-6 py-12 text-center"
+              data-testid="conversations-no-match"
+            >
+              <p class="text-sm text-foreground">
+                No conversation
+                {{
+                  issueSpec === null
+                    ? "matches these filters"
+                    : `with ${issueSpec.label.toLowerCase()} for these filters`
+                }}.
+              </p>
+              <div class="flex flex-wrap justify-center gap-4 text-sm">
+                <RouterLink
+                  v-if="otherFilters && filters.issue !== null"
+                  :to="{ query: { ...rangeParams(), issue: filters.issue } }"
+                  class="text-primary underline-offset-2 hover:underline"
+                  data-testid="no-match-widen"
+                  >Only {{ issueSpec?.label.toLowerCase() }}</RouterLink
+                >
+                <RouterLink
+                  :to="{ query: rangeParams() }"
+                  class="text-primary underline-offset-2 hover:underline"
+                  data-testid="no-match-clear"
+                  >Clear filters</RouterLink
+                >
+              </div>
+            </PanelEmpty>
+          </Panel>
           <PaginationBar
             v-if="showPagination"
+            docked
             noun="conversations"
             :shown="rows.length"
             :has-newer="pager.hasNewer.value"
@@ -335,6 +371,6 @@ const missingIdentity = computed(() => view.missing(["S2"]));
           />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

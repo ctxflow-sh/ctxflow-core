@@ -5,12 +5,17 @@ import { computed } from "vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
 import type { KeyRejection } from "#shared/api-keys";
-import { REJECTION_HELP, REJECTION_LABEL, formatAgo } from "@/lib/api-keys";
+import {
+  REJECTION_HELP,
+  REJECTION_LABEL,
+  formatAgo,
+  type ApiKeyRejectionReason,
+} from "@/lib/api-keys";
 import { formatDateTime } from "@/lib/format";
 
 const props = defineProps<{
   /** Nothing is rendered for null. */
-  rejection: KeyRejection | null;
+  rejection: KeyRejection<ApiKeyRejectionReason> | null;
   testid?: string;
 }>();
 

@@ -16,6 +16,7 @@ import {
   HeartPulse,
   KeyRound,
   ListTree,
+  MessageCircle,
   MessagesSquare,
   Radio,
   RefreshCw,
@@ -42,7 +43,7 @@ interface EnvironmentNavItem {
 export interface EnvironmentNavGroup {
   /** Null for the first group, which has no heading. */
   label: string | null;
-  /** Shown as a disclosure: closed unless its active view is inside (or the user opens it). */
+  /** Shown as a disclosure: open by default; the sidebar keeps the user's choice in this browser. */
   collapsible?: boolean;
   items: readonly EnvironmentNavItem[];
 }
@@ -52,6 +53,12 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
     label: null,
     items: [
       { id: "health", segment: "", label: "Health", icon: HeartPulse },
+      {
+        id: "data-received",
+        segment: "data-received",
+        label: "Data received",
+        icon: Radio,
+      },
       {
         id: "conversations",
         segment: "conversations",
@@ -72,7 +79,12 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         label: "App calls",
         icon: ArrowLeftRight,
       },
-      { id: "usage", segment: "usage", label: "Usage", icon: Gauge },
+      {
+        id: "usage",
+        segment: "usage",
+        label: "Context quality",
+        icon: Gauge,
+      },
     ],
   },
   {
@@ -91,31 +103,23 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
       { id: "index", segment: "index-health", label: "Index", icon: Activity },
     ],
   },
-  {
-    label: "Setup",
-    items: [
-      {
-        id: "data-received",
-        segment: "data-received",
-        label: "Data received",
-        icon: Radio,
-      },
-      { id: "keys", segment: "keys", label: "Keys", icon: KeyRound },
-      {
-        id: "settings",
-        segment: "settings",
-        label: "Settings",
-        icon: SlidersHorizontal,
-      },
-    ],
-  },
 ];
 
-/** Every view of an environment, flat (project page links, active-item lookup). */
-const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
-  ENVIRONMENT_NAV_GROUPS.flatMap((g) => g.items);
+/** Settings of the environment (keys included): listed in the user menu, not in the sidebar. */
+export const ENVIRONMENT_SETTINGS_NAV: EnvironmentNavItem = {
+  id: "settings",
+  segment: "settings",
+  label: "Environment settings",
+  icon: SlidersHorizontal,
+};
 
-export interface ProjectNavItem {
+/** Every view of an environment, flat (project page links, active-item lookup). */
+const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] = [
+  ...ENVIRONMENT_NAV_GROUPS.flatMap((g) => g.items),
+  ENVIRONMENT_SETTINGS_NAV,
+];
+
+interface ProjectNavItem {
   id: string;
   /** Last path segment of the page: `/projects/:projectId/<segment>`. */
   segment: string;
@@ -138,7 +142,7 @@ export function projectPath(projectId: string, segment: string): string {
   return `/projects/${encodeURIComponent(projectId)}/${segment}`;
 }
 
-export interface LinkNavItem {
+interface LinkNavItem {
   id: string;
   /** Listed only when the server reports a license source (`licenseSource` of `GET /api/v1/entitlements`). */
   licenseOnly?: boolean;
@@ -177,6 +181,14 @@ export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
   },
 ];
 
+/** The chat demo (`/demo`), listed in the sidebar only when the demo agent can chat. */
+export const DEMO_NAV: LinkNavItem = {
+  id: "demo",
+  href: "/demo",
+  label: "Chat demo",
+  icon: MessageCircle,
+};
+
 /** Account links, in the user menu of the sidebar footer. */
 export const ACCOUNT_NAV: readonly LinkNavItem[] = [
   { id: "account", href: "/account", label: "Account", icon: UserRound },
@@ -193,9 +205,17 @@ export function environmentPath(
   return segment === undefined || segment === "" ? base : `${base}/${segment}`;
 }
 
+/** Where the API keys of an environment are managed: the Keys section of its settings. */
+export function environmentKeysPath(
+  projectId: string,
+  environmentId: string,
+): string {
+  return `${environmentPath(projectId, environmentId, "settings")}#keys`;
+}
+
 /**
  * The one active item of the sidebar for `path`: the environment view whose segment it is under,
- * else the project page (End-user data), else the organization or account page, else "projects"
+ * else the project page (End-user data), else the organization, account or demo page, else "projects"
  * (the list and the project pages), else null. Turns belong to Conversations, unless the page says
  * otherwise with `override` (the turn of a pipeline step belongs to Pipelines).
  */
@@ -216,6 +236,7 @@ export function activeNavId(
   if (projectItem !== undefined) return projectItem.id;
   if (path === "/organization") return "organization";
   if (path === "/account") return "account";
+  if (path === "/demo") return "demo";
   if (path === "/credentials") return "credentials";
   if (path === "/license" || path.startsWith("/license/")) return "license";
   if (path === "/members" || path.startsWith("/members/")) return "members";

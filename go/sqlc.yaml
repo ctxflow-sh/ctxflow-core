@@ -1,0 +1,227 @@
+# sqlc: static SQL. One `sql:` entry per module package (internal/<module>/queries.sql -> internal/<module>/*_sqlc.go).
+# To add a module, copy the entry below and change `queries`, `package` and `out`; the anchors carry the rest.
+version: "2"
+
+rules:
+  # Static SQL may not touch the tenant scope or the planner: those belong to package db (WithTenant, SetLocal).
+  - name: no-scope-functions
+    rule: >-
+      query.sql.matches("(?i)\\b(set_config|current_setting|reset\\s+(all|role|app\\.)|set\\s+(local|session)\\s|set\\s+app\\.|set\\s+role\\s+(to\\s|none|[a-z_\"]+\\s*;)|set\\s+session\\s+authorization)")
+    message: "queries may not read or write the tenant scope (app.*), the role or session settings: use package db"
+
+sql:
+  - &module
+    engine: postgresql
+    rules: [no-scope-functions]
+    # The goose migrations: the baseline and every migration after it, replayed by sqlc in order.
+    schema: migrations
+    queries: internal/projects/queries.sql
+    gen:
+      go: &gogen
+        package: projects
+        out: internal/projects
+        sql_package: pgx/v5
+        # Every generated file ends in _sqlc.go, so the layer analyzer can tell sqlc output by its name.
+        output_files_suffix: _sqlc
+        output_db_file_name: db_sqlc.go
+        output_models_file_name: models_sqlc.go
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true
+        overrides:
+          - db_type: "pg_catalog.timestamptz"
+            go_type: time.Time
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+  - <<: *module
+    queries: internal/instance/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: instance
+        out: internal/instance
+  - <<: *module
+    queries: internal/ledger/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: ledger
+        out: internal/ledger
+  - <<: *module
+    queries: internal/apikeys/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: apikeys
+        out: internal/apikeys
+  - <<: *module
+    queries: internal/spantext/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: spantext
+        out: internal/spantext
+  - <<: *module
+    queries: internal/ingest/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: ingest
+        out: internal/ingest
+  - <<: *module
+    queries: internal/auth/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: auth
+        out: internal/auth
+  - <<: *module
+    queries: internal/purge/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: purge
+        out: internal/purge
+  - <<: *module
+    queries: internal/environments/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: environments
+        out: internal/environments
+  - <<: *module
+    queries: internal/envkeys/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: envkeys
+        out: internal/envkeys
+  - <<: *module
+    queries: internal/credentials/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: credentials
+        out: internal/credentials
+  - <<: *module
+    queries: internal/projection/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: projection
+        out: internal/projection
+  - <<: *module
+    queries:
+      - internal/analytics/queries.sql
+      - internal/analytics/queries_pipelines.sql
+      - internal/analytics/queries_provenance.sql
+      - internal/analytics/queries_appcalls.sql
+      - internal/analytics/queries_turns.sql
+      - internal/analytics/queries_lineage.sql
+      - internal/analytics/queries_metrics.sql
+      - internal/analytics/queries_omissions.sql
+      - internal/analytics/queries_health.sql
+      - internal/analytics/queries_catalog.sql
+      - internal/analytics/queries_actions.sql
+    gen:
+      go:
+        <<: *gogen
+        package: analytics
+        out: internal/analytics
+        # Casts in the fragments (`::timestamptz`) are typed `timestamptz`, not `pg_catalog.timestamptz`.
+        overrides:
+          - db_type: "pg_catalog.timestamptz"
+            go_type: time.Time
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+          - db_type: "timestamptz"
+            go_type: time.Time
+          - db_type: "timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+  - <<: *module
+    queries: internal/organizations/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: organizations
+        out: internal/organizations
+  - <<: *module
+    queries: internal/limits/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: limits
+        out: internal/limits
+  - <<: *module
+    queries: internal/license/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: license
+        out: internal/license
+  - <<: *module
+    queries: internal/oauth/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: oauth
+        out: internal/oauth
+  - <<: *module
+    queries: internal/trace/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: trace
+        out: internal/trace
+  - <<: *module
+    queries: internal/retention/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: retention
+        out: internal/retention
+  - <<: *module
+    queries: internal/erasure/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: erasure
+        out: internal/erasure
+  - <<: *module
+    queries: internal/records/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: records
+        out: internal/records
+  # Next module:
+  # - <<: *module
+  #   queries: internal/<module>/queries.sql
+  #   gen:
+  #     go:
+  #       <<: *gogen
+  #       package: <module>
+  #       out: internal/<module>
+  - <<: *module
+    queries: internal/export/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: export
+        out: internal/export
+  - <<: *module
+    queries: internal/demoagent/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: demoagent
+        out: internal/demoagent
+  - <<: *module
+    queries: internal/jobclaim/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: jobclaim
+        out: internal/jobclaim

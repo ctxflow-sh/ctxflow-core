@@ -1,7 +1,0 @@
--- Partial indexes for the read-time labelling of marks. Drizzle cannot declare INCLUDE, so the
--- covering columns are written here (the schema declares the key columns and the predicate).
-CREATE INDEX "span_activity_received_idx" ON "span" USING btree ("tenant_id","project_id","environment_id","received_at") INCLUDE ("trace_id","span_id","parent_span_id","started_at","turn_kind","tool_kind","llm_operation") WHERE "span"."turn_kind" = 'agent' or "span"."llm_operation" is not null or "span"."tool_name" is not null or "span"."tool_kind" is not null;--> statement-breakpoint
-CREATE INDEX "span_conversation_idx" ON "span" USING btree ("tenant_id","project_id","environment_id","conversation_key","started_at") INCLUDE ("trace_id") WHERE "span"."conversation_key" is not null;--> statement-breakpoint
-CREATE INDEX "span_pipeline_idx" ON "span" USING btree ("tenant_id","project_id","environment_id","pipeline_ref","started_at") INCLUDE ("trace_id","span_id","seq","step_name","status","ended_at") WHERE "span"."pipeline_ref" is not null;--> statement-breakpoint
-CREATE INDEX "span_pipeline_received_idx" ON "span" USING btree ("tenant_id","project_id","environment_id","received_at") INCLUDE ("pipeline_ref","started_at") WHERE "span"."pipeline_ref" is not null;--> statement-breakpoint
-CREATE INDEX "span_pipeline_parent_idx" ON "span" USING btree ("tenant_id","project_id","environment_id","pipeline_parent_ref") WHERE "span"."pipeline_parent_ref" is not null;

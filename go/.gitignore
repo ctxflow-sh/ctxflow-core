@@ -1,0 +1,6 @@
+/bin/
+.sqlccheck.yaml
+.sqlccheck-out/
+
+# The binary that `go build` writes next to the command.
+/cmd/ctxflow/ctxflow

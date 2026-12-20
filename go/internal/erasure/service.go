@@ -1,0 +1,280 @@
+// Package erasure is the erasure of an end user's data by user id. The user is matched by trace: every trace where any
+// span names the user (`user.id`, or a compat source) is erased whole, so the spans of third parties inside it go too.
+//
+// A request hides the data at once (the database function deletes the `span` rows of the traces, and the projection
+// skips a pending erasure's traces), so nothing depends on a job. The physical erase (tombstones in the ledger, the text
+// and the rows) comes after the grace period, in the job `erasure:sweep`.
+package erasure
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/timekey"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
+)
+
+// Sweep limits.
+const (
+	// stepRows is the rows one step touches at most.
+	stepRows = 1000
+	// maxSteps is the steps one run takes at most: a big backlog goes on at the next runs.
+	maxSteps = 200
+	// dueLimit is the requests listed per run.
+	dueLimit = 50
+)
+
+// ErrNoLabeler is returned by the search when no TurnLabeler was given.
+var ErrNoLabeler = errors.New("erasure: the search needs a turn labeler")
+
+// Reprojector projects the span events of traces again, in the transaction of the caller (a cancel brings the data back).
+type Reprojector interface {
+	Reproject(ctx context.Context, tx db.TenantTx, c ledger.Context, traceIDs []string) error
+}
+
+// TurnLabeler resolves, for traces of one environment, who owns each turn: the latest version of every span of each
+// trace, labelled by the rule of the conversation pages. A trace with no span is left out. It is called with at most
+// MaxTracesPerLoad traces.
+type TurnLabeler interface {
+	LabelTraces(ctx context.Context, tx db.TenantTx, c ledger.Context, traceIDs []string) ([]LabeledTrace, error)
+}
+
+// Service holds the use cases of the erasure module.
+type Service struct {
+	pool      *db.Pool
+	projector Reprojector
+	labeler   TurnLabeler
+	log       *slog.Logger
+	now       func() time.Time
+}
+
+// NewService returns a Service on pool. labeler may be nil: the search then fails with ErrNoLabeler, the other
+// operations work. The sweep is not a job of its own: the purge sweep runs it first (see purge.Service.BeforeSweep).
+func NewService(pool *db.Pool, projector Reprojector, labeler TurnLabeler, log *slog.Logger) *Service {
+	return &Service{pool: pool, projector: projector, labeler: labeler, log: log, now: time.Now}
+}
+
+// SweepReport is Sweep as the JSON of its counts.
+func (s *Service) SweepReport(ctx context.Context) (json.RawMessage, error) {
+	return jobs.Report(s.Sweep(ctx))
+}
+
+func (s *Service) inProject(ctx context.Context, scope Scope, snapshot bool, fn func(ctx context.Context, tx db.TenantTx) error) error {
+	return db.WithTenant(ctx, s.pool, scope.TenantID, db.Options{ProjectID: scope.ProjectID, Snapshot: snapshot},
+		func(ctx context.Context, tx db.TenantTx) error {
+			if err := assertProject(ctx, tx, scope); err != nil {
+				return err
+			}
+			return fn(ctx, tx)
+		})
+}
+
+// ListPending is the pending erasures of the project, oldest first, with the name of who requested each.
+func (s *Service) ListPending(ctx context.Context, scope Scope) (out []PendingErasure, err error) {
+	err = s.inProject(ctx, scope, true, func(ctx context.Context, tx db.TenantTx) (err error) {
+		out, err = readPendingList(ctx, tx, scope)
+		return err
+	})
+	for i := range out {
+		out[i].EraseAt = purge.GraceEnd(out[i].RequestedAt)
+	}
+	return out, err
+}
+
+// Search is what exists for the user per environment: the traces found (or, while an erasure is pending, the traces it
+// hides) and, per turn, the user's own spans, turns and conversations. The turns of other users in the same traces,
+// turns that resolve to no user and spans outside any turn are reported apart (`Shared`): the erasure takes them too.
+// While an erasure is pending there is nothing left to count.
+func (s *Service) Search(ctx context.Context, scope Scope, userID string) (out SearchResult, err error) {
+	err = s.inProject(ctx, scope, true, func(ctx context.Context, tx db.TenantTx) error {
+		if s.labeler == nil {
+			return ErrNoLabeler
+		}
+		pending, err := readPending(ctx, tx, scope, userID)
+		if err != nil {
+			return err
+		}
+		found, err := readFoundTraces(ctx, tx, scope, userID, pending != nil)
+		if err != nil {
+			return err
+		}
+		var p *Pending
+		if pending != nil {
+			p = &Pending{RequestedAt: pending.requestedAt, EraseAt: purge.GraceEnd(pending.requestedAt)}
+		}
+		out, err = s.searchEnvironments(ctx, tx, scope, userID, found, p)
+		return err
+	})
+	return out, err
+}
+
+// searchEnvironments counts what the user owns in the traces found of each environment. While an erasure is pending the
+// `span` rows are gone, so only the traces it hides are counted.
+func (s *Service) searchEnvironments(ctx context.Context, tx db.TenantTx, scope Scope, userID string, found []foundEnvironment, pending *Pending) (SearchResult, error) {
+	rows := make([]SearchRow, 0, len(found))
+	users := []SharedUser{}
+	unresolved, partial := 0, false
+	for _, f := range found {
+		if pending != nil {
+			rows = append(rows, SearchRow{Environment: f.name, Traces: len(f.traceIDs)})
+			continue
+		}
+		mine, err := s.endUserTurns(ctx, tx, chainOf(scope, f.id), userID, f.traceIDs)
+		if err != nil {
+			return SearchResult{}, err
+		}
+		rows = append(rows, SearchRow{
+			Environment: f.name, Traces: len(f.traceIDs), Spans: mine.Spans, Conversations: mine.Conversations, Turns: mine.Turns,
+		})
+		unresolved += mine.UnresolvedTurns
+		partial = partial || mine.Partial
+		for _, o := range mine.Others {
+			users = append(users, SharedUser{Environment: f.name, UserRef: o.UserRef, Turns: o.Turns, Conversations: o.Conversations})
+		}
+	}
+	return searchResult(userID, rows, users, unresolved, partial, pending), nil
+}
+
+// endUserTurns resolves the user's turns inside traceIDs (already narrowed by the end-user lookup), in chunks. At most
+// MaxLabeledTraces traces are read.
+func (s *Service) endUserTurns(ctx context.Context, tx db.TenantTx, c ledger.Context, userID string, traceIDs []string) (Turns, error) {
+	acc := newTurnsAcc(len(traceIDs))
+	ids := labeledTraceIDs(traceIDs)
+	for start := 0; start < len(ids); start += MaxTracesPerLoad {
+		labeled, err := s.labeler.LabelTraces(ctx, tx, c, ids[start:min(start+MaxTracesPerLoad, len(ids))])
+		if err != nil {
+			return Turns{}, fmt.Errorf("label traces: %w", err)
+		}
+		for _, t := range labeled {
+			acc.addTrace(userID, t)
+		}
+	}
+	return acc.finish(), nil
+}
+
+// Request hides the data of the user at once (see the package comment) and returns the time of the physical erase. 404
+// when nothing was found, 409 when a request for the user is already pending.
+func (s *Service) Request(ctx context.Context, scope Scope, userID, requestedBy string) (Result, error) {
+	var environments []string
+	var requestedAt time.Time
+	err := s.inProject(ctx, scope, false, func(ctx context.Context, tx db.TenantTx) (err error) {
+		environments, requestedAt, err = callRequest(ctx, tx, scope, userID, requestedBy)
+		return err
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	at := purge.GraceEnd(requestedAt)
+	return Result{UserID: userID, Status: "pending", Environments: len(environments), EraseAt: &at}, nil
+}
+
+// Cancel cancels the pending erasure inside its grace period and before the sweep started: the data comes back, because
+// only the affected traces are projected again from the ledger (which was never touched). 404 without a pending
+// request, 409 once the grace period is over or the erase started.
+func (s *Service) Cancel(ctx context.Context, scope Scope, userID, cancelledBy string) (Result, error) {
+	var environments []string
+	err := s.inProject(ctx, scope, false, func(ctx context.Context, tx db.TenantTx) error {
+		pending, err := readPending(ctx, tx, scope, userID)
+		if err != nil {
+			return err
+		}
+		var traces map[string][]string
+		if pending != nil {
+			// Read before the cancel forgets them.
+			if traces, err = readErasureTraces(ctx, tx, pending.id); err != nil {
+				return err
+			}
+		}
+		if environments, err = callCancel(ctx, tx, scope, userID, cancelledBy); err != nil {
+			return err
+		}
+		for _, id := range environments {
+			if err := s.projector.Reproject(ctx, tx, chainOf(scope, id), traces[id]); err != nil {
+				return fmt.Errorf("project the traces again: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{UserID: userID, Status: "cancelled", Environments: len(environments)}, nil
+}
+
+// SweepResult is what one erasure sweep run did (the same counters as the purge sweep).
+type SweepResult struct {
+	Due      int   `json:"due"`
+	Steps    int   `json:"steps"`
+	Rows     int64 `json:"rows"`
+	Finished int   `json:"finished"`
+	Failed   int   `json:"failed"`
+}
+
+// Sweep is the second half of the end-user erasure: the requests past their grace period. The database lists what is due
+// and does each step itself (SECURITY DEFINER functions of the purger role). A step tombstones at most stepRows ledger
+// rows (or deletes that many span_text or span rows), so a big erasure takes many short transactions across runs. When a
+// step reports nothing left, finish closes the request: status `done`, counts, the audit row, no user data.
+func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
+	var res SweepResult
+	var items []due
+	err := db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (err error) {
+		items, err = readDue(ctx, tx, dueLimit)
+		return err
+	})
+	if err != nil {
+		return res, err
+	}
+	res.Due = len(items)
+	for _, pending := range slicesx.Rotate(items, timekey.Minute(s.now())) {
+		if err := s.eraseOne(ctx, pending, &res); err != nil {
+			res.Failed++
+			s.log.Error("erasure sweep failed", "tenantId", pending.tenantID, "projectId", pending.projectID, "error", err.Error())
+		}
+		if ctx.Err() != nil || res.Steps >= maxSteps {
+			break
+		}
+	}
+	return res, nil
+}
+
+// eraseOne steps one erasure until the database says nothing is left (or the budget ends the run) and closes it.
+func (s *Service) eraseOne(ctx context.Context, pending due, res *SweepResult) error {
+	complete := false
+	for !complete && ctx.Err() == nil && res.Steps < maxSteps {
+		res.Steps++
+		var rows int64
+		err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
+			rows, complete, err = runStep(ctx, tx, pending.id, stepRows)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		res.Rows += rows
+	}
+	if !complete {
+		return nil
+	}
+	var done bool
+	err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
+		done, err = finish(ctx, tx, pending.id)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	// False: a span arrived since the last step; the next run steps again.
+	if done {
+		res.Finished++
+	}
+	return nil
+}

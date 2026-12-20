@@ -1,30 +1,12 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "server/api/**/*.ts",
-    "server/routes/**/*.ts",
-    "server/middleware/**/*.ts",
-    "server/plugins/**/*.ts",
-    "server/tasks/**/*.ts",
-    "server/utils/**/*.ts",
-    "server/ee/test-*.ts",
-    "server/test-build/run-task-route.ts",
-    "server/test-build/cimd-documents.ts",
-    "server/test-build/revoke-consent-route.ts",
-    "server/cli/*.ts",
     "scripts/*.ts",
-    "workers/entry.ts",
-    "server/spa-renderer.ts",
-    "server/error-handler.ts",
+    "shared/demo-agent/protocol.ts",
     "tests/**/*.ts",
     "app/src/assets/css/main.css"
   ],
-  "project": [
-    "app/**/*.{ts,vue}",
-    "server/**/*.ts",
-    "shared/**/*.ts",
-    "scripts/**/*.ts"
-  ],
+  "project": ["app/**/*.{ts,vue}", "shared/**/*.ts", "scripts/**/*.ts"],
   "paths": {
     "#shared/*": ["shared/*"],
     "@/*": ["app/src/*"]
@@ -33,12 +15,6 @@
     "config": ["eslint.config.mjs", "eslint.quality.config.mjs"]
   },
   "ignoreDependencies": ["jscpd"],
-  "ignoreIssues": {
-    "workers/entry.ts": ["unlisted"],
-    "server/db/schema/*.ts": ["exports"],
-    "shared/license.ts": ["exports", "types"],
-    "shared/contract/conventions.ts": ["exports", "types"],
-    "server/orpc/middleware.ts": ["exports"]
-  },
-  "ignore": ["server/ingest/otlp.generated.*", "server/semconv/generated.ts"]
+  "ignoreBinaries": ["go"],
+  "ignore": ["app/src/generated/**"]
 }

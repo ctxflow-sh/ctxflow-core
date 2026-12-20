@@ -1,14 +1,31 @@
 import { useQuery } from "@tanstack/vue-query";
 import { ref, computed, watch, type Ref } from "vue";
-import type { ArtifactNode, ProvenanceGraph } from "#shared/provenance";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import { getProvenanceOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type {
+  AnalyticsArtifactNodeBody as ArtifactNode,
+  AnalyticsProvenanceGraph as ProvenanceGraph,
+} from "@/generated/api/types.gen";
 
 /** Where a walk starts (the query of `GET .../provenance` without direction, depth and expand). */
 export type ProvenanceStart =
   | { start: "item"; turn: string; call: string; rank: number }
-  | { start: "run"; run: string }
   | { start: "artifact"; kind: string; ref: string; version?: string };
+
+/** What names the item whose chain a panel or a sheet shows (the props of `ProvenanceChain` and `ProvenanceSheet`). */
+export interface ProvenanceItemProps {
+  environmentId: string;
+  /** The item a turn received: its turn, the `span_ref` of the tool call that delivered it and its rank in it. */
+  turnRef?: string;
+  call?: string;
+  rank?: number;
+  /** Start of the walk when it is not an item of a turn (a record or an artifact version a step or a record page names). Wins over the item. */
+  start?: ProvenanceStart;
+  /** Visible name of the item, until the graph arrives. */
+  name: string;
+  turnTo: (turnRef: string) => string;
+  runTo: (runRef: string) => string;
+}
 
 type Direction = "backward" | "forward";
 
@@ -40,10 +57,10 @@ export function useProvenanceGraph(
     computed(() => {
       const from = start.value;
       return {
-        ...orpc.envReads.provenance.queryOptions({
-          input: {
-            environmentId,
-            ...(from ?? { start: "run" as const, run: "" }),
+        ...getProvenanceOptions({
+          path: { environmentId },
+          query: {
+            ...(from ?? { start: "item" as const }),
             direction: way.value,
             depth: depth.value,
             expand:

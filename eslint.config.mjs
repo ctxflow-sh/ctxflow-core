@@ -3,63 +3,83 @@ import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
 import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import jsdoc from "eslint-plugin-jsdoc";
-import { createNodeResolver, importX } from "eslint-plugin-import-x";
+import { importX } from "eslint-plugin-import-x";
 import sonarjs from "eslint-plugin-sonarjs";
 import vue from "eslint-plugin-vue";
 import globals from "globals";
+import { fileURLToPath } from "node:url";
 import tseslint from "typescript-eslint";
-import { BOUNDARY_ZONES, layerConfigs } from "./eslint.layers.mjs";
 
-/** npm packages that exist only on the server: the SPA bundle (app/ and the shared/ code it compiles) must never pull them in. */
-const SERVER_ONLY_PACKAGES = [
-  "drizzle-orm",
-  "drizzle-orm/*",
-  "postgres",
-  "nodemailer",
-  "protobufjs",
-  "protobufjs/*",
-  "h3",
-  // The oRPC server, its OpenAPI generator and the zod converters; the browser uses `@orpc/client`, `@orpc/contract`, `@orpc/openapi-client` and `@orpc/tanstack-query`.
-  "@orpc/server",
-  "@orpc/server/*",
-  "@orpc/openapi",
-  "@orpc/openapi/*",
-  "@orpc/json-schema",
-  "@orpc/zod",
-  "@orpc/zod/*",
-  "nitropack",
-  "nitropack/*",
-  // The Better Auth server entry and its adapters; `better-auth/vue` and `better-auth/client/*` are the browser client.
-  "better-auth",
-  "better-auth/adapters/*",
-  "better-auth/node",
-  "better-auth/api",
-  "better-auth/crypto",
-  "better-auth/db",
-  "better-auth/db/*",
+const rootDir = fileURLToPath(new URL(".", import.meta.url));
+
+// Files that no tsconfig covers (root tooling configs, .mjs): no type information, so no typed rules.
+const untypedFiles = [
+  "**/*.mjs",
+  "vite.config.ts",
+  "openapi-ts.config.ts",
+  // The ratchet scripts are frozen (see AGENTS.md) and hold findings that type information would add to the quality baseline.
+  "scripts/check-api.ts",
+  "scripts/quality.ts",
 ];
 
 export default defineConfig(
   {
     ignores: [
-      ".nitro/**",
-      ".output/**",
       "dist/**",
-      // Standalone Ajv output (scripts/compile-validators.ts).
-      "server/semconv/*.generated.mjs",
-      "server/ingest/otlp.generated.*",
+      // Git worktrees of this repo and build output: not part of the project.
+      ".claude/**",
+      ".output/**",
+      // The API client generated from the Go OpenAPI document (openapi-ts.config.ts).
+      "app/src/generated/**",
+      // The built web app that `make -C go spa` copies into the Go binary (git-ignored).
+      "go/internal/spa/web/**",
     ],
   },
   js.configs.recommended,
-  tseslint.configs.recommended,
+  tseslint.configs.recommendedTypeChecked,
   // The Vue rules apply to .vue files only.
   ...vue.configs["flat/recommended"].map((config) => ({
     ...config,
     files: config.files ?? ["**/*.vue"],
   })),
   {
+    // Type information: each file is typed by the tsconfig that checks it (see `pnpm typecheck`).
+    files: ["**/*.{ts,mts,cts,vue}"],
+    languageOptions: {
+      parserOptions: {
+        tsconfigRootDir: rootDir,
+        extraFileExtensions: [".vue"],
+      },
+    },
+  },
+  {
+    files: ["app/**/*.{ts,vue}"],
+    languageOptions: { parserOptions: { project: ["app/tsconfig.json"] } },
+  },
+  {
+    files: ["shared/**/*.ts"],
+    languageOptions: { parserOptions: { project: ["shared/tsconfig.json"] } },
+  },
+  {
+    files: ["scripts/**/*.ts"],
+    languageOptions: { parserOptions: { project: ["tsconfig.scripts.json"] } },
+  },
+  {
+    files: ["tests/**/*.ts", "playwright.config.ts"],
+    languageOptions: { parserOptions: { project: ["tsconfig.tests.json"] } },
+  },
+  {
     files: ["**/*.vue"],
     languageOptions: { parserOptions: { parser: tseslint.parser } },
+  },
+  {
+    // Vitest's asymmetric matchers (`expect.any(Number)`) are typed `any` on purpose, so that they fit any field.
+    files: ["tests/**/*.ts"],
+    rules: { "@typescript-eslint/no-unsafe-assignment": "off" },
+  },
+  {
+    files: untypedFiles,
+    extends: [tseslint.configs.disableTypeChecked],
   },
   {
     files: ["**/*.vue"],
@@ -94,8 +114,18 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ["**/*.mjs", "scripts/**/*.ts", "server/**/*.{ts,mts,cts}"],
+    files: ["**/*.mjs", "scripts/**/*.ts"],
     languageOptions: { globals: globals.node },
+  },
+  {
+    // The web app and the shared types run in the browser: the database driver and the protobuf runtime belong to the tests only.
+    files: ["app/**/*.{ts,vue}", "shared/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: ["postgres", "protobufjs", "protobufjs/*"] },
+      ],
+    },
   },
   {
     // Registered (rules off) so `eslint-disable-next-line sonarjs/... -- reason` is valid here;
@@ -146,50 +176,4 @@ export default defineConfig(
       "import-x/no-named-default": "error",
     },
   },
-  {
-    // The app <-> server boundary: app/ (the SPA), server/ (Nitro) and shared/ (used by both).
-    // The tsconfig projects enforce it for types too (app/tsconfig.json cannot see server/).
-    files: ["app/**/*.{ts,vue}", "server/**/*.{ts,mts,cts}", "shared/**/*.ts"],
-    plugins: { "import-x": importX },
-    settings: {
-      "import-x/resolver-next": [
-        createNodeResolver({
-          extensions: [".ts", ".vue", ".js", ".mjs", ".json"],
-        }),
-      ],
-    },
-    rules: {
-      "import-x/no-restricted-paths": [
-        "error",
-        {
-          basePath: import.meta.dirname,
-          zones: BOUNDARY_ZONES,
-        },
-      ],
-    },
-  },
-  {
-    files: ["app/**/*.{ts,vue}", "shared/**/*.ts"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          paths: SERVER_ONLY_PACKAGES.filter(
-            (name) => !name.endsWith("/*"),
-          ).map((name) => ({
-            name,
-            message: "Server-only package: it must not reach the SPA bundle.",
-          })),
-          patterns: [
-            {
-              group: SERVER_ONLY_PACKAGES.filter((name) => name.endsWith("/*")),
-              message: "Server-only package: it must not reach the SPA bundle.",
-            },
-          ],
-        },
-      ],
-    },
-  },
-  // The layers of server/ (AGENTS.md); after everything else because a rule's options are replaced, not merged.
-  ...layerConfigs(),
 );

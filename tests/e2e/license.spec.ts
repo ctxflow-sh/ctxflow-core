@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { licenseStatusSchema } from "../../shared/license.ts";
+import { zGetLicenseStatusResponse } from "../../app/src/generated/api/zod.gen";
 import { E2E_ENV, E2E_INSTANCE_ADMIN_EMAIL } from "./global-setup.ts";
 import { expect, test } from "./fixtures.ts";
 
@@ -87,7 +87,7 @@ test("the activation link, opened signed out, activates the instance after sign-
   await page.getByTestId("activate-submit").click();
   await expect(page.getByTestId("activate-success")).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
-  const status = licenseStatusSchema.parse(
+  const status = zGetLicenseStatusResponse.parse(
     await (await page.request.get("/api/v1/license")).json(),
   );
   expect(status).toMatchObject({ state: "active", plan: "plan_a" });
@@ -123,7 +123,7 @@ test("the activation link asks for confirmation and activates only after the adm
   await expect(page.getByTestId("activate-dismiss")).toBeVisible();
   await expect(page.getByTestId("activate-no-current")).toBeVisible();
   expect(activations).toHaveLength(0);
-  const before = licenseStatusSchema.parse(
+  const before = zGetLicenseStatusResponse.parse(
     await (await page.request.get("/api/v1/license")).json(),
   );
   expect(before.state).toBe("unlicensed");
@@ -132,7 +132,7 @@ test("the activation link asks for confirmation and activates only after the adm
 
   await expect(page.getByTestId("activate-success")).toBeVisible();
   expect(activations).toHaveLength(1);
-  const after = licenseStatusSchema.parse(
+  const after = zGetLicenseStatusResponse.parse(
     await (await page.request.get("/api/v1/license")).json(),
   );
   expect(after).toMatchObject({ state: "active", plan: "plan_a" });

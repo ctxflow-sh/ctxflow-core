@@ -1,11 +1,11 @@
 import { NO_VERSION } from "../../shared/version-key.ts";
-import { postTraces, WINDOW } from "../integration/harness.ts";
+import { postTraces, shiftFixtureToNow, WINDOW } from "./support/harness.ts";
 import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 /** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
 const NOT_A_VERSION_LABEL = /\d{4}-\d{2}-\d{2}|\.\d{6}|[0-9a-f]{8}/;
 
-/** Conversation of the `ctxobs` spike fixture: turn 1 retrieves 3 chunks, turn 2 calls `write_note`. */
+/** Conversation of the `ctxobs` fixture: turn 1 retrieves 3 chunks, turn 2 calls `write_note`. */
 const CONVERSATION_KEY = "fb2f01c6-52f2-422d-9fe3-ec88c544abfa";
 
 test("a user walks from the app entry to the timeline of a turn", async ({
@@ -16,7 +16,10 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   baseURL,
 }) => {
   test.setTimeout(240_000);
-  const tenant = await seed.ingestedTenant("ctxobs");
+  // Shifted to now: the page opens on its default window (the last 30 days).
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
   await seed.signIn(context, tenant);
 
   // Links use the stable `ref` of the conversation and the turns, not the row ids (a replay
@@ -94,7 +97,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await row.getByTestId("conversation-link").click();
 
   // The conversation opens on its first turn: one retrieval step with its 3 chunks.
-  await expect(page).toHaveURL(new RegExp(`/turns/${first?.ref}$`));
+  await expect(page).toHaveURL(
+    new RegExp(`/conversations/${conversation?.ref}\\?turn=${first?.ref}$`),
+  );
   await expect(page.getByTestId(`turn-tab-${first?.ref}`)).toHaveAttribute(
     "aria-current",
     "step",
@@ -122,21 +127,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       expect(state).toBeTruthy();
       states.set(ref, state ?? "");
     }
-    // Open by itself with a stale or ambiguous chunk; folded behind its toggle otherwise.
-    const attention = [...states.values()].some(
-      (s) => s === "stale" || s === "ambiguous",
-    );
-    const graph = context_.getByTestId("lineage-graph");
-    const toggle = context_.getByTestId("lineage-graph-toggle");
-    await expect(graph).toHaveCount(attention ? 1 : 0);
-    // Opening it always starts the entrance, so this read does not depend on when the page
-    // mounted: fold it if it came open, then open it.
-    if (attention) {
-      await toggle.click();
-      await expect(graph).toHaveCount(0);
-    }
-    await toggle.click();
+    // The graph is the Lineage tab of the panel under the turn, drawn without a pick.
+    await page.getByTestId("panel-tab-lineage").click();
+    const graph = page.getByTestId("lineage-graph");
     await expect(graph).toBeVisible();
+    await expect(page.getByTestId("panel-lineage-item")).toHaveCount(0);
     const chunkNodes = graph.locator(
       '[data-testid="graph-node"][data-kind="chunk"]',
     );
@@ -161,6 +156,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       ).toHaveAttribute("data-state", states.get(ref) ?? "");
     }
     await page.emulateMedia({ reducedMotion: null });
+    // The tab is part of the URL: Back returns to the default one for the steps that follow.
+    await page.goBack();
+    await expect(page.getByTestId("panel-timeline")).toBeVisible();
   });
 
   // Two chunks of one document are told apart by their number in the document.
@@ -195,7 +193,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
 
   // The next turn, through the tabs: a tool call and no chunks.
   await page.getByTestId(`turn-tab-${second?.ref}`).click();
-  await expect(page).toHaveURL(new RegExp(`/turns/${second?.ref}$`));
+  await expect(page).toHaveURL(
+    new RegExp(`/conversations/${conversation?.ref}\\?turn=${second?.ref}$`),
+  );
   const tools = page.getByTestId("turn-tools");
   await expect(tools.getByTestId("call-row")).toHaveCount(1);
   await expect(tools).toContainText("write_note");
@@ -207,6 +207,89 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await expect(tools.getByTestId("call-status")).toHaveText("");
   await expect(page.getByTestId("chunk-row")).toHaveCount(0);
   await expect(page.getByTestId("lineage-graph")).toHaveCount(0);
+
+  // The panel under the turn (Timeline, Lineage, Detail) and the turn itself follow the URL.
+  await test.step("the panel under the turn follows the URL", async () => {
+    const envBase = page.url().split("/conversations/")[0] ?? "";
+    const conversationUrl = `${envBase}/conversations/${conversation?.ref}`;
+    const panelIs = (name: string) => (url: URL) =>
+      url.searchParams.get("panel") === name;
+    // The timeline is the default tab: one gantt row per span of the turn.
+    await expect(page.getByTestId("panel-timeline")).toBeVisible();
+    await expect(page.getByTestId("gantt-row").first()).toBeVisible();
+    // A gantt row selects its span and opens the Detail tab.
+    await page.getByTestId("gantt-row").first().click();
+    await expect(page).toHaveURL(
+      (url) => panelIs("detail")(url) && url.searchParams.has("span"),
+    );
+    await expect(page.getByTestId("panel-detail")).toBeVisible();
+    await expect(page.getByTestId("turn-span-name")).not.toBeEmpty();
+    // A chip of what the turn called does the same for its tool call.
+    await page.getByTestId("panel-tab-timeline").click();
+    await expect(page).toHaveURL(panelIs("timeline"));
+    await page.getByTestId("chip-tool").first().click();
+    await expect(page.getByTestId("panel-detail")).toBeVisible();
+    // This turn delivered no chunks: the Lineage tab says so; Back restores the previous tab.
+    await page.getByTestId("panel-tab-lineage").click();
+    await expect(page.getByTestId("panel-lineage-empty")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId("panel-detail")).toBeVisible();
+    // A collapsed panel opens again when the selection changes.
+    await page.getByTestId("run-panel-toggle").click();
+    await expect(page.getByTestId("run-panel")).toHaveAttribute(
+      "data-collapsed",
+      "true",
+    );
+    await page.getByTestId("panel-tab-timeline").click();
+    await expect(page.getByTestId("run-panel")).toHaveAttribute(
+      "data-collapsed",
+      "false",
+    );
+
+    // A deep link opens a turn on its Lineage tab, the whole turn lit; "Show chain" of a chunk picks the item.
+    await page.goto(`${conversationUrl}?turn=${first?.ref}&panel=lineage`);
+    await expect(page.getByTestId("lineage-graph")).toBeVisible();
+    await expect(
+      page.locator('[data-testid="graph-node"][data-highlighted="true"]'),
+    ).toHaveCount(0);
+    await expect(page.getByTestId(`turn-tab-${first?.ref}`)).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+    await page.getByTestId("chunk-toggle").first().click();
+    await page.getByTestId("chunk-chain-open").first().click();
+    await expect(page).toHaveURL(
+      (url) => panelIs("lineage")(url) && url.searchParams.has("item"),
+    );
+    await expect(page.getByTestId("panel-lineage-title")).toBeVisible();
+    // The path of the picked item is lit and the rest dimmed; letting go returns to the whole turn.
+    await expect(
+      page.locator(
+        '[data-testid="graph-node"][data-kind="chunk"][aria-pressed="true"]',
+      ),
+    ).toHaveCount(1);
+    await expect(
+      page.locator('[data-testid="graph-node"][data-highlighted="true"]'),
+    ).not.toHaveCount(0);
+    await expect(
+      page.locator('[data-testid="graph-node"][data-dim="true"]'),
+    ).not.toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("panel-lineage-item")).toHaveCount(0);
+    await expect(
+      page.locator('[data-testid="graph-node"][data-highlighted="true"]'),
+    ).toHaveCount(0);
+
+    // The old turn URL redirects to the conversation with that turn selected.
+    await page.goto(`${envBase}/turns/${second?.ref}`);
+    await expect(page).toHaveURL(
+      new RegExp(`/conversations/${conversation?.ref}\\?turn=${second?.ref}$`),
+    );
+    await expect(page.getByTestId(`turn-tab-${second?.ref}`)).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+  });
 
   // Cross-view links: turn -> root span in the trace explorer -> turn, and call -> its span. The
   // expected refs are read from SQL (`span` holds the hashed refs).
@@ -227,7 +310,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
           and tool_name = 'write_note'
         order by span_id, seq desc) x order by span_ref`;
     expect(toolSpans.length).toBeGreaterThan(0);
-    const turnUrl = new RegExp(`/turns/${second?.ref}$`);
+    const turnUrl = new RegExp(
+      `/conversations/${conversation?.ref}\\?turn=${second?.ref}$`,
+    );
     const selectedRow = page.locator(
       '[data-testid="trace-timeline-row"][aria-current="true"]',
     );
@@ -236,8 +321,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await page.getByTestId("turn-trace-link").click();
     await expect(page).toHaveURL(
       (url) =>
-        url.pathname.endsWith(`/traces/${rootSpan?.trace_ref}`) &&
-        url.hash === `#span-${rootSpan?.span_ref}`,
+        url.pathname.endsWith("/traces") &&
+        url.searchParams.get("trace") === rootSpan?.trace_ref &&
+        url.searchParams.get("span") === rootSpan?.span_ref,
     );
     await expect(selectedRow).toHaveAttribute(
       "data-span-ref",
@@ -267,18 +353,18 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     for (const sp of toolSpans) {
       await expect(
         call.locator(
-          `[data-testid="call-span-link"][href$="#span-${sp.span_ref}"]`,
+          `[data-testid="call-span-link"][href$="&span=${sp.span_ref}"]`,
         ),
       ).toHaveCount(1);
     }
     const toolSpan = toolSpans[0];
     await call
       .locator(
-        `[data-testid="call-span-link"][href$="#span-${toolSpan?.span_ref}"]`,
+        `[data-testid="call-span-link"][href$="&span=${toolSpan?.span_ref}"]`,
       )
       .click();
     await expect(page).toHaveURL(
-      (url) => url.hash === `#span-${toolSpan?.span_ref}`,
+      (url) => url.searchParams.get("span") === toolSpan?.span_ref,
     );
     await expect(selectedRow).toHaveAttribute(
       "data-span-ref",
@@ -321,12 +407,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
           group by 1, 2) v using (source_id)
         group by d.source_id) docs`;
     expect(documents).toBeGreaterThan(0);
-    // Knowledge is closed by default when none of its views is active.
+    // Knowledge is open by default.
     await expect(page.getByTestId("nav-group-knowledge")).toHaveAttribute(
       "aria-expanded",
-      "false",
+      "true",
     );
-    await page.getByTestId("nav-group-knowledge").click();
     await page.getByTestId("nav-documents").click();
     await expect(page.getByTestId("catalog-doc-row")).toHaveCount(documents);
     const cells = page.getByTestId("cell-versions");
@@ -342,7 +427,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // fixture has no such change) and signs in last.
   let observedEnvironmentId = "";
   await test.step("stale chunks in the graph", async () => {
-    const observed = await seed.ingestedTenant("ctxobs");
+    const observed = await seed.ingestedTenant("ctxobs", {
+      transform: shiftFixtureToNow,
+    });
     observedEnvironmentId = observed.environmentId;
     // The pipeline that ingested the source deletes it one second before the latest retrieval
     // from it: the state of a source is read at the time of the retrieval, so the chunks that
@@ -426,6 +513,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await page.goto(
       `/projects/${observed.projectId}/environments/${observed.environmentId}/turns/${stale?.ref}`,
     );
+    await page.getByTestId("panel-tab-lineage").click();
     const graph = page.getByTestId("lineage-graph");
     await expect(graph).toBeVisible();
     const staleRows = page.locator(
@@ -442,11 +530,12 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     const ref = await node.getAttribute("data-ref");
     await node.focus();
     await page.keyboard.press("Enter");
+    // Enter on a node picks the item: its path is lit and its chain shows under the graph.
+    await expect(page).toHaveURL(/[?&]item=/);
     await expect(
-      page.locator(
-        `[data-testid="chunk-row"][data-ref="${ref}"] [data-testid="chunk-toggle"]`,
-      ),
-    ).toHaveAttribute("aria-expanded", "true");
+      graph.locator(`[data-testid="graph-node"][data-ref="${ref}"]`),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("panel-lineage-title")).toBeVisible();
   });
 
   // Sources: the level of a source is an (i) of the Index column, never a column or a pill.
@@ -465,12 +554,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       (i) => i.versionFacts !== null,
     ).length;
     expect(versioned).toBeGreaterThan(0);
-    // Knowledge is closed by default when none of its views is active.
+    // Knowledge is open by default.
     await expect(page.getByTestId("nav-group-knowledge")).toHaveAttribute(
       "aria-expanded",
-      "false",
+      "true",
     );
-    await page.getByTestId("nav-group-knowledge").click();
     await page.getByTestId("nav-sources").click();
     await expect(page.getByTestId("source-row")).toHaveCount(sources);
     const cells = page.getByTestId("cell-version");
@@ -517,8 +605,8 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     }
     await page.goto(`${env}/conversations`);
     await expect(page.getByTestId("filters-open")).toBeVisible();
-    await expect(page.getByTestId("issue-filter")).toHaveCount(1);
-    await expect(page.getByTestId("issue-filter")).toBeHidden();
+    // The toolbar keeps the filters out of the page until the sheet opens: one copy at a time.
+    await expect(page.getByTestId("issue-filter")).toHaveCount(0);
     await page.getByTestId("filters-open").click();
     await expect(page.getByTestId("filters-sheet")).toBeVisible();
     await expect(page.getByTestId("issue-filter")).toHaveCount(1);
@@ -573,7 +661,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   });
 
   // A tool that read two records of a data source (C7), on a tenant whose only retrieval is that
-  // read (S4 comes from records): the turn names them `<source> · <id>`, the graph draws their
+  // read (retrieval ids comes from records): the turn names them `<source> · <id>`, the graph draws their
   // nodes, and the turn is no `no_retrieval` omission. The same agent's turn with no read is one.
   await test.step("records of a tool in the turn and the graph", async () => {
     const source = "orders";
@@ -727,10 +815,8 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       /No retrieval/,
     );
 
+    await page.getByTestId("panel-tab-lineage").click();
     const graph = page.getByTestId("lineage-graph");
-    if ((await graph.count()) === 0) {
-      await page.getByTestId("lineage-graph-toggle").click();
-    }
     await expect(graph).toBeVisible();
     await expect(
       graph.locator('[data-testid="graph-node"][data-kind="record"]'),
@@ -862,6 +948,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       select distinct trace_id || '-' || span_id as ref from span
       where environment_id = ${calls.environmentId} and turn_kind = 'agent'`;
     expect(callTurn?.ref).toBeTruthy();
+    const [callConversation] = await admin<{ ref: string | null }[]>`
+      select conversation_ref as ref from span
+      where environment_id = ${calls.environmentId} and turn_kind = 'agent'
+        and trace_id || '-' || span_id = ${callTurn?.ref ?? ""}
+      limit 1`;
 
     await seed.signIn(context, calls);
     await page.goto(
@@ -921,9 +1012,13 @@ test("a user walks from the app entry to the timeline of a turn", async ({
         .getByTestId("secondary-label"),
     ).toHaveText("Items per turn");
 
-    // The trace id of the turn opens the turn: the URL becomes the canonical ref URL.
+    // The trace id of the turn opens the turn: the URL becomes the conversation with the turn
+    // selected.
+    expect(callConversation?.ref).toBeTruthy();
     await page.goto(`${envPath}/turns/${trace}`);
-    await expect(page).toHaveURL(`${envPath}/turns/${callTurn?.ref}`);
+    await expect(page).toHaveURL(
+      `${envPath}/conversations/${callConversation?.ref}?turn=${callTurn?.ref}`,
+    );
     await expect(
       page
         .getByTestId("operation")
