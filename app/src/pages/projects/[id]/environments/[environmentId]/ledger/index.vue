@@ -2,7 +2,6 @@
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useEventListener, useMediaQuery, useTitle } from "@vueuse/core";
 import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
-import { toast } from "vue-sonner";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import EdgePage from "@/components/app/EdgePage.vue";
 import LedgerDetail from "@/components/ledger/LedgerDetail.vue";
@@ -232,9 +231,11 @@ async function stepFromLanes(direction: "prev" | "next"): Promise<void> {
   else await openNeighbour(direction);
 }
 /** Opens the table at the oldest event of the window of the lanes (the link of a dense window). */
+const tableLookupFailed = ref(false);
 async function viewWindowInTable(): Promise<void> {
   const from = timeline.window.value?.from;
   if (from === undefined) return;
+  tableLookupFailed.value = false;
   searching.value = true;
   try {
     const found = await queryClient.query(
@@ -245,9 +246,9 @@ async function viewWindowInTable(): Promise<void> {
     );
     const first = found.events[0];
     if (first !== undefined) openEvent(first.seq);
-    else toast.error("No event of this range could be read");
+    else tableLookupFailed.value = true;
   } catch {
-    toast.error("The table did not open. Try again.");
+    tableLookupFailed.value = true;
   } finally {
     searching.value = false;
   }
@@ -528,9 +529,6 @@ const link = computed(
               </PanelEmpty>
               <template v-else>
                 <LedgerTimeline
-                  v-if="
-                    !timeline.failed.value || timeline.window.value !== null
-                  "
                   :range="timelineRange"
                   :overview="timeline.overview.value"
                   :window="timelineWindow"
@@ -547,8 +545,11 @@ const link = computed(
                   :oldest-seq="timeline.oldestSeq.value"
                   :error="timeline.failed.value"
                   :blank="
-                    timeline.window.value === null && !timeline.skeleton.value
+                    timeline.empty.value ||
+                    (timeline.window.value === null && !timeline.skeleton.value)
                   "
+                  :unreadable="timeline.empty.value"
+                  :lookup-failed="tableLookupFailed"
                   :loading="timelineLate"
                   :skeleton="timeline.skeleton.value"
                   @update:window="timeline.setWindow"

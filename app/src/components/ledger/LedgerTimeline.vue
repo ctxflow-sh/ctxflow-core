@@ -8,6 +8,7 @@ import { formatDate } from "#shared/format-time";
 import { computed, ref } from "vue";
 import LedgerKindGlyph from "@/components/ledger/LedgerKindGlyph.vue";
 import LedgerLanes from "@/components/ledger/LedgerLanes.vue";
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import LedgerOverview from "@/components/ledger/LedgerOverview.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -31,8 +32,12 @@ const props = defineProps<
     retentionDays: number | null;
     /** A read of the timeline failed; the card says so and offers Retry. */
     error: boolean;
-    /** The card has nothing to draw (its first reads failed). */
+    /** The card has nothing to draw (its first reads failed, or no event can be read). */
     blank: boolean;
+    /** No event of the chain can be read now. */
+    unreadable: boolean;
+    /** The link "View in the table" found no event or failed. */
+    lookupFailed: boolean;
   }
 >();
 const emit = defineEmits<{
@@ -174,6 +179,34 @@ function zoomToEvent(): void {
           </template>
         </div>
       </template>
+      <PanelEmpty
+        v-if="unreadable"
+        variant="centered"
+        class="p-6"
+        data-testid="ledger-timeline-empty"
+      >
+        <p class="text-sm text-muted-foreground">
+          No event of this chain can be read now.
+        </p>
+      </PanelEmpty>
+      <Alert
+        v-if="lookupFailed"
+        variant="destructive"
+        class="m-3 w-auto"
+        data-testid="ledger-lanes-dense-table-error"
+      >
+        <AlertTitle>The table did not open</AlertTitle>
+        <AlertDescription class="space-y-3">
+          <p>No event of this range could be read.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="ledger-lanes-dense-table-retry"
+            @click="emit('viewTable')"
+            >Retry</Button
+          >
+        </AlertDescription>
+      </Alert>
       <Alert
         v-if="error"
         variant="destructive"
