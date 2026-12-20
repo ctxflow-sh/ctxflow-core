@@ -52,15 +52,17 @@ func Register(a *api.API, s *Service, meter Meter) {
 		Errors: []apierr.Code{apierr.NotFound, apierr.RateLimited, apierr.Unavailable},
 	}, guard.Can("environment", "update"),
 		func(ctx context.Context, t guard.Tenant, in *verifyInput) (*verifyOutput, error) {
-			// Counted before anything is read, so a refused call reads nothing.
-			taken, err := meter.ConsumeDaily(ctx, t.TenantID, limits.VerifyPerDay, s.now())
-			if err != nil {
-				return nil, err
-			}
-			if !taken {
-				return nil, apierr.New(apierr.RateLimited, "Daily chain verification limit reached for this organization. Try again after 00:00 UTC.")
-			}
-			v, err := s.Verify(ctx, t.TenantID, t.ProjectID, in.EnvironmentID)
+			// The unit is taken once the environment is resolved and before the chain is read.
+			v, err := s.Verify(ctx, t.TenantID, t.ProjectID, in.EnvironmentID, func(ctx context.Context) error {
+				taken, err := meter.ConsumeDaily(ctx, t.TenantID, limits.VerifyPerDay, s.now())
+				if err != nil {
+					return err
+				}
+				if !taken {
+					return apierr.New(apierr.RateLimited, "Daily chain verification limit reached for this organization. Try again after 00:00 UTC.")
+				}
+				return nil
+			})
 			if err != nil {
 				return nil, err
 			}
