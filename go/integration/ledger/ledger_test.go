@@ -37,7 +37,7 @@ func TestLedger(t *testing.T) {
 		t.Run("pages from the head to the oldest event with the older cursor and back with the newer cursor", l.listPages)
 		t.Run("at and atTime start the page at an event and go to older events", l.listAt)
 		t.Run("from and to keep the events received in the window, cursors included", l.listWindow)
-		t.Run("answers 400 for invalid combinations and values, and for the cursor of another window or environment; accepts limit 500 and answers 422 for 501", l.listInvalid)
+		t.Run("answers 400 for invalid combinations and values, and for the cursor of another window or environment; accepts limit 500 and answers 400 for 501", l.listInvalid)
 		t.Run("gets an event by seq and by hash (uppercase too) with its links and payload", l.getByHash)
 		t.Run("answers 404 and 400 for the seq and the hash that no event matches", l.getFailures)
 		t.Run("returns a tombstone as redacted, with no trace, span or refs", l.tombstone)
@@ -589,9 +589,9 @@ func (l *ledgerSuite) listInvalid(t *testing.T) {
 			harness.AssertLedgerEvents(t, "events of limit "+limit, page.Events, c.desc(1, 14))
 		}
 	})
-	t.Run("answers 422 VALIDATION for limit 501 and changes nothing", func(t *testing.T) {
+	t.Run("answers 400 VALIDATION for limit 501 and changes nothing", func(t *testing.T) {
 		before := harness.SnapshotTenant(t, c.tenant.TenantID)
-		harness.AssertCode(t, c.get(t, "events", "limit", "501"), http.StatusUnprocessableEntity, "VALIDATION")
+		harness.AssertCode(t, c.get(t, "events", "limit", "501"), http.StatusBadRequest, "VALIDATION")
 		harness.AssertUnchanged(t, c.tenant.TenantID, before)
 	})
 }
