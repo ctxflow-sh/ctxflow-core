@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/demosample"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -30,6 +31,12 @@ const (
 	// nameTries is how many names (`demo-agent`, `demo-agent-2`, ...) are tried before giving up.
 	nameTries = 20
 )
+
+// Ingester appends a decoded OTLP request to the chain; the ingest module implements it.
+type Ingester = demosample.Ingester
+
+// HardCaps says the monthly span hard cap of an organization.
+type HardCaps = demosample.HardCaps
 
 // Projects creates projects; the projects module implements it.
 type Projects interface {
@@ -136,7 +143,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context) (Created, error)
 	if err != nil {
 		return Created{}, err
 	}
-	spans, err := s.loadSample(ctx, ledger.Context{TenantID: c.TenantID, ProjectID: project.ID, EnvironmentID: environmentID}, s.now())
+	spans, err := demosample.Load(ctx, s.ingest, s.caps, ledger.Context{TenantID: c.TenantID, ProjectID: project.ID, EnvironmentID: environmentID}, s.now())
 	if err != nil {
 		return Created{}, err
 	}

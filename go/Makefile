@@ -95,7 +95,7 @@ jet:
 	rm -rf internal/platform/db/jet
 	go tool -modfile=tools.mod jet -skip-model -dsn="$(CTXFLOW_JET_DSN)" -schema=public -path=internal/platform/db/jet
 
-# The sample data of the demo agent: deterministic synthetic OTLP spans, gzipped, at internal/demoagent/sample. `demo-sample`
+# The sample data of the demo agent: deterministic synthetic OTLP spans, gzipped, at internal/demosample. `demo-sample`
 # regenerates the file; `demo-sample-check` fails when the file does not match what the generator produces. Neither is part of `check`.
 # Copies the generated semantic conventions and the SDK conformance goldens from ctxflow-edge: internal/semconv (generated.go,
 # attributes.schema.json, VERSION) and ../tests/fixtures/conformance. ARGS is `<ref>` (read from GitHub with `gh`) or

@@ -1,4 +1,6 @@
-package demoagent
+// Package demosample is the sample data of a ctxflow instance: a week of traces of a fictional support assistant, which
+// the demo agent and `ctxflow setup --sample` load into an environment so that every view of it has data.
+package demosample
 
 import (
 	"bytes"
@@ -18,16 +20,15 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
-// Sample data of the demo agent: a week of traces of a fictional support assistant, loaded into an environment so that
-// every view of it has data. The fixture goes through the same path as a request to `/v1/traces`: decode and ingest,
-// with the text and projection hooks, under the same hard cap. Only the ids (new for every load) and the times (moved
-// to end just before now) differ from the fixture.
+// The fixture goes through the same path as a request to `/v1/traces`: decode and ingest, with the text and projection
+// hooks, under the same hard cap. Only the ids (new for every load) and the times (moved to end just before now) differ
+// from the fixture.
 
-//go:embed sample/demo.otlp.json.gz
+//go:embed demo.otlp.json.gz
 var sampleFS embed.FS
 
 const (
-	fixture = "sample/demo.otlp.json.gz"
+	fixture = "demo.otlp.json.gz"
 	// batchSpans is the spans of one append: a hundred-odd traces, far under what the ingest route accepts.
 	batchSpans = 400
 	dayNs      = int64(24 * time.Hour)
@@ -194,9 +195,10 @@ func remapSample(request *ingest.TraceRequest, now time.Time) ([]*ingest.TraceRe
 	return batches, nil
 }
 
-// loadSample loads the sample data into the environment of chain: the spans of the last week, ending just before now.
-// It appends in several batches and refuses, before a batch, when the organization is at its hard cap of spans.
-func (s *Service) loadSample(ctx context.Context, chain ledger.Context, now time.Time) (int, error) {
+// Load loads the sample data into the environment of chain: the spans of the last week, ending just before now. It
+// returns how many spans it appended. It appends in several batches and refuses, before a batch, when the organization
+// is at its hard cap of spans.
+func Load(ctx context.Context, ingester Ingester, caps HardCaps, chain ledger.Context, now time.Time) (int, error) {
 	fixture, err := readFixture()
 	if err != nil {
 		return 0, err
@@ -207,9 +209,9 @@ func (s *Service) loadSample(ctx context.Context, chain ledger.Context, now time
 	}
 	spans := 0
 	for _, request := range batches {
-		err := s.ingest.Ingest(ctx, chain, request, true, ingest.DefaultLimits())
+		err := ingester.Ingest(ctx, chain, request, true, ingest.DefaultLimits())
 		if errors.Is(err, ingest.ErrHardCap) {
-			limit, _ := s.caps.HardCap(ctx, chain.TenantID)
+			limit, _ := caps.HardCap(ctx, chain.TenantID)
 			return spans, apierr.NewLimitExceeded("spans.per_month", float64(limit))
 		}
 		if err != nil {

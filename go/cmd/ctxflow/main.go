@@ -103,7 +103,18 @@ func closePool(logger *slog.Logger, pool *db.Pool, clock *stopClock) {
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usage = "usage: ctxflow serve | ctxflow openapi [--public] | ctxflow migrate [up|status] | ctxflow sweep [job...] | ctxflow span rebuild [options] | ctxflow oauth-client add|list|disable|remove ..."
+const usage = `usage: ctxflow <command> [options]
+
+  serve                                       start the server
+  openapi [--public]                          print the OpenAPI document
+  migrate [up|status]                         apply or show the migrations
+  sweep [job...]                              run the background jobs once
+  span rebuild [options]                      project the ledger into span again
+  oauth-client add|list|disable|remove ...    manage the OAuth clients
+  setup [options]                             first admin, organization, project, keys and sample data, no browser
+  help                                        print this text
+
+  "ctxflow <command> --help" has the options of a command (oauth-client, setup, span rebuild).`
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -120,14 +131,33 @@ func onSignalShutdown(ctx context.Context, logger *slog.Logger, stop func(), fin
 	})
 }
 
+// validCommandLine reports whether args name a command with the arguments it takes.
+func validCommandLine(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch args[0] {
+	case "serve":
+		return len(args) == 1
+	case "span":
+		return len(args) >= 2 && args[1] == "rebuild"
+	case "openapi", "migrate", "sweep", "oauth-client", "setup":
+		return true
+	}
+	return false
+}
+
 func run(args []string) int {
 	logOut := os.Stdout
 	if len(args) > 0 && args[0] == "openapi" {
 		logOut = os.Stderr // stdout carries the document
 	}
 	logger := logging.New(logOut, os.Stderr, slog.LevelInfo)
-	if len(args) == 0 || (args[0] != "serve" && args[0] != "openapi" && args[0] != "migrate" && args[0] != "sweep" && args[0] != "span" && args[0] != "oauth-client") || (args[0] == "serve" && len(args) != 1) ||
-		(args[0] == "span" && (len(args) < 2 || args[1] != "rebuild")) {
+	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
+		say(os.Stdout, "%s\n", usage)
+		return 0
+	}
+	if !validCommandLine(args) {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
@@ -150,6 +180,8 @@ func run(args []string) int {
 		err = writeOpenAPI(ctx, logger, args[1:], os.Stdout)
 	case "oauth-client":
 		return runOAuthClient(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
+	case "setup":
+		return runSetupCommand(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
 	case "span":
 		return runSpanRebuild(ctx, args[2:], os.Getenv, os.Stdout, os.Stderr)
 	case "sweep":
