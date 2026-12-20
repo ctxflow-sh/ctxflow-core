@@ -46,9 +46,9 @@ func (in *appCallRowsInput) key() appCallGroupKey {
 func registerAppCalls(a *api.API, svc *Service) {
 	registerRead(a, dataTag, "listAppCallGroups", "data/app-calls", "App calls grouped by service, protocol, host and route",
 		"The HTTP, database and MCP calls of traces with no turn, grouped by service, protocol, host and route template with counts, "+
-			"median and p95. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. Never content: no query, SQL, arguments or results.", true,
+			"median and p95. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. Never content: no query, SQL, arguments or results. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.", true,
 		func(ctx context.Context, t guard.Tenant, in *appCallsInput) (*appCallsOutput, error) {
-			if err := svc.cappedRange(&in.RangeQuery, nil); err != nil {
+			if err := svc.offsetRange(&in.RangeQuery, in.Offset); err != nil {
 				return nil, err
 			}
 			out, err := svc.AppCalls(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.Offset)

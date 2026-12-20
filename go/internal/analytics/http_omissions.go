@@ -107,9 +107,9 @@ func registerOmissions(a *api.API, svc *Service) {
 		})
 	registerRead(a, actionsTag, "listToolStats", "actions/tools", "Calls per tool in a window",
 		"Without `from` and `to` the window is the last 24 hours; at most 30 days. Calls with reads, writes and `unknown`, failures, median and p95 duration, "+
-			"and the endpoints and tables the operations of the tool reached. `agent` keeps one agent.", true,
+			"and the endpoints and tables the operations of the tool reached. `agent` keeps one agent. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.", true,
 		func(ctx context.Context, t guard.Tenant, in *toolStatsInput) (*toolStatsOutput, error) {
-			if err := svc.cappedRange(&in.RangeQuery, nil); err != nil {
+			if err := svc.offsetRange(&in.RangeQuery, in.Offset); err != nil {
 				return nil, err
 			}
 			out, err := svc.ToolStats(ctx, ctxOf(t), in.EnvironmentID, ToolStatsQuery{

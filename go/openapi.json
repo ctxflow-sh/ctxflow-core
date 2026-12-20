@@ -18494,7 +18494,7 @@
     },
     "/environments/{environmentId}/actions/tools": {
       "get": {
-        "description": "Without `from` and `to` the window is the last 24 hours; at most 30 days. Calls with reads, writes and `unknown`, failures, median and p95 duration, and the endpoints and tables the operations of the tool reached. `agent` keeps one agent.",
+        "description": "Without `from` and `to` the window is the last 24 hours; at most 30 days. Calls with reads, writes and `unknown`, failures, median and p95 duration, and the endpoints and tables the operations of the tool reached. `agent` keeps one agent. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.",
         "operationId": "listToolStats",
         "parameters": [
           {
@@ -18704,7 +18704,7 @@
     },
     "/environments/{environmentId}/actions/tools/targets": {
       "get": {
-        "description": "Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. Without `from` and `to` the window is the last 24 hours; at most 30 days. The per-tool view embeds the first ones; this reads the rest.",
+        "description": "Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. Without `from` and `to` the window is the last 24 hours; at most 30 days. The per-tool view embeds the first ones; this reads the rest. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.",
         "operationId": "listToolTargets",
         "parameters": [
           {
@@ -20397,7 +20397,7 @@
     },
     "/environments/{environmentId}/data/app-calls": {
       "get": {
-        "description": "The HTTP, database and MCP calls of traces with no turn, grouped by service, protocol, host and route template with counts, median and p95. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. Never content: no query, SQL, arguments or results.",
+        "description": "The HTTP, database and MCP calls of traces with no turn, grouped by service, protocol, host and route template with counts, median and p95. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. Never content: no query, SQL, arguments or results. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.",
         "operationId": "listAppCallGroups",
         "parameters": [
           {

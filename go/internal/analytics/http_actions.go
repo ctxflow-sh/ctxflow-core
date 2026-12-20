@@ -58,9 +58,9 @@ func registerActions(a *api.API, svc *Service) {
 		})
 	registerRead(a, actionsTag, "listToolTargets", "actions/tools/targets", "Destinations of one tool in a window",
 		"Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. Without `from` and `to` the window is the last 24 hours; at most 30 days. "+
-			"The per-tool view embeds the first ones; this reads the rest.", false,
+			"The per-tool view embeds the first ones; this reads the rest. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.", false,
 		func(ctx context.Context, t guard.Tenant, in *toolTargetsInput) (*toolTargetsOutput, error) {
-			if err := svc.cappedRange(&in.RangeQuery, nil); err != nil {
+			if err := svc.offsetRange(&in.RangeQuery, in.Offset); err != nil {
 				return nil, err
 			}
 			out, err := svc.ToolTargets(ctx, ctxOf(t), in.EnvironmentID, ToolTargetsQuery{

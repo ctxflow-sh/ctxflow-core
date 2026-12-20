@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -96,6 +97,14 @@ func (s *Service) cappedRange(q *RangeQuery, cursor *string) error {
 	return q.checkWindow()
 }
 
+// offsetRange is cappedRange for a read paged by `offset`: it has no cursor to carry the window, so a later page must name it.
+func (s *Service) offsetRange(q *RangeQuery, offset int) error {
+	if offset > 0 && (q.From.IsZero() || q.To.IsZero()) {
+		return validationAt("offset", "a later page needs `from` and `to`: pass the `window` of the first page")
+	}
+	return s.cappedRange(q, nil)
+}
+
 // resolveRange fills the bounds of q the caller left out, with the service clock or the window of the cursor.
 func (s *Service) resolveRange(q *RangeQuery, cursor *string) error {
 	var text string
@@ -103,6 +112,9 @@ func (s *Service) resolveRange(q *RangeQuery, cursor *string) error {
 		text = *cursor
 	}
 	out, inner, err := rangeOf(*q, text, s.now())
+	if errors.Is(err, errWindowCursor) {
+		return invalidCursor()
+	}
 	if err != nil {
 		return err
 	}
