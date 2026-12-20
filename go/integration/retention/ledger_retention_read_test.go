@@ -35,6 +35,10 @@ type readTenant struct {
 func TestLedgerRetentionRead(t *testing.T) {
 	l := &ledgerReadSuite{s: harness.StartServer(t)}
 	t.Run("hides what was received before the floor in window reads, detail reads and the export; keeps the rest", l.hides)
+	t.Run("ledger viewer reads hide what was received before the retention start, and what the stored floor cut", func(t *testing.T) {
+		t.Run("hides the events received before the retention start from the list, get, find and timeline counts", l.viewerHides)
+		t.Run("starts every read above the stored floor after the ledger sweep and reports the floor", l.viewerFloor)
+	})
 	t.Run("an environment without retention keeps reading everything (AC-3), also next to one that has it", l.keeps)
 }
 
@@ -61,9 +65,9 @@ func quietSweeps(t *testing.T) {
 		[]string{string(harness.TaskTextSweep), string(harness.TaskPurgeSweep), string(harness.TaskLedgerSweep), string(harness.TaskAuthSweep)})
 }
 
-// readFloor is today's retention floor in UTC: the day boundary days back (the definition of the sweep cut). The server
+// readFloor is today's retention floor in UTC: the day boundary readRetentionDays back (the definition of the sweep cut). The server
 // computes it at read time, so a case does not start close to UTC midnight, or the floor would move a day mid-test.
-func readFloor(t *testing.T, days int) time.Time {
+func readFloor(t *testing.T) time.Time {
 	t.Helper()
 	const margin = 120 * time.Second
 	now := time.Now().UTC()
@@ -72,7 +76,7 @@ func readFloor(t *testing.T, days int) time.Time {
 	}
 	return harness.One[struct {
 		Floor time.Time `db:"floor"`
-	}](t, `select (date_trunc('day', now() at time zone 'UTC' - make_interval(days => $1::int)) at time zone 'UTC') as floor`, days).Floor
+	}](t, `select (date_trunc('day', now() at time zone 'UTC' - make_interval(days => $1::int)) at time zone 'UTC') as floor`, readRetentionDays).Floor
 }
 
 // receivedAt moves every row of trace n to at. The ledger is append-only, so its update runs with the triggers off.
@@ -185,7 +189,7 @@ func (l *ledgerReadSuite) assertReads(t *testing.T, r readTenant, want []string)
 }
 
 func (l *ledgerReadSuite) hides(t *testing.T) {
-	floor := readFloor(t, readRetentionDays)
+	floor := readFloor(t)
 	quietSweeps(t)
 	r := l.seedDated(t, "ret-read-on", floor)
 	all := []string{readTrace(readBefore), readTrace(readOnFloor), readTrace(readAfter)}
@@ -221,7 +225,7 @@ func (l *ledgerReadSuite) hides(t *testing.T) {
 }
 
 func (l *ledgerReadSuite) keeps(t *testing.T) {
-	floor := readFloor(t, readRetentionDays)
+	floor := readFloor(t)
 	quietSweeps(t)
 	r := l.seedDated(t, "ret-read-off", floor)
 	all := []string{readTrace(readBefore), readTrace(readOnFloor), readTrace(readAfter)}
@@ -231,4 +235,124 @@ func (l *ledgerReadSuite) keeps(t *testing.T) {
 
 	l.assertReads(t, r, all)
 	harness.Equal(t, "detail of the oldest trace", l.detailTraces(t, r, readBefore), []string{readTrace(readBefore)})
+}
+
+// ledgerEventsOf reads the events of the environment page by page with the list read, newest first.
+func (l *ledgerReadSuite) ledgerEventsOf(t *testing.T, r readTenant, limit string) []harness.LedgerEvent {
+	t.Helper()
+	var events []harness.LedgerEvent
+	page := harness.LedgerList(t, l.s, r.cred, r.tenant, "limit", limit)
+	for pages := 1; ; pages++ {
+		events = append(events, page.Events...)
+		if page.OlderCursor == nil {
+			return events
+		}
+		if pages > 200 {
+			t.Fatal("the older cursors do not end")
+		}
+		page = harness.LedgerList(t, l.s, r.cred, r.tenant, "limit", limit, "cursor", *page.OlderCursor)
+	}
+}
+
+// timelineTotal is the events the timeline counts over the last 30 days to tomorrow in one bucket, with the answer.
+func (l *ledgerReadSuite) timelineTotal(t *testing.T, r readTenant) (int, harness.LedgerTimeline) {
+	t.Helper()
+	const layout = "2006-01-02T15:04:05.000Z"
+	now := time.Now().UTC()
+	tl := harness.LedgerTimelineOf(t, l.s, r.cred, r.tenant, "from", now.Add(-30*24*time.Hour).Format(layout), "to", now.Add(24*time.Hour).Format(layout), "buckets", "1")
+	return harness.Only(t, tl.Buckets, "the one bucket").Events, tl
+}
+
+// assertViewerReads checks the four ledger reads of the environment against the rows that may be read.
+func (l *ledgerReadSuite) assertViewerReads(t *testing.T, r readTenant, limit string, readable, hidden []harness.EventRow) {
+	t.Helper()
+	newestFirst := slices.Clone(readable)
+	slices.Reverse(newestFirst)
+	harness.AssertLedgerEvents(t, "events listed", l.ledgerEventsOf(t, r, limit), newestFirst)
+	for _, row := range readable {
+		harness.OK[harness.LedgerEvent](t, harness.Get(t, l.s, r.cred, harness.LedgerPath(r.tenant, fmt.Sprintf("events/%d", row.Seq))))
+		harness.OK[harness.LedgerEvent](t, harness.Get(t, l.s, r.cred, harness.LedgerPath(r.tenant, "hashes/"+row.Hash)))
+	}
+	for _, row := range hidden {
+		harness.AssertCode(t, harness.Get(t, l.s, r.cred, harness.LedgerPath(r.tenant, fmt.Sprintf("events/%d", row.Seq))), http.StatusNotFound, "NOT_FOUND")
+		harness.AssertCode(t, harness.Get(t, l.s, r.cred, harness.LedgerPath(r.tenant, "hashes/"+row.Hash)), http.StatusNotFound, "NOT_FOUND")
+	}
+	total, _ := l.timelineTotal(t, r)
+	harness.Equal(t, "events counted by the timeline", total, len(readable))
+}
+
+func (l *ledgerReadSuite) viewerHides(t *testing.T) {
+	floor := readFloor(t)
+	quietSweeps(t)
+	r := l.seedDated(t, "ret-viewer-on", floor)
+	// The ledger is received in order: the resource, the scope and the span of trace 1 are dated before the floor, the span
+	// of trace 2 exactly on it (it is read: the start is inclusive) and the one of trace 3 now. The dating is by SQL, with
+	// the triggers off.
+	for seq, at := range map[int]time.Time{1: floor.Add(-3 * time.Hour), 2: floor.Add(-2 * time.Hour)} {
+		harness.ExecWithoutTriggers(t, `update evidence_event set received_at = $1 where environment_id = $2 and seq = $3`, at, r.tenant.EnvironmentID, seq)
+	}
+	rows := harness.Events(t, r.tenant)
+	before := harness.Select(rows, func(e harness.EventRow) bool { return e.ReceivedAt.Before(floor) })
+	if len(before) != 3 || len(rows) != 5 {
+		t.Fatalf("%d events, of which %d before the floor: %+v", len(rows), len(before), before)
+	}
+
+	// Without retention: everything is read, no retention start.
+	l.assertViewerReads(t, r, "2", rows, nil)
+	page := harness.LedgerList(t, l.s, r.cred, r.tenant)
+	harness.Equal(t, "retentionFrom without retention", page.RetentionFrom, (*time.Time)(nil))
+
+	l.setRetention(t, r)
+	readable := harness.Select(rows, func(e harness.EventRow) bool { return !e.ReceivedAt.Before(floor) })
+	l.assertViewerReads(t, r, "2", readable, before)
+	page = harness.LedgerList(t, l.s, r.cred, r.tenant)
+	harness.Equal(t, "retentionFrom", harness.Deref(t, page.RetentionFrom, "retentionFrom").UTC(), floor.UTC())
+	harness.Equal(t, "head is the last event", page.Head, harness.LedgerHead{Seq: 5, Hash: &rows[4].Hash})
+	harness.Equal(t, "no stored floor before a sweep", page.Floor, (*harness.LedgerFloor)(nil))
+	harness.Equal(t, "seqs of a page", harness.LedgerSeqs(harness.LedgerList(t, l.s, r.cred, r.tenant, "limit", "4").Events), []int{5, 4})
+	// the timeline starts at the retention start, and counts nothing before it
+	_, tl := l.timelineTotal(t, r)
+	harness.Equal(t, "timeline from is raised to the retention start", tl.From.UTC(), floor.UTC())
+	harness.Equal(t, "timeline retentionFrom", harness.Deref(t, tl.RetentionFrom, "retentionFrom").UTC(), floor.UTC())
+	// a window that ends at or before the retention start has no bucket
+	over := harness.LedgerTimelineOf(t, l.s, r.cred, r.tenant, "from", harness.ISOText(floor.Add(-48*time.Hour)), "to", harness.ISOText(floor))
+	harness.Equal(t, "buckets of a window before the retention start", len(over.Buckets), 0)
+}
+
+func (l *ledgerReadSuite) viewerFloor(t *testing.T) {
+	floor := readFloor(t)
+	quietSweeps(t)
+	sweep := &ledgerSweepSuite{s: l.s}
+	tenant, cookie, boundary := sweep.oldBatch(t)
+	r := readTenant{tenant: tenant, cred: harness.Credential{Cookie: cookie}}
+	harness.IngestFixtureInto(t, l.s, tenant, "ctxobs", harness.IngestOptions{Transform: harness.RenewIDs("dead", "")})
+	rows := harness.Events(t, tenant)
+	cutRow := harness.Find(t, rows, "the last event of the old batch", func(e harness.EventRow) bool { return e.Seq == boundary.Seq })
+	l.setRetention(t, r)
+	harness.RunTaskUntil(t, l.s, harness.TaskLedgerSweep, func() bool {
+		return ledgerRetentionCount(t, tenant.EnvironmentID, "evidence_event", fmt.Sprintf(`and seq <= %d`, boundary.Seq)) == 0
+	}, 0)
+
+	// The stored floor is the last event the sweep deleted. Nothing at or below it is read, the chain goes on at seq + 1.
+	readable := harness.Select(rows, func(e harness.EventRow) bool { return e.Seq > boundary.Seq })
+	hidden := harness.Select(rows, func(e harness.EventRow) bool { return e.Seq <= boundary.Seq })
+	l.assertViewerReads(t, r, "100", readable, hidden)
+	page := harness.LedgerList(t, l.s, r.cred, tenant)
+	stored := harness.Deref(t, page.Floor, "floor")
+	harness.Equal(t, "floor", [2]any{stored.Seq, stored.Hash}, [2]any{boundary.Seq, boundary.Hash})
+	if !stored.ReceivedAt.Equal(cutRow.ReceivedAt) {
+		t.Errorf("floor receivedAt %v, want the time of the last deleted event %v", stored.ReceivedAt, cutRow.ReceivedAt)
+	}
+	harness.Equal(t, "retentionFrom", harness.Deref(t, page.RetentionFrom, "retentionFrom").UTC(), floor.UTC())
+	harness.Equal(t, "head", page.Head, harness.LedgerHead{Seq: rows[len(rows)-1].Seq, Hash: &rows[len(rows)-1].Hash})
+	oldest := harness.OK[harness.LedgerEvent](t, harness.Get(t, l.s, r.cred, harness.LedgerPath(tenant, fmt.Sprintf("events/%d", boundary.Seq+1))))
+	harness.Equal(t, "the event above the floor links to the floor", oldest.PrevHash, &boundary.Hash)
+	// an at on the floor reads nothing at or below it
+	for _, ev := range harness.LedgerList(t, l.s, r.cred, tenant, "at", fmt.Sprint(boundary.Seq), "limit", "100").Events {
+		if ev.Seq <= boundary.Seq {
+			t.Errorf("seq %d at or below the stored floor %d is listed", ev.Seq, boundary.Seq)
+		}
+	}
+	_, tl := l.timelineTotal(t, r)
+	harness.Equal(t, "floor of the timeline", tl.Floor, page.Floor)
 }

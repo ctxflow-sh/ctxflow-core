@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
@@ -27,6 +28,19 @@ func TestLedger(t *testing.T) {
 		t.Run("writes only the chain of the key: the other environment and organization are untouched", l.isolation)
 	})
 	t.Run("chain verify: tampering (done as superuser: a state the API cannot reach)", l.tampering)
+	t.Run("ledger viewer reads (the chain is dated by SQL: a state the API cannot reach)", func(t *testing.T) {
+		t.Run("lists from the head: the whole chain, head, no floor, no retention start, no cursors; an empty chain", l.listHead)
+		t.Run("pages from the head to the oldest event with the older cursor and back with the newer cursor", l.listPages)
+		t.Run("at and atTime start the page at an event and go to older events", l.listAt)
+		t.Run("from and to keep the events received in the window, cursors included", l.listWindow)
+		t.Run("answers 400 for invalid combinations and values, and for the cursor of another window or environment", l.listInvalid)
+		t.Run("gets an event by seq and by hash (uppercase too) with its links and payload", l.getByHash)
+		t.Run("answers 404 and 400 for the seq and the hash that no event matches", l.getFailures)
+		t.Run("returns a tombstone as redacted, with no trace, span or refs", l.tombstone)
+		t.Run("gives a span event the refs of the Traces read of the same span", l.refs)
+		t.Run("counts the events of every kind per bucket of the window", l.timeline)
+		t.Run("answers 400 for a timeline without from or to, with bad values and out of the buckets range", l.timelineInvalid)
+	})
 	t.Run("chain verify: who may call it", func(t *testing.T) {
 		t.Run("lets owners and admins verify (valid chain), refuses members and viewers with 403 and the ingest key with 401, and changes nothing", l.whoMayCall)
 		t.Run("answers 404 for the environment of another organization and for an unknown one", l.otherOrganization)
@@ -293,4 +307,440 @@ func (l *ledgerSuite) otherOrganization(t *testing.T) {
 	}
 	harness.AssertUnchanged(t, a.Tenant.TenantID, beforeA)
 	harness.AssertUnchanged(t, b.Tenant.TenantID, beforeB)
+}
+
+// The ledger viewer reads (listLedgerEvents, getLedgerEvent, findLedgerEvent, getLedgerTimeline).
+
+// viewBase is the time of seq 1 of a dated chain; seq n is received n-1 hours later.
+var viewBase = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+
+// viewChain is an environment whose 14 events (resource, scope and 12 spans) were received one hour apart.
+type viewChain struct {
+	l      *ledgerSuite
+	tenant harness.Tenant
+	cred   harness.Credential
+	rows   []harness.EventRow
+}
+
+// datedChain ingests 12 spans and dates the events one hour apart from viewBase. The ledger is append-only and hashed
+// over the receipt time: the update runs with the triggers off (a state the API cannot reach, the chain no longer
+// verifies), only so that the reads have known times to page and bucket by.
+func (l *ledgerSuite) datedChain(t *testing.T, label string) viewChain {
+	t.Helper()
+	tenant, cookie := harness.SeedOwnedTenant(t, label)
+	ids := make([]string, 12)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("%016x", 0xa0+i)
+	}
+	l.ingest(t, tenant, ids...)
+	harness.ExecWithoutTriggers(t, `update evidence_event set received_at = $2::timestamptz + (seq - 1) * interval '1 hour' where environment_id = $1`,
+		tenant.EnvironmentID, viewBase)
+	rows := harness.Events(t, tenant)
+	if len(rows) != 14 {
+		t.Fatalf("%d ledger rows, want 14", len(rows))
+	}
+	return viewChain{l: l, tenant: tenant, cred: harness.Credential{Cookie: cookie}, rows: rows}
+}
+
+// hoursIn is the time of seq n of a dated chain, written in ISO 8601 as a client sends it.
+func hoursIn(hours int) string {
+	return harness.ISOText(viewBase.Add(time.Duration(hours) * time.Hour))
+}
+
+// list reads a page of the chain with the query pairs.
+func (c viewChain) list(t *testing.T, pairs ...string) harness.LedgerPage {
+	t.Helper()
+	return harness.LedgerList(t, c.l.s, c.cred, c.tenant, pairs...)
+}
+
+// desc lists the rows with seq from lo to hi, newest first.
+func (c viewChain) desc(lo, hi int) []harness.EventRow {
+	var out []harness.EventRow
+	for i := hi; i >= lo; i-- {
+		out = append(out, c.rows[i-1])
+	}
+	return out
+}
+
+// get answers the read of a path under the ledger route of the chain's environment.
+func (c viewChain) get(t *testing.T, route string, pairs ...string) harness.Resp {
+	t.Helper()
+	return harness.Get(t, c.l.s, c.cred, harness.LedgerPath(c.tenant, route, pairs...))
+}
+
+// event reads one event by seq (200, contract checked).
+func (c viewChain) event(t *testing.T, seq int) harness.LedgerEvent {
+	t.Helper()
+	return harness.OK[harness.LedgerEvent](t, c.get(t, fmt.Sprintf("events/%d", seq)))
+}
+
+// assertInvalid checks that a read answers 400 VALIDATION and that no row of the organization changed.
+func (c viewChain) assertInvalid(t *testing.T, route string, pairs ...string) {
+	t.Helper()
+	before := harness.SnapshotTenant(t, c.tenant.TenantID)
+	harness.AssertCode(t, c.get(t, route, pairs...), http.StatusBadRequest, "VALIDATION")
+	harness.AssertUnchanged(t, c.tenant.TenantID, before)
+}
+
+// pagesFrom follows a cursor (older or newer) from page, with the extra query pairs, and returns every page after it.
+func (c viewChain) pagesFrom(t *testing.T, page harness.LedgerPage, next func(harness.LedgerPage) *string, pairs ...string) []harness.LedgerPage {
+	t.Helper()
+	var pages []harness.LedgerPage
+	for cursor := next(page); cursor != nil; cursor = next(page) {
+		if len(pages) > 20 {
+			t.Fatalf("more than 20 pages: the cursors do not end")
+		}
+		page = c.list(t, append([]string{"cursor", *cursor}, pairs...)...)
+		pages = append(pages, page)
+	}
+	return pages
+}
+
+func olderOf(p harness.LedgerPage) *string { return p.OlderCursor }
+func newerOf(p harness.LedgerPage) *string { return p.NewerCursor }
+
+// seqLists is the seqs of each page.
+func seqLists(pages []harness.LedgerPage) [][]int {
+	return harness.Pluck(pages, func(p harness.LedgerPage) []int { return harness.LedgerSeqs(p.Events) })
+}
+
+func (l *ledgerSuite) listHead(t *testing.T) {
+	c := l.datedChain(t, "view-head")
+	before := harness.SnapshotTenant(t, c.tenant.TenantID)
+	// AC-2: without parameters the page starts at the head and holds up to 50 events (the default limit): all 14.
+	page := c.list(t)
+	harness.AssertLedgerEvents(t, "events", page.Events, c.desc(1, 14))
+	harness.Equal(t, "head", page.Head, harness.LedgerHead{Seq: 14, Hash: &c.rows[13].Hash})
+	harness.Equal(t, "floor of a chain that was never cut", page.Floor, (*harness.LedgerFloor)(nil))
+	harness.Equal(t, "retentionFrom of an environment that keeps everything", page.RetentionFrom, (*time.Time)(nil))
+	harness.Equal(t, "cursors of a page that holds the whole chain", [2]*string{page.OlderCursor, page.NewerCursor}, [2]*string{})
+	harness.Equal(t, "head of the second environment", c.list(t, "limit", "1").Head, page.Head)
+	harness.AssertUnchanged(t, c.tenant.TenantID, before)
+
+	// An empty chain: no event, no cursor, the head has seq 0 and no hash.
+	empty, cookie := harness.SeedOwnedTenant(t, "view-empty")
+	none := harness.LedgerList(t, l.s, harness.Credential{Cookie: cookie}, empty)
+	harness.Equal(t, "events of an empty chain", len(none.Events), 0)
+	harness.Equal(t, "head of an empty chain", none.Head, harness.LedgerHead{Seq: 0, Hash: nil})
+	harness.Equal(t, "cursors of an empty page", [2]*string{none.OlderCursor, none.NewerCursor}, [2]*string{})
+}
+
+func (l *ledgerSuite) listPages(t *testing.T) {
+	c := l.datedChain(t, "view-pages")
+	// AC-2: from the head to the oldest event with the older cursor, then back with the newer cursor.
+	first := c.list(t, "limit", "5")
+	harness.AssertLedgerEvents(t, "first page", first.Events, c.desc(10, 14))
+	harness.Equal(t, "newer cursor of the first page", first.NewerCursor, (*string)(nil))
+	down := c.pagesFrom(t, first, olderOf, "limit", "5")
+	harness.Equal(t, "pages toward the floor", seqLists(down), [][]int{{9, 8, 7, 6, 5}, {4, 3, 2, 1}})
+	harness.AssertLedgerEvents(t, "second page", down[0].Events, c.desc(5, 9))
+	harness.AssertLedgerEvents(t, "last page", down[1].Events, c.desc(1, 4))
+	harness.Equal(t, "older cursor of the last page", down[1].OlderCursor, (*string)(nil))
+	for i, p := range down {
+		if p.NewerCursor == nil {
+			t.Errorf("page %d toward the floor has no newer cursor", i+1)
+		}
+		harness.Equal(t, "head of the page", p.Head, first.Head)
+	}
+	up := c.pagesFrom(t, down[1], newerOf, "limit", "5")
+	harness.Equal(t, "pages toward the head", seqLists(up), [][]int{{9, 8, 7, 6, 5}, {14, 13, 12, 11, 10}})
+	harness.AssertLedgerEvents(t, "page back", up[0].Events, c.desc(5, 9))
+	harness.Equal(t, "newer cursor of the first page again", up[1].NewerCursor, (*string)(nil))
+	if up[0].OlderCursor == nil {
+		t.Error("the page walked back has no older cursor")
+	}
+	// the limit bounds the page: exactly 14 fits one page, 13 leaves one older event
+	whole := c.list(t, "limit", "14")
+	harness.Equal(t, "older cursor when the page holds the whole chain", whole.OlderCursor, (*string)(nil))
+	rest := c.list(t, "limit", "13")
+	if rest.OlderCursor == nil {
+		t.Error("a page of 13 of 14 events has no older cursor")
+	}
+	harness.Equal(t, "the older page of 13", seqLists(c.pagesFrom(t, rest, olderOf, "limit", "13")), [][]int{{1}})
+	harness.Equal(t, "limit 1 walks one event at a time", len(c.pagesFrom(t, c.list(t, "limit", "1"), olderOf, "limit", "1")), 13)
+}
+
+func (l *ledgerSuite) listAt(t *testing.T) {
+	c := l.datedChain(t, "view-at")
+	for _, tc := range []struct {
+		name  string
+		pairs []string
+		want  []int
+	}{
+		{"at starts the page at that seq and goes older", []string{"at", "8", "limit", "3"}, []int{8, 7, 6}},
+		{"at the head is the page from the head", []string{"at", "14", "limit", "2"}, []int{14, 13}},
+		{"at 1 is the oldest event alone", []string{"at", "1"}, []int{1}},
+		{"atTime starts at the first event received at or after it", []string{"atTime", hoursIn(5), "limit", "3"}, []int{6, 5, 4}},
+		{"atTime between two events", []string{"atTime", harness.ISOText(viewBase.Add(5*time.Hour + 30*time.Minute)), "limit", "3"}, []int{7, 6, 5}},
+		{"atTime before every event starts at the oldest", []string{"atTime", hoursIn(-5)}, []int{1}},
+		{"atTime after every event starts at the head", []string{"atTime", hoursIn(100), "limit", "2"}, []int{14, 13}},
+		{"at with a window only filters", []string{"at", "10", "from", hoursIn(2), "to", hoursIn(6)}, []int{6, 5, 4, 3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := c.list(t, tc.pairs...)
+			harness.Equal(t, "seqs", harness.LedgerSeqs(page.Events), tc.want)
+			rows := make([]harness.EventRow, 0, len(tc.want))
+			for _, seq := range tc.want {
+				rows = append(rows, c.rows[seq-1])
+			}
+			harness.AssertLedgerEvents(t, "events", page.Events, rows)
+		})
+	}
+}
+
+func (l *ledgerSuite) listWindow(t *testing.T) {
+	c := l.datedChain(t, "view-window")
+	// from is inclusive, to is exclusive: seq 3 is received at hour 2 and seq 7 at hour 6.
+	window := []string{"from", hoursIn(2), "to", hoursIn(6)}
+	whole := c.list(t, window...)
+	harness.AssertLedgerEvents(t, "window", whole.Events, c.desc(3, 6))
+	harness.Equal(t, "cursors of a page that holds the window", [2]*string{whole.OlderCursor, whole.NewerCursor}, [2]*string{})
+	harness.Equal(t, "head ignores the window", whole.Head, harness.LedgerHead{Seq: 14, Hash: &c.rows[13].Hash})
+	// the cursor is bound to the window: the same from and to continue it
+	first := c.list(t, append([]string{"limit", "2"}, window...)...)
+	harness.Equal(t, "first page of the window", harness.LedgerSeqs(first.Events), []int{6, 5})
+	rest := c.pagesFrom(t, first, olderOf, append([]string{"limit", "2"}, window...)...)
+	harness.Equal(t, "rest of the window", seqLists(rest), [][]int{{4, 3}})
+	harness.Equal(t, "older cursor at the end of the window", rest[0].OlderCursor, (*string)(nil))
+	back := c.pagesFrom(t, rest[0], newerOf, append([]string{"limit", "2"}, window...)...)
+	harness.Equal(t, "back to the head of the window", seqLists(back), [][]int{{6, 5}})
+	harness.Equal(t, "newer cursor at the start of the window", back[0].NewerCursor, (*string)(nil))
+	harness.Equal(t, "only from", harness.LedgerSeqs(c.list(t, "from", hoursIn(12)).Events), []int{14, 13})
+	harness.Equal(t, "only to", harness.LedgerSeqs(c.list(t, "to", hoursIn(2)).Events), []int{2, 1})
+	empty := c.list(t, "from", hoursIn(200))
+	harness.Equal(t, "an empty window has no event and no cursor", [3]any{len(empty.Events), empty.OlderCursor, empty.NewerCursor}, [3]any{0, (*string)(nil), (*string)(nil)})
+	harness.Equal(t, "head of an empty window", empty.Head, whole.Head)
+}
+
+func (l *ledgerSuite) listInvalid(t *testing.T) {
+	c := l.datedChain(t, "view-invalid")
+	cursor := *c.list(t, "limit", "5").OlderCursor
+	windowCursor := *c.list(t, "limit", "2", "from", hoursIn(2), "to", hoursIn(6)).OlderCursor
+	other := harness.SeedEnvironment(t, c.tenant, "view-other")
+	harness.IngestOK(t, l.s, other.Secret, harness.SpansRequest("svc", "c1c1c1c1c1c1c1c1", "c2c2c2c2c2c2c2c2", "c3c3c3c3c3c3c3c3"))
+	for _, tc := range []struct {
+		name  string
+		pairs []string
+		env   string
+	}{
+		{"at and atTime together", []string{"at", "3", "atTime", hoursIn(1)}, ""},
+		{"a cursor with at", []string{"cursor", cursor, "at", "3"}, ""},
+		{"a cursor with atTime", []string{"cursor", cursor, "atTime", hoursIn(1)}, ""},
+		{"from after to", []string{"from", hoursIn(6), "to", hoursIn(2)}, ""},
+		{"from equal to to", []string{"from", hoursIn(2), "to", hoursIn(2)}, ""},
+		{"limit 0", []string{"limit", "0"}, ""},
+		{"limit 101", []string{"limit", "101"}, ""},
+		{"limit not a number", []string{"limit", "many"}, ""},
+		{"at 0", []string{"at", "0"}, ""},
+		{"at negative", []string{"at", "-4"}, ""},
+		{"at not a number", []string{"at", "head"}, ""},
+		{"atTime not a date", []string{"atTime", "yesterday"}, ""},
+		{"from not a date", []string{"from", "yesterday"}, ""},
+		{"to not a date", []string{"to", "2026-13-45"}, ""},
+		{"a malformed cursor", []string{"cursor", "not-a-cursor"}, ""},
+		{"a cursor of more than 200 characters", []string{"cursor", strings.Repeat("a", 201)}, ""},
+		{"a cursor with another window", []string{"cursor", windowCursor, "from", hoursIn(3), "to", hoursIn(6)}, ""},
+		{"a cursor of a window without the window", []string{"cursor", windowCursor}, ""},
+		{"a cursor with a window it was not made with", []string{"cursor", cursor, "from", hoursIn(2), "to", hoursIn(6)}, ""},
+		{"a cursor of another environment", []string{"cursor", cursor}, other.EnvironmentID},
+	} {
+		t.Run("answers 400 VALIDATION for "+tc.name, func(t *testing.T) {
+			if tc.env != "" {
+				before := harness.SnapshotTenant(t, c.tenant.TenantID)
+				r := harness.Get(t, l.s, c.cred, harness.LedgerPath(other, "events", tc.pairs...))
+				harness.AssertCode(t, r, http.StatusBadRequest, "VALIDATION")
+				harness.AssertUnchanged(t, c.tenant.TenantID, before)
+				return
+			}
+			c.assertInvalid(t, "events", tc.pairs...)
+		})
+	}
+}
+
+// expectedEvent is the event a read must give for a ledger row: its summary, the hashes of its neighbours, resource and
+// scope events (span events only), and its payload.
+func (c viewChain) expectedEvent(row harness.EventRow) harness.LedgerEvent {
+	want := harness.LedgerSummaryOf(row)
+	if row.Seq < len(c.rows) {
+		want.NextHash = &c.rows[row.Seq].Hash
+	}
+	if row.Kind == "span" {
+		want.ResourceHash, want.ScopeHash = &c.rows[0].ContentHash, &c.rows[1].ContentHash
+	}
+	want.Payload = row.Payload
+	return want
+}
+
+// assertEvent checks an event read against the row it must show: summary, links and payload.
+func (c viewChain) assertEvent(t *testing.T, got harness.LedgerEvent, row harness.EventRow) {
+	t.Helper()
+	want := c.expectedEvent(row)
+	harness.AssertLedgerEvents(t, "summary", []harness.LedgerEvent{got}, []harness.EventRow{row})
+	harness.Equal(t, "links", [3]*string{got.NextHash, got.ResourceHash, got.ScopeHash}, [3]*string{want.NextHash, want.ResourceHash, want.ScopeHash})
+	harness.Equal(t, "payload", harness.JSONValue(t, got.Payload), harness.JSONValue(t, row.Payload))
+	harness.Equal(t, "trace and span refs of a "+row.Kind+" event", [2]bool{got.TraceRef != nil, got.SpanRef != nil}, [2]bool{row.Kind == "span", row.Kind == "span"})
+}
+
+func (l *ledgerSuite) getByHash(t *testing.T) {
+	c := l.datedChain(t, "view-find")
+	before := harness.SnapshotTenant(t, c.tenant.TenantID)
+	// AC-4: every event by seq and by hash is the same event, with prev and next links, resource and scope hashes and the payload.
+	for _, row := range c.rows {
+		bySeq := c.event(t, row.Seq)
+		c.assertEvent(t, bySeq, row)
+		byHash := harness.OK[harness.LedgerEvent](t, c.get(t, "hashes/"+row.Hash))
+		harness.Equal(t, "by hash is by seq", byHash, bySeq)
+		upper := harness.OK[harness.LedgerEvent](t, c.get(t, "hashes/"+strings.ToUpper(row.Hash)))
+		harness.Equal(t, "an uppercase hash is accepted", upper, bySeq)
+	}
+	// the links walk the chain in both directions
+	middle := c.event(t, 7)
+	harness.Equal(t, "next hash is the hash of seq 8", middle.NextHash, &c.rows[7].Hash)
+	harness.Equal(t, "prev hash is the hash of seq 6", middle.PrevHash, &c.rows[5].Hash)
+	harness.Equal(t, "prev hash of seq 8 is this hash", c.event(t, 8).PrevHash, &middle.Hash)
+	harness.Equal(t, "the head has no next hash", c.event(t, 14).NextHash, (*string)(nil))
+	harness.Equal(t, "the first event has no prev hash", c.event(t, 1).PrevHash, (*string)(nil))
+	harness.AssertUnchanged(t, c.tenant.TenantID, before)
+}
+
+func (l *ledgerSuite) getFailures(t *testing.T) {
+	c := l.datedChain(t, "view-get-errors")
+	foreign, _ := harness.SeedOwnedTenant(t, "view-foreign")
+	l.ingest(t, foreign, "f1f1f1f1f1f1f1f1")
+	foreignHash := harness.Events(t, foreign)[2].Hash
+	for _, tc := range []struct {
+		name   string
+		route  string
+		status int
+		code   string
+	}{
+		{"a seq after the head", "events/15", http.StatusNotFound, "NOT_FOUND"},
+		{"seq 0", "events/0", http.StatusBadRequest, "VALIDATION"},
+		{"a seq that is not a number", "events/first", http.StatusBadRequest, "VALIDATION"},
+		{"a hash of 63 characters", "hashes/" + c.rows[0].Hash[1:], http.StatusBadRequest, "VALIDATION"},
+		{"a hash of 65 characters", "hashes/" + c.rows[0].Hash + "0", http.StatusBadRequest, "VALIDATION"},
+		{"a hash with a character that is not hex", "hashes/" + strings.Repeat("g", 64), http.StatusBadRequest, "VALIDATION"},
+		{"a hash of more than 200 characters", "hashes/" + strings.Repeat("a", 201), http.StatusBadRequest, "VALIDATION"},
+		{"a well-formed hash that no event has", "hashes/" + strings.Repeat("0", 64), http.StatusNotFound, "NOT_FOUND"},
+		{"the hash of an event of another environment", "hashes/" + foreignHash, http.StatusNotFound, "NOT_FOUND"},
+	} {
+		t.Run("answers "+tc.code+" for "+tc.name, func(t *testing.T) {
+			before := harness.SnapshotTenant(t, c.tenant.TenantID)
+			harness.AssertCode(t, c.get(t, tc.route), tc.status, tc.code)
+			harness.AssertUnchanged(t, c.tenant.TenantID, before)
+		})
+	}
+}
+
+func (l *ledgerSuite) tombstone(t *testing.T) {
+	c := l.datedChain(t, "view-tombstone")
+	// A tombstone as the erasure leaves it (identity fields cleared, redacted payload). Built by SQL with the triggers
+	// off: the erasure through the API is asserted in the analyticsaccess block.
+	harness.ExecWithoutTriggers(t, `update evidence_event set payload = '{"redacted": true}', redacted_at = now(), trace_id = null, span_id = null,
+		event_time = null where environment_id = $1 and seq = 5`, c.tenant.EnvironmentID)
+	hash := c.rows[4].Hash
+	tomb := c.event(t, 5)
+	harness.Equal(t, "tombstone", [8]any{tomb.Seq, tomb.Kind, tomb.Redacted, tomb.TraceID, tomb.SpanID, tomb.EventTime, tomb.TraceRef, tomb.SpanRef},
+		[8]any{5, "span", true, (*string)(nil), (*string)(nil), (*time.Time)(nil), (*string)(nil), (*string)(nil)})
+	harness.Equal(t, "payload of a tombstone", harness.JSONValue(t, tomb.Payload), any(map[string]any{"redacted": true}))
+	harness.Equal(t, "chain fields of a tombstone", [4]any{tomb.Hash, tomb.ContentHash, tomb.PrevHash, tomb.NextHash},
+		[4]any{hash, c.rows[4].ContentHash, c.rows[4].PrevHash, &c.rows[5].Hash})
+	harness.Equal(t, "the tombstone by hash", harness.OK[harness.LedgerEvent](t, c.get(t, "hashes/"+hash)), tomb)
+	page := c.list(t, "at", "6", "limit", "3")
+	harness.Equal(t, "seqs around the tombstone", harness.LedgerSeqs(page.Events), []int{6, 5, 4})
+	harness.Equal(t, "redacted flag of each event", harness.Pluck(page.Events, func(e harness.LedgerEvent) bool { return e.Redacted }), []bool{false, true, false})
+	listed := page.Events[1]
+	harness.Equal(t, "tombstone in the page", [3]any{listed.TraceID, listed.SpanID, listed.EventTime}, [3]any{(*string)(nil), (*string)(nil), (*time.Time)(nil)})
+	harness.Equal(t, "the neighbour is untouched", c.event(t, 4).Redacted, false)
+}
+
+func (l *ledgerSuite) refs(t *testing.T) {
+	tenant, cookie := harness.SeedOwnedTenant(t, "view-refs")
+	cred := harness.Credential{Cookie: cookie}
+	l.ingest(t, tenant, "d1d1d1d1d1d1d1d1", "d2d2d2d2d2d2d2d2")
+	rows := harness.Events(t, tenant)
+	now := time.Now()
+	window := "from=" + harness.ISOText(now.Add(-time.Hour)) + "&to=" + harness.ISOText(now.Add(time.Hour))
+	spans := harness.OK[harness.Page[struct {
+		TraceID  string `json:"traceId"`
+		SpanID   string `json:"spanId"`
+		TraceRef string `json:"traceRef"`
+		SpanRef  string `json:"spanRef"`
+	}]](t, harness.Get(t, l.s, cred, tenant.API()+"/spans?"+window)).Items
+	for _, row := range rows[2:] {
+		span := harness.Find(t, spans, "span "+harness.Deref(t, row.SpanID, "span id"), func(s struct {
+			TraceID  string `json:"traceId"`
+			SpanID   string `json:"spanId"`
+			TraceRef string `json:"traceRef"`
+			SpanRef  string `json:"spanRef"`
+		},
+		) bool {
+			return s.SpanID == *row.SpanID
+		})
+		event := harness.OK[harness.LedgerEvent](t, harness.Get(t, l.s, cred, harness.LedgerPath(tenant, fmt.Sprintf("events/%d", row.Seq))))
+		harness.Equal(t, "refs of the span event as the Traces read gives them",
+			[4]any{event.TraceID, event.SpanID, event.TraceRef, event.SpanRef},
+			[4]any{row.TraceID, row.SpanID, &span.TraceRef, &span.SpanRef})
+	}
+}
+
+func (l *ledgerSuite) timeline(t *testing.T) {
+	c := l.datedChain(t, "view-timeline")
+	before := harness.SnapshotTenant(t, c.tenant.TenantID)
+	read := func(pairs ...string) harness.LedgerTimeline {
+		return harness.LedgerTimelineOf(t, l.s, c.cred, c.tenant, pairs...)
+	}
+	counts := func(tl harness.LedgerTimeline) []int {
+		return harness.Pluck(tl.Buckets, func(b harness.LedgerBucket) int { return b.Events })
+	}
+	ones := []int{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
+	// AC-5: 14 hourly buckets, one event each (every kind counts: seq 1 is a resource and seq 2 a scope).
+	hourly := read("from", hoursIn(0), "to", hoursIn(14), "buckets", "14")
+	harness.Equal(t, "events per bucket", counts(hourly), ones)
+	harness.Equal(t, "window", [2]time.Time{hourly.From, hourly.To}, [2]time.Time{viewBase, viewBase.Add(14 * time.Hour)})
+	for i, b := range hourly.Buckets {
+		want := [2]time.Time{viewBase.Add(time.Duration(i) * time.Hour), viewBase.Add(time.Duration(i+1) * time.Hour)}
+		harness.Equal(t, fmt.Sprintf("bounds of bucket %d", i), [2]time.Time{b.Start, b.End}, want)
+	}
+	harness.Equal(t, "head, floor and retention of the timeline", [3]any{hourly.Head, hourly.Floor, hourly.RetentionFrom},
+		[3]any{harness.LedgerHead{Seq: 14, Hash: &c.rows[13].Hash}, (*harness.LedgerFloor)(nil), (*time.Time)(nil)})
+	harness.Equal(t, "two buckets", counts(read("from", hoursIn(0), "to", hoursIn(14), "buckets", "2")), []int{7, 7})
+	harness.Equal(t, "one bucket", counts(read("from", hoursIn(-1), "to", hoursIn(20), "buckets", "1")), []int{14})
+	// from is inclusive and to exclusive: hours 2 to 6 are seq 3 to 6
+	harness.Equal(t, "a window inside the chain", counts(read("from", hoursIn(2), "to", hoursIn(6), "buckets", "4")), []int{1, 1, 1, 1})
+	harness.Equal(t, "a window with no event", counts(read("from", hoursIn(50), "to", hoursIn(52), "buckets", "2")), []int{0, 0})
+	// the default is 100 buckets, the most is 500, and they sum to the events of the window
+	def := read("from", hoursIn(0), "to", hoursIn(14))
+	maximum := read("from", hoursIn(0), "to", hoursIn(14), "buckets", "500")
+	harness.Equal(t, "default buckets", len(def.Buckets), 100)
+	harness.Equal(t, "max buckets", len(maximum.Buckets), 500)
+	for _, tl := range []harness.LedgerTimeline{def, maximum} {
+		total := 0
+		for _, n := range counts(tl) {
+			total += n
+		}
+		harness.Equal(t, "events in the buckets", total, 14)
+	}
+	harness.AssertUnchanged(t, c.tenant.TenantID, before)
+}
+
+func (l *ledgerSuite) timelineInvalid(t *testing.T) {
+	c := l.datedChain(t, "view-timeline-errors")
+	for _, tc := range []struct {
+		name  string
+		pairs []string
+	}{
+		{"no from and no to", nil},
+		{"no to", []string{"from", hoursIn(0)}},
+		{"no from", []string{"to", hoursIn(5)}},
+		{"from after to", []string{"from", hoursIn(5), "to", hoursIn(1)}},
+		{"from equal to to", []string{"from", hoursIn(5), "to", hoursIn(5)}},
+		{"from not a date", []string{"from", "yesterday", "to", hoursIn(5)}},
+		{"to not a date", []string{"from", hoursIn(0), "to", "tomorrow"}},
+		{"0 buckets", []string{"from", hoursIn(0), "to", hoursIn(5), "buckets", "0"}},
+		{"501 buckets", []string{"from", hoursIn(0), "to", hoursIn(5), "buckets", "501"}},
+		{"buckets that are not a number", []string{"from", hoursIn(0), "to", hoursIn(5), "buckets", "many"}},
+	} {
+		t.Run("answers 400 VALIDATION for "+tc.name, func(t *testing.T) { c.assertInvalid(t, "timeline", tc.pairs...) })
+	}
 }
