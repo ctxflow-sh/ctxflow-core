@@ -2462,7 +2462,7 @@ export const zInstanceUsageBody = z.object({
 });
 
 export const zLedgerEventBody = z.object({
-    contentHash: z.string(),
+    contentHash: z.string().regex(/^[0-9a-f]{64}$/),
     eventTime: z.iso.datetime().nullable(),
     hash: z.string().regex(/^[0-9a-f]{64}$/),
     kind: z.enum([
@@ -2475,8 +2475,8 @@ export const zLedgerEventBody = z.object({
     prevHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
     receivedAt: z.iso.datetime(),
     redacted: z.boolean(),
-    resourceHash: z.string().nullable(),
-    scopeHash: z.string().nullable(),
+    resourceHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    scopeHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
     seq: z.int().gte(1),
     spanId: z.string().nullable(),
     spanRef: z.string().nullable(),
@@ -2485,7 +2485,7 @@ export const zLedgerEventBody = z.object({
 });
 
 export const zLedgerEventSummaryBody = z.object({
-    contentHash: z.string(),
+    contentHash: z.string().regex(/^[0-9a-f]{64}$/),
     eventTime: z.iso.datetime().nullable(),
     hash: z.string().regex(/^[0-9a-f]{64}$/),
     kind: z.enum([
@@ -4089,7 +4089,7 @@ export const zGetLedgerEventResponse = zLedgerEventBody;
 
 export const zFindLedgerEventPath = z.object({
     environmentId: z.string().min(1),
-    hash: z.string().min(1).max(200)
+    hash: z.string().regex(/^[0-9a-fA-F]{64}$/)
 });
 
 export const zFindLedgerEventResponse = zLedgerEventBody;

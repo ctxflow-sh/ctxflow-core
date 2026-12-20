@@ -126,8 +126,8 @@ func startOf(ctx context.Context, tx db.TenantTx, c Context, base pageRange, q E
 			return dir, r, nil
 		}
 		r.SeqTo = capBelow(r.SeqTo, seq)
-	case q.At != nil && *q.At < math.MaxInt64:
-		r.SeqTo = capBelow(r.SeqTo, *q.At+1)
+	case q.At != nil:
+		return startAt(ctx, tx, c, base, *q.At)
 	case q.AtTime != nil:
 		seq, err := readFirstReceivedFrom(ctx, tx, c, laterOf(*q.AtTime, base.ReceivedFrom), base.SeqFrom, base.SeqTo)
 		if err != nil {
@@ -271,7 +271,8 @@ func (s *Service) Timeline(ctx context.Context, tenantID, limitProjectID, enviro
 		if err != nil {
 			return err
 		}
-		from = env.RaiseToFloor(from)
+		from = env.RaiseToFloor(from).Truncate(time.Millisecond)
+		to = to.Truncate(time.Millisecond)
 		out = Timeline{From: from, To: to, Buckets: []TimelineBucket{}, Head: st.head, Floor: st.floor, RetentionFrom: env.Floor}
 		if !from.Before(to) {
 			out.From = to
@@ -293,4 +294,25 @@ func timelineWindow(fromText, toText string) (from, to time.Time, err error) {
 		return from, to, err
 	}
 	return from, to, CheckWindow(&from, &to)
+}
+
+// startAt is the range of a page that starts at seq at and goes to older events. An at before the readable part of
+// the chain (at or below the stored floor, or received before the retention start) starts at the oldest readable
+// event; an at above the head starts at the head.
+func startAt(ctx context.Context, tx db.TenantTx, c Context, base pageRange, at int64) (Direction, pageRange, error) {
+	r := base
+	if at >= base.SeqFrom {
+		if at < math.MaxInt64 {
+			r.SeqTo = capBelow(r.SeqTo, at+1)
+		}
+		return Older, r, nil
+	}
+	oldest, err := readFirstReceivedFrom(ctx, tx, c, base.ReceivedFrom, base.SeqFrom, base.SeqTo)
+	if err != nil {
+		return "", r, err
+	}
+	if oldest != nil {
+		r.SeqTo = capBelow(r.SeqTo, *oldest+1)
+	}
+	return Older, r, nil
 }

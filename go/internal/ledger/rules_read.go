@@ -81,7 +81,7 @@ func ParseEventsQuery(raw RawEventsQuery) (EventsQuery, error) {
 		}
 	}
 	if starts > 1 {
-		return EventsQuery{}, invalid("cursor", "at, atTime and cursor exclude each other")
+		return EventsQuery{}, invalid(conflictField(q), "at, atTime and cursor exclude each other")
 	}
 	return q, CheckWindow(q.From, q.To)
 }
@@ -279,16 +279,21 @@ func spanLinks(kind string, redacted bool, payload []byte) (resource, scope *str
 	return links.ResourceHash, links.ScopeHash
 }
 
-// BucketBounds are the start of each of n equal buckets of [from, to), in microseconds (the precision of the
-// database). The remainder of the division is spread so the last bucket ends at `to`.
+// BucketBounds are the start of each bucket of [from, to) cut in equal widths of whole milliseconds (the precision
+// of the API's date-times), the remainder spread so the last bucket ends at `to`. A window of fewer milliseconds than
+// n gets one bucket per millisecond; one shorter than a millisecond gets none. The arithmetic is on Unix
+// milliseconds, so no window the date-time type allows overflows.
 func BucketBounds(from, to time.Time, n int) []time.Time {
-	span := to.Sub(from).Microseconds()
-	count := int64(n)
+	start, span := from.UnixMilli(), to.UnixMilli()-from.UnixMilli()
+	if span < 1 {
+		return nil
+	}
+	count := min(int64(n), span)
 	step, rest := span/count, span%count
-	bounds := make([]time.Time, n)
+	bounds := make([]time.Time, count)
 	for i := range bounds {
 		k := int64(i)
-		bounds[i] = from.Add(time.Duration(k*step+k*rest/count) * time.Microsecond)
+		bounds[i] = time.UnixMilli(start + k*step + k*rest/count).UTC()
 	}
 	return bounds
 }
@@ -304,4 +309,13 @@ func TimelineBuckets(bounds []time.Time, to time.Time, counts map[int]int64) []T
 		out[i] = TimelineBucket{Start: start, End: end, Events: counts[i+1]}
 	}
 	return out
+}
+
+// conflictField is the parameter that clashes with another start of the page: the cursor when there is one, else
+// atTime (given together with at).
+func conflictField(q EventsQuery) string {
+	if q.Cursor != "" {
+		return "cursor"
+	}
+	return "atTime"
 }

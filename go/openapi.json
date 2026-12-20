@@ -10922,9 +10922,12 @@
       "LedgerEventBody": {
         "properties": {
           "contentHash": {
+            "description": "SHA-256 of the canonical payload, 64 lowercase hex characters.",
+            "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
           "eventTime": {
+            "description": "Span events: the start time of the span; null otherwise, and for a tombstone.",
             "format": "date-time",
             "type": [
               "string",
@@ -10932,10 +10935,12 @@
             ]
           },
           "hash": {
+            "description": "Chain hash of the event, 64 lowercase hex characters: it covers the previous hash and the event.",
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
           "kind": {
+            "description": "What the event stores: a span, or a resource or scope shared by the spans that follow.",
             "enum": [
               "span",
               "resource",
@@ -10944,7 +10949,7 @@
             "type": "string"
           },
           "nextHash": {
-            "description": "Hash of the event after this one; null at the head.",
+            "description": "Chain hash of the event after this one, 64 lowercase hex characters; null at the head.",
             "pattern": "^[0-9a-f]{64}$",
             "type": [
               "string",
@@ -10957,7 +10962,7 @@
             "type": "object"
           },
           "prevHash": {
-            "description": "Hash of the event before; null for the first event of a chain.",
+            "description": "Chain hash of the event before; null for the first event of a chain.",
             "pattern": "^[0-9a-f]{64}$",
             "type": [
               "string",
@@ -10965,52 +10970,58 @@
             ]
           },
           "receivedAt": {
+            "description": "When ctxflow received the event.",
             "format": "date-time",
             "type": "string"
           },
           "redacted": {
-            "description": "True for a tombstone: its payload and ids were erased.",
+            "description": "True for a tombstone: the payload and the ids of the event were erased.",
             "type": "boolean"
           },
           "resourceHash": {
-            "description": "Span events: content hash of its resource event.",
+            "description": "Span events: content hash of its resource event; null otherwise, and for a tombstone.",
+            "pattern": "^[0-9a-f]{64}$",
             "type": [
               "string",
               "null"
             ]
           },
           "scopeHash": {
-            "description": "Span events: content hash of its scope event.",
+            "description": "Span events: content hash of its scope event; null otherwise, and for a tombstone.",
+            "pattern": "^[0-9a-f]{64}$",
             "type": [
               "string",
               "null"
             ]
           },
           "seq": {
+            "description": "Sequence number of the event in the chain of its environment, gapless from 1.",
             "minimum": 1,
             "type": "integer"
           },
           "spanId": {
+            "description": "Span events: the OpenTelemetry span id; null otherwise, and for a tombstone.",
             "type": [
               "string",
               "null"
             ]
           },
           "spanRef": {
-            "description": "Span events: the span reference of the Traces reads.",
+            "description": "Span events: the span reference that the Traces reads use; null otherwise.",
             "type": [
               "string",
               "null"
             ]
           },
           "traceId": {
+            "description": "Span events: the OpenTelemetry trace id; null otherwise, and for a tombstone.",
             "type": [
               "string",
               "null"
             ]
           },
           "traceRef": {
-            "description": "Span events: the trace reference of the Traces reads.",
+            "description": "Span events: the trace reference that the Traces reads use; null otherwise.",
             "type": [
               "string",
               "null"
@@ -11040,9 +11051,12 @@
       "LedgerEventSummaryBody": {
         "properties": {
           "contentHash": {
+            "description": "SHA-256 of the canonical payload, 64 lowercase hex characters.",
+            "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
           "eventTime": {
+            "description": "Span events: the start time of the span; null otherwise, and for a tombstone.",
             "format": "date-time",
             "type": [
               "string",
@@ -11050,10 +11064,12 @@
             ]
           },
           "hash": {
+            "description": "Chain hash of the event, 64 lowercase hex characters: it covers the previous hash and the event.",
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
           "kind": {
+            "description": "What the event stores: a span, or a resource or scope shared by the spans that follow.",
             "enum": [
               "span",
               "resource",
@@ -11062,7 +11078,7 @@
             "type": "string"
           },
           "prevHash": {
-            "description": "Hash of the event before; null for the first event of a chain.",
+            "description": "Chain hash of the event before; null for the first event of a chain.",
             "pattern": "^[0-9a-f]{64}$",
             "type": [
               "string",
@@ -11070,24 +11086,28 @@
             ]
           },
           "receivedAt": {
+            "description": "When ctxflow received the event.",
             "format": "date-time",
             "type": "string"
           },
           "redacted": {
-            "description": "True for a tombstone: its payload and ids were erased.",
+            "description": "True for a tombstone: the payload and the ids of the event were erased.",
             "type": "boolean"
           },
           "seq": {
+            "description": "Sequence number of the event in the chain of its environment, gapless from 1.",
             "minimum": 1,
             "type": "integer"
           },
           "spanId": {
+            "description": "Span events: the OpenTelemetry span id; null otherwise, and for a tombstone.",
             "type": [
               "string",
               "null"
             ]
           },
           "traceId": {
+            "description": "Span events: the OpenTelemetry trace id; null otherwise, and for a tombstone.",
             "type": [
               "string",
               "null"
@@ -11111,6 +11131,7 @@
       "LedgerEventsPageBody": {
         "properties": {
           "events": {
+            "description": "The events of the page, newest first.",
             "items": {
               "$ref": "#/components/schemas/LedgerEventSummaryBody"
             },
@@ -11128,17 +11149,18 @@
             "description": "The retention floor a cut stored; null for a chain never cut."
           },
           "head": {
-            "$ref": "#/components/schemas/LedgerHeadBody"
+            "$ref": "#/components/schemas/LedgerHeadBody",
+            "description": "The head of the chain."
           },
           "newerCursor": {
-            "description": "The previous page toward the head; null when no newer event is readable.",
+            "description": "Cursor of the previous page toward the head; null when no newer event is readable.",
             "type": [
               "string",
               "null"
             ]
           },
           "olderCursor": {
-            "description": "The next page toward the floor; null when no older event is readable.",
+            "description": "Cursor of the next page toward the floor; null when no older event is readable.",
             "type": [
               "string",
               "null"
@@ -11166,14 +11188,17 @@
       "LedgerFloorBody": {
         "properties": {
           "hash": {
+            "description": "Chain hash of that event, 64 lowercase hex characters.",
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
           "receivedAt": {
+            "description": "When that event was received.",
             "format": "date-time",
             "type": "string"
           },
           "seq": {
+            "description": "Sequence number of the last event the retention cut removed; the chain continues at seq + 1.",
             "minimum": 0,
             "type": "integer"
           }
@@ -11188,6 +11213,7 @@
       "LedgerHeadBody": {
         "properties": {
           "hash": {
+            "description": "Chain hash of the last event, 64 lowercase hex characters; null for an empty chain.",
             "pattern": "^[0-9a-f]{64}$",
             "type": [
               "string",
@@ -11195,6 +11221,7 @@
             ]
           },
           "seq": {
+            "description": "Sequence number of the last event of the chain; 0 for an empty chain.",
             "minimum": 0,
             "type": "integer"
           }
@@ -11208,7 +11235,7 @@
       "LedgerTimelineBody": {
         "properties": {
           "buckets": {
-            "description": "Equal widths covering [from, to), oldest first; empty when the window ends before the retention start.",
+            "description": "Buckets of equal width covering [from, to), oldest first; empty when the window ends before the retention start.",
             "items": {
               "$ref": "#/components/schemas/LedgerTimelineBucketBody"
             },
@@ -11222,17 +11249,20 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The retention floor a cut stored; null for a chain never cut."
           },
           "from": {
-            "description": "As requested, raised to retentionFrom when earlier.",
+            "description": "Start of the window: as requested, raised to retentionFrom when earlier.",
             "format": "date-time",
             "type": "string"
           },
           "head": {
-            "$ref": "#/components/schemas/LedgerHeadBody"
+            "$ref": "#/components/schemas/LedgerHeadBody",
+            "description": "The head of the chain."
           },
           "retentionFrom": {
+            "description": "Events received before this time are never counted; null when the environment keeps everything.",
             "format": "date-time",
             "type": [
               "string",
@@ -11240,6 +11270,7 @@
             ]
           },
           "to": {
+            "description": "End of the window, exclusive.",
             "format": "date-time",
             "type": "string"
           }
@@ -11257,14 +11288,17 @@
       "LedgerTimelineBucketBody": {
         "properties": {
           "end": {
+            "description": "End of the bucket, exclusive.",
             "format": "date-time",
             "type": "string"
           },
           "events": {
+            "description": "Events received in the bucket, of every kind.",
             "minimum": 0,
             "type": "integer"
           },
           "start": {
+            "description": "Start of the bucket, inclusive.",
             "format": "date-time",
             "type": "string"
           }
@@ -22897,20 +22931,24 @@
         "operationId": "listLedgerEvents",
         "parameters": [
           {
+            "description": "The environment.",
             "in": "path",
             "name": "environmentId",
             "required": true,
             "schema": {
+              "description": "The environment.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Events per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Events per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -23136,19 +23174,23 @@
         "operationId": "getLedgerEvent",
         "parameters": [
           {
+            "description": "The environment.",
             "in": "path",
             "name": "environmentId",
             "required": true,
             "schema": {
+              "description": "The environment.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Sequence number of the event.",
             "in": "path",
             "name": "seq",
             "required": true,
             "schema": {
+              "description": "Sequence number of the event.",
               "minimum": 1,
               "type": "integer"
             }
@@ -23317,23 +23359,24 @@
         "operationId": "findLedgerEvent",
         "parameters": [
           {
+            "description": "The environment.",
             "in": "path",
             "name": "environmentId",
             "required": true,
             "schema": {
+              "description": "The environment.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
-            "description": "The hash of the event: 64 hexadecimal characters (any case).",
+            "description": "Chain hash of the event: 64 hexadecimal characters; upper case is accepted.",
             "in": "path",
             "name": "hash",
             "required": true,
             "schema": {
-              "description": "The hash of the event: 64 hexadecimal characters (any case).",
-              "maxLength": 200,
-              "minLength": 1,
+              "description": "Chain hash of the event: 64 hexadecimal characters; upper case is accepted.",
+              "pattern": "^[0-9a-fA-F]{64}$",
               "type": "string"
             }
           }
@@ -23497,44 +23540,52 @@
     },
     "/environments/{environmentId}/ledger/timeline": {
       "get": {
-        "description": "The events received in `[from, to)`, counted in `buckets` buckets of equal width, oldest first. `from` is raised to the retention start when it is earlier. Every kind of event counts, and so do events of traces with a pending erasure: a count reveals no content.",
+        "description": "The events received in `[from, to)`, counted in `buckets` buckets of equal width (whole milliseconds), oldest first; a window shorter than `buckets` milliseconds gets one bucket per millisecond. `from` is raised to the retention start when it is earlier. Every kind of event counts, and so do events of traces with a pending erasure: a count reveals no content.",
         "operationId": "getLedgerTimeline",
         "parameters": [
           {
+            "description": "The environment.",
             "in": "path",
             "name": "environmentId",
             "required": true,
             "schema": {
+              "description": "The environment.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Start of the window, inclusive.",
             "explode": false,
             "in": "query",
             "name": "from",
             "required": true,
             "schema": {
+              "description": "Start of the window, inclusive.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the window, exclusive.",
             "explode": false,
             "in": "query",
             "name": "to",
             "required": true,
             "schema": {
+              "description": "End of the window, exclusive.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Number of buckets of equal width.",
             "explode": false,
             "in": "query",
             "name": "buckets",
             "schema": {
               "default": 100,
+              "description": "Number of buckets of equal width.",
               "maximum": 500,
               "minimum": 1,
               "type": "integer"

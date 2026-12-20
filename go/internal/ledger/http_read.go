@@ -16,72 +16,72 @@ const ledgerTag = "Ledger"
 
 // HeadBody is the last event of the chain; the hash is null for an empty chain.
 type HeadBody struct {
-	Seq  int64   `json:"seq" minimum:"0"`
-	Hash *string `json:"hash" nullable:"true" pattern:"^[0-9a-f]{64}$"`
+	Seq  int64   `json:"seq" minimum:"0" doc:"Sequence number of the last event of the chain; 0 for an empty chain."`
+	Hash *string `json:"hash" nullable:"true" pattern:"^[0-9a-f]{64}$" doc:"Chain hash of the last event, 64 lowercase hex characters; null for an empty chain."`
 }
 
 // FloorBody is the retention floor a cut stored: the chain continues at seq + 1.
 type FloorBody struct {
-	Seq        int64  `json:"seq" minimum:"0"`
-	Hash       string `json:"hash" pattern:"^[0-9a-f]{64}$"`
-	ReceivedAt string `json:"receivedAt" format:"date-time"`
+	Seq        int64  `json:"seq" minimum:"0" doc:"Sequence number of the last event the retention cut removed; the chain continues at seq + 1."`
+	Hash       string `json:"hash" pattern:"^[0-9a-f]{64}$" doc:"Chain hash of that event, 64 lowercase hex characters."`
+	ReceivedAt string `json:"receivedAt" format:"date-time" doc:"When that event was received."`
 }
 
 // EventSummaryBody is one event of the ledger without its payload.
 type EventSummaryBody struct {
-	Seq         int64   `json:"seq" minimum:"1"`
-	Kind        string  `json:"kind" enum:"span,resource,scope"`
-	Hash        string  `json:"hash" pattern:"^[0-9a-f]{64}$"`
-	PrevHash    *string `json:"prevHash" nullable:"true" pattern:"^[0-9a-f]{64}$" doc:"Hash of the event before; null for the first event of a chain."`
-	ContentHash string  `json:"contentHash"`
-	ReceivedAt  string  `json:"receivedAt" format:"date-time"`
-	EventTime   *string `json:"eventTime" nullable:"true" format:"date-time"`
-	TraceID     *string `json:"traceId" nullable:"true"`
-	SpanID      *string `json:"spanId" nullable:"true"`
-	Redacted    bool    `json:"redacted" doc:"True for a tombstone: its payload and ids were erased."`
+	Seq         int64   `json:"seq" minimum:"1" doc:"Sequence number of the event in the chain of its environment, gapless from 1."`
+	Kind        string  `json:"kind" enum:"span,resource,scope" doc:"What the event stores: a span, or a resource or scope shared by the spans that follow."`
+	Hash        string  `json:"hash" pattern:"^[0-9a-f]{64}$" doc:"Chain hash of the event, 64 lowercase hex characters: it covers the previous hash and the event."`
+	PrevHash    *string `json:"prevHash" nullable:"true" pattern:"^[0-9a-f]{64}$" doc:"Chain hash of the event before; null for the first event of a chain."`
+	ContentHash string  `json:"contentHash" pattern:"^[0-9a-f]{64}$" doc:"SHA-256 of the canonical payload, 64 lowercase hex characters."`
+	ReceivedAt  string  `json:"receivedAt" format:"date-time" doc:"When ctxflow received the event."`
+	EventTime   *string `json:"eventTime" nullable:"true" format:"date-time" doc:"Span events: the start time of the span; null otherwise, and for a tombstone."`
+	TraceID     *string `json:"traceId" nullable:"true" doc:"Span events: the OpenTelemetry trace id; null otherwise, and for a tombstone."`
+	SpanID      *string `json:"spanId" nullable:"true" doc:"Span events: the OpenTelemetry span id; null otherwise, and for a tombstone."`
+	Redacted    bool    `json:"redacted" doc:"True for a tombstone: the payload and the ids of the event were erased."`
 }
 
 // EventBody is one event of the ledger with the links of its chain and its payload.
 type EventBody struct {
 	EventSummaryBody
-	NextHash     *string        `json:"nextHash" nullable:"true" pattern:"^[0-9a-f]{64}$" doc:"Hash of the event after this one; null at the head."`
-	ResourceHash *string        `json:"resourceHash" nullable:"true" doc:"Span events: content hash of its resource event."`
-	ScopeHash    *string        `json:"scopeHash" nullable:"true" doc:"Span events: content hash of its scope event."`
-	TraceRef     *string        `json:"traceRef" nullable:"true" doc:"Span events: the trace reference of the Traces reads."`
-	SpanRef      *string        `json:"spanRef" nullable:"true" doc:"Span events: the span reference of the Traces reads."`
+	NextHash     *string        `json:"nextHash" nullable:"true" pattern:"^[0-9a-f]{64}$" doc:"Chain hash of the event after this one, 64 lowercase hex characters; null at the head."`
+	ResourceHash *string        `json:"resourceHash" nullable:"true" pattern:"^[0-9a-f]{64}$" doc:"Span events: content hash of its resource event; null otherwise, and for a tombstone."`
+	ScopeHash    *string        `json:"scopeHash" nullable:"true" pattern:"^[0-9a-f]{64}$" doc:"Span events: content hash of its scope event; null otherwise, and for a tombstone."`
+	TraceRef     *string        `json:"traceRef" nullable:"true" doc:"Span events: the trace reference that the Traces reads use; null otherwise."`
+	SpanRef      *string        `json:"spanRef" nullable:"true" doc:"Span events: the span reference that the Traces reads use; null otherwise."`
 	Payload      map[string]any `json:"payload" doc:"The payload as stored; {\"redacted\":true} for a tombstone."`
 }
 
 // EventsPageBody is a page of events, newest first.
 type EventsPageBody struct {
-	Events        []EventSummaryBody      `json:"events" nullable:"false"`
-	OlderCursor   *string                 `json:"olderCursor" nullable:"true" doc:"The next page toward the floor; null when no older event is readable."`
-	NewerCursor   *string                 `json:"newerCursor" nullable:"true" doc:"The previous page toward the head; null when no newer event is readable."`
-	Head          HeadBody                `json:"head"`
+	Events        []EventSummaryBody      `json:"events" nullable:"false" doc:"The events of the page, newest first."`
+	OlderCursor   *string                 `json:"olderCursor" nullable:"true" doc:"Cursor of the next page toward the floor; null when no older event is readable."`
+	NewerCursor   *string                 `json:"newerCursor" nullable:"true" doc:"Cursor of the previous page toward the head; null when no newer event is readable."`
+	Head          HeadBody                `json:"head" doc:"The head of the chain."`
 	Floor         api.Nullable[FloorBody] `json:"floor" doc:"The retention floor a cut stored; null for a chain never cut."`
 	RetentionFrom *string                 `json:"retentionFrom" nullable:"true" format:"date-time" doc:"Events received before this time are never returned; null when the environment keeps everything."`
 }
 
 // TimelineBucketBody is the events received in [start, end).
 type TimelineBucketBody struct {
-	Start  string `json:"start" format:"date-time"`
-	End    string `json:"end" format:"date-time"`
-	Events int64  `json:"events" minimum:"0"`
+	Start  string `json:"start" format:"date-time" doc:"Start of the bucket, inclusive."`
+	End    string `json:"end" format:"date-time" doc:"End of the bucket, exclusive."`
+	Events int64  `json:"events" minimum:"0" doc:"Events received in the bucket, of every kind."`
 }
 
 // TimelineBody is the event density of a window of the chain.
 type TimelineBody struct {
-	From          string                  `json:"from" format:"date-time" doc:"As requested, raised to retentionFrom when earlier."`
-	To            string                  `json:"to" format:"date-time"`
-	Buckets       []TimelineBucketBody    `json:"buckets" nullable:"false" doc:"Equal widths covering [from, to), oldest first; empty when the window ends before the retention start."`
-	Head          HeadBody                `json:"head"`
-	Floor         api.Nullable[FloorBody] `json:"floor"`
-	RetentionFrom *string                 `json:"retentionFrom" nullable:"true" format:"date-time"`
+	From          string                  `json:"from" format:"date-time" doc:"Start of the window: as requested, raised to retentionFrom when earlier."`
+	To            string                  `json:"to" format:"date-time" doc:"End of the window, exclusive."`
+	Buckets       []TimelineBucketBody    `json:"buckets" nullable:"false" doc:"Buckets of equal width covering [from, to), oldest first; empty when the window ends before the retention start."`
+	Head          HeadBody                `json:"head" doc:"The head of the chain."`
+	Floor         api.Nullable[FloorBody] `json:"floor" doc:"The retention floor a cut stored; null for a chain never cut."`
+	RetentionFrom *string                 `json:"retentionFrom" nullable:"true" format:"date-time" doc:"Events received before this time are never counted; null when the environment keeps everything."`
 }
 
 type eventsInput struct {
-	EnvironmentID string              `path:"environmentId" minLength:"1"`
-	Limit         int32               `query:"limit" default:"50" minimum:"1" maximum:"100"`
+	EnvironmentID string              `path:"environmentId" minLength:"1" doc:"The environment."`
+	Limit         int32               `query:"limit" default:"50" minimum:"1" maximum:"100" doc:"Events per page."`
 	At            api.Optional[int64] `query:"at" minimum:"1" doc:"Start the page at this seq and go to older events."`
 	AtTime        string              `query:"atTime" format:"date-time" doc:"Start the page at the first event received at or after this time and go to older events."`
 	From          string              `query:"from" format:"date-time" doc:"Only events received at or after this time."`
@@ -90,20 +90,20 @@ type eventsInput struct {
 }
 
 type eventInput struct {
-	EnvironmentID string `path:"environmentId" minLength:"1"`
-	Seq           int64  `path:"seq" minimum:"1"`
+	EnvironmentID string `path:"environmentId" minLength:"1" doc:"The environment."`
+	Seq           int64  `path:"seq" minimum:"1" doc:"Sequence number of the event."`
 }
 
 type hashInput struct {
-	EnvironmentID string `path:"environmentId" minLength:"1"`
-	Hash          string `path:"hash" minLength:"1" maxLength:"200" doc:"The hash of the event: 64 hexadecimal characters (any case)."`
+	EnvironmentID string `path:"environmentId" minLength:"1" doc:"The environment."`
+	Hash          string `path:"hash" pattern:"^[0-9a-fA-F]{64}$" doc:"Chain hash of the event: 64 hexadecimal characters; upper case is accepted."`
 }
 
 type timelineInput struct {
-	EnvironmentID string `path:"environmentId" minLength:"1"`
-	From          string `query:"from" required:"true" format:"date-time"`
-	To            string `query:"to" required:"true" format:"date-time"`
-	Buckets       int32  `query:"buckets" default:"100" minimum:"1" maximum:"500"`
+	EnvironmentID string `path:"environmentId" minLength:"1" doc:"The environment."`
+	From          string `query:"from" required:"true" format:"date-time" doc:"Start of the window, inclusive."`
+	To            string `query:"to" required:"true" format:"date-time" doc:"End of the window, exclusive."`
+	Buckets       int32  `query:"buckets" default:"100" minimum:"1" maximum:"500" doc:"Number of buckets of equal width."`
 }
 
 type (
@@ -213,7 +213,7 @@ func registerReads(a *api.API, s *Service) {
 
 	api.Register(a, readOperation("getLedgerTimeline", "/environments/{environmentId}/ledger/timeline",
 		"Event density of the evidence ledger of an environment",
-		"The events received in `[from, to)`, counted in `buckets` buckets of equal width, oldest first. `from` is raised to the "+
+		"The events received in `[from, to)`, counted in `buckets` buckets of equal width (whole milliseconds), oldest first; a window shorter than `buckets` milliseconds gets one bucket per millisecond. `from` is raised to the "+
 			"retention start when it is earlier. Every kind of event counts, and so do events of traces with a pending erasure: a count "+
 			"reveals no content.",
 		"Use it to see when events were received over a period, for example to pick a time to browse from."),

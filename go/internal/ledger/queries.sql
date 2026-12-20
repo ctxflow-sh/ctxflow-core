@@ -83,12 +83,13 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @
 -- A page of readable ledger rows of a chain, newest first, from the seq range [seq_from, seq_to) (seq_to NULL: up to
 -- the head). Readable: received in the window, not of a trace with a pending end-user erasure. The seq range is
 -- what narrows the read: the caller derives it from the retention start, the window and the cursor.
+-- LedgerEventsNewer is the same query in the other order: sqlc cannot parameterise ORDER BY, and a CASE in it would
+-- stop the planner from reading the seq index in either direction, so the two directions are two queries.
 SELECT e.seq, e.kind, e.hash, e.prev_hash, e.content_hash, e.received_at, e.event_time, e.trace_id, e.span_id, e.redacted_at
 FROM evidence_event e
 WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
   AND e.seq >= @seq_from::bigint AND (sqlc.narg(seq_to)::bigint IS NULL OR e.seq < sqlc.narg(seq_to)::bigint)
-  AND e.received_at >= @received_from
-  AND e.received_at < @received_to
+  AND e.received_at >= @received_from AND e.received_at < @received_to
   AND NOT EXISTS (
     SELECT 1 FROM end_user_erasure_trace t
     WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
@@ -100,13 +101,13 @@ LIMIT @row_limit::int;
 -- The same rows as LedgerEventsOlder, oldest first: the page that follows a seq toward the head.
 SELECT e.seq, e.kind, e.hash, e.prev_hash, e.content_hash, e.received_at, e.event_time, e.trace_id, e.span_id, e.redacted_at
 FROM evidence_event e
-WHERE NOT EXISTS (
-    SELECT 1 FROM end_user_erasure_trace t
-    WHERE t.trace_id = e.trace_id AND t.environment_id = e.environment_id
-      AND t.project_id = e.project_id AND t.tenant_id = e.tenant_id)
-  AND e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
+WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
   AND e.seq >= @seq_from::bigint AND (sqlc.narg(seq_to)::bigint IS NULL OR e.seq < sqlc.narg(seq_to)::bigint)
   AND e.received_at >= @received_from AND e.received_at < @received_to
+  AND NOT EXISTS (
+    SELECT 1 FROM end_user_erasure_trace t
+    WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
+      AND t.trace_id = e.trace_id)
 ORDER BY e.seq
 LIMIT @row_limit::int;
 
@@ -125,10 +126,9 @@ WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_
 ORDER BY e.received_at, e.seq
 LIMIT 1;
 
--- name: LedgerEvent :one
--- One readable ledger row by seq or by hash (exactly one of them is set), with the hash of the next row and the refs
--- of its span row. Readable: after the stored floor, received at or after the retention start, not of a trace with a
--- pending end-user erasure.
+-- name: LedgerEventBySeq :one
+-- One readable ledger row by seq, with the hash of the next row and the refs of its span row. Readable: after the stored floor, received at or
+-- after the retention start, not of a trace with a pending end-user erasure.
 SELECT e.seq, e.kind, e.hash, e.prev_hash, e.content_hash, e.received_at, e.event_time, e.trace_id, e.span_id,
        e.redacted_at, e.payload,
        n.hash AS next_hash, s.trace_ref AS span_trace_ref, s.span_ref
@@ -138,8 +138,28 @@ LEFT JOIN evidence_event n ON n.tenant_id = e.tenant_id AND n.project_id = e.pro
 LEFT JOIN span s ON s.tenant_id = e.tenant_id AND s.project_id = e.project_id AND s.environment_id = e.environment_id
                 AND s.seq = e.seq AND e.kind = 'span'
 WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
-  AND (sqlc.narg(seq)::bigint IS NULL OR e.seq = sqlc.narg(seq)::bigint)
-  AND (sqlc.narg(hash)::text IS NULL OR e.hash = sqlc.narg(hash)::text)
+  AND e.seq = @seq::bigint
+  AND e.seq > @floor_seq::bigint AND e.received_at >= @received_from
+  AND NOT EXISTS (
+    SELECT 1 FROM end_user_erasure_trace t
+    WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
+      AND t.trace_id = e.trace_id)
+ORDER BY e.seq
+LIMIT 1;
+
+-- name: LedgerEventByHash :one
+-- One readable ledger row by chain hash (evidence_event_hash_idx), with the hash of the next row and the refs of its span row. Readable: after the stored floor, received at or
+-- after the retention start, not of a trace with a pending end-user erasure.
+SELECT e.seq, e.kind, e.hash, e.prev_hash, e.content_hash, e.received_at, e.event_time, e.trace_id, e.span_id,
+       e.redacted_at, e.payload,
+       n.hash AS next_hash, s.trace_ref AS span_trace_ref, s.span_ref
+FROM evidence_event e
+LEFT JOIN evidence_event n ON n.tenant_id = e.tenant_id AND n.project_id = e.project_id
+                          AND n.environment_id = e.environment_id AND n.seq = e.seq + 1
+LEFT JOIN span s ON s.tenant_id = e.tenant_id AND s.project_id = e.project_id AND s.environment_id = e.environment_id
+                AND s.seq = e.seq AND e.kind = 'span'
+WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
+  AND e.hash = @hash::text
   AND e.seq > @floor_seq::bigint AND e.received_at >= @received_from
   AND NOT EXISTS (
     SELECT 1 FROM end_user_erasure_trace t
