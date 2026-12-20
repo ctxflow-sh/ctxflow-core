@@ -18330,7 +18330,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -18994,7 +18994,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -19158,7 +19158,7 @@
     },
     "/environments/{environmentId}/agents": {
       "get": {
-        "description": "The options of the `agent` filter, by name: the distinct agent id (`agent_name`, else `agent_key`) of the turn spans received in `[from, to)`. An agent span with an agent or a tool span above it, before any step span, is a sub-agent, not a turn.",
+        "description": "The options of the `agent` filter, by name: the distinct agent id (`agent_name`, else `agent_key`) of the turn spans received in `[from, to)`. An agent span with an agent or a tool span above it, before any step span, is a sub-agent, not a turn. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listEnvironmentAgents",
         "parameters": [
           {
@@ -19799,7 +19799,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -20233,7 +20233,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -20643,7 +20643,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -21284,7 +21284,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -21720,7 +21720,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -21940,7 +21940,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -22150,7 +22150,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -22773,7 +22773,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -23285,7 +23285,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 400,
+              "maxLength": 432,
               "minLength": 1,
               "type": "string"
             }
@@ -29529,7 +29529,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -29767,7 +29767,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }

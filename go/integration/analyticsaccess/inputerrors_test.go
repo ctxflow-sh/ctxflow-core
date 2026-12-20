@@ -101,11 +101,13 @@ func (a *accessSuite) rangeErrors(t *testing.T, op string) {
 	if slices.Contains(longWindowReads, op) {
 		a.expectError(t, c, without("to"), http.StatusBadRequest, "VALIDATION")
 	} else {
-		c.Args = without("to")
-		a.call(t, a.owner, c).RequireStatus(t, http.StatusOK)
+		onlyFrom := c
+		onlyFrom.Args = without("to")
+		a.call(t, a.owner, onlyFrom).RequireStatus(t, http.StatusOK)
 	}
-	c.Args = without("from")
-	a.call(t, a.owner, c).RequireStatus(t, http.StatusOK)
+	onlyTo := c
+	onlyTo.Args = without("from")
+	a.call(t, a.owner, onlyTo).RequireStatus(t, http.StatusOK)
 	for _, args := range []map[string]string{withArgs(c, "from", to, "to", from), withArgs(c, "from", "yesterday")} {
 		a.expectError(t, c, args, http.StatusBadRequest, "VALIDATION")
 	}

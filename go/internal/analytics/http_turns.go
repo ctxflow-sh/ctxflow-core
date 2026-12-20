@@ -65,13 +65,14 @@ func registerTurns(a *api.API, svc *Service) {
 	registerRead(a, conversationsTag, "listConversations", "conversations", "Conversations of an environment",
 		"Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). "+
 			"`dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.", true, func(ctx context.Context, t guard.Tenant, in *conversationsInput) (*conversationsOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
 			out, err := svc.ListConversations(ctx, ctxOf(t), in.EnvironmentID, ConversationQuery{
 				From: in.From, To: in.To, Agent: in.Agent, User: in.User, Document: in.Document, Active: in.DateMode == "active",
 				Kind: in.Kind, Limit: in.Limit, Cursor: in.Cursor,
 			})
+			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &conversationsOutput{Body: conversationPageBody(out)}, err
 		})
 	registerRead(a, conversationsTag, "getConversationIssueCounts", "conversations/issue-counts",
@@ -79,7 +80,7 @@ func registerTurns(a *api.API, svc *Service) {
 		"How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`; no page, no `kind`) "+
 			"have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0. Without `from` and `to` the window is the last 24 hours.", false,
 		func(ctx context.Context, t guard.Tenant, in *issueCountsInput) (*issueCountsOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {
 				return nil, err
 			}
 			out, err := svc.ConversationIssueCounts(ctx, ctxOf(t), in.EnvironmentID, ConversationQuery{

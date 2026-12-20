@@ -45,7 +45,7 @@ type (
 )
 
 // rangeQuery is the window of the summary: the bounds sent, the missing ones defaulted, in order.
-func (in *omissionSummaryInput) rangeQuery() (RangeQuery, error) {
+func (in *omissionSummaryInput) rangeQuery(now time.Time) (RangeQuery, error) {
 	var q RangeQuery
 	var err error
 	if in.From != "" {
@@ -58,7 +58,7 @@ func (in *omissionSummaryInput) rangeQuery() (RangeQuery, error) {
 			return q, err
 		}
 	}
-	q.fillDefaults(time.Now())
+	q = defaultRange(q, now)
 	return q, q.checkOrder()
 }
 
@@ -83,7 +83,7 @@ func registerOmissions(a *api.API, svc *Service) {
 	registerRead(a, omissionsTag, "getOmissionSummary", "omissions/summary", "Omissions per kind",
 		"Count per kind, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A kind whose signals are missing is `unavailable` with the reason, never 0. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *omissionSummaryInput) (*omissionSummaryOutput, error) {
-			q, err := in.rangeQuery()
+			q, err := in.rangeQuery(svc.now())
 			if err != nil {
 				return nil, err
 			}
@@ -96,19 +96,20 @@ func registerOmissions(a *api.API, svc *Service) {
 		"Newest first (keyset on time, turn, kind, subject), filtered by `kind`, `from` (inclusive), `to` (exclusive) and `agent`. "+
 			"Kinds whose signals are missing are listed in `unavailable` and give no rows. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *omissionsInput) (*omissionsOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
 			out, err := svc.ListOmissions(ctx, ctxOf(t), in.EnvironmentID, OmissionQuery{
 				From: in.From, To: in.To, Agent: in.Agent, Kind: in.Kind, Limit: in.Limit, Cursor: in.Cursor,
 			})
+			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &omissionsOutput{Body: omissionPageBody(out)}, err
 		})
 	registerRead(a, actionsTag, "listToolStats", "actions/tools", "Calls per tool in a window",
 		"Without `from` and `to` the window is the last 24 hours; at most 30 days. Calls with reads, writes and `unknown`, failures, median and p95 duration, "+
 			"and the endpoints and tables the operations of the tool reached. `agent` keeps one agent.", true,
 		func(ctx context.Context, t guard.Tenant, in *toolStatsInput) (*toolStatsOutput, error) {
-			if err := in.checkWindow(); err != nil {
+			if err := svc.cappedRange(&in.RangeQuery, nil); err != nil {
 				return nil, err
 			}
 			out, err := svc.ToolStats(ctx, ctxOf(t), in.EnvironmentID, ToolStatsQuery{

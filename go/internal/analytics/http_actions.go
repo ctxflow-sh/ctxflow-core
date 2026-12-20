@@ -44,7 +44,7 @@ func registerActions(a *api.API, svc *Service) {
 		"Newest first (keyset on event time, call id), with status, remote/local, conversation and turn. `user` keeps one user, "+
 			"`unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *actionCallsInput) (*actionCallsOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
 			if in.User != "" && in.Unattributed {
@@ -53,13 +53,14 @@ func registerActions(a *api.API, svc *Service) {
 			out, err := svc.ActionCalls(ctx, ctxOf(t), in.EnvironmentID, ActionsQuery{
 				From: in.From, To: in.To, Agent: in.Agent, User: in.User, Unattributed: in.Unattributed, Limit: in.Limit, Cursor: in.Cursor,
 			})
+			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &actionCallsOutput{Body: actionCallPageBody(out)}, err
 		})
 	registerRead(a, actionsTag, "listToolTargets", "actions/tools/targets", "Destinations of one tool in a window",
 		"Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. Without `from` and `to` the window is the last 24 hours; at most 30 days. "+
 			"The per-tool view embeds the first ones; this reads the rest.", false,
 		func(ctx context.Context, t guard.Tenant, in *toolTargetsInput) (*toolTargetsOutput, error) {
-			if err := in.checkWindow(); err != nil {
+			if err := svc.cappedRange(&in.RangeQuery, nil); err != nil {
 				return nil, err
 			}
 			out, err := svc.ToolTargets(ctx, ctxOf(t), in.EnvironmentID, ToolTargetsQuery{
@@ -71,12 +72,13 @@ func registerActions(a *api.API, svc *Service) {
 		"Calls, failures and remote/local per user (identity `user.id`), most calls first (keyset), plus the explicit unattributed bucket. "+
 			"Filtered by `from` (inclusive), `to` (exclusive) and `agent`. The user is not verified. Without `from` and `to` the window is the last 24 hours.", false,
 		func(ctx context.Context, t guard.Tenant, in *actionUsersInput) (*actionUsersOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
 			out, err := svc.ActionUsers(ctx, ctxOf(t), in.EnvironmentID, ActionsQuery{
 				From: in.From, To: in.To, Agent: in.Agent, Limit: in.Limit, Cursor: in.Cursor,
 			})
+			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &actionUsersOutput{Body: actionUsersPageBody(out)}, err
 		})
 }
