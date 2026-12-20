@@ -67,8 +67,8 @@ interface KpiLinks {
   range: { from: string; to: string };
   pathOf: (segment: string) => string;
   keysHref: string;
-  /** Seq of the last event of the ledger; null when it is not known or the chain is empty. */
-  ledgerHeadSeq: number | null;
+  /** Seq of the newest readable event (first of the newest ledger page); null when there is none. */
+  lastEventSeq: number | null;
 }
 
 const NO_VALUE = "—";
@@ -192,11 +192,11 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           : "No key has a rejection on record.",
       note: null,
       more:
-        links.ledgerHeadSeq === null
+        links.lastEventSeq === null
           ? null
           : {
-              text: `Last event in the ledger (#${links.ledgerHeadSeq})`,
-              to: ledgerTo(pathOf, { seq: links.ledgerHeadSeq }),
+              text: `Last event in the ledger (#${links.lastEventSeq})`,
+              to: ledgerTo(pathOf, { seq: links.lastEventSeq }),
             },
     },
     {
