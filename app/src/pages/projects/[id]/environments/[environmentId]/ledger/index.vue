@@ -7,6 +7,7 @@ import EdgePage from "@/components/app/EdgePage.vue";
 import LedgerDetail from "@/components/ledger/LedgerDetail.vue";
 import LedgerEnds from "@/components/ledger/LedgerEnds.vue";
 import LedgerHashSearch from "@/components/ledger/LedgerHashSearch.vue";
+import LedgerTimeline from "@/components/ledger/LedgerTimeline.vue";
 import LedgerTable from "@/components/ledger/LedgerTable.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
@@ -17,6 +18,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
+import { useLedgerTimeline } from "@/composables/useLedgerTimeline";
 import { useQueryParam } from "@/composables/useQueryParam";
 import { useAfterDelay } from "@/composables/useAfterDelay";
 import { useViewBusy } from "@/composables/useViewBusy";
@@ -134,6 +136,45 @@ const detailEvent = computed(() => {
 const detailFailed = computed(
   () => openSeq.value !== null && detailRead.error.value !== null,
 );
+/** When the open event was received, once its detail has been read. */
+const detailTime = computed(() =>
+  detailEvent.value === undefined || detailEvent.value === null
+    ? null
+    : Date.parse(detailEvent.value.receivedAt),
+);
+const timeline = useLedgerTimeline({
+  reads,
+  environmentId: view.environmentId,
+  retentionFrom: () =>
+    page.value === null ? undefined : page.value.retentionFrom,
+  open: () =>
+    detailEvent.value && detailTime.value !== null
+      ? { seq: detailEvent.value.seq, time: detailTime.value }
+      : null,
+  fallback: () => {
+    const first = events.value[0];
+    return first === undefined ? null : Date.parse(first.receivedAt);
+  },
+});
+/** The wait of the timeline reads, after the shared delay: the lanes and the loading bar show it. */
+const timelineLate = useAfterDelay(() => timeline.busy.value);
+/** The window the card draws before the first one is known. */
+const timelineWindow = computed(
+  () => timeline.window.value ?? timeline.range.value ?? { from: 0, to: 1 },
+);
+const timelineRange = computed(
+  () => timeline.range.value ?? { from: 0, to: 1 },
+);
+// The end of the range follows the clock at each read of the page and when the tab comes back.
+watch(page, () => timeline.refreshEnd());
+useEventListener(document, "visibilitychange", () => {
+  if (document.visibilityState === "visible") timeline.refreshEnd();
+});
+// The flag that keeps the window still after an open from the lanes lasts for that event only.
+watch(openSeq, (seq) => timeline.keepSkipFor(seq));
+watch(detailFailed, (failed) => {
+  if (failed) timeline.clearSkip();
+});
 /** The last row is the oldest event that can be read, and the retention cut the chain there. */
 const showRetentionNote = computed(() => {
   const p = page.value;
@@ -149,6 +190,8 @@ const neighbour = ref<{
   status: "loading" | "missing" | "error";
 } | null>(null);
 
+/** The last change of the URL: a key pressed in the lanes waits for it, so fast presses step one event each. */
+let navigation: Promise<unknown> = Promise.resolve();
 /** Writes the query of the page: `seq` and the table page; the rest stays. */
 function go(
   change: { seq?: number | null; cursor?: string | null },
@@ -163,7 +206,7 @@ function go(
     if (change.cursor === null) delete query.cursor;
     else query.cursor = change.cursor;
   }
-  void router[how]({ query });
+  navigation = router[how]({ query });
 }
 
 /** Opens an event; when the table page lacks it the table moves to a page that starts at it. */
@@ -175,6 +218,40 @@ function openEvent(seq: number): void {
   }
   anchor.value = seq;
   go({ seq, cursor: null });
+}
+/** An event opened from the lanes: the window stays where it is. */
+function openFromLanes(seq: number): void {
+  if (seq !== openSeq.value) timeline.skipRecentre(seq);
+  openEvent(seq);
+}
+/** The arrows of the lanes: the previous or next event, from the head when none is open. */
+async function stepFromLanes(direction: "prev" | "next"): Promise<void> {
+  await navigation;
+  if (openSeq.value === null) openHead();
+  else await openNeighbour(direction);
+}
+/** Opens the table at the oldest event of the window of the lanes (the link of a dense window). */
+const tableLookupFailed = ref(false);
+async function viewWindowInTable(): Promise<void> {
+  const from = timeline.window.value?.from;
+  if (from === undefined) return;
+  tableLookupFailed.value = false;
+  searching.value = true;
+  try {
+    const found = await queryClient.query(
+      listLedgerEventsOptions({
+        path: { environmentId: view.environmentId },
+        query: { atTime: new Date(Math.floor(from)).toISOString(), limit: 1 },
+      }),
+    );
+    const first = found.events[0];
+    if (first !== undefined) openEvent(first.seq);
+    else tableLookupFailed.value = true;
+  } catch {
+    tableLookupFailed.value = true;
+  } finally {
+    searching.value = false;
+  }
 }
 function openHead(): void {
   if (page.value !== null) openEvent(page.value.head.seq);
@@ -298,6 +375,7 @@ const searching = ref(false);
 const barBusy = computed(
   () =>
     searching.value ||
+    timelineLate.value ||
     neighbour.value?.status === "loading" ||
     (openSeq.value !== null && detailRead.status.value === "pending"),
 );
@@ -450,7 +528,36 @@ const link = computed(
                 </Button>
               </PanelEmpty>
               <template v-else>
-                <!-- The timeline card of the viewer goes here, above the events (task T4). -->
+                <LedgerTimeline
+                  :range="timelineRange"
+                  :overview="timeline.overview.value"
+                  :window="timelineWindow"
+                  :events="timeline.events.value"
+                  :recorded="timeline.recorded.value"
+                  :window-buckets="timeline.windowBuckets.value"
+                  :open-seq="openSeq"
+                  :open-time="detailTime"
+                  :broken-seq="null"
+                  :head-seq="page.head.seq"
+                  :floor="page.floor"
+                  :retention-from="page.retentionFrom"
+                  :retention-days="retentionDays"
+                  :oldest-seq="timeline.oldestSeq.value"
+                  :error="timeline.failed.value"
+                  :blank="
+                    timeline.empty.value ||
+                    (timeline.window.value === null && !timeline.skeleton.value)
+                  "
+                  :unreadable="timeline.empty.value"
+                  :lookup-failed="tableLookupFailed"
+                  :loading="timelineLate"
+                  :skeleton="timeline.skeleton.value"
+                  @update:window="timeline.setWindow"
+                  @open="openFromLanes"
+                  @step="(direction) => void stepFromLanes(direction)"
+                  @retry="timeline.retry()"
+                  @view-table="void viewWindowInTable()"
+                />
                 <div class="flex items-center gap-3 px-4 pt-3 pb-2">
                   <h2 class="text-sm font-semibold">Events</h2>
                   <p class="ml-auto text-xs text-muted-foreground">
