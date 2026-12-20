@@ -60,7 +60,7 @@ const setupUsage = `usage: ctxflow setup [options]
   against the database (CTXFLOW_DATABASE_URL, the ctxflow_app role; the schema must be migrated) and needs
   CTXFLOW_BASE_URL. It refuses, and changes nothing, when the instance already has a user.
 
-  --email <email>     admin email (default ` + defaultSetupEmail + `)
+  --email <email>     admin email (default: the first address of CTXFLOW_INSTANCE_ADMINS, else ` + defaultSetupEmail + `)
   --name <name>       admin name (default ` + defaultSetupName + `)
   --password <pw>     admin password, 12 to 128 characters (default: a random one, printed once)
   --org <name>        organization name (default "` + defaultSetupOrg + `")
@@ -77,11 +77,11 @@ type setupArgs struct {
 	sample, json, help                  bool
 }
 
-func parseSetupArgs(args []string) (setupArgs, error) {
+func parseSetupArgs(args []string, getenv func(string) string) (setupArgs, error) {
 	var a setupArgs
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVar(&a.email, "email", defaultSetupEmail, "")
+	fs.StringVar(&a.email, "email", "", "")
 	fs.StringVar(&a.name, "name", defaultSetupName, "")
 	fs.StringVar(&a.password, "password", "", "")
 	fs.StringVar(&a.org, "org", defaultSetupOrg, "")
@@ -97,8 +97,25 @@ func parseSetupArgs(args []string) (setupArgs, error) {
 		return a, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
 	a.email, a.name = strings.ToLower(strings.TrimSpace(a.email)), strings.TrimSpace(a.name)
+	if a.email == "" {
+		a.email = firstInstanceAdmin(getenv(instanceAdminsVar))
+	}
 	a.org, a.project = strings.TrimSpace(a.org), strings.TrimSpace(a.project)
 	return a, nil
+}
+
+// instanceAdminsVar is the variable of the server with the emails of the instance administrators.
+const instanceAdminsVar = "CTXFLOW_INSTANCE_ADMINS"
+
+// firstInstanceAdmin is the first address of the instance admins list (as auth.InstanceAdmins reads it), or the
+// default email when the list is empty.
+func firstInstanceAdmin(raw string) string {
+	for entry := range strings.SplitSeq(raw, ",") {
+		if entry = strings.ToLower(strings.TrimSpace(entry)); entry != "" {
+			return entry
+		}
+	}
+	return defaultSetupEmail
 }
 
 // setupProblem says what is wrong with the input of `setup`, if anything.
@@ -167,7 +184,7 @@ type setupOutput struct {
 		ExpiresAt string `json:"expiresAt"`
 	} `json:"serviceKey"`
 	SampleSpans int    `json:"sampleSpans"`
-	Hint        string `json:"hint"`
+	Hint        string `json:"hint,omitempty"`
 	Error       string `json:"error,omitempty"`
 	Code        string `json:"code,omitempty"`
 	// Warnings are problems that did not stop the setup.
@@ -187,6 +204,8 @@ type setupDeps struct {
 	meter    *limits.Service
 	// bg tracks the background work of the services (the first ignored-span tally, a license sync).
 	bg *background.Group
+	// admins are the instance admins of the environment setup runs in (CTXFLOW_INSTANCE_ADMINS).
+	admins map[string]bool
 }
 
 func newSetupDeps(pool *db.Pool, base, email string, getenv func(string) string, logger *slog.Logger) (*setupDeps, error) {
@@ -226,6 +245,7 @@ func newSetupDeps(pool *db.Pool, base, email string, getenv func(string) string,
 		ingest:   ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook),
 		meter:    meter,
 		bg:       bg,
+		admins:   auth.InstanceAdmins(getenv(instanceAdminsVar)),
 	}, nil
 }
 
@@ -252,7 +272,9 @@ func (d *setupDeps) setupAdmin(ctx context.Context, a setupArgs, out *setupOutpu
 		return auth.User{}, atStep("admin", err)
 	}
 	out.Admin.ID, out.Admin.Email, out.Admin.Password = session.User.ID, session.User.Email, a.password
-	out.Hint = "Add " + a.email + " to CTXFLOW_INSTANCE_ADMINS of the server to use the instance-admin routes. The secrets above are shown once."
+	if !d.admins[a.email] {
+		out.Hint = "Add " + a.email + " to CTXFLOW_INSTANCE_ADMINS in the environment of the server (setup's own environment does not list it) to use the instance-admin routes."
+	}
 	// The sign-up opened a session that nobody gets the token of: drop it, so no dead credential stays. It is only
 	// clean-up: a failure is a warning, and the steps go on.
 	if err := d.accounts.SignOut(ctx, session.Token); err != nil {
@@ -468,7 +490,7 @@ func jsonRequested(args []string) bool {
 
 // runSetupCommand is the `ctxflow setup` subcommand: it returns the exit code.
 func runSetupCommand(ctx context.Context, args []string, getenv func(string) string, out, errOut io.Writer) int {
-	a, err := parseSetupArgs(args)
+	a, err := parseSetupArgs(args, getenv)
 	if err != nil {
 		a.json = jsonRequested(args)
 		return reportSetup(a, &setupOutput{}, coded(codeInvalidInput, err), out, errOut)
@@ -575,5 +597,7 @@ func printSetupText(r *setupOutput, out io.Writer) {
 	if r.SampleSpans > 0 {
 		say(out, "sample spans     %d\n", r.SampleSpans)
 	}
-	say(out, "%s\n", r.Hint)
+	if r.Hint != "" {
+		say(out, "%s\n", r.Hint)
+	}
 }
