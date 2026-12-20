@@ -9,6 +9,7 @@ import { RouterLink } from "vue-router";
 import { formatTimestampMs } from "#shared/format-time";
 import LedgerCopyButton from "@/components/ledger/LedgerCopyButton.vue";
 import LedgerHash from "@/components/ledger/LedgerHash.vue";
+import LedgerNeighbourState from "@/components/ledger/LedgerNeighbourState.vue";
 import LedgerKindGlyph from "@/components/ledger/LedgerKindGlyph.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -30,26 +31,31 @@ const props = defineProps<{
   event: LedgerEventBody | null | undefined;
   /** The read failed for a reason other than "cannot be read". */
   failed: boolean;
-  head: LedgerHeadBody;
+  /** Null while the page of the table has not loaded (the detail does not wait for it). */
+  head: LedgerHeadBody | null;
   floor: LedgerFloorBody | null;
   /** The `seq` the "Open previous" and "Open next" links go to. */
   prevSeq: number;
   nextSeq: number;
-  /** A neighbour that could not be found, to say so under its link. */
-  missing: "prev" | "next" | null;
+  /** What the search for a neighbour is doing, to say so under its link. */
+  neighbour: {
+    dir: "prev" | "next";
+    status: "loading" | "missing" | "error";
+  } | null;
   pathOf: PathOf;
   /** The link of the event, for "Copy link". */
   link: string;
 }>();
 defineEmits<{
-  open: [seq: number];
   openPrev: [];
   openNext: [];
   goHead: [];
   retry: [];
 }>();
 
-const isHead = computed(() => props.event?.seq === props.head.seq);
+const isHead = computed(
+  () => props.head !== null && props.event?.seq === props.head.seq,
+);
 /** The previous hash is the stored floor's: that event was removed. */
 const prevIsFloor = computed(
   () => props.floor !== null && props.event?.seq === props.floor.seq + 1,
@@ -70,7 +76,7 @@ const compact = computed(() =>
 );
 /** Why the event cannot be read, from what the page knows. */
 const reason = computed(() => {
-  if (props.seq > props.head.seq)
+  if (props.head !== null && props.seq > props.head.seq)
     return "The chain has no event with this seq yet.";
   if (props.floor !== null && props.seq <= props.floor.seq)
     return `It is at or below the stored floor (seq ${props.floor.seq}): the retention removed it.`;
@@ -217,13 +223,12 @@ const TOKEN_CLASS: Record<string, string> = {
           >
             Open seq {{ prevSeq }}
           </button>
-          <p
-            v-if="missing === 'prev'"
-            class="mt-0.5 text-xs text-destructive"
-            role="status"
-          >
-            No older event can be read.
-          </p>
+          <LedgerNeighbourState
+            v-if="neighbour?.dir === 'prev'"
+            :status="neighbour.status"
+            which="older"
+            @retry="$emit('openPrev')"
+          />
         </dd>
       </div>
       <div
@@ -253,13 +258,12 @@ const TOKEN_CLASS: Record<string, string> = {
           >
             Open seq {{ nextSeq }}
           </button>
-          <p
-            v-if="missing === 'next'"
-            class="mt-0.5 text-xs text-destructive"
-            role="status"
-          >
-            No newer event can be read.
-          </p>
+          <LedgerNeighbourState
+            v-if="neighbour?.dir === 'next'"
+            :status="neighbour.status"
+            which="newer"
+            @retry="$emit('openNext')"
+          />
         </dd>
       </div>
       <div

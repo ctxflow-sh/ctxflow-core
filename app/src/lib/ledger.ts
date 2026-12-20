@@ -30,9 +30,26 @@ export type LedgerTableRow =
   | { type: "event"; event: LedgerEventSummaryBody }
   | { type: "gap"; from: number; to: number };
 
-/** The events of a page (newest first) with a gap row where their `seq` jumps: those events are hidden. */
-export function withGaps(events: LedgerEventSummaryBody[]): LedgerTableRow[] {
+/**
+ * The events of a page (newest first) with a gap row where their `seq` jumps: those events are
+ * hidden. `above` and `below` are the exclusive `seq` bounds of the page: the nearest event outside
+ * it on each side that is known (null: unknown, no gap row at that edge).
+ */
+export function withGaps(
+  events: LedgerEventSummaryBody[],
+  bounds: { above: number | null; below: number | null } = {
+    above: null,
+    below: null,
+  },
+): LedgerTableRow[] {
   const rows: LedgerTableRow[] = [];
+  const first = events[0];
+  if (
+    first !== undefined &&
+    bounds.above !== null &&
+    bounds.above - first.seq > 1
+  )
+    rows.push({ type: "gap", from: first.seq + 1, to: bounds.above - 1 });
   events.forEach((event, i) => {
     const newer = events[i - 1];
     if (newer !== undefined && newer.seq - event.seq > 1) {
@@ -40,6 +57,13 @@ export function withGaps(events: LedgerEventSummaryBody[]): LedgerTableRow[] {
     }
     rows.push({ type: "event", event });
   });
+  const last = events.at(-1);
+  if (
+    last !== undefined &&
+    bounds.below !== null &&
+    last.seq - bounds.below > 1
+  )
+    rows.push({ type: "gap", from: bounds.below + 1, to: last.seq - 1 });
   return rows;
 }
 

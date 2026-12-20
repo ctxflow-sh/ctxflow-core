@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useQueryParam } from "@/composables/useQueryParam";
+import { useAfterDelay } from "@/composables/useAfterDelay";
 import { useViewBusy } from "@/composables/useViewBusy";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
@@ -27,7 +28,6 @@ import { readableEventQuery } from "@/lib/ledger-reads";
 import {
   findLedgerEventOptions,
   getEnvironmentSettingsOptions,
-  getLedgerEventOptions,
   listLedgerEventsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
 
@@ -69,11 +69,32 @@ const listRead = useWindowRead(reads, {
 const detailRead = useWindowRead(reads, {
   query: () => readableEventQuery(view.environmentId, openSeq.value ?? 0),
   enabled: () => openSeq.value !== null,
+  // Apart from the table: a failed event read must not hold the page back.
+  secondary: true,
 });
 
 const page = computed(() => listRead.data.value ?? null);
 const events = computed(() => page.value?.events ?? []);
-const rows = computed(() => withGaps(events.value));
+/** The edge of the page the user came from: the first or last `seq` of that page, for the gap row between the two. */
+const edge = ref<{
+  cursor: string;
+  seq: number;
+  from: "newer" | "older";
+} | null>(null);
+const rows = computed(() => {
+  const p = page.value;
+  if (p === null) return [];
+  const cameFrom = edge.value?.cursor === cursor.value ? edge.value : null;
+  // The head page starts at the head; the oldest page ends at the floor when only a floor cut the chain.
+  let above: number | null = null;
+  if (p.newerCursor === null) above = p.head.seq + 1;
+  else if (cameFrom?.from === "older") above = cameFrom.seq;
+  let below: number | null = null;
+  if (p.olderCursor === null)
+    below = p.retentionFrom === null ? (p.floor?.seq ?? 0) : null;
+  else if (cameFrom?.from === "newer") below = cameFrom.seq;
+  return withGaps(p.events, { above, below });
+});
 const empty = computed(
   () => page.value !== null && page.value.head.hash === null,
 );
@@ -97,9 +118,11 @@ const retentionDays = computed(
 const paging = computed(
   () => page.value !== null && listRead.status.value === "pending",
 );
+// Like every loading part, the placeholder rows wait: a quick page shows none.
+const pagingLate = useAfterDelay(() => paging.value);
 const placeholder = computed(() => {
   if (page.value === null) return FIRST_PLACEHOLDERS;
-  return paging.value ? PAGE_PLACEHOLDERS : 0;
+  return pagingLate.value ? PAGE_PLACEHOLDERS : 0;
 });
 /** The event of the detail: undefined while it loads, null when it cannot be read. */
 const detailEvent = computed(() => {
@@ -120,8 +143,11 @@ const showRetentionNote = computed(() => {
 });
 useTitle(() => `Ledger · ${view.environmentName.value} · ctxflow`);
 
-/** A neighbour link of the detail that found no event to open. */
-const missing = ref<"prev" | "next" | null>(null);
+/** The search for the neighbour of the open event: running, found nothing, or failed. */
+const neighbour = ref<{
+  dir: "prev" | "next";
+  status: "loading" | "missing" | "error";
+} | null>(null);
 
 /** Writes the query of the page: `seq` and the table page; the rest stays. */
 function go(
@@ -142,7 +168,7 @@ function go(
 
 /** Opens an event; when the table page lacks it the table moves to a page that starts at it. */
 function openEvent(seq: number): void {
-  missing.value = null;
+  neighbour.value = null;
   if (events.value.some((e) => e.seq === seq)) {
     go({ seq });
     return;
@@ -191,16 +217,20 @@ watch(
 
 function older(): void {
   const next = page.value?.olderCursor;
-  if (next) go({ cursor: next }, "push");
+  const last = events.value.at(-1);
+  if (!next || last === undefined) return;
+  edge.value = { cursor: next, seq: last.seq, from: "older" };
+  go({ cursor: next }, "push");
 }
 function newer(): void {
   const next = page.value?.newerCursor;
-  if (next) go({ cursor: next }, "push");
+  const first = events.value[0];
+  if (!next || first === undefined) return;
+  edge.value = { cursor: next, seq: first.seq, from: "newer" };
+  go({ cursor: next }, "push");
 }
 
 // Neighbours of the open event.
-/** Probes a newer event one `seq` after the other when the table does not hold it. */
-const MAX_NEWER_PROBES = 25;
 const openIndex = computed(() =>
   events.value.findIndex((e) => e.seq === openSeq.value),
 );
@@ -223,46 +253,55 @@ async function findOlder(seq: number): Promise<number | null> {
   const first = found.events[0];
   return first !== undefined && first.seq < seq ? first.seq : null;
 }
-/** The nearest event newer than `seq` that can be read. */
+/** The nearest event newer than `seq` that can be read: the page of `seq` reads upward through its newer cursor. */
 async function findNewer(seq: number): Promise<number | null> {
-  const headSeq = page.value?.head.seq ?? seq;
-  for (let n = seq + 1; n <= headSeq && n <= seq + MAX_NEWER_PROBES; n += 1) {
-    try {
-      await queryClient.query(
-        getLedgerEventOptions({
-          path: { environmentId: view.environmentId, seq: n },
-        }),
-      );
-      return n;
-    } catch (error) {
-      if (errorStatus(error) !== 404) throw error;
-    }
-  }
-  return null;
+  const here = await queryClient.query(
+    listLedgerEventsOptions({
+      path: { environmentId: view.environmentId },
+      query: { at: seq, limit: 1 },
+    }),
+  );
+  if (here.newerCursor === null) return null;
+  const up = await queryClient.query(
+    listLedgerEventsOptions({
+      path: { environmentId: view.environmentId },
+      query: { cursor: here.newerCursor, limit: 1 },
+    }),
+  );
+  const first = up.events[0];
+  return first !== undefined && first.seq > seq ? first.seq : null;
 }
-async function openNeighbour(direction: "prev" | "next"): Promise<void> {
+async function openNeighbour(dir: "prev" | "next"): Promise<void> {
   const seq = openSeq.value;
   if (seq === null) return;
-  missing.value = null;
-  const known = direction === "prev" ? olderKnown.value : newerKnown.value;
-  let target = known;
-  if (target === null) {
-    try {
-      target = await (direction === "prev" ? findOlder(seq) : findNewer(seq));
-    } catch {
-      target = null;
-    }
+  const known = dir === "prev" ? olderKnown.value : newerKnown.value;
+  if (known !== null) {
+    openEvent(known);
+    return;
   }
-  if (target === null) missing.value = direction;
-  else openEvent(target);
+  neighbour.value = { dir, status: "loading" };
+  try {
+    const target = await (dir === "prev" ? findOlder(seq) : findNewer(seq));
+    if (target === null) neighbour.value = { dir, status: "missing" };
+    else openEvent(target);
+  } catch {
+    neighbour.value = { dir, status: "error" };
+  }
 }
-watch(openSeq, () => (missing.value = null));
+watch(openSeq, () => (neighbour.value = null));
 
 // The hash search drives the loading bar of the shell while it asks.
 const shellBar = useViewBusy();
 const SEARCH_OWNER = -1;
 const searching = ref(false);
-watch(searching, (on) => {
+/** What the shell bar shows beside the table's reads: the search, the event, the neighbour. */
+const barBusy = computed(
+  () =>
+    searching.value ||
+    neighbour.value?.status === "loading" ||
+    (openSeq.value !== null && detailRead.status.value === "pending"),
+);
+watch(barBusy, (on) => {
   if (on) shellBar.value = SEARCH_OWNER;
   else if (shellBar.value === SEARCH_OWNER) shellBar.value = null;
 });
@@ -321,15 +360,15 @@ const link = computed(
         </template>
         <template #detail>
           <LedgerDetail
-            v-if="page !== null && openSeq !== null"
+            v-if="openSeq !== null"
             :seq="openSeq"
             :event="detailEvent"
             :failed="detailFailed"
-            :head="page.head"
-            :floor="page.floor"
+            :head="page?.head ?? null"
+            :floor="page?.floor ?? null"
             :prev-seq="prevSeq"
             :next-seq="nextSeq"
-            :missing="missing"
+            :neighbour="neighbour"
             :path-of="view.pathOf"
             :link="link"
             @open-prev="openNeighbour('prev')"

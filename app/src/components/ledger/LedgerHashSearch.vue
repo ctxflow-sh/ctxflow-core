@@ -5,6 +5,8 @@
  */
 import { Search } from "@lucide/vue";
 import { computed, nextTick, ref, watch } from "vue";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { normalizeHash } from "@/lib/ledger";
 
@@ -14,12 +16,11 @@ const props = defineProps<{
 }>();
 
 type State = "idle" | "loading" | "invalid" | "notfound" | "error";
-const MESSAGES: Record<Exclude<State, "idle">, string> = {
+const MESSAGES: Record<"loading" | "invalid" | "notfound", string> = {
   loading: "Looking up the hash…",
   invalid: "Enter a full hash: 64 hexadecimal characters.",
   notfound:
     "No kept event has this hash. It may be older than the retention, or not in this environment.",
-  error: "The lookup did not finish. Try again.",
 };
 
 const value = ref("");
@@ -92,8 +93,27 @@ function clear(): void {
       @keydown.enter.prevent="submit"
       @keydown.esc.prevent.stop="clear"
     />
+    <Alert
+      v-if="state === 'error'"
+      variant="destructive"
+      class="absolute top-10 right-0 left-0 z-20 w-auto text-xs shadow-lg"
+      data-state="error"
+      data-testid="ledger-search-message"
+    >
+      <AlertTitle>The lookup failed</AlertTitle>
+      <AlertDescription class="space-y-2">
+        <p>The server did not answer the search.</p>
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="ledger-search-retry"
+          @click="submit"
+          >Retry</Button
+        >
+      </AlertDescription>
+    </Alert>
     <p
-      v-if="state !== 'idle'"
+      v-else-if="state !== 'idle'"
       role="status"
       :class="[
         'absolute top-10 right-0 left-0 z-20 rounded-md border border-border bg-popover px-2.5 py-2 text-xs shadow-lg',
