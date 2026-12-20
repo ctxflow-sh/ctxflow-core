@@ -116,7 +116,7 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
   expect(chain.length).toBeGreaterThan(PAGE_SIZE * 2);
   expect(head.hash).toBe(chain[0]?.hash);
 
-  // UI-T3-1: the sidebar entry sits after Traces and leads to the page.
+  // The sidebar entry sits after Traces and leads to the page.
   await page.goto(
     `/projects/${tenant.projectId}/environments/${tenant.environmentId}`,
   );
@@ -137,12 +137,12 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
     page.getByRole("heading", { level: 1, name: "Ledger" }),
   ).toBeVisible();
 
-  // UI-T3-11: on a wide viewport the head opens and `?seq=` is written.
+  // On a wide viewport the head opens and `?seq=` is written.
   await expect(page.getByTestId("ledger-row").first()).toBeVisible();
   await expect(page.getByTestId("ledger-detail")).toBeVisible();
   await expect.poll(() => seqOfUrl(page)).toBe(String(head.seq));
 
-  // UI-T3-2 / UI-T3-3: ends line with the head and no floor.
+  // Ends line with the head and no floor.
   const ends = page.getByTestId("ledger-ends");
   await expect(ends).toContainText(`seq ${head.seq}`);
   await expect(ends).toContainText(first8(head.hash!));
@@ -151,7 +151,7 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
   );
   await expect(page.getByTestId("ledger-retention-note")).toHaveCount(0);
 
-  // UI-T3-5 / 6 / 7 / 13: one row per event of the page, newest first, hash <- previous hash.
+  // One row per event of the page, newest first, hash <- previous hash.
   await expect(page.getByTestId("ledger-table")).toHaveAttribute(
     "aria-label",
     "Ledger events",
@@ -176,7 +176,7 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
   );
   await expect(page.getByTestId("ledger-page-newer")).toBeDisabled();
   await expect(page.getByTestId("ledger-page-older")).toBeEnabled();
-  // UI-T3-10 / 19: only the open row is current; the head carries the Head badge.
+  // Only the open row is current; the head carries the Head badge.
   await expect(
     page.locator('[data-testid="ledger-row"][aria-current="true"]'),
   ).toHaveCount(1);
@@ -185,7 +185,7 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
   const detail = page.getByTestId("ledger-detail");
   await expect(detail).toHaveAttribute("aria-label", "Ledger event detail");
   await expect(detail).toContainText("Head");
-  // UI-T3-17 / 18: the head has no next hash and no next link.
+  // The head has no next hash and no next link.
   await expect(page.getByTestId("ledger-fact-next-hash")).toHaveText("—");
   await expect(page.getByTestId("ledger-detail-next")).toHaveCount(0);
   await expect(detail).toContainText(
@@ -195,7 +195,7 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
     headDetail.hash,
   );
 
-  // UI-T3-10: a click opens that row, updates the URL and adds no history entry.
+  // A click opens that row, updates the URL and adds no history entry.
   const historyBefore = await page.evaluate(() => history.length);
   const target = firstPage[3];
   await row(page, target.seq).click();
@@ -206,7 +206,7 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
   ).toHaveCount(1);
   expect(await page.evaluate(() => history.length)).toBe(historyBefore);
 
-  // UI-T3-16 / 17 / 20 / 23: a span event with every fact, links and the payload.
+  // A span event with every fact, links and the payload.
   const span = firstPage.find((e) => e.kind === "span" && e.seq !== head.seq)!;
   await row(page, span.seq).click();
   const spanDetail = await getEvent(page, tenant, span.seq);
@@ -243,7 +243,7 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
   await expect(page.getByTestId("ledger-erased")).toHaveCount(0);
   await expect(page.getByTestId("ledger-open-span")).toBeVisible();
 
-  // UI-T3-21: every copy button copies the raw value; the link copies origin, path and `?seq=`.
+  // Every copy button copies the raw value; the link copies origin, path and `?seq=`.
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
   const copies: [string, string][] = [
@@ -269,7 +269,7 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
     .poll(clipboard)
     .toBe(`${new URL(page.url()).origin}${ledgerPath(tenant)}?seq=${span.seq}`);
 
-  // UI-T3-16: a resource or a scope event shows no trace, span, resource or scope hash.
+  // A resource or a scope event shows no trace, span, resource or scope hash.
   const resource = chain.find((e) => e.kind === "resource")!;
   const scope = chain.find((e) => e.kind === "scope")!;
   for (const other of [resource, scope]) {
@@ -280,11 +280,11 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
     for (const fact of ["trace-id", "span-id", "resource-hash", "scope-hash"]) {
       await expect(page.getByTestId(`ledger-fact-${fact}`)).toHaveCount(0);
     }
-    // UI-T3-20: no link to Traces.
+    // No link to Traces.
     await expect(page.getByTestId("ledger-open-span")).toHaveCount(0);
   }
 
-  // UI-T3-18 / 22 (prev, next): neighbours of an inner event.
+  // Neighbours of an inner event.
   const inner = chain[10];
   await page.goto(`${ledgerPath(tenant)}?seq=${inner.seq}`);
   await expect(page.getByTestId("ledger-fact-seq")).toHaveText(
@@ -301,11 +301,11 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
     String(inner.seq),
   );
 
-  // UI-T3-2: "Open" in the ends line opens the head.
+  // "Open" in the ends line opens the head.
   await page.getByTestId("ledger-head-open").click();
   await expect.poll(() => seqOfUrl(page)).toBe(String(head.seq));
 
-  // UI-T3-13: Older and Newer follow the cursors of the API; the last page has Older disabled.
+  // Older and Newer follow the cursors of the API; the last page has Older disabled.
   const seen: number[] = [...(await rowSeqs(page))];
   let pages = 1;
   while (await page.getByTestId("ledger-page-older").isEnabled()) {
@@ -322,7 +322,7 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
   await expect(page.getByTestId("pagination")).toContainText(
     `${lastCount} events · newest first`,
   );
-  // UI-T3-14 / 18: no retention here, so no end note; the first event of the chain has no previous hash.
+  // No retention here, so no end note; the first event of the chain has no previous hash.
   await expect(page.getByTestId("ledger-retention-note")).toHaveCount(0);
   const oldest = chain.at(-1)!;
   expect(oldest.prevHash).toBeNull();
@@ -429,14 +429,14 @@ test("a user opens events by ?seq=, keyboard and hash search", async ({
   const { events: chain, head } = await readChain(page, tenant);
   const chosen = chain[Math.floor(chain.length / 2)];
 
-  // UI-T3-11: `?seq=` opens the event and the table shows a page that holds its row.
+  // `?seq=` opens the event and the table shows a page that holds its row.
   await openLedger(page, tenant, `?seq=${chosen.seq}`);
   await expect(page.getByTestId("ledger-fact-seq")).toHaveText(
     String(chosen.seq),
   );
   await expect(row(page, chosen.seq)).toHaveAttribute("aria-current", "true");
 
-  // UI-T3-33: keyboard open (Enter, Space) and Esc returns the focus to the open row.
+  // Keyboard open (Enter, Space) and Esc returns the focus to the open row.
   const other = chain[chain.findIndex((e) => e.seq === chosen.seq) + 2];
   await row(page, other.seq).focus();
   await page.keyboard.press("Enter");
@@ -446,7 +446,7 @@ test("a user opens events by ?seq=, keyboard and hash search", async ({
   await page.keyboard.press("Space");
   await expect.poll(() => seqOfUrl(page)).toBe(String(another.seq));
 
-  // UI-T3-12 / 33: Esc closes the detail, removes `?seq=` and focuses the row that was open.
+  // Esc closes the detail, removes `?seq=` and focuses the row that was open.
   await row(page, another.seq).focus();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("ledger-detail")).toBeHidden();
@@ -466,7 +466,7 @@ test("a user opens events by ?seq=, keyboard and hash search", async ({
   await expect(page.getByTestId("ledger-detail")).toBeHidden();
   await expect.poll(() => seqOfUrl(page)).toBeNull();
 
-  // UI-T3-25 / 27: a valid hash (typed in upper case, with spaces) opens its event and clears the field.
+  // A valid hash (typed in upper case, with spaces) opens its event and clears the field.
   const search = page.getByTestId("ledger-hash-search");
   await expect(search).toHaveAttribute(
     "aria-label",
@@ -480,7 +480,7 @@ test("a user opens events by ?seq=, keyboard and hash search", async ({
   await expect(search).toHaveValue("");
   await expect(row(page, wanted.seq)).toHaveAttribute("aria-current", "true");
 
-  // UI-T3-26: malformed, no request, message, aria-invalid and focus kept.
+  // Malformed, no request, message, aria-invalid and focus kept.
   const lookups: string[] = [];
   page.on("request", (request) => {
     if (request.url().includes("/ledger/hashes/")) lookups.push(request.url());
@@ -494,7 +494,7 @@ test("a user opens events by ?seq=, keyboard and hash search", async ({
   await expect(search).toBeFocused();
   expect(lookups).toEqual([]);
 
-  // UI-T3-28: not found; the value and the focus stay.
+  // Not found; the value and the focus stay.
   const missing = "0".repeat(64);
   await search.fill(missing);
   await search.press("Enter");
@@ -508,13 +508,13 @@ test("a user opens events by ?seq=, keyboard and hash search", async ({
     String(wanted.seq),
   );
 
-  // UI-T3-25: Esc clears the field and the message, and the detail stays open.
+  // Esc clears the field and the message, and the detail stays open.
   await search.press("Escape");
   await expect(search).toHaveValue("");
   await expect(message).toHaveCount(0);
   await expect(page.getByTestId("ledger-detail")).toBeVisible();
 
-  // UI-T3-27: while the lookup runs, the message and the shared loading bar show.
+  // While the lookup runs, the message and the shared loading bar show.
   await page.route("**/ledger/hashes/*", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 800));
     await route.continue();
@@ -575,7 +575,7 @@ test("a pending end-user erasure hides events behind a gap row that prev and nex
   expect(after.events.length).toBeGreaterThan(PAGE_SIZE);
 
   await openLedger(page, tenant);
-  // UI-T3-9: hidden events are not rows (the page still fills) and carry no marker of their own.
+  // Hidden events are not rows (the page still fills) and carry no marker of their own.
   const rows = await rowSeqs(page);
   expect(rows).toEqual(after.events.slice(0, PAGE_SIZE).map((e) => e.seq));
   expect(rows.filter((seq) => hidden.some((h) => h.seq === seq))).toEqual([]);
@@ -623,7 +623,7 @@ test("a failed read shows a retry, a slow read shows the loading states", async 
   await readChain(page, tenant);
   const events = /\/ledger\/events(\?|$)/;
 
-  // UI-T3-29: page error, Retry reloads.
+  // Page error, Retry reloads.
   await page.route(events, (route) =>
     route.fulfill({ status: 500, body: "{}" }),
   );
@@ -635,7 +635,7 @@ test("a failed read shows a retry, a slow read shows the loading states", async 
   await expect(page.getByTestId("ledger-row").first()).toBeVisible();
   await expect(page.getByTestId("ledger-page-error")).toHaveCount(0);
 
-  // UI-T3-15: a page change shows skeleton rows and the loading bar, the buttons stay.
+  // A page change shows skeleton rows and the loading bar, the buttons stay.
   await page.route(events, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     await route.continue();
@@ -665,7 +665,7 @@ test("opening an event shows the detail skeleton, a failed read shows its error"
   const detailRead = /\/ledger\/events\/\d+$/;
   await openLedger(page, tenant);
 
-  // UI-T3-24: the panel keeps its title with the seq at once and its body is a skeleton until the event arrives.
+  // The panel keeps its title with the seq at once and its body is a skeleton until the event arrives.
   await page.route(detailRead, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     await route.continue();
@@ -763,17 +763,17 @@ test("the ledger works on a narrow viewport", async ({
   await page.goto(ledgerPath(tenant));
   await expect(page.getByTestId("ledger-row").first()).toBeVisible();
 
-  // UI-T3-11: below 768 px nothing opens until a tap.
+  // Below 768 px nothing opens until a tap.
   await expect(page.getByTestId("ledger-detail")).toBeHidden();
   expect(seqOfUrl(page)).toBeNull();
-  // UI-T3-5: the Received column is hidden.
+  // The Received column is hidden.
   await expect(
     page.getByRole("columnheader", { name: "Received" }),
   ).toBeHidden();
   await expect(page.getByTestId("ledger-hash-search")).toBeVisible();
   await noHorizontalOverflow(page);
 
-  // UI-T3-30: a tap opens the detail as a sheet with Back instead of Close.
+  // A tap opens the detail as a sheet with Back instead of Close.
   const target = chain[1];
   await row(page, target.seq).click();
   await expect(page.getByTestId("ledger-detail")).toBeVisible();
@@ -784,7 +784,7 @@ test("the ledger works on a narrow viewport", async ({
   await expect(page.getByTestId("ledger-detail-back")).toBeVisible();
   await expect(page.getByTestId("ledger-detail-close")).toBeHidden();
   await expect.poll(() => documentFits(page)).toBe(true);
-  // UI-T3-12: Back closes it and removes `?seq=`.
+  // Back closes it and removes `?seq=`.
   await page.getByTestId("ledger-detail-back").click();
   await expect(page.getByTestId("ledger-detail")).toBeHidden();
   await expect.poll(() => seqOfUrl(page)).toBeNull();
@@ -908,13 +908,13 @@ test("the overview, the brush and the zoom bar show and move the window of the t
   const oldest = Date.parse(chain.at(-1)!.receivedAt);
   await openTimeline(page, tenant);
 
-  // UI-T4-29: the card is labelled.
+  // The card is labelled.
   await expect(timelineOf(page)).toHaveAttribute(
     "aria-label",
     "Ledger timeline",
   );
 
-  // UI-T4-1 / 25: one bar per bucket, the total is the sum of the counts and the chain size.
+  // One bar per bucket, the total is the sum of the counts and the chain size.
   const bars = page.getByTestId("ledger-overview-bar");
   const barCount = await bars.count();
   expect(barCount).toBeGreaterThan(0);
@@ -935,17 +935,17 @@ test("the overview, the brush and the zoom bar show and move the window of the t
     `${chain.length.toLocaleString("en-US")} events`,
   );
   await expect(page.getByTestId("ledger-overview-skeleton")).toHaveCount(0);
-  // UI-T4-2 / 24: no retention, no failed verification: no note and no break line.
+  // No retention, no failed verification: no note and no break line.
   await expect(page.getByTestId("ledger-overview-note")).toHaveCount(0);
   await expect(page.getByTestId("ledger-overview-break")).toHaveCount(0);
 
-  // UI-T4-2 (decision 6): the range starts at the oldest readable event and ends a minute after now.
+  // The range starts at the oldest readable event and ends a minute after now.
   const full = await windowOf(page);
   expect(Math.abs(full.from - oldest)).toBeLessThanOrEqual(TOLERANCE_MS);
   expect(full.to).toBeGreaterThan(full.from);
   expect(full.to).toBeLessThanOrEqual(Date.now() + 120_000);
 
-  // UI-T4-6 / 29: the brush is a slider with its label and a value text.
+  // The brush is a slider with its label and a value text.
   const brush = page.getByTestId("ledger-brush");
   await expect(brush).toHaveAttribute("role", "slider");
   await expect(brush).toHaveAttribute("tabindex", "0");
@@ -960,7 +960,7 @@ test("the overview, the brush and the zoom bar show and move the window of the t
   await expect(page.getByTestId("ledger-brush-handle-left")).toBeVisible();
   await expect(page.getByTestId("ledger-brush-handle-right")).toBeVisible();
 
-  // UI-T4-7: the zoom group, "Zoom to event" while an event is open, "−" disabled at the full range.
+  // The zoom group, "Zoom to event" while an event is open, "−" disabled at the full range.
   const zoomGroup = page.getByRole("group", { name: "Zoom" });
   await expect(zoomGroup).toBeVisible();
   await expect(
@@ -973,20 +973,20 @@ test("the overview, the brush and the zoom bar show and move the window of the t
   await expect(page.getByTestId("ledger-zoom-all")).toHaveText(/Whole chain/);
   await expect(page.getByTestId("ledger-zoom-event")).toBeVisible();
 
-  // UI-T4-8: range and scale labels in their formats.
+  // Range and scale labels in their formats.
   await expect(page.getByTestId("ledger-range")).toHaveText(
     /^\d{1,2} [A-Z][a-z]{2}, \d{2}:\d{2}:\d{2}(\.\d{3})? to \d{2}:\d{2}:\d{2}(\.\d{3})? \S+$/,
   );
   await expect(page.getByTestId("ledger-scale")).toHaveText(
     /^.+ per mark, .+ shown$/,
   );
-  // UI-T4-9: the ruler has ticks (grid line per tick) in the lanes region.
+  // The ruler has ticks (grid line per tick) in the lanes region.
   await expect(lanesOf(page)).toHaveAttribute(
     "aria-label",
     "Event lanes and chain. Left and right arrows open the previous or next event; plus and minus zoom; drag to move in time.",
   );
 
-  // UI-T4-7 / 8: "+" narrows the window and changes the scale label, "−" widens it again.
+  // "+" narrows the window and changes the scale label, "−" widens it again.
   const rangeBefore = await page.getByTestId("ledger-range").textContent();
   await page.getByTestId("ledger-zoom-in").click();
   const zoomed = await windowChangedFrom(page, full);
@@ -1003,7 +1003,7 @@ test("the overview, the brush and the zoom bar show and move the window of the t
   await page.getByTestId("ledger-zoom-in").click();
   const narrow = await windowChangedFrom(page, widened);
 
-  // UI-T4-6: Right and Left pan the brush by 25 % of the span, keeping the span.
+  // Right and Left pan the brush by 25 % of the span, keeping the span.
   await brush.focus();
   const k0 = await windowOf(page);
   await page.keyboard.press("ArrowRight");
@@ -1016,7 +1016,7 @@ test("the overview, the brush and the zoom bar show and move the window of the t
   await page.keyboard.press("ArrowLeft");
   const k2 = await windowChangedFrom(page, k1);
   expect(Math.abs(k2.from - k0.from)).toBeLessThanOrEqual(TOLERANCE_MS);
-  // UI-T4-5: the window never leaves the data range.
+  // The window never leaves the data range.
   for (let i = 0; i < 12; i += 1) await page.keyboard.press("ArrowLeft");
   await expect
     .poll(async () => Math.abs((await windowOf(page)).from - oldest))
@@ -1035,7 +1035,7 @@ test("the overview, the brush and the zoom bar show and move the window of the t
     TOLERANCE_MS,
   );
 
-  // UI-T4-5: dragging the brush body pans and keeps the span.
+  // Dragging the brush body pans and keeps the span.
   const body = (await brush.boundingBox())!;
   const track = (await page.getByTestId("ledger-overview").boundingBox())!;
   await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
@@ -1054,7 +1054,7 @@ test("the overview, the brush and the zoom bar show and move the window of the t
     TOLERANCE_MS,
   );
 
-  // UI-T4-5: dragging a handle moves that end only.
+  // Dragging a handle moves that end only.
   const right = (await page
     .getByTestId("ledger-brush-handle-right")
     .boundingBox())!;
@@ -1074,7 +1074,7 @@ test("the overview, the brush and the zoom bar show and move the window of the t
   );
   expect(resized.to).toBeLessThan(dragged.to);
 
-  // UI-T4-5: pointer-down on the track outside the brush centres the window there, keeping its span.
+  // Pointer-down on the track outside the brush centres the window there, keeping its span.
   const firstBar = (await bars.first().boundingBox())!;
   await page.mouse.click(firstBar.x + 1, track.y + track.height / 2);
   const recentred = await windowChangedFrom(page, resized);
@@ -1084,13 +1084,13 @@ test("the overview, the brush and the zoom bar show and move the window of the t
   expect(recentred.from).toBeLessThan(resized.from);
   expect(recentred.from).toBeGreaterThanOrEqual(oldest - TOLERANCE_MS);
 
-  // UI-T4-7: "Whole chain" resets the window to the full range.
+  // "Whole chain" resets the window to the full range.
   await page.getByTestId("ledger-zoom-all").click();
   const all = await windowChangedFrom(page, recentred);
   expect(Math.abs(all.from - full.from)).toBeLessThanOrEqual(TOLERANCE_MS);
   await expect(page.getByTestId("ledger-zoom-out")).toBeDisabled();
 
-  // UI-T4-7 / 8: "Zoom to event" gives a window of one millisecond around the open event, at the deepest scale.
+  // "Zoom to event" gives a window of one millisecond around the open event, at the deepest scale.
   await page.getByTestId("ledger-zoom-event").click();
   const onEvent = await windowChangedFrom(page, all);
   const head = Date.parse(chain[0].receivedAt);
@@ -1103,17 +1103,17 @@ test("the overview, the brush and the zoom bar show and move the window of the t
   await expect(page.getByTestId("ledger-range")).toHaveText(
     /^(Inside )?\d{1,2} [A-Z][a-z]{2}, \d{2}:\d{2}:\d{2}\.\d{3}/,
   );
-  // UI-T4-7: "+" is disabled at the minimum span.
+  // "+" is disabled at the minimum span.
   for (let i = 0; i < 6; i += 1) {
     if (await page.getByTestId("ledger-zoom-in").isDisabled()) break;
     await page.getByTestId("ledger-zoom-in").click();
     await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
   }
-  // UI-T4-7: "Zoom to event" exists only while an event is open.
+  // "Zoom to event" exists only while an event is open.
   await page.getByTestId("ledger-detail-close").click();
   await expect.poll(() => seqOfUrl(page)).toBeNull();
   await expect(page.getByTestId("ledger-zoom-event")).toHaveCount(0);
-  // UI-T4-7 / 8: at the deepest zoom "+" is disabled and the label reads "Inside ...".
+  // At the deepest zoom "+" is disabled and the label reads "Inside ...".
   await expect(
     page.getByTestId("ledger-zoom-in"),
     `scale: ${await page.getByTestId("ledger-scale").textContent()}`,
@@ -1137,7 +1137,7 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
   const head = chain[0];
   await openTimeline(page, tenant);
 
-  // UI-T4-10: three lanes in order, each with the number of events of its kind in view.
+  // Three lanes in order, each with the number of events of its kind in view.
   const kinds = ["span", "resource", "scope"] as const;
   const lanesBox = await Promise.all(
     kinds.map((k) => page.getByTestId(`ledger-lane-${k}`).boundingBox()),
@@ -1151,7 +1151,7 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
     );
   }
 
-  // UI-T4-12: same-kind events of one millisecond are one mark with a count; its label names the range.
+  // Same-kind events of one millisecond are one mark with a count; its label names the range.
   const resources = chain.filter((e) => e.kind === "resource");
   expect(resources.length).toBeGreaterThan(1);
   const resGroup = page.locator(
@@ -1170,7 +1170,7 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
       `^${resources.length} resource events received at \\d{2}:\\d{2}:\\d{2}\\.\\d{3}, seq ${resMin} to ${resMax}\\. Opens seq ${resMax}; zoom in to separate them\\.$`,
     ),
   );
-  // UI-T4-13: a click opens the newest of the group, sets `?seq=` and the window does not move.
+  // A click opens the newest of the group, sets `?seq=` and the window does not move.
   const beforeClick = await windowOf(page);
   await resGroup.click();
   await expect.poll(() => seqOfUrl(page)).toBe(String(resMax));
@@ -1181,10 +1181,10 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
   await expect(page.getByTestId("ledger-playhead")).toContainText(
     String(resMax),
   );
-  // UI-T4-22: opening from the lanes moves the table to a page that holds the event.
+  // Opening from the lanes moves the table to a page that holds the event.
   await expect(row(page, resMax)).toHaveAttribute("aria-current", "true");
 
-  // UI-T4-10 / 11 / 15: at the finest scale every event is its own mark, in the lane of its kind, with the thread.
+  // At the finest scale every event is its own mark, in the lane of its kind, with the thread.
   await page.getByTestId("ledger-head-open").click();
   await expect.poll(() => seqOfUrl(page)).toBe(String(head.seq));
   await zoomUntilEveryMark(page, chain.length);
@@ -1200,7 +1200,7 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
       ),
     );
   }
-  // UI-T4-15: the thread joins each event to the next by seq; links of the open event are hot.
+  // The thread joins each event to the next by seq; links of the open event are hot.
   const links = page.getByTestId("ledger-thread-link");
   expect(await links.count()).toBeGreaterThanOrEqual(chain.length - 1);
   // Zoom in once so the marks are apart, then take the one in the middle of the lanes.
@@ -1235,7 +1235,7 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
     page.locator('[data-testid="ledger-thread-link"][data-state="broken"]'),
   ).toHaveCount(0);
 
-  // UI-T4-21: with the lanes focused Left/Right open the previous/next seq and the focus stays.
+  // With the lanes focused Left/Right open the previous/next seq and the focus stays.
   await lanesOf(page).focus();
   await page.keyboard.press("ArrowLeft");
   await expect.poll(() => seqOfUrl(page)).toBe(String(target.seq - 1));
@@ -1253,7 +1253,7 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
   const secs = await windowOfSeconds(page);
   expect(spanOf(secs)).toBeGreaterThan(1_000);
   const lanesBounds = (await lanesOf(page).boundingBox())!;
-  // UI-T4-14: a drag of more than 3 px over the lanes pans the window and opens nothing.
+  // A drag of more than 3 px over the lanes pans the window and opens nothing.
   await dragLeft(
     page,
     lanesBounds.x + 300,
@@ -1289,7 +1289,7 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
   expect(spanOf(s4)).toBeLessThan(spanOf(s3));
   await expect(lanesOf(page)).toBeFocused();
 
-  // UI-T4-20: the vertical wheel zooms around the pointer and the page does not scroll.
+  // The vertical wheel zooms around the pointer and the page does not scroll.
   const box = (await lanesOf(page).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const scrollBefore = await page.evaluate(() => window.scrollY);
@@ -1306,7 +1306,7 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
   const w3 = await windowChangedFrom(page, w2);
   expect(Math.abs(spanOf(w3) - spanOf(w2))).toBeLessThanOrEqual(TOLERANCE_MS);
 
-  // UI-T4-22: opening an event from the table moves the window to it when it is outside.
+  // Opening an event from the table moves the window to it when it is outside.
   await page.getByTestId("ledger-zoom-all").click();
   await windowChangedFrom(page, w3);
   await page.getByTestId("ledger-zoom-in").click();
@@ -1324,7 +1324,7 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
       return w.from <= receivedAt && receivedAt <= w.to;
     })
     .toBe(true);
-  // UI-T4-22: the head link of the ends line does the same.
+  // The head link of the ends line does the same.
   await page.getByTestId("ledger-zoom-all").click();
   await page.getByTestId("ledger-zoom-in").click();
   await page.getByTestId("ledger-zoom-in").click();
@@ -1355,7 +1355,7 @@ test("a drag that starts on a mark pans the window and does not open the mark", 
   const open = seqOfUrl(page);
   const before = await windowOfSeconds(page);
 
-  // UI-T4-14: more than 3 px of pointer movement over a mark is a pan, not a click.
+  // More than 3 px of pointer movement over a mark is a pan, not a click.
   const markBox = (await marks(page).first().boundingBox())!;
   await dragLeft(
     page,
@@ -1385,7 +1385,7 @@ test("a window with more than 100 events shows the density note instead of marks
   expect(chain.length).toBeGreaterThan(100);
   await openTimeline(page, tenant);
 
-  // UI-T4-17 (decision 7): the dense window shows the note with the recorded count, no marks and no thread.
+  // The dense window shows the note with the recorded count, no marks and no thread.
   const dense = page.getByTestId("ledger-lanes-dense");
   await expect(dense).toBeVisible();
   await expect(dense).toContainText(
@@ -1429,7 +1429,7 @@ test("a slow window read shows the loading state, a failed one shows its error w
     await page.mouse.wheel(0, deltaY);
   };
 
-  // UI-T4-26 (decision 15): a window change waits for a delayed read; the loading bar runs, the lanes are busy and the marks stay.
+  // A window change waits for a delayed read; the loading bar runs, the lanes are busy and the marks stay.
   await windowOfSeconds(page);
   await page.route(windowRead, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 2500));
@@ -1485,7 +1485,7 @@ test("the timeline works on a narrow viewport", async ({
   await expect(page.getByTestId("ledger-overview-bar").first()).toBeAttached();
   await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
 
-  // UI-T4-27: the card, the brush, the zoom bar and the lanes fit; the legend and the help text are hidden.
+  // The card, the brush, the zoom bar and the lanes fit; the legend and the help text are hidden.
   await expect(page.getByTestId("ledger-brush")).toBeVisible();
   await expect(page.getByTestId("ledger-zoom-in")).toBeVisible();
   await expect(page.getByTestId("ledger-zoom-all")).toBeVisible();
@@ -1588,7 +1588,7 @@ test("an owner verifies the chain from the Ledger page: status row with progress
   );
   await openLedger(page, tenant);
 
-  // UI-T5-1, UI-T5-4: idle for an owner: the button and "No verification yet".
+  // Idle for an owner: the button and "No verification yet".
   await expect(verifyStatus(page)).toHaveAttribute("data-phase", "idle");
   await expect(page.getByTestId("ledger-verify-last")).toHaveAttribute(
     "data-result",
@@ -1600,7 +1600,7 @@ test("an owner verifies the chain from the Ledger page: status row with progress
 
   const release = await holdLedger(admin);
   try {
-    // UI-T5-2: pressing it shows the active state at once and disables the button.
+    // Pressing it shows the active state at once and disables the button.
     await verifyButton(page).click();
     await expect(verifyStatus(page)).toHaveAttribute(
       "data-phase",
@@ -1610,7 +1610,7 @@ test("an owner verifies the chain from the Ledger page: status row with progress
     await expect(verifyButton(page)).toBeDisabled();
     await expect(verifyStatus(page)).toContainText("Verifying…");
 
-    // UI-T5-7: the run is in phase 1 of 3 (the lock holds its first step); the step line and the bar come from it.
+    // The run is in phase 1 of 3 (the lock holds its first step); the step line and the bar come from it.
     await expect(verifyStatus(page)).toHaveAttribute("data-phase", "running");
     await expect(page.getByTestId("ledger-verify-phase")).toContainText(
       "Step 1 of 3 · Reading the floor and the head",
@@ -1630,7 +1630,7 @@ test("an owner verifies the chain from the Ledger page: status row with progress
     const active = await latestVerification(page, tenant);
     expect(active?.status).toBe("running");
     expect(active?.result).toBeNull();
-    // UI-T5-3: pressing again while it is active is not possible (disabled), and no second run exists.
+    // Pressing again while it is active is not possible (disabled), and no second run exists.
     expect(
       (
         await getJson<{ verifications: Verification[] }>(
@@ -1643,7 +1643,7 @@ test("an owner verifies the chain from the Ledger page: status row with progress
     await release();
   }
 
-  // UI-T5-18: the success toast, then the idle row with the intact result.
+  // The success toast, then the idle row with the intact result.
   const toast = page.getByTestId("ledger-verify-toast-ok");
   await expect(toast).toBeVisible({ timeout: 30_000 });
   const shownAt = Date.now();
@@ -1659,7 +1659,7 @@ test("an owner verifies the chain from the Ledger page: status row with progress
   expect(done?.result?.ok).toBe(true);
   expect(done?.result?.upTo).toBe(head.seq);
 
-  // It closes by itself after 6 s (decision 2): not before about 5 s, and gone by 10 s.
+  // It closes by itself after 6 s: not before about 5 s, and gone by 10 s.
   await expect(toast).toBeHidden({ timeout: 10_000 });
   const lived = Date.now() - shownAt;
   expect(lived).toBeGreaterThanOrEqual(5_000);
@@ -1687,7 +1687,7 @@ test("a member sees a running verification read-only: the status row and no butt
   );
   await openLedger(page, tenant);
 
-  // UI-T5-1, UI-T5-16: the member sees the row ("No verification yet") and no button.
+  // The member sees the row ("No verification yet") and no button.
   await expect(verifyStatus(page)).toHaveAttribute("data-phase", "idle");
   await expect(verifyStatus(page)).toContainText("No verification yet");
   await expect(verifyButton(page)).toHaveCount(0);
@@ -1773,7 +1773,7 @@ test("a failed verification shows a persistent toast on any page that opens the 
   try {
     await verifyButton(page).click();
     await expect(verifyStatus(page)).toHaveAttribute("data-phase", "running");
-    // UI-T5-17, UI-T5-20: away from the Ledger page (client-side navigation) there is no indicator; the toast
+    // Away from the Ledger page (client-side navigation) there is no indicator; the toast
     // still comes there.
     await page.getByTestId("nav-traces").click();
     await expect(page).toHaveURL(/\/traces/);
@@ -1782,7 +1782,7 @@ test("a failed verification shows a persistent toast on any page that opens the 
     await release();
   }
 
-  // UI-T5-19: the failure toast names the event and the reason, and stays until it is closed.
+  // The failure toast names the event and the reason, and stays until it is closed.
   const toast = page.getByTestId("ledger-verify-toast-failure");
   await expect(toast).toBeVisible({ timeout: 30_000 });
   await expect(toast).toContainText(
@@ -1800,7 +1800,7 @@ test("a failed verification shows a persistent toast on any page that opens the 
     reason: "hash mismatch",
   });
 
-  // UI-T5-21: "View event" closes the toast and opens the breaking event on the Ledger page.
+  // "View event" closes the toast and opens the breaking event on the Ledger page.
   await page.getByTestId("ledger-verify-toast-view-event").click();
   await expect(toast).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`/ledger\\?(.*&)?seq=${target.seq}`));
@@ -1817,7 +1817,7 @@ test("a failed verification shows a persistent toast on any page that opens the 
     "true",
   );
 
-  // UI-T5-4, UI-T5-5: the idle row keeps the failed result and opens the same event.
+  // The idle row keeps the failed result and opens the same event.
   const last = page.getByTestId("ledger-verify-last");
   await expect(verifyStatus(page)).toHaveAttribute("data-phase", "idle");
   await expect(last).toHaveAttribute("data-result", "failed");
@@ -1849,7 +1849,7 @@ test("after a full page load of another page the final toast still shows when th
   try {
     await verifyButton(page).click();
     await expect(verifyStatus(page)).toHaveAttribute("data-phase", "running");
-    // UI-T5-20 and the owner decision after the T5 review: a full load (not a client-side navigation) of another
+    // A full load (not a client-side navigation) of another
     // page of the environment follows the active run.
     await page.goto(
       `/projects/${tenant.projectId}/environments/${tenant.environmentId}`,

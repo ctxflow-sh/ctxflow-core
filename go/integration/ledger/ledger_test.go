@@ -432,7 +432,7 @@ func seqLists(pages []harness.LedgerPage) [][]int {
 func (l *ledgerSuite) listHead(t *testing.T) {
 	c := l.datedChain(t, "view-head")
 	before := harness.SnapshotTenant(t, c.tenant.TenantID)
-	// AC-2: without parameters the page starts at the head and holds up to 50 events (the default limit): all 14.
+	// Without parameters the page starts at the head and holds up to 50 events (the default limit): all 14.
 	page := c.list(t)
 	harness.AssertLedgerEvents(t, "events", page.Events, c.desc(1, 14))
 	harness.Equal(t, "head", page.Head, harness.LedgerHead{Seq: 14, Hash: &c.rows[13].Hash})
@@ -452,7 +452,7 @@ func (l *ledgerSuite) listHead(t *testing.T) {
 
 func (l *ledgerSuite) listPages(t *testing.T) {
 	c := l.datedChain(t, "view-pages")
-	// AC-2: from the head to the oldest event with the older cursor, then back with the newer cursor.
+	// From the head to the oldest event with the older cursor, then back with the newer cursor.
 	first := c.list(t, "limit", "5")
 	harness.AssertLedgerEvents(t, "first page", first.Events, c.desc(10, 14))
 	harness.Equal(t, "newer cursor of the first page", first.NewerCursor, (*string)(nil))
@@ -613,7 +613,7 @@ func (c viewChain) assertEvent(t *testing.T, got harness.LedgerEvent, row harnes
 func (l *ledgerSuite) getByHash(t *testing.T) {
 	c := l.datedChain(t, "view-find")
 	before := harness.SnapshotTenant(t, c.tenant.TenantID)
-	// AC-4: every event by seq and by hash is the same event, with prev and next links, resource and scope hashes and the payload.
+	// Every event by seq and by hash is the same event, with prev and next links, resource and scope hashes and the payload.
 	for _, row := range c.rows {
 		bySeq := c.event(t, row.Seq)
 		c.assertEvent(t, bySeq, row)
@@ -800,7 +800,7 @@ func (l *ledgerSuite) timeline(t *testing.T) {
 		return harness.Pluck(tl.Buckets, func(b harness.LedgerBucket) int { return b.Events })
 	}
 	ones := []int{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
-	// AC-5: 14 hourly buckets, one event each (every kind counts: seq 1 is a resource and seq 2 a scope).
+	// 14 hourly buckets, one event each (every kind counts: seq 1 is a resource and seq 2 a scope).
 	hourly := read("from", hoursIn(0), "to", hoursIn(14), "buckets", "14")
 	harness.Equal(t, "events per bucket", counts(hourly), ones)
 	harness.Equal(t, "window", [2]time.Time{hourly.From, hourly.To}, [2]time.Time{viewBase, viewBase.Add(14 * time.Hour)})
@@ -923,7 +923,7 @@ func lockLedger(t *testing.T) (unlock func()) {
 	return unlock
 }
 
-// TestLedgerVerifyDefaultLimit checks the default of verify.per_day (20) with the variable unset (AC-9).
+// TestLedgerVerifyDefaultLimit checks the default of verify.per_day (20) with the variable unset.
 func TestLedgerVerifyDefaultLimit(t *testing.T) {
 	l := &ledgerSuite{s: harness.StartServer(t, harness.WithoutEnv("CTXFLOW_LIMITS_VERIFY_PER_DAY"))}
 	t.Run("lets 20 verifications through per UTC day and answers 429 RATE_LIMITED on the 21st", l.defaultLimit)
@@ -942,7 +942,7 @@ func (l *ledgerSuite) defaultLimit(t *testing.T) {
 	harness.AssertUnchanged(t, tenant.TenantID, before)
 }
 
-// TestLedgerVerifyLimit checks the daily verification limit when CTXFLOW_LIMITS_VERIFY_PER_DAY is set (AC-9).
+// TestLedgerVerifyLimit checks the daily verification limit when CTXFLOW_LIMITS_VERIFY_PER_DAY is set.
 func TestLedgerVerifyLimit(t *testing.T) {
 	l := &ledgerSuite{s: harness.StartServer(t,
 		harness.WithEnv("CTXFLOW_LIMITS_VERIFY_PER_DAY", "3"), harness.WithEnv("CTXFLOW_DB_STATEMENT_TIMEOUT", "2s"))}
@@ -981,7 +981,7 @@ func (l *ledgerSuite) limit(t *testing.T) {
 	harness.Equal(t, "counter of the first organization", verifiesToday(t, a.TenantID), new(3))
 }
 
-// TestLedgerVerifyTimeout checks that a check that outlasts the request statement timeout answers a declared error (AC-9).
+// TestLedgerVerifyTimeout checks that a check that outlasts the request statement timeout answers a declared error.
 func TestLedgerVerifyTimeout(t *testing.T) {
 	l := &ledgerSuite{s: harness.StartServer(t, harness.WithEnv("CTXFLOW_DB_STATEMENT_TIMEOUT", "1s"))}
 	t.Run("answers 503 UNAVAILABLE, not a 500, when the check does not finish within the statement timeout, and changes no ledger row", l.timeout)

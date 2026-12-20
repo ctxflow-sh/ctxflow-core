@@ -38,7 +38,7 @@ func TestLedgerVerification(t *testing.T) {
 	t.Run("answers simultaneous starts with one run (one 202, the rest 200) and one unit", l.verifySimultaneous)
 }
 
-// TestLedgerVerificationLimit checks verify.per_day on the verifications that start in the background (AC-9).
+// TestLedgerVerificationLimit checks verify.per_day on the verifications that start in the background.
 func TestLedgerVerificationLimit(t *testing.T) {
 	l := &ledgerSuite{s: harness.StartServer(t, harness.WithEnv("CTXFLOW_LIMITS_VERIFY_PER_DAY", "3"))}
 	t.Run("spends a unit per verification that starts, answers 429 over the limit without reading the chain, and leaves other organizations alone", l.verifyLimit)

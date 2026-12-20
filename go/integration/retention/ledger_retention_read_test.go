@@ -39,7 +39,7 @@ func TestLedgerRetentionRead(t *testing.T) {
 		t.Run("hides the events received before the retention start from the list, get, find and timeline counts", l.viewerHides)
 		t.Run("starts every read above the stored floor after the ledger sweep and reports the floor", l.viewerFloor)
 	})
-	t.Run("an environment without retention keeps reading everything (AC-3), also next to one that has it", l.keeps)
+	t.Run("an environment without retention keeps reading everything, also next to one that has it", l.keeps)
 }
 
 func readTrace(n int) string { return fmt.Sprintf("%032x", n) }
@@ -195,16 +195,16 @@ func (l *ledgerReadSuite) hides(t *testing.T) {
 	all := []string{readTrace(readBefore), readTrace(readOnFloor), readTrace(readAfter)}
 	visible := all[1:]
 
-	// No retention yet (AC-3): everything reads as before.
+	// No retention yet: everything reads as before.
 	l.assertReads(t, r, all)
 	harness.Equal(t, "detail of the oldest trace", l.detailTraces(t, r, readBefore), []string{readTrace(readBefore)})
 
 	l.setRetention(t, r)
 
-	// AC-1: window reads hide the span received before the floor; AC-4: the others stay. AC-2: the export hides the old
+	// Window reads hide the span received before the floor; the others stay. The export hides the old
 	// ledger events and text rows too.
 	l.assertReads(t, r, visible)
-	// AC-2: detail read of the old trace finds nothing; the visible ones still resolve.
+	// Detail read of the old trace finds nothing; the visible ones still resolve.
 	harness.Equal(t, "detail of the oldest trace", l.detailTraces(t, r, readBefore), []string(nil))
 	harness.Equal(t, "detail of the trace on the floor", l.detailTraces(t, r, readOnFloor), []string{readTrace(readOnFloor)})
 	harness.Equal(t, "detail of the newest trace", l.detailTraces(t, r, readAfter), []string{readTrace(readAfter)})
