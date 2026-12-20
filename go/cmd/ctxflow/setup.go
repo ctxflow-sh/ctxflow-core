@@ -408,12 +408,12 @@ func executeSetup(ctx context.Context, a setupArgs, base string, getenv func(str
 	}
 	pool, err := db.Open(ctx, db.Config{URL: dbURL})
 	if err != nil {
-		return coded(codeConnectionFailed, errors.New(strings.ReplaceAll(errorLine(err), dbURL, "<url>")))
+		return redactedError(coded(codeConnectionFailed, err), dbURL)
 	}
 	defer pool.Close()
 	// The pool connects on first use: ping now, so a database that cannot be reached is a connection failure.
 	if err := pool.Ping(ctx); err != nil {
-		return coded(codeConnectionFailed, errors.New(strings.ReplaceAll(errorLine(err), dbURL, "<url>")))
+		return redactedError(coded(codeConnectionFailed, err), dbURL)
 	}
 	if a.password == "" {
 		if a.password, err = randomPassword(); err != nil {
