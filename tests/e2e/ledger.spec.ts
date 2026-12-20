@@ -1341,6 +1341,15 @@ test("a window with more than 100 events shows the density note instead of marks
   await expect(page.getByTestId("ledger-overview-total")).toContainText(
     `${chain.length.toLocaleString("en-US")} events`,
   );
+
+  // Owner decision after T4: "View in the table" opens the table at a seq of that window.
+  await dense
+    .getByTestId("ledger-lanes-dense-table")
+    .or(page.getByTestId("ledger-lanes-dense-table"))
+    .first()
+    .click({ timeout: 10_000 });
+  await expect.poll(() => seqOfUrl(page)).not.toBeNull();
+  await expect(page.getByTestId("ledger-detail")).toBeVisible();
 });
 
 test("a slow window read shows the loading state, a failed one shows its error with a retry", async ({
@@ -1356,21 +1365,23 @@ test("a slow window read shows the loading state, a failed one shows its error w
   await seed.signIn(context, tenant);
   await openTimeline(page, tenant);
   const windowRead = /\/ledger\/(events|timeline)\?[^#]*\bfrom=/;
-  const everyMark = async () => {
-    await page.getByTestId("ledger-zoom-event").click();
-    await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
-    await expect(marks(page).first()).toBeVisible();
-  };
-  await everyMark();
-  const markCount = await marks(page).count();
-  expect(markCount).toBeGreaterThan(0);
 
-  // UI-T4-26 (decision 15): while a window change waits, the loading bar runs, the lanes are busy and the marks stay.
+  // A wheel zoom around the first mark: a window never read before, with the marks still inside it.
+  const wheelOnMark = async (deltaY: number) => {
+    const box = (await marks(page).first().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, deltaY);
+  };
+
+  // UI-T4-26 (decision 15): a window change waits for a delayed read; the loading bar runs, the lanes are busy and the marks stay.
+  await windowOfSeconds(page);
   await page.route(windowRead, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     await route.continue();
   });
-  await page.getByTestId("ledger-zoom-out").click();
+  const delayed = page.waitForRequest(windowRead, { timeout: 15_000 });
+  await wheelOnMark(-150);
+  await delayed;
   await expect(lanesOf(page)).toHaveAttribute("aria-busy", "true");
   await expect(page.getByTestId("loading-bar")).toBeVisible();
   expect(await marks(page).count()).toBeGreaterThan(0);
@@ -1379,17 +1390,25 @@ test("a slow window read shows the loading state, a failed one shows its error w
   });
   await page.unroute(windowRead);
 
-  // Decision 14: a failed window read shows the error pattern with a retry that reads again.
+  // Decision 14: a failed window read shows the Alert with Retry inside the card, the marks stay, Retry reads again.
+  await windowOfSeconds(page);
+  const shown = await marks(page).count();
   await page.route(windowRead, (route) =>
     route.fulfill({ status: 500, body: "{}" }),
   );
-  await page.getByTestId("ledger-zoom-out").click();
-  await expect(timelineOf(page).getByRole("alert").first()).toBeVisible({
+  const failed = page.waitForRequest(windowRead, { timeout: 15_000 });
+  await wheelOnMark(-300);
+  await failed;
+  await expect(page.getByTestId("ledger-timeline-error")).toBeVisible({
     timeout: 15_000,
   });
+  await expect(timelineOf(page).getByRole("alert").first()).toBeVisible();
+  expect(await marks(page).count()).toBe(shown);
   await page.unroute(windowRead);
-  await timelineOf(page).getByRole("button", { name: "Retry" }).first().click();
-  await expect(timelineOf(page).getByRole("alert")).toHaveCount(0);
+  const retried = page.waitForRequest(windowRead, { timeout: 15_000 });
+  await page.getByTestId("ledger-timeline-retry").click();
+  await retried;
+  await expect(page.getByTestId("ledger-timeline-error")).toHaveCount(0);
   await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
   await expect(marks(page).first()).toBeVisible();
 });
