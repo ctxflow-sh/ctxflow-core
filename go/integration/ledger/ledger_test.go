@@ -5,10 +5,14 @@
 package ledger
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
@@ -94,7 +98,7 @@ func (l *ledgerSuite) gapless(t *testing.T) {
 
 	verified := harness.OKExact[harness.VerifyBody](t, l.verify(t, cookie, tenant))
 	harness.Equal(t, "verify", verified, harness.VerifyBody{OK: true, Checked: 603})
-	// verify is read-only: no row changed
+	// verify writes no ledger row
 	harness.Equal(t, "rows after verify", harness.Events(t, tenant), after)
 }
 
@@ -219,8 +223,8 @@ func (l *ledgerSuite) tampering(t *testing.T) {
 
 			got := harness.OKExact[harness.VerifyBody](t, l.verify(t, cookie, tenant))
 			harness.Equal(t, "verify", got, harness.VerifyBody{Error: &harness.VerifyError{Seq: c.seq, Reason: c.reason}})
-			// read-only: nothing changed, and another organization is not affected
-			harness.AssertUnchanged(t, tenant.TenantID, before)
+			// verify changes only the usage counter, and another organization is not affected
+			assertOnlyVerifyCounter(t, tenant.TenantID, before)
 			harness.AssertUnchanged(t, l.w.B.Tenant.TenantID, beforeB)
 		})
 	}
@@ -263,7 +267,9 @@ func (l *ledgerSuite) whoMayCall(t *testing.T) {
 	}
 	harness.AssertEnvelope(t, harness.Raw(t, l.s, http.MethodGet, path, nil, nil), http.StatusUnauthorized)
 
-	harness.AssertUnchanged(t, a.Tenant.TenantID, beforeA)
+	// the four verifications that ran each used one unit; the refused calls used none
+	assertOnlyVerifyCounter(t, a.Tenant.TenantID, beforeA)
+	harness.Equal(t, "verify counter of the organization", verifiesToday(t, a.Tenant.TenantID), new(4))
 	harness.AssertUnchanged(t, b.Tenant.TenantID, beforeB)
 	harness.Equal(t, "ledger rows", harness.Events(t, a.Tenant), rows)
 }
@@ -293,4 +299,133 @@ func (l *ledgerSuite) otherOrganization(t *testing.T) {
 	}
 	harness.AssertUnchanged(t, a.Tenant.TenantID, beforeA)
 	harness.AssertUnchanged(t, b.Tenant.TenantID, beforeB)
+}
+
+// verifiesToday is the verify.per_day count of the tenant for today (UTC); nil while no verification was counted.
+func verifiesToday(t *testing.T, tenantID string) *int {
+	t.Helper()
+	rows := harness.Rows[int](t, `select used::int from limit_counter
+		where tenant_id = $1 and name = 'verify.per_day' and period = (now() at time zone 'utc')::date`, tenantID)
+	if len(rows) == 0 {
+		return nil
+	}
+	return &rows[0]
+}
+
+// assertOnlyVerifyCounter fails unless the usage counter is the only table of the tenant that changed since before.
+func assertOnlyVerifyCounter(t *testing.T, tenantID string, before harness.TenantSnapshot) {
+	t.Helper()
+	harness.Equal(t, "tables changed by verify", harness.ChangedTables(before, harness.SnapshotTenant(t, tenantID)), []string{"limit_counter"})
+}
+
+// lockLedger holds an ACCESS EXCLUSIVE lock on evidence_event, as the superuser, until the test ends or unlock runs:
+// a read of the ledger waits on it, so the chain check runs into the request statement timeout whatever the length of
+// the chain. Nothing else the request reads (session, organization, usage counter) touches that table.
+func lockLedger(t *testing.T) (unlock func()) {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, harness.AdminURL)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `begin`); err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `lock table evidence_event in access exclusive mode`); err != nil {
+		t.Fatalf("lock: %v", err)
+	}
+	var once bool
+	unlock = func() {
+		if !once {
+			once = true
+			_ = conn.Close(ctx)
+		}
+	}
+	t.Cleanup(unlock)
+	return unlock
+}
+
+// TestLedgerVerifyDefaultLimit checks the default of verify.per_day (20) with the variable unset (AC-9).
+func TestLedgerVerifyDefaultLimit(t *testing.T) {
+	l := &ledgerSuite{s: harness.StartServer(t, harness.WithoutEnv("CTXFLOW_LIMITS_VERIFY_PER_DAY"))}
+	t.Run("lets 20 verifications through per UTC day and answers 429 RATE_LIMITED on the 21st", l.defaultLimit)
+}
+
+func (l *ledgerSuite) defaultLimit(t *testing.T) {
+	tenant, cookie := harness.SeedOwnedTenant(t, "verify-default")
+	for i := 1; i <= 20; i++ {
+		harness.Equal(t, fmt.Sprintf("verify %d", i), harness.OKExact[harness.VerifyBody](t, l.verify(t, cookie, tenant)), harness.VerifyBody{OK: true})
+	}
+	harness.Equal(t, "counter", verifiesToday(t, tenant.TenantID), new(20))
+	before := harness.SnapshotTenant(t, tenant.TenantID)
+	over := l.verify(t, cookie, tenant)
+	harness.AssertCode(t, over, http.StatusTooManyRequests, "RATE_LIMITED")
+	harness.AssertUnchanged(t, tenant.TenantID, before)
+}
+
+// TestLedgerVerifyLimit checks the daily verification limit when CTXFLOW_LIMITS_VERIFY_PER_DAY is set (AC-9).
+func TestLedgerVerifyLimit(t *testing.T) {
+	l := &ledgerSuite{s: harness.StartServer(t,
+		harness.WithEnv("CTXFLOW_LIMITS_VERIFY_PER_DAY", "3"), harness.WithEnv("CTXFLOW_DB_STATEMENT_TIMEOUT", "2s"))}
+	t.Run("counts each verification, answers 429 RATE_LIMITED without reading the chain when used up, and leaves other organizations alone", l.limit)
+}
+
+func (l *ledgerSuite) limit(t *testing.T) {
+	a, cookieA := harness.SeedOwnedTenant(t, "verify-limit-a")
+	b, cookieB := harness.SeedOwnedTenant(t, "verify-limit-b")
+	l.ingest(t, a, "f1f1f1f1f1f1f1f1")
+	l.ingest(t, b, "f2f2f2f2f2f2f2f2")
+	harness.Equal(t, "counter before", verifiesToday(t, a.TenantID), (*int)(nil))
+	for i := 1; i <= 3; i++ {
+		harness.Equal(t, fmt.Sprintf("verify %d", i), harness.OKExact[harness.VerifyBody](t, l.verify(t, cookieA, a)), harness.VerifyBody{OK: true, Checked: 3})
+		harness.Equal(t, fmt.Sprintf("counter after %d", i), verifiesToday(t, a.TenantID), &i)
+	}
+
+	// Over the limit nothing is read: with the ledger locked, a read would end in 503 at the statement timeout.
+	beforeA, beforeB := harness.SnapshotTenant(t, a.TenantID), harness.SnapshotTenant(t, b.TenantID)
+	unlock := lockLedger(t)
+	start := time.Now()
+	over := l.verify(t, cookieA, a)
+	harness.AssertCode(t, over, http.StatusTooManyRequests, "RATE_LIMITED")
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("the refused call took %v: it waited on the ledger", elapsed)
+	}
+	unlock()
+	harness.AssertUnchanged(t, a.TenantID, beforeA)
+	harness.AssertUnchanged(t, b.TenantID, beforeB)
+	harness.Equal(t, "counter after the refusal", verifiesToday(t, a.TenantID), new(3))
+
+	// Another organization has its own count.
+	harness.Equal(t, "other organization", harness.OKExact[harness.VerifyBody](t, l.verify(t, cookieB, b)), harness.VerifyBody{OK: true, Checked: 3})
+	harness.Equal(t, "counter of the other organization", verifiesToday(t, b.TenantID), new(1))
+	harness.Equal(t, "counter of the first organization", verifiesToday(t, a.TenantID), new(3))
+}
+
+// TestLedgerVerifyTimeout checks that a check that outlasts the request statement timeout answers a declared error (AC-9).
+func TestLedgerVerifyTimeout(t *testing.T) {
+	l := &ledgerSuite{s: harness.StartServer(t, harness.WithEnv("CTXFLOW_DB_STATEMENT_TIMEOUT", "1s"))}
+	t.Run("answers 503 UNAVAILABLE, not a 500, when the check does not finish within the statement timeout, and changes no ledger row", l.timeout)
+}
+
+func (l *ledgerSuite) timeout(t *testing.T) {
+	tenant, cookie := harness.SeedOwnedTenant(t, "verify-timeout")
+	l.ingest(t, tenant, "a9a9a9a9a9a9a9a9")
+	rows := harness.Events(t, tenant)
+	unlock := lockLedger(t)
+	start := time.Now()
+	r := l.verify(t, cookie, tenant)
+	e := harness.AssertCode(t, r, http.StatusServiceUnavailable, "UNAVAILABLE")
+	if !e.Defined {
+		t.Errorf("UNAVAILABLE is not declared by verifyEvidenceChain: %s", r.Body)
+	}
+	if e.Message == "" {
+		t.Errorf("the error carries no message: %s", r.Body)
+	}
+	if elapsed := time.Since(start); elapsed < 900*time.Millisecond {
+		t.Errorf("answered after %v: it did not wait for the statement timeout", elapsed)
+	}
+	unlock()
+	harness.Equal(t, "ledger rows", harness.Events(t, tenant), rows)
+	// the chain is intact: without the lock the same call verifies it
+	harness.Equal(t, "verify after the lock", harness.OKExact[harness.VerifyBody](t, l.verify(t, cookie, tenant)), harness.VerifyBody{OK: true, Checked: 3})
 }
