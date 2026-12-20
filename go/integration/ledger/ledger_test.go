@@ -40,7 +40,7 @@ func TestLedger(t *testing.T) {
 		t.Run("returns a tombstone as redacted, with no trace, span or refs", l.tombstone)
 		t.Run("gives a span event the refs of the Traces read of the same span", l.refs)
 		t.Run("counts the events of every kind per bucket of the window", l.timeline)
-		t.Run("builds exact buckets for a window from year 1 to 9999 and for a window of a few microseconds", l.timelineEdges)
+		t.Run("builds exact buckets for a window from year 1 to 9999 and for a window of a few milliseconds", l.timelineEdges)
 		t.Run("answers 400 for a timeline without from or to, with bad values and out of the buckets range", l.timelineInvalid)
 	})
 	t.Run("chain verify: who may call it", func(t *testing.T) {
@@ -756,8 +756,8 @@ func (l *ledgerSuite) timeline(t *testing.T) {
 // timelineEdges checks the bucket bounds of windows at the limits of the date-time type.
 func (l *ledgerSuite) timelineEdges(t *testing.T) {
 	c := l.datedChain(t, "view-timeline-edges")
-	micro := func(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000000Z") }
-	// year 1 to year 9999 in two buckets: no overflow, two buckets of the same width in whole microseconds
+	micro := func(at time.Time) string { return harness.ISOText(at) }
+	// year 1 to year 9999 in two buckets: no overflow, two buckets of the same width in whole milliseconds
 	from, to := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 	long := harness.LedgerTimelineOf(t, l.s, c.cred, c.tenant, "from", micro(from), "to", micro(to), "buckets", "2")
 	if len(long.Buckets) != 2 {
@@ -768,10 +768,11 @@ func (l *ledgerSuite) timelineEdges(t *testing.T) {
 	harness.Equal(t, "equal widths", b0.End.UnixMicro()-b0.Start.UnixMicro(), b1.End.UnixMicro()-b1.Start.UnixMicro())
 	// the chain was received in 2026, in the first half of the window
 	harness.Equal(t, "events of the two buckets", [2]int{b0.Events, b1.Events}, [2]int{14, 0})
-	// a window of 3 microseconds with 5 buckets: one bucket per microsecond, seq 1 is received on its first instant
-	short := harness.LedgerTimelineOf(t, l.s, c.cred, c.tenant, "from", micro(viewBase), "to", micro(viewBase.Add(3*time.Microsecond)), "buckets", "5")
-	harness.Equal(t, "buckets of a window shorter than buckets microseconds", harness.Pluck(short.Buckets, func(b harness.LedgerBucket) [3]int64 {
-		return [3]int64{b.Start.UnixMicro() - viewBase.UnixMicro(), b.End.UnixMicro() - viewBase.UnixMicro(), int64(b.Events)}
+	// a window of 3 ms with 5 buckets: widths are whole milliseconds (the precision of the date-times of the API), so one
+	// bucket per millisecond; seq 1 is received on the first instant
+	short := harness.LedgerTimelineOf(t, l.s, c.cred, c.tenant, "from", harness.ISOText(viewBase), "to", harness.ISOText(viewBase.Add(3*time.Millisecond)), "buckets", "5")
+	harness.Equal(t, "buckets of a window shorter than buckets milliseconds", harness.Pluck(short.Buckets, func(b harness.LedgerBucket) [3]int64 {
+		return [3]int64{b.Start.UnixMilli() - viewBase.UnixMilli(), b.End.UnixMilli() - viewBase.UnixMilli(), int64(b.Events)}
 	}), [][3]int64{{0, 1, 1}, {1, 2, 0}, {2, 3, 0}})
 }
 
