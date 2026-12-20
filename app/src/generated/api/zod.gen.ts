@@ -2461,6 +2461,81 @@ export const zInstanceUsageBody = z.object({
     spans: z.int().gte(0)
 });
 
+export const zLedgerEventBody = z.object({
+    contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+    eventTime: z.iso.datetime().nullable(),
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    kind: z.enum([
+        'span',
+        'resource',
+        'scope'
+    ]),
+    nextHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    payload: z.record(z.string(), z.unknown()),
+    prevHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    receivedAt: z.iso.datetime(),
+    redacted: z.boolean(),
+    resourceHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    scopeHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    seq: z.int().gte(1),
+    spanId: z.string().nullable(),
+    spanRef: z.string().nullable(),
+    traceId: z.string().nullable(),
+    traceRef: z.string().nullable()
+});
+
+export const zLedgerEventSummaryBody = z.object({
+    contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+    eventTime: z.iso.datetime().nullable(),
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    kind: z.enum([
+        'span',
+        'resource',
+        'scope'
+    ]),
+    prevHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    receivedAt: z.iso.datetime(),
+    redacted: z.boolean(),
+    seq: z.int().gte(1),
+    spanId: z.string().nullable(),
+    traceId: z.string().nullable()
+});
+
+export const zLedgerFloorBody = z.object({
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    receivedAt: z.iso.datetime(),
+    seq: z.int().gte(0)
+});
+
+export const zLedgerHeadBody = z.object({
+    hash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    seq: z.int().gte(0)
+});
+
+export const zLedgerEventsPageBody = z.object({
+    events: z.array(zLedgerEventSummaryBody),
+    floor: zLedgerFloorBody.nullable(),
+    head: zLedgerHeadBody,
+    newerCursor: z.string().nullable(),
+    olderCursor: z.string().nullable(),
+    retentionFrom: z.iso.datetime().nullable()
+});
+
+export const zLedgerTimelineBucketBody = z.object({
+    end: z.iso.datetime(),
+    events: z.int().gte(0),
+    start: z.iso.datetime()
+});
+
+export const zLedgerTimelineBody = z.object({
+    buckets: z.array(zLedgerTimelineBucketBody),
+    floor: zLedgerFloorBody.nullable(),
+    from: z.iso.datetime(),
+    head: zLedgerHeadBody,
+    retentionFrom: z.iso.datetime().nullable(),
+    to: z.iso.datetime()
+});
+
 export const zLedgerVerifyErrorBody = z.object({
     reason: z.string(),
     seq: z.int()
@@ -3989,6 +4064,47 @@ export const zGetEnvironmentHealthQuery = z.object({
 });
 
 export const zGetEnvironmentHealthResponse = zAnalyticsHealthBody;
+
+export const zListLedgerEventsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zListLedgerEventsQuery = z.object({
+    limit: z.int().gte(1).lte(100).optional().default(50),
+    at: z.int().gte(1).optional(),
+    atTime: z.iso.datetime().optional(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+    cursor: z.string().min(1).max(200).optional()
+});
+
+export const zListLedgerEventsResponse = zLedgerEventsPageBody;
+
+export const zGetLedgerEventPath = z.object({
+    environmentId: z.string().min(1),
+    seq: z.int().gte(1)
+});
+
+export const zGetLedgerEventResponse = zLedgerEventBody;
+
+export const zFindLedgerEventPath = z.object({
+    environmentId: z.string().min(1),
+    hash: z.string().regex(/^[0-9a-fA-F]{64}$/)
+});
+
+export const zFindLedgerEventResponse = zLedgerEventBody;
+
+export const zGetLedgerTimelinePath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetLedgerTimelineQuery = z.object({
+    from: z.iso.datetime(),
+    to: z.iso.datetime(),
+    buckets: z.int().gte(1).lte(500).optional().default(100)
+});
+
+export const zGetLedgerTimelineResponse = zLedgerTimelineBody;
 
 export const zGetEnvironmentMetricsPath = z.object({
     environmentId: z.string().min(1)

@@ -34,6 +34,7 @@ type verifyOutput struct{ Body VerifyBody }
 
 // Register declares the ledger reads on a.
 func Register(a *api.API, s *Service) {
+	registerReads(a, s)
 	api.Register(a, api.Operation{
 		ID: "verifyEvidenceChain", Method: http.MethodGet, Path: "/environments/{environmentId}/chain/verify", Tags: []string{"Environments"},
 		Summary: "Verify the evidence chain of an environment",

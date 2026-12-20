@@ -289,6 +289,345 @@ func (q *Queries) LatestStoredContent(ctx context.Context, arg LatestStoredConte
 	return items, nil
 }
 
+const ledgerEvent = `-- name: LedgerEvent :one
+SELECT e.seq, e.kind, e.hash, e.prev_hash, e.content_hash, e.received_at, e.event_time, e.trace_id, e.span_id,
+       e.redacted_at, e.payload,
+       n.hash AS next_hash, s.trace_ref AS span_trace_ref, s.span_ref
+FROM evidence_event e
+LEFT JOIN evidence_event n ON n.tenant_id = e.tenant_id AND n.project_id = e.project_id
+                          AND n.environment_id = e.environment_id AND n.seq = e.seq + 1
+LEFT JOIN span s ON s.tenant_id = e.tenant_id AND s.project_id = e.project_id AND s.environment_id = e.environment_id
+                AND s.seq = e.seq AND e.kind = 'span'
+WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
+  AND ($4::bigint IS NULL OR e.seq = $4::bigint)
+  AND ($5::text IS NULL OR e.hash = $5::text)
+  AND e.seq > $6::bigint AND e.received_at >= $7
+  AND NOT EXISTS (
+    SELECT 1 FROM end_user_erasure_trace t
+    WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
+      AND t.trace_id = e.trace_id)
+ORDER BY e.seq
+LIMIT 1
+`
+
+type LedgerEventParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Seq           *int64
+	Hash          *string
+	FloorSeq      int64
+	ReceivedFrom  time.Time
+}
+
+type LedgerEventRow struct {
+	Seq          int64
+	Kind         string
+	Hash         string
+	PrevHash     *string
+	ContentHash  string
+	ReceivedAt   time.Time
+	EventTime    *time.Time
+	TraceID      *string
+	SpanID       *string
+	RedactedAt   *time.Time
+	Payload      []byte
+	NextHash     *string
+	SpanTraceRef *string
+	SpanRef      *string
+}
+
+// One readable ledger row by seq or by chain hash (exactly one of them is set; evidence_event_chain_seq_uq or
+// evidence_event_hash_idx), with the hash of the next row and the refs of its span row. The optional key is safe here:
+// every read of an environment runs with plan_cache_mode = force_custom_plan (see db.WithEnvironment), so the planner
+// sees the NULL and keeps only the key that is set. Readable: after the stored floor, received at or after the
+// retention start, not of a trace with a pending end-user erasure.
+func (q *Queries) LedgerEvent(ctx context.Context, arg LedgerEventParams) (LedgerEventRow, error) {
+	row := q.db.QueryRow(ctx, ledgerEvent,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Seq,
+		arg.Hash,
+		arg.FloorSeq,
+		arg.ReceivedFrom,
+	)
+	var i LedgerEventRow
+	err := row.Scan(
+		&i.Seq,
+		&i.Kind,
+		&i.Hash,
+		&i.PrevHash,
+		&i.ContentHash,
+		&i.ReceivedAt,
+		&i.EventTime,
+		&i.TraceID,
+		&i.SpanID,
+		&i.RedactedAt,
+		&i.Payload,
+		&i.NextHash,
+		&i.SpanTraceRef,
+		&i.SpanRef,
+	)
+	return i, err
+}
+
+const ledgerEventsNewer = `-- name: LedgerEventsNewer :many
+SELECT e.seq, e.kind, e.hash, e.prev_hash, e.content_hash, e.received_at, e.event_time, e.trace_id, e.span_id, e.redacted_at
+FROM evidence_event e
+WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
+  AND e.seq >= $4::bigint AND ($5::bigint IS NULL OR e.seq < $5::bigint)
+  AND e.received_at >= $6 AND e.received_at < $7
+  AND NOT EXISTS (
+    SELECT 1 FROM end_user_erasure_trace t
+    WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
+      AND t.trace_id = e.trace_id)
+ORDER BY e.seq
+LIMIT $8::int
+`
+
+type LedgerEventsNewerParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SeqFrom       int64
+	SeqTo         *int64
+	ReceivedFrom  time.Time
+	ReceivedTo    time.Time
+	RowLimit      int32
+}
+
+type LedgerEventsNewerRow struct {
+	Seq         int64
+	Kind        string
+	Hash        string
+	PrevHash    *string
+	ContentHash string
+	ReceivedAt  time.Time
+	EventTime   *time.Time
+	TraceID     *string
+	SpanID      *string
+	RedactedAt  *time.Time
+}
+
+// The same rows as LedgerEventsOlder, oldest first: the page that follows a seq toward the head.
+func (q *Queries) LedgerEventsNewer(ctx context.Context, arg LedgerEventsNewerParams) ([]LedgerEventsNewerRow, error) {
+	rows, err := q.db.Query(ctx, ledgerEventsNewer,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SeqFrom,
+		arg.SeqTo,
+		arg.ReceivedFrom,
+		arg.ReceivedTo,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LedgerEventsNewerRow
+	for rows.Next() {
+		var i LedgerEventsNewerRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.Kind,
+			&i.Hash,
+			&i.PrevHash,
+			&i.ContentHash,
+			&i.ReceivedAt,
+			&i.EventTime,
+			&i.TraceID,
+			&i.SpanID,
+			&i.RedactedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ledgerEventsOlder = `-- name: LedgerEventsOlder :many
+SELECT e.seq, e.kind, e.hash, e.prev_hash, e.content_hash, e.received_at, e.event_time, e.trace_id, e.span_id, e.redacted_at
+FROM evidence_event e
+WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
+  AND e.seq >= $4::bigint AND ($5::bigint IS NULL OR e.seq < $5::bigint)
+  AND e.received_at >= $6 AND e.received_at < $7
+  AND NOT EXISTS (
+    SELECT 1 FROM end_user_erasure_trace t
+    WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
+      AND t.trace_id = e.trace_id)
+ORDER BY e.seq DESC
+LIMIT $8::int
+`
+
+type LedgerEventsOlderParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SeqFrom       int64
+	SeqTo         *int64
+	ReceivedFrom  time.Time
+	ReceivedTo    time.Time
+	RowLimit      int32
+}
+
+type LedgerEventsOlderRow struct {
+	Seq         int64
+	Kind        string
+	Hash        string
+	PrevHash    *string
+	ContentHash string
+	ReceivedAt  time.Time
+	EventTime   *time.Time
+	TraceID     *string
+	SpanID      *string
+	RedactedAt  *time.Time
+}
+
+// A page of readable ledger rows of a chain, newest first, from the seq range [seq_from, seq_to) (seq_to NULL: up to
+// the head). Readable: received in the window, not of a trace with a pending end-user erasure. The seq range is
+// what narrows the read: the caller derives it from the retention start, the window and the cursor.
+// LedgerEventsNewer is the same query in the other order: sqlc cannot parameterise ORDER BY, and a CASE in it would
+// stop the planner from reading the seq index in either direction, so the two directions are two queries.
+func (q *Queries) LedgerEventsOlder(ctx context.Context, arg LedgerEventsOlderParams) ([]LedgerEventsOlderRow, error) {
+	rows, err := q.db.Query(ctx, ledgerEventsOlder,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SeqFrom,
+		arg.SeqTo,
+		arg.ReceivedFrom,
+		arg.ReceivedTo,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LedgerEventsOlderRow
+	for rows.Next() {
+		var i LedgerEventsOlderRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.Kind,
+			&i.Hash,
+			&i.PrevHash,
+			&i.ContentHash,
+			&i.ReceivedAt,
+			&i.EventTime,
+			&i.TraceID,
+			&i.SpanID,
+			&i.RedactedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ledgerFirstReceivedFrom = `-- name: LedgerFirstReceivedFrom :one
+SELECT e.seq
+FROM evidence_event e
+WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
+  AND e.received_at >= $4
+  AND e.seq >= $5::bigint AND ($6::bigint IS NULL OR e.seq < $6::bigint)
+  AND NOT EXISTS (
+    SELECT 1 FROM end_user_erasure_trace t
+    WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
+      AND t.trace_id = e.trace_id)
+ORDER BY e.received_at, e.seq
+LIMIT 1
+`
+
+type LedgerFirstReceivedFromParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ReceivedFrom  time.Time
+	SeqFrom       int64
+	SeqTo         *int64
+}
+
+// The seq of the first readable row received at or after a time, in the seq range [seq_from, seq_to): one forward
+// probe of evidence_event_received_idx.
+func (q *Queries) LedgerFirstReceivedFrom(ctx context.Context, arg LedgerFirstReceivedFromParams) (int64, error) {
+	row := q.db.QueryRow(ctx, ledgerFirstReceivedFrom,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFrom,
+		arg.SeqFrom,
+		arg.SeqTo,
+	)
+	var seq int64
+	err := row.Scan(&seq)
+	return seq, err
+}
+
+const ledgerTimeline = `-- name: LedgerTimeline :many
+SELECT width_bucket(e.received_at, (SELECT array_agg(b.v::timestamptz ORDER BY b.i) FROM jsonb_array_elements_text($1::jsonb) WITH ORDINALITY AS b(v, i)))::int AS bucket, count(*)::bigint AS events
+FROM evidence_event e
+WHERE e.tenant_id = $2 AND e.project_id = $3 AND e.environment_id = $4
+  AND e.received_at >= $5 AND e.received_at < $6
+  AND e.seq > $7::bigint
+GROUP BY 1
+`
+
+type LedgerTimelineParams struct {
+	Bounds        []byte
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ReceivedFrom  time.Time
+	ReceivedTo    time.Time
+	FloorSeq      int64
+}
+
+type LedgerTimelineRow struct {
+	Bucket int32
+	Events int64
+}
+
+// The events received in [received_from, received_to) per bucket: bounds are the start of each bucket, ascending
+// (bucket k, from 1, holds the rows received from bounds[k] up to bounds[k+1]); bounds is a JSON array of ISO times.
+// Reads received_at only.
+func (q *Queries) LedgerTimeline(ctx context.Context, arg LedgerTimelineParams) ([]LedgerTimelineRow, error) {
+	rows, err := q.db.Query(ctx, ledgerTimeline,
+		arg.Bounds,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFrom,
+		arg.ReceivedTo,
+		arg.FloorSeq,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LedgerTimelineRow
+	for rows.Next() {
+		var i LedgerTimelineRow
+		if err := rows.Scan(&i.Bucket, &i.Events); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockChainHead = `-- name: LockChainHead :one
 SELECT seq, hash
 FROM evidence_chain_head

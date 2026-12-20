@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -15,6 +16,8 @@ type ReadIDs struct {
 	// RecordEnv is the environment of the record scenario, ActionEnv the one of the action scenario.
 	RecordEnv, ActionEnv                       string
 	ConversationRef, TurnRef, TraceRef, RunRef string
+	// LedgerHash is the hash of the first ledger event of Env; the case falls back to a well-formed unknown hash.
+	LedgerHash string
 }
 
 // ReadCase is one read procedure of the API with a request that answers 200 over the scenarios.
@@ -94,6 +97,10 @@ func ReadCases(ids ReadIDs) []ReadCase {
 	get := func(op, template string, mcp bool, args map[string]string) ReadCase {
 		return ReadCase{OperationID: op, Method: http.MethodGet, Template: template, Args: args, MCP: mcp, Scoped: true}
 	}
+	ledgerHash := ids.LedgerHash
+	if ledgerHash == "" {
+		ledgerHash = strings.Repeat("0", 64)
+	}
 	return []ReadCase{
 		get("getEnvironmentHealth", env+"/health", true, ranged(readArgs(ids.Env))),
 		get("getEnvironmentMetrics", env+"/metrics", true, ranged(readArgs(ids.Env))),
@@ -103,6 +110,10 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("getProvenance", env+"/provenance", true, readArgs(ids.Env, "start", "run", "run", ids.RunRef)),
 		get("listSpans", env+"/spans", true, ranged(readArgs(ids.Env))),
 		adminOnly(get("verifyEvidenceChain", env+"/chain/verify", false, readArgs(ids.Env))),
+		get("listLedgerEvents", env+"/ledger/events", true, readArgs(ids.Env)),
+		get("getLedgerEvent", env+"/ledger/events/{seq}", true, readArgs(ids.Env, "seq", "1")),
+		get("findLedgerEvent", env+"/ledger/hashes/{hash}", true, readArgs(ids.Env, "hash", ledgerHash)),
+		get("getLedgerTimeline", env+"/ledger/timeline", true, ranged(readArgs(ids.Env))),
 		get("listAppCallGroups", env+"/data/app-calls", true, ranged(readArgs(ids.Env))),
 		get("listAppCalls", env+"/data/app-calls/calls", false, ranged(readArgs(ids.Env, "protocol", "http"))),
 		get("getDeliveredContext", env+"/data/delivered", false, ranged(readArgs(ids.Env))),
@@ -187,5 +198,6 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 		ProjectID: chunkEnv.ProjectID, Env: chunkEnv.EnvironmentID, RecordEnv: recordEnv.EnvironmentID,
 		ActionEnv: actionEnv.EnvironmentID, ConversationRef: alice.Ref, TurnRef: ScenarioTraceID(chunkT2.n) + "-" + ScenarioSpanID(chunkT2.n, 1),
 		TraceRef: trace.TraceRef, RunRef: nightly.Ref,
+		LedgerHash: One[string](t, `select hash from evidence_event where environment_id = $1 and seq = 1`, chunkEnv.EnvironmentID),
 	}
 }

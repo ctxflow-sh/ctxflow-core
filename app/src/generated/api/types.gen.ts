@@ -2366,6 +2366,75 @@ export type InstanceUsageBody = {
     spans: number;
 };
 
+export type LedgerEventBody = {
+    contentHash: string;
+    eventTime: string | null;
+    hash: string;
+    kind: 'span' | 'resource' | 'scope';
+    nextHash: string | null;
+    payload: {
+        [key: string]: unknown;
+    };
+    prevHash: string | null;
+    receivedAt: string;
+    redacted: boolean;
+    resourceHash: string | null;
+    scopeHash: string | null;
+    seq: number;
+    spanId: string | null;
+    spanRef: string | null;
+    traceId: string | null;
+    traceRef: string | null;
+};
+
+export type LedgerEventSummaryBody = {
+    contentHash: string;
+    eventTime: string | null;
+    hash: string;
+    kind: 'span' | 'resource' | 'scope';
+    prevHash: string | null;
+    receivedAt: string;
+    redacted: boolean;
+    seq: number;
+    spanId: string | null;
+    traceId: string | null;
+};
+
+export type LedgerEventsPageBody = {
+    events: Array<LedgerEventSummaryBody>;
+    floor: LedgerFloorBody | null;
+    head: LedgerHeadBody;
+    newerCursor: string | null;
+    olderCursor: string | null;
+    retentionFrom: string | null;
+};
+
+export type LedgerFloorBody = {
+    hash: string;
+    receivedAt: string;
+    seq: number;
+};
+
+export type LedgerHeadBody = {
+    hash: string | null;
+    seq: number;
+};
+
+export type LedgerTimelineBody = {
+    buckets: Array<LedgerTimelineBucketBody>;
+    floor: LedgerFloorBody | null;
+    from: string;
+    head: LedgerHeadBody;
+    retentionFrom: string | null;
+    to: string;
+};
+
+export type LedgerTimelineBucketBody = {
+    end: string;
+    events: number;
+    start: string;
+};
+
 export type LedgerVerifyBody = {
     checked: number;
     error?: LedgerVerifyErrorBody;
@@ -4721,6 +4790,127 @@ export type GetEnvironmentHealthResponses = {
 };
 
 export type GetEnvironmentHealthResponse = GetEnvironmentHealthResponses[keyof GetEnvironmentHealthResponses];
+
+export type ListLedgerEventsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        limit?: number;
+        at?: number;
+        atTime?: string;
+        from?: string;
+        to?: string;
+        cursor?: string;
+    };
+    url: '/environments/{environmentId}/ledger/events';
+};
+
+export type ListLedgerEventsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListLedgerEventsError = ListLedgerEventsErrors[keyof ListLedgerEventsErrors];
+
+export type ListLedgerEventsResponses = {
+    200: LedgerEventsPageBody;
+};
+
+export type ListLedgerEventsResponse = ListLedgerEventsResponses[keyof ListLedgerEventsResponses];
+
+export type GetLedgerEventData = {
+    body?: never;
+    path: {
+        environmentId: string;
+        seq: number;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/ledger/events/{seq}';
+};
+
+export type GetLedgerEventErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetLedgerEventError = GetLedgerEventErrors[keyof GetLedgerEventErrors];
+
+export type GetLedgerEventResponses = {
+    200: LedgerEventBody;
+};
+
+export type GetLedgerEventResponse = GetLedgerEventResponses[keyof GetLedgerEventResponses];
+
+export type FindLedgerEventData = {
+    body?: never;
+    path: {
+        environmentId: string;
+        hash: string;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/ledger/hashes/{hash}';
+};
+
+export type FindLedgerEventErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type FindLedgerEventError = FindLedgerEventErrors[keyof FindLedgerEventErrors];
+
+export type FindLedgerEventResponses = {
+    200: LedgerEventBody;
+};
+
+export type FindLedgerEventResponse = FindLedgerEventResponses[keyof FindLedgerEventResponses];
+
+export type GetLedgerTimelineData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query: {
+        from: string;
+        to: string;
+        buckets?: number;
+    };
+    url: '/environments/{environmentId}/ledger/timeline';
+};
+
+export type GetLedgerTimelineErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetLedgerTimelineError = GetLedgerTimelineErrors[keyof GetLedgerTimelineErrors];
+
+export type GetLedgerTimelineResponses = {
+    200: LedgerTimelineBody;
+};
+
+export type GetLedgerTimelineResponse = GetLedgerTimelineResponses[keyof GetLedgerTimelineResponses];
 
 export type GetEnvironmentMetricsData = {
     body?: never;
