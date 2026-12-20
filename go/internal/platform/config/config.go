@@ -72,6 +72,8 @@ func (c Serve) JobsEnabled() bool { return c.Jobs != "off" }
 type Sweep struct {
 	// DatabaseURL is the Postgres URL of the application role.
 	DatabaseURL string `env:"CTXFLOW_DATABASE_URL"`
+	// JobsHistoryDays is how many days the history of finished background executions is kept (CTXFLOW_JOBS_HISTORY_DAYS).
+	JobsHistoryDays int `env:"CTXFLOW_JOBS_HISTORY_DAYS" envDefault:"90"`
 }
 
 // LoadSweep reads and validates the sweep configuration.
@@ -82,7 +84,15 @@ func LoadSweep() (Sweep, error) {
 	if u, perr := url.Parse(cfg.DatabaseURL); cfg.DatabaseURL == "" || perr != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
 		err = errors.Join(err, errors.New("CTXFLOW_DATABASE_URL is required: a postgres:// or postgresql:// URL"))
 	}
-	return cfg, err
+	return cfg, errors.Join(err, validateJobsHistoryDays(cfg.JobsHistoryDays))
+}
+
+// validateJobsHistoryDays checks the number of days the history of background executions is kept.
+func validateJobsHistoryDays(days int) error {
+	if days < 1 || days > maxJobsHistoryDays {
+		return fmt.Errorf("CTXFLOW_JOBS_HISTORY_DAYS must be a number of days from 1 to %d, got %d", maxJobsHistoryDays, days)
+	}
+	return nil
 }
 
 // LoadServe reads and validates the serve configuration. It reports every
@@ -145,9 +155,7 @@ func (c Serve) validate() error {
 	if c.Jobs != "" && c.Jobs != "on" && c.Jobs != "off" {
 		errs = append(errs, fmt.Errorf("CTXFLOW_JOBS must be on or off, got %q", c.Jobs))
 	}
-	if c.JobsHistoryDays < 1 || c.JobsHistoryDays > maxJobsHistoryDays {
-		errs = append(errs, fmt.Errorf("CTXFLOW_JOBS_HISTORY_DAYS must be a number of days from 1 to %d, got %d", maxJobsHistoryDays, c.JobsHistoryDays))
-	}
+	errs = append(errs, validateJobsHistoryDays(c.JobsHistoryDays))
 	errs = append(errs, c.validateSPADir())
 	if c.Port != "" {
 		if n, err := strconv.Atoi(c.Port); err != nil || n < 0 || n > 65535 {

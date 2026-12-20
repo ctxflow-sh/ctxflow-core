@@ -14,8 +14,20 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
 
-// maxError is the longest error text stored in an execution.
-const maxError = 2000
+const (
+	// maxError is the longest error text stored in an execution.
+	maxError = 2000
+	// contextGrace is how much longer than the statement timeout the context of a step lives.
+	contextGrace = 10 * time.Second
+)
+
+// stepLimit is the time limit of a step of the kind: its own, or the runner's.
+func stepLimit(e *entry, fallback time.Duration) time.Duration {
+	if e != nil && e.timeout > 0 {
+		return e.timeout
+	}
+	return fallback
+}
 
 // stepWork is one step of one execution, in the transaction that holds the lock of its queue row.
 type stepWork struct {
@@ -48,6 +60,10 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 	if c == nil {
 		return errors.New("runs: a step ran outside a captured transaction")
 	}
+	// Every transaction of the step has the statement timeout of its kind; the context only backs it up.
+	timeout := stepLimit(r.entry(j.Type), r.cfg.StepTimeout)
+	ctx, cancel := context.WithTimeout(db.WithStatementTimeout(ctx, timeout), timeout+contextGrace)
+	defer cancel()
 	var args queueArgs
 	if err := json.Unmarshal(j.Args, &args); err != nil || args.ExecutionID == "" {
 		r.log.Error("queued step without an execution, dropped", "kind", j.Type)
@@ -72,6 +88,14 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 	w := &stepWork{r: r, c: c, e: e, id: args.ExecutionID, enqueue: func(ctx context.Context, job *gue.Job) error {
 		return r.client.EnqueueTx(ctx, job, j.Tx())
 	}}
+	if int(j.ErrorCount) >= maxQueueAttempts { // the step keeps failing outside the kind's retry: stop here
+		last := "unknown error"
+		if j.LastError != nil {
+			last = *j.LastError
+		}
+		_, err := w.closeFailed(ctx, scope, int(j.ErrorCount), fmt.Sprintf("the step could not be completed after %d tries: %s", j.ErrorCount, clip(last)))
+		return err
+	}
 	res, err := w.run(ctx, scope)
 	if err != nil {
 		return err
@@ -85,7 +109,7 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 // run does the step in the tenant of the execution.
 func (w *stepWork) run(ctx context.Context, scope Scope) (stepResult, error) {
 	if scope.Level() != w.e.level {
-		return w.closeFailed(ctx, scope, "the scope of the execution is not of the level of its kind")
+		return w.closeFailed(ctx, scope, 0, "the scope of the execution is not of the level of its kind")
 	}
 	var res stepResult
 	body := func(ctx context.Context, h db.Handle, sp savepoint) (err error) {
@@ -114,7 +138,7 @@ func (w *stepWork) run(ctx context.Context, scope Scope) (stepResult, error) {
 		return body(ctx, tx, sp)
 	})
 	if apiErr, ok := errors.AsType[*apierr.Error](err); !entered && ok && apiErr.Code == apierr.NotFound {
-		return w.closeFailed(ctx, scope, "the environment does not exist")
+		return w.closeFailed(ctx, scope, 0, "the environment does not exist")
 	}
 	return res, err
 }
@@ -225,8 +249,9 @@ func (w *stepWork) failed(ctx context.Context, h db.Handle, attempt int, stepErr
 	return stepResult{retryIn: max(w.e.retry.Backoff(attempt), time.Millisecond), more: true}, nil
 }
 
-// closeFailed fails an execution that cannot run at all (its scope does not fit, its environment is gone).
-func (w *stepWork) closeFailed(ctx context.Context, scope Scope, message string) (stepResult, error) {
+// closeFailed fails an execution that cannot run (its scope does not fit, its environment is gone, its step keeps
+// failing outside the kind's retry). attempts is the count to store; zero means one more than the stored count.
+func (w *stepWork) closeFailed(ctx context.Context, scope Scope, attempts int, message string) (stepResult, error) {
 	err := withScope(ctx, w.c, scope, func(ctx context.Context, h db.Handle) error {
 		ex, err := lockRow(ctx, h, w.id)
 		if errors.Is(err, db.ErrNoRows) {
@@ -238,7 +263,7 @@ func (w *stepWork) closeFailed(ctx context.Context, scope Scope, message string)
 		if Status(ex.Status) == Succeeded || Status(ex.Status) == Failed {
 			return nil
 		}
-		if err := storeFailure(ctx, h, w.id, int(ex.Attempts)+1, message, true); err != nil {
+		if err := storeFailure(ctx, h, w.id, max(attempts, int(ex.Attempts)+1), message, true); err != nil {
 			return err
 		}
 		return w.afterClose(ctx, h)

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -408,7 +409,6 @@ func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, ru
 // errSkipped means the task did not run because another process holds its lock.
 var errSkipped = errors.New("task skipped: another process is running it")
 
-// runTask runs a job now and returns what it reported (the `purge:sweep` report includes the erasures).
 // runExecution runs an execution of a kind to its end, outside the queue, and returns it as JSON: the test route. An
 // empty tenant is the scope of the instance.
 func runExecution(ctx context.Context, executions *runs.Runner, kind string, scope runs.Scope, input json.RawMessage) (json.RawMessage, error) {
@@ -426,6 +426,7 @@ func runExecution(ctx context.Context, executions *runs.Runner, kind string, sco
 	return out, nil
 }
 
+// runTask runs a job now and returns what it reported (the `purge:sweep` report includes the erasures).
 func runTask(ctx context.Context, runner *jobs.Runner, name string) (json.RawMessage, error) {
 	outcome, report, err := runner.RunReport(ctx, name)
 	if err == nil && outcome == jobs.Skipped {
@@ -478,6 +479,21 @@ func registerProjection(ctx context.Context, logger *slog.Logger, instances *ins
 	return nil
 }
 
+// runsSweepName is the name `ctxflow sweep` gives to the queue of background executions.
+const runsSweepName = "runs"
+
+// sweepRuns builds the runner of the background executions for the sweep command, with every kind registered.
+func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, historyDays int) (*runs.Runner, error) {
+	executions, err := runs.NewRunner(ctx, pool, &background.Group{}, logger, runs.Config{})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := runs.RegisterHistory(executions, historyDays); err != nil {
+		return nil, err
+	}
+	return executions, nil
+}
+
 // sweep runs the named jobs (all of them when none is named) once, with the same lock as the in-process runner, for an
 // external scheduler. A job another process is running is skipped, which is not a failure.
 func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
@@ -500,6 +516,10 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := projections.RegisterJob(runner); err != nil {
 		return err
 	}
+	executions, err := sweepRuns(ctx, pool, logger, cfg.JobsHistoryDays)
+	if err != nil {
+		return err
+	}
 	if _, err := retention.NewService(pool, runner, logger); err != nil {
 		return err
 	}
@@ -510,14 +530,28 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := oauth.NewService(pool, oauthCfg, oauth.Identity{}, "", nil, logger).RegisterJob(runner); err != nil {
 		return err
 	}
-	if len(names) == 0 {
+	return sweepNamed(ctx, runner, executions, names)
+}
+
+// sweepNamed runs the named jobs (all when none is named) and the queue of background executions, which has the name
+// "runs": it works what is due.
+func sweepNamed(ctx context.Context, runner *jobs.Runner, executions *runs.Runner, names []string) error {
+	// "runs" names the background executions (internal/platform/runs): it works the queue of what is due.
+	all := len(names) == 0
+	if all {
 		names = runner.Names()
 	}
 	var errs []error
 	for _, name := range names {
+		if name == runsSweepName {
+			continue
+		}
 		if _, err := runner.Run(ctx, name); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	if all || slices.Contains(names, runsSweepName) {
+		errs = append(errs, executions.Sweep(ctx))
 	}
 	return errors.Join(errs...)
 }

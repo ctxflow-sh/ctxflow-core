@@ -63,11 +63,15 @@ CREATE INDEX job_execution_scope_kind_idx ON public.job_execution USING btree (t
 -- One active execution per kind and scope.
 CREATE UNIQUE INDEX job_execution_active_idx ON public.job_execution USING btree (kind, COALESCE(tenant_id, ''::text), COALESCE(project_id, ''::text), COALESCE(environment_id, ''::text)) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]));
 
+-- The history clean-up reads the finished executions oldest first.
+CREATE INDEX job_execution_finished_idx ON public.job_execution USING btree (finished_at) WHERE (finished_at IS NOT NULL);
+
 -- Start-up and the monitoring of what is not finished.
 CREATE INDEX job_execution_open_idx ON public.job_execution USING btree (status, heartbeat_at) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]));
 
 -- A tenant sees and writes its own executions only. Instance executions have no tenant: they are read and written with
--- no tenant set, and no tenant sees them. The default privileges give the app role every DML right on the table.
+-- no tenant set, and no tenant sees them. The default privileges give the app role every DML right on the table; it
+-- never deletes here (the history clean-up and the purge do, through functions of the purger role).
 CREATE POLICY tenant_isolation ON public.job_execution
     USING ((tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id'::text, true), ''::text)))
     WITH CHECK ((tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id'::text, true), ''::text)));
@@ -75,6 +79,7 @@ CREATE POLICY tenant_isolation ON public.job_execution
 -- The purger role (BYPASSRLS) owns the functions that cross tenants: the purge step deletes the executions of what it
 -- purges, the scope lookup finds the tenant of an execution from its id, and the trim removes old history.
 GRANT SELECT, DELETE ON TABLE public.job_execution TO ctxflow_purger;
+REVOKE DELETE ON TABLE public.job_execution FROM ctxflow_app;
 
 GRANT CREATE ON SCHEMA public TO ctxflow_purger;
 
@@ -86,8 +91,10 @@ CREATE FUNCTION public.ctxflow_job_execution_scope(p_id text) RETURNS TABLE(tena
   SELECT j.tenant_id, j.project_id, j.environment_id FROM public.job_execution j WHERE j.id = p_id
 $$;
 
--- Deletes up to p_limit finished executions that ended more than p_days days ago, never an active one and never the
--- latest of its kind and scope (by request time). Returns how many it deleted.
+-- Deletes up to p_limit finished executions that ended more than p_days days ago, oldest first. It never deletes an
+-- active one, nor the latest finished one (succeeded or failed, by request time) of its kind and scope. Candidates come
+-- from job_execution_finished_idx; the check of the latest one reads the scope index with equality (or IS NULL for the
+-- instance), never IS NOT DISTINCT FROM, which cannot use it. Returns how many it deleted.
 CREATE FUNCTION public.ctxflow_job_execution_trim(p_days integer, p_limit integer) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
@@ -99,15 +106,20 @@ BEGIN
     DELETE FROM public.job_execution x
     WHERE x.id IN (
       SELECT e.id FROM public.job_execution e
-      WHERE e.status IN ('succeeded', 'failed')
+      WHERE e.finished_at IS NOT NULL
         AND e.finished_at < now() - make_interval(days => p_days)
-        AND EXISTS (
-          SELECT 1 FROM public.job_execution n
-          WHERE n.kind = e.kind
-            AND n.tenant_id IS NOT DISTINCT FROM e.tenant_id
-            AND n.project_id IS NOT DISTINCT FROM e.project_id
-            AND n.environment_id IS NOT DISTINCT FROM e.environment_id
-            AND (n.requested_at, n.id) > (e.requested_at, e.id))
+        AND e.status IN ('succeeded', 'failed')
+        AND CASE WHEN e.tenant_id IS NULL THEN EXISTS (
+              SELECT 1 FROM public.job_execution n
+              WHERE n.tenant_id IS NULL AND n.project_id IS NULL AND n.environment_id IS NULL
+                AND n.kind = e.kind AND n.requested_at >= e.requested_at
+                AND n.status IN ('succeeded', 'failed') AND (n.requested_at, n.id) > (e.requested_at, e.id))
+            ELSE EXISTS (
+              SELECT 1 FROM public.job_execution n
+              WHERE n.tenant_id = e.tenant_id AND n.project_id = e.project_id AND n.environment_id = e.environment_id
+                AND n.kind = e.kind AND n.requested_at >= e.requested_at
+                AND n.status IN ('succeeded', 'failed') AND (n.requested_at, n.id) > (e.requested_at, e.id))
+            END
       ORDER BY e.finished_at
       LIMIT greatest(p_limit, 1))
     RETURNING 1)

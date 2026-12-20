@@ -106,6 +106,9 @@ type Kind[In, Cursor, Result any] struct {
 	// Phases are the codes of the phases of the execution, in order. A kind with one phase may declare none.
 	Phases []string
 	Retry  Retry
+	// StepTimeout is the longest a step may run: the statement timeout of its transaction (zero means the runner's
+	// Config.StepTimeout). A step is one short piece of work; a longer one is more steps.
+	StepTimeout time.Duration
 	// Interval makes the kind periodic: when an execution ends, the next one is queued to run after it. Zero is on demand.
 	Interval time.Duration
 	// Total, when set, is called once, in the first step, and gives the total of the first phase.
@@ -128,6 +131,7 @@ type entry struct {
 	phases   []string
 	retry    Retry
 	interval time.Duration
+	timeout  time.Duration
 	// zeroInput is the input of an execution that the process starts itself (a periodic kind): the encoded zero value.
 	zeroInput json.RawMessage
 	total     func(ctx context.Context, tx Tx, input json.RawMessage) (int64, error)
@@ -157,12 +161,14 @@ func Register[In, Cursor, Result any](r *Runner, k Kind[In, Cursor, Result]) (*R
 		return nil, fmt.Errorf("runs: kind %q needs a step", k.Name)
 	case k.Level != Instance && k.Level != Environment:
 		return nil, fmt.Errorf("runs: kind %q has no level", k.Name)
+	case k.StepTimeout < 0:
+		return nil, fmt.Errorf("runs: kind %q: the step timeout is not negative", k.Name)
 	case k.Interval < 0 || k.Interval > 0 && k.Level != Instance:
 		return nil, fmt.Errorf("runs: kind %q: only a kind of the instance has an interval", k.Name)
 	case len(slices.Compact(slices.Sorted(slices.Values(k.Phases)))) != len(k.Phases) || slices.Contains(k.Phases, ""):
 		return nil, fmt.Errorf("runs: kind %q: the phases are distinct and not empty", k.Name)
 	}
-	e := &entry{name: k.Name, level: k.Level, phases: slices.Clone(k.Phases), retry: k.Retry, interval: k.Interval}
+	e := &entry{name: k.Name, level: k.Level, phases: slices.Clone(k.Phases), retry: k.Retry, interval: k.Interval, timeout: k.StepTimeout}
 	if e.retry.Attempts <= 0 {
 		e.retry.Attempts = DefaultAttempts
 	}

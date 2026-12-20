@@ -30,31 +30,67 @@ func (q *Queries) ExecutionScope(ctx context.Context, id string) (ExecutionScope
 	return i, err
 }
 
-const getExecution = `-- name: GetExecution :one
+const getActiveExecution = `-- name: GetActiveExecution :one
 SELECT id, kind, tenant_id, project_id, environment_id, status, input, cursor, result, phase, phase_index, phase_count, done, total, note, attempts, error, requested_by, requested_at, started_at, heartbeat_at, finished_at FROM job_execution
-WHERE tenant_id IS NOT DISTINCT FROM $1
-  AND project_id IS NOT DISTINCT FROM $2
-  AND environment_id IS NOT DISTINCT FROM $3
-  AND (id = $4 OR ($4::text IS NULL AND kind = $5 AND status IN ('queued', 'running')))
+WHERE kind = $1
+  AND COALESCE(tenant_id, '') = $2::text
+  AND COALESCE(project_id, '') = $3::text
+  AND COALESCE(environment_id, '') = $4::text
+  AND status IN ('queued', 'running')
 `
 
-type GetExecutionParams struct {
-	TenantID      *string
-	ProjectID     *string
-	EnvironmentID *string
-	ID            *string
-	Kind          *string
+type GetActiveExecutionParams struct {
+	Kind          string
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
 }
 
-// One execution of a scope: the one with the given id, or (no id) the active one of the given kind.
-func (q *Queries) GetExecution(ctx context.Context, arg GetExecutionParams) (JobExecution, error) {
-	row := q.db.QueryRow(ctx, getExecution,
+// The queued or running execution of a kind in a scope (empty strings for the parts a scope does not have): the
+// expressions are those of the unique index of active executions, so it is one index probe.
+func (q *Queries) GetActiveExecution(ctx context.Context, arg GetActiveExecutionParams) (JobExecution, error) {
+	row := q.db.QueryRow(ctx, getActiveExecution,
+		arg.Kind,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.ID,
-		arg.Kind,
 	)
+	var i JobExecution
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.EnvironmentID,
+		&i.Status,
+		&i.Input,
+		&i.Cursor,
+		&i.Result,
+		&i.Phase,
+		&i.PhaseIndex,
+		&i.PhaseCount,
+		&i.Done,
+		&i.Total,
+		&i.Note,
+		&i.Attempts,
+		&i.Error,
+		&i.RequestedBy,
+		&i.RequestedAt,
+		&i.StartedAt,
+		&i.HeartbeatAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const getExecution = `-- name: GetExecution :one
+SELECT id, kind, tenant_id, project_id, environment_id, status, input, cursor, result, phase, phase_index, phase_count, done, total, note, attempts, error, requested_by, requested_at, started_at, heartbeat_at, finished_at FROM job_execution WHERE id = $1
+`
+
+// One execution by id. The caller checks that it belongs to the scope it asked for (row-level security already hides
+// the executions of other tenants).
+func (q *Queries) GetExecution(ctx context.Context, id string) (JobExecution, error) {
+	row := q.db.QueryRow(ctx, getExecution, id)
 	var i JobExecution
 	err := row.Scan(
 		&i.ID,
@@ -119,17 +155,15 @@ func (q *Queries) InsertExecution(ctx context.Context, arg InsertExecutionParams
 	return id, err
 }
 
-const listExecutions = `-- name: ListExecutions :many
+const listEnvironmentExecutions = `-- name: ListEnvironmentExecutions :many
 SELECT id, kind, tenant_id, project_id, environment_id, status, input, cursor, result, phase, phase_index, phase_count, done, total, note, attempts, error, requested_by, requested_at, started_at, heartbeat_at, finished_at FROM job_execution
-WHERE tenant_id IS NOT DISTINCT FROM $1
-  AND project_id IS NOT DISTINCT FROM $2
-  AND environment_id IS NOT DISTINCT FROM $3
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
   AND ($4::text IS NULL OR kind = $4)
 ORDER BY requested_at DESC, id DESC
 LIMIT $5::bigint
 `
 
-type ListExecutionsParams struct {
+type ListEnvironmentExecutionsParams struct {
 	TenantID      *string
 	ProjectID     *string
 	EnvironmentID *string
@@ -137,15 +171,74 @@ type ListExecutionsParams struct {
 	RowLimit      int64
 }
 
-// Newest first. A kind filter is optional.
-func (q *Queries) ListExecutions(ctx context.Context, arg ListExecutionsParams) ([]JobExecution, error) {
-	rows, err := q.db.Query(ctx, listExecutions,
+// The executions of one environment, newest first, from the scope index (equality on the three ids). A kind filter is
+// optional.
+func (q *Queries) ListEnvironmentExecutions(ctx context.Context, arg ListEnvironmentExecutionsParams) ([]JobExecution, error) {
+	rows, err := q.db.Query(ctx, listEnvironmentExecutions,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.Kind,
 		arg.RowLimit,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []JobExecution
+	for rows.Next() {
+		var i JobExecution
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.Status,
+			&i.Input,
+			&i.Cursor,
+			&i.Result,
+			&i.Phase,
+			&i.PhaseIndex,
+			&i.PhaseCount,
+			&i.Done,
+			&i.Total,
+			&i.Note,
+			&i.Attempts,
+			&i.Error,
+			&i.RequestedBy,
+			&i.RequestedAt,
+			&i.StartedAt,
+			&i.HeartbeatAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInstanceExecutions = `-- name: ListInstanceExecutions :many
+SELECT id, kind, tenant_id, project_id, environment_id, status, input, cursor, result, phase, phase_index, phase_count, done, total, note, attempts, error, requested_by, requested_at, started_at, heartbeat_at, finished_at FROM job_execution
+WHERE tenant_id IS NULL AND project_id IS NULL AND environment_id IS NULL
+  AND ($1::text IS NULL OR kind = $1)
+ORDER BY requested_at DESC, id DESC
+LIMIT $2::bigint
+`
+
+type ListInstanceExecutionsParams struct {
+	Kind     *string
+	RowLimit int64
+}
+
+// The executions of the instance (no tenant), newest first, from the scope index (IS NULL on the three ids). A kind
+// filter is optional.
+func (q *Queries) ListInstanceExecutions(ctx context.Context, arg ListInstanceExecutionsParams) ([]JobExecution, error) {
+	rows, err := q.db.Query(ctx, listInstanceExecutions, arg.Kind, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

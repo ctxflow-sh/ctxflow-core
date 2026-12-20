@@ -12,7 +12,7 @@ import (
 
 // The database access of the package: every statement of the table job_execution and of the queue.
 
-// insertExecution queues an execution; it reports false when one of the kind and scope is already active.
+// addExecution queues an execution; it reports false when one of the kind and scope is already active.
 func addExecution(ctx context.Context, h db.Handle, id, kind string, s Scope, input []byte, phaseCount int, requestedBy string) (bool, error) {
 	_, err := New(db.Q(h)).InsertExecution(ctx, InsertExecutionParams{
 		ID: id, Kind: kind, TenantID: ptrx.NilIfZero(s.TenantID), ProjectID: ptrx.NilIfZero(s.ProjectID),
@@ -27,11 +27,6 @@ func addExecution(ctx context.Context, h db.Handle, id, kind string, s Scope, in
 	return true, nil
 }
 
-// columns are the three scope columns of a row: nil for a part that is not set.
-func (s Scope) columns() (tenant, project, environment *string) {
-	return ptrx.NilIfZero(s.TenantID), ptrx.NilIfZero(s.ProjectID), ptrx.NilIfZero(s.EnvironmentID)
-}
-
 // found passes a row through and wraps a failure that is not "no row" (which the caller tests with db.ErrNoRows).
 func found[T any](row T, err error) (T, error) {
 	if err != nil && !errors.Is(err, db.ErrNoRows) {
@@ -42,28 +37,41 @@ func found[T any](row T, err error) (T, error) {
 
 // activeExecution is the queued or running execution of the kind in the scope.
 func activeExecution(ctx context.Context, h db.Handle, kind string, s Scope) (JobExecution, error) {
-	return selectExecution(ctx, h, s, nil, &kind)
+	return found(New(db.Q(h)).GetActiveExecution(ctx, GetActiveExecutionParams{
+		Kind: kind, TenantID: s.TenantID, ProjectID: s.ProjectID, EnvironmentID: s.EnvironmentID,
+	}))
 }
 
-// readExecution is the execution with the id in the scope.
+// readExecution is the execution with the id in the scope: db.ErrNoRows when it does not exist or is of another scope.
 func readExecution(ctx context.Context, h db.Handle, id string, s Scope) (JobExecution, error) {
-	return selectExecution(ctx, h, s, &id, nil)
+	row, err := found(New(db.Q(h)).GetExecution(ctx, id))
+	if err == nil && rowScope(row) != s {
+		return JobExecution{}, db.ErrNoRows
+	}
+	return row, err
 }
 
-func selectExecution(ctx context.Context, h db.Handle, s Scope, id, kind *string) (JobExecution, error) {
-	tenant, project, environment := s.columns()
-	return found(New(db.Q(h)).GetExecution(ctx, GetExecutionParams{ID: id, Kind: kind, TenantID: tenant, ProjectID: project, EnvironmentID: environment}))
+// rowScope is the scope a row belongs to.
+func rowScope(row JobExecution) Scope {
+	return Scope{TenantID: deref(row.TenantID), ProjectID: deref(row.ProjectID), EnvironmentID: deref(row.EnvironmentID)}
 }
 
 func lockRow(ctx context.Context, h db.Handle, id string) (JobExecution, error) {
 	return found(New(db.Q(h)).LockExecution(ctx, id))
 }
 
+// readExecutions lists the executions of a scope with the query that reads its part of the scope index.
 func readExecutions(ctx context.Context, h db.Handle, s Scope, kind string, limit int) ([]JobExecution, error) {
-	tenant, project, environment := s.columns()
-	rows, err := New(db.Q(h)).ListExecutions(ctx, ListExecutionsParams{
-		TenantID: tenant, ProjectID: project, EnvironmentID: environment, Kind: ptrx.NilIfZero(kind), RowLimit: int64(limit),
-	})
+	q := New(db.Q(h))
+	var rows []JobExecution
+	var err error
+	if s.Level() == Instance {
+		rows, err = q.ListInstanceExecutions(ctx, ListInstanceExecutionsParams{Kind: ptrx.NilIfZero(kind), RowLimit: int64(limit)})
+	} else {
+		rows, err = q.ListEnvironmentExecutions(ctx, ListEnvironmentExecutionsParams{
+			TenantID: &s.TenantID, ProjectID: &s.ProjectID, EnvironmentID: &s.EnvironmentID, Kind: ptrx.NilIfZero(kind), RowLimit: int64(limit),
+		})
+	}
 	if err != nil {
 		return nil, fmt.Errorf("list executions: %w", err)
 	}
@@ -100,7 +108,7 @@ func storeFailure(ctx context.Context, h db.Handle, id string, attempts int, mes
 	return nil
 }
 
-// executionScope finds the scope of an execution from its id (it crosses tenants); ok is false for an unknown id.
+// findScope finds the scope of an execution from its id (it crosses tenants); ok is false for an unknown id.
 func findScope(ctx context.Context, h db.Handle, id string) (s Scope, ok bool, err error) {
 	row, err := New(db.Q(h)).ExecutionScope(ctx, id)
 	if errors.Is(err, db.ErrNoRows) {
@@ -112,7 +120,7 @@ func findScope(ctx context.Context, h db.Handle, id string) (s Scope, ok bool, e
 	return Scope(row), true, nil
 }
 
-// trimExecutions deletes up to limit old finished executions (see ctxflow_job_execution_trim).
+// trimHistory deletes up to limit old finished executions (see ctxflow_job_execution_trim).
 func trimHistory(ctx context.Context, h db.Handle, days, limit int) (int64, error) {
 	n, err := New(db.Q(h)).TrimExecutions(ctx, TrimExecutionsParams{Days: int64(days), RowLimit: int64(limit)})
 	if err != nil {
@@ -121,7 +129,7 @@ func trimHistory(ctx context.Context, h db.Handle, days, limit int) (int64, erro
 	return n, nil
 }
 
-// nextQueuedRun is the earliest due time of a queued step, nil when the queue is empty.
+// dueQueueRun is the earliest due time of a queued step, nil when the queue is empty.
 func dueQueueRun(ctx context.Context, h db.Handle) (*time.Time, error) {
 	t, err := New(db.Q(h)).NextQueuedRun(ctx, queueName)
 	if errors.Is(err, db.ErrNoRows) {

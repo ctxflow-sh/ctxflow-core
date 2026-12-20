@@ -13,7 +13,7 @@ const (
 	// historyInterval is the time between two clean-ups.
 	historyInterval = 24 * time.Hour
 	// historyBatch is how many executions a step deletes.
-	historyBatch = 500
+	historyBatch = 1000
 )
 
 type historyCursor struct {
@@ -26,7 +26,8 @@ type HistoryResult struct {
 }
 
 // RegisterHistory registers the periodic kind that keeps the history of executions for the given number of days: it
-// deletes the finished executions that ended earlier, never an active one and never the latest of each kind and scope.
+// deletes the finished executions that ended earlier, never an active one and never the latest finished one of each kind
+// and scope, in steps of historyBatch rows.
 // The executions of an environment, a project or an organization are also deleted with it, by its purge.
 func RegisterHistory(r *Runner, days int) (*Registered[struct{}, historyCursor, HistoryResult], error) {
 	if days < 1 {

@@ -7,23 +7,38 @@ ON CONFLICT DO NOTHING
 RETURNING id;
 
 -- name: GetExecution :one
--- One execution of a scope: the one with the given id, or (no id) the active one of the given kind.
+-- One execution by id. The caller checks that it belongs to the scope it asked for (row-level security already hides
+-- the executions of other tenants).
+SELECT * FROM job_execution WHERE id = @id;
+
+-- name: GetActiveExecution :one
+-- The queued or running execution of a kind in a scope (empty strings for the parts a scope does not have): the
+-- expressions are those of the unique index of active executions, so it is one index probe.
 SELECT * FROM job_execution
-WHERE tenant_id IS NOT DISTINCT FROM sqlc.narg('tenant_id')
-  AND project_id IS NOT DISTINCT FROM sqlc.narg('project_id')
-  AND environment_id IS NOT DISTINCT FROM sqlc.narg('environment_id')
-  AND (id = sqlc.narg('id') OR (sqlc.narg('id')::text IS NULL AND kind = sqlc.narg('kind') AND status IN ('queued', 'running')));
+WHERE kind = @kind
+  AND COALESCE(tenant_id, '') = @tenant_id::text
+  AND COALESCE(project_id, '') = @project_id::text
+  AND COALESCE(environment_id, '') = @environment_id::text
+  AND status IN ('queued', 'running');
 
 -- name: LockExecution :one
 -- The step of a queued job locks the execution it works on, in the transaction that holds the lock of the queue row.
 SELECT * FROM job_execution WHERE id = @id FOR UPDATE;
 
--- name: ListExecutions :many
--- Newest first. A kind filter is optional.
+-- name: ListEnvironmentExecutions :many
+-- The executions of one environment, newest first, from the scope index (equality on the three ids). A kind filter is
+-- optional.
 SELECT * FROM job_execution
-WHERE tenant_id IS NOT DISTINCT FROM sqlc.narg('tenant_id')
-  AND project_id IS NOT DISTINCT FROM sqlc.narg('project_id')
-  AND environment_id IS NOT DISTINCT FROM sqlc.narg('environment_id')
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
+  AND (sqlc.narg('kind')::text IS NULL OR kind = sqlc.narg('kind'))
+ORDER BY requested_at DESC, id DESC
+LIMIT @row_limit::bigint;
+
+-- name: ListInstanceExecutions :many
+-- The executions of the instance (no tenant), newest first, from the scope index (IS NULL on the three ids). A kind
+-- filter is optional.
+SELECT * FROM job_execution
+WHERE tenant_id IS NULL AND project_id IS NULL AND environment_id IS NULL
   AND (sqlc.narg('kind')::text IS NULL OR kind = sqlc.narg('kind'))
 ORDER BY requested_at DESC, id DESC
 LIMIT @row_limit::bigint;
