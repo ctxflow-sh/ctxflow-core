@@ -289,7 +289,7 @@ func (q *Queries) LatestStoredContent(ctx context.Context, arg LatestStoredConte
 	return items, nil
 }
 
-const ledgerEventByHash = `-- name: LedgerEventByHash :one
+const ledgerEvent = `-- name: LedgerEvent :one
 SELECT e.seq, e.kind, e.hash, e.prev_hash, e.content_hash, e.received_at, e.event_time, e.trace_id, e.span_id,
        e.redacted_at, e.payload,
        n.hash AS next_hash, s.trace_ref AS span_trace_ref, s.span_ref
@@ -299,8 +299,9 @@ LEFT JOIN evidence_event n ON n.tenant_id = e.tenant_id AND n.project_id = e.pro
 LEFT JOIN span s ON s.tenant_id = e.tenant_id AND s.project_id = e.project_id AND s.environment_id = e.environment_id
                 AND s.seq = e.seq AND e.kind = 'span'
 WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
-  AND e.hash = $4::text
-  AND e.seq > $5::bigint AND e.received_at >= $6
+  AND ($4::bigint IS NULL OR e.seq = $4::bigint)
+  AND ($5::text IS NULL OR e.hash = $5::text)
+  AND e.seq > $6::bigint AND e.received_at >= $7
   AND NOT EXISTS (
     SELECT 1 FROM end_user_erasure_trace t
     WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
@@ -309,16 +310,17 @@ ORDER BY e.seq
 LIMIT 1
 `
 
-type LedgerEventByHashParams struct {
+type LedgerEventParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	Hash          string
+	Seq           *int64
+	Hash          *string
 	FloorSeq      int64
 	ReceivedFrom  time.Time
 }
 
-type LedgerEventByHashRow struct {
+type LedgerEventRow struct {
 	Seq          int64
 	Kind         string
 	Hash         string
@@ -335,95 +337,22 @@ type LedgerEventByHashRow struct {
 	SpanRef      *string
 }
 
-// One readable ledger row by chain hash (evidence_event_hash_idx), with the hash of the next row and the refs of its span row. Readable: after the stored floor, received at or
-// after the retention start, not of a trace with a pending end-user erasure.
-func (q *Queries) LedgerEventByHash(ctx context.Context, arg LedgerEventByHashParams) (LedgerEventByHashRow, error) {
-	row := q.db.QueryRow(ctx, ledgerEventByHash,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.Hash,
-		arg.FloorSeq,
-		arg.ReceivedFrom,
-	)
-	var i LedgerEventByHashRow
-	err := row.Scan(
-		&i.Seq,
-		&i.Kind,
-		&i.Hash,
-		&i.PrevHash,
-		&i.ContentHash,
-		&i.ReceivedAt,
-		&i.EventTime,
-		&i.TraceID,
-		&i.SpanID,
-		&i.RedactedAt,
-		&i.Payload,
-		&i.NextHash,
-		&i.SpanTraceRef,
-		&i.SpanRef,
-	)
-	return i, err
-}
-
-const ledgerEventBySeq = `-- name: LedgerEventBySeq :one
-SELECT e.seq, e.kind, e.hash, e.prev_hash, e.content_hash, e.received_at, e.event_time, e.trace_id, e.span_id,
-       e.redacted_at, e.payload,
-       n.hash AS next_hash, s.trace_ref AS span_trace_ref, s.span_ref
-FROM evidence_event e
-LEFT JOIN evidence_event n ON n.tenant_id = e.tenant_id AND n.project_id = e.project_id
-                          AND n.environment_id = e.environment_id AND n.seq = e.seq + 1
-LEFT JOIN span s ON s.tenant_id = e.tenant_id AND s.project_id = e.project_id AND s.environment_id = e.environment_id
-                AND s.seq = e.seq AND e.kind = 'span'
-WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
-  AND e.seq = $4::bigint
-  AND e.seq > $5::bigint AND e.received_at >= $6
-  AND NOT EXISTS (
-    SELECT 1 FROM end_user_erasure_trace t
-    WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
-      AND t.trace_id = e.trace_id)
-ORDER BY e.seq
-LIMIT 1
-`
-
-type LedgerEventBySeqParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	Seq           int64
-	FloorSeq      int64
-	ReceivedFrom  time.Time
-}
-
-type LedgerEventBySeqRow struct {
-	Seq          int64
-	Kind         string
-	Hash         string
-	PrevHash     *string
-	ContentHash  string
-	ReceivedAt   time.Time
-	EventTime    *time.Time
-	TraceID      *string
-	SpanID       *string
-	RedactedAt   *time.Time
-	Payload      []byte
-	NextHash     *string
-	SpanTraceRef *string
-	SpanRef      *string
-}
-
-// One readable ledger row by seq, with the hash of the next row and the refs of its span row. Readable: after the stored floor, received at or
-// after the retention start, not of a trace with a pending end-user erasure.
-func (q *Queries) LedgerEventBySeq(ctx context.Context, arg LedgerEventBySeqParams) (LedgerEventBySeqRow, error) {
-	row := q.db.QueryRow(ctx, ledgerEventBySeq,
+// One readable ledger row by seq or by chain hash (exactly one of them is set; evidence_event_chain_seq_uq or
+// evidence_event_hash_idx), with the hash of the next row and the refs of its span row. The optional key is safe here:
+// every read of an environment runs with plan_cache_mode = force_custom_plan (see db.WithEnvironment), so the planner
+// sees the NULL and keeps only the key that is set. Readable: after the stored floor, received at or after the
+// retention start, not of a trace with a pending end-user erasure.
+func (q *Queries) LedgerEvent(ctx context.Context, arg LedgerEventParams) (LedgerEventRow, error) {
+	row := q.db.QueryRow(ctx, ledgerEvent,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.Seq,
+		arg.Hash,
 		arg.FloorSeq,
 		arg.ReceivedFrom,
 	)
-	var i LedgerEventBySeqRow
+	var i LedgerEventRow
 	err := row.Scan(
 		&i.Seq,
 		&i.Kind,

@@ -83,20 +83,10 @@ type eventKey struct {
 // readEvent is the readable event of the key, nil when there is none: it does not exist, it is at or below the stored
 // floor (floorSeq), received before receivedFrom, or of a trace with a pending end-user erasure.
 func readEvent(ctx context.Context, tx db.TenantTx, c Context, key eventKey, floorSeq int64, receivedFrom time.Time) (*Event, error) {
-	q := New(db.Q(tx))
-	var row LedgerEventBySeqRow
-	var err error
-	if key.Hash != nil {
-		var byHash LedgerEventByHashRow
-		byHash, err = q.LedgerEventByHash(ctx, LedgerEventByHashParams{
-			TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Hash: *key.Hash, FloorSeq: floorSeq, ReceivedFrom: receivedFrom,
-		})
-		row = LedgerEventBySeqRow(byHash)
-	} else {
-		row, err = q.LedgerEventBySeq(ctx, LedgerEventBySeqParams{
-			TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Seq: *key.Seq, FloorSeq: floorSeq, ReceivedFrom: receivedFrom,
-		})
-	}
+	row, err := New(db.Q(tx)).LedgerEvent(ctx, LedgerEventParams{
+		TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Seq: key.Seq, Hash: key.Hash,
+		FloorSeq: floorSeq, ReceivedFrom: receivedFrom,
+	})
 	if errors.Is(err, db.ErrNoRows) {
 		return nil, nil
 	}
