@@ -201,6 +201,7 @@ type turnOperation struct {
 	modelTransport bool
 	mcpTransport   bool
 	llmCallRef     string
+	llmCallSeq     int64 // ledger seq of the model or MCP host call span
 }
 
 func valueOr(v *string, fallback string) string {
@@ -309,7 +310,7 @@ func viewOf(row operationRow, others []operationRow) *opNode {
 		endedAt = &e
 	}
 	return &opNode{view: OperationView{
-		ID: s.ID, Span: trace.SpanLinkOf(row.envID, s.TraceID, s.SpanID), Protocol: row.protocol, Sides: sides, Paired: len(sides) > 1,
+		ID: s.ID, Span: trace.SpanLinkOf(row.envID, s.TraceID, s.SpanID, s.Seq), Protocol: row.protocol, Sides: sides, Paired: len(sides) > 1,
 		Method: row.operation, Scheme: s.AppScheme, Host: s.AppHost, Port: s.AppPort,
 		// The server span names the server and the resource when the client does not.
 		Target:          firstOf(all, func(x *DetailSpan) *string { return x.AppTarget }),

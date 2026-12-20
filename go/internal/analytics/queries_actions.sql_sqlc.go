@@ -439,7 +439,7 @@ sub_t_roots AS (SELECT DISTINCT id FROM sub_t WHERE state = 1),
     agent_turns AS MATERIALIZED (
       SELECT coalesce(t.agent_name, t.agent_key) AS agent, t.trace_id, t.started_at, t.ended_at
       FROM agent_all t WHERE t.turn_kind = 'agent' AND NOT EXISTS (SELECT 1 FROM sub_t_roots r WHERE r.id = t.id))
-SELECT s.trace_id, s.span_id, s.span_ref, s.received_at::text AS received_at
+SELECT s.trace_id, s.span_id, s.span_ref, s.seq, s.received_at::text AS received_at
 FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 AND s.received_at < $5
   AND (CAST($6 AS text) IS NULL OR s.received_at >= CAST($6 AS timestamptz))
@@ -496,6 +496,7 @@ type ActionHeadsRow struct {
 	TraceID    string
 	SpanID     string
 	SpanRef    string
+	Seq        int64
 	ReceivedAt string
 }
 
@@ -532,6 +533,7 @@ func (q *Queries) ActionHeads(ctx context.Context, arg ActionHeadsParams) ([]Act
 			&i.TraceID,
 			&i.SpanID,
 			&i.SpanRef,
+			&i.Seq,
 			&i.ReceivedAt,
 		); err != nil {
 			return nil, err
@@ -574,7 +576,7 @@ sub_t_roots AS (SELECT DISTINCT id FROM sub_t WHERE state = 1),
     agent_turns AS MATERIALIZED (
       SELECT coalesce(t.agent_name, t.agent_key) AS agent, t.trace_id, t.started_at, t.ended_at
       FROM agent_all t WHERE t.turn_kind = 'agent' AND NOT EXISTS (SELECT 1 FROM sub_t_roots r WHERE r.id = t.id))
-SELECT s.trace_id, s.span_id, s.span_ref, s.received_at::text AS received_at
+SELECT s.trace_id, s.span_id, s.span_ref, s.seq, s.received_at::text AS received_at
 FROM (SELECT id, tenant_id, project_id, environment_id, trace_id, span_id, trace_ref, span_ref, parent_span_id, name, kind, service_name, scope_name, scope_version, started_at, ended_at, received_at, duration_ms, status, seq, conversation_key, conversation_title, end_user_ref, agent_key, runtime, llm_provider, llm_model, llm_tokens_in, llm_tokens_out, llm_tokens_cache_read, llm_tokens_cache_write, llm_tokens_reasoning, tool_name, tool_kind, tool_side, tool_call_id, tool_remote, tool_server, tool_declared_op, app_protocol, app_operation, app_host, app_port, app_target, app_target_template, app_system, app_status_code, app_access, step_name, step_attempt, step_derivation, step_status, pipeline_ref, pipeline_name, pipeline_parent_ref, step_version_label, step_version_hash, obs_op, obs_level, obs_event_id, obs_observed_at, obs_since, obs_poll_interval_s, obs_config_version, obs_resync, obs_version, obs_index_name, obs_chunk_id, obs_text_hash, obs_source_name, obs_source_id, obs_source_version, obs_source_hash, obs_source_kind, obs_etag, obs_last_modified, obs_size, obs_id_mode, obs_chunker_version, obs_embed_model, obs_data_source, agent_name, turn_kind, turn_status, turn_confidence, turn_adapter, llm_operation, llm_confidence, transport_dialect, tool_status, tool_confidence, tool_adapter, tool_side_inferred, pair_id, app_scheme, app_side, app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type, app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model, step_truncated, step_ignored, obs_kind, conversation_ref FROM src) s
 WHERE s.tool_kind IS NOT NULL AND (s.tool_kind = 'tool' OR (s.tool_kind = 'retrieval' AND s.tool_name IS NOT NULL AND s.tool_name <> 'retrieval'))
         AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)
@@ -622,6 +624,7 @@ type ActionHeadsNewestRow struct {
 	TraceID    string
 	SpanID     string
 	SpanRef    string
+	Seq        int64
 	ReceivedAt string
 }
 
@@ -653,6 +656,7 @@ func (q *Queries) ActionHeadsNewest(ctx context.Context, arg ActionHeadsNewestPa
 			&i.TraceID,
 			&i.SpanID,
 			&i.SpanRef,
+			&i.Seq,
 			&i.ReceivedAt,
 		); err != nil {
 			return nil, err

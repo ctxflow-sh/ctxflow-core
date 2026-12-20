@@ -94,7 +94,7 @@ func (q *Queries) LabelSpans(ctx context.Context, arg LabelSpansParams) ([]Label
 }
 
 const listSpansByDuration = `-- name: ListSpansByDuration :many
-SELECT k.trace_ref, k.span_ref, k.trace_id, k.span_id, k.parent_span_id, k.name, k.kind, k.service_name, k.scope_name, k.scope_version, k.started_at, k.ended_at, k.received_at, k.duration_ms, k.status, k.sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = k.tenant_id AND later.project_id = k.project_id
+SELECT k.trace_ref, k.span_ref, k.trace_id, k.span_id, k.parent_span_id, k.name, k.kind, k.service_name, k.scope_name, k.scope_version, k.started_at, k.ended_at, k.received_at, k.duration_ms, k.status, k.seq, k.sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = k.tenant_id AND later.project_id = k.project_id
             AND later.environment_id = k.environment_id AND later.trace_id = k.trace_id
             AND later.span_id = k.span_id AND later.seq > k.seq) AS superseded
 FROM (
@@ -156,6 +156,7 @@ type ListSpansByDurationRow struct {
 	ReceivedAt   time.Time
 	DurationMs   *float64
 	Status       string
+	Seq          int64
 	SortNum      interface{}
 	SortTxt      interface{}
 	Superseded   bool
@@ -205,6 +206,7 @@ func (q *Queries) ListSpansByDuration(ctx context.Context, arg ListSpansByDurati
 			&i.ReceivedAt,
 			&i.DurationMs,
 			&i.Status,
+			&i.Seq,
 			&i.SortNum,
 			&i.SortTxt,
 			&i.Superseded,
@@ -220,7 +222,7 @@ func (q *Queries) ListSpansByDuration(ctx context.Context, arg ListSpansByDurati
 }
 
 const listSpansByText = `-- name: ListSpansByText :many
-SELECT k.trace_ref, k.span_ref, k.trace_id, k.span_id, k.parent_span_id, k.name, k.kind, k.service_name, k.scope_name, k.scope_version, k.started_at, k.ended_at, k.received_at, k.duration_ms, k.status, NULL AS sort_num, k.sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = k.tenant_id AND later.project_id = k.project_id
+SELECT k.trace_ref, k.span_ref, k.trace_id, k.span_id, k.parent_span_id, k.name, k.kind, k.service_name, k.scope_name, k.scope_version, k.started_at, k.ended_at, k.received_at, k.duration_ms, k.status, k.seq, NULL AS sort_num, k.sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = k.tenant_id AND later.project_id = k.project_id
             AND later.environment_id = k.environment_id AND later.trace_id = k.trace_id
             AND later.span_id = k.span_id AND later.seq > k.seq) AS superseded
 FROM (
@@ -285,6 +287,7 @@ type ListSpansByTextRow struct {
 	ReceivedAt   time.Time
 	DurationMs   *float64
 	Status       string
+	Seq          int64
 	SortNum      interface{}
 	SortTxt      interface{}
 	Superseded   bool
@@ -335,6 +338,7 @@ func (q *Queries) ListSpansByText(ctx context.Context, arg ListSpansByTextParams
 			&i.ReceivedAt,
 			&i.DurationMs,
 			&i.Status,
+			&i.Seq,
 			&i.SortNum,
 			&i.SortTxt,
 			&i.Superseded,
@@ -350,7 +354,7 @@ func (q *Queries) ListSpansByText(ctx context.Context, arg ListSpansByTextParams
 }
 
 const listSpansNewest = `-- name: ListSpansNewest :many
-SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name, c.kind, c.service_name, c.scope_name, c.scope_version, c.started_at, c.ended_at, c.received_at, c.duration_ms, c.status, NULL AS sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = c.tenant_id AND later.project_id = c.project_id
+SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name, c.kind, c.service_name, c.scope_name, c.scope_version, c.started_at, c.ended_at, c.received_at, c.duration_ms, c.status, c.seq, NULL AS sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = c.tenant_id AND later.project_id = c.project_id
             AND later.environment_id = c.environment_id AND later.trace_id = c.trace_id
             AND later.span_id = c.span_id AND later.seq > c.seq) AS superseded
 FROM (
@@ -409,6 +413,7 @@ type ListSpansNewestRow struct {
 	ReceivedAt   time.Time
 	DurationMs   *float64
 	Status       string
+	Seq          int64
 	SortNum      interface{}
 	SortTxt      interface{}
 	Superseded   bool
@@ -460,6 +465,7 @@ func (q *Queries) ListSpansNewest(ctx context.Context, arg ListSpansNewestParams
 			&i.ReceivedAt,
 			&i.DurationMs,
 			&i.Status,
+			&i.Seq,
 			&i.SortNum,
 			&i.SortTxt,
 			&i.Superseded,
@@ -475,7 +481,7 @@ func (q *Queries) ListSpansNewest(ctx context.Context, arg ListSpansNewestParams
 }
 
 const listSpansOldest = `-- name: ListSpansOldest :many
-SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name, c.kind, c.service_name, c.scope_name, c.scope_version, c.started_at, c.ended_at, c.received_at, c.duration_ms, c.status, NULL AS sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = c.tenant_id AND later.project_id = c.project_id
+SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name, c.kind, c.service_name, c.scope_name, c.scope_version, c.started_at, c.ended_at, c.received_at, c.duration_ms, c.status, c.seq, NULL AS sort_num, NULL AS sort_txt, EXISTS (SELECT 1 FROM span later WHERE later.tenant_id = c.tenant_id AND later.project_id = c.project_id
             AND later.environment_id = c.environment_id AND later.trace_id = c.trace_id
             AND later.span_id = c.span_id AND later.seq > c.seq) AS superseded
 FROM (
@@ -534,6 +540,7 @@ type ListSpansOldestRow struct {
 	ReceivedAt   time.Time
 	DurationMs   *float64
 	Status       string
+	Seq          int64
 	SortNum      interface{}
 	SortTxt      interface{}
 	Superseded   bool
@@ -585,6 +592,7 @@ func (q *Queries) ListSpansOldest(ctx context.Context, arg ListSpansOldestParams
 			&i.ReceivedAt,
 			&i.DurationMs,
 			&i.Status,
+			&i.Seq,
 			&i.SortNum,
 			&i.SortTxt,
 			&i.Superseded,
@@ -1138,7 +1146,7 @@ func (q *Queries) TextAnchorTrace(ctx context.Context, arg TextAnchorTraceParams
 }
 
 const traceSpans = `-- name: TraceSpans :many
-SELECT t.trace_ref, t.span_ref, t.trace_id, t.span_id, t.parent_span_id, t.name, t.kind, t.service_name, t.scope_name, t.scope_version, t.started_at, t.ended_at, t.received_at, t.duration_ms, t.status
+SELECT t.trace_ref, t.span_ref, t.trace_id, t.span_id, t.parent_span_id, t.name, t.kind, t.service_name, t.scope_name, t.scope_version, t.started_at, t.ended_at, t.received_at, t.duration_ms, t.status, t.seq
 FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.id, n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id, n.trace_ref, n.span_ref, n.parent_span_id, n.name, n.kind, n.service_name, n.scope_name, n.scope_version, n.started_at, n.ended_at, n.received_at, n.duration_ms, n.status, n.seq, n.conversation_key, n.conversation_title, n.end_user_ref, n.agent_key, n.runtime, n.llm_provider, n.llm_model, n.llm_tokens_in, n.llm_tokens_out, n.llm_tokens_cache_read, n.llm_tokens_cache_write, n.llm_tokens_reasoning, n.tool_name, n.tool_kind, n.tool_side, n.tool_call_id, n.tool_remote, n.tool_server, n.tool_declared_op, n.app_protocol, n.app_operation, n.app_host, n.app_port, n.app_target, n.app_target_template, n.app_system, n.app_status_code, n.app_access, n.step_name, n.step_attempt, n.step_derivation, n.step_status, n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref, n.step_version_label, n.step_version_hash, n.obs_op, n.obs_level, n.obs_event_id, n.obs_observed_at, n.obs_since, n.obs_poll_interval_s, n.obs_config_version, n.obs_resync, n.obs_version, n.obs_index_name, n.obs_chunk_id, n.obs_text_hash, n.obs_source_name, n.obs_source_id, n.obs_source_version, n.obs_source_hash, n.obs_source_kind, n.obs_etag, n.obs_last_modified, n.obs_size, n.obs_id_mode, n.obs_chunker_version, n.obs_embed_model, n.obs_data_source, n.agent_name, n.turn_kind, n.turn_status, n.turn_confidence, n.turn_adapter, n.llm_operation, n.llm_confidence, n.transport_dialect, n.tool_status, n.tool_confidence, n.tool_adapter, n.tool_side_inferred, n.pair_id, n.app_scheme, n.app_side, n.app_template_derived, n.app_server, n.app_declared_op, n.app_access_basis, n.app_protocol_call, n.app_graphql_type, n.app_status, n.app_adapter, n.step_kind, n.step_source_id, n.step_id_mode, n.step_chunker_version, n.step_embed_model, n.step_truncated, n.step_ignored, n.obs_kind, n.conversation_ref
   FROM span n
@@ -1179,6 +1187,7 @@ type TraceSpansRow struct {
 	ReceivedAt   time.Time
 	DurationMs   *float64
 	Status       string
+	Seq          int64
 }
 
 // The latest version of the spans of a trace, by span id; one span only, or every span but it, when asked.
@@ -1217,6 +1226,7 @@ func (q *Queries) TraceSpans(ctx context.Context, arg TraceSpansParams) ([]Trace
 			&i.ReceivedAt,
 			&i.DurationMs,
 			&i.Status,
+			&i.Seq,
 		); err != nil {
 			return nil, err
 		}

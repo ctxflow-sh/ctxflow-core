@@ -172,6 +172,16 @@ func agentRefOf(id string, service, name *string) AgentRef {
 	return ref
 }
 
+// turnSpanLink is the link of the turn span; its ledger seq is null when the span is not among the trace spans read.
+func turnSpanLink(environmentID string, v TurnView) trace.SpanLink {
+	link := trace.SpanLinkOf(environmentID, v.TraceID, v.SpanID, 0)
+	link.LedgerSeq = nil
+	if s := v.Trace.ByID[v.SpanID]; s != nil {
+		link.LedgerSeq = &s.Seq
+	}
+	return link
+}
+
 // agentRefOfTurn is the agent of a turn from its turn span: its name, else its service.
 func agentRefOfTurn(v TurnView) *AgentRef {
 	if v.AgentID == nil {

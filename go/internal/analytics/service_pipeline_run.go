@@ -211,7 +211,7 @@ func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []str
 		}
 	}
 	for _, e := range run.RunErrors {
-		detail.RunErrors = append(detail.RunErrors, PipelineRunError{Type: e.Type, Message: e.Message, Time: e.Time, Span: spanLinkOf(env.EnvironmentID, e.TraceID, e.SpanID)})
+		detail.RunErrors = append(detail.RunErrors, PipelineRunError{Type: e.Type, Message: e.Message, Time: e.Time, Span: spanLinkOf(env.EnvironmentID, e.TraceID, e.SpanID, e.Seq)})
 	}
 	for _, st := range loaded.steps {
 		lineage := lineageStepOf[st.ID]
@@ -239,7 +239,7 @@ func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []str
 		detail.Steps = append(detail.Steps, StepView{
 			Name: st.StepName, Status: lineage.status(), Superseded: run.Superseded[st.ID], Attempt: st.StepAttempt,
 			StartedAt: textOr(st.StartedISO, ""), EndedAt: st.EndedISO, ServiceName: st.ServiceName, RunRef: &runRefCopy,
-			TraceID: st.TraceID, SpanID: st.SpanID, Declared: declaredFacts(st), Span: spanLinkOf(env.EnvironmentID, st.TraceID, st.SpanID),
+			TraceID: st.TraceID, SpanID: st.SpanID, Declared: declaredFacts(st), Span: spanLinkOf(env.EnvironmentID, st.TraceID, st.SpanID, st.Seq),
 			ParentSpanRef: parentRef, Inputs: inputs, Outputs: outputs, Discarded: discarded, Turns: stepTurnsOf,
 			Calls: stepCalls.calls, CallsTruncated: stepCalls.truncated, NotThrough: nt, NotThroughCount: len(missing),
 		})
@@ -266,7 +266,7 @@ func graphStepOf(run *runRow, s stepRow, a *stepArtifacts, name string, parent *
 		a = &stepArtifacts{}
 	}
 	g := graphStep{
-		TraceID: s.TraceID, SpanID: s.SpanID, Name: name, ParentSpanID: parent, Writer: writer, Failed: l.Failed,
+		TraceID: s.TraceID, SpanID: s.SpanID, Seq: s.Seq, Name: name, ParentSpanID: parent, Writer: writer, Failed: l.Failed,
 		Superseded: run.Superseded[s.ID], StartedText: s.StartedText, StartedISO: s.StartedISO, EndedText: s.EndedText,
 		EndedISO: s.EndedISO, ServiceName: s.ServiceName,
 	}
@@ -415,7 +415,7 @@ func (s *Service) PipelineRunItemPath(ctx context.Context, c tenant.Context, env
 		}
 		execs := make([]RunPathExecutionView, len(path.Executions))
 		for i, e := range path.Executions {
-			execs[i] = RunPathExecutionView{Node: e.Node, TraceID: e.TraceID, SpanID: e.SpanID, Span: spanLinkOf(env.EnvironmentID, e.TraceID, e.SpanID)}
+			execs[i] = RunPathExecutionView{Node: e.Node, TraceID: e.TraceID, SpanID: e.SpanID, Span: spanLinkOf(env.EnvironmentID, e.TraceID, e.SpanID, e.Seq)}
 		}
 		out = RunItemPath{Nodes: path.Nodes, Edges: path.Edges, Items: path.Items, Executions: execs, Ends: path.Ends, Truncated: path.Truncated || truncated}
 		return nil

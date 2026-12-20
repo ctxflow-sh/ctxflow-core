@@ -133,7 +133,7 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	}
 	detail := TurnDetail{
 		TurnSummary: turnSummaryOf(view, seq, omissionCountsOf(kinds.Available, countsByKind(omissions[view.Ref]))),
-		Span:        trace.SpanLinkOf(env.EnvironmentID, view.TraceID, view.SpanID), Step: step, Conversation: context,
+		Span:        turnSpanLink(env.EnvironmentID, view), Step: step, Conversation: context,
 		ConversationKey: view.ConversationKey, Agent: agentRefOfTurn(view), PrincipalRef: view.Turn.EndUser, Closed: view.Turn.EndedAt != nil,
 		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: nonNilTransport(read.ModelTransport),
 		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable,

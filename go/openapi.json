@@ -13877,6 +13877,14 @@
       },
       "TraceSpanLink": {
         "properties": {
+          "ledgerSeq": {
+            "description": "Ledger sequence number of the current version of the span: opens its event with getLedgerEvent. Null when the read does not know it.",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "spanRef": {
             "type": "string"
           },
@@ -13886,7 +13894,8 @@
         },
         "required": [
           "traceRef",
-          "spanRef"
+          "spanRef",
+          "ledgerSeq"
         ],
         "type": "object"
       },
@@ -13938,6 +13947,11 @@
           },
           "kind": {
             "type": "string"
+          },
+          "ledgerSeq": {
+            "description": "Ledger sequence number of the current version of the span: opens its event with getLedgerEvent.",
+            "minimum": 1,
+            "type": "integer"
           },
           "name": {
             "type": "string"
@@ -13996,6 +14010,7 @@
         "required": [
           "traceRef",
           "spanRef",
+          "ledgerSeq",
           "traceId",
           "spanId",
           "parentSpanId",
@@ -26273,6 +26288,7 @@
           "VALIDATION"
         ],
         "x-guard": "permission",
+        "x-mcp-description": "Each span has `ledgerSeq`: pass it to `getLedgerEvent` to open the ledger event of that span version.",
         "x-mcp-expose": true,
         "x-permission": {
           "environment": [
@@ -26906,6 +26922,7 @@
           "VALIDATION"
         ],
         "x-guard": "permission",
+        "x-mcp-description": "Each span has `ledgerSeq`: pass it to `getLedgerEvent` to open the ledger event of that span version.",
         "x-mcp-expose": true,
         "x-permission": {
           "environment": [

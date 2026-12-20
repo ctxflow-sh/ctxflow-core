@@ -16,6 +16,7 @@ const maxInsideSteps = 50
 // traceStep is a step span of the turn's trace that places a record write: its ancestors and its children.
 type traceStep struct {
 	spanRef   string
+	seq       int64 // ledger seq of the current version of the span
 	parentRef *string
 	name      string
 	status    string
@@ -40,7 +41,7 @@ func stepRowOf(s *DetailSpan) *traceStep {
 	if s.StartedAt != nil {
 		started = *s.StartedAt
 	}
-	return &traceStep{spanRef: s.SpanID, parentRef: s.ParentSpanID, name: name, status: status, attempt: s.StepAttempt, startedAt: started.Truncate(time.Millisecond), endedAt: s.EndedAt}
+	return &traceStep{spanRef: s.SpanID, seq: s.Seq, parentRef: s.ParentSpanID, name: name, status: status, attempt: s.StepAttempt, startedAt: started.Truncate(time.Millisecond), endedAt: s.EndedAt}
 }
 
 type stepTree struct {
@@ -70,6 +71,7 @@ type recordWrite struct {
 	writer      string
 	observedAt  time.Time
 	spanRef     string
+	spanSeq     int64  // ledger seq of the current version of the write span
 	toolSpanRef string // empty: the write ran outside a tool
 }
 
@@ -105,7 +107,7 @@ func recordWritesOf(r *DetailSpan, refs []artifactRef, toolSpanRef string) []rec
 		}
 		out[i] = recordWrite{
 			sourceID: a.ref, dataSource: r.ObsDataSource, recordID: id, version: a.version, writer: valueOr(r.ServiceName, ""),
-			observedAt: observed.Truncate(time.Millisecond), spanRef: r.SpanID, toolSpanRef: toolSpanRef,
+			observedAt: observed.Truncate(time.Millisecond), spanRef: r.SpanID, spanSeq: r.Seq, toolSpanRef: toolSpanRef,
 		}
 	}
 	return out
@@ -131,7 +133,7 @@ func stepSummaryOf(place turnPlace, s *traceStep) StepSummary {
 		dur = &d
 	}
 	return StepSummary{
-		Span: trace.SpanLinkOf(place.envID, place.traceID, s.spanRef), Name: s.name, Status: s.status, Attempt: s.attempt,
+		Span: trace.SpanLinkOf(place.envID, place.traceID, s.spanRef, s.seq), Name: s.name, Status: s.status, Attempt: s.attempt,
 		StartedAt: wire.ISO(s.startedAt), DurationMs: dur,
 	}
 }
@@ -187,7 +189,7 @@ func stepsInside(spanRef string, tree stepTree) []depthStep {
 }
 
 func writeView(w recordWrite, tool *callStart, place turnPlace, tree stepTree) RecordWriteView {
-	link := trace.SpanLinkOf(place.envID, place.traceID, w.spanRef)
+	link := trace.SpanLinkOf(place.envID, place.traceID, w.spanRef, w.spanSeq)
 	view := RecordWriteView{
 		SourceID: w.sourceID, Source: valueOr(w.dataSource, ""), ID: w.recordID, Version: w.version, Writer: w.writer,
 		ObservedAt: wire.ISO(w.observedAt), Span: &link, Steps: []WriteStepView{},

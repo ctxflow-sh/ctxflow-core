@@ -79,7 +79,7 @@ func Register(a *api.API, svc Reader) {
 		Summary: "Received spans of an environment",
 		Description: "Newest first by default, filtered and paged with a cursor. Without `from` and `to` the window is the last 24 hours. " +
 			"A sort other than `newest` and `oldest` needs a window of at most 1 day. A read that takes over 3 seconds is cancelled (503).",
-		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: spanErrs,
+		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true, Description: "Each span has `ledgerSeq`: pass it to `getLedgerEvent` to open the ledger event of that span version."}, Errors: spanErrs,
 	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *spansInput) (*spanPageOutput, error) {
 		q := in.queryOf(TypeSpan, in.Sort)
 		q.SpanID, q.HasSpanID = in.SpanID, in.SpanID != ""
@@ -104,7 +104,7 @@ func Register(a *api.API, svc Reader) {
 	api.Register(a, api.Operation{
 		ID: "getTrace", Method: http.MethodGet, Path: "/environments/{environmentId}/traces/{traceRef}", Tags: []string{tracesTag},
 		Summary: "One trace with its spans", Description: "`span` is a span that must be among the spans returned.",
-		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: errs,
+		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true, Description: "Each span has `ledgerSeq`: pass it to `getLedgerEvent` to open the ledger event of that span version."}, Errors: errs,
 	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *traceInput) (*traceOutput, error) {
 		detail, err := svc.GetTrace(ctx, callerOf(t), in.EnvironmentID, in.TraceRef, in.Span)
 		return &traceOutput{Body: detail}, err

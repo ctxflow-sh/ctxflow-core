@@ -3056,6 +3056,7 @@ export type TraceSortScope = {
 };
 
 export type TraceSpanLink = {
+    ledgerSeq: number | null;
     spanRef: string;
     traceRef: string;
 };
@@ -3071,6 +3072,7 @@ export type TraceSpanSummary = {
     durationMs: number | null;
     endedAt: string | null;
     kind: string;
+    ledgerSeq: number;
     name: string;
     parentSpanId: string | null;
     receivedAt: string;

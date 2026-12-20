@@ -3118,6 +3118,7 @@ export const zTraceSortScope = z.object({
 });
 
 export const zTraceSpanLink = z.object({
+    ledgerSeq: z.int().gte(1).nullable(),
     spanRef: z.string(),
     traceRef: z.string()
 });
@@ -3521,6 +3522,7 @@ export const zTraceSpanSummary = z.object({
     durationMs: z.number().nullable(),
     endedAt: z.iso.datetime().nullable(),
     kind: z.string(),
+    ledgerSeq: z.int().gte(1),
     name: z.string(),
     parentSpanId: z.string().nullable(),
     receivedAt: z.iso.datetime(),

@@ -541,7 +541,7 @@ sub_t_roots AS (SELECT DISTINCT id FROM sub_t WHERE state = 1),
     agent_turns AS MATERIALIZED (
       SELECT coalesce(t.agent_name, t.agent_key) AS agent, t.trace_id, t.started_at, t.ended_at
       FROM agent_all t WHERE t.turn_kind = 'agent' AND NOT EXISTS (SELECT 1 FROM sub_t_roots r WHERE r.id = t.id))
-SELECT s.trace_id, s.span_id, s.span_ref, s.received_at::text AS received_at
+SELECT s.trace_id, s.span_id, s.span_ref, s.seq, s.received_at::text AS received_at
 FROM span s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @from_at AND s.received_at < @to_at
   AND (CAST(sqlc.narg('recv_ge') AS text) IS NULL OR s.received_at >= CAST(sqlc.narg('recv_ge') AS timestamptz))
@@ -608,7 +608,7 @@ sub_t_roots AS (SELECT DISTINCT id FROM sub_t WHERE state = 1),
     agent_turns AS MATERIALIZED (
       SELECT coalesce(t.agent_name, t.agent_key) AS agent, t.trace_id, t.started_at, t.ended_at
       FROM agent_all t WHERE t.turn_kind = 'agent' AND NOT EXISTS (SELECT 1 FROM sub_t_roots r WHERE r.id = t.id))
-SELECT s.trace_id, s.span_id, s.span_ref, s.received_at::text AS received_at
+SELECT s.trace_id, s.span_id, s.span_ref, s.seq, s.received_at::text AS received_at
 FROM (SELECT * FROM src) s
 WHERE s.tool_kind IS NOT NULL AND (s.tool_kind = 'tool' OR (s.tool_kind = 'retrieval' AND s.tool_name IS NOT NULL AND s.tool_name <> 'retrieval'))
         AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)
