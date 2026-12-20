@@ -7,6 +7,7 @@ package ledger
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,7 @@ func TestLedger(t *testing.T) {
 		t.Run("returns a tombstone as redacted, with no trace, span or refs", l.tombstone)
 		t.Run("gives a span event the refs of the Traces read of the same span", l.refs)
 		t.Run("counts the events of every kind per bucket of the window", l.timeline)
+		t.Run("builds exact buckets for a window from year 1 to 9999 and for a window of a few microseconds", l.timelineEdges)
 		t.Run("answers 400 for a timeline without from or to, with bad values and out of the buckets range", l.timelineInvalid)
 	})
 	t.Run("chain verify: who may call it", func(t *testing.T) {
@@ -374,12 +376,29 @@ func (c viewChain) event(t *testing.T, seq int) harness.LedgerEvent {
 	return harness.OK[harness.LedgerEvent](t, c.get(t, fmt.Sprintf("events/%d", seq)))
 }
 
-// assertInvalid checks that a read answers 400 VALIDATION and that no row of the organization changed.
-func (c viewChain) assertInvalid(t *testing.T, route string, pairs ...string) {
+// assertInvalid checks that a read answers 400 VALIDATION, that a validation issue names one of the parameters in
+// fields (a 400 names the parameter that is wrong), and that no row of the organization changed.
+func (c viewChain) assertInvalid(t *testing.T, route string, fields []string, pairs ...string) {
 	t.Helper()
 	before := harness.SnapshotTenant(t, c.tenant.TenantID)
-	harness.AssertCode(t, c.get(t, route, pairs...), http.StatusBadRequest, "VALIDATION")
+	assertNames(t, c.get(t, route, pairs...), fields)
 	harness.AssertUnchanged(t, c.tenant.TenantID, before)
+}
+
+// assertNames asserts a 400 VALIDATION whose issues name at least one of fields.
+func assertNames(t *testing.T, r harness.Resp, fields []string) {
+	t.Helper()
+	e := harness.AssertCode(t, r, http.StatusBadRequest, "VALIDATION")
+	issues, _ := e.Data["issues"].([]any)
+	for _, issue := range issues {
+		path, _ := issue.(map[string]any)["path"].([]any)
+		for _, part := range path {
+			if name, ok := part.(string); ok && slices.Contains(fields, name) {
+				return
+			}
+		}
+	}
+	t.Errorf("no validation issue on any of %v: %s", fields, r.Body)
 }
 
 // pagesFrom follows a cursor (older or newer) from page, with the extra query pairs, and returns every page after it.
@@ -468,6 +487,7 @@ func (l *ledgerSuite) listAt(t *testing.T) {
 		want  []int
 	}{
 		{"at starts the page at that seq and goes older", []string{"at", "8", "limit", "3"}, []int{8, 7, 6}},
+		{"at above the head is the page from the head", []string{"at", "99", "limit", "2"}, []int{14, 13}},
 		{"at the head is the page from the head", []string{"at", "14", "limit", "2"}, []int{14, 13}},
 		{"at 1 is the oldest event alone", []string{"at", "1"}, []int{1}},
 		{"atTime starts at the first event received at or after it", []string{"atTime", hoursIn(5), "limit", "3"}, []int{6, 5, 4}},
@@ -484,6 +504,9 @@ func (l *ledgerSuite) listAt(t *testing.T) {
 				rows = append(rows, c.rows[seq-1])
 			}
 			harness.AssertLedgerEvents(t, "events", page.Events, rows)
+			if tc.pairs[1] == "99" {
+				harness.Equal(t, "newer cursor of a page from the head", page.NewerCursor, (*string)(nil))
+			}
 		})
 	}
 }
@@ -522,37 +545,37 @@ func (l *ledgerSuite) listInvalid(t *testing.T) {
 		name  string
 		pairs []string
 		env   string
+		names []string
 	}{
-		{"at and atTime together", []string{"at", "3", "atTime", hoursIn(1)}, ""},
-		{"a cursor with at", []string{"cursor", cursor, "at", "3"}, ""},
-		{"a cursor with atTime", []string{"cursor", cursor, "atTime", hoursIn(1)}, ""},
-		{"from after to", []string{"from", hoursIn(6), "to", hoursIn(2)}, ""},
-		{"from equal to to", []string{"from", hoursIn(2), "to", hoursIn(2)}, ""},
-		{"limit 0", []string{"limit", "0"}, ""},
-		{"limit 101", []string{"limit", "101"}, ""},
-		{"limit not a number", []string{"limit", "many"}, ""},
-		{"at 0", []string{"at", "0"}, ""},
-		{"at negative", []string{"at", "-4"}, ""},
-		{"at not a number", []string{"at", "head"}, ""},
-		{"atTime not a date", []string{"atTime", "yesterday"}, ""},
-		{"from not a date", []string{"from", "yesterday"}, ""},
-		{"to not a date", []string{"to", "2026-13-45"}, ""},
-		{"a malformed cursor", []string{"cursor", "not-a-cursor"}, ""},
-		{"a cursor of more than 200 characters", []string{"cursor", strings.Repeat("a", 201)}, ""},
-		{"a cursor with another window", []string{"cursor", windowCursor, "from", hoursIn(3), "to", hoursIn(6)}, ""},
-		{"a cursor of a window without the window", []string{"cursor", windowCursor}, ""},
-		{"a cursor with a window it was not made with", []string{"cursor", cursor, "from", hoursIn(2), "to", hoursIn(6)}, ""},
-		{"a cursor of another environment", []string{"cursor", cursor}, other.EnvironmentID},
+		{"at and atTime together", []string{"at", "3", "atTime", hoursIn(1)}, "", []string{"at", "atTime"}},
+		{"a cursor with at", []string{"cursor", cursor, "at", "3"}, "", []string{"cursor", "at"}},
+		{"a cursor with atTime", []string{"cursor", cursor, "atTime", hoursIn(1)}, "", []string{"cursor", "atTime"}},
+		{"from after to", []string{"from", hoursIn(6), "to", hoursIn(2)}, "", []string{"from", "to"}},
+		{"from equal to to", []string{"from", hoursIn(2), "to", hoursIn(2)}, "", []string{"from", "to"}},
+		{"limit 0", []string{"limit", "0"}, "", []string{"limit"}},
+		{"limit 101", []string{"limit", "101"}, "", []string{"limit"}},
+		{"limit not a number", []string{"limit", "many"}, "", []string{"limit"}},
+		{"at 0", []string{"at", "0"}, "", []string{"at"}},
+		{"at negative", []string{"at", "-4"}, "", []string{"at"}},
+		{"at not a number", []string{"at", "head"}, "", []string{"at"}},
+		{"atTime not a date", []string{"atTime", "yesterday"}, "", []string{"atTime"}},
+		{"from not a date", []string{"from", "yesterday"}, "", []string{"from"}},
+		{"to not a date", []string{"to", "2026-13-45"}, "", []string{"to"}},
+		{"a malformed cursor", []string{"cursor", "not-a-cursor"}, "", []string{"cursor"}},
+		{"a cursor of more than 200 characters", []string{"cursor", strings.Repeat("a", 201)}, "", []string{"cursor"}},
+		{"a cursor with another window", []string{"cursor", windowCursor, "from", hoursIn(3), "to", hoursIn(6)}, "", []string{"cursor", "from", "to"}},
+		{"a cursor of a window without the window", []string{"cursor", windowCursor}, "", []string{"cursor", "from", "to"}},
+		{"a cursor with a window it was not made with", []string{"cursor", cursor, "from", hoursIn(2), "to", hoursIn(6)}, "", []string{"cursor", "from", "to"}},
+		{"a cursor of another environment", []string{"cursor", cursor}, other.EnvironmentID, []string{"cursor"}},
 	} {
 		t.Run("answers 400 VALIDATION for "+tc.name, func(t *testing.T) {
 			if tc.env != "" {
 				before := harness.SnapshotTenant(t, c.tenant.TenantID)
-				r := harness.Get(t, l.s, c.cred, harness.LedgerPath(other, "events", tc.pairs...))
-				harness.AssertCode(t, r, http.StatusBadRequest, "VALIDATION")
+				assertNames(t, harness.Get(t, l.s, c.cred, harness.LedgerPath(other, "events", tc.pairs...)), tc.names)
 				harness.AssertUnchanged(t, c.tenant.TenantID, before)
 				return
 			}
-			c.assertInvalid(t, "events", tc.pairs...)
+			c.assertInvalid(t, "events", tc.names, tc.pairs...)
 		})
 	}
 }
@@ -613,20 +636,25 @@ func (l *ledgerSuite) getFailures(t *testing.T) {
 		route  string
 		status int
 		code   string
+		field  string
 	}{
-		{"a seq after the head", "events/15", http.StatusNotFound, "NOT_FOUND"},
-		{"seq 0", "events/0", http.StatusBadRequest, "VALIDATION"},
-		{"a seq that is not a number", "events/first", http.StatusBadRequest, "VALIDATION"},
-		{"a hash of 63 characters", "hashes/" + c.rows[0].Hash[1:], http.StatusBadRequest, "VALIDATION"},
-		{"a hash of 65 characters", "hashes/" + c.rows[0].Hash + "0", http.StatusBadRequest, "VALIDATION"},
-		{"a hash with a character that is not hex", "hashes/" + strings.Repeat("g", 64), http.StatusBadRequest, "VALIDATION"},
-		{"a hash of more than 200 characters", "hashes/" + strings.Repeat("a", 201), http.StatusBadRequest, "VALIDATION"},
-		{"a well-formed hash that no event has", "hashes/" + strings.Repeat("0", 64), http.StatusNotFound, "NOT_FOUND"},
-		{"the hash of an event of another environment", "hashes/" + foreignHash, http.StatusNotFound, "NOT_FOUND"},
+		{"a seq after the head", "events/15", http.StatusNotFound, "NOT_FOUND", ""},
+		{"seq 0", "events/0", http.StatusBadRequest, "VALIDATION", "seq"},
+		{"a seq that is not a number", "events/first", http.StatusBadRequest, "VALIDATION", "seq"},
+		{"a hash of 63 characters", "hashes/" + c.rows[0].Hash[1:], http.StatusBadRequest, "VALIDATION", "hash"},
+		{"a hash of 65 characters", "hashes/" + c.rows[0].Hash + "0", http.StatusBadRequest, "VALIDATION", "hash"},
+		{"a hash with a character that is not hex", "hashes/" + strings.Repeat("g", 64), http.StatusBadRequest, "VALIDATION", "hash"},
+		{"a hash of more than 200 characters", "hashes/" + strings.Repeat("a", 201), http.StatusBadRequest, "VALIDATION", "hash"},
+		{"a well-formed hash that no event has", "hashes/" + strings.Repeat("0", 64), http.StatusNotFound, "NOT_FOUND", ""},
+		{"the hash of an event of another environment", "hashes/" + foreignHash, http.StatusNotFound, "NOT_FOUND", ""},
 	} {
 		t.Run("answers "+tc.code+" for "+tc.name, func(t *testing.T) {
 			before := harness.SnapshotTenant(t, c.tenant.TenantID)
-			harness.AssertCode(t, c.get(t, tc.route), tc.status, tc.code)
+			if tc.field != "" {
+				assertNames(t, c.get(t, tc.route), []string{tc.field})
+			} else {
+				harness.AssertCode(t, c.get(t, tc.route), tc.status, tc.code)
+			}
 			harness.AssertUnchanged(t, c.tenant.TenantID, before)
 		})
 	}
@@ -642,6 +670,7 @@ func (l *ledgerSuite) tombstone(t *testing.T) {
 	tomb := c.event(t, 5)
 	harness.Equal(t, "tombstone", [8]any{tomb.Seq, tomb.Kind, tomb.Redacted, tomb.TraceID, tomb.SpanID, tomb.EventTime, tomb.TraceRef, tomb.SpanRef},
 		[8]any{5, "span", true, (*string)(nil), (*string)(nil), (*time.Time)(nil), (*string)(nil), (*string)(nil)})
+	harness.Equal(t, "links of a tombstone", [2]*string{tomb.ResourceHash, tomb.ScopeHash}, [2]*string{})
 	harness.Equal(t, "payload of a tombstone", harness.JSONValue(t, tomb.Payload), any(map[string]any{"redacted": true}))
 	harness.Equal(t, "chain fields of a tombstone", [4]any{tomb.Hash, tomb.ContentHash, tomb.PrevHash, tomb.NextHash},
 		[4]any{hash, c.rows[4].ContentHash, c.rows[4].PrevHash, &c.rows[5].Hash})
@@ -724,23 +753,46 @@ func (l *ledgerSuite) timeline(t *testing.T) {
 	harness.AssertUnchanged(t, c.tenant.TenantID, before)
 }
 
+// timelineEdges checks the bucket bounds of windows at the limits of the date-time type.
+func (l *ledgerSuite) timelineEdges(t *testing.T) {
+	c := l.datedChain(t, "view-timeline-edges")
+	micro := func(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000000Z") }
+	// year 1 to year 9999 in two buckets: no overflow, two buckets of the same width in whole microseconds
+	from, to := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	long := harness.LedgerTimelineOf(t, l.s, c.cred, c.tenant, "from", micro(from), "to", micro(to), "buckets", "2")
+	if len(long.Buckets) != 2 {
+		t.Fatalf("%d buckets, want 2", len(long.Buckets))
+	}
+	b0, b1 := long.Buckets[0], long.Buckets[1]
+	harness.Equal(t, "bounds", [3]int64{b0.Start.UnixMicro(), b1.Start.UnixMicro() - b0.End.UnixMicro(), b1.End.UnixMicro()}, [3]int64{from.UnixMicro(), 0, to.UnixMicro()})
+	harness.Equal(t, "equal widths", b0.End.UnixMicro()-b0.Start.UnixMicro(), b1.End.UnixMicro()-b1.Start.UnixMicro())
+	// the chain was received in 2026, in the first half of the window
+	harness.Equal(t, "events of the two buckets", [2]int{b0.Events, b1.Events}, [2]int{14, 0})
+	// a window of 3 microseconds with 5 buckets: one bucket per microsecond, seq 1 is received on its first instant
+	short := harness.LedgerTimelineOf(t, l.s, c.cred, c.tenant, "from", micro(viewBase), "to", micro(viewBase.Add(3*time.Microsecond)), "buckets", "5")
+	harness.Equal(t, "buckets of a window shorter than buckets microseconds", harness.Pluck(short.Buckets, func(b harness.LedgerBucket) [3]int64 {
+		return [3]int64{b.Start.UnixMicro() - viewBase.UnixMicro(), b.End.UnixMicro() - viewBase.UnixMicro(), int64(b.Events)}
+	}), [][3]int64{{0, 1, 1}, {1, 2, 0}, {2, 3, 0}})
+}
+
 func (l *ledgerSuite) timelineInvalid(t *testing.T) {
 	c := l.datedChain(t, "view-timeline-errors")
 	for _, tc := range []struct {
 		name  string
 		pairs []string
+		names []string
 	}{
-		{"no from and no to", nil},
-		{"no to", []string{"from", hoursIn(0)}},
-		{"no from", []string{"to", hoursIn(5)}},
-		{"from after to", []string{"from", hoursIn(5), "to", hoursIn(1)}},
-		{"from equal to to", []string{"from", hoursIn(5), "to", hoursIn(5)}},
-		{"from not a date", []string{"from", "yesterday", "to", hoursIn(5)}},
-		{"to not a date", []string{"from", hoursIn(0), "to", "tomorrow"}},
-		{"0 buckets", []string{"from", hoursIn(0), "to", hoursIn(5), "buckets", "0"}},
-		{"501 buckets", []string{"from", hoursIn(0), "to", hoursIn(5), "buckets", "501"}},
-		{"buckets that are not a number", []string{"from", hoursIn(0), "to", hoursIn(5), "buckets", "many"}},
+		{"no from and no to", nil, []string{"from", "to"}},
+		{"no to", []string{"from", hoursIn(0)}, []string{"to"}},
+		{"no from", []string{"to", hoursIn(5)}, []string{"from"}},
+		{"from after to", []string{"from", hoursIn(5), "to", hoursIn(1)}, []string{"from", "to"}},
+		{"from equal to to", []string{"from", hoursIn(5), "to", hoursIn(5)}, []string{"from", "to"}},
+		{"from not a date", []string{"from", "yesterday", "to", hoursIn(5)}, []string{"from"}},
+		{"to not a date", []string{"from", hoursIn(0), "to", "tomorrow"}, []string{"to"}},
+		{"0 buckets", []string{"from", hoursIn(0), "to", hoursIn(5), "buckets", "0"}, []string{"buckets"}},
+		{"501 buckets", []string{"from", hoursIn(0), "to", hoursIn(5), "buckets", "501"}, []string{"buckets"}},
+		{"buckets that are not a number", []string{"from", hoursIn(0), "to", hoursIn(5), "buckets", "many"}, []string{"buckets"}},
 	} {
-		t.Run("answers 400 VALIDATION for "+tc.name, func(t *testing.T) { c.assertInvalid(t, "timeline", tc.pairs...) })
+		t.Run("answers 400 VALIDATION for "+tc.name, func(t *testing.T) { c.assertInvalid(t, "timeline", tc.names, tc.pairs...) })
 	}
 }

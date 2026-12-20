@@ -180,8 +180,20 @@ func (e *erasureSuite) assertLedgerHidden(t *testing.T, rows []harness.EventRow,
 		harness.AssertCode(t, e.ledgerRead(t, fmt.Sprintf("events/%d", row.Seq)), http.StatusNotFound, "NOT_FOUND")
 		harness.AssertCode(t, e.ledgerRead(t, "hashes/"+row.Hash), http.StatusNotFound, "NOT_FOUND")
 	}
+	hiddenNext := 0
+	hiddenSeqs := harness.Pluck(hidden, func(r harness.EventRow) int { return r.Seq })
 	for _, row := range readable {
-		harness.OK[harness.LedgerEvent](t, e.ledgerRead(t, fmt.Sprintf("events/%d", row.Seq)))
+		event := harness.OK[harness.LedgerEvent](t, e.ledgerRead(t, fmt.Sprintf("events/%d", row.Seq)))
+		// nextHash is the hash of seq + 1 even when that event is hidden: a hash reveals no content
+		if row.Seq < len(rows) {
+			harness.Equal(t, fmt.Sprintf("next hash of seq %d", row.Seq), event.NextHash, &rows[row.Seq].Hash)
+			if slices.Contains(hiddenSeqs, row.Seq+1) {
+				hiddenNext++
+			}
+		}
+	}
+	if hiddenNext == 0 {
+		t.Fatal("no readable event is followed by a hidden one: the case does not cover nextHash")
 	}
 	// the timeline counts the events of the hidden trace too: the window is the receipt time of the events
 	tl := harness.LedgerTimelineOf(t, e.s, e.owner, e.env, "from", harness.ISOText(time.Now().Add(-24*time.Hour)), "to", harness.ISOText(time.Now().Add(time.Hour)), "buckets", "1")
@@ -214,6 +226,7 @@ func (e *erasureSuite) tombstonesAfterErasure(t *testing.T) {
 		harness.Equal(t, "tombstone", [8]any{bySeq.Seq, bySeq.Kind, bySeq.Redacted, bySeq.TraceID, bySeq.SpanID, bySeq.EventTime, bySeq.TraceRef, bySeq.SpanRef},
 			[8]any{row.Seq, "span", true, (*string)(nil), (*string)(nil), (*time.Time)(nil), (*string)(nil), (*string)(nil)})
 		harness.Equal(t, "payload", harness.JSONValue(t, bySeq.Payload), any(map[string]any{"redacted": true}))
+		harness.Equal(t, "links of a tombstone", [2]*string{bySeq.ResourceHash, bySeq.ScopeHash}, [2]*string{})
 		harness.Equal(t, "chain fields", [3]any{bySeq.Hash, bySeq.ContentHash, bySeq.PrevHash}, [3]any{want.Hash, want.ContentHash, want.PrevHash})
 		harness.Equal(t, "by hash", harness.OK[harness.LedgerEvent](t, e.ledgerRead(t, "hashes/"+row.Hash)), bySeq)
 	}

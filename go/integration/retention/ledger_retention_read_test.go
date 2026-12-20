@@ -263,6 +263,22 @@ func (l *ledgerReadSuite) timelineTotal(t *testing.T, r readTenant) (int, harnes
 	return harness.Only(t, tl.Buckets, "the one bucket").Events, tl
 }
 
+// assertStartsAt checks that an `at` read starts the page at the oldest readable event, with the cursors the events
+// around it call for: a newer cursor when newer events exist, and none older.
+func (l *ledgerReadSuite) assertStartsAt(t *testing.T, r readTenant, at int, oldest, head int) {
+	t.Helper()
+	page := harness.LedgerList(t, l.s, r.cred, r.tenant, "at", fmt.Sprint(at), "limit", "3")
+	harness.Equal(t, fmt.Sprintf("seqs of the page at %d", at), harness.LedgerSeqs(page.Events), []int{oldest})
+	harness.Equal(t, fmt.Sprintf("older cursor of the page at %d", at), page.OlderCursor, (*string)(nil))
+	if (page.NewerCursor != nil) != (head > oldest) {
+		t.Errorf("page at %d: newer cursor %v, want one only when events newer than seq %d exist", at, page.NewerCursor, oldest)
+	}
+	if page.NewerCursor != nil {
+		next := harness.LedgerList(t, l.s, r.cred, r.tenant, "limit", "3", "cursor", *page.NewerCursor)
+		harness.Equal(t, "the page toward the head", harness.LedgerSeqs(next.Events)[0], min(head, oldest+3))
+	}
+}
+
 // assertViewerReads checks the four ledger reads of the environment against the rows that may be read.
 func (l *ledgerReadSuite) assertViewerReads(t *testing.T, r readTenant, limit string, readable, hidden []harness.EventRow) {
 	t.Helper()
@@ -317,6 +333,13 @@ func (l *ledgerReadSuite) viewerHides(t *testing.T) {
 	// a window that ends at or before the retention start has no bucket
 	over := harness.LedgerTimelineOf(t, l.s, r.cred, r.tenant, "from", harness.ISOText(floor.Add(-48*time.Hour)), "to", harness.ISOText(floor))
 	harness.Equal(t, "buckets of a window before the retention start", len(over.Buckets), 0)
+	harness.Equal(t, "from of that window is its to", [2]time.Time{over.From.UTC(), over.To.UTC()}, [2]time.Time{floor.UTC(), floor.UTC()})
+	// an at on an event received before the retention start (seq 3) starts at the oldest readable event (seq 4)
+	l.assertStartsAt(t, r, 3, 4, 5)
+	l.assertStartsAt(t, r, 1, 4, 5)
+	// an at above the head starts at the head, with no newer cursor
+	above := harness.LedgerList(t, l.s, r.cred, r.tenant, "at", "99", "limit", "1")
+	harness.Equal(t, "page at above the head", [2]any{harness.LedgerSeqs(above.Events), above.NewerCursor}, [2]any{[]int{5}, (*string)(nil)})
 }
 
 func (l *ledgerReadSuite) viewerFloor(t *testing.T) {
@@ -347,12 +370,10 @@ func (l *ledgerReadSuite) viewerFloor(t *testing.T) {
 	harness.Equal(t, "head", page.Head, harness.LedgerHead{Seq: rows[len(rows)-1].Seq, Hash: &rows[len(rows)-1].Hash})
 	oldest := harness.OK[harness.LedgerEvent](t, harness.Get(t, l.s, r.cred, harness.LedgerPath(tenant, fmt.Sprintf("events/%d", boundary.Seq+1))))
 	harness.Equal(t, "the event above the floor links to the floor", oldest.PrevHash, &boundary.Hash)
-	// an at on the floor reads nothing at or below it
-	for _, ev := range harness.LedgerList(t, l.s, r.cred, tenant, "at", fmt.Sprint(boundary.Seq), "limit", "100").Events {
-		if ev.Seq <= boundary.Seq {
-			t.Errorf("seq %d at or below the stored floor %d is listed", ev.Seq, boundary.Seq)
-		}
-	}
+	// an at on or below the stored floor, or on an event before the retention start, starts at the oldest readable event
+	head := rows[len(rows)-1].Seq
+	l.assertStartsAt(t, r, boundary.Seq, boundary.Seq+1, head)
+	l.assertStartsAt(t, r, 1, boundary.Seq+1, head)
 	_, tl := l.timelineTotal(t, r)
 	harness.Equal(t, "floor of the timeline", tl.Floor, page.Floor)
 }
