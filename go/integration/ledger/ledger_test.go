@@ -42,6 +42,7 @@ func TestLedger(t *testing.T) {
 		t.Run("answers 404 and 400 for the seq and the hash that no event matches", l.getFailures)
 		t.Run("returns a tombstone as redacted, with no trace, span or refs", l.tombstone)
 		t.Run("gives a span event the refs of the Traces read of the same span", l.refs)
+		t.Run("opens with getLedgerEvent the span of every ledgerSeq of listSpans, getTrace and a span link of getTurn", l.spanLedgerSeq)
 		t.Run("counts the events of every kind per bucket of the window", l.timeline)
 		t.Run("builds exact buckets for a window from year 1 to 9999 and for a window of a few milliseconds", l.timelineEdges)
 		t.Run("answers 400 for a timeline without from or to, with bad values and out of the buckets range", l.timelineInvalid)
@@ -715,6 +716,77 @@ func (l *ledgerSuite) refs(t *testing.T) {
 		harness.Equal(t, "refs of the span event as the Traces read gives them",
 			[4]any{event.TraceID, event.SpanID, event.TraceRef, event.SpanRef},
 			[4]any{row.TraceID, row.SpanID, &span.TraceRef, &span.SpanRef})
+	}
+}
+
+// spanSeqRead is the part of a span of listSpans and getTrace that the ledgerSeq tests read.
+type spanSeqRead struct {
+	TraceID   string `json:"traceId"`
+	SpanID    string `json:"spanId"`
+	TraceRef  string `json:"traceRef"`
+	LedgerSeq int    `json:"ledgerSeq"`
+}
+
+// spanLedgerSeq: the ledgerSeq of each span of listSpans and getTrace, and of the span link of getTurn, is >= 1 and
+// opens in getLedgerEvent the event of that same trace and span.
+func (l *ledgerSuite) spanLedgerSeq(t *testing.T) {
+	tenant := harness.IngestFixture(t, l.s, "ctxobs", harness.IngestOptions{})
+	cred := harness.OwnerCredential(t, tenant)
+	opens := func(what string, seq int, traceID, spanID string) {
+		t.Helper()
+		if seq < 1 {
+			t.Fatalf("%s: ledgerSeq %d, want >= 1", what, seq)
+		}
+		event := harness.OK[harness.LedgerEvent](t, harness.Get(t, l.s, cred, harness.LedgerPath(tenant, fmt.Sprintf("events/%d", seq))))
+		harness.Equal(t, what+": the event of its ledgerSeq", [3]any{event.Kind, harness.Deref(t, event.TraceID, "trace id"), harness.Deref(t, event.SpanID, "span id")},
+			[3]any{"span", traceID, spanID})
+	}
+
+	now := time.Now()
+	window := "from=" + harness.ISOText(now.Add(-time.Hour)) + "&to=" + harness.ISOText(now.Add(time.Hour))
+	spans := harness.Paged[spanSeqRead](t, l.s, cred, tenant.API()+"/spans?limit=100&"+window)
+	if len(spans) == 0 {
+		t.Fatal("listSpans returned no span")
+	}
+	seqOf := map[string]int{}
+	traces := map[string]string{}
+	for _, span := range spans {
+		opens("listSpans span "+span.SpanID, span.LedgerSeq, span.TraceID, span.SpanID)
+		seqOf[span.TraceID+"-"+span.SpanID] = span.LedgerSeq
+		traces[span.TraceRef] = span.TraceID
+	}
+
+	for traceRef, traceID := range traces {
+		detail := harness.OK[struct {
+			Spans []spanSeqRead `json:"spans"`
+		}](t, harness.Get(t, l.s, cred, tenant.API()+"/traces/"+traceRef))
+		for _, span := range detail.Spans {
+			opens("getTrace span "+span.SpanID, span.LedgerSeq, traceID, span.SpanID)
+			harness.Equal(t, "getTrace and listSpans give the same ledgerSeq", span.LedgerSeq, seqOf[traceID+"-"+span.SpanID])
+		}
+	}
+
+	// getTurn carries a span link; a turn is read by its trace and span ids, and a span that is no turn answers 404.
+	turns := 0
+	for _, span := range spans {
+		r := harness.Get(t, l.s, cred, tenant.API()+"/turns/"+span.TraceID+"-"+span.SpanID)
+		if r.Status == http.StatusNotFound {
+			continue
+		}
+		turn := harness.OK[struct {
+			Span struct {
+				LedgerSeq *int `json:"ledgerSeq"`
+			} `json:"span"`
+		}](t, r)
+		turns++
+		if turn.Span.LedgerSeq == nil {
+			t.Fatalf("getTurn %s-%s: span link without ledgerSeq", span.TraceID, span.SpanID)
+		}
+		opens("getTurn span link "+span.SpanID, *turn.Span.LedgerSeq, span.TraceID, span.SpanID)
+		harness.Equal(t, "the span link and listSpans give the same ledgerSeq", *turn.Span.LedgerSeq, span.LedgerSeq)
+	}
+	if turns == 0 {
+		t.Fatal("no span of the fixture is a turn: getTurn gave no span link")
 	}
 }
 
