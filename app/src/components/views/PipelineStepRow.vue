@@ -19,6 +19,7 @@ import { displayName, turnLabel } from "#shared/display-name";
 import OperationLine from "@/components/views/OperationLine.vue";
 import { formatClock, formatSpan } from "@/lib/format";
 import { countsText } from "@/lib/pipeline-steps";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import type { AnalyticsStepView as StepView } from "@/generated/api/types.gen";
 
@@ -196,6 +197,11 @@ const declared = (s: StepView): [string, string][] =>
           data-testid="step-span-link"
           >View span</RouterLink
         >
+        <LedgerSeqLink
+          :seq="step.span.ledgerSeq"
+          testid="step-ledger-link"
+          class="ml-3"
+        />
       </p>
       <dl
         v-if="declared(step).length > 0"

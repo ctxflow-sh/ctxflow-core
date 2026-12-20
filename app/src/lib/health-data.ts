@@ -8,6 +8,7 @@ import type { Figure } from "@/lib/figure";
 import { displayName } from "#shared/display-name";
 import { formatDateTime, formatRatio, formatSeconds, plural } from "./format";
 import { NOT_THROUGH_HINT } from "./pipeline-list";
+import { ledgerTo } from "./trace-links";
 import type { StateTone } from "./state-tone";
 import type {
   AnalyticsPipelineLastRun as PipelineLastRun,
@@ -66,6 +67,8 @@ interface KpiLinks {
   range: { from: string; to: string };
   pathOf: (segment: string) => string;
   keysHref: string;
+  /** Seq of the last event of the ledger; null when it is not known or the chain is empty. */
+  ledgerHeadSeq: number | null;
 }
 
 const NO_VALUE = "—";
@@ -188,7 +191,13 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           ? ingest.rejections.reason
           : "No key has a rejection on record.",
       note: null,
-      more: null,
+      more:
+        links.ledgerHeadSeq === null
+          ? null
+          : {
+              text: `Last event in the ledger (#${links.ledgerHeadSeq})`,
+              to: ledgerTo(pathOf, { seq: links.ledgerHeadSeq }),
+            },
     },
     {
       id: "pipelines",

@@ -10,6 +10,7 @@
 import { ref, watch, nextTick, useId } from "vue";
 import { ArrowRight, ChevronRight } from "@lucide/vue";
 import { DECLARED_SOURCE_HASH, DECLARED_SOURCE_ID } from "#shared/agent-read";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
@@ -293,12 +294,33 @@ watch(
           class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground"
         >
           <div
-            v-if="r.item.lineage.evidenceIds.length > 0"
+            v-for="[label, ids, testid] in [
+              ['Evidence', r.item.lineage.evidenceIds, 'chunk-evidence'],
+              [
+                'Index events',
+                r.item.lineage.indexEventIds,
+                'chunk-index-events',
+              ],
+              [
+                'Source events',
+                r.item.lineage.sourceEventIds,
+                'chunk-source-events',
+              ],
+            ] as const"
+            v-show="ids.length > 0"
+            :key="label"
             class="flex gap-1.5"
+            :data-testid="testid"
           >
-            <dt>Evidence</dt>
-            <dd class="font-mono text-foreground">
-              {{ r.item.lineage.evidenceIds.join(", ") }}
+            <dt>{{ label }}</dt>
+            <dd class="flex flex-wrap gap-x-2 font-mono">
+              <LedgerSeqLink
+                v-for="id in ids"
+                :key="id"
+                :seq="id"
+                :label="`#${id}`"
+                testid="chunk-ledger-link"
+              />
             </dd>
           </div>
           <div class="flex min-w-0 items-center gap-1.5">

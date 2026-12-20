@@ -48,7 +48,10 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import { Button } from "@/components/ui/button";
 import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
 import ViewHeader from "@/components/views/ViewHeader.vue";
-import { getEnvironmentHealthOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import {
+  getEnvironmentHealthOptions,
+  listLedgerEventsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 import type { AnalyticsRatio as Ratio } from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
@@ -65,6 +68,19 @@ const {
       path: { environmentId: env.environmentId },
       query: { ...env.range.value },
     }),
+});
+// The head of the ledger, for the link to its last event: apart from the figures, a failed read only hides the link.
+const { data: ledgerPage } = useWindowRead(reads, {
+  query: () =>
+    listLedgerEventsOptions({
+      path: { environmentId: env.environmentId },
+      query: { limit: 1 },
+    }),
+  secondary: true,
+});
+const ledgerHeadSeq = computed(() => {
+  const seq = ledgerPage.value?.head.seq ?? 0;
+  return seq > 0 ? seq : null;
 });
 const loading = useViewLoading(reads);
 env.refreshWhenReady(refresh);
@@ -88,6 +104,7 @@ const groups = computed(() =>
         range: range.value,
         pathOf: env.pathOf,
         keysHref: env.keysHref,
+        ledgerHeadSeq: ledgerHeadSeq.value,
       })
     : [],
 );
