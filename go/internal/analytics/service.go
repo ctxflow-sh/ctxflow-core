@@ -24,6 +24,8 @@ func NewService(pool *db.Pool) *Service {
 // Range is the window of a view: `from` inclusive, `to` exclusive.
 type Range struct {
 	From, To time.Time
+	// Defaulted is true when the caller left a bound out and the API filled it.
+	Defaulted bool
 }
 
 // Page is a page of a keyset or offset list: its size and the cursor of the previous page.
@@ -66,7 +68,7 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 			return err
 		}
 		out = IndexHealth{
-			EnvironmentID: env.EnvironmentID, AsOf: wire.ISO(r.To), Range: windowRange(&r.From, &r.To),
+			EnvironmentID: env.EnvironmentID, AsOf: wire.ISO(r.To), Range: windowRange(&r.From, &r.To, r.Defaulted),
 			IDStability: idStabilityFigure(), Lag: lagFigure(present, pipeline),
 		}
 		if noIndex := missingWhy([]Signal{SignalIndexWrites}, present); noIndex != nil {
@@ -135,7 +137,7 @@ func readSources(ctx context.Context, tx db.TenantTx, env db.Environment, r Rang
 	if cursor != nil {
 		asOf, offset = cursor.AsOf, cursor.Offset
 	}
-	out := SourceFreshness{EnvironmentID: env.EnvironmentID, Range: windowRange(&r.From, &r.To), Sort: "deleted_indexed_first", Items: []SourceRow{}}
+	out := SourceFreshness{EnvironmentID: env.EnvironmentID, Range: windowRange(&r.From, &r.To, r.Defaulted), Sort: "deleted_indexed_first", Items: []SourceRow{}}
 	if noSource := missingWhy([]Signal{SignalSourceReads}, present); noSource != nil {
 		out.Totals = SourcesTotals{
 			Observed: na[int](*noSource), ChangedInRange: na[int](*noSource),
@@ -183,7 +185,7 @@ func (s *Service) RecordsRead(ctx context.Context, c tenant.Context, environment
 		if err != nil {
 			return err
 		}
-		defaulted := wire.ISO(from) != wire.ISO(r.From)
+		defaulted := r.Defaulted || wire.ISO(from) != wire.ISO(r.From)
 		out = RecordsRead{
 			EnvironmentID: env.EnvironmentID, Range: appliedRange(&from, &to, defaulted, ""),
 			Items: make([]RecordSourceRow, 0, len(rows)), NextCursor: nextOffsetCursor(len(rows), p.Limit, offset, asOf),
@@ -244,7 +246,7 @@ func (s *Service) Delivered(ctx context.Context, c tenant.Context, environmentID
 
 // deliveredIn is Delivered over the snapshot of tx.
 func deliveredIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (Delivered, error) {
-	out := Delivered{EnvironmentID: env.EnvironmentID, Range: windowRange(&r.From, &r.To)}
+	out := Delivered{EnvironmentID: env.EnvironmentID, Range: windowRange(&r.From, &r.To, r.Defaulted)}
 	present, err := loadSignals(ctx, tx, env)
 	if err != nil {
 		return out, err

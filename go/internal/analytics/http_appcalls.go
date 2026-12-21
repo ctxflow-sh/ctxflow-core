@@ -46,9 +46,9 @@ func (in *appCallRowsInput) key() appCallGroupKey {
 func registerAppCalls(a *api.API, svc *Service) {
 	registerRead(a, dataTag, "listAppCallGroups", "data/app-calls", "App calls grouped by service, protocol, host and route",
 		"The HTTP, database and MCP calls of traces with no turn, grouped by service, protocol, host and route template with counts, "+
-			"median and p95. `from` and `to` are required (at most 30 days apart). Never content: no query, SQL, arguments or results.", true,
+			"median and p95. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. Never content: no query, SQL, arguments or results. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.", true,
 		func(ctx context.Context, t guard.Tenant, in *appCallsInput) (*appCallsOutput, error) {
-			if err := in.checkWindow(); err != nil {
+			if err := svc.offsetRange(&in.RangeQuery, in.Offset); err != nil {
 				return nil, err
 			}
 			out, err := svc.AppCalls(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.Offset)
@@ -56,12 +56,13 @@ func registerAppCalls(a *api.API, svc *Service) {
 		})
 	registerRead(a, dataTag, "listAppCalls", "data/app-calls/calls", "The calls of one app-call group",
 		"The group is named by service, protocol, host and template (an absent key is null), newest first, paginated with a cursor. "+
-			"`from` and `to` are required.", false,
+			"Without `from` and `to` the window is the last 24 hours.", false,
 		func(ctx context.Context, t guard.Tenant, in *appCallRowsInput) (*appCallRowsOutput, error) {
-			if err := in.checkWindow(); err != nil {
+			if err := svc.cappedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
 			out, err := svc.AppCallRows(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.key(), in.Transport.IsSet, in.page())
+			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &appCallRowsOutput{Body: out}, err
 		})
 }

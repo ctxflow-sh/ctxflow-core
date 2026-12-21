@@ -4200,9 +4200,9 @@ export type ListActionCallsData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         agent?: string;
         user?: string;
         unattributed?: boolean;
@@ -4235,9 +4235,9 @@ export type ListToolStatsData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         agent?: string;
         offset?: number;
     };
@@ -4268,8 +4268,8 @@ export type ListToolTargetsData = {
         environmentId: string;
     };
     query: {
-        from: string;
-        to: string;
+        from?: string;
+        to?: string;
         agent?: string;
         toolName: string;
         offset?: number;
@@ -4301,9 +4301,9 @@ export type ListActionUsersData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         agent?: string;
         limit?: number;
         cursor?: string;
@@ -4334,9 +4334,9 @@ export type ListEnvironmentAgentsData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
     };
     url: '/environments/{environmentId}/agents';
 };
@@ -4418,9 +4418,9 @@ export type ListConversationsData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         agent?: string;
         user?: string;
         dateMode?: 'started' | 'active';
@@ -4455,9 +4455,9 @@ export type GetConversationIssueCountsData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         agent?: string;
         user?: string;
         dateMode?: 'started' | 'active';
@@ -4520,9 +4520,9 @@ export type ListAppCallGroupsData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         offset?: number;
     };
     url: '/environments/{environmentId}/data/app-calls';
@@ -4552,8 +4552,8 @@ export type ListAppCallsData = {
         environmentId: string;
     };
     query: {
-        from: string;
-        to: string;
+        from?: string;
+        to?: string;
         limit?: number;
         cursor?: string;
         protocol: 'http' | 'db' | 'mcp';
@@ -4588,9 +4588,9 @@ export type GetDeliveredContextData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
     };
     url: '/environments/{environmentId}/data/delivered';
 };
@@ -4618,9 +4618,9 @@ export type GetIndexHealthData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
     };
     url: '/environments/{environmentId}/data/index-health';
 };
@@ -4648,9 +4648,9 @@ export type GetNeverRetrievedData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         limit?: number;
         cursor?: string;
         level?: 'documents' | 'chunks';
@@ -4713,9 +4713,9 @@ export type ListRecordVersionsData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         limit?: number;
         cursor?: string;
         source?: string;
@@ -4746,9 +4746,9 @@ export type GetRecordsReadData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         limit?: number;
         cursor?: string;
     };
@@ -4778,9 +4778,9 @@ export type GetSourceFreshnessData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         limit?: number;
         cursor?: string;
     };
@@ -4810,9 +4810,9 @@ export type GetEnvironmentHealthData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
     };
     url: '/environments/{environmentId}/health';
 };
@@ -5045,9 +5045,9 @@ export type GetEnvironmentMetricsData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         agent?: string;
     };
     url: '/environments/{environmentId}/metrics';
@@ -5076,9 +5076,9 @@ export type ListOmissionsData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         agent?: string;
         kind?: 'no_retrieval' | 'tool_failed' | 'retrieval_failed' | 'stale_context';
         limit?: number;
@@ -5110,9 +5110,9 @@ export type GetOmissionSummaryData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         agent?: string;
     };
     url: '/environments/{environmentId}/omissions/summary';
@@ -5141,9 +5141,9 @@ export type ListPipelineRunsData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         agent?: string;
         status?: 'failed' | 'ok';
         q?: string;

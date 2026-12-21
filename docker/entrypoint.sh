@@ -4,7 +4,10 @@
 #                    migrations first (needs CTXFLOW_DATABASE_MIGRATION_URL)
 #   migrate          apply the migrations as the owner role (CTXFLOW_DATABASE_MIGRATION_URL)
 #   rebuild          project the ledger into span again (CTXFLOW_DATABASE_URL, app role); options: see `rebuild --help`
+#   setup            first admin, organization, project, keys and sample data without a browser (CTXFLOW_DATABASE_URL,
+#                    CTXFLOW_BASE_URL); options: see `setup --help`
 #   bootstrap-roles  create the five roles (CTXFLOW_ADMIN_URL, CTXFLOW_OWNER_PASSWORD, CTXFLOW_APP_PASSWORD)
+#   --help | -h | help  print this list of commands
 #
 # CTXFLOW_UPGRADE_MODE: auto | schema-manual | manual. Only `serve` reads it.
 set -eu
@@ -44,6 +47,20 @@ case "$cmd" in
     ;;
   migrate) exec ctxflow migrate "$@" ;;
   rebuild) exec ctxflow span rebuild "$@" ;;
+  setup) exec ctxflow setup "$@" ;;
+  --help | -h | help)
+    cat <<'EOF_HELP'
+image commands (first argument; none means serve):
+  serve            start the server (applies the migrations first in the default upgrade mode)
+  migrate          apply the migrations as the owner role
+  rebuild          project the ledger into span again
+  setup            first admin, organization, project, keys and sample data, no browser
+  bootstrap-roles  create the database roles
+  help             print this text
+
+EOF_HELP
+    exec ctxflow help
+    ;;
   bootstrap-roles) exec sh /app/tools/01-roles.sh "$@" ;;
   *) exec "$cmd" "$@" ;;
 esac
