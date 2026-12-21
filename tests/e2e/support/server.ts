@@ -66,6 +66,8 @@ export function builtServerEnv(
     CTXFLOW_BASE_URL: `http://127.0.0.1:${port}`,
     CTXFLOW_MAIL_TRANSPORT: "log",
     CTXFLOW_AUTH_METHODS: "magic-link",
+    // The test database is migrated by the harness: the server must not migrate at start.
+    CTXFLOW_UPGRADE_MODE: "manual",
     ...extraEnv,
   };
 }

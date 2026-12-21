@@ -1,0 +1,133 @@
+# Install without Docker
+
+One binary and a PostgreSQL are a complete install: the binary holds the server, the web app, the migrations and the command that creates the database roles. This guide installs a release binary on a Linux server. The binaries for macOS and Windows (amd64 and arm64) run the same commands, but the service example below is for Linux (systemd); use `launchd` or a Windows service manager there. For the compose stack with Postgres, TLS and backups included, see [README.md](README.md).
+
+## Requirements
+
+- **PostgreSQL 16+** (17 recommended), reachable from the server, on a direct connection (not a transaction-mode pooler). An admin user that is a superuser, or (non-superuser, as on many managed providers) has `CREATEROLE`, `CREATEDB` and `BYPASSRLS`: see [README.md](README.md), "External (managed) Postgres". The admin is needed once, for `bootstrap-roles`.
+- **SMTP** for sign-in links and invitations, or password sign-in only: [README.md](README.md), "Requirements".
+- A reverse proxy with TLS in front of the server (below).
+
+## Install
+
+Download the archive of your platform from the [release](https://github.com/ctxflow-sh/ctxflow-core/releases) (`ctxflow_<version>_linux_amd64.tar.gz`, or `arm64`), check it against `SHA256SUMS`, and put the binary on the server:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+tar xzf ctxflow_<version>_linux_amd64.tar.gz
+sudo install -m 755 ctxflow /usr/local/bin/ctxflow
+ctxflow help
+```
+
+## Create the database and the roles
+
+Create the database, then run `bootstrap-roles` with the admin connection. It creates the five roles, gives the passwords, hands the database to the owner role `ctxflow`, and checks the end state, all in one transaction. It is safe to run again.
+
+```sh
+openssl rand -hex 24   # once for CTXFLOW_OWNER_PASSWORD, once for CTXFLOW_APP_PASSWORD (URL-safe)
+psql -h <host> -U <admin> -d postgres -c 'CREATE DATABASE ctxflow'
+CTXFLOW_ADMIN_URL=postgres://<admin>:<admin password>@<host>:5432/ctxflow \
+CTXFLOW_OWNER_PASSWORD=<owner password> CTXFLOW_APP_PASSWORD=<app password> \
+  ctxflow bootstrap-roles
+```
+
+(Another way to give the admin connection, which keeps its password out of the command line: the libpq variables `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`. A database with another name: also set `CTXFLOW_DB`. `ctxflow bootstrap-roles --help` lists the variables.) What the command does and requires: [../README.md](../README.md), "Run in production" and "Database roles".
+
+## Configure
+
+Put the settings in `/etc/ctxflow/ctxflow.env`, readable only by the service user (mode 600). The file is `KEY=value`, one per line, with no quotes and no `export`; percent-encode special characters in URLs. [`.env.example`](.env.example) lists every variable with its meaning (the `CTXFLOW_DB_*`, `CTXFLOW_DOMAIN` and backup settings are only for the compose stack); the full reference is [../README.md](../README.md), "Configuration". The minimum:
+
+```sh
+HOST=127.0.0.1
+PORT=3000
+CTXFLOW_BASE_URL=https://ctxflow.example.com
+CTXFLOW_AUTH_SECRET=<openssl rand -base64 32>
+CTXFLOW_DATABASE_URL=postgres://ctxflow_app:<app password>@<host>:5432/ctxflow?sslmode=require
+# The owner role, used only by the migration at start (the default CTXFLOW_UPGRADE_MODE=auto).
+CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow?sslmode=require
+CTXFLOW_SMTP_URL=smtps://user:pass@smtp.example.com:465
+CTXFLOW_MAIL_FROM=ctxflow@example.com
+# Behind the proxy below: the header it sets with the client address.
+CTXFLOW_TRUSTED_IP_HEADER=x-real-ip
+```
+
+## Run the migrations
+
+In the default `auto` mode `ctxflow serve` applies the pending migrations before it starts, so there is nothing else to run. To migrate by hand (`CTXFLOW_UPGRADE_MODE=schema-manual`), run `ctxflow migrate` with `CTXFLOW_DATABASE_MIGRATION_URL` set (`ctxflow migrate status` shows where the database is). The modes: [../README.md](../README.md), "Upgrades".
+
+## Run as a service (Linux, systemd)
+
+```sh
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin ctxflow
+sudo install -d -m 750 -o root -g ctxflow /etc/ctxflow
+sudo install -m 600 -o ctxflow -g ctxflow ctxflow.env /etc/ctxflow/ctxflow.env
+```
+
+`/etc/systemd/system/ctxflow.service`:
+
+```ini
+[Unit]
+Description=ctxflow
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=ctxflow
+Group=ctxflow
+EnvironmentFile=/etc/ctxflow/ctxflow.env
+ExecStart=/usr/local/bin/ctxflow serve
+Restart=on-failure
+RestartSec=5
+# Time for the server to finish the requests in flight (it waits up to 25 s) before systemd kills it.
+TimeoutStopSec=40
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+sudo systemctl daemon-reload && sudo systemctl enable --now ctxflow
+journalctl -u ctxflow -f                 # one JSON object per line
+curl -s http://127.0.0.1:3000/api/v1/health
+```
+
+A failed migration makes the service exit; systemd starts it again and it retries (each migration is one transaction, so that is safe). Without a first user, `ctxflow setup` prepares an instance with no browser: [../README.md](../README.md), "Run in production".
+
+## TLS with a reverse proxy
+
+The server speaks plain HTTP. Put a proxy in front and publish only its ports. With Caddy (automatic certificates), `/etc/caddy/Caddyfile`, taken from [`Caddyfile.direct`](Caddyfile.direct) of this kit:
+
+```caddy
+ctxflow.example.com {
+	encode zstd gzip
+	request_body {
+		max_size 8MB
+	}
+	reverse_proxy 127.0.0.1:3000 {
+		# Replaces any client-sent value; the server reads it through CTXFLOW_TRUSTED_IP_HEADER=x-real-ip.
+		header_up X-Real-IP {remote_host}
+	}
+}
+```
+
+DNS must point to the server and ports 80 and 443 must be open. Behind Cloudflare: [README.md](README.md), "DNS and TLS on Cloudflare".
+
+## Backups
+
+Back up the database with `pg_dump`; which role must dump and why, what a backup does not hold (the roles, the env file, `CTXFLOW_AUTH_SECRET`) and how to restore: [README.md](README.md), "Backups" and "Restore". Keep `/etc/ctxflow/ctxflow.env` in a password manager: a restore needs the same secrets. The scheduled upload to S3 is part of the compose stack only; on a binary install run `pg_dump` from cron or your provider's backups.
+
+## Upgrade
+
+Read the release notes (`CHANGELOG.md`) and take a backup first: migrations do not go backwards. Then replace the binary and restart; in `auto` mode the new version migrates the database before it starts.
+
+```sh
+tar xzf ctxflow_<new version>_linux_amd64.tar.gz
+sudo install -m 755 ctxflow /usr/local/bin/ctxflow
+sudo systemctl restart ctxflow
+```
+
+When a release adds a role, its notes say so: run `ctxflow bootstrap-roles` again before the restart (it is safe to repeat). More on what to expect, and on rolling back: [README.md](README.md), "Upgrade" and "Roll back".

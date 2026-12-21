@@ -1,6 +1,6 @@
 # Deploy ctxflow
 
-A provider-neutral stack for one server: Caddy (automatic TLS) -> core -> Postgres, a daily backup to S3-compatible storage, and a restore command. Only Caddy publishes ports (80 and 443).
+A provider-neutral stack for one server: Caddy (automatic TLS) -> core -> Postgres, a daily backup to S3-compatible storage, and a restore command. Only Caddy publishes ports (80 and 443). Without Docker (one binary and a PostgreSQL): [binary.md](binary.md).
 
 This is the ctxflow side only. Your users install nothing else in their network to send data: the ctxflow SDK in their agent and ingestion sends straight to this server, and the ctxflow collector is optional (third-party instrumentation). There is no worker or observer to run: ctxflow never connects to their index or document store.
 
@@ -206,7 +206,7 @@ docker compose logs -f backup
 
 ### Restore
 
-`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing) and runs `ANALYZE` (a restored database has no planner statistics until it does). It refuses a database that already has tables. The target is `CTXFLOW_RESTORE_DB` (default: the scratch database `ctxflow_restore`, not production). To restore into production, stop `core` first and set `CTXFLOW_RESTORE_DB=ctxflow` on an empty database (see Roll back). `--no-deps` keeps compose from starting other services; it is a habit here, not a requirement.
+`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same SQL as `bootstrap-roles`), loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing) and runs `ANALYZE` (a restored database has no planner statistics until it does). It refuses a database that already has tables. The target is `CTXFLOW_RESTORE_DB` (default: the scratch database `ctxflow_restore`, not production). To restore into production, stop `core` first and set `CTXFLOW_RESTORE_DB=ctxflow` on an empty database (see Roll back). `--no-deps` keeps compose from starting other services; it is a habit here, not a requirement.
 
 The `restore` service (profile `tools`, never started by `up`) holds the role passwords. The age private key goes in on stdin from **your machine**; it is never stored on the server:
 

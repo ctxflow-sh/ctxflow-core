@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# ctxflow-core image: the Go core (one static binary, web app embedded). Commands: (default) serve (migrates first in the default `auto` upgrade mode), `migrate`, `rebuild`, `bootstrap-roles` (see docker/entrypoint.sh).
+# ctxflow-core image: the Go core (one static binary, web app embedded). Commands: (default) serve (migrates first in the default `auto` upgrade mode), `migrate`, `rebuild`, `setup`, `bootstrap-roles` (see docker/entrypoint.sh).
 ARG NODE_VERSION=24
 ARG GO_VERSION=1.27
 
@@ -40,17 +40,14 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
  && cd tools/notices \
  && go run . -binary /out/ctxflow -maps /maps -npm-root /npm -licenses /src/licenses -out /out/THIRD_PARTY_NOTICES.txt
 
-# Alpine, not distroless: `bootstrap-roles` is a shell script that runs psql, and the compose healthcheck uses busybox wget.
+# Alpine, not distroless: the entrypoint is a shell script and the compose healthcheck uses busybox wget.
 FROM alpine:3.23
-# psql runs the roles script.
-RUN apk add --no-cache postgresql-client \
- && adduser -D -u 10001 ctxflow \
+RUN adduser -D -u 10001 ctxflow \
  && mkdir /licenses && apk list --installed > /licenses/apk-packages.txt
-# `auto`: the server start applies the migrations first (docker/entrypoint.sh).
+# `auto`: the server start applies the migrations first (`ctxflow serve`, the default of the binary too).
 ENV HOST=0.0.0.0 PORT=3000 CTXFLOW_UPGRADE_MODE=auto
 WORKDIR /app
 COPY --from=build /out/ctxflow /usr/local/bin/ctxflow
-COPY docker/initdb/01-roles.sh /app/tools/01-roles.sh
 COPY --from=build /out/THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt
 COPY LICENSE /licenses/LICENSE
 COPY ee/LICENSE /licenses/ee/LICENSE
