@@ -56,7 +56,6 @@ The schema is managed with [goose](https://github.com/pressly/goose), embedded i
 All commands read `CTXFLOW_DATABASE_MIGRATION_URL`, the URL of the owner role `ctxflow`.
 
 - **New database.** Create the roles first (`docker/initdb/01-roles.sh`, or `bootstrap-roles` in the image), then `ctxflow migrate`. The baseline stops with a clear message when it does not run as `ctxflow` or a role is missing.
-- **Databases from before 0.7.** The Go core only knows goose. `ctxflow migrate` does not convert a database that an earlier release migrated: that path is not supported here.
 - **Direct connection.** Use a direct Postgres connection, not a transaction-mode pooler (pgbouncer, or a provider's pooled connection URL): the advisory lock that serializes migrators is a session lock and has to live for the whole run. A second `ctxflow migrate up` waits (up to 5 minutes) and then finds nothing to do.
 - **Timeouts.** Every migration connection has `lock_timeout = 10s`, A `NO TRANSACTION` file that has to wait longer starts with `SET lock_timeout = 0;`.
 - **Version table.** `goose_db_version` is readable by `ctxflow_app` and nothing else (`migrate` revokes the default privileges of the owner on it).
