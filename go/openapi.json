@@ -23769,7 +23769,7 @@
     },
     "/environments/{environmentId}/ledger/timeline": {
       "get": {
-        "description": "The events received in `[from, to)`, counted in `buckets` buckets of equal width (whole milliseconds), oldest first; a window shorter than `buckets` milliseconds gets one bucket per millisecond. `from` is raised to the retention start when it is earlier. Every kind of event counts, and so do events of traces with a pending erasure: a count reveals no content.",
+        "description": "The events received in `[from, to)` (the last 24 hours when `from` and `to` are missing), counted in `buckets` buckets of equal width (whole milliseconds), oldest first; a window shorter than `buckets` milliseconds gets one bucket per millisecond. `from` is raised to the retention start when it is earlier. Every kind of event counts, and so do events of traces with a pending erasure: a count reveals no content.",
         "operationId": "getLedgerTimeline",
         "parameters": [
           {
@@ -23784,25 +23784,23 @@
             }
           },
           {
-            "description": "Start of the window, inclusive.",
+            "description": "Start of the window, inclusive. Defaults to 24 hours before the end of the window.",
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
-              "description": "Start of the window, inclusive.",
+              "description": "Start of the window, inclusive. Defaults to 24 hours before the end of the window.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
-            "description": "End of the window, exclusive.",
+            "description": "End of the window, exclusive. Defaults to now.",
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
-              "description": "End of the window, exclusive.",
+              "description": "End of the window, exclusive. Defaults to now.",
               "format": "date-time",
               "type": "string"
             }

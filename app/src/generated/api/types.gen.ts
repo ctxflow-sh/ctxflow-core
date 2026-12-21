@@ -4930,9 +4930,9 @@ export type GetLedgerTimelineData = {
     path: {
         environmentId: string;
     };
-    query: {
-        from: string;
-        to: string;
+    query?: {
+        from?: string;
+        to?: string;
         buckets?: number;
     };
     url: '/environments/{environmentId}/ledger/timeline';

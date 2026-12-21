@@ -9,6 +9,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
 // chainState is where the chain of an environment stands in one read.
@@ -263,7 +264,7 @@ func (s *Service) event(ctx context.Context, tenantID, limitProjectID, environme
 func (s *Service) Timeline(ctx context.Context, tenantID, limitProjectID, environmentID, fromText, toText string, buckets int) (Timeline, error) {
 	var out Timeline
 	err := s.readEnvironment(ctx, tenantID, limitProjectID, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment, c Context) error {
-		from, to, err := timelineWindow(fromText, toText)
+		from, to, err := timelineWindow(fromText, toText, s.now())
 		if err != nil {
 			return invalidRead(err)
 		}
@@ -286,14 +287,25 @@ func (s *Service) Timeline(ctx context.Context, tenantID, limitProjectID, enviro
 	return out, err
 }
 
-func timelineWindow(fromText, toText string) (from, to time.Time, err error) {
-	if from, err = ParseTime("from", fromText); err != nil {
+// timelineWindow is the window of a timeline: a missing to is now, a missing from is to minus the default window.
+func timelineWindow(fromText, toText string, now time.Time) (from, to time.Time, err error) {
+	fromAt, err := parseOptionalTime("from", fromText)
+	if err != nil {
 		return from, to, err
 	}
-	if to, err = ParseTime("to", toText); err != nil {
+	toAt, err := parseOptionalTime("to", toText)
+	if err != nil {
 		return from, to, err
 	}
-	return from, to, CheckWindow(&from, &to)
+	if toAt == nil {
+		t := now.UTC().Truncate(time.Microsecond)
+		toAt = &t
+	}
+	if fromAt == nil {
+		t := toAt.Add(-trace.DefaultWindow)
+		fromAt = &t
+	}
+	return *fromAt, *toAt, CheckWindow(fromAt, toAt)
 }
 
 // startAt is the range of a page that starts at seq at and goes to older events. An at before the readable part of

@@ -101,8 +101,8 @@ type hashInput struct {
 
 type timelineInput struct {
 	EnvironmentID string `path:"environmentId" minLength:"1" doc:"The environment."`
-	From          string `query:"from" required:"true" format:"date-time" doc:"Start of the window, inclusive."`
-	To            string `query:"to" required:"true" format:"date-time" doc:"End of the window, exclusive."`
+	From          string `query:"from" format:"date-time" doc:"Start of the window, inclusive. Defaults to 24 hours before the end of the window."`
+	To            string `query:"to" format:"date-time" doc:"End of the window, exclusive. Defaults to now."`
 	Buckets       int32  `query:"buckets" default:"100" minimum:"1" maximum:"500" doc:"Number of buckets of equal width."`
 }
 
@@ -213,7 +213,7 @@ func registerReads(a *api.API, s *Service) {
 
 	api.Register(a, readOperation("getLedgerTimeline", "/environments/{environmentId}/ledger/timeline",
 		"Event density of the evidence ledger of an environment",
-		"The events received in `[from, to)`, counted in `buckets` buckets of equal width (whole milliseconds), oldest first; a window shorter than `buckets` milliseconds gets one bucket per millisecond. `from` is raised to the "+
+		"The events received in `[from, to)` (the last 24 hours when `from` and `to` are missing), counted in `buckets` buckets of equal width (whole milliseconds), oldest first; a window shorter than `buckets` milliseconds gets one bucket per millisecond. `from` is raised to the "+
 			"retention start when it is earlier. Every kind of event counts, and so do events of traces with a pending erasure: a count "+
 			"reveals no content.",
 		"Use it to see when events were received over a period, for example to pick a time to browse from."),

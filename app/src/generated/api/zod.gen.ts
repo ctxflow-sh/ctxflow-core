@@ -4152,8 +4152,8 @@ export const zGetLedgerTimelinePath = z.object({
 });
 
 export const zGetLedgerTimelineQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     buckets: z.int().gte(1).lte(500).optional().default(100)
 });
 
