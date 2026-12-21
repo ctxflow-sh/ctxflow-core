@@ -21,6 +21,8 @@ one-shot, before core: bootstrap-roles (core migrates at its start)
 
 ## First deploy
 
+You can take the kit from the asset `ctxflow-deploy_<version>.tar.gz` of the [release](https://github.com/ctxflow-sh/ctxflow-core/releases) instead of a clone: `tar xzf` it, `cd ctxflow-deploy-<version>` and continue at `cp .env.example .env`.
+
 ```sh
 git clone <the ctxflow-core repository> && cd ctxflow-core
 git checkout v0.1.0        # the release tag you deploy: the kit and the image must be the same version
