@@ -4,6 +4,51 @@ Release notes for the product are on the product changelog page of the docs site
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
+### Added
+
+- **One Go binary.** The server is `ctxflow` (source in `go/`: HTTP with huma and chi, services, repos with sqlc and jet, goose migrations) and it embeds the web app. It replaces the TypeScript server. The HTTP API, the OTLP ingest and the database are the same; the schema is now owned by goose migrations (`go/migrations`). Commands: `serve`, `migrate` (`up`, `status`), `span rebuild`, `sweep`, `oauth-client`, `setup`, `openapi`. The image is Go only and runs as a non-root user.
+- **Self-hosted sign-in.** `CTXFLOW_AUTH_METHODS` (`password`, `magic-link`) picks the sign-in methods; unset means both when mail is configured and `password` alone when it is not, and an invalid value stops the server at start. Mail is optional. Password sign-in takes 12 to 128 characters and gives one error for every wrong-credentials case; a password change revokes the other sessions. Sign-up with a password is closed except `POST /api/v1/auth/setup` (empty instance, an email of `CTXFLOW_INSTANCE_ADMINS`) and `POST /api/v1/auth/join` (a pending invitation for that email). A public `/setup` page creates the first administrator, and `/accept-invitation/:id` lets an invited person create the account. Every pending invitation has a copy-link action, and the link is shown after inviting when no mail is sent.
+- **Self-hosted upgrades.** `CTXFLOW_UPGRADE_MODE` is `auto` (image default: `serve` applies the migrations first and needs `CTXFLOW_DATABASE_MIGRATION_URL`), `schema-manual` or `manual`. `serve` stops with the `migrate` command to run when the schema is older than the build, and only warns when it is newer. In `auto` and `schema-manual` the server rebuilds `span` in the background after start; instance admins see a banner while `GET /api/v1/rebuild` reports pending chains. The kit loses its one-shot `migrate` service. `migrate` runs `ANALYZE` after it applied migrations.
+- **`ctxflow setup`.** Creates the first administrator (a generated password when none is given), an organization, a project with its three environments, an ingest key for Development and a project-limited viewer service key, without a browser. `--sample` loads sample data through the ingest path. `--json` prints one JSON object, with `error` and a stable `code` on failure. It refuses, and changes nothing, when the instance already has a user or password sign-in is off.
+- **`--help` and `help`** print the commands of the image and of the binary.
+- **Install without Docker.** `ctxflow bootstrap-roles` creates the five database roles in one transaction (the image no longer needs `psql` for it), and `ctxflow serve` applies the migrations first when `CTXFLOW_UPGRADE_MODE` is `auto`, now the default of the binary as it is of the image. With a PostgreSQL 16 or later, the binary alone is a complete install (`deploy/binary.md`).
+- **GitHub Releases.** Each release tag publishes the `ctxflow` binary for Linux, macOS and Windows (amd64 and arm64), the self-hosting kit `ctxflow-deploy_<version>.tar.gz` and `SHA256SUMS`, with the notes of this file. `make -C go release VERSION=X.Y.Z` builds the same assets locally. The kit's compose project is named `ctxflow` whatever its folder is called, so a newer kit extracted over the same folder keeps the data.
+- **Local trial.** `deploy/local/compose.yaml`: Postgres, role bootstrap and the core on `127.0.0.1` (`CTXFLOW_PORT`, default 3000), password sign-in only, with `docker compose run --rm core setup --sample --json`.
+- **Ledger viewer.** A Ledger page lists the events of an environment with their hashes and links to the previous event, looks an event up by hash, and shows a timeline of the chain. "View in ledger" sits next to every "Open in Traces" link; `ledgerSeq` is on span summaries and span links. Reads: `listLedgerEvents`, `getLedgerEvent`, `findLedgerEvent`, `getLedgerTimeline`; events below the retention floor or of a trace with a pending erasure are not readable. Chain verification runs in the background and can be resumed (`startLedgerVerification`, `getLedgerVerification`, `listLedgerVerifications`, also MCP tools), one active run per environment, limited by `CTXFLOW_LIMITS_VERIFY_PER_DAY` (default 20 per organization per UTC day). The synchronous `verifyEvidenceChain` is deprecated.
+- **Pipeline run page.** Built around the steps of the run: one node per step, nested boxes for contained steps, solid edges for data one step outputs and another takes, dotted edges for order. A panel lists the data, executions and spans of the run; selecting an item highlights its path. Reads `GET /pipelines/{runRef}/graph`, `/items` and `/items/path`. The run graph, the turn lineage and the provenance sheet share one canvas with pan, zoom, minimap and keyboard navigation.
+- **Demo agent project.** Onboarding offers a demo project with sample data, and a Chat demo page with a live Trace Explorer when the instance is connected to a demo agent. Projects carry `kind` (`standard` or `demo`; at most one demo project per organization).
+- **MCP Registry listing.** A release tag publishes the MCP server to the MCP Registry as `sh.ctxflow/mcp`.
+- **Community files.** `CONTRIBUTING.md`, `SECURITY.md`, the contributor license agreements (`cla/`), a front page in `README.md`, and a lefthook pre-commit hook for formatting and linting staged files.
+
+### Changed
+
+- **Analytics reads default to the last 24 hours.** `from` and `to` are optional on health, metrics, index health, never retrieved, omissions, records read, source freshness, tool and action calls, app calls, conversations, agents and pipeline runs: a missing `to` is now and a missing `from` is `to` minus 24 hours (the 30-day cap stays). A filled window is marked `defaulted`, and the next cursor carries it; bounds that differ from the cursor's window answer 400 on `cursor`. The reads that page by `offset` (tool stats, tool targets, app call groups) answer 400 on `offset` for a later page without `from` and `to`.
+- **Background sweeps start from activity, not from a cron.** `text:sweep`, `purge:sweep`, `ledger:sweep` and `auth:sweep` are claimed in the table `job_run` after a request with a session or credential that resolves, at most once an hour each; an idle instance wakes nothing, not even the database. `CTXFLOW_JOBS=off` stops claiming (run `ctxflow sweep` from an external scheduler). Retention no longer waits for a sweep: expired text reads as expired, and ledger reads are floored at the start of the UTC day of the retention window. A job takes its lock on a dedicated connection outside the app pool, so jobs started together cannot starve the pool.
+- **Environment variables.** `CTXFLOW_AUTH_SECRET` (auth secret) and `CTXFLOW_BASE_URL` (public URL, used for invitation links) are required. `CTXFLOW_DOMAIN` is required in the compose kit. `CTXFLOW_DB_STATEMENT_TIMEOUT` (default 60 s, `0` = off) and a 10 s wait for a pooled connection apply to requests; both answer 503 `UNAVAILABLE`. `CTXFLOW_JOBS_HISTORY_DAYS` (default 90) trims the history of finished background runs. `CTXFLOW_LICENSE_SERVER_URL` has no default.
+- **Account routes** (session, sign-in, sign-out, password, account deletion, organizations) are under `/api/v1/auth/**` and described in `go/openapi.json`. Emailed links, OAuth callbacks, `oauth2/*` and the JWKS stay under `/api/auth/**`. Session cookies are `ctxflow.session_token`, `ctxflow.dont_remember` and `ctxflow.oauth_state` (with the `__Secure-` prefix over HTTPS).
+- **Reads.** Data views (delivered, records, record versions, never retrieved) count only the latest version of a span. An invalid export query answers `400 VALIDATION`. JSON request bodies are strict: a wrong-typed value is `400 VALIDATION` (GET query parameters are still coerced). Service keys and personal tokens of a deleted organization answer `401`; a database outage during key verification answers `5xx`.
+- **Web app.** A compact, full-screen layout on every page: a 48 px context bar, panels, denser tables, traces and conversations with a split detail view whose state is in the URL, and navigation changes (Data received right after Health, Keys in the environment settings, "Usage" named "Context quality"). Figures state their unit and denominator, one chip group and one range picker replace three filter styles, and targets reach 24 px with a placeholder color that passes contrast. Pipeline run summaries carry `retriedSteps`.
+- **Compose kit.** The backup image takes `ctxflow` from the core image of the same version and runs `bootstrap-roles` on restore. Postgres and Caddy are pinned by digest, Caddy has a healthcheck, and the `core` healthcheck allows 10 minutes at start for a long migration. The restore runs a smoke query through `ctxflow_app`.
+- **Release workflow.** `release.yml` requires a green CI run of the tagged commit before it publishes anything.
+
+### Fixed
+
+- A user who did not request an account deletion and opens the delete link gets `404`, and the token stays usable.
+- When the demo session fails to register with the demo service, the keys minted in that call are deleted and the previous read key is kept.
+- The invitation link uses `CTXFLOW_BASE_URL`, not the browser origin.
+
+### Removed
+
+- The TypeScript server and its toolchain, and the third-party auth library. Sessions from 0.6 end: everyone signs in again. Stored password hashes, OAuth secrets and API keys keep working.
+- The per-minute cron.
+- The `migrate` service of the compose kit.
+
+### Upgrade
+
+- Clients of the moved account routes use `/api/v1/auth/**`.
+
 ## [0.6.0] - 2026-12-15
 
 ### Added
