@@ -63,10 +63,13 @@ for platform in $platforms; do
   fi
 done
 
-# The kit: only tracked files of deploy/ (--mtime, because a tree has no commit time), so .env, origin/ keys and local overrides never go in
-# (deploy/.gitattributes leaves out docker-compose.build.yml, which needs a checkout). The folder has no version in its name: compose
-# derives nothing from it now (`name:` is fixed), and extracting a new release over the old folder keeps .env and origin/.
-git archive --format=tar --mtime="$stamp" --prefix="ctxflow-deploy/" HEAD:deploy | gzip -n > "$out/ctxflow-deploy_${version}.tar.gz"
+# The kit: only tracked files of deploy/, so .env, origin/ keys and local overrides never go in (deploy/.gitattributes leaves out
+# docker-compose.build.yml, which needs a checkout). git archive extracts them and tar packs them like the binaries, with the commit
+# time (`git archive --mtime` needs a newer git than some runners have). The folder has no version in its name: compose derives nothing
+# from it now (`name:` is fixed), and extracting a new release over the old folder keeps .env and origin/.
+mkdir "$stage/ctxflow-deploy"
+git archive --format=tar HEAD:deploy | tar -x -C "$stage/ctxflow-deploy"
+tar -C "$stage" --sort=name --mtime="$stamp" --owner=0 --group=0 --numeric-owner -cf - ctxflow-deploy | gzip -n > "$out/ctxflow-deploy_${version}.tar.gz"
 
 (cd "$out" && sha256sum -- * > SHA256SUMS)
 ls -l "$out"
