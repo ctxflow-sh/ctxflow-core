@@ -124,9 +124,9 @@ jobs:
           key: custom-gcl-${{ runner.os }}-${{ hashFiles('go/.custom-gcl.yml', 'go/tools.mod', 'go/tools/layers/**') }}
       - run: make check
 
-  # Builds the image on every run. On a push to staging it also pushes it, amd64 only, to the
-  # package ctxflow-core-staging (tags `staging` and `sha-<commit>`), separate from the release
-  # package ctxflow-core, so the end-to-end tests of the SDKs can pull the staging build.
+  # Builds the image on every run. On a push to staging or main it also pushes it, amd64 only, to the
+  # package ctxflow-core (tags `<branch>` and `sha-<commit>`), the same public package as the release
+  # images (tags X.Y.Z and X.Y, release.yml), so the end-to-end tests of the SDKs can pull the staging build.
   image:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
@@ -134,7 +134,7 @@ jobs:
       contents: read
       packages: write
     env:
-      PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' }}
+      PUSH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main') }}
     steps:
       - uses: actions/checkout@v7
       # Self-hosted: the host's Docker builder, whose layer cache stays between jobs (the Actions
@@ -153,9 +153,9 @@ jobs:
         with:
           context: .
           push: ${{ env.PUSH == 'true' }}
-          tags: ${{ env.PUSH == 'true' && format('ghcr.io/ctxflow-sh/ctxflow-core-staging:staging,ghcr.io/ctxflow-sh/ctxflow-core-staging:sha-{0}', github.sha) || '' }}
+          tags: ${{ env.PUSH == 'true' && format('ghcr.io/ctxflow-sh/ctxflow-core:{0},ghcr.io/ctxflow-sh/ctxflow-core:sha-{1}', github.ref_name, github.sha) || '' }}
           labels: |
-            org.opencontainers.image.title=ctxflow-core-staging
+            org.opencontainers.image.title=ctxflow-core
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           platforms: linux/amd64
