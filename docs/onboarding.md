@@ -376,7 +376,7 @@ curl -G -H "Authorization: Bearer <key>" \
 
 ## Operator notes
 
-Run `ctxflow serve` (the Docker image does it by default) with these variables. It listens on `PORT` (default 3000) and `HOST` (default all interfaces). The full list of variables is in the [README](../README.md#configuration).
+Run `ctxflow serve` (the Docker image does it by default) with these variables. It listens on `PORT` (default 3000) and `HOST` (default all interfaces). The full list of variables is in the [configuration reference](configuration.md).
 
 | Variable                                                   | Required   | Purpose                                                                                                                                                            |
 | ---------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

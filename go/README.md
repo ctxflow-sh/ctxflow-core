@@ -29,7 +29,7 @@ Health answers 503 when the database ping does not finish in 5 s.
 
 ## Environment
 
-Every variable (database, auth, mail, OAuth, limits, jobs, web app directory) is listed in the [README](../README.md#configuration). `CTXFLOW_DATABASE_URL`, `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required; every configuration problem is reported at once, and the process exits with a non-zero status.
+Every variable (database, auth, mail, OAuth, limits, jobs, web app directory) is listed in the [configuration reference](../docs/configuration.md). `CTXFLOW_DATABASE_URL`, `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required; every configuration problem is reported at once, and the process exits with a non-zero status.
 
 ## Checks
 
