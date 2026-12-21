@@ -176,7 +176,7 @@ jobs:
     env:
       # The previous release (tag v$PREVIOUS_VERSION, image ghcr.io/ctxflow-sh/ctxflow-core:$PREVIOUS_VERSION). Update it when a release is cut.
       # Below 0.7.0 (or empty) the job skips its steps; it runs when this is 0.7.0 or later.
-      PREVIOUS_VERSION: 0.6.0
+      PREVIOUS_VERSION: 0.7.0
       # Prefix of the containers and networks of the test: the cleanup step removes what a cancelled run left.
       CTXFLOW_UPGRADE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
       # Local tag of the previous image when it is built from its release tag (see "Previous release image").
