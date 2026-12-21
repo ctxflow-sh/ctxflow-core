@@ -430,20 +430,33 @@ async function viewWindowInTable(): Promise<void> {
 function openHead(): void {
   if (page.value !== null) openEvent(page.value.head.seq);
 }
+/** How long a close waits for the table re-reads that follow it before it lets the focus go. */
+const FOCUS_WAIT_MS = 2000;
 /** The event whose row takes the focus back after a close, until the user moves the focus elsewhere. */
 const pendingFocusSeq = ref<number | null>(null);
-/** Focuses the row of the pending seq when it is rendered and nothing else holds the focus. */
-function focusPendingRow(): void {
-  const seq = pendingFocusSeq.value;
-  if (seq === null) return;
-  const active = document.activeElement;
-  if (active !== null && active !== document.body) return;
+let pendingFocusTimer: ReturnType<typeof setTimeout> | undefined;
+function clearPendingFocus(): void {
+  pendingFocusSeq.value = null;
+  clearTimeout(pendingFocusTimer);
+}
+/** Focuses the row of a seq when it is rendered. */
+function focusRow(seq: number): void {
   document
     .querySelector<HTMLElement>(`[data-testid="ledger-row"][data-seq="${seq}"]`)
     ?.focus();
 }
-// A re-read swaps the rows for new nodes: the focus follows the row when the data rows are back.
-watch([events, placeholder], focusPendingRow, { flush: "post" });
+// A re-read swaps the rows for new nodes: the focus follows the row when the data rows are back,
+// unless the user has put the focus on something else since the close.
+watch(
+  [events, placeholder],
+  () => {
+    const seq = pendingFocusSeq.value;
+    if (seq === null) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) focusRow(seq);
+  },
+  { flush: "post" },
+);
 // Any focus or click elsewhere ends the wait.
 useEventListener(document, "focusin", (event: FocusEvent) => {
   const target = event.target;
@@ -455,19 +468,20 @@ useEventListener(document, "focusin", (event: FocusEvent) => {
       target.dataset.seq === String(pendingFocusSeq.value)
     )
   )
-    pendingFocusSeq.value = null;
+    clearPendingFocus();
 });
-useEventListener(document, "pointerdown", () => {
-  pendingFocusSeq.value = null;
-});
-/** Closes the detail and puts the focus back on its row, also after the table re-reads. */
+useEventListener(document, "pointerdown", clearPendingFocus);
+onScopeDispose(clearPendingFocus);
+/** Closes the detail and puts the focus back on its row, also after the table re-reads that follow. */
 async function closeDetail(): Promise<void> {
   const seq = openSeq.value;
   go({ seq: null });
   if (seq === null) return;
+  clearPendingFocus();
   pendingFocusSeq.value = seq;
+  pendingFocusTimer = setTimeout(clearPendingFocus, FOCUS_WAIT_MS);
   await nextTick();
-  focusPendingRow();
+  focusRow(seq);
 }
 // Esc closes the detail, unless the user is typing (the search clears itself).
 useEventListener(document, "keydown", (event: KeyboardEvent) => {
