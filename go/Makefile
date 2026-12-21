@@ -1,6 +1,6 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod) and the ratchet in tools/quality (its own go.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test integration upgrade sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync shared-gen shared-check check
+.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test integration upgrade sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync shared-gen shared-check check release
 
 # spa copies the built web app (`pnpm exec vite build` in the repository root: dist/app) and public/ into the package that
 # go:embed reads, so the next `go build` ships it. `check` does not need it: a build without it embeds a placeholder.
@@ -12,10 +12,21 @@ spa:
 # notices writes ../dist/THIRD_PARTY_NOTICES.txt (the file the image serves at /third-party-notices.txt): the Go modules of the
 # binary and the npm packages of the web app (a separate build with hidden source maps, which list them). Needs `pnpm install`.
 notices:
-	cd .. && pnpm exec vite build --sourcemap hidden --outDir dist/notices-web
+	cd .. && pnpm exec vite build --sourcemap hidden --outDir ../dist/notices-web
 	mkdir -p bin
 	CGO_ENABLED=0 go build -trimpath -o bin/ctxflow-notices ./cmd/ctxflow
 	cd tools/notices && go run . -binary ../../bin/ctxflow-notices -maps ../../../dist/notices-web -npm-root ../../.. -licenses ../../../licenses -out ../../../dist/THIRD_PARTY_NOTICES.txt
+
+# release builds the assets of a GitHub Release (binaries per platform, the self-hosting kit, SHA256SUMS) into OUT and the
+# release notes into OUT/../release-notes.md. The release workflow runs this same target. OUT is relative to the repository root.
+#   make -C go release VERSION=0.7.0 [OUT=dist/release]   (Linux: the script needs GNU tar and coreutils)
+OUT ?= dist/release
+RELEASE_OUT = $(if $(filter /%,$(OUT)),$(OUT),../$(OUT))
+release:
+	$(if $(VERSION),,$(error VERSION is required, for example: make release VERSION=0.7.0))
+	mkdir -p "$(RELEASE_OUT)"
+	../scripts/release-notes.sh "$(VERSION)" > "$(RELEASE_OUT)/../release-notes.md"
+	../scripts/release-dist.sh "$(VERSION)" "$(RELEASE_OUT)"
 
 build:
 	go build ./...

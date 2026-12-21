@@ -114,9 +114,10 @@ const usage = `usage: ctxflow <command> [options]
   span rebuild [options]                      project the ledger into span again
   oauth-client add|list|disable|remove ...    manage the OAuth clients
   setup [options]                             first admin, organization, project, keys and sample data, no browser
+  bootstrap-roles                             create the database roles (admin connection, run it once per database)
   help                                        print this text
 
-  "ctxflow <command> --help" has the options of a command (oauth-client, setup, span rebuild).`
+  "ctxflow <command> --help" has the options of a command (oauth-client, setup, span rebuild, bootstrap-roles).`
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -143,7 +144,7 @@ func validCommandLine(args []string) bool {
 		return len(args) == 1
 	case "span":
 		return len(args) >= 2 && args[1] == "rebuild"
-	case "openapi", "migrate", "sweep", "oauth-client", "setup":
+	case "openapi", "migrate", "sweep", "oauth-client", "setup", "bootstrap-roles":
 		return true
 	}
 	return false
@@ -184,6 +185,8 @@ func run(args []string) int {
 		return runOAuthClient(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
 	case "setup":
 		return runSetupCommand(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
+	case "bootstrap-roles":
+		return runBootstrapRoles(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
 	case "span":
 		return runSpanRebuild(ctx, args[2:], os.Getenv, os.Stdout, os.Stderr)
 	case "sweep":
@@ -208,6 +211,11 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	st, err := loadSettings(cfg, logger)
 	if err != nil {
+		return err
+	}
+	if err := upgradeSchema(ctx, logger, os.Getenv, os.Stdout); errors.Is(err, errStoppedInUpgrade) {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL, StatementTimeout: cfg.StatementTimeout()})

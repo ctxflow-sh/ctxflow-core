@@ -185,6 +185,8 @@ func serverEnv(c *serverConfig, port int) []string {
 		"CTXFLOW_MAIL_TRANSPORT": "log",
 		"CTXFLOW_AUTH_METHODS":   "magic-link",
 		"CTXFLOW_SPA_DIR":        spaDir,
+		// The test database is migrated by the harness: the server must not (the binary migrates at start by default).
+		"CTXFLOW_UPGRADE_MODE": "manual",
 	}
 	maps.Copy(env, c.env)
 	for k := range c.unset {

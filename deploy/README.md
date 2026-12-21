@@ -1,6 +1,6 @@
 # Deploy ctxflow
 
-A provider-neutral stack for one server: Caddy (automatic TLS) -> core -> Postgres, a daily backup to S3-compatible storage, and a restore command. Only Caddy publishes ports (80 and 443).
+A provider-neutral stack for one server: Caddy (automatic TLS) -> core -> Postgres, a daily backup to S3-compatible storage, and a restore command. Only Caddy publishes ports (80 and 443). Without Docker (one binary and a PostgreSQL): [binary.md](binary.md).
 
 This is the ctxflow side only. Your users install nothing else in their network to send data: the ctxflow SDK in their agent and ingestion sends straight to this server, and the ctxflow collector is optional (third-party instrumentation). There is no worker or observer to run: ctxflow never connects to their index or document store.
 
@@ -20,6 +20,10 @@ one-shot, before core: bootstrap-roles (core migrates at its start)
 - **External Postgres only**: PostgreSQL 16+ (17 recommended) and an admin user that is a superuser, or (non-superuser, as the admin role of many managed providers) has `CREATEROLE` and `BYPASSRLS`, plus `CREATEDB` to hand the database over to `ctxflow` (see below).
 
 ## First deploy
+
+You can take the kit from the asset `ctxflow-deploy_<version>.tar.gz` of the [release](https://github.com/ctxflow-sh/ctxflow-core/releases) instead of a clone: `tar xzf` it (it makes the folder `ctxflow-deploy/`), `cd ctxflow-deploy` and continue at `cp .env.example .env`. The compose project is named `ctxflow` (volumes `ctxflow_pgdata`, `ctxflow_caddy_data`) whatever the folder is called.
+
+**Coming from 0.6?** A 0.6 database cannot be upgraded: 0.7.0 is the first self-hosted release with an upgrade path, so install it on an empty database. First stop and remove the old stack (its compose project was named after its folder, `deploy`): `docker compose -p deploy down` in any folder (add `-v` to delete its volumes, or leave them and keep the data aside). That also frees ports 80 and 443. Then follow the steps below as a fresh install.
 
 ```sh
 git clone <the ctxflow-core repository> && cd ctxflow-core
@@ -50,7 +54,7 @@ cd deploy && cp .env.example .env && chmod 600 .env
 3. Check: `curl https://<CTXFLOW_DOMAIN>/api/v1/health` gives `{"status":"ok","db":"ok",...}`. Open the site. With password sign-in on a new instance it opens the setup page: create the first administrator with an email from `CTXFLOW_INSTANCE_ADMINS`. Otherwise sign in with your email. Then create the organization, a project and an API key (see the core `docs/onboarding.md`).
 4. Test one backup now (see Backups): `docker compose run --rm --no-deps backup now`.
 
-To build the image from this checkout instead of pulling it (a local trial, or before the first release exists), add the build file: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`; the image gets the tag `CTXFLOW_VERSION`.
+To build the image from a git clone instead of pulling it (a local trial), add the build file (`docker-compose.build.yml` is not in the release kit: it builds from the repository, so it works only from a clone): `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`; the image gets the tag `CTXFLOW_VERSION`. The `backup` and `restore` images copy the `ctxflow` binary from the core image of that tag, so build `core` first: `docker compose -f docker-compose.yml -f docker-compose.build.yml build core`, then `docker compose build backup`.
 
 For a trial on your own machine, use the local compose file instead (see "Local trial" below). `CTXFLOW_DOMAIN=localhost` also works with this kit, but Caddy then uses its own internal CA and browsers warn.
 
@@ -145,10 +149,10 @@ Limits to know in `cloudflare` mode:
 
 ## Upgrade
 
-What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build stops the server: core README, "Upgrades". The kit sets `auto`: `core` runs `ctxflow migrate` as the owner role and then starts the server. In `schema-manual` and `manual` it does not migrate.
+What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build stops the server: core README, "Upgrades". The kit sets `auto`: `ctxflow serve` in `core` applies the pending migrations as the owner role in the same process and then starts the server. In `schema-manual` and `manual` it does not migrate.
 
 1. Read the release notes (`CHANGELOG.md`). **Take a backup**: `docker compose run --rm --no-deps backup now` (on a managed database also note the time, for point-in-time recovery). Migrations do not go backwards: a bad upgrade is undone by restoring (see Roll back). Note the current version.
-2. Move the kit to the new release, so the kit and the image are the same version: `git fetch --tags && git checkout v<new version>`. Compare `.env.example` with your `.env` for new variables.
+2. Move the kit to the new release, so the kit and the image are the same version: download `ctxflow-deploy_<new version>.tar.gz` and extract it over the same folder (`tar xzf ctxflow-deploy_<new version>.tar.gz --strip-components=1 -C <your kit folder>`). Your `.env` and `origin/` stay, because the archive does not hold them. Compare `.env.example` with your `.env` for new variables. Extracting over the folder keeps files that a newer kit no longer has: remove by hand the ones the release notes say were dropped, or extract into a new folder and copy `.env` and `origin/` over. (From a git clone: `git fetch --tags && git checkout v<new version>`.)
 3. Set the new `CTXFLOW_VERSION` in `.env`, then:
 
    ```sh
@@ -159,12 +163,12 @@ What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build sto
 
 `up` runs `bootstrap-roles` again and replaces `core`. In `auto` the new `core` applies the pending migrations before the server starts. Then check `/api/v1/health`. What to expect:
 
-- **A failed migration.** `core` exits; the kit's restart policy (`unless-stopped`) starts it again and it retries `migrate`. That is safe: each migration is one transaction, earlier ones stay applied, and a lock timeout can clear on a retry. See it with `docker compose logs core`. If the same migration keeps failing, fix the cause (the log names it) before you go on.
+- **A failed migration.** `core` exits; the kit's restart policy (`unless-stopped`) starts it again and it retries `migrate`. That is safe: a migration runs in one transaction (the concurrent index builds run outside one and are repeated by the retry), earlier ones stay applied, and a lock timeout can clear on a retry. See it with `docker compose logs core`. If the same migration keeps failing, fix the cause (the log names it) before you go on.
 - **Downtime** is the restart of `core` (seconds) plus the migrations. For a big database the healthcheck gives `core` 10 minutes (`start_period`) and it shows `starting` while its log has `migrate: applied ...` lines. After 10 minutes the container turns `unhealthy`, `up --wait` returns an error and the services that wait for `core` (Caddy) do not start, while the migration goes on. Wait until the `migrate: applied` lines stop (`docker compose logs -f core`) and run `docker compose up -d --wait` again. For an upgrade you expect to be slow, apply the schema first, in a window you choose: `docker compose run --rm --no-deps core migrate`, then `up`. Migrations that build indexes on the big tables do it without blocking writes (`CREATE INDEX CONCURRENTLY`); the release notes name any migration that locks tables.
 - **Data rebuild.** When a release changes how stored data is read, `core` re-projects it in the background after it starts. An instance admin sees the banner "Data rebuild pending" until it ends: views can show incomplete or older-format data meanwhile. By hand: `docker compose run --rm --no-deps core rebuild` (`--dry-run` lists the work; options and exit codes: `core rebuild --help`, and the core README, Evidence ledger, Span rebuild).
 - **`schema-manual` and `manual`.** `core` does not migrate: run `docker compose run --rm --no-deps core migrate` before `up` (in `manual` also `rebuild` after it). Without it the server refuses to start and names the missing migration.
 - **Several instances** (rolling upgrade): supported from the previous release only; the release notes say when a migration does not allow it. What happens in the overlap: core README, "Upgrades".
-- **Going back one image version** without a restore: check out the kit of the old release (`git checkout v<old version>`, as in Roll back), set `CTXFLOW_VERSION=<old version>` and `up`. It is supported one release back: the older server starts on the newer schema because migrations keep the previous release working. A newer schema only logs a warning. Data written meanwhile stays. If it does not start, restore (Roll back).
+- **Going back one image version** without a restore: extract the kit of the old release over the folder (as in Roll back), set `CTXFLOW_VERSION=<old version>` and `up`. It is supported one release back: the older server starts on the newer schema because migrations keep the previous release working. A newer schema only logs a warning. Data written meanwhile stays. If it does not start, restore (Roll back).
 - **Required variables.** `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required. In this kit the base URL is not a variable of `.env`: `docker-compose.yml` builds `CTXFLOW_BASE_URL` as `https://$CTXFLOW_DOMAIN`. If you run the image without this kit, set both variables yourself. **Upgrading from 0.6:** the secret that the `.env` of 0.6 held under the auth secret variable of that release must go, with the **same value**, into `CTXFLOW_AUTH_SECRET`. A new value logs every user out and makes the encrypted stored data unreadable: the OAuth signing keys and client secrets and the license renewal token (see Rotate secrets). Do the same with the base URL: `CTXFLOW_BASE_URL` takes the public address that 0.6 used.
 - If you come from the earlier kit, its one-shot `migrate` container stays as an orphan: `docker compose up -d --remove-orphans` removes it.
 
@@ -204,7 +208,7 @@ docker compose logs -f backup
 
 ### Restore
 
-`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing) and runs `ANALYZE` (a restored database has no planner statistics until it does). It refuses a database that already has tables. The target is `CTXFLOW_RESTORE_DB` (default: the scratch database `ctxflow_restore`, not production). To restore into production, stop `core` first and set `CTXFLOW_RESTORE_DB=ctxflow` on an empty database (see Roll back). `--no-deps` keeps compose from starting other services; it is a habit here, not a requirement.
+`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same SQL as `bootstrap-roles`), loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing) and runs `ANALYZE` (a restored database has no planner statistics until it does). It refuses a database that already has tables. The target is `CTXFLOW_RESTORE_DB` (default: the scratch database `ctxflow_restore`, not production). To restore into production, stop `core` first and set `CTXFLOW_RESTORE_DB=ctxflow` on an empty database (see Roll back). `--no-deps` keeps compose from starting other services; it is a habit here, not a requirement.
 
 The `restore` service (profile `tools`, never started by `up`) holds the role passwords. The age private key goes in on stdin from **your machine**; it is never stored on the server:
 
@@ -232,12 +236,12 @@ The counts of the two databases must be the same. The smoke test prints the newe
 
 ### Roll back
 
-Use it when an upgrade went wrong and going back one image version is not enough (a migration cannot be undone). You lose the data written since the backup you restore. With a managed database that has point-in-time recovery, restore to a time before the upgrade instead, and start the old version on it.
+Rolling back works from 0.7.0 on (there is no 0.6 kit to go back to). Use it when an upgrade went wrong and going back one image version is not enough (a migration cannot be undone). You lose the data written since the backup you restore. With a managed database that has point-in-time recovery, restore to a time before the upgrade instead, and start the old version on it.
 
 ```sh
-cd ctxflow-core/deploy
+cd <your kit folder>
 docker compose stop core caddy backup                    # nothing may write
-git checkout v<old version>                              # the old kit; set CTXFLOW_VERSION=<old version> in .env
+tar xzf ctxflow-deploy_<old version>.tar.gz --strip-components=1   # the kit of the old release (0.7.0 or later) over this folder (from a git clone: git checkout v<old version>); set CTXFLOW_VERSION=<old version> in .env
 docker compose run --rm --no-deps --entrypoint psql restore -d template1 \
   -c 'drop database ctxflow with (force)' -c 'create database ctxflow'    # an empty database (CTXFLOW_DB_NAME)
 docker compose pull --ignore-buildable && docker compose build backup

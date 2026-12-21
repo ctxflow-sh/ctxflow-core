@@ -9,7 +9,7 @@ import (
 type UpgradeMode string
 
 const (
-	// UpgradeAuto says the image migrates before the server starts, and the server rebuilds in the background.
+	// UpgradeAuto says the server migrates before it starts, and the server rebuilds in the background.
 	UpgradeAuto UpgradeMode = "auto"
 	// UpgradeSchemaManual says the operator runs the migration; the server still rebuilds in the background.
 	UpgradeSchemaManual UpgradeMode = "schema-manual"
@@ -20,11 +20,12 @@ const (
 // UpgradeModeVar is the environment variable that holds the upgrade mode.
 const UpgradeModeVar = "CTXFLOW_UPGRADE_MODE"
 
-// ParseUpgradeMode reads the value of CTXFLOW_UPGRADE_MODE: manual when unset, an error for any unknown value.
+// ParseUpgradeMode reads the value of CTXFLOW_UPGRADE_MODE: auto when unset (the default of the image and of the
+// binary), an error for any unknown value.
 func ParseUpgradeMode(raw string) (UpgradeMode, error) {
 	switch mode := UpgradeMode(strings.TrimSpace(raw)); mode {
 	case "":
-		return UpgradeManual, nil
+		return UpgradeAuto, nil
 	case UpgradeAuto, UpgradeSchemaManual, UpgradeManual:
 		return mode, nil
 	}
