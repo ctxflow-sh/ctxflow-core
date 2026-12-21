@@ -6,6 +6,7 @@ import { computed, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import SettingsRow from "@/components/views/SettingsRow.vue";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
 import { plural } from "@/lib/format";
@@ -20,8 +21,10 @@ const props = withDefaults(
     days: number | null;
     canEdit?: boolean;
     saving?: boolean;
+    /** Ledger seq of the oldest event kept; null when the ledger has none or it is not known. */
+    oldestSeq?: number | null;
   }>(),
-  { canEdit: true, saving: false },
+  { canEdit: true, saving: false, oldestSeq: null },
 );
 const emit = defineEmits<{ save: [days: number | null] }>();
 
@@ -83,6 +86,12 @@ const shortens = computed(
             >Evidence older than {{ plural(lastValid, "day") }} is deleted. The
             chain still verifies from the oldest row kept.</template
           >
+          <LedgerSeqLink
+            :seq="oldestSeq"
+            :label="`Oldest event kept (#${oldestSeq})`"
+            :testid="`ledger-oldest-link-${slug}`"
+            class="ml-1"
+          />
         </p>
       </div>
     </SettingsRow>

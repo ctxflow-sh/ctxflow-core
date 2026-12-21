@@ -6,6 +6,7 @@
  */
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { spanTo } from "@/lib/trace-links";
 import { accessMark } from "@/lib/turn-view";
@@ -14,7 +15,7 @@ import type { AnalyticsOperationView as OperationView } from "@/generated/api/ty
 const pathOf = useEnvPathOf();
 defineProps<{
   op: OperationView;
-  kind: "declared" | "unpaired" | "failed" | "access" | "span";
+  kind: "declared" | "unpaired" | "failed" | "access" | "span" | "ledger";
 }>();
 </script>
 
@@ -62,4 +63,10 @@ defineProps<{
     data-testid="operation-span-link"
     >span</RouterLink
   >
+  <LedgerSeqLink
+    v-else-if="kind === 'ledger'"
+    :seq="op.span.ledgerSeq"
+    label="ledger"
+    testid="operation-ledger-link"
+  />
 </template>

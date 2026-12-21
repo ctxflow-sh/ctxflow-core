@@ -57,6 +57,8 @@ type Operation struct {
 	Description string
 	// SuccessStatus is the HTTP status of a successful response; 200 when zero.
 	SuccessStatus int
+	// Deprecated marks the operation as deprecated in the document: it still works, a client should use another one.
+	Deprecated bool
 	// MaxBodyBytes caps the request body; zero keeps the default of 1 MiB. Over it, 413.
 	MaxBodyBytes int64
 

@@ -15,6 +15,7 @@ import {
   Gauge,
   HeartPulse,
   KeyRound,
+  Link2,
   ListTree,
   MessageCircle,
   MessagesSquare,
@@ -72,6 +73,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         icon: Workflow,
       },
       { id: "traces", segment: "traces", label: "Traces", icon: ListTree },
+      { id: "ledger", segment: "ledger", label: "Ledger", icon: Link2 },
       { id: "tools", segment: "tools", label: "Tools", icon: Wrench },
       {
         id: "app-calls",

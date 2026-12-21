@@ -154,6 +154,7 @@ function older(): void {
               </td>
               <td class="px-3.5 py-1">
                 <OperationMark :op="c" kind="span" />
+                <OperationMark class="ml-2" :op="c" kind="ledger" />
               </td>
             </tr>
           </tbody>

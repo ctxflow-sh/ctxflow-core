@@ -114,7 +114,7 @@ func actionCallPageBody(p ActionCallPage) ActionCallPageBody {
 	out := ActionCallPageBody{Items: make([]ActionCallBody, len(p.Items)), NextCursor: p.NextCursor, Unavailable: p.Unavailable}
 	for i, c := range p.Items {
 		out.Items[i] = ActionCallBody{
-			ID: c.ID, Span: trace.SpanLink{TraceRef: c.TraceRef, SpanRef: c.ID}, ToolName: c.ToolName, Status: c.Status, Remote: c.Remote,
+			ID: c.ID, Span: trace.SpanLink{TraceRef: c.TraceRef, SpanRef: c.ID, LedgerSeq: &c.LedgerSeq}, ToolName: c.ToolName, Status: c.Status, Remote: c.Remote,
 			Sides: c.Sides, UserRef: c.UserRef, AgentID: c.AgentID, ConversationRef: c.ConversationRef, ConversationKey: c.ConversationKey,
 			ConversationTitle: c.ConversationTitle, TurnRef: c.TurnRef, OccurredAt: c.OccurredAt, Access: c.Access, DurationMs: c.DurationMs,
 		}

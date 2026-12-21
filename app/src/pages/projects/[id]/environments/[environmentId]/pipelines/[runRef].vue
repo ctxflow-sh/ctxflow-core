@@ -44,6 +44,7 @@ import { formatDateTime, formatSpan, plural } from "@/lib/format";
 import { motionVars } from "@/lib/canvas-motion";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
 import { EXPAND_MAX, itemsLabel, projectRun } from "@/lib/run-graph";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import {
@@ -461,6 +462,11 @@ function setTab(tab: string | number): void {
                 data-testid="run-error-span"
                 >View the span</RouterLink
               >
+              <LedgerSeqLink
+                v-if="run.runErrors[0]"
+                :seq="run.runErrors[0].span.ledgerSeq"
+                testid="run-error-ledger-link"
+              />
             </AlertLine>
           </div>
 

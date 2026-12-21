@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem } from "@/composables/useRunPageState";
 import { kindName, pathOrder } from "@/lib/run-graph";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import type {
   AnalyticsPipelineRunGraph as PipelineRunGraph,
@@ -115,19 +116,27 @@ function toggle(node: string): void {
               s.node
             }}</span>
             <template v-if="s.executions.length > 0">
-              <RouterLink
+              <template
                 v-for="(e, n) in open.has(s.node)
                   ? s.executions
                   : s.executions.slice(0, LINKS)"
                 :key="`${e.traceId}:${e.spanId}`"
-                :to="spanTo(pathOf, e.span)"
-                class="rounded-sm text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
-                :aria-label="`Span of ${s.node}, execution ${n + 1}`"
-                data-testid="path-span"
-                >{{
-                  s.executions.length === 1 ? "span" : `#${n + 1}`
-                }}</RouterLink
               >
+                <RouterLink
+                  :to="spanTo(pathOf, e.span)"
+                  class="rounded-sm text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+                  :aria-label="`Span of ${s.node}, execution ${n + 1}`"
+                  data-testid="path-span"
+                  >{{
+                    s.executions.length === 1 ? "span" : `#${n + 1}`
+                  }}</RouterLink
+                >
+                <LedgerSeqLink
+                  :seq="e.span.ledgerSeq"
+                  label="ledger"
+                  testid="path-ledger"
+                />
+              </template>
               <button
                 v-if="s.executions.length > LINKS"
                 type="button"

@@ -15,6 +15,7 @@ import {
 } from "@/composables/useLicenseStatus";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
+import { useVerifyWatcher } from "@/composables/useVerifyWatcher";
 import { useShell } from "@/composables/useShell";
 import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
 import { environmentKeysPath } from "@/lib/nav";
@@ -45,6 +46,8 @@ onMounted(readRole);
 watch(() => session.value?.session.activeOrganizationId, readRole);
 
 const shell = useShell();
+// The chain verification in progress is followed from here, so its end is told on any page.
+useVerifyWatcher();
 
 // The license notice is for instance admins only, and not on the license page (it has its own).
 const { status: license } = useLicenseStatus();

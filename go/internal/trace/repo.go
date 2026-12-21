@@ -162,7 +162,7 @@ func spanCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, pla
 	out := make([]SpanCandidate, len(rows))
 	for i, r := range rows {
 		out[i] = SpanCandidate{
-			TraceRef: r.TraceRef, SpanRef: r.SpanRef, TraceID: r.TraceID, SpanID: r.SpanID, ParentSpanID: r.ParentSpanID,
+			TraceRef: r.TraceRef, SpanRef: r.SpanRef, LedgerSeq: r.Seq, TraceID: r.TraceID, SpanID: r.SpanID, ParentSpanID: r.ParentSpanID,
 			Name: r.Name, Kind: r.Kind, ServiceName: r.ServiceName, ScopeName: r.ScopeName, ScopeVersion: r.ScopeVersion,
 			StartedAt: isoOf(r.StartedAt), EndedAt: isoOf(r.EndedAt), ReceivedAt: ISOMicros(r.ReceivedAt),
 			DurationMs: r.DurationMs, Status: r.Status,
@@ -353,7 +353,7 @@ func readTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, tra
 	out := make([]SpanSummary, len(rows))
 	for i, r := range rows {
 		out[i] = SpanSummary{
-			TraceRef: r.TraceRef, SpanRef: r.SpanRef, TraceID: r.TraceID, SpanID: r.SpanID, ParentSpanID: r.ParentSpanID,
+			TraceRef: r.TraceRef, SpanRef: r.SpanRef, LedgerSeq: r.Seq, TraceID: r.TraceID, SpanID: r.SpanID, ParentSpanID: r.ParentSpanID,
 			Name: r.Name, Kind: r.Kind, ServiceName: r.ServiceName, ScopeName: r.ScopeName, ScopeVersion: r.ScopeVersion,
 			StartedAt: isoOf(r.StartedAt), EndedAt: isoOf(r.EndedAt), ReceivedAt: ISOMicros(r.ReceivedAt),
 			DurationMs: r.DurationMs, Status: r.Status,

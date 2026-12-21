@@ -25,7 +25,7 @@ type accessSuite struct {
 // placeholderIDs are ids for the tables of cases that are built before the world exists and only use names and flags.
 var placeholderIDs = harness.ReadIDs{
 	ProjectID: "p", Env: "e", RecordEnv: "e", ActionEnv: "e", ConversationRef: "c", TurnRef: "t",
-	TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r",
+	TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v",
 }
 
 // notRead are the GET operations of the API that the read cases leave to the blocks that own them.
@@ -102,7 +102,7 @@ func newAccessSuite(t *testing.T) *accessSuite {
 	b := a.w.B.Tenant
 	a.other = harness.ReadIDs{
 		ProjectID: b.ProjectID, Env: b.EnvironmentID, RecordEnv: b.EnvironmentID, ActionEnv: b.EnvironmentID,
-		ConversationRef: "unknown-conversation", TurnRef: "unknown-turn", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "unknown-run",
+		ConversationRef: "unknown-conversation", TurnRef: "unknown-turn", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "unknown-run", VerificationID: "unknown-verification",
 	}
 	a.owner = a.w.A.As(harness.RoleOwner)
 	return a
@@ -122,7 +122,7 @@ func TestReadAccess(t *testing.T) {
 			t.Parallel()
 			eachOperation(t, operations(allOperations), a.answers401)
 		})
-		t.Run("changes no row of either organization when every read is called by every credential", a.readsChangeNothing)
+		t.Run("changes no row of either organization (but the verify usage counter) when every read is called by every credential", a.readsChangeNothing)
 	})
 	t.Run("read procedures: another organization's ids", func(t *testing.T) {
 		scoped := operations(func(c harness.ReadCase) bool { return c.Scoped })
@@ -196,14 +196,49 @@ func (a *accessSuite) answers401(t *testing.T, op string) {
 
 func (a *accessSuite) readsChangeNothing(t *testing.T) {
 	t.Parallel()
-	before := harness.SnapshotWorld(t, a.w)
+	beforeA := harness.SnapshotTenant(t, a.w.A.Tenant.TenantID)
+	beforeB := harness.SnapshotTenant(t, a.w.B.Tenant.TenantID)
+	otherCounters := a.otherCounters(t)
+	verifiesBefore := a.verifiesToday(t)
+	ran := 0
 	for _, op := range operations(allOperations) {
 		c := caseOf(t, op, a.ids)
 		for _, nc := range harness.APICredentials(a.w.A) {
-			a.call(t, nc.Credential, c)
+			r := a.call(t, nc.Credential, c)
+			if op == verifyOperation && (r.Status == http.StatusOK || r.Status == http.StatusServiceUnavailable) {
+				ran++
+			}
 		}
 	}
-	before.AssertUnchanged(t, a.w)
+	// A verification that runs uses one unit of verify.per_day: that counter is the only row that may change, and only
+	// when a verify ran (other tests of the suite may verify too, so the count is a lower bound).
+	allowed := []string{}
+	if ran > 0 {
+		allowed = []string{"limit_counter"}
+		if got := a.verifiesToday(t); got < verifiesBefore+ran {
+			t.Errorf("verify.per_day went from %d to %d after %d verifications", verifiesBefore, got, ran)
+		}
+	}
+	harness.Equal(t, "tables of organization A changed by the reads", harness.ChangedTables(beforeA, harness.SnapshotTenant(t, a.w.A.Tenant.TenantID)), allowed)
+	harness.Equal(t, "other counters of organization A", a.otherCounters(t), otherCounters)
+	harness.AssertUnchanged(t, a.w.B.Tenant.TenantID, beforeB)
+}
+
+// verifyOperation is the read that runs a chain verification, which uses a unit of the daily verify limit.
+const verifyOperation = "verifyEvidenceChain"
+
+// verifiesToday is the verify.per_day count of organization A for today (UTC).
+func (a *accessSuite) verifiesToday(t *testing.T) int {
+	t.Helper()
+	return harness.Rows[int](t, `select coalesce(sum(used), 0)::int from limit_counter
+		where tenant_id = $1 and name = 'verify.per_day' and period = (now() at time zone 'utc')::date`, a.w.A.Tenant.TenantID)[0]
+}
+
+// otherCounters are the limit counters of organization A that are not verify.per_day, as name, period and used.
+func (a *accessSuite) otherCounters(t *testing.T) []string {
+	t.Helper()
+	return harness.Rows[string](t, `select name || '/' || period::text || '/' || used::text from limit_counter
+		where tenant_id = $1 and name <> 'verify.per_day' order by 1`, a.w.A.Tenant.TenantID)
 }
 
 func (a *accessSuite) foreignIDs(t *testing.T, op string) {

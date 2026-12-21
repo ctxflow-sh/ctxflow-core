@@ -8,13 +8,14 @@ import (
 
 // SpanLink is the pair of hashed refs that opens one received span in the trace explorer.
 type SpanLink struct {
-	TraceRef string `json:"traceRef"`
-	SpanRef  string `json:"spanRef"`
+	TraceRef  string `json:"traceRef"`
+	SpanRef   string `json:"spanRef"`
+	LedgerSeq *int64 `json:"ledgerSeq" nullable:"true" minimum:"1" doc:"Ledger sequence number of the current version of the span: opens its event with getLedgerEvent. Null when the read does not know it."`
 }
 
-// SpanLinkOf is the link of a span.
-func SpanLinkOf(environmentID, traceID, spanID string) SpanLink {
-	return SpanLink{TraceRef: wire.StableRef(environmentID, traceID), SpanRef: wire.StableRef(environmentID, traceID, spanID)}
+// SpanLinkOf is the link of a span; ledgerSeq is the seq of its current version.
+func SpanLinkOf(environmentID, traceID, spanID string, ledgerSeq int64) SpanLink {
+	return SpanLink{TraceRef: wire.StableRef(environmentID, traceID), SpanRef: wire.StableRef(environmentID, traceID, spanID), LedgerSeq: &ledgerSeq}
 }
 
 // TurnRefOf is the ref of a turn: the natural key of its trace and root span.
@@ -29,6 +30,7 @@ func ConversationRefOf(environmentID, key string) string { return wire.StableRef
 type SpanSummary struct {
 	TraceRef     string   `json:"traceRef"`
 	SpanRef      string   `json:"spanRef"`
+	LedgerSeq    int64    `json:"ledgerSeq" minimum:"1" doc:"Ledger sequence number of the current version of the span: opens its event with getLedgerEvent."`
 	TraceID      string   `json:"traceId"`
 	SpanID       string   `json:"spanId"`
 	ParentSpanID *string  `json:"parentSpanId" nullable:"true"`

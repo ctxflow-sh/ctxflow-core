@@ -37,11 +37,20 @@ func ComposeHooks(hooks ...AppendHook) AppendHook {
 type Service struct {
 	pool *db.Pool
 	now  func() time.Time
+	// verifyDeadline is the total time the synchronous verification may take; zero means no limit of its own.
+	verifyDeadline time.Duration
 }
 
 // NewService returns a Service that works on pool.
 func NewService(pool *db.Pool) *Service {
 	return &Service{pool: pool, now: time.Now}
+}
+
+// WithVerifyDeadline limits the whole of a synchronous verification (Verify) to d: a statement timeout limits each
+// statement, and the check reads the chain page by page, so a long chain would otherwise run for as long as it needs.
+func (s *Service) WithVerifyDeadline(d time.Duration) *Service {
+	s.verifyDeadline = d
+	return s
 }
 
 // Result is what an append did: the events appended and the new head seq.
@@ -153,13 +162,34 @@ type Verification struct {
 // Verify checks the chain from its retention floor to its head in one snapshot: gapless seq, prev_hash links, hashes,
 // the columns derived from the payloads, that every span references a resource and a scope stored earlier (and still
 // stored), and the head. It reads the whole remaining chain and writes nothing.
-func (s *Service) Verify(ctx context.Context, tenantID, limitProjectID, environmentID string) (out Verification, err error) {
+//
+// admit runs once the environment is known to exist for the caller and before any of the chain is read: an error from
+// it (a usage limit) stops the verification. A nil admit admits. A check that runs past the statement timeout or past the
+// total deadline of the service fails with UNAVAILABLE and a message that says the chain is too long to verify in one
+// request (the verification in the background has no such limit).
+func (s *Service) Verify(ctx context.Context, tenantID, limitProjectID, environmentID string, admit func(ctx context.Context) error) (out Verification, err error) {
+	if admit != nil {
+		// Resolve the environment first, in its own short transaction: no unit is taken for a 404.
+		err = db.WithEnvironment(ctx, s.pool, tenantID, limitProjectID, environmentID, db.EnvironmentOptions{Snapshot: true},
+			func(context.Context, db.TenantTx, db.Environment) error { return nil })
+		if err == nil {
+			err = admit(ctx)
+		}
+		if err != nil {
+			return Verification{}, err
+		}
+	}
+	if s.verifyDeadline > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.verifyDeadline)
+		defer cancel()
+	}
 	err = db.WithEnvironment(ctx, s.pool, tenantID, limitProjectID, environmentID, db.EnvironmentOptions{Snapshot: true},
 		func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 			out, err = verifyChain(ctx, tx, Context{TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID})
 			return err
 		})
-	return out, err
+	return out, verifyTimeout(err)
 }
 
 func verifyChain(ctx context.Context, tx db.TenantTx, c Context) (Verification, error) {

@@ -13,13 +13,18 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/runs"
 )
 
-const tasksPrefix = "/api/_test/tasks/"
+const (
+	tasksPrefix = "/api/_test/tasks/"
+	runsPrefix  = "/api/_test/runs/"
+)
 
 // Register adds the test-only routes to a.
 func Register(a *api.API, h Hooks) {
 	registerJobRoutes(a, h)
+	registerRunRoute(a, h)
 	registerEntitlementRoutes(a, h.Entitler)
 	registerOAuthRoutes(a, h)
 }
@@ -94,6 +99,38 @@ func registerJobRoutes(a *api.API, h Hooks) {
 				return
 			}
 			writeJSON(w, http.StatusOK, `{"ok":true}`)
+		})
+}
+
+func registerRunRoute(a *api.API, h Hooks) {
+	// Runs an execution of a background kind (platform/runs) to its end, without the queue, and answers with its final
+	// state. The body names the scope (empty for the instance) and carries the input of the kind.
+	api.Raw(a, http.MethodPost, runsPrefix+"{kind}", guard.None(),
+		func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) {
+			kind, err := url.PathUnescape(strings.TrimPrefix(r.URL.Path, runsPrefix))
+			var body struct {
+				TenantID      string          `json:"tenantId"`
+				ProjectID     string          `json:"projectId"`
+				EnvironmentID string          `json:"environmentId"`
+				Input         json.RawMessage `json:"input"`
+			}
+			if err != nil || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body) != nil {
+				writeJSON(w, http.StatusBadRequest, `{"message":"invalid body"}`)
+				return
+			}
+			if len(body.Input) == 0 {
+				body.Input = json.RawMessage(`{}`)
+			}
+			execution, err := h.RunExecution(r.Context(), kind, body.TenantID, body.ProjectID, body.EnvironmentID, body.Input)
+			if errors.Is(err, runs.ErrUnknownKind) {
+				writeJSON(w, http.StatusNotFound, `{"message":"unknown kind"}`)
+				return
+			}
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, `{"message":"execution failed to run"}`)
+				return
+			}
+			httpserver.WriteJSON(w, http.StatusOK, map[string]any{"execution": execution})
 		})
 }
 

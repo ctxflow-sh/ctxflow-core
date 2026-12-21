@@ -30,7 +30,7 @@ func TestMCPTools(t *testing.T) {
 		// The ids of organization B with placeholder refs: the cases of A's key on them must find nothing.
 		foreign: harness.ReadIDs{
 			ProjectID: b.ProjectID, Env: b.EnvironmentID, RecordEnv: b.EnvironmentID, ActionEnv: b.EnvironmentID,
-			ConversationRef: "c", TurnRef: "t", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r",
+			ConversationRef: "c", TurnRef: "t", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v",
 		},
 	}
 	t.Run("has a case for each tool the contract exposes", ts.coversExposed)
@@ -45,7 +45,11 @@ func TestMCPTools(t *testing.T) {
 		}
 	})
 	t.Run("refuses searchEndUser to a viewer key with FORBIDDEN, as the REST route does", ts.viewerRefused)
+	t.Run("starts a ledger verification as the REST route does: owners and admins only, another organization's environment is NOT_FOUND", ts.startsVerification)
 }
+
+// startTools are the exposed tools that start work: no read case covers them, each has its own case.
+var startTools = []string{"startLedgerVerification"}
 
 // cases are the read cases that are MCP tools and that keep accepts, with the ids of the read world.
 func (ts *toolSuite) cases(keep func(harness.ReadCase) bool) []harness.ReadCase {
@@ -71,6 +75,7 @@ func (ts *toolSuite) coversExposed(t *testing.T) {
 			names = append(names, c.OperationID)
 		}
 	}
+	names = append(names, startTools...)
 	slices.Sort(names)
 	harness.Equal(t, "tools of the cases", names, exposedTools(t))
 }
@@ -128,4 +133,52 @@ func (ts *toolSuite) viewerRefused(t *testing.T) {
 		t.Fatalf("not a tool error: %+v", result)
 	}
 	harness.Equal(t, "error code", result.ErrorCode(t), "FORBIDDEN")
+}
+
+func (ts *toolSuite) startsVerification(t *testing.T) {
+	const tool = "startLedgerVerification"
+	a, b := ts.w.A, ts.w.B.Tenant
+	admin, viewer := a.ServiceKeys[harness.RoleAdmin], a.ServiceKeys[harness.RoleViewer]
+	args := map[string]string{"environmentId": ts.ids.Env}
+	used := func() []int {
+		return harness.Rows[int](t, `select used::int from limit_counter
+			where tenant_id = $1 and name = 'verify.per_day' and period = (now() at time zone 'utc')::date`, a.Tenant.TenantID)
+	}
+	before := used()
+	if len(before) != 1 {
+		t.Fatalf("verify.per_day counters before the case: %v, want the one of the seeded verification", before)
+	}
+
+	// a viewer is refused by the tool as by the route, and nothing starts
+	refused := harness.CallTool(t, ts.s, viewer.Secret, tool, args)
+	if !refused.IsError {
+		t.Fatalf("not a tool error: %+v", refused)
+	}
+	harness.Equal(t, "viewer error code", refused.ErrorCode(t), "FORBIDDEN")
+	harness.Equal(t, "counter after the refusal", used(), before)
+
+	// another organization's environment: NOT_FOUND that leaks nothing
+	foreign := harness.CallTool(t, ts.s, admin.Secret, tool, map[string]string{"environmentId": b.EnvironmentID})
+	if !foreign.IsError {
+		t.Fatalf("not a tool error: %+v", foreign)
+	}
+	harness.Equal(t, "foreign error code", foreign.ErrorCode(t), "NOT_FOUND")
+	if strings.Contains(foreign.Text(t), b.TenantID) {
+		t.Errorf("the tool error leaks %s: %s", b.TenantID, foreign.Text(t))
+	}
+
+	// an admin key starts one: the same body as the REST route, one unit, and the other tool reads it back
+	started := harness.ToolJSON[harness.Verification](t, harness.CallTool(t, ts.s, admin.Secret, tool, args))
+	if started.ID == "" || started.ID == ts.ids.VerificationID {
+		t.Errorf("the tool answered %+v: not a new verification", started)
+	}
+	final, _ := harness.WaitVerification(t, ts.s, harness.Bearer(admin.Secret), ts.ids.Env, started.ID)
+	harness.Equal(t, "status", final.Status, "succeeded")
+	if final.Result == nil || !final.Result.OK {
+		t.Errorf("result of the verification: %+v", final.Result)
+	}
+	read := harness.ToolJSON[harness.Verification](t, harness.CallTool(t, ts.s, admin.Secret, "getLedgerVerification",
+		map[string]string{"environmentId": ts.ids.Env, "verificationId": started.ID}))
+	harness.Equal(t, "read back by the tool", read, final)
+	harness.Equal(t, "one more unit", used(), []int{before[0] + 1})
 }

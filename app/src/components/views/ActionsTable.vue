@@ -25,6 +25,7 @@ import {
 } from "@/lib/format";
 import { turnLabel } from "#shared/display-name";
 import { LOCAL_HINT, REMOTE_HINT, toolLabel } from "@/lib/turn-view";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -192,6 +193,12 @@ const names = computed(
               data-testid="action-span-link"
               >Span</RouterLink
             >
+            <LedgerSeqLink
+              :seq="a.span.ledgerSeq"
+              label="Ledger"
+              testid="action-ledger-link"
+              class="ml-2"
+            />
           </TableCell>
         </TableRow>
       </TableBody>

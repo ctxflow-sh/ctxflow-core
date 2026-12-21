@@ -23,6 +23,7 @@ import {
   deleteEnvironmentMutation,
   getEnvironmentDeleteImpactOptions,
   getEnvironmentSettingsOptions,
+  listLedgerEventsOptions,
   renameEnvironmentMutation,
   updateEnvironmentSettingsMutation,
 } from "@/generated/api/@tanstack/vue-query.gen";
@@ -58,6 +59,15 @@ const settingsOptions = getEnvironmentSettingsOptions({
   path: params,
 });
 const { data: settings, error: settingsError } = useQuery(settingsOptions);
+// The oldest event the ledger still returns: the page that starts at the earliest time begins there (the retention floor
+// applies). A failed read only hides the link.
+const { data: oldestPage } = useQuery(
+  listLedgerEventsOptions({
+    path: { environmentId: env.environmentId },
+    query: { atTime: "1970-01-01T00:00:00Z", limit: 1 },
+  }),
+);
+const oldestSeq = computed(() => oldestPage.value?.events[0]?.seq ?? null);
 /** Section the URL hash named (`#keys`): scrolled to once, when the page content is on screen. */
 let scrolledHash = "";
 watch(
@@ -145,6 +155,7 @@ const { deleting, remove } = useConfirmedDelete({
           <LedgerRetention
             :slug="env.environment.value?.slug ?? ''"
             :days="settings.ledgerRetentionDays"
+            :oldest-seq="oldestSeq"
             :can-edit="canEditRetention"
             :saving="savingRetention"
             @save="saveRetention"
