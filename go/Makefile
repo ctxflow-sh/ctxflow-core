@@ -21,10 +21,12 @@ notices:
 # release notes into OUT/../release-notes.md. The release workflow runs this same target. OUT is relative to the repository root.
 #   make -C go release VERSION=0.7.0 [OUT=dist/release]
 OUT ?= dist/release
+RELEASE_OUT = $(if $(filter /%,$(OUT)),$(OUT),../$(OUT))
 release:
 	$(if $(VERSION),,$(error VERSION is required, for example: make release VERSION=0.7.0))
-	../scripts/release-dist.sh "$(VERSION)" "$(if $(filter /%,$(OUT)),$(OUT),../$(OUT))"
-	../scripts/release-notes.sh "$(VERSION)" > "$(if $(filter /%,$(OUT)),$(OUT),../$(OUT))/../release-notes.md"
+	mkdir -p "$(RELEASE_OUT)"
+	../scripts/release-notes.sh "$(VERSION)" > "$(RELEASE_OUT)/../release-notes.md"
+	../scripts/release-dist.sh "$(VERSION)" "$(RELEASE_OUT)"
 
 build:
 	go build ./...
