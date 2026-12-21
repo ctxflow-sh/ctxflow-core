@@ -5,7 +5,7 @@
 #   SHA256SUMS                                checksums of all of the above
 # The binary is built the same way as in the Dockerfile (CGO off, -trimpath, version in main.version), once per platform,
 # over one web build. Run it from a checkout of the tag, through `make -C go release VERSION=0.7.0` (which also writes the
-# release notes). It needs pnpm (with `pnpm install` done), Go, zip, tar, gzip and git.
+# release notes). It needs Linux (GNU tar, coreutils), pnpm (with `pnpm install` done), Go, zip, gzip and git.
 set -euo pipefail
 
 version="${1:?usage: release-dist.sh <version> [outdir]}"

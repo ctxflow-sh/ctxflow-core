@@ -136,6 +136,9 @@ func rolesError(err error) error {
 	return fmt.Errorf("bootstrap-roles: %s", pgErr.Message)
 }
 
+// minRedactLen is the shortest secret that redact removes from a message.
+const minRedactLen = 8
+
 // redact removes every secret from the text of err.
 func redact(err error, secrets []string) error {
 	if err == nil {
@@ -143,7 +146,8 @@ func redact(err error, secrets []string) error {
 	}
 	text := err.Error()
 	for _, s := range secrets {
-		if s != "" {
+		// A short secret, or one equal to a role name (the dev password `ctxflow`), would mangle the message.
+		if len(s) >= minRedactLen && !slices.Contains(roleNames, s) {
 			text = strings.ReplaceAll(text, s, "<redacted>")
 		}
 	}

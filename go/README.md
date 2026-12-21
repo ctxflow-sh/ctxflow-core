@@ -10,7 +10,11 @@ pnpm exec vite build
 make -C go spa
 cd go
 go build -o ctxflow ./cmd/ctxflow
-CTXFLOW_DATABASE_URL=postgres://user:pass@localhost:5432/ctxflow ./ctxflow serve
+CTXFLOW_DATABASE_URL=postgres://ctxflow_app:<pw>@localhost:5432/ctxflow \
+CTXFLOW_AUTH_SECRET=<32+ characters> CTXFLOW_BASE_URL=http://localhost:3000 \
+CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<pw>@localhost:5432/ctxflow ./ctxflow serve
+# `serve` migrates first (CTXFLOW_UPGRADE_MODE=auto, the default). Without the migration URL set CTXFLOW_UPGRADE_MODE=manual
+# and run `./ctxflow migrate` yourself.
 curl localhost:3000/api/v1/health
 curl localhost:3000/api/v1/openapi.json   # the public OpenAPI 3.1 document
 ```

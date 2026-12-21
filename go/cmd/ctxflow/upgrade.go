@@ -17,7 +17,8 @@ var errStoppedInUpgrade = errors.New("stopped during the migration")
 
 // upgradeSchema applies the migrations before the server starts when CTXFLOW_UPGRADE_MODE is auto (the default, in the
 // image and in the binary). schema-manual and manual leave the schema to `ctxflow migrate`. A stop signal during the
-// migration ends it (each migration is one transaction, so nothing is left half-applied) and the start with it.
+// migration ends it and the start with it: a migration in a transaction is rolled back, and an index build that runs
+// outside one (`NO TRANSACTION`) may stop half done, which the next `migrate` run repeats.
 func upgradeSchema(ctx context.Context, logger *slog.Logger, getenv func(string) string, out io.Writer) error {
 	mode, err := projection.ParseUpgradeMode(getenv(projection.UpgradeModeVar))
 	if err != nil {

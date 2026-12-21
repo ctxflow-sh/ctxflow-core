@@ -19,7 +19,7 @@ notices:
 
 # release builds the assets of a GitHub Release (binaries per platform, the self-hosting kit, SHA256SUMS) into OUT and the
 # release notes into OUT/../release-notes.md. The release workflow runs this same target. OUT is relative to the repository root.
-#   make -C go release VERSION=0.7.0 [OUT=dist/release]
+#   make -C go release VERSION=0.7.0 [OUT=dist/release]   (Linux: the script needs GNU tar and coreutils)
 OUT ?= dist/release
 RELEASE_OUT = $(if $(filter /%,$(OUT)),$(OUT),../$(OUT))
 release:
