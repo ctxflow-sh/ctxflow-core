@@ -16,8 +16,9 @@ import (
 const projectionVersion = "3"
 
 // ProjectionTag is `span_rebuild_cursor.projection_tag` of the running code. A chain written with another tag needs a
-// full re-projection, which the rebuild does. It also changes with the semconv the core was synced to.
-const ProjectionTag = "span-projection@" + projectionVersion + "+semconv@" + semconv.SemconvVersion
+// full re-projection, which the rebuild does. It also changes with the content of the semconv the core was synced
+// to (a short hash of the registry without its version number), so a release that only bumps the version keeps it.
+var ProjectionTag = "span-projection@" + projectionVersion + "+semconv@" + semconv.ContentHash
 
 // spanKind is the kind of the ledger events that have a span row; the others (resource, scope) have none.
 const spanKind = "span"

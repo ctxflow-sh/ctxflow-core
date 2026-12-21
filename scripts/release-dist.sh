@@ -69,6 +69,11 @@ done
 # from it now (`name:` is fixed), and extracting a new release over the old folder keeps .env and origin/.
 mkdir "$stage/ctxflow-deploy"
 git archive --format=tar HEAD:deploy | tar -x -C "$stage/ctxflow-deploy"
+# The repo copy points at the `main` image; the kit points at the release minor (the image tag of the release is X.Y as well).
+minor=${version%.*}
+sed -i "s|ghcr.io/ctxflow-sh/ctxflow-core:main}|ghcr.io/ctxflow-sh/ctxflow-core:${minor}}|" "$stage/ctxflow-deploy/local/compose.yaml"
+sed -i "s|the \`main\` tag of|the \`${minor}\` tag of|" "$stage/ctxflow-deploy/README.md"
+grep -q "ghcr.io/ctxflow-sh/ctxflow-core:${minor}}" "$stage/ctxflow-deploy/local/compose.yaml" || { echo "release-dist.sh: the image tag of deploy/local/compose.yaml was not stamped" >&2; exit 1; }
 tar -C "$stage" --sort=name --mtime="$stamp" --owner=0 --group=0 --numeric-owner -cf - ctxflow-deploy | gzip -n > "$out/ctxflow-deploy_${version}.tar.gz"
 
 (cd "$out" && sha256sum -- * > SHA256SUMS)

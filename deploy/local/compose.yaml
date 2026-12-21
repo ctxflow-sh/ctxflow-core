@@ -28,7 +28,7 @@
 name: ctxflow-local
 
 x-core: &core
-  image: ${CTXFLOW_IMAGE:-ghcr.io/ctxflow-sh/ctxflow-core:0.7}
+  image: ${CTXFLOW_IMAGE:-ghcr.io/ctxflow-sh/ctxflow-core:main}
 
 services:
   postgres:
