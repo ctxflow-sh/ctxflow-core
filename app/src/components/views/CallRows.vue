@@ -13,6 +13,7 @@ import CallActivityLines from "@/components/views/CallActivityLines.vue";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatMs } from "@/lib/format";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import { NOT_RECEIVED, type CallTexts, type TextsOf } from "@/lib/turn-text";
 import {
@@ -228,6 +229,17 @@ function toggle(id: string): void {
               ({{ s.side }})</template
             ></RouterLink
           >
+          <LedgerSeqLink
+            v-for="s in c.spans"
+            :key="`ledger-${s.id}`"
+            :seq="s.span.ledgerSeq"
+            :label="
+              c.spans.length > 1
+                ? `View in ledger (${s.side})`
+                : 'View in ledger'
+            "
+            testid="call-ledger-link"
+          />
         </p>
       </div>
     </li>

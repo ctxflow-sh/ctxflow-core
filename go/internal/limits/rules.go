@@ -25,6 +25,8 @@ const (
 	SpansHardCapFactor Name = "spans.hard_cap_factor"
 	// ExportPerDay is the manual project exports an organization may start per UTC day.
 	ExportPerDay Name = "export.per_day"
+	// VerifyPerDay is the evidence chain verifications an organization may start per UTC day.
+	VerifyPerDay Name = "verify.per_day"
 	// MembersMax is the members plus pending invitations an organization may hold.
 	MembersMax Name = "members.max"
 	// ProjectsMax is the projects an organization may hold, with those in their grace period after a delete.
@@ -39,6 +41,8 @@ type spec struct {
 	integer bool
 	min     float64
 	rule    string
+	// def is the value when the variable is unset or empty; zero means no value (no limit).
+	def float64
 }
 
 const (
@@ -46,17 +50,21 @@ const (
 	atLeastOne      = "a number of at least 1"
 )
 
+// defaultVerifyPerDay is verify.per_day when it is not configured: a verification reads the whole chain, so it is never unlimited by default.
+const defaultVerifyPerDay = 20
+
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
 	name Name
 	spec spec
 }{
-	{SpansPerMonth, spec{"CTXFLOW_LIMITS_SPANS_PER_MONTH", true, 1, positiveInteger}},
-	{SpansHardCapFactor, spec{"CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR", false, 1, atLeastOne}},
-	{ExportPerDay, spec{"CTXFLOW_LIMITS_EXPORT_PER_DAY", true, 1, positiveInteger}},
-	{MembersMax, spec{"CTXFLOW_LIMITS_MEMBERS_MAX", true, 1, positiveInteger}},
-	{ProjectsMax, spec{"CTXFLOW_LIMITS_PROJECTS_MAX", true, 1, positiveInteger}},
-	{RetentionMaxDays, spec{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, 1, positiveInteger}},
+	{SpansPerMonth, spec{"CTXFLOW_LIMITS_SPANS_PER_MONTH", true, 1, positiveInteger, 0}},
+	{SpansHardCapFactor, spec{"CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR", false, 1, atLeastOne, 0}},
+	{ExportPerDay, spec{"CTXFLOW_LIMITS_EXPORT_PER_DAY", true, 1, positiveInteger, 0}},
+	{VerifyPerDay, spec{"CTXFLOW_LIMITS_VERIFY_PER_DAY", true, 1, positiveInteger, defaultVerifyPerDay}},
+	{MembersMax, spec{"CTXFLOW_LIMITS_MEMBERS_MAX", true, 1, positiveInteger, 0}},
+	{ProjectsMax, spec{"CTXFLOW_LIMITS_PROJECTS_MAX", true, 1, positiveInteger, 0}},
+	{RetentionMaxDays, spec{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, 1, positiveInteger, 0}},
 }
 
 // Names lists the limit names.
@@ -81,7 +89,7 @@ func ParseName(s string) (Name, bool) {
 // Configured is the value of each limit that the configuration sets; a limit that is absent has no value.
 type Configured map[Name]float64
 
-// Parse reads the configured limits through getenv. An unset or empty variable means no value. Every invalid
+// Parse reads the configured limits through getenv. An unset or empty variable means no value, or the default of the limit when it has one. Every invalid
 // value is reported, in one error.
 func Parse(getenv func(string) string) (Configured, error) {
 	out := Configured{}
@@ -89,6 +97,9 @@ func Parse(getenv func(string) string) (Configured, error) {
 	for _, s := range specs {
 		raw := strings.TrimSpace(getenv(s.spec.env))
 		if raw == "" {
+			if s.spec.def > 0 {
+				out[s.name] = s.spec.def
+			}
 			continue
 		}
 		n, err := strconv.ParseFloat(raw, 64)

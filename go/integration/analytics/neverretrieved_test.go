@@ -374,9 +374,14 @@ func (r *neverRange) appliesRange(t *testing.T) {
 	from := r.read(t, r.a, "from="+r.tStart+"&to="+retrievalFarFuture)
 	harness.AssertJSONEqual(t, "range", harness.JSONAt(t, from.doc, "range"), `{"from":"`+r.tStart+`","to":"`+retrievalFarFuture+
 		`","defaulted":false,"label":"`+r.tStart[:10]+" "+r.tStart[11:16]+` UTC to 2100-01-01"}`)
-	// A half window is not a range: both bounds are required.
+	// A half window is defaulted (to is now, from is to minus 24 hours), and the range says so.
 	for _, half := range []string{"from=" + r.tStart, "to=" + r.tMid} {
-		harness.Get(t, r.s, r.a.cred, r.a.dataPath("never-retrieved", half)).RequireStatus(t, http.StatusBadRequest)
+		body := harness.Decode[struct {
+			Range struct {
+				Defaulted bool `json:"defaulted"`
+			} `json:"range"`
+		}](t, harness.Get(t, r.s, r.a.cred, r.a.dataPath("never-retrieved", half)).RequireStatus(t, http.StatusOK))
+		harness.Equal(t, "defaulted", body.Range.Defaulted, true)
 	}
 	from.assertTotal(t, 3, 5)
 

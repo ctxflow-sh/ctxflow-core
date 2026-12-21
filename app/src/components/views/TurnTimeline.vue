@@ -23,6 +23,7 @@ import { ISSUES } from "@/lib/issues";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem } from "@/composables/useTurnSelection";
 import { formatMs } from "@/lib/format";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import {
   callSpanRef,
@@ -110,6 +111,13 @@ const noRetrieval = computed(
 );
 /** Used tools but no retrieval: listed with low confidence, neutral, not counted. */
 const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
+/** Evidence of the high-confidence `no_retrieval` omission: the ledger events the verdict rests on. */
+const highEvidenceIds = computed(
+  () =>
+    props.turn.omissions.find(
+      (o) => o.kind === "no_retrieval" && o.confidence === "high",
+    )?.evidence.evidenceIds ?? [],
+);
 </script>
 
 <template>
@@ -181,11 +189,18 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
           <span data-testid="no-retrieval-low-reason">{{
             lowRetrieval.reason
           }}</span>
+          <LedgerSeqLink
+            v-for="id in lowRetrieval.evidence.evidenceIds"
+            :key="id"
+            :seq="id"
+            :label="`Evidence #${id}`"
+            testid="omission-ledger-link"
+          />
         </template>
       </p>
       <p
         v-else
-        class="flex items-center gap-2 border-y border-warning/40 bg-warning/5 px-3.5 py-2 text-sm"
+        class="flex flex-wrap items-center gap-2 border-y border-warning/40 bg-warning/5 px-3.5 py-2 text-sm"
         data-testid="no-retrieval"
       >
         <component
@@ -194,6 +209,13 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
           aria-hidden="true"
         />
         <span>The agent answered without retrieving context.</span>
+        <LedgerSeqLink
+          v-for="id in highEvidenceIds"
+          :key="id"
+          :seq="id"
+          :label="`Evidence #${id}`"
+          testid="omission-ledger-link"
+        />
       </p>
     </section>
 
@@ -272,6 +294,11 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
               data-testid="llm-span-link"
               >View model call span</RouterLink
             >
+            <LedgerSeqLink
+              :seq="m.llmCall.ledgerSeq"
+              testid="llm-ledger-link"
+              class="ml-3"
+            />
           </li>
           <OperationLine v-for="op in m.operations" :key="op.id" :op="op" />
         </template>

@@ -10919,6 +10919,642 @@
         ],
         "type": "object"
       },
+      "LedgerEventBody": {
+        "properties": {
+          "contentHash": {
+            "description": "SHA-256 of the canonical payload, 64 lowercase hex characters.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "eventTime": {
+            "description": "Span events: the start time of the span; null otherwise, and for a tombstone.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hash": {
+            "description": "Chain hash of the event, 64 lowercase hex characters: it covers the previous hash and the event.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the event stores: a span, or a resource or scope shared by the spans that follow.",
+            "enum": [
+              "span",
+              "resource",
+              "scope"
+            ],
+            "type": "string"
+          },
+          "nextHash": {
+            "description": "Chain hash of the event after this one, 64 lowercase hex characters; null at the head.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payload": {
+            "additionalProperties": {},
+            "description": "The payload as stored; {\"redacted\":true} for a tombstone.",
+            "type": "object"
+          },
+          "prevHash": {
+            "description": "Chain hash of the event before; null for the first event of a chain.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receivedAt": {
+            "description": "When ctxflow received the event.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "redacted": {
+            "description": "True for a tombstone: the payload and the ids of the event were erased.",
+            "type": "boolean"
+          },
+          "resourceHash": {
+            "description": "Span events: content hash of its resource event; null otherwise, and for a tombstone.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scopeHash": {
+            "description": "Span events: content hash of its scope event; null otherwise, and for a tombstone.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seq": {
+            "description": "Sequence number of the event in the chain of its environment, gapless from 1.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "spanId": {
+            "description": "Span events: the OpenTelemetry span id; null otherwise, and for a tombstone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spanRef": {
+            "description": "Span events: the span reference that the Traces reads use; null otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "traceId": {
+            "description": "Span events: the OpenTelemetry trace id; null otherwise, and for a tombstone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "traceRef": {
+            "description": "Span events: the trace reference that the Traces reads use; null otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nextHash",
+          "resourceHash",
+          "scopeHash",
+          "traceRef",
+          "spanRef",
+          "payload",
+          "seq",
+          "kind",
+          "hash",
+          "prevHash",
+          "contentHash",
+          "receivedAt",
+          "eventTime",
+          "traceId",
+          "spanId",
+          "redacted"
+        ],
+        "type": "object"
+      },
+      "LedgerEventSummaryBody": {
+        "properties": {
+          "contentHash": {
+            "description": "SHA-256 of the canonical payload, 64 lowercase hex characters.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "eventTime": {
+            "description": "Span events: the start time of the span; null otherwise, and for a tombstone.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hash": {
+            "description": "Chain hash of the event, 64 lowercase hex characters: it covers the previous hash and the event.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the event stores: a span, or a resource or scope shared by the spans that follow.",
+            "enum": [
+              "span",
+              "resource",
+              "scope"
+            ],
+            "type": "string"
+          },
+          "prevHash": {
+            "description": "Chain hash of the event before; null for the first event of a chain.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receivedAt": {
+            "description": "When ctxflow received the event.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "redacted": {
+            "description": "True for a tombstone: the payload and the ids of the event were erased.",
+            "type": "boolean"
+          },
+          "seq": {
+            "description": "Sequence number of the event in the chain of its environment, gapless from 1.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "spanId": {
+            "description": "Span events: the OpenTelemetry span id; null otherwise, and for a tombstone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "traceId": {
+            "description": "Span events: the OpenTelemetry trace id; null otherwise, and for a tombstone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "seq",
+          "kind",
+          "hash",
+          "prevHash",
+          "contentHash",
+          "receivedAt",
+          "eventTime",
+          "traceId",
+          "spanId",
+          "redacted"
+        ],
+        "type": "object"
+      },
+      "LedgerEventsPageBody": {
+        "properties": {
+          "events": {
+            "description": "The events of the page, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/LedgerEventSummaryBody"
+            },
+            "type": "array"
+          },
+          "floor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerFloorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The retention floor a cut stored; null for a chain never cut."
+          },
+          "head": {
+            "$ref": "#/components/schemas/LedgerHeadBody",
+            "description": "The head of the chain."
+          },
+          "newerCursor": {
+            "description": "Cursor of the previous page toward the head; null when no newer event is readable.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "olderCursor": {
+            "description": "Cursor of the next page toward the floor; null when no older event is readable.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retentionFrom": {
+            "description": "Events received before this time are never returned; null when the environment keeps everything.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "events",
+          "olderCursor",
+          "newerCursor",
+          "head",
+          "floor",
+          "retentionFrom"
+        ],
+        "type": "object"
+      },
+      "LedgerFloorBody": {
+        "properties": {
+          "hash": {
+            "description": "Chain hash of that event, 64 lowercase hex characters.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "receivedAt": {
+            "description": "When that event was received.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "seq": {
+            "description": "Sequence number of the last event the retention cut removed; the chain continues at seq + 1.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "hash",
+          "receivedAt"
+        ],
+        "type": "object"
+      },
+      "LedgerHeadBody": {
+        "properties": {
+          "hash": {
+            "description": "Chain hash of the last event, 64 lowercase hex characters; null for an empty chain.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seq": {
+            "description": "Sequence number of the last event of the chain; 0 for an empty chain.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "hash"
+        ],
+        "type": "object"
+      },
+      "LedgerTimelineBody": {
+        "properties": {
+          "buckets": {
+            "description": "Buckets of equal width covering [from, to), oldest first; empty when the window ends before the retention start.",
+            "items": {
+              "$ref": "#/components/schemas/LedgerTimelineBucketBody"
+            },
+            "type": "array"
+          },
+          "floor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerFloorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The retention floor a cut stored; null for a chain never cut."
+          },
+          "from": {
+            "description": "Start of the window: as requested, raised to retentionFrom when earlier.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "head": {
+            "$ref": "#/components/schemas/LedgerHeadBody",
+            "description": "The head of the chain."
+          },
+          "retentionFrom": {
+            "description": "Events received before this time are never counted; null when the environment keeps everything.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "End of the window, exclusive.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "buckets",
+          "head",
+          "floor",
+          "retentionFrom"
+        ],
+        "type": "object"
+      },
+      "LedgerTimelineBucketBody": {
+        "properties": {
+          "end": {
+            "description": "End of the bucket, exclusive.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "events": {
+            "description": "Events received in the bucket, of every kind.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "start": {
+            "description": "Start of the bucket, inclusive.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "events"
+        ],
+        "type": "object"
+      },
+      "LedgerVerificationBody": {
+        "properties": {
+          "done": {
+            "description": "Events checked in the phase.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "description": "Why the check could not finish, for a failed verification.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "description": "When it ended.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "heartbeatAt": {
+            "description": "When its last step ended.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the verification.",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerVerificationNoteBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last event checked, while it runs."
+          },
+          "paused": {
+            "description": "True when the verification is running but nothing has worked on it for a while (the server sleeps while nobody is active); it continues from where it stopped at the next activity.",
+            "type": "boolean"
+          },
+          "phase": {
+            "description": "floor: reads the floor and the head. chain: checks the events. head: checks that the end of the chain is the head. Null before the first step.",
+            "enum": [
+              "floor",
+              "chain",
+              "head",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phaseCount": {
+            "description": "Number of phases.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "phaseIndex": {
+            "description": "Position of the phase, from 1; 0 before the first step.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "requestedAt": {
+            "description": "When it was requested.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerVerificationResultBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the check found; null until it ends."
+          },
+          "startedAt": {
+            "description": "When its first step ran.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "queued: waiting for a process to take it. running: in progress. succeeded: the check ended, see result for what it found. failed: the check itself could not finish, see error.",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "total": {
+            "description": "Events to check in the phase; null when it is not known.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "paused",
+          "phase",
+          "phaseIndex",
+          "phaseCount",
+          "done",
+          "total",
+          "note",
+          "result",
+          "error",
+          "requestedAt",
+          "startedAt",
+          "heartbeatAt",
+          "finishedAt"
+        ],
+        "type": "object"
+      },
+      "LedgerVerificationLimitBody": {
+        "properties": {
+          "perDay": {
+            "description": "Verifications the organization may start per UTC day; null when there is no limit.",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "resetsAt": {
+            "description": "When the units are renewed: the start of the next UTC day.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "usedToday": {
+            "description": "Verifications started today, UTC, by the whole organization.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "perDay",
+          "usedToday",
+          "resetsAt"
+        ],
+        "type": "object"
+      },
+      "LedgerVerificationNoteBody": {
+        "properties": {
+          "lastSeq": {
+            "description": "The last event checked.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lastSeq"
+        ],
+        "type": "object"
+      },
+      "LedgerVerificationResultBody": {
+        "properties": {
+          "checked": {
+            "description": "Events checked.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerVerifyErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first failure; null when ok."
+          },
+          "floor": {
+            "description": "Sequence number of the retention floor at the end; null for a chain never cut.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "floorRaised": {
+            "description": "True when the retention removed events ahead of the check while it ran: it went on from the new floor, so the events from the floor on were checked and the ones before it were not.",
+            "type": "boolean"
+          },
+          "ok": {
+            "description": "True when no event failed.",
+            "type": "boolean"
+          },
+          "upTo": {
+            "description": "The last event the verification covers: the head of the chain when it started.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "checked",
+          "upTo",
+          "floor",
+          "floorRaised",
+          "error"
+        ],
+        "type": "object"
+      },
+      "LedgerVerificationsBody": {
+        "properties": {
+          "limit": {
+            "$ref": "#/components/schemas/LedgerVerificationLimitBody",
+            "description": "The daily verification limit of the organization."
+          },
+          "verifications": {
+            "description": "The latest verifications, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/LedgerVerificationBody"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "verifications",
+          "limit"
+        ],
+        "type": "object"
+      },
       "LedgerVerifyBody": {
         "properties": {
           "checked": {
@@ -13486,6 +14122,14 @@
       },
       "TraceSpanLink": {
         "properties": {
+          "ledgerSeq": {
+            "description": "Ledger sequence number of the current version of the span: opens its event with getLedgerEvent. Null when the read does not know it.",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "spanRef": {
             "type": "string"
           },
@@ -13495,7 +14139,8 @@
         },
         "required": [
           "traceRef",
-          "spanRef"
+          "spanRef",
+          "ledgerSeq"
         ],
         "type": "object"
       },
@@ -13547,6 +14192,11 @@
           },
           "kind": {
             "type": "string"
+          },
+          "ledgerSeq": {
+            "description": "Ledger sequence number of the current version of the span: opens its event with getLedgerEvent.",
+            "minimum": 1,
+            "type": "integer"
           },
           "name": {
             "type": "string"
@@ -13605,6 +14255,7 @@
         "required": [
           "traceRef",
           "spanRef",
+          "ledgerSeq",
           "traceId",
           "spanId",
           "parentSpanId",
@@ -18254,7 +18905,7 @@
     },
     "/environments/{environmentId}/actions/calls": {
       "get": {
-        "description": "Newest first (keyset on event time, call id), with status, remote/local, conversation and turn. `user` keeps one user, `unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads.",
+        "description": "Newest first (keyset on event time, call id), with status, remote/local, conversation and turn. `user` keeps one user, `unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listActionCalls",
         "parameters": [
           {
@@ -18270,7 +18921,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18280,7 +18930,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18332,7 +18981,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -18496,7 +19145,7 @@
     },
     "/environments/{environmentId}/actions/tools": {
       "get": {
-        "description": "`from` and `to` are required (at most 30 days): calls with reads, writes and `unknown`, failures, median and p95 duration, and the endpoints and tables the operations of the tool reached. `agent` keeps one agent.",
+        "description": "Without `from` and `to` the window is the last 24 hours; at most 30 days. Calls with reads, writes and `unknown`, failures, median and p95 duration, and the endpoints and tables the operations of the tool reached. `agent` keeps one agent. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.",
         "operationId": "listToolStats",
         "parameters": [
           {
@@ -18512,7 +19161,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18522,7 +19170,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18708,7 +19355,7 @@
     },
     "/environments/{environmentId}/actions/tools/targets": {
       "get": {
-        "description": "Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. `from` and `to` are required (at most 30 days). The per-tool view embeds the first ones; this reads the rest.",
+        "description": "Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. Without `from` and `to` the window is the last 24 hours; at most 30 days. The per-tool view embeds the first ones; this reads the rest. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.",
         "operationId": "listToolTargets",
         "parameters": [
           {
@@ -18724,7 +19371,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18734,7 +19380,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18944,7 +19589,7 @@
     },
     "/environments/{environmentId}/actions/users": {
       "get": {
-        "description": "Calls, failures and remote/local per user (identity `user.id`), most calls first (keyset), plus the explicit unattributed bucket. Filtered by `from` (inclusive), `to` (exclusive) and `agent`. The user is not verified.",
+        "description": "Calls, failures and remote/local per user (identity `user.id`), most calls first (keyset), plus the explicit unattributed bucket. Filtered by `from` (inclusive), `to` (exclusive) and `agent`. The user is not verified. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listActionUsers",
         "parameters": [
           {
@@ -18960,7 +19605,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18970,7 +19614,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -19002,7 +19645,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -19166,7 +19809,7 @@
     },
     "/environments/{environmentId}/agents": {
       "get": {
-        "description": "The options of the `agent` filter, by name: the distinct agent id (`agent_name`, else `agent_key`) of the turn spans received in `[from, to)`. An agent span with an agent or a tool span above it, before any step span, is a sub-agent, not a turn.",
+        "description": "The options of the `agent` filter, by name: the distinct agent id (`agent_name`, else `agent_key`) of the turn spans received in `[from, to)`. An agent span with an agent or a tool span above it, before any step span, is a sub-agent, not a turn. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listEnvironmentAgents",
         "parameters": [
           {
@@ -19182,7 +19825,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -19192,7 +19834,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -19531,7 +20172,8 @@
     },
     "/environments/{environmentId}/chain/verify": {
       "get": {
-        "description": "From its retention floor to the head, in one snapshot: gapless `seq`, `prev_hash` links, hashes, derived columns, resources and scopes, head. Read-only; reads the whole remaining chain, so owners and admins only.",
+        "deprecated": true,
+        "description": "Deprecated: a chain of any size is verified in the background with `startLedgerVerification`, which reports its progress and has no time limit. From its retention floor to the head, in one snapshot: gapless `seq`, `prev_hash` links, hashes, derived columns, resources and scopes, head. Read-only; reads the whole remaining chain, so owners and admins only. Each call counts against the daily verification limit of the organization (429 over it, nothing is read), and it must finish within the request statement timeout (503 when the chain is too long to verify in one request).",
         "operationId": "verifyEvidenceChain",
         "parameters": [
           {
@@ -19702,7 +20344,7 @@
     },
     "/environments/{environmentId}/conversations": {
       "get": {
-        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`).",
+        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listConversations",
         "parameters": [
           {
@@ -19718,7 +20360,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -19728,7 +20369,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -19811,7 +20451,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -19975,7 +20615,7 @@
     },
     "/environments/{environmentId}/conversations/issue-counts": {
       "get": {
-        "description": "How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`; no page, no `kind`) have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0.",
+        "description": "How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`; no page, no `kind`) have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getConversationIssueCounts",
         "parameters": [
           {
@@ -19991,7 +20631,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20001,7 +20640,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20247,7 +20885,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -20411,7 +21049,7 @@
     },
     "/environments/{environmentId}/data/app-calls": {
       "get": {
-        "description": "The HTTP, database and MCP calls of traces with no turn, grouped by service, protocol, host and route template with counts, median and p95. `from` and `to` are required (at most 30 days apart). Never content: no query, SQL, arguments or results.",
+        "description": "The HTTP, database and MCP calls of traces with no turn, grouped by service, protocol, host and route template with counts, median and p95. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. Never content: no query, SQL, arguments or results. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.",
         "operationId": "listAppCallGroups",
         "parameters": [
           {
@@ -20427,7 +21065,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20437,7 +21074,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20613,7 +21249,7 @@
     },
     "/environments/{environmentId}/data/app-calls/calls": {
       "get": {
-        "description": "The group is named by service, protocol, host and template (an absent key is null), newest first, paginated with a cursor. `from` and `to` are required.",
+        "description": "The group is named by service, protocol, host and template (an absent key is null), newest first, paginated with a cursor. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listAppCalls",
         "parameters": [
           {
@@ -20629,7 +21265,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20639,7 +21274,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20661,7 +21295,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -20878,7 +21512,7 @@
     },
     "/environments/{environmentId}/data/delivered": {
       "get": {
-        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content.",
+        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getDeliveredContext",
         "parameters": [
           {
@@ -20894,7 +21528,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20904,7 +21537,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21069,7 +21701,7 @@
     },
     "/environments/{environmentId}/data/index-health": {
       "get": {
-        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0.",
+        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getIndexHealth",
         "parameters": [
           {
@@ -21085,7 +21717,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21095,7 +21726,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21260,7 +21890,7 @@
     },
     "/environments/{environmentId}/data/never-retrieved": {
       "get": {
-        "description": "By document or by chunk (`level`), keyset-paged. Without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only.",
+        "description": "By document or by chunk (`level`), keyset-paged. Without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getNeverRetrieved",
         "parameters": [
           {
@@ -21276,7 +21906,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21286,7 +21915,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21308,7 +21936,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -21698,7 +22326,7 @@
     },
     "/environments/{environmentId}/data/record-versions": {
       "get": {
-        "description": "Latest read, latest written version, writer and time. `from` and `to` are required (at most 30 days apart); `source` keeps one data source. Ids and versions only, never the content of a row.",
+        "description": "Latest read, latest written version, writer and time. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. `source` keeps one data source. Ids and versions only, never the content of a row.",
         "operationId": "listRecordVersions",
         "parameters": [
           {
@@ -21714,7 +22342,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21724,7 +22351,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21746,7 +22372,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -21920,7 +22546,7 @@
     },
     "/environments/{environmentId}/data/records": {
       "get": {
-        "description": "By declared data source (`ctxflow.data.source`) with the distinct records of each and the ones written. The range is at most the 30 days before its end: an open one is bounded. Paginated with a cursor. Ids and counts only, never the content of a row.",
+        "description": "By declared data source (`ctxflow.data.source`) with the distinct records of each and the ones written. The range is at most the 30 days before its end: an open one is bounded. Without `from` and `to` the window is the last 24 hours. Paginated with a cursor. Ids and counts only, never the content of a row.",
         "operationId": "getRecordsRead",
         "parameters": [
           {
@@ -21936,7 +22562,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21946,7 +22571,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21968,7 +22592,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -22132,7 +22756,7 @@
     },
     "/environments/{environmentId}/data/sources": {
       "get": {
-        "description": "Per source the last version, when it changed and whether the index has it; deleted sources that are still in the index first. Paginated with a cursor.",
+        "description": "Per source the last version, when it changed and whether the index has it; deleted sources that are still in the index first. Paginated with a cursor. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getSourceFreshness",
         "parameters": [
           {
@@ -22148,7 +22772,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22158,7 +22781,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22180,7 +22802,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -22344,7 +22966,7 @@
     },
     "/environments/{environmentId}/health": {
       "get": {
-        "description": "Its landing view: the four tiles (stale context, missing retrieval, never retrieved, failed tools), the secondary figures, at most 5 \"Needs attention\" rows and the figures that are not measured, and the data side (what was received, the pipeline runs, the artifacts, the freshness of the context), over `from` (inclusive) and `to` (exclusive). One snapshot.",
+        "description": "Its landing view: the four tiles (stale context, missing retrieval, never retrieved, failed tools), the secondary figures, at most 5 \"Needs attention\" rows and the figures that are not measured, and the data side (what was received, the pipeline runs, the artifacts, the freshness of the context), over `from` (inclusive) and `to` (exclusive). One snapshot. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getEnvironmentHealth",
         "parameters": [
           {
@@ -22360,7 +22982,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22370,7 +22991,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22534,9 +23154,1367 @@
         "x-status": "done"
       }
     },
+    "/environments/{environmentId}/ledger/events": {
+      "get": {
+        "description": "Newest first, with the hash and the previous hash of each event, the head of the chain and the retention floor. Without `at`, `atTime` or `cursor` the page starts at the head. `olderCursor` continues toward the floor and `newerCursor` toward the head. `from` (inclusive) and `to` (exclusive) keep only events received in the window. Events received before the retention start, at or below the stored floor, or of a trace with a pending end-user erasure are never returned. The ledger never stores content text.",
+        "operationId": "listLedgerEvents",
+        "parameters": [
+          {
+            "description": "The environment.",
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "description": "The environment.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Events per page.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Events per page.",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Start the page at this seq and go to older events.",
+            "explode": false,
+            "in": "query",
+            "name": "at",
+            "schema": {
+              "description": "Start the page at this seq and go to older events.",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Start the page at the first event received at or after this time and go to older events.",
+            "explode": false,
+            "in": "query",
+            "name": "atTime",
+            "schema": {
+              "description": "Start the page at the first event received at or after this time and go to older events.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events received at or after this time.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only events received at or after this time.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events received before this time.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only events received before this time.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From a previous response; it cannot be combined with at or atTime.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "From a previous response; it cannot be combined with at or atTime.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerEventsPageBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Events of the evidence ledger of an environment",
+        "tags": [
+          "Ledger"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Use it to browse the tamper-evident ledger of an environment: what was received and when, in which order, and how the hashes link.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/ledger/events/{seq}": {
+      "get": {
+        "description": "The event with its hash links (previous and next), the content hashes of its resource and scope, the trace and span refs and the stored payload. 404 when the seq does not exist or is not readable (see `listLedgerEvents`).",
+        "operationId": "getLedgerEvent",
+        "parameters": [
+          {
+            "description": "The environment.",
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "description": "The environment.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sequence number of the event.",
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "description": "Sequence number of the event.",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerEventBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "One event of the evidence ledger by seq",
+        "tags": [
+          "Ledger"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Use it to open one ledger event by its sequence number.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/ledger/hashes/{hash}": {
+      "get": {
+        "description": "Same answer as `getLedgerEvent`, found by the hash of the event. The hash is 64 hexadecimal characters; upper case is accepted.",
+        "operationId": "findLedgerEvent",
+        "parameters": [
+          {
+            "description": "The environment.",
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "description": "The environment.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chain hash of the event: 64 hexadecimal characters; upper case is accepted.",
+            "in": "path",
+            "name": "hash",
+            "required": true,
+            "schema": {
+              "description": "Chain hash of the event: 64 hexadecimal characters; upper case is accepted.",
+              "pattern": "^[0-9a-fA-F]{64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerEventBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "One event of the evidence ledger by hash",
+        "tags": [
+          "Ledger"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Use it to open one ledger event by its hash.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/ledger/timeline": {
+      "get": {
+        "description": "The events received in `[from, to)` (the last 24 hours when `from` and `to` are missing), counted in `buckets` buckets of equal width (whole milliseconds), oldest first; a window shorter than `buckets` milliseconds gets one bucket per millisecond. `from` is raised to the retention start when it is earlier. Every kind of event counts, and so do events of traces with a pending erasure: a count reveals no content.",
+        "operationId": "getLedgerTimeline",
+        "parameters": [
+          {
+            "description": "The environment.",
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "description": "The environment.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of the window, inclusive. Defaults to 24 hours before the end of the window.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of the window, inclusive. Defaults to 24 hours before the end of the window.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the window, exclusive. Defaults to now.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of the window, exclusive. Defaults to now.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Number of buckets of equal width.",
+            "explode": false,
+            "in": "query",
+            "name": "buckets",
+            "schema": {
+              "default": 100,
+              "description": "Number of buckets of equal width.",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerTimelineBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Event density of the evidence ledger of an environment",
+        "tags": [
+          "Ledger"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Use it to see when events were received over a period, for example to pick a time to browse from.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/ledger/verifications": {
+      "get": {
+        "description": "The latest verifications of the environment, newest first, and the use of the daily verification limit of the organization. The first one is the one that runs, or the last result.",
+        "operationId": "listLedgerVerifications",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Verifications to return.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 10,
+              "description": "Verifications to return.",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerVerificationsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Latest verifications of the evidence chain",
+        "tags": [
+          "Ledger"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Use it to see the last verification of an environment: when it ran, what it found, and whether one is running now.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "post": {
+        "description": "Verifies the chain from its retention floor to its head in the background: gapless `seq`, `prev_hash` links, hashes, derived columns, resources and scopes, head. It reads the chain in short steps and keeps its progress, so a chain of any size is checked, and it continues after a restart. Answers 202 with the verification; poll `getLedgerVerification` for its progress and result. When one is already queued or running it answers 200 with that one. Starting one takes a unit of the daily verification limit of the organization (429 over it, nothing is read); returning the one that runs takes none. Owners and admins only.",
+        "operationId": "startLedgerVerification",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerVerificationBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Start a verification of the evidence chain",
+        "tags": [
+          "Ledger"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Use it to check that the ledger of an environment has not been altered. It costs one of the daily verifications of the organization, unless one is already running. Owners and admins only. Then read `getLedgerVerification` until `status` is `succeeded` or `failed`.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "update"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/ledger/verifications/{verificationId}": {
+      "get": {
+        "description": "Its status, the phase it is in with the progress inside the phase, and, once it ended, what it found.",
+        "operationId": "getLedgerVerification",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "verificationId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerVerificationBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "One verification of the evidence chain",
+        "tags": [
+          "Ledger"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Use it to follow a verification that `startLedgerVerification` returned, until `status` is `succeeded` or `failed`.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
     "/environments/{environmentId}/metrics": {
       "get": {
-        "description": "Each as numerator and denominator, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A metric whose signals are missing is `unavailable` with the reason.",
+        "description": "Each as numerator and denominator, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A metric whose signals are missing is `unavailable` with the reason. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getEnvironmentMetrics",
         "parameters": [
           {
@@ -22552,7 +24530,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22562,7 +24539,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22737,7 +24713,7 @@
     },
     "/environments/{environmentId}/omissions": {
       "get": {
-        "description": "Newest first (keyset on time, turn, kind, subject), filtered by `kind`, `from` (inclusive), `to` (exclusive) and `agent`. Kinds whose signals are missing are listed in `unavailable` and give no rows.",
+        "description": "Newest first (keyset on time, turn, kind, subject), filtered by `kind`, `from` (inclusive), `to` (exclusive) and `agent`. Kinds whose signals are missing are listed in `unavailable` and give no rows. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listOmissions",
         "parameters": [
           {
@@ -22753,7 +24729,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22763,7 +24738,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22809,7 +24783,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -22973,7 +24947,7 @@
     },
     "/environments/{environmentId}/omissions/summary": {
       "get": {
-        "description": "Count per kind, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A kind whose signals are missing is `unavailable` with the reason, never 0.",
+        "description": "Count per kind, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A kind whose signals are missing is `unavailable` with the reason, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getOmissionSummary",
         "parameters": [
           {
@@ -22989,7 +24963,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22999,7 +24972,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -23174,7 +25146,7 @@
     },
     "/environments/{environmentId}/pipelines": {
       "get": {
-        "description": "Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound the start of the run; `status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. `instrumented` is false when the environment has no step at all.",
+        "description": "Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound the start of the run; `status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. `instrumented` is false when the environment has no step at all. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listPipelineRuns",
         "parameters": [
           {
@@ -23190,7 +25162,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -23200,7 +25171,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -23325,7 +25295,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 400,
+              "maxLength": 432,
               "minLength": 1,
               "type": "string"
             }
@@ -25058,6 +27028,7 @@
           "VALIDATION"
         ],
         "x-guard": "permission",
+        "x-mcp-description": "Each span has `ledgerSeq`: pass it to `getLedgerEvent` to open the ledger event of that span version.",
         "x-mcp-expose": true,
         "x-permission": {
           "environment": [
@@ -25691,6 +27662,7 @@
           "VALIDATION"
         ],
         "x-guard": "permission",
+        "x-mcp-description": "Each span has `ledgerSeq`: pass it to `getLedgerEvent` to open the ledger event of that span version.",
         "x-mcp-expose": true,
         "x-permission": {
           "environment": [
@@ -29569,7 +31541,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
@@ -29807,7 +31779,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 200,
+              "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }

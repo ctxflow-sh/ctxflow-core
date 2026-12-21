@@ -12,6 +12,7 @@ import { ChevronRight } from "@lucide/vue";
 import { displayName } from "#shared/display-name";
 import ProvenanceSheet from "@/components/views/ProvenanceSheet.vue";
 import { spanTo } from "@/lib/trace-links";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { formatMs } from "@/lib/format";
 import { recordText, writeText } from "@/lib/turn-view";
 import type {
@@ -168,6 +169,12 @@ const start = computed(() => ({
                 class="ml-2 text-primary underline-offset-2 hover:underline"
                 >span</RouterLink
               >
+              <LedgerSeqLink
+                :seq="row.step.span.ledgerSeq"
+                label="ledger"
+                testid="record-write-step-ledger-link"
+                class="ml-2"
+              />
             </span>
             <span class="text-muted-foreground tabular-nums">{{
               duration(row.step)
@@ -183,6 +190,11 @@ const start = computed(() => ({
           data-testid="record-write-span-link"
           >View span</RouterLink
         >
+        <LedgerSeqLink
+          v-if="w.span !== null"
+          :seq="w.span.ledgerSeq"
+          testid="record-write-ledger-link"
+        />
         <button
           type="button"
           class="text-primary underline-offset-2 hover:underline"

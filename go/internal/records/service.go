@@ -172,7 +172,7 @@ func (a assembler) step(s Around) Step {
 	if s.StepName != nil {
 		name = *s.StepName
 	}
-	return Step{Name: name, Status: outcome(s), Attempt: s.StepAttempt, Span: trace.SpanLinkOf(a.env, s.TraceID, s.SpanID)}
+	return Step{Name: name, Status: outcome(s), Attempt: s.StepAttempt, Span: trace.SpanLinkOf(a.env, s.TraceID, s.SpanID, s.Seq)}
 }
 
 func outcome(s Around) string {
@@ -193,12 +193,16 @@ func (a assembler) steps(spans []Around) []Step {
 func (a assembler) write(w Write) RecordWrite {
 	spans := a.around[w.TraceID]
 	ancestors := AncestorsOf(spans, w.SpanID)
-	link := trace.SpanLinkOf(a.env, w.TraceID, w.SpanID)
+	self, found := spans[w.SpanID]
+	link := trace.SpanLinkOf(a.env, w.TraceID, w.SpanID, self.Seq)
+	if !found {
+		link.LedgerSeq = nil
+	}
 	out := RecordWrite{
 		Version: w.Version, WrittenAt: w.WrittenAt, Writer: w.Writer, Span: &link,
 		StepsAbove: a.steps(StepsAbove(ancestors)), StepsBelow: a.steps(StepsBelow(spans, w.SpanID)),
 	}
-	if self, ok := spans[w.SpanID]; ok {
+	if found {
 		status := outcome(self)
 		out.Status = &status
 	}
@@ -209,7 +213,7 @@ func (a assembler) write(w Write) RecordWrite {
 		out.Origin = &WriteOrigin{
 			Protocol: o.Protocol, Method: o.Method, Target: o.Target, StatusCode: o.StatusCode,
 			Service: o.Span.ServiceName, Failed: o.Span.Failed(), OutsideCall: true,
-			Span: trace.SpanLinkOf(a.env, o.Span.TraceID, o.Span.SpanID),
+			Span: trace.SpanLinkOf(a.env, o.Span.TraceID, o.Span.SpanID, o.Span.Seq),
 		}
 	}
 	return out

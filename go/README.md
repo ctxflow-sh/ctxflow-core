@@ -10,7 +10,11 @@ pnpm exec vite build
 make -C go spa
 cd go
 go build -o ctxflow ./cmd/ctxflow
-CTXFLOW_DATABASE_URL=postgres://user:pass@localhost:5432/ctxflow ./ctxflow serve
+CTXFLOW_DATABASE_URL=postgres://ctxflow_app:<pw>@localhost:5432/ctxflow \
+CTXFLOW_AUTH_SECRET=<32+ characters> CTXFLOW_BASE_URL=http://localhost:3000 \
+CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<pw>@localhost:5432/ctxflow ./ctxflow serve
+# `serve` migrates first (CTXFLOW_UPGRADE_MODE=auto, the default). Without the migration URL set CTXFLOW_UPGRADE_MODE=manual
+# and run `./ctxflow migrate` yourself.
 curl localhost:3000/api/v1/health
 curl localhost:3000/api/v1/openapi.json   # the public OpenAPI 3.1 document
 ```
@@ -25,7 +29,7 @@ Health answers 503 when the database ping does not finish in 5 s.
 
 ## Environment
 
-Every variable (database, auth, mail, OAuth, limits, jobs, web app directory) is listed in the [README](../README.md#configuration). `CTXFLOW_DATABASE_URL`, `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required; every configuration problem is reported at once, and the process exits with a non-zero status.
+Every variable (database, auth, mail, OAuth, limits, jobs, web app directory) is listed in the [configuration reference](../docs/configuration.md). `CTXFLOW_DATABASE_URL`, `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required; every configuration problem is reported at once, and the process exits with a non-zero status.
 
 ## Checks
 
@@ -52,7 +56,6 @@ The schema is managed with [goose](https://github.com/pressly/goose), embedded i
 All commands read `CTXFLOW_DATABASE_MIGRATION_URL`, the URL of the owner role `ctxflow`.
 
 - **New database.** Create the roles first (`docker/initdb/01-roles.sh`, or `bootstrap-roles` in the image), then `ctxflow migrate`. The baseline stops with a clear message when it does not run as `ctxflow` or a role is missing.
-- **Databases from before 0.7.** The Go core only knows goose. `ctxflow migrate` does not convert a database that an earlier release migrated: that path is not supported here.
 - **Direct connection.** Use a direct Postgres connection, not a transaction-mode pooler (pgbouncer, or a provider's pooled connection URL): the advisory lock that serializes migrators is a session lock and has to live for the whole run. A second `ctxflow migrate up` waits (up to 5 minutes) and then finds nothing to do.
 - **Timeouts.** Every migration connection has `lock_timeout = 10s`, A `NO TRANSACTION` file that has to wait longer starts with `SET lock_timeout = 0;`.
 - **Version table.** `goose_db_version` is readable by `ctxflow_app` and nothing else (`migrate` revokes the default privileges of the owner on it).

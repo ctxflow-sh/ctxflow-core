@@ -113,3 +113,25 @@ export function formatDate(iso: string): string {
     year: "numeric",
   }).format(at);
 }
+
+/** `09:46:41.123` of an instant in the active zone, always with milliseconds; `—` for an empty or invalid time. */
+export function formatClockMs(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return NO_TIME;
+  return formatter("clockMs", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    fractionalSecondDigits: 3,
+    hourCycle: "h23",
+  })
+    .format(at)
+    .replace(",", ".");
+}
+
+/** `15 Nov 2026, 09:46:41.123 CET` of an instant in the active zone; `—` for an empty or invalid time. */
+export function formatTimestampMs(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return NO_TIME;
+  return `${formatDate(iso)}, ${formatClockMs(iso)} ${zoneLabel(at)}`;
+}

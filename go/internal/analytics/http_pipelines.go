@@ -29,7 +29,7 @@ type pipelinesInput struct {
 	GroupBy      string `query:"groupBy" enum:"name,worker,status,day"`
 	Group        string `query:"group" maxLength:"400"`
 	TZ           string `query:"tz" maxLength:"64"`
-	Cursor       string `query:"cursor" minLength:"1" maxLength:"400"`
+	Cursor       string `query:"cursor" minLength:"1" maxLength:"432"`
 	Limit        int    `query:"limit" minimum:"1" maximum:"50" default:"20"`
 }
 
@@ -61,8 +61,8 @@ type runItemPathInput struct {
 }
 type runItemPathOutput struct{ Body RunItemPath }
 
-func (in *pipelinesInput) check() error {
-	if err := in.checkOrder(); err != nil {
+func (in *pipelinesInput) check(svc *Service) error {
+	if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 		return err
 	}
 	if (in.ArtifactKind == "") != (in.ArtifactRef == "") {
@@ -89,14 +89,17 @@ func registerPipelines(a *api.API, svc *Service) {
 	registerRead(a, pipelinesTag, "listPipelineRuns", "pipelines", "Pipeline runs of an environment",
 		"Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound the start of the run; "+
 			"`status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. "+
-			"`instrumented` is false when the environment has no step at all.", true,
+			"`instrumented` is false when the environment has no step at all. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *pipelinesInput) (*pipelinesOutput, error) {
-			if err := in.check(); err != nil {
+			if err := in.check(svc); err != nil {
 				return nil, err
 			}
 			runs, groups, err := svc.PipelineRuns(ctx, ctxOf(t), in.EnvironmentID, in.query())
 			if err != nil {
 				return nil, err
+			}
+			if runs != nil {
+				runs.NextCursor = in.nextCursor(runs.NextCursor)
 			}
 			return &pipelinesOutput{Body: api.Either[PipelineRunPage, PipelineGroupPage]{A: runs, B: groups}}, nil
 		})

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -44,6 +45,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/runs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
@@ -103,7 +105,19 @@ func closePool(logger *slog.Logger, pool *db.Pool, clock *stopClock) {
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usage = "usage: ctxflow serve | ctxflow openapi [--public] | ctxflow migrate [up|status] | ctxflow sweep [job...] | ctxflow span rebuild [options] | ctxflow oauth-client add|list|disable|remove ..."
+const usage = `usage: ctxflow <command> [options]
+
+  serve                                       start the server
+  openapi [--public]                          print the OpenAPI document
+  migrate [up|status]                         apply or show the migrations
+  sweep [job...|runs]                         run the background jobs once
+  span rebuild [options]                      project the ledger into span again
+  oauth-client add|list|disable|remove ...    manage the OAuth clients
+  setup [options]                             first admin, organization, project, keys and sample data, no browser
+  bootstrap-roles                             create the database roles (admin connection, run it once per database)
+  help                                        print this text
+
+  "ctxflow <command> --help" has the options of a command (oauth-client, setup, span rebuild, bootstrap-roles).`
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -120,14 +134,33 @@ func onSignalShutdown(ctx context.Context, logger *slog.Logger, stop func(), fin
 	})
 }
 
+// validCommandLine reports whether args name a command with the arguments it takes.
+func validCommandLine(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch args[0] {
+	case "serve":
+		return len(args) == 1
+	case "span":
+		return len(args) >= 2 && args[1] == "rebuild"
+	case "openapi", "migrate", "sweep", "oauth-client", "setup", "bootstrap-roles":
+		return true
+	}
+	return false
+}
+
 func run(args []string) int {
 	logOut := os.Stdout
 	if len(args) > 0 && args[0] == "openapi" {
 		logOut = os.Stderr // stdout carries the document
 	}
 	logger := logging.New(logOut, os.Stderr, slog.LevelInfo)
-	if len(args) == 0 || (args[0] != "serve" && args[0] != "openapi" && args[0] != "migrate" && args[0] != "sweep" && args[0] != "span" && args[0] != "oauth-client") || (args[0] == "serve" && len(args) != 1) ||
-		(args[0] == "span" && (len(args) < 2 || args[1] != "rebuild")) {
+	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
+		say(os.Stdout, "%s\n", usage)
+		return 0
+	}
+	if !validCommandLine(args) {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
@@ -150,6 +183,10 @@ func run(args []string) int {
 		err = writeOpenAPI(ctx, logger, args[1:], os.Stdout)
 	case "oauth-client":
 		return runOAuthClient(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
+	case "setup":
+		return runSetupCommand(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
+	case "bootstrap-roles":
+		return runBootstrapRoles(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
 	case "span":
 		return runSpanRebuild(ctx, args[2:], os.Getenv, os.Stdout, os.Stderr)
 	case "sweep":
@@ -174,6 +211,11 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	st, err := loadSettings(cfg, logger)
 	if err != nil {
+		return err
+	}
+	if err := upgradeSchema(ctx, logger, os.Getenv, os.Stdout); errors.Is(err, errStoppedInUpgrade) {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL, StatementTimeout: cfg.StatementTimeout()})
@@ -201,8 +243,10 @@ type assembly struct {
 	handler  http.Handler
 	licenses *license.Service
 	trigger  *jobclaim.Trigger
-	purger   *purge.Service
-	ingester *ingest.Service
+	// executions works the queue of the background executions (platform/runs).
+	executions *runs.Runner
+	purger     *purge.Service
+	ingester   *ingest.Service
 	// bg tracks the work that outlives a request or a tick (activation, ignored tallies, kicked rebuilds and purges).
 	bg *background.Group
 }
@@ -271,13 +315,26 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	license.Register(contract, licenses)
 	runner := jobs.New(pool, logger)
 	trigger := jobclaim.NewTrigger(ctx, pool, runner, bg, logger, cfg.JobsEnabled())
-	authenticator.SetActivity(trigger.Kick)
+	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
+	if err != nil {
+		return nil, err
+	}
+	if !offline { // the offline build has no configuration: it registers no kind
+		if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
+			return nil, err
+		}
+	}
+	activity := func() {
+		trigger.Kick()
+		executions.Activity()
+	}
+	authenticator.SetActivity(activity)
 	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses, bg)
 	if err != nil {
 		return nil, err
 	}
 	purger := tenancy.purger
-	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, bg, trigger.Kick)
+	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, bg, activity)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +362,12 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	traces := trace.NewService(pool)
 	trace.Register(contract, traces)
 	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
-	ledger.Register(contract, ledger.NewService(pool))
+	ledgerService := ledger.NewService(pool).WithVerifyDeadline(cfg.StatementTimeout())
+	verifications, err := ledger.NewVerifications(ledgerService, executions)
+	if err != nil {
+		return nil, err
+	}
+	ledger.Register(contract, ledgerService, meter, verifications)
 	records.Register(contract, records.NewService(pool))
 	mcp.Register(contract, mcp.Config{Version: version, Challenge: mcpChallenge(st.oauth.Enabled, oauth.NewIdentity(cfg.BaseURL))})
 	testbuild.Register(contract, testbuild.Hooks{
@@ -314,12 +376,15 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		CIMDDocument:  oauthSvc.RegisterTestDocument,
 		RevokeConsent: oauthSvc.RevokeConsent,
 		Entitler:      licenses,
+		RunExecution: func(ctx context.Context, kind string, tenantID, projectID, environmentID string, input json.RawMessage) (json.RawMessage, error) {
+			return runExecution(ctx, executions, kind, runs.EnvironmentScope(tenantID, projectID, environmentID), input)
+		},
 	})
 	apiHandler, err := contract.Handler()
 	if err != nil {
 		return nil, fmt.Errorf("build the API: %w", err)
 	}
-	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, trigger: trigger, purger: purger, ingester: ingester, bg: bg}, nil
+	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, trigger: trigger, executions: executions, purger: purger, ingester: ingester, bg: bg}, nil
 }
 
 // listenAndServe serves the handler of a; activity starts the background jobs, so none runs before the listener is open
@@ -337,6 +402,7 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 		}
 		// An upgrade leaves chains to rebuild: that work does not wait for the first request.
 		a.trigger.RunAtStart(projection.JobName)
+		a.executions.Boot()
 		a.bg.Go(func() { a.trigger.WarnMissingRows(txmode.Background(runCtx)) })
 	}
 	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, httpGrace, ready); err != nil {
@@ -387,6 +453,23 @@ func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, ru
 
 // errSkipped means the task did not run because another process holds its lock.
 var errSkipped = errors.New("task skipped: another process is running it")
+
+// runExecution runs an execution of a kind to its end, outside the queue, and returns it as JSON: the test route. An
+// empty tenant is the scope of the instance.
+func runExecution(ctx context.Context, executions *runs.Runner, kind string, scope runs.Scope, input json.RawMessage) (json.RawMessage, error) {
+	if scope.TenantID == "" {
+		scope = runs.InstanceScope()
+	}
+	ex, err := executions.RunNow(ctx, kind, scope, input, "")
+	if err != nil {
+		return nil, err
+	}
+	out, err := json.Marshal(ex)
+	if err != nil {
+		return nil, fmt.Errorf("encode execution: %w", err)
+	}
+	return out, nil
+}
 
 // runTask runs a job now and returns what it reported (the `purge:sweep` report includes the erasures).
 func runTask(ctx context.Context, runner *jobs.Runner, name string) (json.RawMessage, error) {
@@ -441,6 +524,24 @@ func registerProjection(ctx context.Context, logger *slog.Logger, instances *ins
 	return nil
 }
 
+// runsSweepName is the name `ctxflow sweep` gives to the queue of background executions.
+const runsSweepName = "runs"
+
+// sweepRuns builds the runner of the background executions for the sweep command, with every kind registered.
+func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, historyDays int) (*runs.Runner, error) {
+	executions, err := runs.NewRunner(ctx, pool, &background.Group{}, logger, runs.Config{})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := runs.RegisterHistory(executions, historyDays); err != nil {
+		return nil, err
+	}
+	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions); err != nil {
+		return nil, err
+	}
+	return executions, nil
+}
+
 // sweep runs the named jobs (all of them when none is named) once, with the same lock as the in-process runner, for an
 // external scheduler. A job another process is running is skipped, which is not a failure.
 func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
@@ -463,6 +564,10 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := projections.RegisterJob(runner); err != nil {
 		return err
 	}
+	executions, err := sweepRuns(ctx, pool, logger, cfg.JobsHistoryDays)
+	if err != nil {
+		return err
+	}
 	if _, err := retention.NewService(pool, runner, logger); err != nil {
 		return err
 	}
@@ -473,14 +578,28 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := oauth.NewService(pool, oauthCfg, oauth.Identity{}, "", nil, logger).RegisterJob(runner); err != nil {
 		return err
 	}
-	if len(names) == 0 {
+	return sweepNamed(ctx, runner, executions, names)
+}
+
+// sweepNamed runs the named jobs (all when none is named) and the queue of background executions, which has the name
+// "runs": it works what is due.
+func sweepNamed(ctx context.Context, runner *jobs.Runner, executions *runs.Runner, names []string) error {
+	// "runs" names the background executions (internal/platform/runs): it works the queue of what is due.
+	all := len(names) == 0
+	if all {
 		names = runner.Names()
 	}
 	var errs []error
 	for _, name := range names {
+		if name == runsSweepName {
+			continue
+		}
 		if _, err := runner.Run(ctx, name); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	if all || slices.Contains(names, runsSweepName) {
+		errs = append(errs, executions.Sweep(ctx))
 	}
 	return errors.Join(errs...)
 }

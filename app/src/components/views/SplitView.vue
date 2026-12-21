@@ -25,10 +25,19 @@ const props = withDefaults(
     label: string;
     /** `data-testid` of the close button of the header. */
     closeTestid?: string;
+    /** `data-testid` of the "Back" button of the header (below `md`). */
+    backTestid?: string;
+    /** `data-testid` of the detail section. */
+    detailTestid?: string;
     /** First size of a vertical detail as a share of the window height (else 320 px). */
     initialShare?: number;
   }>(),
-  { orientation: "horizontal", closeTestid: "split-close" },
+  {
+    orientation: "horizontal",
+    closeTestid: "split-close",
+    backTestid: "split-back",
+    detailTestid: "split-detail",
+  },
 );
 defineEmits<{ close: [] }>();
 
@@ -81,7 +90,7 @@ const { shown, ceiling, dragging, handlers } = usePanelResize({
           : 'order-last border-t border-border lg:w-(--split-size) lg:shrink-0 lg:border-t-0 lg:border-l',
       ]"
       :aria-label="`${label} detail`"
-      data-testid="split-detail"
+      :data-testid="detailTestid"
     >
       <header
         class="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-sidebar px-2 text-xs"
@@ -89,7 +98,7 @@ const { shown, ceiling, dragging, handlers } = usePanelResize({
         <button
           type="button"
           class="inline-flex h-6 items-center gap-0.5 rounded-md px-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:hidden"
-          data-testid="split-back"
+          :data-testid="backTestid"
           @click="$emit('close')"
         >
           <ChevronLeft class="size-4" aria-hidden="true" />Back

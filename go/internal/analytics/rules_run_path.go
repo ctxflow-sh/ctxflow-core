@@ -14,6 +14,7 @@ type RunPathExecution struct {
 	Node    string
 	TraceID string
 	SpanID  string
+	Seq     int64
 }
 
 // RunPathEnd is a place where the path stops: the node and the kind of the item.
@@ -200,7 +201,7 @@ func (m *runModel) itemPath(start pathStart, limit int) *runItemPath {
 	})
 	executions := make([]RunPathExecution, len(execIdx))
 	for i, e := range execIdx {
-		executions[i] = RunPathExecution{Node: m.nodeOf[e], TraceID: m.steps[e].TraceID, SpanID: m.steps[e].SpanID}
+		executions[i] = RunPathExecution{Node: m.nodeOf[e], TraceID: m.steps[e].TraceID, SpanID: m.steps[e].SpanID, Seq: m.steps[e].Seq}
 	}
 	ends := slicesx.NonNil(slices.Collect(maps.Values(st.ends)))
 	slices.SortStableFunc(ends, func(a, b RunPathEnd) int { return cmp.Or(cmp.Compare(a.Node, b.Node), cmp.Compare(a.Kind, b.Kind)) })

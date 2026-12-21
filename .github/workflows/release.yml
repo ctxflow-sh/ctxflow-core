@@ -1,6 +1,7 @@
 name: Release
 
-# Runs when the maintainer pushes a tag `vX.Y.Z`: builds the image for amd64 and arm64 and pushes it to GHCR.
+# Runs when the maintainer pushes a tag `vX.Y.Z`: builds the image for amd64 and arm64 and pushes it to GHCR,
+# lists the MCP server in the MCP Registry and publishes the GitHub Release (binaries, self-hosting kit, checksums).
 on:
   push:
     tags: ["v*"]
@@ -52,6 +53,8 @@ jobs:
             echo "tag $TAG does not match package.json version $pkg" >&2
             exit 1
           fi
+          # A tag without a section in CHANGELOG.md fails here, before anything is published.
+          scripts/release-notes.sh "$version" > /dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
@@ -126,3 +129,50 @@ jobs:
             echo "sh.ctxflow/mcp@$version is already listed (rerun)"; exit 0
           fi
           if [ "$code" != "200" ]; then echo "registry publish failed: $code" >&2; exit 1; fi
+
+  github-release:
+    # The GitHub Release of the tag: the binary per platform, the self-hosting kit and SHA256SUMS, built by
+    # `make -C go release` (run it locally to get the same files). The notes are the section of the version in CHANGELOG.md.
+    # It runs after `image`, so a tag that failed the CI check or the image push gets no release.
+    name: Publish the GitHub Release
+    needs: image
+    timeout-minutes: 30
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # A self-hosted runner keeps its pnpm store; the Actions cache only downloads it again (slowly).
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' && 'pnpm' || '' }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: go/go.sum
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the assets and the notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          make -C go release VERSION="$version" OUT=dist/release
+      # A re-run of the job (the release exists) replaces the assets instead of failing. A failed `create` can leave a draft
+      # release; delete it by hand before the re-run.
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/release/* --clobber
+          else
+            gh release create "$TAG" dist/release/* --title "$TAG" --notes-file dist/release-notes.md --verify-tag
+          fi

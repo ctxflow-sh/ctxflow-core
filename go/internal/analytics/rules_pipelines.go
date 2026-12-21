@@ -10,7 +10,6 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -33,8 +32,8 @@ const (
 // SpanLink is the pair of hashed refs that opens a received span in the trace explorer.
 type SpanLink = trace.SpanLink
 
-func spanLinkOf(environmentID, traceID, spanID string) SpanLink {
-	return SpanLink{TraceRef: wire.StableRef(environmentID, traceID), SpanRef: wire.StableRef(environmentID, traceID, spanID)}
+func spanLinkOf(environmentID, traceID, spanID string, ledgerSeq int64) SpanLink {
+	return trace.SpanLinkOf(environmentID, traceID, spanID, ledgerSeq)
 }
 
 // PipelineRunSummary is one run of the list.

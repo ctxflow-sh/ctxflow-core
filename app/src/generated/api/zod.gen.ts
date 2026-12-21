@@ -2461,9 +2461,135 @@ export const zInstanceUsageBody = z.object({
     spans: z.int().gte(0)
 });
 
+export const zLedgerEventBody = z.object({
+    contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+    eventTime: z.iso.datetime().nullable(),
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    kind: z.enum([
+        'span',
+        'resource',
+        'scope'
+    ]),
+    nextHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    payload: z.record(z.string(), z.unknown()),
+    prevHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    receivedAt: z.iso.datetime(),
+    redacted: z.boolean(),
+    resourceHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    scopeHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    seq: z.int().gte(1),
+    spanId: z.string().nullable(),
+    spanRef: z.string().nullable(),
+    traceId: z.string().nullable(),
+    traceRef: z.string().nullable()
+});
+
+export const zLedgerEventSummaryBody = z.object({
+    contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+    eventTime: z.iso.datetime().nullable(),
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    kind: z.enum([
+        'span',
+        'resource',
+        'scope'
+    ]),
+    prevHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    receivedAt: z.iso.datetime(),
+    redacted: z.boolean(),
+    seq: z.int().gte(1),
+    spanId: z.string().nullable(),
+    traceId: z.string().nullable()
+});
+
+export const zLedgerFloorBody = z.object({
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    receivedAt: z.iso.datetime(),
+    seq: z.int().gte(0)
+});
+
+export const zLedgerHeadBody = z.object({
+    hash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    seq: z.int().gte(0)
+});
+
+export const zLedgerEventsPageBody = z.object({
+    events: z.array(zLedgerEventSummaryBody),
+    floor: zLedgerFloorBody.nullable(),
+    head: zLedgerHeadBody,
+    newerCursor: z.string().nullable(),
+    olderCursor: z.string().nullable(),
+    retentionFrom: z.iso.datetime().nullable()
+});
+
+export const zLedgerTimelineBucketBody = z.object({
+    end: z.iso.datetime(),
+    events: z.int().gte(0),
+    start: z.iso.datetime()
+});
+
+export const zLedgerTimelineBody = z.object({
+    buckets: z.array(zLedgerTimelineBucketBody),
+    floor: zLedgerFloorBody.nullable(),
+    from: z.iso.datetime(),
+    head: zLedgerHeadBody,
+    retentionFrom: z.iso.datetime().nullable(),
+    to: z.iso.datetime()
+});
+
+export const zLedgerVerificationLimitBody = z.object({
+    perDay: z.int().gte(1).nullable(),
+    resetsAt: z.iso.datetime(),
+    usedToday: z.int().gte(0)
+});
+
+export const zLedgerVerificationNoteBody = z.object({
+    lastSeq: z.int().gte(0)
+});
+
 export const zLedgerVerifyErrorBody = z.object({
     reason: z.string(),
     seq: z.int()
+});
+
+export const zLedgerVerificationResultBody = z.object({
+    checked: z.int().gte(0),
+    error: zLedgerVerifyErrorBody.nullable(),
+    floor: z.int().gte(0).nullable(),
+    floorRaised: z.boolean(),
+    ok: z.boolean(),
+    upTo: z.int().gte(0)
+});
+
+export const zLedgerVerificationBody = z.object({
+    done: z.int().gte(0),
+    error: z.string().nullable(),
+    finishedAt: z.iso.datetime().nullable(),
+    heartbeatAt: z.iso.datetime().nullable(),
+    id: z.string(),
+    note: zLedgerVerificationNoteBody.nullable(),
+    paused: z.boolean(),
+    phase: z.enum([
+        'floor',
+        'chain',
+        'head'
+    ]).nullable(),
+    phaseCount: z.int().gte(0),
+    phaseIndex: z.int().gte(0),
+    requestedAt: z.iso.datetime(),
+    result: zLedgerVerificationResultBody.nullable(),
+    startedAt: z.iso.datetime().nullable(),
+    status: z.enum([
+        'queued',
+        'running',
+        'succeeded',
+        'failed'
+    ]),
+    total: z.int().gte(0).nullable()
+});
+
+export const zLedgerVerificationsBody = z.object({
+    limit: zLedgerVerificationLimitBody,
+    verifications: z.array(zLedgerVerificationBody)
 });
 
 export const zLedgerVerifyBody = z.object({
@@ -3043,6 +3169,7 @@ export const zTraceSortScope = z.object({
 });
 
 export const zTraceSpanLink = z.object({
+    ledgerSeq: z.int().gte(1).nullable(),
     spanRef: z.string(),
     traceRef: z.string()
 });
@@ -3446,6 +3573,7 @@ export const zTraceSpanSummary = z.object({
     durationMs: z.number().nullable(),
     endedAt: z.iso.datetime().nullable(),
     kind: z.string(),
+    ledgerSeq: z.int().gte(1),
     name: z.string(),
     parentSpanId: z.string().nullable(),
     receivedAt: z.iso.datetime(),
@@ -3730,13 +3858,13 @@ export const zListActionCallsPath = z.object({
 });
 
 export const zListActionCallsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     agent: z.string().min(1).max(1024).optional(),
     user: z.string().min(1).max(256).optional(),
     unattributed: z.boolean().optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional()
+    cursor: z.string().min(1).max(232).optional()
 });
 
 export const zListActionCallsResponse = zAnalyticsActionCallPageBody;
@@ -3746,8 +3874,8 @@ export const zListToolStatsPath = z.object({
 });
 
 export const zListToolStatsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     agent: z.string().min(1).max(1024).optional(),
     offset: z.int().gte(0).lte(1000000).optional().default(0)
 });
@@ -3759,8 +3887,8 @@ export const zListToolTargetsPath = z.object({
 });
 
 export const zListToolTargetsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     agent: z.string().min(1).max(1024).optional(),
     toolName: z.string().min(1).max(4096),
     offset: z.int().gte(0).lte(1000000).optional().default(0),
@@ -3774,11 +3902,11 @@ export const zListActionUsersPath = z.object({
 });
 
 export const zListActionUsersQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     agent: z.string().min(1).max(1024).optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional()
+    cursor: z.string().min(1).max(232).optional()
 });
 
 export const zListActionUsersResponse = zAnalyticsActionUsersPageBody;
@@ -3788,8 +3916,8 @@ export const zListEnvironmentAgentsPath = z.object({
 });
 
 export const zListEnvironmentAgentsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime()
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
 });
 
 export const zListEnvironmentAgentsResponse = z.array(zAnalyticsAgentRef);
@@ -3811,8 +3939,8 @@ export const zListConversationsPath = z.object({
 });
 
 export const zListConversationsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     agent: z.string().min(1).max(1024).optional(),
     user: z.string().min(1).max(256).optional(),
     dateMode: z.enum(['started', 'active']).optional().default('started'),
@@ -3824,7 +3952,7 @@ export const zListConversationsQuery = z.object({
         'stale_context'
     ]).optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional()
+    cursor: z.string().min(1).max(232).optional()
 });
 
 export const zListConversationsResponse = zAnalyticsConversationPageBody;
@@ -3834,8 +3962,8 @@ export const zGetConversationIssueCountsPath = z.object({
 });
 
 export const zGetConversationIssueCountsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     agent: z.string().min(1).max(1024).optional(),
     user: z.string().min(1).max(256).optional(),
     dateMode: z.enum(['started', 'active']).optional().default('started'),
@@ -3851,7 +3979,7 @@ export const zListConversationTurnsPath = z.object({
 
 export const zListConversationTurnsQuery = z.object({
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional()
+    cursor: z.string().min(1).max(232).optional()
 });
 
 export const zListConversationTurnsResponse = zAnalyticsTurnPage;
@@ -3861,8 +3989,8 @@ export const zListAppCallGroupsPath = z.object({
 });
 
 export const zListAppCallGroupsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     offset: z.int().gte(0).lte(1000000).optional().default(0)
 });
 
@@ -3873,10 +4001,10 @@ export const zListAppCallsPath = z.object({
 });
 
 export const zListAppCallsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional(),
+    cursor: z.string().min(1).max(232).optional(),
     protocol: z.enum([
         'http',
         'db',
@@ -3895,8 +4023,8 @@ export const zGetDeliveredContextPath = z.object({
 });
 
 export const zGetDeliveredContextQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime()
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
 });
 
 export const zGetDeliveredContextResponse = zAnalyticsDeliveredBody;
@@ -3906,8 +4034,8 @@ export const zGetIndexHealthPath = z.object({
 });
 
 export const zGetIndexHealthQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime()
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
 });
 
 export const zGetIndexHealthResponse = zAnalyticsIndexHealthBody;
@@ -3917,10 +4045,10 @@ export const zGetNeverRetrievedPath = z.object({
 });
 
 export const zGetNeverRetrievedQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional(),
+    cursor: z.string().min(1).max(232).optional(),
     level: z.enum(['documents', 'chunks']).optional().default('documents')
 });
 
@@ -3944,10 +4072,10 @@ export const zListRecordVersionsPath = z.object({
 });
 
 export const zListRecordVersionsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional(),
+    cursor: z.string().min(1).max(232).optional(),
     source: z.string().min(1).max(4096).optional()
 });
 
@@ -3958,10 +4086,10 @@ export const zGetRecordsReadPath = z.object({
 });
 
 export const zGetRecordsReadQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional()
+    cursor: z.string().min(1).max(232).optional()
 });
 
 export const zGetRecordsReadResponse = zAnalyticsRecordsRead;
@@ -3971,10 +4099,10 @@ export const zGetSourceFreshnessPath = z.object({
 });
 
 export const zGetSourceFreshnessQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional()
+    cursor: z.string().min(1).max(232).optional()
 });
 
 export const zGetSourceFreshnessResponse = zAnalyticsSourceFreshnessBody;
@@ -3984,19 +4112,83 @@ export const zGetEnvironmentHealthPath = z.object({
 });
 
 export const zGetEnvironmentHealthQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime()
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
 });
 
 export const zGetEnvironmentHealthResponse = zAnalyticsHealthBody;
+
+export const zListLedgerEventsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zListLedgerEventsQuery = z.object({
+    limit: z.int().gte(1).lte(500).optional().default(50),
+    at: z.int().gte(1).optional(),
+    atTime: z.iso.datetime().optional(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+    cursor: z.string().min(1).max(200).optional()
+});
+
+export const zListLedgerEventsResponse = zLedgerEventsPageBody;
+
+export const zGetLedgerEventPath = z.object({
+    environmentId: z.string().min(1),
+    seq: z.int().gte(1)
+});
+
+export const zGetLedgerEventResponse = zLedgerEventBody;
+
+export const zFindLedgerEventPath = z.object({
+    environmentId: z.string().min(1),
+    hash: z.string().regex(/^[0-9a-fA-F]{64}$/)
+});
+
+export const zFindLedgerEventResponse = zLedgerEventBody;
+
+export const zGetLedgerTimelinePath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetLedgerTimelineQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+    buckets: z.int().gte(1).lte(500).optional().default(100)
+});
+
+export const zGetLedgerTimelineResponse = zLedgerTimelineBody;
+
+export const zListLedgerVerificationsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zListLedgerVerificationsQuery = z.object({
+    limit: z.int().gte(1).lte(50).optional().default(10)
+});
+
+export const zListLedgerVerificationsResponse = zLedgerVerificationsBody;
+
+export const zStartLedgerVerificationPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zStartLedgerVerificationResponse = zLedgerVerificationBody;
+
+export const zGetLedgerVerificationPath = z.object({
+    environmentId: z.string().min(1),
+    verificationId: z.string().min(1)
+});
+
+export const zGetLedgerVerificationResponse = zLedgerVerificationBody;
 
 export const zGetEnvironmentMetricsPath = z.object({
     environmentId: z.string().min(1)
 });
 
 export const zGetEnvironmentMetricsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     agent: z.string().min(1).max(1024).optional()
 });
 
@@ -4007,8 +4199,8 @@ export const zListOmissionsPath = z.object({
 });
 
 export const zListOmissionsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     agent: z.string().min(1).max(1024).optional(),
     kind: z.enum([
         'no_retrieval',
@@ -4017,7 +4209,7 @@ export const zListOmissionsQuery = z.object({
         'stale_context'
     ]).optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional()
+    cursor: z.string().min(1).max(232).optional()
 });
 
 export const zListOmissionsResponse = zAnalyticsOmissionPageBody;
@@ -4027,8 +4219,8 @@ export const zGetOmissionSummaryPath = z.object({
 });
 
 export const zGetOmissionSummaryQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     agent: z.string().min(1).max(1024).optional()
 });
 
@@ -4039,8 +4231,8 @@ export const zListPipelineRunsPath = z.object({
 });
 
 export const zListPipelineRunsQuery = z.object({
-    from: z.iso.datetime(),
-    to: z.iso.datetime(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
     agent: z.string().min(1).max(1024).optional(),
     status: z.enum(['failed', 'ok']).optional(),
     q: z.string().min(1).max(400).optional(),
@@ -4057,7 +4249,7 @@ export const zListPipelineRunsQuery = z.object({
     ]).optional(),
     group: z.string().max(400).optional(),
     tz: z.string().max(64).optional(),
-    cursor: z.string().min(1).max(400).optional(),
+    cursor: z.string().min(1).max(432).optional(),
     limit: z.int().gte(1).lte(50).optional().default(20)
 });
 
@@ -4358,7 +4550,7 @@ export const zListCatalogChunksQuery = z.object({
     from: z.iso.datetime().optional(),
     to: z.iso.datetime().optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional(),
+    cursor: z.string().min(1).max(232).optional(),
     source: z.string().min(1).max(4096).optional(),
     unknownSource: z.boolean().optional()
 });
@@ -4374,7 +4566,7 @@ export const zListCatalogDocumentsQuery = z.object({
     from: z.iso.datetime().optional(),
     to: z.iso.datetime().optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(200).optional()
+    cursor: z.string().min(1).max(232).optional()
 });
 
 export const zListCatalogDocumentsResponse = zAnalyticsCatalogDocumentsBody;

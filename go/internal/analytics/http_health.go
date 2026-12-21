@@ -25,12 +25,12 @@ func registerHealth(a *api.API, svc *Service) {
 		Summary: "Health of an environment",
 		Description: "Its landing view: the four tiles (stale context, missing retrieval, never retrieved, failed tools), the secondary figures, at most 5 " +
 			"\"Needs attention\" rows and the figures that are not measured, and the data side (what was received, the pipeline runs, the artifacts, the " +
-			"freshness of the context), over `from` (inclusive) and `to` (exclusive). One snapshot.",
+			"freshness of the context), over `from` (inclusive) and `to` (exclusive). One snapshot. Without `from` and `to` the window is the last 24 hours.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP:    &api.MCP{Expose: true, Description: "Good first read of an environment: its landing view, with what needs attention."},
 		Errors: []apierr.Code{apierr.Validation, apierr.NotFound},
 	}, guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *healthInput) (*healthOutput, error) {
-		if err := in.checkOrder(); err != nil {
+		if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {
 			return nil, err
 		}
 		out, err := svc.Health(ctx, tenant.From(t), in.EnvironmentID, in.window())
@@ -38,8 +38,8 @@ func registerHealth(a *api.API, svc *Service) {
 	})
 	registerRead(a, environmentsTag, "listEnvironmentAgents", "agents", "Agents seen in a window",
 		"The options of the `agent` filter, by name: the distinct agent id (`agent_name`, else `agent_key`) of the turn spans received in "+
-			"`[from, to)`. An agent span with an agent or a tool span above it, before any step span, is a sub-agent, not a turn.", true, func(ctx context.Context, t guard.Tenant, in *healthInput) (*agentsOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			"`[from, to)`. An agent span with an agent or a tool span above it, before any step span, is a sub-agent, not a turn. Without `from` and `to` the window is the last 24 hours.", true, func(ctx context.Context, t guard.Tenant, in *healthInput) (*agentsOutput, error) {
+			if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {
 				return nil, err
 			}
 			out, err := svc.Agents(ctx, tenant.From(t), in.EnvironmentID, in.window())

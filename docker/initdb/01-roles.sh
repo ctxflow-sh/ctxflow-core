@@ -3,6 +3,7 @@
 # attributes, passwords and grants are set again to the exact values below.
 # Used by the compose initdb (first start of an empty volume, as the compose superuser) and by the
 # image command `bootstrap-roles` (with CTXFLOW_ADMIN_URL).
+# The SQL is the same as `ctxflow bootstrap-roles` runs (go/internal/platform/migrate/roles.sql; a Go test keeps the two equal).
 # Everything runs in one transaction (psql --single-transaction): a failure leaves nothing half-applied.
 # Admin: a superuser, or (PostgreSQL 16+) a role with CREATEROLE and BYPASSRLS, plus CREATEDB when a ctxflow role
 # has CREATEDB and REPLICATION when one has REPLICATION (a non-superuser may only change attributes it has itself).
@@ -63,10 +64,16 @@ if ! out=$(run_psql -v ON_ERROR_STOP=1 --single-transaction 2>&1 <<'SQL'
 \getenv owner_password CTXFLOW_OWNER_PASSWORD
 \getenv app_password CTXFLOW_APP_PASSWORD
 \getenv target_db CTXFLOW_DB
-\set roles '{ctxflow,ctxflow_app,ctxflow_key_resolver,ctxflow_chain_scanner,ctxflow_purger}'
-\set fn_owners '{ctxflow_key_resolver,ctxflow_chain_scanner,ctxflow_purger}'
--- The lists reach the DO blocks as transaction-local settings.
-SELECT set_config('ctxflow.roles', :'roles', true) AS _roles, set_config('ctxflow.fn_owners', :'fn_owners', true) AS _fn_owners \gset
+SELECT set_config('ctxflow.owner_password', :'owner_password', true) AS _owner,
+       set_config('ctxflow.app_password', :'app_password', true) AS _app,
+       set_config('ctxflow.target_db', :'target_db', true) AS _db \gset
+-- The rest is go/internal/platform/migrate/roles.sql, word for word (the command `ctxflow bootstrap-roles` runs it).
+-- Creates the five roles of ctxflow and hands the database to the owner. One transaction, idempotent. Single source of the
+-- SQL: `ctxflow bootstrap-roles` runs this file; docker/initdb/01-roles.sh carries the same text after a psql prelude
+-- (a test keeps them equal). Plain SQL, no psql meta-commands. Inputs, set as transaction-local settings by the caller
+-- before this file runs: ctxflow.owner_password, ctxflow.app_password, ctxflow.target_db.
+SELECT set_config('ctxflow.roles', '{ctxflow,ctxflow_app,ctxflow_key_resolver,ctxflow_chain_scanner,ctxflow_purger}', true),
+       set_config('ctxflow.fn_owners', '{ctxflow_key_resolver,ctxflow_chain_scanner,ctxflow_purger}', true);
 -- 1. Preflight: stop before any change when the admin cannot bring a role to the wanted attributes.
 -- A non-superuser (PG16+) can only change CREATEDB, REPLICATION and BYPASSRLS if it has that attribute itself, cannot
 -- touch SUPERUSER at all, and can only alter a role it has ADMIN OPTION on (the creator has it).
@@ -126,8 +133,16 @@ BEGIN
   END IF;
 END $$;
 -- 2. Create the missing roles (plain: the attributes are set below).
-SELECT format('CREATE ROLE %I', n) FROM unnest(:'roles'::text[]) AS n
-  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = n) \gexec
+DO $$
+DECLARE
+  n text;
+BEGIN
+  FOREACH n IN ARRAY current_setting('ctxflow.roles')::text[] LOOP
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = n) THEN
+      EXECUTE format('CREATE ROLE %I', n);
+    END IF;
+  END LOOP;
+END $$;
 -- 3. Attributes. Only what differs is altered (PG16+: even a no-op change of CREATEDB, REPLICATION or BYPASSRLS needs the
 -- attribute on the admin). ctxflow and ctxflow_app: LOGIN NOBYPASSRLS; the three function owners: NOLOGIN BYPASSRLS.
 -- All five: NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION.
@@ -153,8 +168,11 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
-ALTER ROLE ctxflow PASSWORD :'owner_password';
-ALTER ROLE ctxflow_app PASSWORD :'app_password';
+DO $$
+BEGIN
+  EXECUTE format('ALTER ROLE ctxflow PASSWORD %L', current_setting('ctxflow.owner_password'));
+  EXECUTE format('ALTER ROLE ctxflow_app PASSWORD %L', current_setting('ctxflow.app_password'));
+END $$;
 -- A non-superuser admin (managed Postgres: CREATEROLE + BYPASSRLS) needs SET on the role to hand the database over,
 -- and to inherit it to read the tables for pg_dump (BYPASSRLS skips policies, not table privileges), and SET on the function
 -- owners to restore a dump (ALTER FUNCTION ... OWNER TO). A repeated GRANT keeps the options of an existing
@@ -179,10 +197,17 @@ BEGIN
   END LOOP;
 END $$;
 -- (Skipped when ctxflow owns it already: a non-superuser needs CREATEDB to change the owner of a database.)
-SELECT format('ALTER DATABASE %I OWNER TO ctxflow', :'target_db')
-  WHERE (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = :'target_db') <> 'ctxflow' \gexec
+DO $$
+BEGIN
+  IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_setting('ctxflow.target_db')) <> 'ctxflow' THEN
+    EXECUTE format('ALTER DATABASE %I OWNER TO ctxflow', current_setting('ctxflow.target_db'));
+  END IF;
+END $$;
 -- PUBLIC has TEMPORARY on every database (migration 0002 revokes it; a restored database needs it again). After the hand-over: a non-superuser admin revokes as a member of the owner (INHERIT, granted above).
-SELECT format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', :'target_db') \gexec
+DO $$
+BEGIN
+  EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_setting('ctxflow.target_db'));
+END $$;
 -- 4. Memberships of the owner in the three function owners (migrations 0004, 0010 and 0074 hand the functions over): INHERIT false,
 -- SET true, ADMIN false. Every existing grant is replaced; a superuser revokes grants of any grantor (GRANTED BY names it),
 -- a non-superuser only its own (the preflight refused the others when they carry ADMIN or INHERIT).

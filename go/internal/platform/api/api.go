@@ -211,6 +211,7 @@ func humaOperation[P any](op Operation, g guard.Guard[P], maxBody int64, mw func
 		Summary:       op.Summary,
 		Description:   op.Description,
 		DefaultStatus: op.SuccessStatus,
+		Deprecated:    op.Deprecated,
 		MaxBodyBytes:  maxBody,
 		Extensions:    extensions(op, g),
 		Middlewares:   huma.Middlewares{mw},

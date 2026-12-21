@@ -78,7 +78,7 @@ WHERE f.tenant_id = @tenant_id AND f.project_id = @project_id AND f.environment_
 -- name: PipelineRunErrors :many
 -- The run-level errors of the runs: per trace of the runs, its spans in error (latest version), then their events.
 SELECT to_jsonb(y)::jsonb AS body FROM (SELECT e.run::text AS run, e.exception_type AS type, e.exception_message AS message,
-  (CASE WHEN e.time IS NOT NULL THEN (e.time AT TIME ZONE 'UTC')::text || '+00' END)::text AS time, f.trace_id::text AS trace_id, f.span_id::text AS span_id
+  (CASE WHEN e.time IS NOT NULL THEN (e.time AT TIME ZONE 'UTC')::text || '+00' END)::text AS time, f.trace_id::text AS trace_id, f.span_id::text AS span_id, f.seq::bigint AS seq
 FROM unnest(@trace_ids::text[]) AS u(trace_id)
 CROSS JOIN LATERAL (
   SELECT f.id, f.trace_id, f.span_id, f.seq FROM span f
@@ -175,7 +175,7 @@ WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_
 -- The latest versions of the run spans of the runs (span_pipeline_idx), as step rows: the run spans of a run page.
 SELECT to_jsonb(r)::jsonb AS body FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id)
-    n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
+    n.id, n.seq, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
     ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
@@ -196,7 +196,7 @@ ORDER BY r.trace_id, r.span_id;
 -- The lineage spans (`ingest.*`, `data.write`) of the traces of the runs that carry no run mark (a worker's spans).
 SELECT to_jsonb(r)::jsonb AS body FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id)
-    n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
+    n.id, n.seq, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
     ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
@@ -219,7 +219,7 @@ ORDER BY r.trace_id, r.span_id;
 -- The latest versions of the spans of the traces and span ids given (the spans of a hop of the provenance walk).
 SELECT to_jsonb(r)::jsonb AS body FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id)
-    n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
+    n.id, n.seq, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
     ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
@@ -238,7 +238,7 @@ ORDER BY r.trace_id, r.span_id;
 -- The steps and lineage spans of the traces of the runs and of the given traces (a worker's spans carry no mark).
 SELECT to_jsonb(r)::jsonb AS body FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id)
-    n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
+    n.id, n.seq, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
     ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,

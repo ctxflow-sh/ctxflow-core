@@ -4,6 +4,7 @@ import { RouterLink } from "vue-router";
 import { displayName } from "#shared/display-name";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { computed } from "vue";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo, traceTo } from "@/lib/trace-links";
 import type { AnalyticsPipelineRunDetail as PipelineRunDetail } from "@/generated/api/types.gen";
 
@@ -91,6 +92,7 @@ const childState = (c: PipelineRunDetail["children"][number]): string => {
             data-testid="run-errors-span"
             >View the span</RouterLink
           >
+          <LedgerSeqLink :seq="e.span.ledgerSeq" testid="run-errors-ledger" />
         </li>
       </ul>
     </section>

@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 const (
@@ -500,7 +501,7 @@ func traceLinks(ctx context.Context, tx db.TenantTx, env db.Environment, traceID
 	})
 	for _, t := range turns[:min(len(turns), maxLinks)] {
 		link := TurnLink{
-			Ref: TurnRefOf(traceID, t.TurnSpanID), SpanRef: SpanLinkOf(env.EnvironmentID, traceID, t.TurnSpanID).SpanRef,
+			Ref: TurnRefOf(traceID, t.TurnSpanID), SpanRef: wire.StableRef(env.EnvironmentID, traceID, t.TurnSpanID),
 		}
 		if t.Conversation.Value != nil {
 			ref := ConversationRefOf(env.EnvironmentID, *t.Conversation.Value)
@@ -526,7 +527,7 @@ func traceLinks(ctx context.Context, tx db.TenantTx, env db.Environment, traceID
 		if run == nil {
 			continue
 		}
-		link := StepLink{SpanRef: SpanLinkOf(env.EnvironmentID, traceID, sp.SpanID).SpanRef, RunRef: *run}
+		link := StepLink{SpanRef: wire.StableRef(env.EnvironmentID, traceID, sp.SpanID), RunRef: *run}
 		if name, ok := names[*run]; ok {
 			link.RunName = &name
 		}

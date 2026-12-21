@@ -18,6 +18,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { formatDateTime, formatSeconds } from "@/lib/format";
+import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import type {
   AnalyticsAgentRef as AgentRef,
@@ -138,6 +139,10 @@ const duration = computed(() =>
               data-testid="turn-trace-link"
               >View trace</RouterLink
             >
+            <LedgerSeqLink
+              :seq="traceLink.ledgerSeq"
+              testid="turn-trace-ledger-link"
+            />
           </div>
         </div>
       </PopoverContent>

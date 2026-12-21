@@ -17,6 +17,7 @@ import (
 // stepRow is a latest span version as the lineage readers need it.
 type stepRow struct {
 	ID                int64   `json:"id"`
+	Seq               int64   `json:"seq"`
 	TraceID           string  `json:"trace_id"`
 	SpanID            string  `json:"span_id"`
 	SpanRef           string  `json:"span_ref"`
@@ -243,6 +244,7 @@ type runError struct {
 	Time    *string
 	TraceID string
 	SpanID  string
+	Seq     int64
 }
 
 type runErrorRow struct {
@@ -252,6 +254,7 @@ type runErrorRow struct {
 	Time    *string `json:"time"`
 	TraceID string  `json:"trace_id"`
 	SpanID  string  `json:"span_id"`
+	Seq     int64   `json:"seq"`
 }
 
 // loadRunErrors are the run-level errors of the runs, by run.
@@ -277,7 +280,7 @@ func loadRunErrors(ctx context.Context, tx db.TenantTx, env db.Environment, runs
 		return nil, err
 	}
 	for _, r := range rows {
-		out[r.Run] = append(out[r.Run], runError{r.Type, r.Message, r.Time, r.TraceID, r.SpanID})
+		out[r.Run] = append(out[r.Run], runError{r.Type, r.Message, r.Time, r.TraceID, r.SpanID, r.Seq})
 	}
 	return out, nil
 }
