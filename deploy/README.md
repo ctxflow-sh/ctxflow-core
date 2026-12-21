@@ -21,7 +21,7 @@ one-shot, before core: bootstrap-roles (core migrates at its start)
 
 ## First deploy
 
-You can take the kit from the asset `ctxflow-deploy_<version>.tar.gz` of the [release](https://github.com/ctxflow-sh/ctxflow-core/releases) instead of a clone: `tar xzf` it, `cd ctxflow-deploy-<version>` and continue at `cp .env.example .env`.
+You can take the kit from the asset `ctxflow-deploy_<version>.tar.gz` of the [release](https://github.com/ctxflow-sh/ctxflow-core/releases) instead of a clone: `tar xzf` it (it makes the folder `ctxflow-deploy/`), `cd ctxflow-deploy` and continue at `cp .env.example .env`. The compose project is named `ctxflow` (volumes `ctxflow_pgdata`, `ctxflow_caddy_data`) whatever the folder is called.
 
 ```sh
 git clone <the ctxflow-core repository> && cd ctxflow-core
@@ -52,7 +52,7 @@ cd deploy && cp .env.example .env && chmod 600 .env
 3. Check: `curl https://<CTXFLOW_DOMAIN>/api/v1/health` gives `{"status":"ok","db":"ok",...}`. Open the site. With password sign-in on a new instance it opens the setup page: create the first administrator with an email from `CTXFLOW_INSTANCE_ADMINS`. Otherwise sign in with your email. Then create the organization, a project and an API key (see the core `docs/onboarding.md`).
 4. Test one backup now (see Backups): `docker compose run --rm --no-deps backup now`.
 
-To build the image from this checkout instead of pulling it (a local trial, or before the first release exists), add the build file: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`; the image gets the tag `CTXFLOW_VERSION`.
+To build the image from a git clone instead of pulling it (a local trial), add the build file (`docker-compose.build.yml` is not in the release kit: it builds from the repository, so it works only from a clone): `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`; the image gets the tag `CTXFLOW_VERSION`.
 
 For a trial on your own machine, use the local compose file instead (see "Local trial" below). `CTXFLOW_DOMAIN=localhost` also works with this kit, but Caddy then uses its own internal CA and browsers warn.
 
@@ -150,7 +150,7 @@ Limits to know in `cloudflare` mode:
 What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build stops the server: core README, "Upgrades". The kit sets `auto`: `core` runs `ctxflow migrate` as the owner role and then starts the server. In `schema-manual` and `manual` it does not migrate.
 
 1. Read the release notes (`CHANGELOG.md`). **Take a backup**: `docker compose run --rm --no-deps backup now` (on a managed database also note the time, for point-in-time recovery). Migrations do not go backwards: a bad upgrade is undone by restoring (see Roll back). Note the current version.
-2. Move the kit to the new release, so the kit and the image are the same version: `git fetch --tags && git checkout v<new version>`. Compare `.env.example` with your `.env` for new variables.
+2. Move the kit to the new release, so the kit and the image are the same version: download `ctxflow-deploy_<new version>.tar.gz` and extract it over the same folder (`tar xzf ctxflow-deploy_<new version>.tar.gz --strip-components=1 -C <your kit folder>`). Your `.env` and `origin/` stay, because the archive does not hold them. Compare `.env.example` with your `.env` for new variables. (From a git clone: `git fetch --tags && git checkout v<new version>`.)
 3. Set the new `CTXFLOW_VERSION` in `.env`, then:
 
    ```sh
@@ -166,7 +166,7 @@ What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build sto
 - **Data rebuild.** When a release changes how stored data is read, `core` re-projects it in the background after it starts. An instance admin sees the banner "Data rebuild pending" until it ends: views can show incomplete or older-format data meanwhile. By hand: `docker compose run --rm --no-deps core rebuild` (`--dry-run` lists the work; options and exit codes: `core rebuild --help`, and the core README, Evidence ledger, Span rebuild).
 - **`schema-manual` and `manual`.** `core` does not migrate: run `docker compose run --rm --no-deps core migrate` before `up` (in `manual` also `rebuild` after it). Without it the server refuses to start and names the missing migration.
 - **Several instances** (rolling upgrade): supported from the previous release only; the release notes say when a migration does not allow it. What happens in the overlap: core README, "Upgrades".
-- **Going back one image version** without a restore: check out the kit of the old release (`git checkout v<old version>`, as in Roll back), set `CTXFLOW_VERSION=<old version>` and `up`. It is supported one release back: the older server starts on the newer schema because migrations keep the previous release working. A newer schema only logs a warning. Data written meanwhile stays. If it does not start, restore (Roll back).
+- **Going back one image version** without a restore: extract the kit of the old release over the folder (as in Roll back), set `CTXFLOW_VERSION=<old version>` and `up`. It is supported one release back: the older server starts on the newer schema because migrations keep the previous release working. A newer schema only logs a warning. Data written meanwhile stays. If it does not start, restore (Roll back).
 - **Required variables.** `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required. In this kit the base URL is not a variable of `.env`: `docker-compose.yml` builds `CTXFLOW_BASE_URL` as `https://$CTXFLOW_DOMAIN`. If you run the image without this kit, set both variables yourself. **Upgrading from 0.6:** the secret that the `.env` of 0.6 held under the auth secret variable of that release must go, with the **same value**, into `CTXFLOW_AUTH_SECRET`. A new value logs every user out and makes the encrypted stored data unreadable: the OAuth signing keys and client secrets and the license renewal token (see Rotate secrets). Do the same with the base URL: `CTXFLOW_BASE_URL` takes the public address that 0.6 used.
 - If you come from the earlier kit, its one-shot `migrate` container stays as an orphan: `docker compose up -d --remove-orphans` removes it.
 
@@ -237,9 +237,9 @@ The counts of the two databases must be the same. The smoke test prints the newe
 Use it when an upgrade went wrong and going back one image version is not enough (a migration cannot be undone). You lose the data written since the backup you restore. With a managed database that has point-in-time recovery, restore to a time before the upgrade instead, and start the old version on it.
 
 ```sh
-cd ctxflow-core/deploy
+cd <your kit folder>
 docker compose stop core caddy backup                    # nothing may write
-git checkout v<old version>                              # the old kit; set CTXFLOW_VERSION=<old version> in .env
+tar xzf ctxflow-deploy_<old version>.tar.gz --strip-components=1   # the old kit over this folder (from a git clone: git checkout v<old version>); set CTXFLOW_VERSION=<old version> in .env
 docker compose run --rm --no-deps --entrypoint psql restore -d template1 \
   -c 'drop database ctxflow with (force)' -c 'create database ctxflow'    # an empty database (CTXFLOW_DB_NAME)
 docker compose pull --ignore-buildable && docker compose build backup

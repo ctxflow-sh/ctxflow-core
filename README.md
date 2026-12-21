@@ -61,14 +61,14 @@ The code that runs in your agent (SDKs for Python, Node.js and PHP, the semantic
 
 ```sh
 # the kit of the release (the same version as the image): ctxflow-deploy_<version>.tar.gz on the Releases page
-tar xzf ctxflow-deploy_<version>.tar.gz && cd ctxflow-deploy-<version>
+tar xzf ctxflow-deploy_<version>.tar.gz && cd ctxflow-deploy
 cp .env.example .env && chmod 600 .env
 # edit .env: CTXFLOW_VERSION, CTXFLOW_DOMAIN, SMTP and the secrets (see deploy/README.md)
 docker compose build backup && docker compose up -d --wait
 curl https://<your domain>/api/v1/health   # {"status":"ok","db":"ok",...}
 ```
 
-Each [release](https://github.com/ctxflow-sh/ctxflow-core/releases) also has the server binary (web app embedded) as `ctxflow_<version>_<os>_<arch>` for linux, darwin and windows on amd64 and arm64, and `SHA256SUMS`.
+Each [release](https://github.com/ctxflow-sh/ctxflow-core/releases) also has the server binary (web app embedded) as `ctxflow_<version>_<os>_<arch>.tar.gz` (`.zip` on windows) for linux, darwin and windows on amd64 and arm64, and `SHA256SUMS`.
 
 The runbook (requirements, managed Postgres, upgrades, backups and restore, secret rotation) is in [`deploy/README.md`](deploy/README.md). Then point your agent at your server, as the [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/) shows.
 

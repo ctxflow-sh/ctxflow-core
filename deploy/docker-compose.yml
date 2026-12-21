@@ -4,8 +4,11 @@
 # COMPOSE_PROFILES (set in .env) picks the optional parts:
 #   internal-db  run Postgres in this stack (leave it out to use an external/managed Postgres)
 #   backup       run the daily backup service (needs the CTXFLOW_BACKUP_* variables)
-# To build the core image from this checkout instead of pulling it, add docker-compose.build.yml:
+# To build the core image from a git checkout instead of pulling it, add docker-compose.build.yml (not in the release kit):
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+
+# A fixed project name: the volumes (ctxflow_pgdata, ctxflow_caddy_data) do not depend on the name of the folder the kit is in.
+name: ctxflow
 
 x-logging: &logging
   driver: json-file
