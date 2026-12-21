@@ -13,6 +13,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -359,6 +361,22 @@ func goSource(r registry) ([]byte, error) {
 	return format.Source([]byte(b.String()))
 }
 
+// contentHash is a digest of what the core's semconv code depends on: the generated Go source and the attribute schema,
+// both with the registry version taken out, so a release that only bumps the version keeps the same hash.
+func contentHash(r registry, schema []byte) (string, error) {
+	neutral := r
+	neutral.version = "VERSION"
+	code, err := goSource(neutral)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.New()
+	sum.Write(code)
+	sum.Write([]byte{0})
+	sum.Write(bytes.ReplaceAll(schema, []byte(":"+r.version+":"), []byte(":VERSION:")))
+	return "sha256:" + hex.EncodeToString(sum.Sum(nil)), nil
+}
+
 // hasResourceSpans reports whether a golden is a JSON object with a resourceSpans list.
 func hasResourceSpans(body []byte) bool {
 	var doc struct {
@@ -411,7 +429,11 @@ func outputFiles(f fetched, ref, sha string) ([][2]string, [][]byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	version := fmt.Sprintf("ref: %s\nsha: %s\nsemconv: %s\nrepo: %s\n", ref, sha, r.version, repo)
+	hash, err := contentHash(r, f.schema)
+	if err != nil {
+		return nil, nil, err
+	}
+	version := fmt.Sprintf("ref: %s\nsha: %s\nsemconv: %s\ncontent: %s\nrepo: %s\n", ref, sha, r.version, hash, repo)
 	paths := [][2]string{
 		{"go/internal/semconv", "generated.go"},
 		{"go/internal/semconv", "attributes.schema.json"},

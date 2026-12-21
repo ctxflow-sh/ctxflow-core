@@ -1,7 +1,7 @@
 package semconv
 
 // Attribute names and enum values of the ctxflow semantic conventions that the span projection reads. Taken from the semantic
-// conventions at semconv 0.6.0.
+// conventions at semconv 0.7.0.
 
 // Attribute keys.
 const (

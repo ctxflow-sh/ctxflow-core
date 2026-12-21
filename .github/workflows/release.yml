@@ -53,6 +53,12 @@ jobs:
             echo "tag $TAG does not match package.json version $pkg" >&2
             exit 1
           fi
+          # The semantic conventions synced into the core (go/internal/semconv/VERSION) must be of this minor.
+          semconv=$(sed -n 's/^semconv: //p' go/internal/semconv/VERSION)
+          if [ "${semconv%.*}" != "${version%.*}" ]; then
+            echo "semconv $semconv in go/internal/semconv/VERSION is not of minor ${version%.*}: run make -C go semconv-sync" >&2
+            exit 1
+          fi
           # A tag without a section in CHANGELOG.md fails here, before anything is published.
           scripts/release-notes.sh "$version" > /dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
