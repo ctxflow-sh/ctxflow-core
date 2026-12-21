@@ -45,7 +45,8 @@ func TestLedger(t *testing.T) {
 		t.Run("opens with getLedgerEvent the span of every ledgerSeq of listSpans, getTrace and a span link of getTurn", l.spanLedgerSeq)
 		t.Run("counts the events of every kind per bucket of the window", l.timeline)
 		t.Run("builds exact buckets for a window from year 1 to 9999 and for a window of a few milliseconds", l.timelineEdges)
-		t.Run("answers 400 for a timeline without from or to, with bad values and out of the buckets range", l.timelineInvalid)
+		t.Run("answers 400 for a timeline with bad values and out of the buckets range", l.timelineInvalid)
+		t.Run("defaults a missing to to now and a missing from to 24 hours before to", l.timelineDefaults)
 	})
 	t.Run("chain verify: who may call it", func(t *testing.T) {
 		t.Run("lets owners and admins verify (valid chain), refuses members and viewers with 403 and the ingest key with 401, and changes nothing", l.whoMayCall)
@@ -863,6 +864,43 @@ func (l *ledgerSuite) timelineEdges(t *testing.T) {
 	}), [][3]int64{{0, 1, 1}, {1, 2, 0}, {2, 3, 0}})
 }
 
+// timelineDefaults checks that from and to are optional: a missing to is now, a missing from is to minus 24 hours.
+func (l *ledgerSuite) timelineDefaults(t *testing.T) {
+	c := l.datedChain(t, "view-timeline-defaults")
+	before := harness.SnapshotTenant(t, c.tenant.TenantID)
+	read := func(pairs ...string) harness.LedgerTimeline {
+		return harness.LedgerTimelineOf(t, l.s, c.cred, c.tenant, pairs...)
+	}
+	near := func(name string, got, want time.Time) {
+		t.Helper()
+		if d := got.Sub(want); d < -time.Minute || d > time.Minute {
+			t.Errorf("%s: %s, want about %s", name, got, want)
+		}
+	}
+	now := time.Now()
+	neither := read()
+	near("to without bounds", neither.To, now)
+	near("from without bounds", neither.From, now.Add(-24*time.Hour))
+	harness.Equal(t, "window of 24 hours", neither.To.Sub(neither.From), 24*time.Hour)
+	harness.Equal(t, "default buckets", len(neither.Buckets), 100)
+	harness.Equal(t, "head of the timeline without bounds", neither.Head, harness.LedgerHead{Seq: 14, Hash: &c.rows[13].Hash})
+
+	onlyFrom := read("from", hoursIn(0))
+	harness.Equal(t, "from kept", onlyFrom.From, viewBase)
+	near("to without to", onlyFrom.To, now)
+
+	onlyTo := read("to", hoursIn(5))
+	harness.Equal(t, "to kept", onlyTo.To, viewBase.Add(5*time.Hour))
+	harness.Equal(t, "from 24 hours before to", onlyTo.From, viewBase.Add(-19*time.Hour))
+	total := 0
+	for _, b := range onlyTo.Buckets {
+		total += b.Events
+	}
+	// the window ends before hour 5: seq 1 to 5 are inside it
+	harness.Equal(t, "events of the window before to", total, 5)
+	harness.AssertUnchanged(t, c.tenant.TenantID, before)
+}
+
 func (l *ledgerSuite) timelineInvalid(t *testing.T) {
 	c := l.datedChain(t, "view-timeline-errors")
 	for _, tc := range []struct {
@@ -870,9 +908,6 @@ func (l *ledgerSuite) timelineInvalid(t *testing.T) {
 		pairs []string
 		names []string
 	}{
-		{"no from and no to", nil, []string{"from", "to"}},
-		{"no to", []string{"from", hoursIn(0)}, []string{"to"}},
-		{"no from", []string{"to", hoursIn(5)}, []string{"from"}},
 		{"from after to", []string{"from", hoursIn(5), "to", hoursIn(1)}, []string{"from", "to"}},
 		{"from equal to to", []string{"from", hoursIn(5), "to", hoursIn(5)}, []string{"from", "to"}},
 		{"from not a date", []string{"from", "yesterday", "to", hoursIn(5)}, []string{"from"}},
