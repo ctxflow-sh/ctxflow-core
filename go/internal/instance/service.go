@@ -13,7 +13,7 @@ import (
 
 // ProjectionTag is the tag of the code that writes the span rows from the ledger: a chain written with another tag
 // needs a full re-projection.
-const ProjectionTag = projection.ProjectionTag
+var ProjectionTag = projection.ProjectionTag
 
 // maxPendingRebuild is the most chains the rebuild status counts; one more is read to know that there are more.
 const maxPendingRebuild = 1000

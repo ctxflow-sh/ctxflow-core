@@ -14,10 +14,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
-
-// SemconvVersion is the version of the ctxflow semantic conventions this build understands.
-const SemconvVersion = "0.6.0"
 
 const (
 	pingTimeout   = 5 * time.Second
@@ -153,9 +151,9 @@ func registerHealth(a *api.API, svc *Service) {
 		ctx, cancel := context.WithTimeout(ctx, pingTimeout)
 		defer cancel()
 		if err := svc.repo.Ping(ctx); err != nil {
-			return nil, apierr.Of(apierr.Degraded, "", apierr.DegradedData{Status: "degraded", DB: "unreachable", Semconv: SemconvVersion})
+			return nil, apierr.Of(apierr.Degraded, "", apierr.DegradedData{Status: "degraded", DB: "unreachable", Semconv: semconv.Version})
 		}
-		return &healthOutput{Body: HealthBody{Status: "ok", DB: "ok", Semconv: SemconvVersion}}, nil
+		return &healthOutput{Body: HealthBody{Status: "ok", DB: "ok", Semconv: semconv.Version}}, nil
 	})
 
 	api.Register(a, api.Operation{
