@@ -245,12 +245,13 @@ func stripFields(v map[string]any) map[string]any {
 	return out
 }
 
-// dropSelectionReport removes from a getTurn body the four fields that report what the selection steps did, which are
-// meant to change when a step declares what it received: retrievedItems, deliveredItems, selections and the delivery of
-// each context item. Every other field stays in the comparison.
+// dropSelectionReport removes from a getTurn body the five fields that report what the selection steps did, which are
+// meant to change when a step declares what it received: retrievedItems, retrievedComplete, deliveredItems, selections
+// and the delivery of each context item. Every other field stays in the comparison.
 func dropSelectionReport(body any) {
 	turn, _ := body.(map[string]any)
 	delete(turn, "retrievedItems")
+	delete(turn, "retrievedComplete")
 	delete(turn, "deliveredItems")
 	delete(turn, "selections")
 	calls, _ := turn["toolCalls"].([]any)
@@ -275,6 +276,9 @@ type selectionScenario struct {
 	delivered, droppedRanks []itemAt
 	// droppedRows counts the rows of the declaring environment, those of the item with no id and no text left out.
 	droppedRows int
+	// complete is retrievedComplete of each turn in the declaring environment. In the plain one no turn is complete: each
+	// holds a step that says nothing of what it received and whose input cannot be deduced.
+	complete map[int]bool
 }
 
 // selectionPaths are the reads whose figures a dropped item must not change; {env} and {project} are the environment's.
@@ -331,12 +335,16 @@ func TestDroppedItemsChangeNoFigure(t *testing.T) {
 			delivered:    []itemAt{{1, 11, 0}, {1, 12, 0}, {1, 12, 1}, {2, 21, 0}, {3, 32, 0}},
 			droppedRanks: []itemAt{{1, 12, 2}, {2, 21, 1}, {3, 32, 2}, {4, 41, 0}, {5, 51, 1}, {6, 61, 0}},
 			droppedRows:  12,
+			// Turn 3 holds a step that received an item with no id and no text: it cannot be identified, so no figure counts it
+			// and it does not make the count incomplete.
+			complete: map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true, 6: true},
 		})
 		t.Run("a dropped item and a record a select names are not retrievals or reads", declared.absoluteFigures)
 	})
 	t.Run("an environment whose only items are dropped", func(t *testing.T) {
 		assertNoFigureChanges(t, s, "selection-only", selectionScenario{
 			traffic: onlyDroppedTraffic, turns: []int{4}, droppedRanks: []itemAt{{4, 41, 0}}, droppedRows: 2,
+			complete: map[int]bool{4: true},
 		})
 	})
 	for _, d := range discardScenarios() {
@@ -372,7 +380,21 @@ func assertNoFigureChanges(t *testing.T, s *harness.Server, label string, sc sel
 		}
 		harness.Equal(t, "reads that did not answer 200", refused, declaredRefused)
 	})
+	t.Run("retrievedComplete of each turn", func(t *testing.T) { assertCompleteness(t, plain, declared, sc) })
 	return declared
+}
+
+// assertCompleteness checks, apart from the comparison of getTurn, which turns say that their count is complete.
+func assertCompleteness(t *testing.T, plain, declared selectionView, sc selectionScenario) {
+	t.Helper()
+	of := func(v selectionView, turn int) any {
+		return harness.JSONAt(t, v.read(t, "{env}/turns/"+turnRefOf(turn)).Body, "retrievedComplete")
+	}
+	got, want := map[int][2]any{}, map[int][2]any{}
+	for _, turn := range sc.turns {
+		got[turn], want[turn] = [2]any{of(plain, turn), of(declared, turn)}, [2]any{false, sc.complete[turn]}
+	}
+	harness.Equal(t, "retrievedComplete {plain, declared} by turn", got, want)
 }
 
 func assertSameAnswer(t *testing.T, plain selectionView, plainPath string, declared selectionView, declaredPath string) {
