@@ -266,6 +266,12 @@ export const zAnalyticsDeliveredSummary = z.object({
     turns: z.int()
 });
 
+export const zAnalyticsDeliveryBody = z.object({
+    basis: z.enum(['declared', 'inferred']).optional(),
+    by: z.string().optional(),
+    state: z.enum(['delivered', 'discarded'])
+});
+
 export const zAnalyticsDerivedCapability = z.object({
     id: z.enum([
         'calls',
@@ -1921,6 +1927,7 @@ export const zAnalyticsItemLineageBody = z.object({
 export const zAnalyticsContextItemBody = z.object({
     chunkOrdinal: z.int().nullable(),
     declaredSource: z.record(z.string(), z.string()).nullable(),
+    delivery: zAnalyticsDeliveryBody,
     hasContentHash: z.boolean(),
     kind: z.string(),
     lineage: zAnalyticsItemLineageBody,
@@ -3335,6 +3342,26 @@ export const zAnalyticsRunItemPath = z.object({
     truncated: z.boolean()
 });
 
+export const zAnalyticsSelectionBody = z.object({
+    basis: z.enum([
+        'declared',
+        'inferred',
+        'unknown'
+    ]),
+    discarded: z.array(zAnalyticsContextItemBody),
+    discardedTruncated: z.boolean(),
+    id: z.string(),
+    kept: z.int(),
+    kind: z.enum(['rerank', 'select']),
+    name: z.string(),
+    reason: z.string().nullable(),
+    received: z.int().nullable(),
+    span: zTraceSpanLink,
+    status: z.string().nullable(),
+    unsureOrigins: z.array(z.string()),
+    unsureOriginsTruncated: z.boolean()
+});
+
 export const zAnalyticsStepSummaryBody = z.object({
     attempt: z.int().nullable(),
     durationMs: z.int().nullable(),
@@ -3457,6 +3484,9 @@ export const zAnalyticsTurnDetailBody = z.object({
     conversation: zAnalyticsConversationContextBody.nullable(),
     conversationKey: z.string().nullable(),
     conversationRef: z.string().nullable(),
+    delivered: z.array(zAnalyticsContextItemBody),
+    deliveredItems: z.int(),
+    deliveredTruncated: z.boolean(),
     endedAt: z.iso.datetime().nullable(),
     id: z.string(),
     model: z.string().nullable(),
@@ -3467,6 +3497,9 @@ export const zAnalyticsTurnDetailBody = z.object({
     principalRef: z.string().nullable(),
     protocolCalls: zAnalyticsProtocolCallsBody,
     ref: z.string(),
+    retrievedComplete: z.boolean(),
+    retrievedItems: z.int(),
+    selections: z.array(zAnalyticsSelectionBody),
     seq: z.int().nullable(),
     span: zTraceSpanLink,
     startedAt: z.iso.datetime().nullable(),

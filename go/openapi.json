@@ -1340,6 +1340,9 @@
               "null"
             ]
           },
+          "delivery": {
+            "$ref": "#/components/schemas/AnalyticsDeliveryBody"
+          },
           "hasContentHash": {
             "type": "boolean"
           },
@@ -1389,7 +1392,8 @@
           "chunkOrdinal",
           "version",
           "sourceTitle",
-          "lineage"
+          "lineage",
+          "delivery"
         ],
         "type": "object"
       },
@@ -1820,6 +1824,34 @@
           "chunks",
           "turns",
           "perTurn"
+        ],
+        "type": "object"
+      },
+      "AnalyticsDeliveryBody": {
+        "properties": {
+          "basis": {
+            "description": "Whether that step declared what it received, or it was inferred from what it kept.",
+            "enum": [
+              "declared",
+              "inferred"
+            ],
+            "type": "string"
+          },
+          "by": {
+            "description": "Span id of the last selection step that received a discarded item; it is one of selections.",
+            "type": "string"
+          },
+          "state": {
+            "description": "delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt. Known limits: a branch keeps its items as delivered when the step that merges it receives nothing only that branch supplies; two reranks run one after the other on searches that had both ended are read as a series; a load by id of the same items between a rerank and a later step leaves the rerank output of them delivered; and a step whose parent is a search, started within 1 ms of the end of that search, is read as nested in it.",
+            "enum": [
+              "delivered",
+              "discarded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -7262,6 +7294,95 @@
         ],
         "type": "object"
       },
+      "AnalyticsSelectionBody": {
+        "properties": {
+          "basis": {
+            "description": "How what the step received is known. declared: it said it. inferred: worked out from what it kept, for at least one earlier output. unknown: it failed, did not say what it kept, or did not say what it received and no earlier output shares an item with what it kept; it leaves nothing out. An item in the discarded list of a step can still be delivered through another output.",
+            "enum": [
+              "declared",
+              "inferred",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "discarded": {
+            "description": "Items the step received and did not pass on. A discarded entry of a step can still be delivered through another output: its delivery says so.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsContextItemBody"
+            },
+            "type": "array"
+          },
+          "discardedTruncated": {
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Span id of the step.",
+            "type": "string"
+          },
+          "kept": {
+            "description": "Distinct items the step passed on; they are the context items of its tool call.",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "rerank",
+              "select"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "received": {
+            "description": "Distinct items the step said it received.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "span": {
+            "$ref": "#/components/schemas/TraceSpanLink"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unsureOrigins": {
+            "description": "Span ids of earlier outputs that an inferred step is not known to have received: they share no item with what it kept, or other later outputs explain the ones they share.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unsureOriginsTruncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "span",
+          "name",
+          "kind",
+          "reason",
+          "status",
+          "basis",
+          "received",
+          "kept",
+          "discarded",
+          "discardedTruncated",
+          "unsureOrigins",
+          "unsureOriginsTruncated"
+        ],
+        "type": "object"
+      },
       "AnalyticsSignalCapabilityBody": {
         "properties": {
           "collected": {
@@ -8521,6 +8642,20 @@
               "null"
             ]
           },
+          "delivered": {
+            "description": "The delivered items of a turn with selection steps, each once, under its ref (the id, when another item of the turn gives it for the same text), in the order of the output that last passed them on; at most 200. Each is described as the last retrieval or read that returned it did, else as the step that passed it on did. The items of a failed step are neither counted nor listed, whatever their delivery says in its own context items; neither is an item with no id and no text hash, which cannot be identified. Empty when the turn has no selection steps: every context item is delivered then.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsContextItemBody"
+            },
+            "type": "array"
+          },
+          "deliveredItems": {
+            "description": "How many of retrievedItems are delivered: an output of the turn passed them on and they were not left out afterwards. With selection steps, the length of delivered when it is not truncated.",
+            "type": "integer"
+          },
+          "deliveredTruncated": {
+            "type": "boolean"
+          },
           "endedAt": {
             "format": "date-time",
             "type": [
@@ -8566,6 +8701,21 @@
           },
           "ref": {
             "type": "string"
+          },
+          "retrievedComplete": {
+            "description": "False when there may have been more items than retrievedItems counts: a selection step of the turn does not say what it kept, or nothing says all it received (its basis is unknown), or an inferred step passed on an item that no earlier output returned. A failed step does not make it false, and neither does an item that cannot be identified.",
+            "type": "boolean"
+          },
+          "retrievedItems": {
+            "description": "Distinct items that any retrieval, read or selection step of the turn held: returned, received or passed on. A failed step adds none. An item with no id and no text hash cannot be identified and is not counted.",
+            "type": "integer"
+          },
+          "selections": {
+            "description": "The selection steps of the turn, in the order in which they are applied: a step comes after the ones whose output it could receive, so of two nested steps the inner one is first. Start times alone do not give this order.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsSelectionBody"
+            },
+            "type": "array"
           },
           "seq": {
             "type": [
@@ -8641,6 +8791,12 @@
           "modelTransport",
           "omissions",
           "unavailableOmissions",
+          "selections",
+          "delivered",
+          "deliveredTruncated",
+          "retrievedItems",
+          "deliveredItems",
+          "retrievedComplete",
           "id",
           "ref",
           "conversationRef",

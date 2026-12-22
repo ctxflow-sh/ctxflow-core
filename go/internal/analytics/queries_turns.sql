@@ -9,7 +9,8 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.llm_tokens_in, s.llm_tokens_out, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
-  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source
+  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
+  s.selection_name, s.selection_reason, s.selection_received
 FROM span s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND s.trace_id = ANY(@trace_ids::text[]) AND s.received_at >= @floor
@@ -27,6 +28,22 @@ FROM (
 ) x
 WHERE x.pos <= @per_call::int
 ORDER BY x.span_id, x.rank;
+
+-- name: ItemKeys :many
+-- What the delivery rule reads of every item row of these spans (span row ids of one turn), the left-out ones included.
+SELECT d.span_id, d.rank, d.item_ref, d.kind, d.text_hash, d.dropped
+FROM span_document d
+WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
+  AND d.span_id = ANY(@span_ids::bigint[])
+ORDER BY d.span_id, d.rank;
+
+-- name: ItemsAt :many
+-- The item rows at these positions (a span row id and a rank each): the ones a page shows and CallItems does not read.
+SELECT d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash, d.declared, d.verifiable, d.identified
+FROM span_document d
+WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
+  AND d.span_id = ANY(@span_ids::bigint[])
+  AND (d.span_id, d.rank) IN (SELECT unnest(@span_ids::bigint[]), unnest(@ranks::int[]));
 
 -- name: ConversationCandidates :many
 -- The candidate conversations of the filters, newest first start first: the spans of each key group by key (index

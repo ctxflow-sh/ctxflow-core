@@ -457,7 +457,8 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.llm_tokens_in, s.llm_tokens_out, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
-  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source
+  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
+  s.selection_name, s.selection_reason, s.selection_received
 FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND s.trace_id = ANY($4::text[]) AND s.received_at >= $5
@@ -527,6 +528,9 @@ type DetailSpansRow struct {
 	AppProtocolCall    *bool
 	ObsKind            *string
 	ObsDataSource      *string
+	SelectionName      *string
+	SelectionReason    *string
+	SelectionReceived  *int32
 }
 
 // The latest version of every span of the traces (a few, already narrowed by id; never a window), with the columns the
@@ -602,6 +606,9 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 			&i.AppProtocolCall,
 			&i.ObsKind,
 			&i.ObsDataSource,
+			&i.SelectionName,
+			&i.SelectionReason,
+			&i.SelectionReceived,
 		); err != nil {
 			return nil, err
 		}
@@ -1168,6 +1175,130 @@ func (q *Queries) IssueCountStale(ctx context.Context, arg IssueCountStaleParams
 	var n int64
 	err := row.Scan(&n)
 	return n, err
+}
+
+const itemKeys = `-- name: ItemKeys :many
+SELECT d.span_id, d.rank, d.item_ref, d.kind, d.text_hash, d.dropped
+FROM span_document d
+WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
+  AND d.span_id = ANY($4::bigint[])
+ORDER BY d.span_id, d.rank
+`
+
+type ItemKeysParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SpanIds       []int64
+}
+
+type ItemKeysRow struct {
+	SpanID   int64
+	Rank     int32
+	ItemRef  string
+	Kind     string
+	TextHash *string
+	Dropped  bool
+}
+
+// What the delivery rule reads of every item row of these spans (span row ids of one turn), the left-out ones included.
+func (q *Queries) ItemKeys(ctx context.Context, arg ItemKeysParams) ([]ItemKeysRow, error) {
+	rows, err := q.db.Query(ctx, itemKeys,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SpanIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ItemKeysRow
+	for rows.Next() {
+		var i ItemKeysRow
+		if err := rows.Scan(
+			&i.SpanID,
+			&i.Rank,
+			&i.ItemRef,
+			&i.Kind,
+			&i.TextHash,
+			&i.Dropped,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const itemsAt = `-- name: ItemsAt :many
+SELECT d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash, d.declared, d.verifiable, d.identified
+FROM span_document d
+WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
+  AND d.span_id = ANY($4::bigint[])
+  AND (d.span_id, d.rank) IN (SELECT unnest($4::bigint[]), unnest($5::int[]))
+`
+
+type ItemsAtParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SpanIds       []int64
+	Ranks         []int32
+}
+
+type ItemsAtRow struct {
+	SpanID      int64
+	Rank        int32
+	ItemRef     string
+	Score       *float64
+	Kind        string
+	ContentHash *string
+	TextHash    *string
+	Declared    []byte
+	Verifiable  bool
+	Identified  bool
+}
+
+// The item rows at these positions (a span row id and a rank each): the ones a page shows and CallItems does not read.
+func (q *Queries) ItemsAt(ctx context.Context, arg ItemsAtParams) ([]ItemsAtRow, error) {
+	rows, err := q.db.Query(ctx, itemsAt,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SpanIds,
+		arg.Ranks,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ItemsAtRow
+	for rows.Next() {
+		var i ItemsAtRow
+		if err := rows.Scan(
+			&i.SpanID,
+			&i.Rank,
+			&i.ItemRef,
+			&i.Score,
+			&i.Kind,
+			&i.ContentHash,
+			&i.TextHash,
+			&i.Declared,
+			&i.Verifiable,
+			&i.Identified,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pipelineRunName = `-- name: PipelineRunName :one

@@ -276,6 +276,7 @@ export type AnalyticsContextItemBody = {
     declaredSource: {
         [key: string]: string;
     } | null;
+    delivery: AnalyticsDeliveryBody;
     hasContentHash: boolean;
     kind: string;
     lineage: AnalyticsItemLineageBody;
@@ -390,6 +391,12 @@ export type AnalyticsDeliveredSummary = {
     chunks: number;
     perTurn: number;
     turns: number;
+};
+
+export type AnalyticsDeliveryBody = {
+    basis?: 'declared' | 'inferred';
+    by?: string;
+    state: 'delivered' | 'discarded';
 };
 
 export type AnalyticsDerivedCapability = {
@@ -1545,6 +1552,22 @@ export type AnalyticsRunsDay = {
     runs: number;
 };
 
+export type AnalyticsSelectionBody = {
+    basis: 'declared' | 'inferred' | 'unknown';
+    discarded: Array<AnalyticsContextItemBody>;
+    discardedTruncated: boolean;
+    id: string;
+    kept: number;
+    kind: 'rerank' | 'select';
+    name: string;
+    reason: string | null;
+    received: number | null;
+    span: TraceSpanLink;
+    status: string | null;
+    unsureOrigins: Array<string>;
+    unsureOriginsTruncated: boolean;
+};
+
 export type AnalyticsSignalCapabilityBody = {
     collected: boolean;
     coverage: AnalyticsSignalCoverage | null;
@@ -1808,6 +1831,9 @@ export type AnalyticsTurnDetailBody = {
     conversation: AnalyticsConversationContextBody | null;
     conversationKey: string | null;
     conversationRef: string | null;
+    delivered: Array<AnalyticsContextItemBody>;
+    deliveredItems: number;
+    deliveredTruncated: boolean;
     endedAt: string | null;
     id: string;
     model: string | null;
@@ -1818,6 +1844,9 @@ export type AnalyticsTurnDetailBody = {
     principalRef: string | null;
     protocolCalls: AnalyticsProtocolCallsBody;
     ref: string;
+    retrievedComplete: boolean;
+    retrievedItems: number;
+    selections: Array<AnalyticsSelectionBody>;
     seq: number | null;
     span: TraceSpanLink;
     startedAt: string | null;
