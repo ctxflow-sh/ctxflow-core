@@ -156,6 +156,7 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listCatalogChunks", "/projects/{projectId}/catalog/chunks", true,
 			map[string]string{"projectId": ids.ProjectID, "source": "doc://a"}),
 		get("listScoreConfigs", "/projects/{projectId}/score-configs", true, map[string]string{"projectId": ids.ProjectID}),
+		get("listLlmConnections", "/projects/{projectId}/llm-connections", false, map[string]string{"projectId": ids.ProjectID}),
 		adminOnly(get("listEndUserErasures", "/projects/{projectId}/end-users/erasures", false, map[string]string{"projectId": ids.ProjectID})),
 		{
 			OperationID: "searchEndUser", Method: http.MethodPost, Template: "/projects/{projectId}/end-users/search",
