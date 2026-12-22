@@ -233,10 +233,11 @@ func (s *Accounts) Register(ctx context.Context, in RegisterInput) error {
 	if err != nil && !taken {
 		return err
 	}
+	if taken {
+		s.sendInBackground(ctx, "already-registered notice", s.alreadyRegisteredMessage(email))
+		return nil
+	}
 	s.inBackground(ctx, "confirmation after sign-up", func(ctx context.Context) error {
-		if taken {
-			return s.mailer.Send(ctx, s.alreadyRegisteredMessage(email))
-		}
 		return s.sendVerificationMail(ctx, created)
 	})
 	return nil
