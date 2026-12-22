@@ -19,6 +19,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/demosample"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
@@ -238,7 +239,7 @@ func newSetupDeps(pool *db.Pool, base, email string, getenv func(string) string,
 		accounts: accounts,
 		orgs:     organizations.NewService(pool, licenses, mailer, base, logger),
 		// Create never deletes, so these two need no purger.
-		projects: projects.NewService(pool, licenses, nil, retention),
+		projects: projects.NewService(pool, licenses, nil, evals.NewService(pool, licenses), retention),
 		envs:     environments.NewService(pool, licenses, nil, retention),
 		keys:     envkeys.NewService(pool),
 		creds:    credentials.NewService(pool, logger, maxDays),

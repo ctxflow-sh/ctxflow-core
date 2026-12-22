@@ -2287,6 +2287,30 @@ export type ErasureUserBody = {
     userId: string;
 };
 
+export type EvalsFieldBody = {
+    annotatable: boolean;
+    archivedAt: string | null;
+    createdAt: string;
+    description: string;
+    id: string;
+    name: string;
+    position: number;
+    valueType: 'number' | 'like' | 'text';
+};
+
+export type EvalsFieldPatchBody = {
+    annotatable?: boolean;
+    description?: string;
+    position?: number;
+};
+
+export type EvalsNewFieldBody = {
+    annotatable?: boolean;
+    description?: string;
+    name: string;
+    valueType: 'number' | 'like' | 'text';
+};
+
 export type ForbiddenError = {
     code: 'FORBIDDEN';
     defined: true;
@@ -6889,6 +6913,146 @@ export type RestoreProjectResponses = {
 };
 
 export type RestoreProjectResponse = RestoreProjectResponses[keyof RestoreProjectResponses];
+
+export type ListScoreConfigsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        includeArchived?: boolean;
+    };
+    url: '/projects/{projectId}/score-configs';
+};
+
+export type ListScoreConfigsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListScoreConfigsError = ListScoreConfigsErrors[keyof ListScoreConfigsErrors];
+
+export type ListScoreConfigsResponses = {
+    200: Array<EvalsFieldBody>;
+};
+
+export type ListScoreConfigsResponse = ListScoreConfigsResponses[keyof ListScoreConfigsResponses];
+
+export type CreateScoreConfigData = {
+    body: EvalsNewFieldBody;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/score-configs';
+};
+
+export type CreateScoreConfigErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateScoreConfigError = CreateScoreConfigErrors[keyof CreateScoreConfigErrors];
+
+export type CreateScoreConfigResponses = {
+    200: EvalsFieldBody;
+};
+
+export type CreateScoreConfigResponse = CreateScoreConfigResponses[keyof CreateScoreConfigResponses];
+
+export type UpdateScoreConfigData = {
+    body: EvalsFieldPatchBody;
+    path: {
+        projectId: string;
+        configId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/score-configs/{configId}';
+};
+
+export type UpdateScoreConfigErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateScoreConfigError = UpdateScoreConfigErrors[keyof UpdateScoreConfigErrors];
+
+export type UpdateScoreConfigResponses = {
+    200: EvalsFieldBody;
+};
+
+export type UpdateScoreConfigResponse = UpdateScoreConfigResponses[keyof UpdateScoreConfigResponses];
+
+export type ArchiveScoreConfigData = {
+    body?: never;
+    path: {
+        projectId: string;
+        configId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/score-configs/{configId}/archive';
+};
+
+export type ArchiveScoreConfigErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ArchiveScoreConfigError = ArchiveScoreConfigErrors[keyof ArchiveScoreConfigErrors];
+
+export type ArchiveScoreConfigResponses = {
+    200: EvalsFieldBody;
+};
+
+export type ArchiveScoreConfigResponse = ArchiveScoreConfigResponses[keyof ArchiveScoreConfigResponses];
+
+export type RestoreScoreConfigData = {
+    body?: never;
+    path: {
+        projectId: string;
+        configId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/score-configs/{configId}/restore';
+};
+
+export type RestoreScoreConfigErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type RestoreScoreConfigError = RestoreScoreConfigErrors[keyof RestoreScoreConfigErrors];
+
+export type RestoreScoreConfigResponses = {
+    200: EvalsFieldBody;
+};
+
+export type RestoreScoreConfigResponse = RestoreScoreConfigResponses[keyof RestoreScoreConfigResponses];
 
 export type UpdateProjectSettingsData = {
     body: ProjectsSettingsPatchBody;

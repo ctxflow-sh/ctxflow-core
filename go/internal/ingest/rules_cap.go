@@ -28,6 +28,7 @@ var limitConfigs = []limitConfig{
 	{"CTXFLOW_LIMITS_MEMBERS_MAX", true, "a positive integer"},
 	{"CTXFLOW_LIMITS_PROJECTS_MAX", true, "a positive integer"},
 	{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, "a positive integer"},
+	{"CTXFLOW_LIMITS_SCORE_FIELDS_MAX", true, "a positive integer"},
 }
 
 // limitValue is the value of a limit read like Number() (minimum 1), false when unset, empty or invalid.

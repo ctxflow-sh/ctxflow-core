@@ -1,0 +1,173 @@
+package evals
+
+import (
+	"context"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+)
+
+// Entitler gives the entitlements (the limits) of a tenant.
+type Entitler interface {
+	Entitlements(ctx context.Context, tenantID string) (license.Entitlements, error)
+}
+
+// Service holds the use cases of the evals module.
+type Service struct {
+	pool *db.Pool
+	ent  Entitler
+}
+
+// NewService returns a Service that works on pool.
+func NewService(pool *db.Pool, ent Entitler) *Service {
+	return &Service{pool: pool, ent: ent}
+}
+
+// CreateDefaultFields gives a new project its default fields, in the transaction that creates the project.
+func (s *Service) CreateDefaultFields(ctx context.Context, tx db.TenantTx, tenantID, projectID string) error {
+	if err := tx.InProject(ctx, projectID); err != nil {
+		return err
+	}
+	for i, f := range defaultFields {
+		_, err := insert(ctx, tx, InsertScoreConfigParams{
+			ID: uuid.NewString(), TenantID: tenantID, ProjectID: projectID, Name: f.name, ValueType: f.valueType,
+			Description: f.description, Position: wire.Int32(i), Annotatable: true,
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// inProject runs fn in a transaction on a live project of the caller; NOT_FOUND for any other project.
+func (s *Service) inProject(ctx context.Context, c tenant.Context, projectID string, o db.Options, fn func(context.Context, db.TenantTx) error) error {
+	o.ProjectID, o.LimitProjectID = projectID, c.ProjectID
+	return db.WithTenant(ctx, s.pool, c.TenantID, o, func(ctx context.Context, tx db.TenantTx) error {
+		if err := requireProject(ctx, tx, c.TenantID, projectID); err != nil {
+			return err
+		}
+		return fn(ctx, tx)
+	})
+}
+
+// ListFields returns the fields of a project in their order; the archived ones only on request.
+func (s *Service) ListFields(ctx context.Context, c tenant.Context, projectID string, includeArchived bool) (out []ScoreConfig, err error) {
+	err = s.inProject(ctx, c, projectID, db.Options{Snapshot: true}, func(ctx context.Context, tx db.TenantTx) error {
+		out, err = list(ctx, tx, c.TenantID, projectID, includeArchived)
+		return err
+	})
+	return out, err
+}
+
+// NewField is a field to add to a project.
+type NewField struct {
+	Name, ValueType, Description string
+	Annotatable                  bool
+}
+
+// CreateField adds a field at the end of the list. A name the project has, archived or not, is a CONFLICT.
+func (s *Service) CreateField(ctx context.Context, c tenant.Context, projectID string, f NewField) (out ScoreConfig, err error) {
+	name, err := names.Trim(f.Name, maxNameLength)
+	if err != nil {
+		return ScoreConfig{}, err
+	}
+	ent, err := s.ent.Entitlements(ctx, c.TenantID)
+	if err != nil {
+		return ScoreConfig{}, err
+	}
+	createdBy := c.AuditRef()
+	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		position, err := checkRoom(ctx, tx, limits.Effective(ent.Limits), c.TenantID, projectID)
+		if err != nil {
+			return err
+		}
+		out, err = insert(ctx, tx, InsertScoreConfigParams{
+			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, ValueType: f.ValueType,
+			Description: strings.TrimSpace(f.Description), Position: position, Annotatable: f.Annotatable, CreatedBy: &createdBy,
+		})
+		return err
+	})
+	return out, err
+}
+
+// checkRoom is LIMIT_EXCEEDED when the project cannot take one more active field; else it gives the position of a new
+// one. It holds the lock of the project's fields until the transaction ends, so concurrent writers cannot pass the
+// limit together.
+func checkRoom(ctx context.Context, tx db.TenantTx, effective limits.Effective, tenantID, projectID string) (int32, error) {
+	if err := lockActive(ctx, tx, projectID); err != nil {
+		return 0, err
+	}
+	now, err := totals(ctx, tx, tenantID, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return now.NextPosition, effective.Check(limits.ScoreFieldsMax, now.Active)
+}
+
+// FieldPatch is what to change in a field; a nil value stays as it is. The value type cannot change.
+type FieldPatch struct {
+	Description *string
+	Position    *int
+	Annotatable *bool
+}
+
+// UpdateField changes the description, the position or the annotatable flag of a field.
+func (s *Service) UpdateField(ctx context.Context, c tenant.Context, projectID, configID string, patch FieldPatch) (out ScoreConfig, err error) {
+	if patch.Description == nil && patch.Position == nil && patch.Annotatable == nil {
+		return ScoreConfig{}, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{}, Message: nothingToChange}})
+	}
+	if patch.Description != nil {
+		trimmed := strings.TrimSpace(*patch.Description)
+		patch.Description = &trimmed
+	}
+	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		out, err = update(ctx, tx, UpdateScoreConfigParams{
+			TenantID: c.TenantID, ProjectID: projectID, ID: configID,
+			Description: patch.Description, Position: wire.Int32Ptr(patch.Position), Annotatable: patch.Annotatable,
+		})
+		return err
+	})
+	return out, err
+}
+
+// ArchiveField removes a field from the project; its scores and its name stay.
+func (s *Service) ArchiveField(ctx context.Context, c tenant.Context, projectID, configID string) (out ScoreConfig, err error) {
+	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID, Archived: true})
+		return err
+	})
+	return out, err
+}
+
+// RestoreField brings an archived field back; it counts against the limit again. An active field stays as it is.
+func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID, configID string) (out ScoreConfig, err error) {
+	ent, err := s.ent.Entitlements(ctx, c.TenantID)
+	if err != nil {
+		return ScoreConfig{}, err
+	}
+	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		// The lock comes first: the field read below cannot be restored by another request before the count.
+		if err := lockActive(ctx, tx, projectID); err != nil {
+			return err
+		}
+		out, err = find(ctx, tx, c.TenantID, projectID, configID)
+		if err != nil || out.ArchivedAt == nil {
+			return err
+		}
+		if _, err := checkRoom(ctx, tx, limits.Effective(ent.Limits), c.TenantID, projectID); err != nil {
+			return err
+		}
+		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID})
+		return err
+	})
+	return out, err
+}

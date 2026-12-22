@@ -26,6 +26,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/erasure"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/export"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
@@ -634,11 +635,13 @@ func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API
 	if err != nil {
 		return tenancy{}, err
 	}
-	projectService := projects.NewService(pool, ent, purger, ledgerRetention)
+	evalService := evals.NewService(pool, ent)
+	projectService := projects.NewService(pool, ent, purger, evalService, ledgerRetention)
 	keyService := envkeys.NewService(pool)
 	projects.Register(contract, projectService)
 	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
 	envkeys.Register(contract, keyService)
+	evals.Register(contract, evalService)
 	return tenancy{purger: purger, projects: projectService, keys: keyService}, nil
 }
 

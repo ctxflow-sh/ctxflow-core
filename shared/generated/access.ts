@@ -12,6 +12,7 @@ export const ROLE_STATEMENTS = {
     member: ["create", "update", "delete"],
     organization: ["update", "delete"],
     project: ["create", "read", "update", "delete", "export", "erase"],
+    score: ["read", "annotate", "configure"],
   },
   admin: {
     apiKey: ["create", "read", "revoke"],
@@ -20,6 +21,7 @@ export const ROLE_STATEMENTS = {
     member: ["create", "update", "delete"],
     organization: ["update"],
     project: ["create", "read", "update", "delete", "export", "erase"],
+    score: ["read", "annotate", "configure"],
   },
   member: {
     apiKey: ["create", "read", "revoke"],
@@ -28,6 +30,7 @@ export const ROLE_STATEMENTS = {
     member: [],
     organization: [],
     project: ["read"],
+    score: ["read", "annotate"],
   },
   viewer: {
     apiKey: ["read"],
@@ -36,5 +39,6 @@ export const ROLE_STATEMENTS = {
     member: [],
     organization: [],
     project: ["read"],
+    score: ["read"],
   },
 } as const;

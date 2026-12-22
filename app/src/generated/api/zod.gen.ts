@@ -2370,6 +2370,38 @@ export const zErasureUserBody = z.object({
     userId: z.string().min(1).max(1024)
 });
 
+export const zEvalsFieldBody = z.object({
+    annotatable: z.boolean(),
+    archivedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    description: z.string(),
+    id: z.string(),
+    name: z.string(),
+    position: z.int(),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
+export const zEvalsFieldPatchBody = z.object({
+    annotatable: z.boolean().optional(),
+    description: z.string().max(500).optional(),
+    position: z.int().gte(0).lte(1000000).optional()
+});
+
+export const zEvalsNewFieldBody = z.object({
+    annotatable: z.boolean().optional(),
+    description: z.string().max(500).optional(),
+    name: z.string(),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
 export const zForbiddenError = z.object({
     code: z.literal('FORBIDDEN'),
     defined: z.literal(true),
@@ -4738,6 +4770,47 @@ export const zRestoreProjectPath = z.object({
 });
 
 export const zRestoreProjectResponse = zPurgeRestoreResultBody;
+
+export const zListScoreConfigsPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListScoreConfigsQuery = z.object({
+    includeArchived: z.boolean().optional()
+});
+
+export const zListScoreConfigsResponse = z.array(zEvalsFieldBody);
+
+export const zCreateScoreConfigBody = zEvalsNewFieldBody;
+
+export const zCreateScoreConfigPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zCreateScoreConfigResponse = zEvalsFieldBody;
+
+export const zUpdateScoreConfigBody = zEvalsFieldPatchBody;
+
+export const zUpdateScoreConfigPath = z.object({
+    projectId: z.string().min(1),
+    configId: z.string().min(1)
+});
+
+export const zUpdateScoreConfigResponse = zEvalsFieldBody;
+
+export const zArchiveScoreConfigPath = z.object({
+    projectId: z.string().min(1),
+    configId: z.string().min(1)
+});
+
+export const zArchiveScoreConfigResponse = zEvalsFieldBody;
+
+export const zRestoreScoreConfigPath = z.object({
+    projectId: z.string().min(1),
+    configId: z.string().min(1)
+});
+
+export const zRestoreScoreConfigResponse = zEvalsFieldBody;
 
 export const zUpdateProjectSettingsBody = zProjectsSettingsPatchBody;
 

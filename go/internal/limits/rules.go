@@ -33,6 +33,8 @@ const (
 	ProjectsMax Name = "projects.max"
 	// RetentionMaxDays is the most days a ledger retention may be set to.
 	RetentionMaxDays Name = "retention.max_days"
+	// ScoreFieldsMax is the active score fields a project may hold.
+	ScoreFieldsMax Name = "score_fields.max"
 )
 
 // spec says where a limit is configured and which values it accepts.
@@ -53,6 +55,9 @@ const (
 // defaultVerifyPerDay is verify.per_day when it is not configured: a verification reads the whole chain, so it is never unlimited by default.
 const defaultVerifyPerDay = 20
 
+// defaultScoreFieldsMax is score_fields.max when it is not configured: every field of a project is offered at once.
+const defaultScoreFieldsMax = 50
+
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
 	name Name
@@ -65,6 +70,7 @@ var specs = []struct {
 	{MembersMax, spec{"CTXFLOW_LIMITS_MEMBERS_MAX", true, 1, positiveInteger, 0}},
 	{ProjectsMax, spec{"CTXFLOW_LIMITS_PROJECTS_MAX", true, 1, positiveInteger, 0}},
 	{RetentionMaxDays, spec{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, 1, positiveInteger, 0}},
+	{ScoreFieldsMax, spec{"CTXFLOW_LIMITS_SCORE_FIELDS_MAX", true, 1, positiveInteger, defaultScoreFieldsMax}},
 }
 
 // Names lists the limit names.
