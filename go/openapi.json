@@ -4274,6 +4274,131 @@
         ],
         "type": "object"
       },
+      "AnalyticsFigureBodySelectionStepList": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodySelectionStepListAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodySelectionStepListPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodySelectionStepListUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodySelectionStepListAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsSelectionStepList"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodySelectionStepListPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsSelectionStepList"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodySelectionStepListUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
       "AnalyticsFreshnessDay": {
         "properties": {
           "day": {
@@ -7380,6 +7505,105 @@
           "discardedTruncated",
           "unsureOrigins",
           "unsureOriginsTruncated"
+        ],
+        "type": "object"
+      },
+      "AnalyticsSelectionStepList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsSelectionStepRow"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "AnalyticsSelectionStepRow": {
+        "properties": {
+          "calls": {
+            "description": "Calls that did not fail.",
+            "type": "integer"
+          },
+          "callsWithoutInput": {
+            "description": "Calls that did not report what they received. Not in received, discarded or rate.",
+            "type": "integer"
+          },
+          "callsWithoutOutput": {
+            "description": "Calls that reported what they received but not all of what they kept. Not in received, discarded or rate.",
+            "type": "integer"
+          },
+          "discarded": {
+            "description": "Items the other calls left out.",
+            "type": "integer"
+          },
+          "failedCalls": {
+            "description": "Failed calls. They count in no other field.",
+            "type": "integer"
+          },
+          "rate": {
+            "description": "discarded / received; null when received is 0.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "received": {
+            "description": "Items the other calls received.",
+            "type": "integer"
+          },
+          "step": {
+            "description": "The name of the step; its kind (rerank or select) when it has none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "reason",
+          "calls",
+          "failedCalls",
+          "callsWithoutInput",
+          "callsWithoutOutput",
+          "received",
+          "discarded",
+          "rate"
+        ],
+        "type": "object"
+      },
+      "AnalyticsSelectionStepsBody": {
+        "properties": {
+          "environmentId": {
+            "type": "string"
+          },
+          "range": {
+            "$ref": "#/components/schemas/AnalyticsAppliedRange"
+          },
+          "result": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodySelectionStepList"
+          }
+        },
+        "required": [
+          "environmentId",
+          "range",
+          "result"
         ],
         "type": "object"
       },
@@ -22869,6 +23093,216 @@
           }
         },
         "summary": "Records the tools read, by data source",
+        "tags": [
+          "Data"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/data/selections": {
+      "get": {
+        "description": "One row per selection step (a rerank or a select) and reason: calls, items received, items discarded and the discard rate, highest rate first, then most received. Only what the calls declared, nothing is inferred. A step without a name is listed by its kind. A call sent again counts once. Failed calls are counted apart in `failedCalls` and nowhere else. Calls that did not report what they received (`callsWithoutInput`) or what they kept (`callsWithoutOutput`) count in `calls` but not in received, discarded or rate. Paginated with a cursor. Without steps in the range the figure is `unavailable`. Without `from` and `to` the window is the last 24 hours; at most 30 days apart.",
+        "operationId": "getSelectionSteps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 232,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsSelectionStepsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "What the selection steps of a range left out",
         "tags": [
           "Data"
         ],

@@ -179,6 +179,7 @@ func registerRead[I, O any](a *api.API, tag, id, path, summary, description stri
 // Register declares the operations of the analytics module on a.
 func Register(a *api.API, svc *Service) {
 	registerDataViews(a, svc)
+	registerSelections(a, svc)
 	registerCapabilities(a, svc)
 	registerMetrics(a, svc)
 	registerOmissions(a, svc)
