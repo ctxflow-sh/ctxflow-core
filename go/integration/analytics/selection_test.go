@@ -393,10 +393,10 @@ func (v selectionView) absoluteFigures(t *testing.T) {
 		func(item any) string { return harness.JSONAt(t, item, "chunkId").(string) })
 	slices.Sort(ids)
 	harness.Equal(t, "chunks never retrieved", ids, []string{"d1", "d2"})
-	// Retrievals and reranks: the search, the two rerankers with ids and the rerank that kept an item known only by its
-	// text, which has no id. No select counts.
+	// Retrievals, reranks and record reads: the search, the two rerankers with ids, the load of a record and the rerank that
+	// kept an item known only by its text, which has no id. No select adds to it.
 	harness.AssertJSONEqual(t, "retrievalIdCoverage",
-		harness.JSONAt(t, never.Body, "result", "value", "guard", "retrievalIdCoverage"), ratioText(3, 4))
+		harness.JSONAt(t, never.Body, "result", "value", "guard", "retrievalIdCoverage"), ratioText(4, 5))
 
 	// r-1 was loaded once and then selected: one read, by the load.
 	detail := v.read(t, "{env}/data/record?source=crm&id=r-1")
