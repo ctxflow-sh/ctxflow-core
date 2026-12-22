@@ -10,6 +10,58 @@ import (
 	"time"
 )
 
+const beatClaim = `-- name: BeatClaim :one
+UPDATE job_execution
+SET heartbeat_at = clock_timestamp()
+WHERE id = $1 AND status = 'running' AND heartbeat_at = $2
+RETURNING heartbeat_at
+`
+
+type BeatClaimParams struct {
+	ID        string
+	ClaimedAt *time.Time
+}
+
+// A sign of life during external work; no row when the claim is no longer held.
+func (q *Queries) BeatClaim(ctx context.Context, arg BeatClaimParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, beatClaim, arg.ID, arg.ClaimedAt)
+	var heartbeat_at *time.Time
+	err := row.Scan(&heartbeat_at)
+	return heartbeat_at, err
+}
+
+const claimStep = `-- name: ClaimStep :one
+UPDATE job_execution
+SET status = 'running', total = COALESCE($1, total),
+    started_at = COALESCE(started_at, now()), heartbeat_at = clock_timestamp()
+WHERE id = $2
+RETURNING heartbeat_at
+`
+
+type ClaimStepParams struct {
+	Total *int64
+	ID    string
+}
+
+// A step with external work reserves the execution for the length of that work. The returned heartbeat identifies the
+// claim: whoever claims, advances or fails the execution afterwards changes it.
+func (q *Queries) ClaimStep(ctx context.Context, arg ClaimStepParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, claimStep, arg.Total, arg.ID)
+	var heartbeat_at *time.Time
+	err := row.Scan(&heartbeat_at)
+	return heartbeat_at, err
+}
+
+const deleteQueuedStep = `-- name: DeleteQueuedStep :exec
+DELETE FROM gue_jobs WHERE job_id = $1
+`
+
+// Removes the queue row that covers external work, in the transaction that saves its result.
+func (q *Queries) DeleteQueuedStep(ctx context.Context, jobID string) error {
+	_, err := q.db.Exec(ctx, deleteQueuedStep, jobID)
+	return err
+}
+
 const executionScope = `-- name: ExecutionScope :one
 SELECT coalesce(s.tenant_id, '')::text AS tenant_id, coalesce(s.project_id, '')::text AS project_id, coalesce(s.environment_id, '')::text AS environment_id
 FROM ctxflow_job_execution_scope($1::text) AS s(tenant_id, project_id, environment_id)
@@ -315,6 +367,22 @@ func (q *Queries) LockExecution(ctx context.Context, id string) (JobExecution, e
 	return i, err
 }
 
+const markQueuedStep = `-- name: MarkQueuedStep :exec
+UPDATE gue_jobs SET error_count = ($1::bigint)::integer, last_error = $2 WHERE job_id = $3
+`
+
+type MarkQueuedStepParams struct {
+	ErrorCount int64
+	LastError  *string
+	JobID      string
+}
+
+// Sets the failures outside the step that a queue row counts (see maxQueueAttempts).
+func (q *Queries) MarkQueuedStep(ctx context.Context, arg MarkQueuedStepParams) error {
+	_, err := q.db.Exec(ctx, markQueuedStep, arg.ErrorCount, arg.LastError, arg.JobID)
+	return err
+}
+
 const nextQueuedRun = `-- name: NextQueuedRun :one
 SELECT run_at FROM gue_jobs WHERE queue = $1 ORDER BY run_at LIMIT 1
 `
@@ -351,6 +419,22 @@ func (q *Queries) RecordFailure(ctx context.Context, arg RecordFailureParams) er
 		arg.Error,
 		arg.ID,
 	)
+	return err
+}
+
+const releaseQueuedStep = `-- name: ReleaseQueuedStep :exec
+UPDATE gue_jobs SET run_at = $1, error_count = ($2::bigint)::integer, last_error = NULL WHERE job_id = $3
+`
+
+type ReleaseQueuedStepParams struct {
+	RunAt      time.Time
+	ErrorCount int64
+	JobID      string
+}
+
+// Gives back the queue row of a step whose external work was interrupted: it is due again at once.
+func (q *Queries) ReleaseQueuedStep(ctx context.Context, arg ReleaseQueuedStepParams) error {
+	_, err := q.db.Exec(ctx, releaseQueuedStep, arg.RunAt, arg.ErrorCount, arg.JobID)
 	return err
 }
 

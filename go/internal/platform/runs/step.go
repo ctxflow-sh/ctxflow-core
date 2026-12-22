@@ -29,7 +29,8 @@ func stepLimit(e *entry, fallback time.Duration) time.Duration {
 	return fallback
 }
 
-// stepWork is one step of one execution, in the transaction that holds the lock of its queue row.
+// stepWork is one step of one execution, in the transaction that holds the lock of its queue row. A step with external
+// work has two of those transactions, one before the work and one after it.
 type stepWork struct {
 	r *Runner
 	c *db.Capture
@@ -43,6 +44,8 @@ type stepWork struct {
 	// direct is set when the execution was started by RunNow: its queue row is only a rescue, and a periodic kind queues
 	// no successor.
 	direct bool
+	// errorCount is the failures outside the step that the queue row of the step counts.
+	errorCount int
 }
 
 // stepResult is what the caller of a step needs to know after it.
@@ -51,6 +54,8 @@ type stepResult struct {
 	retryIn time.Duration
 	// more is set when the execution is not over.
 	more bool
+	// claim is set when the step reserved external work: the caller does it once the transaction of the step committed.
+	claim *claim
 }
 
 // savepoint runs fn in a nested transaction of the step, with the Tx the kind works with.
@@ -98,7 +103,7 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 	}
 	w := &stepWork{r: r, c: c, e: e, id: args.ExecutionID, enqueue: func(ctx context.Context, job *gue.Job) error {
 		return r.client.EnqueueTx(ctx, job, j.Tx())
-	}}
+	}, errorCount: int(j.ErrorCount)}
 	if int(j.ErrorCount) >= maxQueueAttempts { // the step keeps failing outside the step itself: stop here
 		last := "unknown error"
 		if j.LastError != nil {
@@ -111,6 +116,9 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 	if err != nil {
 		return err
 	}
+	if res.claim != nil {
+		return handOver(ctx, res.claim)
+	}
 	if res.retryIn > 0 {
 		return later(res.retryIn)
 	}
@@ -119,34 +127,40 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 
 // run does the step in the tenant of the execution.
 func (w *stepWork) run(ctx context.Context, scope Scope) (stepResult, error) {
+	return w.inScope(ctx, scope, func(ctx context.Context, h db.Handle, sp savepoint) (stepResult, error) {
+		return w.step(ctx, scope, h, sp)
+	})
+}
+
+// inScope runs body in a transaction of the tenant of the execution (none for the instance). An execution whose scope
+// does not fit its kind, or whose environment is gone, is closed as failed.
+func (w *stepWork) inScope(ctx context.Context, scope Scope, body func(ctx context.Context, h db.Handle, sp savepoint) (stepResult, error)) (stepResult, error) {
 	if scope.Level() != w.e.level {
 		return w.closeFailed(ctx, scope, 0, "the scope of the execution is not of the level of its kind")
 	}
 	var res stepResult
-	body := func(ctx context.Context, h db.Handle, sp savepoint) (err error) {
-		res, err = w.step(ctx, h, sp)
-		return err
-	}
 	if scope.Level() == Instance {
-		err := w.c.WithoutTenant(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		err := w.c.WithoutTenant(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
 			sp := func(ctx context.Context, fn func(ctx context.Context, tx Tx) error) error {
 				return tx.Savepoint(ctx, func(ctx context.Context, in db.Unscoped) error {
 					return fn(ctx, Tx{level: Instance, instance: in})
 				})
 			}
-			return body(ctx, tx, sp)
+			res, err = body(ctx, tx, sp)
+			return err
 		})
 		return res, err
 	}
 	entered := false
-	err := w.c.WithEnvironment(ctx, scope.TenantID, scope.EnvironmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+	err := w.c.WithEnvironment(ctx, scope.TenantID, scope.EnvironmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) (err error) {
 		entered = true
 		sp := func(ctx context.Context, fn func(ctx context.Context, tx Tx) error) error {
 			return tx.Savepoint(ctx, func(ctx context.Context, in db.TenantTx) error {
 				return fn(ctx, Tx{level: Environment, tenant: in, env: env})
 			})
 		}
-		return body(ctx, tx, sp)
+		res, err = body(ctx, tx, sp)
+		return err
 	})
 	if apiErr, ok := errors.AsType[*apierr.Error](err); !entered && ok && apiErr.Code == apierr.NotFound {
 		return w.closeFailed(ctx, scope, 0, "the environment does not exist")
@@ -154,8 +168,9 @@ func (w *stepWork) run(ctx context.Context, scope Scope) (stepResult, error) {
 	return res, err
 }
 
-// step locks the execution, runs the kind's step in a savepoint and stores what it returned.
-func (w *stepWork) step(ctx context.Context, h db.Handle, sp savepoint) (stepResult, error) {
+// step locks the execution, runs the kind's step in a savepoint and stores what it returned. For a step with external
+// work it runs the preparation instead, and claims the execution.
+func (w *stepWork) step(ctx context.Context, scope Scope, h db.Handle, sp savepoint) (stepResult, error) {
 	ex, err := lockRow(ctx, h, w.id)
 	if errors.Is(err, db.ErrNoRows) { // purged between the lookup and the lock
 		return stepResult{}, nil
@@ -163,12 +178,12 @@ func (w *stepWork) step(ctx context.Context, h db.Handle, sp savepoint) (stepRes
 	if err != nil {
 		return stepResult{}, err
 	}
-	if Status(ex.Status) == Succeeded || Status(ex.Status) == Failed {
+	if over(ex) {
 		return stepResult{}, nil
 	}
-	attempt := int(ex.Attempts) + 1
-	args := stepArgs{input: ex.Input, cursor: ex.Cursor, total: ex.Total, attempt: attempt}
+	args := argsOf(ex)
 	var out stepOutcome
+	var work externalWork
 	var phaseIndex int
 	stepErr := sp(ctx, func(ctx context.Context, tx Tx) error {
 		if w.e.total != nil && len(ex.Cursor) == 0 && ex.Total == nil {
@@ -179,6 +194,10 @@ func (w *stepWork) step(ctx context.Context, h db.Handle, sp savepoint) (stepRes
 			args.total = &total
 		}
 		var err error
+		if w.e.external != nil {
+			work, err = callPrepare(ctx, w.e, tx, args)
+			return err
+		}
 		if out, err = callStep(ctx, w.e, tx, args); err != nil {
 			return err
 		}
@@ -186,19 +205,35 @@ func (w *stepWork) step(ctx context.Context, h db.Handle, sp savepoint) (stepRes
 		return err
 	})
 	if stepErr != nil {
-		return w.failed(ctx, h, attempt, stepErr)
+		return w.failed(ctx, h, args.attempt, stepErr)
+	}
+	if w.e.external != nil {
+		return w.claim(ctx, scope, h, args, work)
 	}
 	return w.advance(ctx, h, args.total, phaseIndex, out)
 }
 
+// over says whether an execution has ended.
+func over(ex JobExecution) bool {
+	return Status(ex.Status) == Succeeded || Status(ex.Status) == Failed
+}
+
+// argsOf is what the next step of an execution receives.
+func argsOf(ex JobExecution) stepArgs {
+	return stepArgs{input: ex.Input, cursor: ex.Cursor, total: ex.Total, attempt: int(ex.Attempts) + 1}
+}
+
 // callStep calls the kind's step and turns a panic into an error.
 func callStep(ctx context.Context, e *entry, tx Tx, a stepArgs) (out stepOutcome, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			err = fmt.Errorf("step panicked: %v", p)
-		}
-	}()
+	defer recoverStep(&err)
 	return e.step(ctx, tx, a)
+}
+
+// recoverStep turns a panic of the code of a kind into the error of its step. It is called with defer.
+func recoverStep(err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("step panicked: %v", p)
+	}
 }
 
 // phaseIndex is the position (from 1) of a phase code, 0 for a kind with no phases.
@@ -274,7 +309,7 @@ func (w *stepWork) closeFailed(ctx context.Context, scope Scope, attempts int, m
 		if err != nil {
 			return err
 		}
-		if Status(ex.Status) == Succeeded || Status(ex.Status) == Failed {
+		if over(ex) {
 			return nil
 		}
 		if err := storeFailure(ctx, h, w.id, max(attempts, int(ex.Attempts)+1), message, true); err != nil {

@@ -225,11 +225,20 @@ func (r *Runner) drain() {
 func (r *Runner) workAll(base context.Context) (stuck bool) {
 	r.stuck.Store(false)
 	for base.Err() == nil {
-		ctx, _ := r.pool.Capture(base)
+		slot := &claimSlot{}
+		ctx, _ := r.pool.Capture(context.WithValue(base, claimSlotKey{}, slot))
 		if !r.worker.WorkOne(ctx) {
 			return false
 		}
 		if r.stuck.Load() {
+			return true
+		}
+		if slot.claim == nil {
+			continue
+		}
+		// The transaction of the step is committed and its connection released: now the external work.
+		if _, err := r.external(base, slot.claim); err != nil {
+			r.log.Error("external step not saved", "kind", slot.claim.w.e.name, "execution", slot.claim.w.id, "error", err.Error())
 			return true
 		}
 	}
@@ -487,13 +496,16 @@ func (r *Runner) RunNow(ctx context.Context, kind string, scope Scope, input jso
 // does not queue a successor). more is set while the execution is not over; retry is
 // the wait before the step is tried again after a failure (zero after a step that went through).
 func (r *Runner) directStep(ctx context.Context, e *entry, scope Scope, id string, fresh bool, more *bool) (retry time.Duration, err error) {
-	err = r.pool.WithSQLTx(ctx, func(ctx context.Context, c *db.Capture) error {
+	var res stepResult
+	err = r.pool.WithSQLTx(ctx, func(ctx context.Context, c *db.Capture) (err error) {
 		w := &stepWork{r: r, c: c, e: e, id: id, enqueue: func(ctx context.Context, job *gue.Job) error { return r.client.EnqueueTx(ctx, job, c.SQLTx()) }, inline: true, direct: fresh}
-		var res stepResult
-		res, err := w.run(ctx, scope)
-		retry, *more = res.retryIn, res.more
+		res, err = w.run(ctx, scope)
 		return err
 	})
+	if err == nil && res.claim != nil {
+		res, err = r.external(ctx, res.claim)
+	}
+	retry, *more = res.retryIn, res.more
 	return retry, err
 }
 

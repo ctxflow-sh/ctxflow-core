@@ -1,12 +1,17 @@
 // Package runs is the standard library for background work of the core. A kind of work is registered once, at start-up,
 // with the steps it takes; an execution of it keeps its state, phase, progress, result and history in the table
 // job_execution. The executor is gue (the queue table gue_jobs): each step is one short transaction, and the next step
-// is queued in the same transaction that stores the cursor of the one before.
+// is queued in the same transaction that stores the cursor of the one before. A step that waits on an external service
+// is split in two such transactions with the wait between them (see External).
+//
+// One worker per process takes the steps of every kind, one after another. A step must therefore stay short, its
+// external work included: a long one delays every other kind. Split big work into many steps.
 //
 // Nothing runs in the background by itself. Work is started by Start, by the process at start-up (Runner.Boot) and by
 // request activity (Runner.Activity) when an execution is known to be due. A server that is idle makes no query: the
 // container and the database can sleep. Any number of instances (also none) is safe: the queue row and the execution
-// row of a step are locked for the transaction of the step.
+// row of a step are locked for the transaction of the step. External work holds no lock: the execution and its queue
+// row are claimed for the step timeout, and only the holder of the claim may save.
 //
 // An execution has a scope: the instance (no tenant: the sweeps) or an environment (with the tenant, project and
 // environment: a verification). Steps of an environment run in the tenant of the execution, so row-level security applies.
@@ -104,7 +109,7 @@ type Execution struct {
 	RequestedBy string     `json:"requestedBy,omitempty"`
 	RequestedAt time.Time  `json:"requestedAt"`
 	StartedAt   *time.Time `json:"startedAt,omitempty"`
-	// HeartbeatAt is the end of the last step.
+	// HeartbeatAt is the last sign of life: the end of the last step, renewed while external work runs.
 	HeartbeatAt *time.Time `json:"heartbeatAt,omitempty"`
 	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
 }
