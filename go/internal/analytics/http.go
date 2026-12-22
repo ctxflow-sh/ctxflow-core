@@ -211,7 +211,7 @@ func registerCapabilities(a *api.API, svc *Service) {
 
 func registerDataViews(a *api.API, svc *Service) {
 	registerRead(a, dataTag, "getIndexHealth", "data/index-health", "Health of the index of an environment",
-		"Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). "+
+		"Declared-source coverage of the live chunks, ID stability, changes per day and the index lag (from the source change and from the pipeline read, measured apart), over `from` (inclusive) and `to` (exclusive). "+
 			"A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*indexHealthOutput, error) {
 			if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {

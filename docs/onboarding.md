@@ -67,7 +67,7 @@ The views:
 | Tools           | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                                                                                |
 | Documents       | The documents your agent retrieved (by `source_id`): times retrieved, turns, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                                                                                                                            |
 | Context quality | The items (chunks and records) delivered to the model (total, per turn, turns by items delivered, documents delivered most), the metrics retrievals with ids, tool calls linked, turns rebuilt and stale context and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                         |
-| Index           | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, lag from source to index (see "Data views" below). Needs index writes.                                                                                                                                                                     |
+| Index           | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, index lag (see "Data views" below). Needs index writes.                                                                                                                                                                                    |
 | Sources         | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs source reads.                                                                                                                                                                                |
 | Data received   | Every signal: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                                                                            |
 
@@ -308,12 +308,12 @@ Four views read the index writes and source reads of your instrumented ingestion
 
 Every figure is `{ status, value, reason, unlockedBy, docsPath }`. `status` is `available`, `partial` (the value may be off: `reason` says why) or `unavailable` (`value: null`; `unlockedBy` and `docsPath` say what to add). A missing signal is never a 0. Ratios come as `{ numerator, denominator, ratio }`.
 
-| View            | Endpoint                                                            | Needs                                              | Figures                                                                                                                                                         |
-| --------------- | ------------------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Index health    | `GET /api/v1/environments/<environmentId>/data/index-health`        | index writes (lag also source reads with hashes)   | `coverage` (declared source per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
-| Sources         | `GET .../data/sources?cursor&limit`                                 | source reads (the index columns also index writes) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`                         |
-| Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | retrieval ids and index writes                     | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                                           |
-| Data received   | `GET .../capabilities`                                              | none                                               | see "When data appears"                                                                                                                                         |
+| View            | Endpoint                                                            | Needs                                              | Figures                                                                                                                                         |
+| --------------- | ------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Index health    | `GET /api/v1/environments/<environmentId>/data/index-health`        | index writes (lag also `ingest.parse` spans)       | `coverage` (declared source per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (see below) |
+| Sources         | `GET .../data/sources?cursor&limit`                                 | source reads (the index columns also index writes) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`         |
+| Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | retrieval ids and index writes                     | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                           |
+| Data received   | `GET .../capabilities`                                              | none                                               | see "When data appears"                                                                                                                         |
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/index-health?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z"
@@ -324,11 +324,20 @@ curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId
 #  "idStability":{"status":"available","value":[{"idMode":"deterministic","stability":{...}}],...},
 #  "daily":{"status":"available","value":{"range":{...},"total":42,"peak":15,
 #     "days":[{"day":"2027-01-15","inserts":10,"updates":3,"deletes":2,"total":15,"baselines":0}]},...},
-#  "lag":{"status":"available","value":{"medianSeconds":42,"p95Seconds":180,"maxS":300,"measured":12,
-#     "pending":{"count":1,"oldestAgeS":3600},"uncertaintyS":120},...}}
+#  "lag":{"status":"available","value":{
+#     "fromChange":{"status":"available","value":{"medianSeconds":42,"p95Seconds":180,"maxS":300,"measured":12},...},
+#     "fromRead":{"status":"available","value":{"medianSeconds":8,"p95Seconds":20,"maxS":31,"measured":4},...},
+#     "initialLoad":0,"pending":{"count":1,"oldestAgeS":3600}},...}}
 ```
 
-Without hashes on both sides the lag is `unavailable` (it needs `ctxflow.source_hash` on the source reads and on the chunks; the SDK ingestion sends both). ID stability is `partial` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
+The lag is the time until a new version of a source is first written to an index: a source hash (else a version label) not written before for that source and index. Ingesting the same version again is not a change. The first write is the end of the first `ingest.upsert` that did not fail. An upsert counts when it names its source (with or without chunk ids), or when its chunk ids lead to the `ingest.chunk` span that declared them. A hash not written before is a change even when its version label was already written without a hash. The two measures are never mixed:
+
+- `fromChange`: from `ctxflow.source_modified_at` on the `ingest.parse` span (when the source changed) to the first write. It is the only measure of how long the index was out of date.
+- `fromRead`: from the start of the first `ingest.parse` of the version to the first write, only for changes without `ctxflow.source_modified_at`. It is pipeline time.
+- `initialLoad`: changes made before the first write of their index. They are not in `fromChange`.
+- `pending`: versions read in the range and not written, with the age of the oldest. A failed write is pending too.
+
+A negative time is not measured. ID stability is `unavailable` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&limit=20"

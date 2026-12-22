@@ -52,7 +52,7 @@ var figureRequires = map[string][]Signal{
 	figFailedTools:      {SignalTools},
 	figFailedRetrievals: {SignalAgentTurns},
 	figContextDelivered: {SignalRetrievalIDs},
-	figIndexLag:         {SignalIndexWrites},
+	figIndexLag:         {SignalIndexWrites, SignalSourceReads},
 }
 
 // ratioFigure is a ratio from a numerator and a denominator; nothing to count is unavailable, not 0 %.
@@ -78,12 +78,6 @@ type DeliveredSummary struct {
 	Chunks  int     `json:"chunks"`
 	Turns   int     `json:"turns"`
 	PerTurn float64 `json:"perTurn"`
-}
-
-// IndexLagSummary is the median and p95 of the source to index lag.
-type IndexLagSummary struct {
-	MedianSeconds *float64 `json:"medianSeconds" nullable:"true"`
-	P95Seconds    *float64 `json:"p95Seconds" nullable:"true"`
 }
 
 // contextDeliveredFigure is the delivered view as the headline; no turn is unavailable.
@@ -292,7 +286,7 @@ type HealthSummary struct {
 	TurnsByDay       []TurnsDay
 	FailedRetrievals Figure[Ratio]
 	ContextDelivered Figure[DeliveredSummary]
-	IndexLag         Figure[IndexLagSummary]
+	IndexLag         Figure[IndexLag]
 	DataReceived     DataReceived
 	Attention        []AttentionItem
 	MoreAttention    int

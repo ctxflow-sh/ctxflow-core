@@ -1014,39 +1014,6 @@ func (q *Queries) NeverRetrievedDocuments(ctx context.Context, arg NeverRetrieve
 	return items, nil
 }
 
-const pipelineWins = `-- name: PipelineWins :one
-SELECT (
-  EXISTS (SELECT 1 FROM span_chunk c
-    CROSS JOIN LATERAL (SELECT 1 FROM span sp WHERE sp.id = c.span_id AND sp.received_at >= $1 AND sp.step_kind IN ('upsert', 'delete') LIMIT 1) x
-    WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4)
-  OR EXISTS (SELECT 1 FROM span_artifact_ref r
-    CROSS JOIN LATERAL (SELECT 1 FROM span sp WHERE sp.id = r.span_id AND sp.received_at >= $1 AND sp.step_kind = 'parse' LIMIT 1) x
-    WHERE r.tenant_id = $2 AND r.project_id = $3 AND r.environment_id = $4
-      AND r.artifact_kind = 'document' AND r.direction = 'output')
-)::boolean AS wins
-`
-
-type PipelineWinsParams struct {
-	ReceivedFloor time.Time
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-}
-
-// True when the environment has events of the pipeline (a chunk write or delete, or a source read): they win over
-// the observer's events.
-func (q *Queries) PipelineWins(ctx context.Context, arg PipelineWinsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, pipelineWins,
-		arg.ReceivedFloor,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-	)
-	var wins bool
-	err := row.Scan(&wins)
-	return wins, err
-}
-
 const probeSignals = `-- name: ProbeSignals :one
 SELECT
   EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4

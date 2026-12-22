@@ -119,14 +119,6 @@ func loadIgnored(ctx context.Context, tx db.TenantTx, env db.Environment) ([]byt
 	return db.Queried(ctx, "ignored attributes", New(db.Q(tx)).IgnoredAttributes, IgnoredAttributesParams{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID})
 }
 
-// loadPipelineWins is true when the environment has events of the pipeline: they win over the observer's.
-func loadPipelineWins(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	return db.Queried(ctx, "pipeline wins", New(db.Q(tx)).PipelineWins, PipelineWinsParams{
-		ReceivedFloor: env.ReceivedFrom(),
-		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-	})
-}
-
 // eventKinds tells whether the environment has document events and record events.
 func loadEventKinds(ctx context.Context, tx db.TenantTx, env db.Environment) (hasDocument, hasRecord bool, err error) {
 	r, err := New(db.Q(tx)).DocumentEventKinds(ctx, DocumentEventKindsParams{

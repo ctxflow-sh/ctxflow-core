@@ -2900,20 +2900,20 @@
         ],
         "type": "object"
       },
-      "AnalyticsFigureBodyIndexLagSummary": {
+      "AnalyticsFigureBodyIndexLagBody": {
         "oneOf": [
           {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummaryAvailable"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBodyAvailable"
           },
           {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummaryPartial"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBodyPartial"
           },
           {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummaryUnavailable"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBodyUnavailable"
           }
         ]
       },
-      "AnalyticsFigureBodyIndexLagSummaryAvailable": {
+      "AnalyticsFigureBodyIndexLagBodyAvailable": {
         "properties": {
           "docsPath": {
             "type": "null"
@@ -2929,7 +2929,7 @@
             "type": "null"
           },
           "value": {
-            "$ref": "#/components/schemas/AnalyticsIndexLagSummary"
+            "$ref": "#/components/schemas/AnalyticsIndexLagBody"
           }
         },
         "required": [
@@ -2941,7 +2941,7 @@
         ],
         "type": "object"
       },
-      "AnalyticsFigureBodyIndexLagSummaryPartial": {
+      "AnalyticsFigureBodyIndexLagBodyPartial": {
         "properties": {
           "docsPath": {
             "anyOf": [
@@ -2971,7 +2971,7 @@
             ]
           },
           "value": {
-            "$ref": "#/components/schemas/AnalyticsIndexLagSummary"
+            "$ref": "#/components/schemas/AnalyticsIndexLagBody"
           }
         },
         "required": [
@@ -2983,7 +2983,7 @@
         ],
         "type": "object"
       },
-      "AnalyticsFigureBodyIndexLagSummaryUnavailable": {
+      "AnalyticsFigureBodyIndexLagBodyUnavailable": {
         "properties": {
           "docsPath": {
             "anyOf": [
@@ -4570,7 +4570,7 @@
             "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           },
           "indexLag": {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummary"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBody"
           },
           "lastTurnAt": {
             "type": [
@@ -4860,7 +4860,7 @@
             "$ref": "#/components/schemas/AnalyticsFigureBodyListIDStabilityRowBody"
           },
           "lag": {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBody"
           },
           "range": {
             "$ref": "#/components/schemas/AnalyticsAppliedRange"
@@ -4877,26 +4877,29 @@
         ],
         "type": "object"
       },
-      "AnalyticsIndexLagSummary": {
+      "AnalyticsIndexLagBody": {
         "properties": {
-          "medianSeconds": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
+          "fromChange": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats",
+            "description": "From when the source changed (ctxflow.source_modified_at on its parse) to the first index write of the version."
           },
-          "p95Seconds": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
+          "fromRead": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats",
+            "description": "Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. It does not say how long the source was out of date."
+          },
+          "initialLoad": {
+            "description": "Changes made before the first write of their index; not in fromChange.",
+            "type": "integer"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/AnalyticsLagPending"
           }
         },
         "required": [
-          "medianSeconds",
-          "p95Seconds"
+          "fromChange",
+          "fromRead",
+          "initialLoad",
+          "pending"
         ],
         "type": "object"
       },
@@ -5220,22 +5223,13 @@
               "number",
               "null"
             ]
-          },
-          "pending": {
-            "$ref": "#/components/schemas/AnalyticsLagPending"
-          },
-          "uncertaintyS": {
-            "format": "double",
-            "type": "number"
           }
         },
         "required": [
           "medianSeconds",
           "p95Seconds",
           "maxS",
-          "measured",
-          "pending",
-          "uncertaintyS"
+          "measured"
         ],
         "type": "object"
       },
@@ -22094,7 +22088,7 @@
     },
     "/environments/{environmentId}/data/index-health": {
       "get": {
-        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.",
+        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and the index lag (from the source change and from the pipeline read, measured apart), over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getIndexHealth",
         "parameters": [
           {
