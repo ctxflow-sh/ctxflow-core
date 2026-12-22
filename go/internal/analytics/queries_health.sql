@@ -458,82 +458,136 @@ limit 500;
 
 -- name: IDStabilityComparisons :many
 -- ID stability of the runs with a write in [from_at, to_at), per id mode: each run against the previous run of the same
--- index, source and unchanged version (same source hash, else same version label). A run is the writes of one source
--- version by one pipeline run, else one trace. The source, version and id mode of a written chunk come from the latest
--- chunk span that declares its id at or before the write, only when none does from the upsert. Narrowed first by the
--- upserts of the range, then to the source versions that more than one run holds (within retention), and only then
--- are their chunks read; only upserts that name no source need their chunks to find it.
+-- index, source and unchanged version (same source hash; same version label when either has no hash). A run is the
+-- writes of one source version by one pipeline run, else one trace.
+-- Attribution of a written chunk, one rule everywhere: source, source hash, version label and id mode are the
+-- upsert's; a field it lacks comes from the latest chunk span that declared the chunk id at or before the write. An
+-- upsert that names a source takes them only from a declaration of that source.
+-- Narrowed first by the upserts of the range, then to the source versions that more than one run holds (within
+-- retention), and only then are their chunks read. Upserts that name no source need their chunks to find it, so all of
+-- theirs are attributed first, in one sort of writes and declarations (never one join of each write with each
+-- declaration).
 -- A comparison counts only when both runs have the same id mode and carry the text hash of every chunk.
 with range_upserts as materialized (
-  select sp.id, coalesce(sp.step_source_id, '') as source_id
+  select sp.step_source_id as source_id
   from span sp
   where sp.tenant_id = @tenant_id and sp.project_id = @project_id and sp.environment_id = @environment_id
     and sp.step_kind = 'upsert' and sp.status <> 'error' and sp.received_at >= @from_at::timestamptz
     and coalesce(sp.ended_at, sp.started_at, sp.received_at) >= @from_at::timestamptz
-    and coalesce(sp.ended_at, sp.started_at, sp.received_at) < @to_at::timestamptz),
--- The upsert and chunk spans of the retention, from their own columns: no chunk is read here.
+    and coalesce(sp.ended_at, sp.started_at, sp.received_at) < @to_at::timestamptz
+    and sp.step_source_id <> ''),
+-- The upsert and chunk spans of the retention, from their own columns: no chunk is read here. The declarations of
+-- the chunks of nameless upserts come from these rows too.
 history as materialized (
   select sp.id, sp.step_kind, coalesce(sp.step_source_id, '') as source_id,
          coalesce('run:' || sp.pipeline_ref, 'trace:' || sp.trace_id) as run_ref,
+         sp.trace_id, sp.span_id, sp.seq, coalesce(sp.ended_at, sp.started_at, sp.received_at) as at,
+         nullif(sp.step_id_mode, '') as id_mode,
          nullif(sp.step_version_hash, '') as version_hash, nullif(sp.step_version_label, '') as version_label
   from span sp
   where sp.tenant_id = @tenant_id and sp.project_id = @project_id and sp.environment_id = @environment_id
     and sp.step_kind in ('upsert', 'chunk') and sp.status <> 'error' and sp.received_at >= @floor_at::timestamptz),
--- Upserts that name no source (none: this costs nothing) get their sources from the chunk spans of their chunk ids.
-unnamed as materialized (
-  select h.id as upsert_id, h.run_ref, d.source_id, d.version_hash, d.version_label
+-- The writes of the upserts that name no source (none: the three steps below cost nothing).
+unnamed_writes as materialized (
+  select sp.seq, coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
+         nullif(c.text_hash, '') as text_hash, coalesce(sp.ended_at, sp.started_at, sp.received_at) as written_at,
+         h.run_ref, h.version_label, h.version_hash, nullif(sp.step_id_mode, '') as id_mode
   from history h
-  join span_chunk w on w.span_id = h.id
-    and w.tenant_id = @tenant_id and w.project_id = @project_id and w.environment_id = @environment_id
+  join span sp on sp.id = h.id and sp.tenant_id = @tenant_id and sp.project_id = @project_id
+    and sp.environment_id = @environment_id
+  join span_chunk c on c.span_id = sp.id
+    and c.tenant_id = @tenant_id and c.project_id = @project_id and c.environment_id = @environment_id
+  where h.step_kind = 'upsert' and h.source_id = ''
+    and coalesce(sp.ended_at, sp.started_at, sp.received_at) < @to_at::timestamptz
+    and not exists (select 1 from span l where l.tenant_id = @tenant_id and l.project_id = @project_id
+      and l.environment_id = @environment_id and l.trace_id = sp.trace_id and l.span_id = sp.span_id and l.seq > sp.seq)),
+unnamed_timeline as (
+  select false as is_write, d.seq, c.chunk_id, d.at, nullif(d.source_id, '') as source_id,
+         d.version_label, d.version_hash, d.id_mode, null::text as index_name, null::text as text_hash,
+         null::text as run_ref
+  from (select distinct w.chunk_id from unnamed_writes w) i
   join span_chunk c on c.tenant_id = @tenant_id and c.project_id = @project_id and c.environment_id = @environment_id
-    and c.chunk_id = w.chunk_id
-  join history d on d.id = c.span_id and d.step_kind = 'chunk' and d.source_id <> ''
-  where h.step_kind = 'upsert' and h.source_id = ''),
+    and c.chunk_id = i.chunk_id
+  join history d on d.id = c.span_id and d.step_kind = 'chunk'
+  where not exists (select 1 from span l where l.tenant_id = @tenant_id and l.project_id = @project_id
+    and l.environment_id = @environment_id and l.trace_id = d.trace_id and l.span_id = d.span_id and l.seq > d.seq)
+  union all
+  select true, w.seq, w.chunk_id, w.written_at, null, w.version_label, w.version_hash, w.id_mode, w.index_name,
+         w.text_hash, w.run_ref
+  from unnamed_writes w),
+-- Each declaration opens a group of its chunk id; the writes after it, or at its time, belong to it.
+unnamed_grouped as (
+  select t.*, count(*) filter (where not t.is_write)
+           over (partition by t.chunk_id collate "C" order by t.at, t.is_write, t.seq) as declaration
+  from unnamed_timeline t),
+unnamed_keyed as (
+  select g.is_write, g.seq, g.at, g.chunk_id, g.index_name, g.text_hash, g.run_ref,
+         max(g.source_id) filter (where not g.is_write) over one as source_id,
+         coalesce(g.version_label, max(g.version_label) filter (where not g.is_write) over one) as version_label,
+         coalesce(g.version_hash, max(g.version_hash) filter (where not g.is_write) over one) as version_hash,
+         coalesce(g.id_mode, max(g.id_mode) filter (where not g.is_write) over one) as id_mode
+  from unnamed_grouped g
+  window one as (partition by g.chunk_id collate "C", g.declaration)),
+unnamed as materialized (
+  select k.seq, k.at, k.chunk_id, k.index_name, k.text_hash, k.run_ref, k.source_id, k.version_label,
+         k.version_hash, k.id_mode
+  from unnamed_keyed k
+  where k.is_write and k.source_id is not null),
 sources as materialized (
-  select r.source_id from range_upserts r where r.source_id <> ''
+  select r.source_id from range_upserts r
   union
-  select u.source_id from unnamed u join range_upserts r on r.id = u.upsert_id),
--- Every span that says a run held a version of a source in range.
+  select u.source_id from unnamed u where u.at >= @from_at::timestamptz),
+-- Every span that says a run held a version of a source in range; upsert_id only for an upsert that names it.
 claims as (
   select h.source_id, h.run_ref, h.version_hash, h.version_label,
-         case when h.step_kind = 'upsert' then h.id end as upsert_id
+         case when h.step_kind = 'upsert' then h.id end as upsert_id, h.step_kind = 'chunk' as declared
   from history h
   where h.source_id in (select s.source_id from sources s)
   union all
-  select u.source_id, u.run_ref, u.version_hash, u.version_label, u.upsert_id
+  select u.source_id, u.run_ref, u.version_hash, u.version_label, null, false
   from unnamed u
   where u.source_id in (select s.source_id from sources s)),
+-- A named upsert that lacks a hash or a label, which a chunk span of its source may give, can hold any version.
+completed as (
+  select c.*,
+         c.upsert_id is not null
+           and ((c.version_hash is null and bool_or(c.declared and c.version_hash is not null) over per_source)
+             or (c.version_label is null and bool_or(c.declared and c.version_label is not null) over per_source))
+           as any_version
+  from claims c
+  window per_source as (partition by c.source_id)),
 -- One row per claim for its hash and one for its label; either is null when the claim says none.
 claim_keys as (
-  select c.source_id, c.run_ref, c.upsert_id, 'hash:' || c.version_hash as version_key,
-         c.upsert_id is not null and c.version_hash is null and c.version_label is null as versionless
-  from claims c
+  select c.source_id, c.run_ref, c.upsert_id, 'hash:' || c.version_hash as version_key, c.any_version
+  from completed c
   union all
   select c.source_id, c.run_ref, c.upsert_id, 'label:' || c.version_label, false
-  from claims c),
--- Two runs of a source, or of one of its versions, exist when the lowest and the highest run differ. An upsert that
--- says no version may hold any of them.
+  from completed c),
+-- Two runs of a source, or of one of its versions, exist when the lowest and the highest run differ.
 repeated as (
-  select k.upsert_id, k.version_key,
-         min(k.run_ref) over per_version <> max(k.run_ref) over per_version as version_again,
-         min(k.run_ref) over per_source <> max(k.run_ref) over per_source as source_again,
-         bool_or(k.versionless) over per_source as any_version
+  select k.source_id, k.run_ref, k.upsert_id,
+         (k.version_key is not null and min(k.run_ref) over per_version <> max(k.run_ref) over per_version)
+           or (k.any_version and min(k.run_ref) over per_source <> max(k.run_ref) over per_source) as again
   from claim_keys k
   window per_source as (partition by k.source_id),
          per_version as (partition by k.source_id, k.version_key)),
+-- Whole runs: one upsert of a run with a repeated version brings the others of the run and source.
+qualified as materialized (
+  select r.source_id, r.upsert_id, bool_or(r.again) over (partition by r.source_id, r.run_ref) as again
+  from repeated r),
 candidates as materialized (
-  select distinct r.upsert_id as id
-  from repeated r
-  where r.upsert_id is not null
-    and ((r.version_key is not null and r.version_again) or (r.any_version and r.source_again))),
+  select distinct q.upsert_id as id
+  from qualified q
+  where q.upsert_id is not null and q.again),
 writes as materialized (
   select sp.seq, coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
          nullif(c.text_hash, '') as text_hash, coalesce(sp.ended_at, sp.started_at, sp.received_at) as written_at,
          coalesce('run:' || sp.pipeline_ref, 'trace:' || sp.trace_id) as run_ref,
-         sp.step_source_id as source_id, sp.step_version_label as version_label,
-         sp.step_version_hash as version_hash, sp.step_id_mode as id_mode
+         sp.step_source_id as source_id, nullif(sp.step_version_label, '') as version_label,
+         nullif(sp.step_version_hash, '') as version_hash, nullif(sp.step_id_mode, '') as id_mode
   from candidates k
-  join span sp on sp.id = k.id
+  join span sp on sp.id = k.id and sp.tenant_id = @tenant_id and sp.project_id = @project_id
+    and sp.environment_id = @environment_id
   join span_chunk c on c.span_id = sp.id
     and c.tenant_id = @tenant_id and c.project_id = @project_id and c.environment_id = @environment_id
   where sp.step_kind = 'upsert' and sp.status <> 'error' and sp.received_at >= @floor_at::timestamptz
@@ -542,12 +596,13 @@ writes as materialized (
       and l.environment_id = @environment_id and l.trace_id = sp.trace_id and l.span_id = sp.span_id and l.seq > sp.seq)),
 declarations as (
   select d.seq, c.chunk_id, coalesce(d.ended_at, d.started_at, d.received_at) as declared_at,
-         d.step_source_id as source_id, d.step_version_label as version_label,
-         d.step_version_hash as version_hash, d.step_id_mode as id_mode
-  from (select distinct w.chunk_id from writes w) i
+         d.step_source_id as source_id, nullif(d.step_version_label, '') as version_label,
+         nullif(d.step_version_hash, '') as version_hash, nullif(d.step_id_mode, '') as id_mode
+  from (select distinct w.chunk_id, w.source_id from writes w) i
   join span_chunk c on c.tenant_id = @tenant_id and c.project_id = @project_id and c.environment_id = @environment_id
     and c.chunk_id = i.chunk_id
-  join span d on d.id = c.span_id
+  join span d on d.id = c.span_id and d.step_source_id = i.source_id and d.tenant_id = @tenant_id
+    and d.project_id = @project_id and d.environment_id = @environment_id
   where d.step_kind = 'chunk' and d.status <> 'error' and d.received_at >= @floor_at::timestamptz
     and not exists (select 1 from span l where l.tenant_id = @tenant_id and l.project_id = @project_id
       and l.environment_id = @environment_id and l.trace_id = d.trace_id and l.span_id = d.span_id and l.seq > d.seq)),
@@ -559,63 +614,83 @@ timeline as (
   select true, w.seq, w.chunk_id, w.written_at, w.source_id, w.version_label, w.version_hash,
          w.id_mode, w.index_name, w.text_hash, w.run_ref
   from writes w),
--- Each declaration opens a group of its chunk id; the writes after it, or at its time, belong to it.
+-- The same grouping, by chunk id and source: a named upsert only hears the declarations of its source.
 grouped as (
   select t.*, count(*) filter (where not t.is_write)
-           over (partition by t.chunk_id collate "C" order by t.at, t.is_write, t.seq) as declaration
+           over (partition by t.chunk_id collate "C", t.source_id order by t.at, t.is_write, t.seq) as declaration
   from timeline t),
 keyed as (
-  select g.is_write, g.seq, g.at, g.chunk_id, g.index_name, g.text_hash, g.run_ref,
-         case when g.declaration = 0 then g.source_id
-              else max(g.source_id) filter (where not g.is_write) over one end as source_id,
-         case when g.declaration = 0 then g.version_label
-              else max(g.version_label) filter (where not g.is_write) over one end as version_label,
-         case when g.declaration = 0 then g.version_hash
-              else max(g.version_hash) filter (where not g.is_write) over one end as version_hash,
-         case when g.declaration = 0 then g.id_mode
-              else max(g.id_mode) filter (where not g.is_write) over one end as id_mode
+  select g.is_write, g.seq, g.at, g.chunk_id, g.index_name, g.text_hash, g.run_ref, g.source_id,
+         coalesce(g.version_label, max(g.version_label) filter (where not g.is_write) over one) as version_label,
+         coalesce(g.version_hash, max(g.version_hash) filter (where not g.is_write) over one) as version_hash,
+         coalesce(g.id_mode, max(g.id_mode) filter (where not g.is_write) over one) as id_mode
   from grouped g
-  window one as (partition by g.chunk_id collate "C", g.declaration)),
-run_chunks as (
-  select k.index_name, k.source_id, coalesce(nullif(k.version_hash, ''), nullif(k.version_label, '')) as version,
-         k.run_ref, k.chunk_id, k.text_hash, nullif(k.version_hash, '') as version_hash,
-         nullif(k.version_label, '') as version_label, k.id_mode, k.at, k.seq
+  window one as (partition by g.chunk_id collate "C", g.source_id, g.declaration)),
+attributed as (
+  select k.index_name, k.source_id, k.run_ref, k.chunk_id, k.text_hash, k.version_hash, k.version_label, k.id_mode,
+         k.at, k.seq
   from keyed k
-  where k.is_write and k.source_id <> ''
-    and coalesce(nullif(k.version_hash, ''), nullif(k.version_label, '')) is not null),
+  where k.is_write
+  union all
+  select u.index_name, u.source_id, u.run_ref, u.chunk_id, u.text_hash, u.version_hash, u.version_label, u.id_mode,
+         u.at, u.seq
+  from unnamed u
+  where u.source_id in (select q.source_id from qualified q where q.again)),
+-- Within a run and source, a write without hash takes the hash of the writes with its label, when there is only one.
+hashed as (
+  select a.index_name, a.source_id, a.run_ref, a.chunk_id, a.text_hash, a.version_label, a.id_mode, a.at, a.seq,
+         coalesce(a.version_hash,
+           case when a.version_label is not null and min(a.version_hash) over labelled = max(a.version_hash) over labelled
+                then min(a.version_hash) over labelled end) as version_hash
+  from attributed a
+  window labelled as (partition by a.index_name, a.source_id, a.run_ref, a.version_label)),
+run_chunks as (
+  select h.*, coalesce(h.version_hash, h.version_label) as version
+  from hashed h
+  where coalesce(h.version_hash, h.version_label) is not null),
 -- From here on no join: the planner cannot estimate these rows, and a nested loop over them does not scale.
 timed as (
-  select r.*, min(r.at) over run as first_at, min(r.seq) over run as first_seq
+  select r.*, min(r.at) over run as first_at, min(r.seq) over run as first_seq,
+         min(r.at) over whole as ref_at, min(r.seq) over whole as ref_seq,
+         row_number() over (partition by r.index_name, r.source_id, r.version, r.run_ref, r.chunk_id
+                            order by r.at desc, r.seq desc) as recency
   from run_chunks r
-  window run as (partition by r.index_name, r.source_id, r.version, r.run_ref)),
+  window run as (partition by r.index_name, r.source_id, r.version, r.run_ref),
+         whole as (partition by r.index_name, r.source_id, r.run_ref)),
+-- A chunk id written twice by a run counts once, with its last text. Runs are ordered by their first write, then by
+-- ledger arrival.
 numbered as materialized (
-  select t.*, dense_rank() over (order by t.first_at, t.first_seq, t.index_name, t.source_id, t.version, t.run_ref) as run_no
-  from timed t),
+  select t.*, dense_rank() over (order by t.first_at, t.first_seq, t.index_name, t.source_id, t.version, t.run_ref) as run_no,
+         dense_rank() over (order by t.ref_at, t.ref_seq, t.index_name, t.source_id, t.run_ref) as ref_no
+  from timed t
+  where t.recency = 1),
 runs as (
-  select n.run_no, n.index_name, n.source_id, max(n.version_hash) as version_hash,
+  select n.run_no, n.ref_no, n.index_name, n.source_id, max(n.version_hash) as version_hash,
          max(n.version_label) as version_label, max(n.id_mode) as id_mode, max(n.at) as last_at
   from numbered n
-  group by n.run_no, n.index_name, n.source_id),
+  group by n.run_no, n.ref_no, n.index_name, n.source_id),
 moded as (
-  select r.*, array[r.run_no, case r.id_mode when 'default' then 1 when 'deterministic' then 2 else 0 end] as run_mode
+  select r.*, array[r.ref_no, r.run_no,
+                    case r.id_mode when 'default' then 1 when 'deterministic' then 2 else 0 end] as run_mode
   from runs r),
--- The latest earlier run of the same version: the same hash, or the same label when either run has no hash.
+-- The latest earlier run, of another run reference, with the same version: the same hash, or the same label when
+-- either run has no hash.
 matched as (
-  select r.run_no, r.id_mode, r.last_at, r.run_mode[2] as mode_code,
+  select r.run_no, r.id_mode, r.last_at, r.run_mode[3] as mode_code,
          case when r.version_hash is null
               then case when r.version_label is not null then max(r.run_mode) over by_label end
               else greatest(max(r.run_mode) over by_hash,
                      case when r.version_label is not null
                           then max(r.run_mode) filter (where r.version_hash is null) over by_label end) end as previous
   from moded r
-  window by_hash as (partition by r.index_name, r.source_id, r.version_hash order by r.run_no
-                     rows between unbounded preceding and 1 preceding),
-         by_label as (partition by r.index_name, r.source_id, r.version_label order by r.run_no
-                      rows between unbounded preceding and 1 preceding)),
+  window by_hash as (partition by r.index_name, r.source_id, r.version_hash order by r.ref_no
+                     range between unbounded preceding and 1 preceding),
+         by_label as (partition by r.index_name, r.source_id, r.version_label order by r.ref_no
+                      range between unbounded preceding and 1 preceding)),
 pairs as materialized (
-  select m.run_no, m.previous[1] as previous_no, m.id_mode
+  select m.run_no, m.previous[2] as previous_no, m.id_mode
   from matched m
-  where m.previous[2] = m.mode_code and m.last_at >= @from_at::timestamptz),
+  where m.previous[3] = m.mode_code and m.last_at >= @from_at::timestamptz),
 -- Each chunk of a run learns the runs that compare themselves with it.
 linked as (
   select x.run_no, x.chunk_id, x.text_hash,

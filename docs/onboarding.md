@@ -328,7 +328,7 @@ curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId
 #     "pending":{"count":1,"oldestAgeS":3600},"uncertaintyS":120},...}}
 ```
 
-Without hashes on both sides the lag is `unavailable` (it needs `ctxflow.source_hash` on the source reads and on the chunks; the SDK ingestion sends both). ID stability is `partial` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
+Without hashes on both sides the lag is `unavailable` (it needs `ctxflow.source_hash` on the source reads and on the chunks; the SDK ingestion sends both). ID stability is `unavailable` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&limit=20"
