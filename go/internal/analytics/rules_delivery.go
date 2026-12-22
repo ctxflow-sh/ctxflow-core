@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 )
@@ -15,7 +16,8 @@ import (
 // A step consumes occurrences of the items it received, from its sources among the spans that precede it. An item is
 // delivered when at least one of its occurrences is not consumed; otherwise it is discarded, by the last step that
 // consumed it, or, when none of its occurrences is in the turn, by the last step that received it. Delivered says
-// nothing of what the model did with the item, or of whether it is in the prompt.
+// nothing of what the model did with the item, or of whether it is in the prompt. The turn counts every item that a span
+// held (returned, received or passed on), a failed step adding none; one that no output passed on is not delivered.
 //
 // Precedes. A span precedes another when it is its descendant in the parent chain, unless the ancestor ended more than a
 // millisecond before the descendant started. Else, when only one of the two ended by the start of the other, that one
@@ -109,9 +111,9 @@ type rowRef struct {
 	Row    int
 }
 
-// discardedItem is an item a step left out, with the row that describes it: the first occurrence the step consumed, else
-// the row of the step itself; a row with the id of the item when that one has only its hash.
-type discardedItem struct {
+// sourcedItem is an item with the row that describes it. For one a step left out it is the first occurrence the step
+// consumed, else the row of the step itself; a row with the id of the item when that one has only its hash.
+type sourcedItem struct {
 	Key    itemKey
 	Source rowRef
 }
@@ -121,7 +123,7 @@ type stepOutcome struct {
 	SpanID    string
 	Basis     string
 	Kept      int
-	Discarded []discardedItem
+	Discarded []sourcedItem
 	// UnsureOrigins are the spans an inferred step could not decide on.
 	UnsureOrigins []string
 }
@@ -137,7 +139,12 @@ type itemDelivery struct {
 // after those that precede it) and the state of every item that was left out. An item that is absent is delivered.
 type deliveryResult struct {
 	Steps []stepOutcome
-	items map[itemKey]itemDelivery
+	// Retrieved is how many distinct items the turn held, Delivered the delivered ones, in the order of the output that
+	// last passed them on. Complete is false when some step may have had items that no span of the turn records.
+	Retrieved int
+	Delivered []sourcedItem
+	Complete  bool
+	items     map[itemKey]itemDelivery
 	// aliases are the hash-only keys that are an item with an id.
 	aliases map[itemKey]itemKey
 }
@@ -247,6 +254,7 @@ func deliveryOf(spans []deliverySpan) deliveryResult {
 		s.applied = true
 	}
 	run.settle()
+	run.count()
 	return run.result
 }
 
@@ -295,7 +303,7 @@ func inOrder(spans []*deliverySpan) []*deliverySpan {
 
 func newDeliveryRun(spans []deliverySpan) *deliveryRun {
 	run := &deliveryRun{
-		result: deliveryResult{Steps: []stepOutcome{}, items: map[itemKey]itemDelivery{}, aliases: map[itemKey]itemKey{}},
+		result: deliveryResult{Steps: []stepOutcome{}, Delivered: []sourcedItem{}, Complete: true, items: map[itemKey]itemDelivery{}, aliases: map[itemKey]itemKey{}},
 		byKey:  map[itemKey][]*occurrence{}, bySpan: map[string][]*occurrence{}, named: map[itemKey]rowRef{},
 		consumer: map[itemKey]itemDelivery{}, receiver: map[itemKey]itemDelivery{},
 	}
@@ -410,12 +418,12 @@ func (r *deliveryRun) discard(out *stepOutcome, key itemKey, at rowRef, row deli
 	if named, ok := r.named[key]; ok && row.Key != key {
 		at = named
 	}
-	out.Discarded = append(out.Discarded, discardedItem{Key: key, Source: at})
+	out.Discarded = append(out.Discarded, sourcedItem{Key: key, Source: at})
 }
 
 // apply consumes what one step received and says what it left out.
 func (r *deliveryRun) apply(s *deliverySpan) stepOutcome {
-	out := stepOutcome{SpanID: s.SpanID, Basis: basisUnknown, Discarded: []discardedItem{}, UnsureOrigins: []string{}}
+	out := stepOutcome{SpanID: s.SpanID, Basis: basisUnknown, Discarded: []sourcedItem{}, UnsureOrigins: []string{}}
 	kept := map[itemKey]bool{}
 	// rows are counted by their own refs: that is how the step counted what it received.
 	rows := map[itemKey]bool{}
@@ -436,7 +444,20 @@ func (r *deliveryRun) apply(s *deliverySpan) stepOutcome {
 	case len(kept) > 0:
 		r.inferred(s, kept, &out)
 	}
+	if out.Basis == basisUnknown || out.Basis == basisInferred && !r.allEarlier(s, kept) {
+		r.result.Complete = false
+	}
 	return out
+}
+
+// allEarlier is whether every one of these items is in the output of a span that precedes the step.
+func (r *deliveryRun) allEarlier(step *deliverySpan, items map[itemKey]bool) bool {
+	for key := range items {
+		if !slices.ContainsFunc(r.byKey[key], func(o *occurrence) bool { return precedes(o.span, step) }) {
+			return false
+		}
+	}
+	return true
 }
 
 // declared applies a step that kept the rows of its input: it received its kept and left-out rows.
@@ -509,41 +530,66 @@ func (r *deliveryRun) inferred(s *deliverySpan, kept map[itemKey]bool, out *step
 	}
 }
 
-// turnItemTotals counts the distinct items of a turn and how many of them are delivered. The items of a turn are those
-// its retrievals and reads returned, and those its declared steps received that none of them returned (the search was not
-// instrumented).
-func turnItemTotals(spans []deliverySpan, result deliveryResult) (retrieved, delivered int) {
-	items := itemsOfTurn(spans, result)
-	for key := range items {
-		if result.of(key).State == deliveryDelivered {
-			delivered++
-		}
-	}
-	return len(items), delivered
+// place is where an item was last passed on: the output, in application order, and the rank in it.
+type place struct{ output, rank int }
+
+// tally is what the turn held and passed on: the last retrieval or read that returned each item, and the last output that
+// passed it on with no step taking it afterwards.
+type tally struct {
+	held            map[itemKey]bool
+	returned, after map[itemKey]rowRef
+	at              map[itemKey]place
+	spans           map[string]*deliverySpan
 }
 
-// itemsOfTurn are the items turnItemTotals counts.
-func itemsOfTurn(spans []deliverySpan, result deliveryResult) map[itemKey]bool {
-	declared := map[string]bool{}
-	for _, s := range result.Steps {
-		declared[s.SpanID] = s.Basis == basisDeclared
-	}
-	returned := map[itemKey]bool{}
-	for _, s := range spans {
+// count fills the items the turn held and lists the delivered ones. A failed step adds none.
+func (r *deliveryRun) count() {
+	t := tally{held: map[itemKey]bool{}, returned: map[itemKey]rowRef{}, after: map[itemKey]rowRef{}, at: map[itemKey]place{}, spans: map[string]*deliverySpan{}}
+	for output, s := range r.applied {
+		t.spans[s.SpanID] = s
+		if s.Step && s.Failed {
+			continue
+		}
 		for _, row := range s.Rows {
-			key := result.canonical(row.Key)
-			returned[key] = returned[key] || !s.Step
+			t.held[r.result.canonical(row.Key)] = true
+		}
+		r.passedOn(&t, s, output)
+	}
+	r.result.Retrieved = len(t.held)
+	keys := slices.DeleteFunc(slices.Collect(maps.Keys(t.held)), func(k itemKey) bool {
+		_, passed := t.at[k]
+		return !passed
+	})
+	slices.SortFunc(keys, func(a, b itemKey) int {
+		return cmp.Or(cmp.Compare(t.at[a].output, t.at[b].output), cmp.Compare(t.at[a].rank, t.at[b].rank), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Ref, b.Ref))
+	})
+	for _, key := range keys {
+		r.result.Delivered = append(r.result.Delivered, r.describe(&t, key))
+	}
+}
+
+// passedOn notes the occurrences of one output.
+func (r *deliveryRun) passedOn(t *tally, s *deliverySpan, output int) {
+	for _, o := range r.bySpan[s.SpanID] {
+		key, row := r.keyOf(o), rowRef{SpanID: s.SpanID, Row: o.row}
+		if !s.Step {
+			t.returned[key] = row
+		}
+		if at, seen := t.at[key]; !o.consumed && (!seen || at.output != output) {
+			t.at[key], t.after[key] = place{output, s.Rows[o.row].Rank}, row
 		}
 	}
-	items := map[itemKey]bool{}
-	for _, s := range spans {
-		// An inferred step says nothing of items no retrieval returned.
-		counted := !s.Step || declared[s.SpanID]
-		for _, row := range s.Rows {
-			if key := result.canonical(row.Key); counted && (!s.Step || !returned[key]) {
-				items[key] = true
-			}
-		}
+}
+
+// describe is a delivered item with the row that describes it: that of the last retrieval or read that returned it, else
+// of the step that passed it on; a row with the id of the item when that one has only its hash.
+func (r *deliveryRun) describe(t *tally, key itemKey) sourcedItem {
+	at, ok := t.returned[key]
+	if !ok {
+		at = t.after[key]
 	}
-	return items
+	if named, ok := r.named[key]; ok && t.spans[at.SpanID].Rows[at.Row].Key != key {
+		at = named
+	}
+	return sourcedItem{Key: key, Source: at}
 }

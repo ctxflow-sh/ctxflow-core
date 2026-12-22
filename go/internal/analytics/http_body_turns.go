@@ -251,8 +251,11 @@ type TurnDetailBody struct {
 	Omissions           []OmissionBody                        `json:"omissions"`
 	UnavailableOmission []UnavailableOmissionKind             `json:"unavailableOmissions"`
 	Selections          []SelectionBody                       `json:"selections" doc:"The selection steps of the turn, in the order in which they are applied: a step comes after the ones whose output it could receive, so of two nested steps the inner one is first. Start times alone do not give this order."`
-	RetrievedItems      int                                   `json:"retrievedItems" doc:"Distinct items returned by the retrievals and reads of the turn, plus the ones a step declared it received that none of them returned."`
-	DeliveredItems      int                                   `json:"deliveredItems" doc:"How many of retrievedItems are delivered."`
+	Delivered           []ContextItemBody                     `json:"delivered" doc:"The delivered items of a turn with selection steps, each once, under its ref (the id, when another item of the turn gives it for the same text), in the order of the output that last passed them on; at most 200. Each is described as the last retrieval or read that returned it did, else as the step that passed it on did. Empty when the turn has no selection steps: every context item is delivered then."`
+	DeliveredTruncated  bool                                  `json:"deliveredTruncated"`
+	RetrievedItems      int                                   `json:"retrievedItems" doc:"Distinct items that any retrieval, read or selection step of the turn held: returned, received or passed on. A failed step adds none."`
+	DeliveredItems      int                                   `json:"deliveredItems" doc:"How many of retrievedItems are delivered: an output of the turn passed them on and they were not left out afterwards. With selection steps, the length of delivered when it is not truncated."`
+	RetrievedComplete   bool                                  `json:"retrievedComplete" doc:"False when there may have been more items than retrievedItems counts: a selection step of the turn failed or does not say what it kept, or nothing says all it received (its basis is unknown), or an inferred step passed on an item that no earlier output returned."`
 }
 
 func stepBodyOf(s StepSummary) StepSummaryBody {
@@ -327,6 +330,7 @@ func turnDetailBody(d TurnDetail) TurnDetailBody {
 		ProtocolCalls:  ProtocolCallsBody{Count: d.ProtocolCalls.Count, Methods: d.ProtocolCalls.Methods, Operations: d.ProtocolCalls.Operations},
 		ModelTransport: d.ModelTransport, Omissions: make([]OmissionBody, len(d.Omissions)), UnavailableOmission: d.Unavailable,
 		Selections: make([]SelectionBody, len(d.Selections)), RetrievedItems: d.RetrievedItems, DeliveredItems: d.DeliveredItems,
+		Delivered: contextItemBodies(d.Delivered.Shown), DeliveredTruncated: d.Delivered.Truncated, RetrievedComplete: d.RetrievedComplete,
 	}
 	for i, s := range d.Selections {
 		out.Selections[i] = SelectionBody{

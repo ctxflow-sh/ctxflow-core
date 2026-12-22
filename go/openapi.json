@@ -8642,9 +8642,19 @@
               "null"
             ]
           },
+          "delivered": {
+            "description": "The delivered items of a turn with selection steps, each once, under its ref (the id, when another item of the turn gives it for the same text), in the order of the output that last passed them on; at most 200. Each is described as the last retrieval or read that returned it did, else as the step that passed it on did. Empty when the turn has no selection steps: every context item is delivered then.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsContextItemBody"
+            },
+            "type": "array"
+          },
           "deliveredItems": {
-            "description": "How many of retrievedItems are delivered.",
+            "description": "How many of retrievedItems are delivered: an output of the turn passed them on and they were not left out afterwards. With selection steps, the length of delivered when it is not truncated.",
             "type": "integer"
+          },
+          "deliveredTruncated": {
+            "type": "boolean"
           },
           "endedAt": {
             "format": "date-time",
@@ -8692,8 +8702,12 @@
           "ref": {
             "type": "string"
           },
+          "retrievedComplete": {
+            "description": "False when there may have been more items than retrievedItems counts: a selection step of the turn failed or does not say what it kept, or nothing says all it received (its basis is unknown), or an inferred step passed on an item that no earlier output returned.",
+            "type": "boolean"
+          },
           "retrievedItems": {
-            "description": "Distinct items returned by the retrievals and reads of the turn, plus the ones a step declared it received that none of them returned.",
+            "description": "Distinct items that any retrieval, read or selection step of the turn held: returned, received or passed on. A failed step adds none.",
             "type": "integer"
           },
           "selections": {
@@ -8778,8 +8792,11 @@
           "omissions",
           "unavailableOmissions",
           "selections",
+          "delivered",
+          "deliveredTruncated",
           "retrievedItems",
           "deliveredItems",
+          "retrievedComplete",
           "id",
           "ref",
           "conversationRef",

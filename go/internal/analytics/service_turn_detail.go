@@ -65,9 +65,12 @@ type TurnDetail struct {
 	Omissions       []Omission
 	Unavailable     []UnavailableOmissionKind
 	Selections      []SelectionView
-	// RetrievedItems and DeliveredItems count the distinct items of the turn.
-	RetrievedItems int
-	DeliveredItems int
+	// Delivered are the delivered items of a turn with selection steps. RetrievedItems and DeliveredItems count the
+	// distinct items of the turn; RetrievedComplete is false when the first may fall short.
+	Delivered         cappedList[ContextItemView]
+	RetrievedItems    int
+	DeliveredItems    int
+	RetrievedComplete bool
 }
 
 // ReadTurn is one turn with its tool calls and the items they returned; NOT_FOUND when the environment has no such turn.
@@ -124,13 +127,13 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	views, selections, err := turnItemViews(ctx, tx, env, view, read.Calls, items, delivery)
+	views, err := turnItemViews(ctx, tx, env, view, read.Calls, items, delivery)
 	if err != nil {
 		return TurnDetail{}, err
 	}
 	toolCalls := make([]ToolCallView, len(read.Calls))
 	for i, c := range read.Calls {
-		shown := views[c.ID]
+		shown := views.byCall[c.ID]
 		if shown == nil {
 			shown = []ContextItemView{}
 		}
@@ -145,9 +148,10 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 		Span:        turnSpanLink(env.EnvironmentID, view), Step: step, Conversation: context,
 		ConversationKey: view.ConversationKey, Agent: agentRefOfTurn(view), PrincipalRef: view.Turn.EndUser, Closed: view.Turn.EndedAt != nil,
 		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: nonNilTransport(read.ModelTransport),
-		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable, Selections: selections,
+		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable, Selections: views.selections,
+		Delivered: views.delivered, RetrievedItems: delivery.result.Retrieved, DeliveredItems: len(delivery.result.Delivered),
+		RetrievedComplete: delivery.result.Complete,
 	}
-	detail.RetrievedItems, detail.DeliveredItems = turnItemTotals(delivery.spans, delivery.result)
 	return detail, nil
 }
 
