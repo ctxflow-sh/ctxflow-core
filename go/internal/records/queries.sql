@@ -45,13 +45,15 @@ FROM (
 WHERE se.data_source IS NOT DISTINCT FROM sqlc.narg('source')::text;
 
 -- name: RecordReads :many
--- The latest tool reads of the record, newest first, with the count of all of them.
+-- The latest tool reads of the record, newest first, with the count of all of them. A select step only passes on what
+-- another call read: it is no read.
 SELECT (count(*) OVER ())::int AS total, s.trace_id, s.span_id, s.tool_name, s.started_at,
        coalesce(d.declared ->> 'ctxflow.source_version', '')::text AS version, coalesce(d.declared ->> 'ctxflow.source_version', '') <> '' AS has_version
 FROM span_document d JOIN span s ON s.id = d.span_id
 WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
   AND d.kind = 'record' AND NOT d.dropped AND d.item_ref = @source_id::text
   AND nullif(d.declared ->> 'ctxflow.data.source', '') IS NOT DISTINCT FROM sqlc.narg('source')::text
+  AND s.tool_kind IS DISTINCT FROM 'select'
   AND s.received_at >= @floor_at
   AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id
                     AND l.environment_id = @environment_id AND l.trace_id = s.trace_id AND l.span_id = s.span_id

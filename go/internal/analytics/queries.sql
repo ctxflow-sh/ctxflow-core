@@ -450,7 +450,7 @@ with reads as (
   where span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @received_floor
           and span.received_at >= @range_from::timestamptz and span.received_at < @range_to::timestamptz
     and span.received_at <= @as_of::timestamptz
-    and (span.tool_name is not null or span.tool_kind is not null)
+    and (span.tool_name is not null or span.tool_kind is not null) and span.tool_kind is distinct from 'select'
     and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @received_floor
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
     and d.kind = 'record' and not d.dropped
@@ -495,7 +495,7 @@ with reads as (
   where span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @received_floor
           and span.received_at >= @range_from::timestamptz and span.received_at < @range_to::timestamptz
     and span.received_at <= @as_of::timestamptz
-    and (span.tool_name is not null or span.tool_kind is not null)
+    and (span.tool_name is not null or span.tool_kind is not null) and span.tool_kind is distinct from 'select'
     and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @received_floor
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
     and d.kind = 'record' and not d.dropped
@@ -592,11 +592,11 @@ from firsts
 order by source_key, ordinal;
 
 -- name: RetrievalIDCoverage :one
--- Coverage of retrieval ids over the newest 1000 retrieval, rerank or select calls of the environment: calls with an identified item over calls.
+-- Coverage of retrieval ids over the newest 1000 retrieval or rerank calls of the environment: calls with an identified item over calls.
 with recent as (
   select s.id, coalesce(s.pair_id, s.trace_id || '/' || s.span_id) as call_key
   from span s
-  where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor and s.tool_kind in ('retrieval', 'rerank', 'select')
+  where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor and s.tool_kind in ('retrieval', 'rerank')
   order by s.received_at desc limit 1000),
 calls as (
   select r.call_key, bool_or(exists (
@@ -1028,14 +1028,15 @@ where w.app_protocol is not null
 order by coalesce(w.started_at, w.ended_at, w.received_at) desc, w.id desc limit 1;
 
 -- name: DerivedRecordReads :many
--- Newest tool span that returned a record item, among the newest 5000 activity spans.
+-- Newest tool span that read a record item (a select step only passes on what was read), among the newest 5000 activity
+-- spans.
 select coalesce(w.started_at, w.ended_at, w.received_at)::timestamptz as at
 from (
   select s.id, s.started_at, s.ended_at, s.received_at, s.app_protocol, s.tool_name, s.tool_kind
   from span s
   where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
   order by s.received_at desc limit 5000) w
-where (w.tool_name is not null or w.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = w.id and d.kind = 'record' and not d.dropped)
+where (w.tool_name is not null or w.tool_kind is not null) and w.tool_kind is distinct from 'select' and exists (select 1 from span_document d where d.span_id = w.id and d.kind = 'record' and not d.dropped)
 order by coalesce(w.started_at, w.ended_at, w.received_at) desc, w.id desc limit 1;
 
 -- name: DerivedRecordWrites :many

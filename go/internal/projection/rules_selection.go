@@ -41,7 +41,7 @@ func receivedItems(a *Attributes, spanID, recordSource string) (items []document
 	lists.scores, _ = jsonList(a, semconv.SelectionInputScores)
 	lists.metadata, _ = jsonList(a, semconv.SelectionInputMetadata)
 	seen := map[string]struct{}{}
-	for j := range max(len(ids), len(hashes)) {
+	for j := range lists.count() {
 		item := lists.itemRow(spanID, j)
 		if _, dup := seen[item.ItemRef]; dup {
 			continue
@@ -52,11 +52,15 @@ func receivedItems(a *Attributes, spanID, recordSource string) (items []document
 	return items, hasIDs || hasHashes
 }
 
-// keptIsSaid reports whether the step said what it passed on. On a select step an empty list says that it kept
-// nothing; on a rerank an empty or absent list says nothing.
+// keptIsSaid reports whether the step said what it passed on, by ids or by text hashes. On a select step an empty list
+// says that it kept nothing; on a rerank an empty or absent list says nothing.
 func keptIsSaid(a *Attributes, kind string) bool {
-	ids, ok := jsonList(a, semconv.RetrievalItemIDs)
-	return ok && (kind == semconv.ToolKindSelect || len(ids) > 0)
+	if kind != semconv.ToolKindSelect {
+		return returnedLists(a, "").count() > 0
+	}
+	_, hasIDs := jsonList(a, semconv.RetrievalItemIDs)
+	_, hasHashes := jsonList(a, semconv.RetrievalItemHashes)
+	return hasIDs || hasHashes
 }
 
 // selectionOf are the selection columns of a selection step and its document rows: kept, followed by one dropped row
@@ -103,8 +107,7 @@ func allReceived(a *Attributes, kept, received []documentRow) bool {
 		}
 	}
 	// The item rows lead the kept rows; the record rows of `ctxflow.data.record_ids` follow them.
-	ids, _ := jsonList(a, semconv.RetrievalItemIDs)
-	for _, item := range kept[:min(len(ids), len(kept))] {
+	for _, item := range kept[:min(returnedLists(a, "").count(), len(kept))] {
 		if _, ok := refs[item.ItemRef]; !ok {
 			return false
 		}

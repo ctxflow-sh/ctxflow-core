@@ -257,19 +257,33 @@ func (l itemLists) itemRow(spanID string, j int) documentRow {
 	return row
 }
 
+// count is how many positions the lists describe: an item has an id, a text hash or both.
+func (l itemLists) count() int { return max(len(l.ids), len(l.hashes)) }
+
+// returnedLists are the lists of the items a span returned (`ctxflow.retrieval.item_*`).
+func returnedLists(a *Attributes, recordSource string) itemLists {
+	l := itemLists{recordSource: recordSource}
+	l.ids, _ = jsonList(a, semconv.RetrievalItemIDs)
+	l.hashes, _ = jsonList(a, semconv.RetrievalItemHashes)
+	l.scores, _ = jsonList(a, semconv.RetrievalItemScores)
+	l.metadata, _ = jsonList(a, semconv.RetrievalItemMetadata)
+	return l
+}
+
 // documentsOf are the items a span returned (`ctxflow.retrieval.item_*`) and the records it read (`ctxflow.data.*`, a
 // `record` item per valid id). A record whose rank an item already holds is left out: a rank is one row. recordSource
-// is set when the item ids are records of that source.
-func documentsOf(a *Attributes, spanID, recordSource string, isRecordWrite bool) []documentRow {
-	lists := itemLists{recordSource: recordSource}
-	lists.ids, _ = jsonList(a, semconv.RetrievalItemIDs)
-	lists.hashes, _ = jsonList(a, semconv.RetrievalItemHashes)
-	lists.scores, _ = jsonList(a, semconv.RetrievalItemScores)
-	lists.metadata, _ = jsonList(a, semconv.RetrievalItemMetadata)
+// is set when the item ids are records of that source. A retrieval returns as many items as it names ids; a selection
+// step also keeps the items it describes by text hash only, as it receives them.
+func documentsOf(a *Attributes, spanID, recordSource string, isSelection, isRecordWrite bool) []documentRow {
+	lists := returnedLists(a, recordSource)
+	count := len(lists.ids)
+	if isSelection {
+		count = lists.count()
+	}
 	verifiable, _ := jsonList(a, semconv.RetrievalItemVerifiable)
-	items := make([]documentRow, 0, len(lists.ids))
+	items := make([]documentRow, 0, count)
 	taken := map[int]struct{}{}
-	for j := range lists.ids {
+	for j := range count {
 		row := lists.itemRow(spanID, j)
 		if j < len(verifiable) && verifiable[j] == false {
 			row.Verifiable = false
@@ -475,8 +489,9 @@ func unpack(c canonical, s structure) unpacked {
 	} else {
 		col.PairID = appPairID
 	}
-	documents := documentsOf(a, s.spanID, selectionRecordSource(a, toolKind), step.isRecordWrite)
-	if isSelectionKind(toolKind) {
+	isSelection := isSelectionKind(toolKind)
+	documents := documentsOf(a, s.spanID, selectionRecordSource(a, toolKind), isSelection, step.isRecordWrite)
+	if isSelection {
 		col.selectionColumns, documents = selectionOf(a, s.spanID, *toolKind, *col.ToolStatus, documents)
 	}
 	return unpacked{
