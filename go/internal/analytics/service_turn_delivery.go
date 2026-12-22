@@ -104,15 +104,34 @@ func (d turnDelivery) position(at rowRef) itemPosition {
 	return itemPosition{SpanRowID: d.in.trace.ByID[at.SpanID].ID, Rank: d.spans[i].Rows[at.Row].Rank}
 }
 
-// discardedItems are the items the steps left out (the first maxItemsPerCall of each), step by step.
-func (d turnDelivery) discardedItems(ctx context.Context, tx db.TenantTx, env db.Environment) ([]flatItem, error) {
-	var sources []rowRef
-	var at []itemPosition
+// shownSources are the items shown beside those of the calls: what each step left out (the first maxItemsPerCall), step
+// by step, then the delivered ones (the first maxItemsPerCall) of a turn with selection steps.
+func (d turnDelivery) shownSources() []rowRef {
+	var out []rowRef
 	for _, step := range d.result.Steps {
 		for _, item := range step.Discarded[:min(len(step.Discarded), maxItemsPerCall)] {
-			sources = append(sources, item.Source)
-			at = append(at, d.position(item.Source))
+			out = append(out, item.Source)
 		}
+	}
+	for _, item := range d.result.Delivered[:d.deliveredShown()] {
+		out = append(out, item.Source)
+	}
+	return out
+}
+
+// deliveredShown is how many delivered items are listed: none without a selection step, as every context item is one then.
+func (d turnDelivery) deliveredShown() int {
+	if len(d.result.Steps) == 0 {
+		return 0
+	}
+	return min(len(d.result.Delivered), maxItemsPerCall)
+}
+
+// itemsAt reads the rows of these items.
+func (d turnDelivery) itemsAt(ctx context.Context, tx db.TenantTx, env db.Environment, sources []rowRef) ([]flatItem, error) {
+	at := make([]itemPosition, len(sources))
+	for i, source := range sources {
+		at[i] = d.position(source)
 	}
 	rows, err := loadItemsAt(ctx, tx, env, at)
 	if err != nil {
@@ -125,31 +144,38 @@ func (d turnDelivery) discardedItems(ctx context.Context, tx db.TenantTx, env db
 	return out, nil
 }
 
-// turnItemViews are the items of each call (by call id) and the selection steps of the turn with what they left out. The
-// facts of both are read at once.
-func turnItemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, calls []ToolCall, items map[string][]ItemRow, delivery turnDelivery) (map[string][]ContextItemView, []SelectionView, error) {
+// turnViews are the items of a turn as they are shown.
+type turnViews struct {
+	byCall     map[string][]ContextItemView
+	selections []SelectionView
+	delivered  cappedList[ContextItemView]
+}
+
+// turnItemViews are the items of each call (by call id), the selection steps of the turn with what they left out, and the
+// delivered items. The facts of all are read at once.
+func turnItemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, calls []ToolCall, items map[string][]ItemRow, delivery turnDelivery) (turnViews, error) {
 	flat := shownItems(calls, items)
 	passedOn := len(flat)
-	left, err := delivery.discardedItems(ctx, tx, env)
+	more, err := delivery.itemsAt(ctx, tx, env, delivery.shownSources())
 	if err != nil {
-		return nil, nil, err
+		return turnViews{}, err
 	}
-	views, err := viewsOfItems(ctx, tx, env, view, append(flat, left...), delivery.result)
+	views, err := viewsOfItems(ctx, tx, env, view, append(flat, more...), delivery.result)
 	if err != nil {
-		return nil, nil, err
+		return turnViews{}, err
 	}
-	byCall := map[string][]ContextItemView{}
+	out := turnViews{byCall: map[string][]ContextItemView{}, selections: make([]SelectionView, len(delivery.result.Steps))}
 	for i, f := range flat[:passedOn] {
-		byCall[f.call.ID] = append(byCall[f.call.ID], views[i])
+		out.byCall[f.call.ID] = append(out.byCall[f.call.ID], views[i])
 	}
-	selections := make([]SelectionView, len(delivery.result.Steps))
 	rest := views[passedOn:]
 	for i, step := range delivery.result.Steps {
 		shown := min(len(step.Discarded), maxItemsPerCall)
-		selections[i] = selectionViewOf(env.EnvironmentID, delivery.in.trace.ByID[step.SpanID], step)
-		selections[i].Discarded.Shown, rest = rest[:shown:shown], rest[shown:]
+		out.selections[i] = selectionViewOf(env.EnvironmentID, delivery.in.trace.ByID[step.SpanID], step)
+		out.selections[i].Discarded.Shown, rest = rest[:shown:shown], rest[shown:]
 	}
-	return byCall, selections, nil
+	out.delivered = cappedList[ContextItemView]{Shown: rest, Truncated: len(delivery.result.Steps) > 0 && len(delivery.result.Delivered) > len(rest)}
+	return out, nil
 }
 
 // selectionViewOf is a step as the turn shows it, without its items. Its name is the selection name, else the tool name,

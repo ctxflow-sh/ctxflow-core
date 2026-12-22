@@ -1833,7 +1833,9 @@ export type AnalyticsTurnDetailBody = {
     conversation: AnalyticsConversationContextBody | null;
     conversationKey: string | null;
     conversationRef: string | null;
+    delivered: Array<AnalyticsContextItemBody>;
     deliveredItems: number;
+    deliveredTruncated: boolean;
     endedAt: string | null;
     id: string;
     model: string | null;
@@ -1844,6 +1846,7 @@ export type AnalyticsTurnDetailBody = {
     principalRef: string | null;
     protocolCalls: AnalyticsProtocolCallsBody;
     ref: string;
+    retrievedComplete: boolean;
     retrievedItems: number;
     selections: Array<AnalyticsSelectionBody>;
     seq: number | null;
