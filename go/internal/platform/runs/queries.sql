@@ -79,19 +79,13 @@ SELECT ctxflow_job_execution_trim((@days::bigint)::integer, (@row_limit::bigint)
 SELECT run_at FROM gue_jobs WHERE queue = @queue ORDER BY run_at LIMIT 1;
 
 -- name: ClaimStep :one
--- A step with external work reserves the execution for the length of that work. The returned heartbeat identifies the
--- claim: whoever claims, advances or fails the execution afterwards changes it.
+-- A step with external work reserves the execution for the length of that work, and renews the reservation while it
+-- runs. The returned heartbeat identifies the claim: whoever claims, advances or fails the execution afterwards changes
+-- it. The error of the attempt before is cleared: no retry is waiting while the claim is held.
 UPDATE job_execution
-SET status = 'running', total = COALESCE(sqlc.narg('total'), total),
+SET status = 'running', total = COALESCE(sqlc.narg('total'), total), error = NULL,
     started_at = COALESCE(started_at, now()), heartbeat_at = clock_timestamp()
 WHERE id = @id
-RETURNING heartbeat_at;
-
--- name: BeatClaim :one
--- A sign of life during external work; no row when the claim is no longer held.
-UPDATE job_execution
-SET heartbeat_at = clock_timestamp()
-WHERE id = @id AND status = 'running' AND heartbeat_at = @claimed_at
 RETURNING heartbeat_at;
 
 -- name: MarkQueuedStep :exec
@@ -102,6 +96,10 @@ UPDATE gue_jobs SET error_count = (@error_count::bigint)::integer, last_error = 
 -- Gives back the queue row of a step whose external work was interrupted: it is due again at once.
 UPDATE gue_jobs SET run_at = @run_at, error_count = (@error_count::bigint)::integer, last_error = NULL WHERE job_id = @job_id;
 
--- name: DeleteQueuedStep :exec
+-- name: DeleteQueuedStep :execrows
 -- Removes the queue row that covers external work, in the transaction that saves its result.
 DELETE FROM gue_jobs WHERE job_id = @job_id;
+
+-- name: NextClaimExpiry :one
+-- The earliest due time of a queued step that covers external work (by its mark); no row when there is none.
+SELECT run_at FROM gue_jobs WHERE queue = @queue AND last_error = @mark::text ORDER BY run_at LIMIT 1;

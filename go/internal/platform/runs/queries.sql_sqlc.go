@@ -10,29 +10,9 @@ import (
 	"time"
 )
 
-const beatClaim = `-- name: BeatClaim :one
-UPDATE job_execution
-SET heartbeat_at = clock_timestamp()
-WHERE id = $1 AND status = 'running' AND heartbeat_at = $2
-RETURNING heartbeat_at
-`
-
-type BeatClaimParams struct {
-	ID        string
-	ClaimedAt *time.Time
-}
-
-// A sign of life during external work; no row when the claim is no longer held.
-func (q *Queries) BeatClaim(ctx context.Context, arg BeatClaimParams) (*time.Time, error) {
-	row := q.db.QueryRow(ctx, beatClaim, arg.ID, arg.ClaimedAt)
-	var heartbeat_at *time.Time
-	err := row.Scan(&heartbeat_at)
-	return heartbeat_at, err
-}
-
 const claimStep = `-- name: ClaimStep :one
 UPDATE job_execution
-SET status = 'running', total = COALESCE($1, total),
+SET status = 'running', total = COALESCE($1, total), error = NULL,
     started_at = COALESCE(started_at, now()), heartbeat_at = clock_timestamp()
 WHERE id = $2
 RETURNING heartbeat_at
@@ -43,8 +23,9 @@ type ClaimStepParams struct {
 	ID    string
 }
 
-// A step with external work reserves the execution for the length of that work. The returned heartbeat identifies the
-// claim: whoever claims, advances or fails the execution afterwards changes it.
+// A step with external work reserves the execution for the length of that work, and renews the reservation while it
+// runs. The returned heartbeat identifies the claim: whoever claims, advances or fails the execution afterwards changes
+// it. The error of the attempt before is cleared: no retry is waiting while the claim is held.
 func (q *Queries) ClaimStep(ctx context.Context, arg ClaimStepParams) (*time.Time, error) {
 	row := q.db.QueryRow(ctx, claimStep, arg.Total, arg.ID)
 	var heartbeat_at *time.Time
@@ -52,14 +33,17 @@ func (q *Queries) ClaimStep(ctx context.Context, arg ClaimStepParams) (*time.Tim
 	return heartbeat_at, err
 }
 
-const deleteQueuedStep = `-- name: DeleteQueuedStep :exec
+const deleteQueuedStep = `-- name: DeleteQueuedStep :execrows
 DELETE FROM gue_jobs WHERE job_id = $1
 `
 
 // Removes the queue row that covers external work, in the transaction that saves its result.
-func (q *Queries) DeleteQueuedStep(ctx context.Context, jobID string) error {
-	_, err := q.db.Exec(ctx, deleteQueuedStep, jobID)
-	return err
+func (q *Queries) DeleteQueuedStep(ctx context.Context, jobID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteQueuedStep, jobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const executionScope = `-- name: ExecutionScope :one
@@ -381,6 +365,23 @@ type MarkQueuedStepParams struct {
 func (q *Queries) MarkQueuedStep(ctx context.Context, arg MarkQueuedStepParams) error {
 	_, err := q.db.Exec(ctx, markQueuedStep, arg.ErrorCount, arg.LastError, arg.JobID)
 	return err
+}
+
+const nextClaimExpiry = `-- name: NextClaimExpiry :one
+SELECT run_at FROM gue_jobs WHERE queue = $1 AND last_error = $2::text ORDER BY run_at LIMIT 1
+`
+
+type NextClaimExpiryParams struct {
+	Queue string
+	Mark  string
+}
+
+// The earliest due time of a queued step that covers external work (by its mark); no row when there is none.
+func (q *Queries) NextClaimExpiry(ctx context.Context, arg NextClaimExpiryParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, nextClaimExpiry, arg.Queue, arg.Mark)
+	var run_at time.Time
+	err := row.Scan(&run_at)
+	return run_at, err
 }
 
 const nextQueuedRun = `-- name: NextQueuedRun :one

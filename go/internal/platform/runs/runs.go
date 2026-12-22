@@ -7,7 +7,8 @@
 // One worker per process takes the steps of every kind, one after another. A step must therefore stay short, its
 // external work included: a long one delays every other kind. Split big work into many steps.
 //
-// Nothing runs in the background by itself. Work is started by Start, by the process at start-up (Runner.Boot) and by
+// Nothing runs in the background by itself, but for a timer while external work is claimed, which brings the step back
+// if its claim expires unsaved. Work is started by Start, by the process at start-up (Runner.Boot) and by
 // request activity (Runner.Activity) when an execution is known to be due. A server that is idle makes no query: the
 // container and the database can sleep. Any number of instances (also none) is safe: the queue row and the execution
 // row of a step are locked for the transaction of the step. External work holds no lock: the execution and its queue
@@ -103,7 +104,8 @@ type Execution struct {
 	// Input and Result are the typed documents of the kind (see Decode).
 	Input  json.RawMessage `json:"input"`
 	Result json.RawMessage `json:"result,omitempty"`
-	// Attempts counts the failed attempts of the current step; Error is the last error.
+	// Attempts counts the failed attempts of the current step; Error is the last error (empty while the external work of
+	// a retry runs).
 	Attempts    int        `json:"attempts"`
 	Error       string     `json:"error,omitempty"`
 	RequestedBy string     `json:"requestedBy,omitempty"`

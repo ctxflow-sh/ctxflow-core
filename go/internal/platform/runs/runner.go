@@ -79,6 +79,10 @@ type Runner struct {
 	wake    time.Time
 	// scanned is when this process last looked at the queue.
 	scanned time.Time
+	// claimed is set while the queue holds a row that covers external work; wakeClaim then looks at the queue when it
+	// expires, with no need of activity.
+	claimed   bool
+	wakeClaim *time.Timer
 }
 
 // NewRunner returns a Runner on pool. base is the context of the process: the work it starts outlives the request that
@@ -96,6 +100,11 @@ func NewRunner(base context.Context, pool *db.Pool, bg *background.Group, log *s
 		return nil, fmt.Errorf("runs: queue client: %w", err)
 	}
 	r.client = client
+	context.AfterFunc(r.base, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.setClaimWake(nil)
+	})
 	// Every step goes to one handler (the unknown-type function): the kind is the job type and is looked up there.
 	r.worker, err = gue.NewWorker(client, gue.WorkMap{},
 		gue.WithWorkerQueue(queueName),
@@ -209,16 +218,31 @@ func (r *Runner) drain() {
 		r.again = false
 		r.mu.Unlock()
 		stuck := r.workAll(r.base)
-		pending, wake := r.nextWake(stuck)
+		next := r.nextWake(stuck)
 		r.mu.Lock()
 		if r.again && !stuck && r.base.Err() == nil {
 			r.mu.Unlock()
 			continue
 		}
-		r.pending, r.wake, r.draining, r.scanned = pending, wake, false, time.Now()
+		r.pending, r.wake, r.draining, r.scanned = next.pending, next.wake, false, time.Now()
+		r.setClaimWake(next.claim)
 		r.mu.Unlock()
 		return
 	}
+}
+
+// setClaimWake replaces the timer of the next claim expiry (nil for none). The caller holds mu.
+func (r *Runner) setClaimWake(at *time.Time) {
+	if r.wakeClaim != nil {
+		r.wakeClaim.Stop()
+		r.wakeClaim = nil
+	}
+	r.claimed = at != nil
+	if at == nil || r.base.Err() != nil {
+		return
+	}
+	// A row that is due and still there is held by another process: not at once again.
+	r.wakeClaim = time.AfterFunc(max(time.Until(*at), retryWhenBusy), r.Kick)
 }
 
 // workAll works steps until none is due, or base ends, or a step could not be committed (stuck).
@@ -245,25 +269,43 @@ func (r *Runner) workAll(base context.Context) (stuck bool) {
 	return false
 }
 
+// wakeUp is what a look at the queue leaves to remember.
+type wakeUp struct {
+	// pending says the queue may hold work, due at wake.
+	pending bool
+	wake    time.Time
+	// claim is when the first claim on external work expires, nil when there is none.
+	claim *time.Time
+}
+
 // nextWake reads when the earliest queued step is due. After a failure it asks to look again later.
-func (r *Runner) nextWake(stuck bool) (pending bool, wake time.Time) {
-	var next *time.Time
+func (r *Runner) nextWake(stuck bool) wakeUp {
+	var next, claim *time.Time
 	err := db.WithoutTenant(r.base, r.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (err error) {
-		next, err = dueQueueRun(ctx, tx)
+		if next, err = dueQueueRun(ctx, tx); err != nil || next == nil {
+			return err
+		}
+		claim, err = claimExpiry(ctx, tx)
 		return err
 	})
+	later := time.Now().Add(retryAfterFailure)
 	switch {
 	case err != nil:
 		r.log.Error("queue not read", "error", err.Error())
-		return true, time.Now().Add(retryAfterFailure)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if !r.claimed { // no claim known: activity looks again
+			return wakeUp{pending: true, wake: later}
+		}
+		return wakeUp{pending: true, wake: later, claim: &later}
 	case next == nil:
-		return false, time.Time{}
-	case stuck && next.Before(time.Now().Add(retryAfterFailure)):
-		return true, time.Now().Add(retryAfterFailure)
+		return wakeUp{}
+	case stuck && next.Before(later):
+		return wakeUp{pending: true, wake: later, claim: claim}
 	case !next.After(time.Now()):
-		return true, time.Now().Add(retryWhenBusy)
+		return wakeUp{pending: true, wake: time.Now().Add(retryWhenBusy), claim: claim}
 	}
-	return true, *next
+	return wakeUp{pending: true, wake: *next, claim: claim}
 }
 
 // queueArgs is all that a queued step carries: the state is in the execution.
@@ -443,7 +485,7 @@ func (r *Runner) paused(ex Execution) bool {
 		return false
 	}
 	due := *ex.HeartbeatAt
-	if e := r.entry(ex.Kind); e != nil && ex.Attempts > 0 {
+	if e := r.entry(ex.Kind); e != nil && ex.Attempts > 0 && ex.Error != "" { // no error: its work is running
 		due = due.Add(e.retry.Backoff(ex.Attempts))
 	}
 	return time.Since(due) > r.cfg.PausedAfter

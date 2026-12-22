@@ -150,18 +150,6 @@ func storeClaim(ctx context.Context, h db.Handle, id string, total *int64) (time
 	return *at, nil
 }
 
-// renewClaim renews the heartbeat of a claim; ok is false when the claim is no longer held.
-func renewClaim(ctx context.Context, h db.Handle, id string, claimedAt time.Time) (next time.Time, ok bool, err error) {
-	at, err := New(db.Q(h)).BeatClaim(ctx, BeatClaimParams{ID: id, ClaimedAt: &claimedAt})
-	if errors.Is(err, db.ErrNoRows) {
-		return claimedAt, false, nil
-	}
-	if err != nil {
-		return claimedAt, false, fmt.Errorf("beat claim: %w", err)
-	}
-	return *at, true, nil
-}
-
 // countQueuedFailures sets the failure count and the last error of a queue row.
 func countQueuedFailures(ctx context.Context, h db.Handle, jobID string, errorCount int, lastError string) error {
 	err := New(db.Q(h)).MarkQueuedStep(ctx, MarkQueuedStepParams{JobID: jobID, ErrorCount: int64(errorCount), LastError: &lastError})
@@ -180,10 +168,23 @@ func requeueStep(ctx context.Context, h db.Handle, jobID string, errorCount int)
 	return nil
 }
 
-// dropQueuedStep removes a queue row.
-func dropQueuedStep(ctx context.Context, h db.Handle, jobID string) error {
-	if err := New(db.Q(h)).DeleteQueuedStep(ctx, jobID); err != nil {
-		return fmt.Errorf("delete queued step: %w", err)
+// dropQueuedStep removes a queue row; found is false when it was not there any more.
+func dropQueuedStep(ctx context.Context, h db.Handle, jobID string) (found bool, err error) {
+	n, err := New(db.Q(h)).DeleteQueuedStep(ctx, jobID)
+	if err != nil {
+		return false, fmt.Errorf("delete queued step: %w", err)
 	}
-	return nil
+	return n == 1, nil
+}
+
+// claimExpiry is the earliest due time of a queued row that covers external work, nil when there is none.
+func claimExpiry(ctx context.Context, h db.Handle) (*time.Time, error) {
+	t, err := New(db.Q(h)).NextClaimExpiry(ctx, NextClaimExpiryParams{Queue: queueName, Mark: lostWork})
+	if errors.Is(err, db.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read next claim expiry: %w", err)
+	}
+	return &t, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/vgarvardt/gue/v6"
@@ -108,6 +109,10 @@ func eraseExternal[In, Cursor, Result any](s ExternalStep[In, Cursor, Result]) e
 	}
 }
 
+// errClaimLost rolls back a save whose claim is not held any more, so that the queue row of the claim stays when
+// nothing else took the step.
+var errClaimLost = errors.New("runs: the claim of the step is lost")
+
 // claim is external work that the transaction of a prepared step reserved.
 type claim struct {
 	// w is the step without its transaction.
@@ -115,10 +120,16 @@ type claim struct {
 	scope Scope
 	// jobID is the queue row that brings the step back if it is never saved; empty for a step worked outside the queue.
 	jobID string
-	// at identifies the claim: the heartbeat this process wrote last.
-	at      time.Time
+	// marks are the heartbeats that identify the claim: the last one known to be committed and those written after it
+	// whose commit failed, which may or may not be in the row.
+	marks   []time.Time
 	timeout time.Duration
 	work    externalWork
+}
+
+// heldBy says whether the execution is still in the hands of this claim.
+func (c *claim) heldBy(ex JobExecution) bool {
+	return Status(ex.Status) == Running && ex.HeartbeatAt != nil && slices.ContainsFunc(c.marks, ex.HeartbeatAt.Equal)
 }
 
 // claimSlot carries the claim of a queued step out of its handler, to be worked once its transaction is committed.
@@ -160,7 +171,7 @@ func (w *stepWork) claim(ctx context.Context, scope Scope, h db.Handle, args ste
 	if err != nil {
 		return stepResult{}, err
 	}
-	c.at = at
+	c.marks = []time.Time{at}
 	return stepResult{more: true, claim: c}, nil
 }
 
@@ -191,15 +202,27 @@ func (r *Runner) external(base context.Context, c *claim) (stepResult, error) {
 func (r *Runner) beat(ctx context.Context, c *claim) (held bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, contextGrace)
 	defer cancel()
+	var next time.Time
 	err = r.pool.WithSQLTx(ctx, func(ctx context.Context, cp *db.Capture) error {
-		return withScope(ctx, cp, c.scope, func(ctx context.Context, h db.Handle) (err error) {
-			var at time.Time
-			if at, held, err = renewClaim(ctx, h, c.w.id, c.at); err == nil {
-				c.at = at
+		return withScope(ctx, cp, c.scope, func(ctx context.Context, h db.Handle) error {
+			ex, err := lockRow(ctx, h, c.w.id)
+			if errors.Is(err, db.ErrNoRows) || err == nil && !c.heldBy(ex) {
+				return nil
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			if next, err = storeClaim(ctx, h, c.w.id, nil); err != nil {
+				return err
+			}
+			held = true
+			c.marks = append(c.marks, next) // a commit that reports an error may still have applied
+			return nil
 		})
 	})
+	if err == nil && held {
+		c.marks = []time.Time{next}
+	}
 	return held, err
 }
 
@@ -219,7 +242,7 @@ func (r *Runner) keepAlive(ctx context.Context, cancel context.CancelFunc, c *cl
 				return
 			case <-ticker.C:
 			}
-			held, err := r.beat(context.WithoutCancel(ctx), c)
+			held, err := r.beat(ctx, c) // a beat under way ends with the work, or at shutdown
 			if err != nil {
 				r.log.Warn("heartbeat not written", "kind", c.w.e.name, "execution", c.w.id, "error", err.Error())
 				continue
@@ -261,14 +284,12 @@ func (r *Runner) finish(base context.Context, c *claim, save externalSave, workE
 		w.c = cp
 		w.enqueue = func(ctx context.Context, job *gue.Job) error { return r.client.EnqueueTx(ctx, job, cp.SQLTx()) }
 		// The queue row first, then the execution: the order in which a queued step locks them.
-		if c.jobID != "" {
-			if err := cp.WithoutTenant(ctx, func(ctx context.Context, tx db.Unscoped) error { return dropQueuedStep(ctx, tx, c.jobID) }); err != nil {
-				return err
-			}
+		if err := dropClaimRow(ctx, cp, c.jobID); err != nil {
+			return err
 		}
 		var err error
 		res, err = w.inScope(ctx, c.scope, func(ctx context.Context, h db.Handle, sp savepoint) (stepResult, error) {
-			return w.save(ctx, h, sp, c.at, save, workErr)
+			return w.save(ctx, h, sp, c, save, workErr)
 		})
 		if err != nil || res.retryIn == 0 || w.inline {
 			return err
@@ -279,14 +300,33 @@ func (r *Runner) finish(base context.Context, c *claim, save externalSave, workE
 		}
 		return w.enqueue(ctx, job)
 	})
+	if errors.Is(err, errClaimLost) {
+		r.log.Warn("external step discarded: its claim is lost", "kind", c.w.e.name, "execution", c.w.id)
+		return stepResult{more: true}, nil
+	}
 	if err != nil {
 		return stepResult{}, fmt.Errorf("runs: save external step: %w", err)
 	}
 	return res, nil
 }
 
+// dropClaimRow removes the queue row of a claim (none for a step worked outside the queue). A row that is not there
+// was taken by another process, which queued its own: this one must not queue a second.
+func dropClaimRow(ctx context.Context, cp *db.Capture, jobID string) error {
+	if jobID == "" {
+		return nil
+	}
+	return cp.WithoutTenant(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		found, err := dropQueuedStep(ctx, tx, jobID)
+		if err == nil && !found {
+			return errClaimLost
+		}
+		return err
+	})
+}
+
 // save locks the execution, checks that the claim is still the one of this process and stores what the work gave.
-func (w *stepWork) save(ctx context.Context, h db.Handle, sp savepoint, claimedAt time.Time, save externalSave, workErr error) (stepResult, error) {
+func (w *stepWork) save(ctx context.Context, h db.Handle, sp savepoint, c *claim, save externalSave, workErr error) (stepResult, error) {
 	ex, err := lockRow(ctx, h, w.id)
 	if errors.Is(err, db.ErrNoRows) {
 		return stepResult{}, nil
@@ -297,9 +337,8 @@ func (w *stepWork) save(ctx context.Context, h db.Handle, sp savepoint, claimedA
 	if over(ex) {
 		return stepResult{}, nil
 	}
-	if ex.HeartbeatAt == nil || !ex.HeartbeatAt.Equal(claimedAt) {
-		w.r.log.Warn("external step discarded: another process took the execution", "kind", w.e.name, "execution", w.id)
-		return stepResult{more: true}, nil
+	if !c.heldBy(ex) {
+		return stepResult{}, errClaimLost
 	}
 	args := argsOf(ex)
 	if workErr != nil {
