@@ -626,9 +626,34 @@ WITH raw AS MATERIALIZED (
     AND ($16::text IS NULL OR n.name ILIKE $16::text OR n.trace_id ILIKE $16::text
          OR n.span_id ILIKE $16::text)
   GROUP BY n.trace_ref
+  UNION
+  SELECT m.trace_ref AS candidate_ref, max(m.received_at) AS match_at FROM span m
+  WHERE $1::text = 'scored' AND m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
+    AND m.trace_id = ANY($17::text[])
+    AND m.received_at >= $5 AND m.received_at >= $6 AND m.received_at < $7
+    AND ($14::text IS NULL OR m.service_name = $14::text)
+    AND ($15::text IS NULL OR m.status = $15::text)
+    AND ($16::text IS NULL OR m.name ILIKE $16::text OR m.trace_id ILIKE $16::text
+         OR m.span_id ILIKE $16::text)
+  GROUP BY m.trace_ref
 ), candidates AS MATERIALIZED (
   SELECT r.candidate_ref, r.match_at FROM raw r
-  WHERE ($14::text IS NULL AND $15::text IS NULL AND $16::text IS NULL)
+  -- The score filter is a semi-join from each candidate: the trace id of its ref, then the current scores of that trace.
+  WHERE ($18::text IS NULL OR EXISTS (
+       SELECT 1 FROM score sc
+       WHERE sc.tenant_id = $2 AND sc.project_id = $3 AND sc.environment_id = $4
+         AND sc.config_id = $18::text AND sc.superseded_at IS NULL
+         AND sc.trace_id = (SELECT t.trace_id FROM span t
+              WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
+                AND t.trace_ref = r.candidate_ref LIMIT 1)
+         AND ($19::text IS NULL OR sc.source = $19::text)
+         AND ($20::float8 IS NULL OR sc.value_num >= $20::float8)
+         AND ($21::float8 IS NULL OR sc.value_num <= $21::float8)
+         AND NOT EXISTS (
+             SELECT 1 FROM end_user_erasure_trace e
+             WHERE e.tenant_id = $2 AND e.project_id = $3 AND e.environment_id = $4
+               AND e.trace_id = sc.trace_id)))
+    AND (($14::text IS NULL AND $15::text IS NULL AND $16::text IS NULL)
      OR EXISTS (
        SELECT 1 FROM (
          SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_id, l.span_id, l.name, l.status, l.service_name
@@ -640,11 +665,11 @@ WITH raw AS MATERIALIZED (
        WHERE ($14::text IS NULL OR x.service_name = $14::text)
          AND ($15::text IS NULL OR x.status = $15::text)
          AND ($16::text IS NULL OR x.name ILIKE $16::text OR x.trace_id ILIKE $16::text
-              OR x.span_id ILIKE $16::text))
+              OR x.span_id ILIKE $16::text)))
 ), chosen AS MATERIALIZED (
   SELECT c.candidate_ref, c.match_at FROM candidates c
   ORDER BY c.match_at DESC NULLS LAST, c.candidate_ref
-  LIMIT NULLIF($17::int, 0)
+  LIMIT NULLIF($22::int, 0)
 ), lean AS MATERIALIZED (
   SELECT s.trace_ref AS trace_ref,
          max(s.received_at) AS last_received_at,
@@ -652,7 +677,7 @@ WITH raw AS MATERIALIZED (
                THEN (extract(epoch FROM (max(s.ended_at) - min(s.started_at))) * 1000)::float8 END) AS duration_ms,
          count(*)::int AS span_count,
          (count(*) FILTER (WHERE s.status = 'error'))::int AS error_count,
-         (CASE WHEN $18::text = 'name'
+         (CASE WHEN $23::text = 'name'
                THEN (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1] END)::text AS name,
          min(s.service_name COLLATE "C") AS first_service,
          max(c.match_at) AS match_at
@@ -670,38 +695,38 @@ WITH raw AS MATERIALIZED (
          (row_number() OVER (ORDER BY coalesce(g.match_at, g.last_received_at) DESC NULLS LAST, g.trace_ref))::int AS scope_rank,
          (count(*) OVER ())::int AS scope_total
   FROM lean g
-  WHERE $19::int = 0 OR NOT $11::bool OR $1::text = 'index'
+  WHERE $24::int = 0 OR NOT $11::bool OR $1::text <> 'walk'
      OR ($9::bool AND g.last_received_at > (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond'))
      OR (NOT $9::bool AND g.last_received_at < (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond'))
 ), keyed AS (
   SELECT g.trace_ref, g.last_received_at, g.duration_ms, g.span_count, g.error_count, g.name, g.first_service, g.scope_rank, g.scope_total,
-         (CASE $18::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
+         (CASE $23::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
                             WHEN 'errors' THEN g.error_count::float8 END) AS sort_num,
-         (CASE $18::text WHEN 'name' THEN lower(g.name) COLLATE "C"
+         (CASE $23::text WHEN 'name' THEN lower(g.name) COLLATE "C"
                             WHEN 'service' THEN lower(g.first_service) COLLATE "C" END) AS sort_txt
   FROM scoped g
-  WHERE $19::int = 0 OR g.scope_rank <= $19::int
+  WHERE $24::int = 0 OR g.scope_rank <= $24::int
 ), page AS (
   SELECT k.trace_ref, k.last_received_at, k.sort_num, k.sort_txt, k.scope_total,
-         (row_number() OVER (ORDER BY CASE WHEN $20::text = 'ts' AND $21::bool THEN k.last_received_at END ASC NULLS LAST,
-                                    CASE WHEN $20::text = 'ts' AND NOT $21::bool THEN k.last_received_at END DESC NULLS LAST,
-                                    CASE WHEN $21::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT $21::bool THEN k.sort_num END DESC NULLS LAST,
-                                    CASE WHEN $21::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT $21::bool THEN k.sort_txt END DESC NULLS LAST,
+         (row_number() OVER (ORDER BY CASE WHEN $25::text = 'ts' AND $26::bool THEN k.last_received_at END ASC NULLS LAST,
+                                    CASE WHEN $25::text = 'ts' AND NOT $26::bool THEN k.last_received_at END DESC NULLS LAST,
+                                    CASE WHEN $26::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT $26::bool THEN k.sort_num END DESC NULLS LAST,
+                                    CASE WHEN $26::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT $26::bool THEN k.sort_txt END DESC NULLS LAST,
                                     k.trace_ref ASC))::int AS pos
   FROM keyed k
-  WHERE (NOT $22::bool
-     OR ($23::bool AND k.trace_ref > $24::text AND (
-           ($20::text = 'ts' AND k.last_received_at IS NULL) OR ($20::text = 'num' AND k.sort_num IS NULL)
-           OR ($20::text = 'txt' AND k.sort_txt IS NULL)))
-     OR (NOT $23::bool AND (
-           ($20::text = 'ts' AND (($21::bool AND k.last_received_at > (timestamptz 'epoch' + ($25::bigint) * interval '1 microsecond')) OR (NOT $21::bool AND k.last_received_at < (timestamptz 'epoch' + ($25::bigint) * interval '1 microsecond'))
-               OR k.last_received_at = (timestamptz 'epoch' + ($25::bigint) * interval '1 microsecond') AND k.trace_ref > $24::text))
-           OR ($20::text = 'num' AND (($21::bool AND k.sort_num > $26::float8) OR (NOT $21::bool AND k.sort_num < $26::float8)
-               OR k.sort_num IS NULL OR (k.sort_num = $26::float8 AND k.trace_ref > $24::text)))
-           OR ($20::text = 'txt' AND (($21::bool AND k.sort_txt > $27::text) OR (NOT $21::bool AND k.sort_txt < $27::text)
-               OR k.sort_txt IS NULL OR (k.sort_txt = $27::text AND k.trace_ref > $24::text))))))
+  WHERE (NOT $27::bool
+     OR ($28::bool AND k.trace_ref > $29::text AND (
+           ($25::text = 'ts' AND k.last_received_at IS NULL) OR ($25::text = 'num' AND k.sort_num IS NULL)
+           OR ($25::text = 'txt' AND k.sort_txt IS NULL)))
+     OR (NOT $28::bool AND (
+           ($25::text = 'ts' AND (($26::bool AND k.last_received_at > (timestamptz 'epoch' + ($30::bigint) * interval '1 microsecond')) OR (NOT $26::bool AND k.last_received_at < (timestamptz 'epoch' + ($30::bigint) * interval '1 microsecond'))
+               OR k.last_received_at = (timestamptz 'epoch' + ($30::bigint) * interval '1 microsecond') AND k.trace_ref > $29::text))
+           OR ($25::text = 'num' AND (($26::bool AND k.sort_num > $31::float8) OR (NOT $26::bool AND k.sort_num < $31::float8)
+               OR k.sort_num IS NULL OR (k.sort_num = $31::float8 AND k.trace_ref > $29::text)))
+           OR ($25::text = 'txt' AND (($26::bool AND k.sort_txt > $32::text) OR (NOT $26::bool AND k.sort_txt < $32::text)
+               OR k.sort_txt IS NULL OR (k.sort_txt = $32::text AND k.trace_ref > $29::text))))))
   ORDER BY pos
-  LIMIT $28::int
+  LIMIT $33::int
 ), summary AS (
 SELECT p.trace_ref AS trace_ref, p.pos AS pos,
        min(s.trace_id)::text AS trace_id,
@@ -752,6 +777,11 @@ type ListTracesParams struct {
 	Service       *string
 	Status        *string
 	Term          *string
+	ScoredTraces  []string
+	ScoreField    *string
+	ScoreSource   *string
+	ScoreMin      *float64
+	ScoreMax      *float64
 	ChosenLimit   int32
 	Field         string
 	ScopeLimit    int32
@@ -788,7 +818,8 @@ type ListTracesRow struct {
 // One page of trace summaries over the latest version of each span received in the window, in two phases.
 // Phase 1 names candidate traces, a superset of the answer: source 'walk' takes the traces with a span received
 // before the edge of a walk of the received index (every trace when there is no edge); source 'index' takes the
-// traces with a span row matching the filters (served by the service, status and received indexes).
+// traces with a span row matching the filters (served by the service, status and received indexes); source 'scored'
+// takes the matching spans of the few traces a selective score filter gave (span_identity_idx).
 // Phase 2 takes the latest version of each candidate's spans, re-checks the exact filter (a trace stays when a span
 // at its latest receipt in the window matches), computes the sort keys, applies the scope, the cursor and the page,
 // and summarizes only the traces of the page.
@@ -816,6 +847,11 @@ func (q *Queries) ListTraces(ctx context.Context, arg ListTracesParams) ([]ListT
 		arg.Service,
 		arg.Status,
 		arg.Term,
+		arg.ScoredTraces,
+		arg.ScoreField,
+		arg.ScoreSource,
+		arg.ScoreMin,
+		arg.ScoreMax,
 		arg.ChosenLimit,
 		arg.Field,
 		arg.ScopeLimit,

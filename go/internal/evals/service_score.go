@@ -34,6 +34,8 @@ type Writer struct {
 type ScoreView struct {
 	Score Score
 	Field ScoreConfig
+	// AuthorName is the name of the person who scored; nil for any other source or a person with no name to show.
+	AuthorName *string
 	// TextExpired is true when the score had a text or comment that is past the retention of the project.
 	TextExpired bool
 }
@@ -87,7 +89,7 @@ func (s *Service) Write(ctx context.Context, tx db.TenantTx, env db.Environment,
 		}
 		out.Scores[i] = ScoreView{Score: visible(row, settings.TextAfter), Field: fields[i], TextExpired: textExpired(row, settings.TextAfter)}
 	}
-	return out, nil
+	return out, nameAuthors(ctx, tx, env.TenantID, out.Scores)
 }
 
 // checkInputs is the checks that need no database: the targets, the comments and how the field is named.

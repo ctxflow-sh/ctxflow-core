@@ -129,7 +129,8 @@ FROM (
 -- One page of trace summaries over the latest version of each span received in the window, in two phases.
 -- Phase 1 names candidate traces, a superset of the answer: source 'walk' takes the traces with a span received
 -- before the edge of a walk of the received index (every trace when there is no edge); source 'index' takes the
--- traces with a span row matching the filters (served by the service, status and received indexes).
+-- traces with a span row matching the filters (served by the service, status and received indexes); source 'scored'
+-- takes the matching spans of the few traces a selective score filter gave (span_identity_idx).
 -- Phase 2 takes the latest version of each candidate's spans, re-checks the exact filter (a trace stays when a span
 -- at its latest receipt in the window matches), computes the sort keys, applies the scope, the cursor and the page,
 -- and summarizes only the traces of the page.
@@ -157,9 +158,34 @@ WITH raw AS MATERIALIZED (
     AND (sqlc.narg('term')::text IS NULL OR n.name ILIKE sqlc.narg('term')::text OR n.trace_id ILIKE sqlc.narg('term')::text
          OR n.span_id ILIKE sqlc.narg('term')::text)
   GROUP BY n.trace_ref
+  UNION
+  SELECT m.trace_ref AS candidate_ref, max(m.received_at) AS match_at FROM span m
+  WHERE @source::text = 'scored' AND m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id
+    AND m.trace_id = ANY(@scored_traces::text[])
+    AND m.received_at >= @floor_at AND m.received_at >= @from_at AND m.received_at < @to_at
+    AND (sqlc.narg('service')::text IS NULL OR m.service_name = sqlc.narg('service')::text)
+    AND (sqlc.narg('status')::text IS NULL OR m.status = sqlc.narg('status')::text)
+    AND (sqlc.narg('term')::text IS NULL OR m.name ILIKE sqlc.narg('term')::text OR m.trace_id ILIKE sqlc.narg('term')::text
+         OR m.span_id ILIKE sqlc.narg('term')::text)
+  GROUP BY m.trace_ref
 ), candidates AS MATERIALIZED (
   SELECT r.candidate_ref, r.match_at FROM raw r
-  WHERE (sqlc.narg('service')::text IS NULL AND sqlc.narg('status')::text IS NULL AND sqlc.narg('term')::text IS NULL)
+  -- The score filter is a semi-join from each candidate: the trace id of its ref, then the current scores of that trace.
+  WHERE (sqlc.narg('score_field')::text IS NULL OR EXISTS (
+       SELECT 1 FROM score sc
+       WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
+         AND sc.config_id = sqlc.narg('score_field')::text AND sc.superseded_at IS NULL
+         AND sc.trace_id = (SELECT t.trace_id FROM span t
+              WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+                AND t.trace_ref = r.candidate_ref LIMIT 1)
+         AND (sqlc.narg('score_source')::text IS NULL OR sc.source = sqlc.narg('score_source')::text)
+         AND (sqlc.narg('score_min')::float8 IS NULL OR sc.value_num >= sqlc.narg('score_min')::float8)
+         AND (sqlc.narg('score_max')::float8 IS NULL OR sc.value_num <= sqlc.narg('score_max')::float8)
+         AND NOT EXISTS (
+             SELECT 1 FROM end_user_erasure_trace e
+             WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
+               AND e.trace_id = sc.trace_id)))
+    AND ((sqlc.narg('service')::text IS NULL AND sqlc.narg('status')::text IS NULL AND sqlc.narg('term')::text IS NULL)
      OR EXISTS (
        SELECT 1 FROM (
          SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_id, l.span_id, l.name, l.status, l.service_name
@@ -171,7 +197,7 @@ WITH raw AS MATERIALIZED (
        WHERE (sqlc.narg('service')::text IS NULL OR x.service_name = sqlc.narg('service')::text)
          AND (sqlc.narg('status')::text IS NULL OR x.status = sqlc.narg('status')::text)
          AND (sqlc.narg('term')::text IS NULL OR x.name ILIKE sqlc.narg('term')::text OR x.trace_id ILIKE sqlc.narg('term')::text
-              OR x.span_id ILIKE sqlc.narg('term')::text))
+              OR x.span_id ILIKE sqlc.narg('term')::text)))
 ), chosen AS MATERIALIZED (
   SELECT c.candidate_ref, c.match_at FROM candidates c
   ORDER BY c.match_at DESC NULLS LAST, c.candidate_ref
@@ -201,7 +227,7 @@ WITH raw AS MATERIALIZED (
          (row_number() OVER (ORDER BY coalesce(g.match_at, g.last_received_at) DESC NULLS LAST, g.trace_ref))::int AS scope_rank,
          (count(*) OVER ())::int AS scope_total
   FROM lean g
-  WHERE @scope_limit::int = 0 OR NOT @has_edge::bool OR @source::text = 'index'
+  WHERE @scope_limit::int = 0 OR NOT @has_edge::bool OR @source::text <> 'walk'
      OR (@walk_newest::bool AND g.last_received_at > (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond'))
      OR (NOT @walk_newest::bool AND g.last_received_at < (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond'))
 ), keyed AS (

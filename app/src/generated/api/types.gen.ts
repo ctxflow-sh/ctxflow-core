@@ -1818,6 +1818,8 @@ export type AnalyticsTurnDetailBody = {
     principalRef: string | null;
     protocolCalls: AnalyticsProtocolCallsBody;
     ref: string;
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
     seq: number | null;
     span: TraceSpanLink;
     startedAt: string | null;
@@ -2332,25 +2334,6 @@ export type EvalsNewScoresBody = {
     traceId: string;
 };
 
-export type EvalsScoreBody = {
-    author: string;
-    comment: string | null;
-    createdAt: string;
-    field: string;
-    fieldId: string;
-    id: string;
-    itemRef: string | null;
-    like: boolean | null;
-    number: number | null;
-    source: 'api' | 'judge' | 'human' | 'end_user';
-    spanId: string | null;
-    supersededAt: string | null;
-    text: string | null;
-    textExpired: boolean;
-    traceId: string;
-    valueType: 'number' | 'like' | 'text';
-};
-
 export type EvalsScoreDayBody = {
     average: number | null;
     count: number;
@@ -2369,7 +2352,7 @@ export type EvalsScoreFieldSummaryBody = {
 };
 
 export type EvalsScorePageBody = {
-    items: Array<EvalsScoreBody>;
+    items: Array<ScoreBody>;
     nextCursor: string | null;
     window: EvalsScoreWindowBody;
 };
@@ -2386,7 +2369,7 @@ export type EvalsScoreWindowBody = {
 
 export type EvalsWrittenScoresBody = {
     commentDropped: boolean;
-    scores: Array<EvalsScoreBody>;
+    scores: Array<ScoreBody>;
 };
 
 export type ForbiddenError = {
@@ -3143,6 +3126,26 @@ export type RecordsWriteTurn = {
     tool: string | null;
 };
 
+export type ScoreBody = {
+    author: string;
+    authorName: string | null;
+    comment: string | null;
+    createdAt: string;
+    field: string;
+    fieldId: string;
+    id: string;
+    itemRef: string | null;
+    like: boolean | null;
+    number: number | null;
+    source: 'api' | 'judge' | 'human' | 'end_user';
+    spanId: string | null;
+    supersededAt: string | null;
+    text: string | null;
+    textExpired: boolean;
+    traceId: string;
+    valueType: 'number' | 'like' | 'text';
+};
+
 export type SignupClosedData = {
     code: 'signup_closed';
 };
@@ -3171,6 +3174,8 @@ export type TraceDetail = {
     links: TraceLinks;
     missingParentCount: number;
     observation: 'observed';
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
     spans: Array<TraceSpanSummary>;
     summary: TraceSummary;
     truncated: boolean;
@@ -4528,6 +4533,10 @@ export type ListConversationsData = {
         dateMode?: 'started' | 'active';
         document?: string;
         kind?: 'no_retrieval' | 'tool_failed' | 'retrieval_failed' | 'stale_context';
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
         limit?: number;
         cursor?: string;
     };
@@ -4564,6 +4573,10 @@ export type GetConversationIssueCountsData = {
         user?: string;
         dateMode?: 'started' | 'active';
         document?: string;
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
     };
     url: '/environments/{environmentId}/conversations/issue-counts';
 };
@@ -4593,6 +4606,10 @@ export type ListConversationTurnsData = {
         conversationRef: string;
     };
     query?: {
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
         limit?: number;
         cursor?: string;
     };
@@ -5548,6 +5565,10 @@ export type ListTracesData = {
         traceId?: string;
         cursor?: string;
         limit?: number;
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
         sort?: 'newest' | 'oldest' | 'duration_desc' | 'duration_asc' | 'name_asc' | 'name_desc' | 'service_asc' | 'service_desc' | 'spans_asc' | 'spans_desc' | 'errors_asc' | 'errors_desc';
     };
     url: '/environments/{environmentId}/traces';

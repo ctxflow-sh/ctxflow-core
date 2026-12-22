@@ -9,11 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 )
 
 // Rules of the trace and span reads: the sort options, the cursor, the time window, the page shape and the refs. No
@@ -72,6 +75,8 @@ type Query struct {
 	Limit   int32
 	// Which of the optional parameters were present: an empty value is a value (it changes the filter digest).
 	HasQ, HasService, HasStatus, HasTraceID, HasSpanID bool
+	// Score keeps the traces with a matching score (traces only).
+	Score scoring.Filter
 }
 
 // Filters are the optional filters of a query as the SQL takes them; nil means no filter (an empty value is none).
@@ -278,12 +283,22 @@ func jsOptional(present bool, s string) string {
 	return jsString(s)
 }
 
+func jsBound(v *float64) string {
+	if v == nil {
+		return "null"
+	}
+	return strconv.FormatFloat(*v, 'g', -1, 64)
+}
+
 // Digest is the hash of the filters of a query (the cursor is bound to it).
 func Digest(q Query) string {
 	text := "[" + jsString(string(q.Type)) + "," + jsOptional(q.HasQ, q.Q) + "," + jsOptional(q.HasService, q.Service) +
 		"," + jsOptional(q.HasStatus, q.Status) + "," + jsOptional(q.HasTraceID, q.TraceID) + "," +
-		jsOptional(q.Type == TypeSpan && q.HasSpanID, q.SpanID) + "]"
-	return sha256Hex(text)
+		jsOptional(q.Type == TypeSpan && q.HasSpanID, q.SpanID)
+	if q.Score.Set() {
+		text += "," + jsString(q.Score.FieldID) + "," + jsString(q.Score.Source) + "," + jsBound(q.Score.Min) + "," + jsBound(q.Score.Max)
+	}
+	return sha256Hex(text + "]")
 }
 
 func sha256Hex(s string) string {

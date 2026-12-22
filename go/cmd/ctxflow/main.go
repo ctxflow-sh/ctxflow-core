@@ -355,12 +355,12 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
 	credentials.Register(contract, credentialService)
-	analytics.Register(contract, analytics.NewService(pool))
+	analytics.Register(contract, analytics.NewService(pool, tenancy.scores))
 	export.Register(contract, export.NewService(pool), meter, logger)
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
 	}, logger))
-	traces := trace.NewService(pool)
+	traces := trace.NewService(pool, tenancy.scores)
 	trace.Register(contract, traces)
 	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
 	ledgerService := ledger.NewService(pool).WithVerifyDeadline(cfg.StatementTimeout())
@@ -623,6 +623,7 @@ type tenancy struct {
 	purger   *purge.Service
 	projects *projects.Service
 	keys     *envkeys.Service
+	scores   *evals.Service
 }
 
 // registerTenancy declares the operations of projects, environments and their ingest keys.
@@ -642,7 +643,7 @@ func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API
 	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
 	envkeys.Register(contract, keyService)
 	evals.Register(contract, evalService)
-	return tenancy{purger: purger, projects: projectService, keys: keyService}, nil
+	return tenancy{purger: purger, projects: projectService, keys: keyService, scores: evalService}, nil
 }
 
 // accountSettings reads the sign-in, sign-up and mail settings and refuses an invalid combination.

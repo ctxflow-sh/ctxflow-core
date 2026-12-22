@@ -10,6 +10,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
@@ -244,6 +245,8 @@ type traceScan struct {
 	Edge       *time.Time
 	// ScopeLimit, when positive, sorts only the newest ScopeLimit traces (of those past the edge of a walk).
 	ScopeLimit int32
+	// Scored, when set, takes the candidates from these trace ids instead (the traces of a selective score filter).
+	Scored []string
 }
 
 // tracePage reads one page (limit + 1 rows) of trace summaries in the two phases of ListTraces: the candidate
@@ -260,11 +263,14 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 		// Stays "txt".
 	}
 	source := "index"
-	if scan.Walk {
+	switch {
+	case scan.Walk:
 		source = "walk"
+	case scan.Scored != nil:
+		source = "scored"
 	}
 	var chosen int32
-	if scan.ScopeLimit > 0 && !scan.Walk {
+	if scan.ScopeLimit > 0 && !scan.Walk && scan.Scored == nil {
 		chosen = scan.ScopeLimit + 1
 	}
 	var edgeUs int64
@@ -277,6 +283,8 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 		HasEdge: scan.Edge != nil, EdgeUs: edgeUs, TraceID: f.TraceID, Service: f.Service, Status: f.Status, Term: f.Term,
 		Field: SortField(q.Sort), ScopeLimit: scan.ScopeLimit, ChosenLimit: chosen, Kind: kind, Ascending: Ascending(q.Sort), HasAfter: a.Has,
 		AfterNull: a.Null, AfterRef: a.Ref, AfterUs: micros(a.At), AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1,
+		ScoreField: ptrx.NilIfZero(q.Score.FieldID), ScoreSource: ptrx.NilIfZero(q.Score.Source), ScoreMin: q.Score.Min,
+		ScoreMax: q.Score.Max, ScoredTraces: scan.Scored,
 	})
 	if err != nil {
 		return nil, readError("trace: list traces", err)

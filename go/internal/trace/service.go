@@ -10,6 +10,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -36,17 +37,22 @@ const (
 	// scopeWalkMargin is how much more matching rows than the estimate a filtered scoped walk starts with.
 	scopeWalkMargin  = 1.15
 	scopeWalkMaxRows = 2_000_000
+	// selectiveScores is the most scores a filter may pass for a newest or oldest page to start from their traces: past
+	// it the walk meets a page of matches soon, and reading the spans of every match costs more. The other sorts walk
+	// much further, so for them the bound is the traces they order.
+	selectiveScores = 2000
 )
 
 // Service holds the use cases of the trace reads.
 type Service struct {
-	pool *db.Pool
-	now  func() time.Time
+	pool   *db.Pool
+	scores scoring.Reader
+	now    func() time.Time
 }
 
 // NewService returns a Service that reads from pool.
-func NewService(pool *db.Pool) *Service {
-	return &Service{pool: pool, now: time.Now}
+func NewService(pool *db.Pool, scores scoring.Reader) *Service {
+	return &Service{pool: pool, scores: scores, now: time.Now}
 }
 
 // prepared is what a read needs before it lists: the plan, the anchor of its cursor and the projection state.
@@ -240,6 +246,9 @@ const minRef = "----------------------"
 
 // traceRows reads limit + 1 trace summaries.
 //
+// A score filter that few scores pass narrows first: only the traces of those scores are
+// read. Any other one is a semi-join on the candidates of the reads below.
+//
 // A newest or oldest page walks the received index from the sort end for a number of rows and summarizes only the
 // traces it met that match the filters (walkedTraces). A trace with a filter that the walk does not settle (few
 // matches) is read from the span rows that match the filter instead (the indexes of service, status and receipt), as
@@ -248,6 +257,12 @@ const minRef = "----------------------"
 // Any other sort orders the newest SortScopeTraces traces of the window (scopedTraces).
 func (s *Service) traceRows(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (traceRead, error) {
 	f := q.Filters()
+	if q.Score.Set() && f.TraceID == nil {
+		read, selective, err := s.scoredTraces(ctx, tx, env, q, p)
+		if err != nil || selective {
+			return read, err
+		}
+	}
 	if Indexed(q.Sort) {
 		if f.TraceID == nil {
 			read, settled, err := s.walkedTraces(ctx, tx, env, q, p)
@@ -259,6 +274,25 @@ func (s *Service) traceRows(ctx context.Context, tx db.TenantTx, env db.Environm
 		return traceRead{rows: rows, scope: SortScope{Among: SortScopeTraces}}, err
 	}
 	return s.scopedTraces(ctx, tx, env, q, p)
+}
+
+// scoredTraces is the page of a read whose score filter few scores pass: the candidates are the traces of those
+// scores, whatever the window holds. selective is false when too many scores pass it to read it this way.
+func (s *Service) scoredTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (read traceRead, selective bool, err error) {
+	most := selectiveScores
+	if !Indexed(q.Sort) {
+		most = SortScopeTraces
+	}
+	ids, selective, err := s.scores.MatchingTraces(ctx, tx, env, q.Score, nil, most)
+	if err != nil || !selective || len(ids) == 0 {
+		return traceRead{scope: SortScope{Among: SortScopeTraces}}, selective, err
+	}
+	scan := traceScan{Scored: ids}
+	if !Indexed(q.Sort) {
+		scan.ScopeLimit = SortScopeTraces
+	}
+	rows, err := tracePage(ctx, tx, env, p.plan, q, p.anchor, scan)
+	return traceRead{rows: rows, scope: SortScope{Among: SortScopeTraces}}, true, err
 }
 
 // scopeOf is the scope of a read: limited when the sort chose from more traces than it orders.
@@ -418,9 +452,13 @@ func (s *Service) GetTrace(ctx context.Context, t tenant.Context, environmentID,
 		if err != nil {
 			return err
 		}
+		scores, err := s.scores.TraceScores(ctx, tx, env, summary.TraceID)
+		if err != nil {
+			return err
+		}
 		out = Detail{
 			Summary: summary, Spans: spans, Truncated: truncated, MissingParentCount: missing,
-			Observation: "observed", Links: links,
+			Observation: "observed", Links: links, Scores: scores.Items, ScoresTruncated: scores.Truncated,
 		}
 		return nil
 	})

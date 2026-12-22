@@ -5,6 +5,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 )
 
 const (
@@ -20,6 +21,7 @@ type conversationsInput struct {
 	DateMode string `query:"dateMode" enum:"started,active" default:"started" doc:"started (default): first_seen in [from, to). active: the conversation overlaps it."`
 	Document string `query:"document" minLength:"1" maxLength:"4096" doc:"The source_id of a document: conversations that retrieved a chunk of it."`
 	Kind     string `query:"kind" enum:"no_retrieval,tool_failed,retrieval_failed,stale_context"`
+	scoring.Params
 	PageQuery
 }
 
@@ -30,6 +32,7 @@ type issueCountsInput struct {
 	User     string `query:"user" minLength:"1" maxLength:"256"`
 	DateMode string `query:"dateMode" enum:"started,active" default:"started"`
 	Document string `query:"document" minLength:"1" maxLength:"4096"`
+	scoring.Params
 }
 
 type issueCountsOutput struct{ Body IssueCounts }
@@ -39,6 +42,7 @@ type conversationsOutput struct{ Body ConversationPageBody }
 type conversationTurnsInput struct {
 	EnvironmentPath
 	ConversationRef string `path:"conversationRef" minLength:"1" maxLength:"128"`
+	scoring.Params
 	PageQuery
 }
 
@@ -64,39 +68,54 @@ type turnTextOutput struct{ Body TurnText }
 func registerTurns(a *api.API, svc *Service) {
 	registerRead(a, conversationsTag, "listConversations", "conversations", "Conversations of an environment",
 		"Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). "+
+			"`scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field. "+
 			"`dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.", true, func(ctx context.Context, t guard.Tenant, in *conversationsInput) (*conversationsOutput, error) {
 			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
+			scores, err := in.Filter()
+			if err != nil {
+				return nil, err
+			}
 			out, err := svc.ListConversations(ctx, ctxOf(t), in.EnvironmentID, ConversationQuery{
 				From: in.From, To: in.To, Agent: in.Agent, User: in.User, Document: in.Document, Active: in.DateMode == "active",
-				Kind: in.Kind, Limit: in.Limit, Cursor: in.Cursor,
+				Kind: in.Kind, Score: scores, Limit: in.Limit, Cursor: in.Cursor,
 			})
 			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &conversationsOutput{Body: conversationPageBody(out)}, err
 		})
 	registerRead(a, conversationsTag, "getConversationIssueCounts", "conversations/issue-counts",
 		"Omission counts of the conversations a filter matches",
-		"How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`; no page, no `kind`) "+
+		"How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`, the score filter; no page, no `kind`) "+
 			"have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0. Without `from` and `to` the window is the last 24 hours.", false,
 		func(ctx context.Context, t guard.Tenant, in *issueCountsInput) (*issueCountsOutput, error) {
 			if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {
 				return nil, err
 			}
+			scores, err := in.Filter()
+			if err != nil {
+				return nil, err
+			}
 			out, err := svc.ConversationIssueCounts(ctx, ctxOf(t), in.EnvironmentID, ConversationQuery{
-				From: in.From, To: in.To, Agent: in.Agent, User: in.User, Document: in.Document, Active: in.DateMode == "active",
+				From: in.From, To: in.To, Agent: in.Agent, User: in.User, Document: in.Document, Active: in.DateMode == "active", Score: scores,
 			})
 			return &issueCountsOutput{Body: out}, err
 		})
 	registerRead(a, conversationsTag, "listConversationTurns", "conversations/{conversationRef}/turns", "Turns of a conversation",
-		"In time order. The cursor is the ref of the last turn of the previous page.", true, func(ctx context.Context, t guard.Tenant, in *conversationTurnsInput) (*conversationTurnsOutput, error) {
-			out, err := svc.ListConversationTurns(ctx, ctxOf(t), in.EnvironmentID, in.ConversationRef, in.Limit, in.Cursor)
+		"In time order. The cursor is the ref of the last turn of the previous page. `scoreFieldId`, with `scoreSource`, "+
+			"`scoreMin` and `scoreMax`, keeps the turns whose trace holds a current score of that field; `seq` stays the place in the whole conversation.", true, func(ctx context.Context, t guard.Tenant, in *conversationTurnsInput) (*conversationTurnsOutput, error) {
+			scores, err := in.Filter()
+			if err != nil {
+				return nil, err
+			}
+			out, err := svc.ListConversationTurns(ctx, ctxOf(t), in.EnvironmentID, in.ConversationRef, scores, in.Limit, in.Cursor)
 			return &conversationTurnsOutput{Body: out}, err
 		})
-	registerRead(a, turnsTag, "getTurn", "turns/{turnRef}", "One turn with its tool calls and retrieved items", "", true, func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnDetailOutput, error) {
-		out, err := svc.ReadTurn(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)
-		return &turnDetailOutput{Body: turnDetailBody(out)}, err
-	})
+	registerRead(a, turnsTag, "getTurn", "turns/{turnRef}", "One turn with its tool calls and retrieved items",
+		"`scores` are the newest current scores of the trace of the turn (at most 200, less when their text is long); their text and comments are untrusted content.", true, func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnDetailOutput, error) {
+			out, err := svc.ReadTurn(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)
+			return &turnDetailOutput{Body: turnDetailBody(out)}, err
+		})
 	registerRead(a, turnsTag, "getTurnText", "turns/{turnRef}/text", "The text of one turn",
 		"Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why.", true, func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnTextOutput, error) {
 			out, err := svc.ReadTurnText(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)

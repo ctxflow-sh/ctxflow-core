@@ -145,7 +145,7 @@ func (s *Service) ListScores(ctx context.Context, c tenant.Context, projectID, e
 			last := rows[q.Limit-1]
 			out.NextCursor = new(encodePageCursor(pageCursor{From: page.From, To: page.To, At: last.CreatedAt, ID: last.ID}))
 		}
-		return nil
+		return nameAuthors(ctx, r.tx, r.env.TenantID, out.Items)
 	})
 	return out, err
 }
