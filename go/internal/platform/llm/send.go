@@ -75,19 +75,16 @@ func transportKind(ctx context.Context, err error) error {
 	}
 }
 
-// statusError names a response that is not a 200. Only the error code is read from its body.
+// statusError names a response that is not a 200. From its body come only the error code, the token counts and whether
+// the error is about the response format.
 func statusError(res *http.Response, body []byte, now time.Time) *Error {
-	var envelope struct {
-		Error struct {
-			Code any `json:"code"`
-		} `json:"error"`
+	var doc errorBody
+	if json.Unmarshal(body, &doc) != nil {
+		doc = errorBody{}
 	}
-	if json.Unmarshal(body, &envelope) != nil {
-		envelope.Error.Code = nil
-	}
-	e := &Error{Status: res.StatusCode, RetryAfter: retryAfter(res.Header.Get("Retry-After"), now)}
+	e := &Error{Status: res.StatusCode, RetryAfter: retryAfter(res.Header.Get("Retry-After"), now), Usage: doc.usage()}
 	switch {
-	case envelope.Error.Code == "model_not_found" || res.StatusCode == http.StatusNotFound:
+	case doc.code() == "model_not_found" || res.StatusCode == http.StatusNotFound:
 		e.Kind = ErrModelNotFound
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
 		e.Kind = ErrKeyRejected
@@ -99,17 +96,22 @@ func statusError(res *http.Response, body []byte, now time.Time) *Error {
 		e.Kind = ErrUnavailable
 	default:
 		e.Kind = ErrRejected
+		e.aboutFormat = (res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusUnprocessableEntity) && doc.aboutFormat()
 	}
 	return e
 }
 
+// maxRetryAfter is the longest wait taken from a provider.
+const maxRetryAfter = time.Hour
+
 // retryAfter reads a Retry-After header: a number of seconds or an HTTP date.
 func retryAfter(header string, now time.Time) time.Duration {
-	if seconds, err := strconv.Atoi(header); err == nil {
-		return max(time.Duration(seconds)*time.Second, 0)
+	seconds, err := strconv.Atoi(header)
+	if err == nil || errors.Is(err, strconv.ErrRange) {
+		return time.Duration(min(max(seconds, 0), int(maxRetryAfter/time.Second))) * time.Second
 	}
 	if at, err := http.ParseTime(header); err == nil {
-		return max(at.Sub(now), 0)
+		return min(max(at.Sub(now), 0), maxRetryAfter)
 	}
 	return 0
 }

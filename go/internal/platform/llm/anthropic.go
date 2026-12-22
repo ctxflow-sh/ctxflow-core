@@ -8,9 +8,6 @@ import (
 
 // The Messages API of Anthropic, with its JSON output format.
 
-// anthropicMaxTokens is the ceiling of an answer, thinking included; the API requires one.
-const anthropicMaxTokens = 16000
-
 type outputFormat struct {
 	Type   string          `json:"type"`
 	Schema json.RawMessage `json:"schema"`
@@ -45,7 +42,7 @@ type messagesResponse struct {
 func (c *Client) askAnthropic(ctx context.Context, req Request) (string, Usage, error) {
 	raw, err := json.Marshal(messagesRequest{
 		Model:        req.Model,
-		MaxTokens:    anthropicMaxTokens,
+		MaxTokens:    req.MaxOutputTokens,
 		Messages:     []chatMessage{{Role: "user", Content: req.Prompt}},
 		OutputConfig: outputConfig{Format: outputFormat{Type: "json_schema", Schema: req.Schema}},
 	})

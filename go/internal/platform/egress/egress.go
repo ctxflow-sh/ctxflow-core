@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"time"
 )
 
 // ErrRefused is the failure for a host that is, or resolves to, an address the policy does not allow.
@@ -29,20 +30,45 @@ func PublicAddr(addr netip.Addr) bool {
 	return !contains(nonPublic, addr)
 }
 
+// PublicEndpointAddr is the policy of an endpoint that a user names: PublicAddr, without the platform services and the
+// address forms that PublicAddr lets through.
+func PublicEndpointAddr(addr netip.Addr) bool {
+	return endpointForm(addr) && PublicAddr(addr)
+}
+
 // PublicOrPrivateAddr also allows the loopback, private and shared ranges, for a service that the operator runs next to
-// this one. Link-local addresses and the metadata services of cloud providers stay refused.
+// this one. Link-local addresses and the platform services of cloud providers stay refused.
 func PublicOrPrivateAddr(addr netip.Addr) bool {
-	addr = addr.Unmap().WithZone("")
+	if !endpointForm(addr) {
+		return false
+	}
+	addr = addr.Unmap()
+	return PublicAddr(addr) || addr.IsLoopback() || addr.IsPrivate() || shared.Contains(addr)
+}
+
+// endpointForm refuses what no endpoint may be: an address with a zone, a platform service, and the IPv6 ranges that
+// carry an IPv4 address or are only local to a site (the loopback address aside).
+func endpointForm(addr netip.Addr) bool {
+	if addr.Zone() != "" {
+		return false
+	}
+	addr = addr.Unmap()
 	if slices.Contains(metadata, addr) {
 		return false
 	}
-	return PublicAddr(addr) || addr.IsLoopback() || addr.IsPrivate() || shared.Contains(addr)
+	return addr.IsLoopback() || !contains(embeddedOrSiteLocal, addr)
+}
+
+var embeddedOrSiteLocal = []netip.Prefix{
+	netip.MustParsePrefix("::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("fec0::/10"),
 }
 
 // shared is the carrier-grade NAT range, which overlay networks also use.
 var shared = netip.MustParsePrefix("100.64.0.0/10")
 
-// metadata are the cloud metadata and platform services outside the link-local ranges, or worth naming inside them.
+// metadata are the cloud metadata and platform services, whether or not their range is refused anyway.
 var metadata = []netip.Addr{
 	netip.MustParseAddr("169.254.169.254"),
 	netip.MustParseAddr("100.100.100.200"),
@@ -90,6 +116,9 @@ func Resolve(ctx context.Context, host string, allow Policy) ([]netip.Addr, erro
 	return addrs, nil
 }
 
+// dialTimeout limits the lookup of a name, and the connection to each of its addresses.
+const dialTimeout = 10 * time.Second
+
 // DialContext returns a dial function for an http.Transport that resolves and checks the host of every new connection
 // and connects to a checked address.
 func DialContext(allow Policy) func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -98,11 +127,13 @@ func DialContext(allow Policy) func(ctx context.Context, network, address string
 		if err != nil {
 			return nil, err
 		}
-		addrs, err := Resolve(ctx, host, allow)
+		lookup, cancel := context.WithTimeout(ctx, dialTimeout)
+		defer cancel()
+		addrs, err := Resolve(lookup, host, allow)
 		if err != nil {
 			return nil, err
 		}
-		var dialer net.Dialer
+		dialer := net.Dialer{Timeout: dialTimeout}
 		var failures []error
 		for _, a := range addrs {
 			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(a.String(), port))

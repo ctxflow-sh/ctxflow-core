@@ -6,7 +6,8 @@
 //
 // The base URL of an openai_compatible server is named by a user, so every connection is checked (package egress):
 // only public addresses, unless Config.AllowPrivate says otherwise. No proxy of the environment is used and no
-// redirect is followed, because either would carry the key to an address that was not checked.
+// redirect is followed, because either would carry the key to an address that was not checked. A connection carries one
+// request and is not read before that request, so net/http has no unexpected bytes of a server to write to the log.
 package llm
 
 import (
@@ -14,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -57,8 +59,10 @@ type Error struct {
 	Status int
 	// RetryAfter is how long the provider asks to wait; zero when it did not say.
 	RetryAfter time.Duration
-	// Usage is what an answer that was refused had already cost; zero when not known.
+	// Usage is what the failed call had already cost; zero when not known.
 	Usage Usage
+	// aboutFormat marks a refusal of the structured response format.
+	aboutFormat bool
 }
 
 // Error implements error.
@@ -83,7 +87,14 @@ type Config struct {
 	AllowPrivate bool
 }
 
-// Request is one question to a model.
+const (
+	// defaultMaxOutputTokens is the ceiling of an answer, thinking included.
+	defaultMaxOutputTokens = 16000
+	// defaultTimeout is the deadline of a call whose context has none.
+	defaultTimeout = 5 * time.Minute
+)
+
+// Request is one question to a model. Printing or logging it does not show the prompt.
 type Request struct {
 	Model  string
 	Prompt string
@@ -91,7 +102,18 @@ type Request struct {
 	// common subset: every property required, additionalProperties false, enum for a closed set of values, and no
 	// numeric, length or array size constraints.
 	Schema json.RawMessage
+	// MaxOutputTokens is the most tokens the answer may take; zero means 16000. A server may refuse a request whose
+	// prompt and limit do not fit in the context of the model.
+	MaxOutputTokens int
 }
+
+// Format implements fmt.Formatter, for every verb.
+func (r Request) Format(f fmt.State, _ rune) {
+	_, _ = fmt.Fprintf(f, "llm.Request{Model:%q Prompt:[redacted] Schema:[redacted] MaxOutputTokens:%d}", r.Model, r.MaxOutputTokens)
+}
+
+// LogValue implements slog.LogValuer.
+func (r Request) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(r)) }
 
 // Usage is the number of tokens of a call, as the provider counts them.
 type Usage struct {
@@ -99,12 +121,20 @@ type Usage struct {
 	OutputTokens int
 }
 
-// Response is the answer of a model.
+// Response is the answer of a model. Printing or logging it does not show the answer.
 type Response struct {
 	// Object is a JSON object that matches the schema of the request.
 	Object json.RawMessage
 	Usage  Usage
 }
+
+// Format implements fmt.Formatter, for every verb.
+func (r Response) Format(f fmt.State, _ rune) {
+	_, _ = fmt.Fprintf(f, "llm.Response{Object:[redacted] Usage:{InputTokens:%d OutputTokens:%d}}", r.Usage.InputTokens, r.Usage.OutputTokens)
+}
+
+// LogValue implements slog.LogValuer.
+func (r Response) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(r)) }
 
 // Client calls one provider with one key.
 type Client struct {
@@ -129,15 +159,7 @@ func New(cfg Config, apiKey string) (*Client, error) {
 		provider: cfg.Provider,
 		base:     base,
 		key:      func() string { return apiKey },
-		http: &http.Client{
-			Transport: &http.Transport{
-				DialContext:         egress.DialContext(allow),
-				ForceAttemptHTTP2:   true,
-				TLSHandshakeTimeout: 10 * time.Second,
-				IdleConnTimeout:     90 * time.Second,
-			},
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+		http:     newHTTPClient(allow),
 	}, nil
 }
 
@@ -149,9 +171,9 @@ func endpoint(cfg Config) (string, egress.Policy, error) {
 			return "", nil, fmt.Errorf("the provider %s takes no base URL: %w", cfg.Provider, ErrRejected)
 		}
 		if cfg.Provider == OpenAI {
-			return openAIBaseURL, egress.PublicAddr, nil
+			return openAIBaseURL, egress.PublicEndpointAddr, nil
 		}
-		return anthropicBaseURL, egress.PublicAddr, nil
+		return anthropicBaseURL, egress.PublicEndpointAddr, nil
 	case OpenAICompatible:
 		return compatibleEndpoint(cfg)
 	default:
@@ -168,7 +190,7 @@ func compatibleEndpoint(cfg Config) (string, egress.Policy, error) {
 	if u.Scheme != "https" && (u.Scheme != "http" || !cfg.AllowPrivate) {
 		return "", nil, fmt.Errorf("the base URL must use https: %w", ErrRefusedAddress)
 	}
-	allow := egress.PublicAddr
+	allow := egress.PublicEndpointAddr
 	if cfg.AllowPrivate {
 		allow = egress.PublicOrPrivateAddr
 	}
@@ -176,8 +198,8 @@ func compatibleEndpoint(cfg Config) (string, egress.Policy, error) {
 }
 
 // Complete sends the prompt to the model and returns its answer, checked against the schema. The deadline is the one of
-// ctx. An openai_compatible server that answers 400 or 422 to the structured response format is asked once more without
-// it, with the schema in the prompt only; the answer is checked in the same way.
+// ctx, or five minutes when it has none. An openai_compatible server whose 400 or 422 is about the structured response
+// format is asked once more without it, with the schema in the prompt only; the answer is checked in the same way.
 func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if req.Model == "" || req.Prompt == "" {
 		return Response{}, &Error{Kind: ErrRejected}
@@ -186,6 +208,11 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, &Error{Kind: ErrRejected}
 	}
+	if req.MaxOutputTokens <= 0 {
+		req.MaxOutputTokens = defaultMaxOutputTokens
+	}
+	ctx, cancel := withDeadline(ctx)
+	defer cancel()
 	var text string
 	var usage Usage
 	if c.provider == Anthropic {
@@ -209,6 +236,8 @@ func (c *Client) Check(ctx context.Context) error {
 	var list struct {
 		Data []json.RawMessage `json:"data"`
 	}
+	ctx, cancel := withDeadline(ctx)
+	defer cancel()
 	err := c.send(ctx, http.MethodGet, "/models", nil, &list)
 	var failed *Error
 	// A 404 here is a wrong base URL, not a model.
@@ -219,4 +248,12 @@ func (c *Client) Check(ctx context.Context) error {
 		return &Error{Kind: ErrUnavailable, Status: http.StatusOK}
 	}
 	return err
+}
+
+// withDeadline gives ctx the default deadline when it has none.
+func withDeadline(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, set := ctx.Deadline(); set {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, defaultTimeout)
 }
