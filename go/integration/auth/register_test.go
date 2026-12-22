@@ -33,17 +33,6 @@ type registerProviders struct {
 	PasswordSignup bool `json:"passwordSignup"`
 }
 
-// registerProvidersOf reads auth-providers and checks the body against the contract.
-func registerProvidersOf(t *testing.T, s *harness.Server) registerProviders {
-	t.Helper()
-	res := harness.API(t, s, harness.Anonymous, http.MethodGet, "/api/v1/auth-providers", nil)
-	if res.Status != http.StatusOK {
-		t.Fatalf("auth-providers -> %d: %s", res.Status, res.Body)
-	}
-	res.ValidateContract(t)
-	return harness.Decode[registerProviders](t, res)
-}
-
 // startRegisterServer starts a server on the shared database with the given sign-in methods and CTXFLOW_SIGNUP value
 // ("" leaves the default, closed), with the log mail transport or none. It trusts the x-test-client-ip header, so that
 // the per-address limits do not couple the cases.
@@ -85,7 +74,7 @@ func TestRegisterProviders(t *testing.T) {
 	for _, c := range cases {
 		t.Run("AC1 "+c.name, func(t *testing.T) {
 			s := startRegisterServer(t, c.methods, c.signup, c.mail)
-			if got := registerProvidersOf(t, s); got != c.want {
+			if got := providersAs[registerProviders](t, s); got != c.want {
 				t.Errorf("auth-providers %+v, want %+v", got, c.want)
 			}
 		})
