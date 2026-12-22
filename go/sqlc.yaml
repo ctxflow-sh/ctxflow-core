@@ -252,3 +252,10 @@ sql:
             go_type: { import: "time", type: "Time", pointer: true }
           - db_type: "timestamptz"
             go_type: time.Time
+  - <<: *module
+    queries: internal/llmconnections/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: llmconnections
+        out: internal/llmconnections

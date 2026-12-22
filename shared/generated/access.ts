@@ -3,30 +3,29 @@
 /** Roles in descending privilege order. */
 export const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;
 
+const ADMIN_STATEMENTS = {
+  apiKey: ["create", "read", "revoke"],
+  environment: ["create", "read", "update", "delete"],
+  invitation: ["create", "cancel"],
+  llmConnection: ["read", "configure"],
+  member: ["create", "update", "delete"],
+  organization: ["update"],
+  project: ["create", "read", "update", "delete", "export", "erase"],
+  score: ["read", "annotate", "configure"],
+} as const;
+
 /** What each role allows: the actions per resource. */
 export const ROLE_STATEMENTS = {
   owner: {
-    apiKey: ["create", "read", "revoke"],
-    environment: ["create", "read", "update", "delete"],
-    invitation: ["create", "cancel"],
-    member: ["create", "update", "delete"],
+    ...ADMIN_STATEMENTS,
     organization: ["update", "delete"],
-    project: ["create", "read", "update", "delete", "export", "erase"],
-    score: ["read", "annotate", "configure"],
   },
-  admin: {
-    apiKey: ["create", "read", "revoke"],
-    environment: ["create", "read", "update", "delete"],
-    invitation: ["create", "cancel"],
-    member: ["create", "update", "delete"],
-    organization: ["update"],
-    project: ["create", "read", "update", "delete", "export", "erase"],
-    score: ["read", "annotate", "configure"],
-  },
+  admin: ADMIN_STATEMENTS,
   member: {
     apiKey: ["create", "read", "revoke"],
     environment: ["create", "read"],
     invitation: [],
+    llmConnection: ["read"],
     member: [],
     organization: [],
     project: ["read"],
@@ -36,6 +35,7 @@ export const ROLE_STATEMENTS = {
     apiKey: ["read"],
     environment: ["read"],
     invitation: [],
+    llmConnection: ["read"],
     member: [],
     organization: [],
     project: ["read"],

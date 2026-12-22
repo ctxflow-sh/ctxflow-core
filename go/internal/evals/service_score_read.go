@@ -1,15 +1,16 @@
 package evals
 
 import (
-	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
@@ -48,8 +49,20 @@ type pageRead struct {
 	beforeID string
 }
 
+// filters identifies what a cursor was read with: the environment and every filter, but not the window.
+func (q ScoreQuery) filters(environmentID string) string {
+	bound := func(v *float64) string {
+		if v == nil {
+			return ""
+		}
+		return strconv.FormatFloat(*v, 'g', -1, 64)
+	}
+	return wire.StableRef("score-cursor", environmentID, q.TraceID, q.FieldID, q.Source, q.Author,
+		bound(q.MinValue), bound(q.MaxValue), strconv.FormatBool(q.IncludeHistory))
+}
+
 // resolve applies the defaults and the cursor. The window of one trace is not bounded.
-func (q ScoreQuery) resolve(now time.Time) (pageRead, error) {
+func (q ScoreQuery) resolve(environmentID string, now time.Time) (pageRead, error) {
 	var issues issueSet
 	if q.IncludeHistory && q.TraceID == "" {
 		issues.add("the history is read for one trace: give traceId", "includeHistory")
@@ -60,7 +73,7 @@ func (q ScoreQuery) resolve(now time.Time) (pageRead, error) {
 		return pageRead{}, err
 	}
 	if q.Cursor != "" {
-		return q.resume()
+		return q.resume(environmentID)
 	}
 	return q.firstPage(now)
 }
@@ -75,26 +88,35 @@ func (q ScoreQuery) firstPage(now time.Time) (pageRead, error) {
 		out.From = out.To.Add(-trace.DefaultWindow)
 	}
 	out.beforeAt = out.To
-	var issues issueSet
-	if !out.From.Before(out.To) {
-		issues.add("`from` must be before `to`", "from")
-	} else if q.TraceID == "" && out.To.Sub(out.From) > trace.MaxWindow {
-		issues.add("the window is at most 366 days", "to")
-	}
-	return out, issues.err()
+	return out, q.checkWindow(out.ScoreWindow)
 }
 
-// resume is the read of the page after the cursor, over the window of the cursor.
-func (q ScoreQuery) resume() (pageRead, error) {
+// checkWindow refuses an empty window, and one of over 366 days for a read that is not of one trace.
+func (q ScoreQuery) checkWindow(w ScoreWindow) error {
+	var issues issueSet
+	if !w.From.Before(w.To) {
+		issues.add("`from` must be before `to`", "from")
+	} else if q.TraceID == "" && w.To.Sub(w.From) > trace.MaxWindow {
+		issues.add("the window is at most 366 days", "to")
+	}
+	return issues.err()
+}
+
+// resume is the read of the page after the cursor, over the window of the cursor. A bound may be given again, as the
+// answer wrote it (to the millisecond).
+func (q ScoreQuery) resume(environmentID string) (pageRead, error) {
 	c, err := decodePageCursor(q.Cursor)
 	if err != nil {
 		return pageRead{}, err
 	}
-	var issues issueSet
-	if (!q.From.IsZero() && !q.From.Equal(c.From)) || (!q.To.IsZero() && !q.To.Equal(c.To)) {
-		issues.add("the cursor is of another window", "cursor")
+	differs := func(given, carried time.Time) bool { return !given.IsZero() && wire.ISO(given) != wire.ISO(carried) }
+	if c.Filters != q.filters(environmentID) || differs(q.From, c.From) || differs(q.To, c.To) {
+		var issues issueSet
+		issues.add("the cursor is of another query", "cursor")
+		return pageRead{}, issues.err()
 	}
-	return pageRead{From: c.From, To: c.To, beforeAt: c.At, beforeID: c.ID}, issues.err()
+	window := ScoreWindow{From: c.From, To: c.To}
+	return pageRead{ScoreWindow: window, beforeAt: c.At, beforeID: c.ID}, q.checkWindow(window)
 }
 
 // environmentRead is a read of the scores of one environment: its transaction, the text rules of its project and its
@@ -123,75 +145,55 @@ func (s *Service) read(ctx context.Context, c tenant.Context, projectID, environ
 	})
 }
 
-// ListScores returns a page of the scores of an environment.
+// ListScores returns a page of the scores of an environment. A page ends early when its texts are large.
 func (s *Service) ListScores(ctx context.Context, c tenant.Context, projectID, environmentID string, q ScoreQuery) (out ScorePage, err error) {
 	err = s.read(ctx, c, projectID, environmentID, func(ctx context.Context, r environmentRead) error {
-		page, err := q.resolve(r.settings.Now)
+		page, err := q.resolve(r.env.EnvironmentID, r.settings.Now)
 		if err != nil {
 			return err
 		}
-		rows, err := readScores(ctx, r, q, page)
+		keys, err := readKeys(ctx, r, q, page)
 		if err != nil {
 			return err
 		}
-		out = ScorePage{ScoreWindow: page.ScoreWindow, Items: make([]ScoreView, 0, min(len(rows), q.Limit))}
-		for _, row := range rows[:min(len(rows), q.Limit)] {
-			out.Items = append(out.Items, ScoreView{
-				Score: visible(row, r.settings.TextAfter), Field: r.fields.byID[row.ConfigID],
-				TextExpired: textExpired(row, r.settings.TextAfter),
-			})
+		n := pageSize(keys, q.Limit)
+		rows, err := pageScores(ctx, r.tx, r.env, slicesx.Map(keys[:n], func(k pageKey) string { return k.ID }))
+		if err != nil {
+			return err
 		}
-		if len(rows) > q.Limit {
-			last := rows[q.Limit-1]
-			out.NextCursor = new(encodePageCursor(pageCursor{From: page.From, To: page.To, At: last.CreatedAt, ID: last.ID}))
+		out = ScorePage{ScoreWindow: page.ScoreWindow, Items: slicesx.Map(rows, func(row Score) ScoreView {
+			return viewOf(row, r.fields.byID[row.ConfigID], r.settings.TextAfter)
+		})}
+		if n < len(keys) {
+			out.NextCursor = new(encodePageCursor(pageCursor{
+				From: page.From, To: page.To, At: keys[n-1].CreatedAt, ID: keys[n-1].ID, Filters: q.filters(r.env.EnvironmentID),
+			}))
 		}
 		return nameAuthors(ctx, r.tx, r.env.TenantID, out.Items)
 	})
 	return out, err
 }
 
-// readScores reads one row more than the page, newest first.
-func readScores(ctx context.Context, r environmentRead, q ScoreQuery, page pageRead) ([]Score, error) {
+// readKeys reads the keys of one row more than the page, newest first.
+func readKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRead) ([]pageKey, error) {
 	if q.TraceID == "" {
-		return currentScores(ctx, r.tx, ListCurrentScoresParams{
+		return currentScoreKeys(ctx, r.tx, ListCurrentScoreKeysParams{
 			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: page.From,
 			BeforeAt: page.beforeAt, BeforeID: page.beforeID, ConfigID: ptrx.NilIfZero(q.FieldID),
 			Source: ptrx.NilIfZero(q.Source), Author: ptrx.NilIfZero(q.Author), MinValue: q.MinValue, MaxValue: q.MaxValue,
 			PageLimit: wire.Int32(q.Limit + 1),
 		})
 	}
-	hidden, err := erasurePending(ctx, r.tx, r.env, []string{q.TraceID})
-	if err != nil || hidden {
+	hidden, err := hiddenTraces(ctx, r.tx, r.env, []string{q.TraceID})
+	if err != nil || len(hidden) > 0 {
 		return nil, err
 	}
-	rows, err := traceScores(ctx, r.tx, ListTraceScoresParams{
-		TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, TraceID: q.TraceID,
-	}, q.IncludeHistory)
-	if err != nil {
-		return nil, err
-	}
-	rows = slices.DeleteFunc(rows, func(s Score) bool { return !q.matches(s) || !page.covers(s) })
-	// The ids are canonical uuid text, so their order is the order of the database.
-	slices.SortFunc(rows, func(a, b Score) int {
-		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID, a.ID))
-	})
-	return rows[:min(len(rows), q.Limit+1)], nil
-}
-
-// matches applies the filters of the query to a score of the trace it names, as ListCurrentScores does.
-func (q ScoreQuery) matches(s Score) bool {
-	return (q.FieldID == "" || s.ConfigID == q.FieldID) && (q.Source == "" || s.Source == q.Source) &&
-		(q.Author == "" || s.AuthorKey == q.Author) &&
-		(q.MinValue == nil || (s.ValueNum != nil && *s.ValueNum >= *q.MinValue)) &&
-		(q.MaxValue == nil || (s.ValueNum != nil && *s.ValueNum <= *q.MaxValue))
-}
-
-// covers reports whether the score is in the window and after the position of the page.
-func (p pageRead) covers(s Score) bool {
-	if s.CreatedAt.Before(p.From) {
-		return false
-	}
-	return s.CreatedAt.Before(p.beforeAt) || (s.CreatedAt.Equal(p.beforeAt) && s.ID < p.beforeID)
+	p := ListTraceScoreKeysParams{TraceID: q.TraceID, History: q.IncludeHistory, PageLimit: wire.Int32(q.Limit + 1)}
+	p.TenantID, p.ProjectID, p.EnvironmentID = r.env.TenantID, r.env.ProjectID, r.env.EnvironmentID
+	p.FromTime, p.BeforeAt, p.BeforeID = page.From, page.beforeAt, page.beforeID
+	p.ConfigID, p.Source, p.Author = ptrx.NilIfZero(q.FieldID), ptrx.NilIfZero(q.Source), ptrx.NilIfZero(q.Author)
+	p.MinValue, p.MaxValue = q.MinValue, q.MaxValue
+	return traceScoreKeys(ctx, r.tx, p)
 }
 
 // DaySummary is the scores of one UTC day. Average is nil for a text field and a day with no score.

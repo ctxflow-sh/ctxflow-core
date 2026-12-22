@@ -269,8 +269,6 @@ type Claims struct {
 	Scopes                           []string
 }
 
-// PublicAddr reports whether addr is a public, routable address: none of the loopback, private, link-local,
-
 // MaxAge is the cache lifetime a response allows (Cache-Control max-age), or def when it names none.
 func MaxAge(cacheControl string, def time.Duration) time.Duration {
 	for part := range strings.SplitSeq(cacheControl, ",") {

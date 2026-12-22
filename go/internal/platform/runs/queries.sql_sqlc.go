@@ -10,6 +10,42 @@ import (
 	"time"
 )
 
+const claimStep = `-- name: ClaimStep :one
+UPDATE job_execution
+SET status = 'running', total = COALESCE($1, total), error = NULL,
+    started_at = COALESCE(started_at, now()), heartbeat_at = clock_timestamp()
+WHERE id = $2
+RETURNING heartbeat_at
+`
+
+type ClaimStepParams struct {
+	Total *int64
+	ID    string
+}
+
+// A step with external work reserves the execution for the length of that work, and renews the reservation while it
+// runs. The returned heartbeat identifies the claim: whoever claims, advances or fails the execution afterwards changes
+// it. The error of the attempt before is cleared: no retry is waiting while the claim is held.
+func (q *Queries) ClaimStep(ctx context.Context, arg ClaimStepParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, claimStep, arg.Total, arg.ID)
+	var heartbeat_at *time.Time
+	err := row.Scan(&heartbeat_at)
+	return heartbeat_at, err
+}
+
+const deleteQueuedStep = `-- name: DeleteQueuedStep :execrows
+DELETE FROM gue_jobs WHERE job_id = $1
+`
+
+// Removes the queue row that covers external work, in the transaction that saves its result.
+func (q *Queries) DeleteQueuedStep(ctx context.Context, jobID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteQueuedStep, jobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const executionScope = `-- name: ExecutionScope :one
 SELECT coalesce(s.tenant_id, '')::text AS tenant_id, coalesce(s.project_id, '')::text AS project_id, coalesce(s.environment_id, '')::text AS environment_id
 FROM ctxflow_job_execution_scope($1::text) AS s(tenant_id, project_id, environment_id)
@@ -315,6 +351,40 @@ func (q *Queries) LockExecution(ctx context.Context, id string) (JobExecution, e
 	return i, err
 }
 
+const markQueuedStep = `-- name: MarkQueuedStep :exec
+UPDATE gue_jobs SET error_count = ($1::bigint)::integer, last_error = $2 WHERE job_id = $3
+`
+
+type MarkQueuedStepParams struct {
+	ErrorCount int64
+	LastError  *string
+	JobID      string
+}
+
+// Sets the failures outside the step that a queue row counts (see maxQueueAttempts).
+func (q *Queries) MarkQueuedStep(ctx context.Context, arg MarkQueuedStepParams) error {
+	_, err := q.db.Exec(ctx, markQueuedStep, arg.ErrorCount, arg.LastError, arg.JobID)
+	return err
+}
+
+const nextClaimExpiry = `-- name: NextClaimExpiry :one
+SELECT run_at FROM gue_jobs WHERE queue = $1 AND priority = ($2::bigint)::smallint ORDER BY run_at LIMIT 1
+`
+
+type NextClaimExpiryParams struct {
+	Queue    string
+	Priority int64
+}
+
+// The earliest due time of a queued step that covers external work (by its priority, which the queue never rewrites);
+// no row when there is none.
+func (q *Queries) NextClaimExpiry(ctx context.Context, arg NextClaimExpiryParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, nextClaimExpiry, arg.Queue, arg.Priority)
+	var run_at time.Time
+	err := row.Scan(&run_at)
+	return run_at, err
+}
+
 const nextQueuedRun = `-- name: NextQueuedRun :one
 SELECT run_at FROM gue_jobs WHERE queue = $1 ORDER BY run_at LIMIT 1
 `
@@ -351,6 +421,22 @@ func (q *Queries) RecordFailure(ctx context.Context, arg RecordFailureParams) er
 		arg.Error,
 		arg.ID,
 	)
+	return err
+}
+
+const releaseQueuedStep = `-- name: ReleaseQueuedStep :exec
+UPDATE gue_jobs SET run_at = $1, error_count = ($2::bigint)::integer, last_error = NULL WHERE job_id = $3
+`
+
+type ReleaseQueuedStepParams struct {
+	RunAt      time.Time
+	ErrorCount int64
+	JobID      string
+}
+
+// Gives back the queue row of a step whose external work was interrupted: it is due again at once.
+func (q *Queries) ReleaseQueuedStep(ctx context.Context, arg ReleaseQueuedStepParams) error {
+	_, err := q.db.Exec(ctx, releaseQueuedStep, arg.RunAt, arg.ErrorCount, arg.JobID)
 	return err
 }
 

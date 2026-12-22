@@ -2672,6 +2672,33 @@ export type LimitExceededError = {
     status: 409;
 };
 
+export type LlmconnectionsConnectionBody = {
+    baseUrl: string;
+    createdAt: string;
+    id: string;
+    keyLast4: string;
+    keyState: 'set' | 'none' | 'needs_new_key';
+    lastUsedAt: string | null;
+    name: string;
+    provider: 'openai' | 'anthropic' | 'openai_compatible';
+};
+
+export type LlmconnectionsConnectionPatchBody = {
+    baseUrl?: string;
+    name?: string;
+};
+
+export type LlmconnectionsNewConnectionBody = {
+    baseUrl?: string;
+    name: string;
+    provider: 'openai' | 'anthropic' | 'openai_compatible';
+};
+
+export type LlmconnectionsTestBody = {
+    failure: 'needs_new_key' | 'key_rejected' | 'rate_limited' | 'timeout' | 'refused_address' | 'unavailable' | 'rejected' | null;
+    ok: boolean;
+};
+
 export type NoActiveOrganizationError = {
     code: 'NO_ACTIVE_ORGANIZATION';
     defined: true;
@@ -3310,6 +3337,19 @@ export type ValidationError = {
 export type ValidationIssue = {
     message: string;
     path: Array<string | number>;
+};
+
+export type LlmconnectionsConnectionPatchBodyWritable = {
+    apiKey?: string;
+    baseUrl?: string;
+    name?: string;
+};
+
+export type LlmconnectionsNewConnectionBodyWritable = {
+    apiKey?: string;
+    baseUrl?: string;
+    name: string;
+    provider: 'openai' | 'anthropic' | 'openai_compatible';
 };
 
 export type GetAccountDeleteImpactData = {
@@ -7059,6 +7099,144 @@ export type UpdateEnvironmentSettingsResponses = {
 };
 
 export type UpdateEnvironmentSettingsResponse = UpdateEnvironmentSettingsResponses[keyof UpdateEnvironmentSettingsResponses];
+
+export type ListLlmConnectionsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections';
+};
+
+export type ListLlmConnectionsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListLlmConnectionsError = ListLlmConnectionsErrors[keyof ListLlmConnectionsErrors];
+
+export type ListLlmConnectionsResponses = {
+    200: Array<LlmconnectionsConnectionBody>;
+};
+
+export type ListLlmConnectionsResponse = ListLlmConnectionsResponses[keyof ListLlmConnectionsResponses];
+
+export type CreateLlmConnectionData = {
+    body: LlmconnectionsNewConnectionBodyWritable;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections';
+};
+
+export type CreateLlmConnectionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateLlmConnectionError = CreateLlmConnectionErrors[keyof CreateLlmConnectionErrors];
+
+export type CreateLlmConnectionResponses = {
+    200: LlmconnectionsConnectionBody;
+};
+
+export type CreateLlmConnectionResponse = CreateLlmConnectionResponses[keyof CreateLlmConnectionResponses];
+
+export type DeleteLlmConnectionData = {
+    body?: never;
+    path: {
+        projectId: string;
+        connectionId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections/{connectionId}';
+};
+
+export type DeleteLlmConnectionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteLlmConnectionError = DeleteLlmConnectionErrors[keyof DeleteLlmConnectionErrors];
+
+export type DeleteLlmConnectionResponses = {
+    204: void;
+};
+
+export type DeleteLlmConnectionResponse = DeleteLlmConnectionResponses[keyof DeleteLlmConnectionResponses];
+
+export type UpdateLlmConnectionData = {
+    body: LlmconnectionsConnectionPatchBodyWritable;
+    path: {
+        projectId: string;
+        connectionId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections/{connectionId}';
+};
+
+export type UpdateLlmConnectionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateLlmConnectionError = UpdateLlmConnectionErrors[keyof UpdateLlmConnectionErrors];
+
+export type UpdateLlmConnectionResponses = {
+    200: LlmconnectionsConnectionBody;
+};
+
+export type UpdateLlmConnectionResponse = UpdateLlmConnectionResponses[keyof UpdateLlmConnectionResponses];
+
+export type TestLlmConnectionData = {
+    body?: never;
+    path: {
+        projectId: string;
+        connectionId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections/{connectionId}/test';
+};
+
+export type TestLlmConnectionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type TestLlmConnectionError = TestLlmConnectionErrors[keyof TestLlmConnectionErrors];
+
+export type TestLlmConnectionResponses = {
+    200: LlmconnectionsTestBody;
+};
+
+export type TestLlmConnectionResponse = TestLlmConnectionResponses[keyof TestLlmConnectionResponses];
 
 export type GetProjectPendingImpactData = {
     body?: never;

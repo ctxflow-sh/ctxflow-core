@@ -34,6 +34,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/llmconnections"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/mcp"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/oauth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
@@ -334,6 +335,8 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, err
 	}
+	llmconnections.Register(contract, llmconnections.NewService(pool,
+		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter))
 	purger := tenancy.purger
 	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, bg, activity)
 	if err != nil {

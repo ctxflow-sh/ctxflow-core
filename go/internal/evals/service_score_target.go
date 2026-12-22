@@ -20,8 +20,8 @@ const (
 // transaction of the caller. A trace with a pending erasure has none.
 func (s *Service) TraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string) (scoring.List, error) {
 	out := scoring.List{Items: []scoring.ScoreBody{}}
-	hidden, err := erasurePending(ctx, tx, env, []string{traceID})
-	if err != nil || hidden {
+	hidden, err := hiddenTraces(ctx, tx, env, []string{traceID})
+	if err != nil || len(hidden) > 0 {
 		return out, err
 	}
 	rows, truncated, err := newestTraceScores(ctx, tx, env, traceID, maxTraceScores, maxTraceScoreText)
