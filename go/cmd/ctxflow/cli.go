@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
+	"fmt"
 	"io"
 	"strings"
 
@@ -25,6 +27,21 @@ func printJSON(out io.Writer, v any) {
 		return
 	}
 	say(out, "%s\n", b)
+}
+
+// parseFlags parses args with fs, which has the flags of a subcommand, and adds -help and -h into help. Flag errors are
+// returned, not printed; an argument that is not a flag is an error.
+func parseFlags(fs *flag.FlagSet, args []string, help *bool) error {
+	fs.SetOutput(io.Discard)
+	fs.BoolVar(help, "help", false, "")
+	fs.BoolVar(help, "h", false, "")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	return nil
 }
 
 // appDatabaseURL is CTXFLOW_DATABASE_URL (the ctxflow_app role); an unset one is a coded invalid_config error.

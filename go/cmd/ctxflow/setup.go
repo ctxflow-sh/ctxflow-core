@@ -79,7 +79,6 @@ type setupArgs struct {
 func parseSetupArgs(args []string, getenv func(string) string) (setupArgs, error) {
 	var a setupArgs
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.email, "email", "", "")
 	fs.StringVar(&a.name, "name", defaultSetupName, "")
 	fs.StringVar(&a.password, "password", "", "")
@@ -87,13 +86,8 @@ func parseSetupArgs(args []string, getenv func(string) string) (setupArgs, error
 	fs.StringVar(&a.project, "project", defaultSetupProject, "")
 	fs.BoolVar(&a.sample, "sample", false, "")
 	fs.BoolVar(&a.json, "json", false, "")
-	fs.BoolVar(&a.help, "help", false, "")
-	fs.BoolVar(&a.help, "h", false, "")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args, &a.help); err != nil {
 		return a, err
-	}
-	if fs.NArg() > 0 {
-		return a, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
 	a.email, a.name = strings.ToLower(strings.TrimSpace(a.email)), strings.TrimSpace(a.name)
 	if a.email == "" {

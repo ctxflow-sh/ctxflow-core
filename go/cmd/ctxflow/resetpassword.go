@@ -39,16 +39,10 @@ type resetPasswordArgs struct {
 func parseResetPasswordArgs(args []string) (resetPasswordArgs, error) {
 	var a resetPasswordArgs
 	fs := flag.NewFlagSet("reset-password", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.email, "email", "", "")
 	fs.BoolVar(&a.json, "json", false, "")
-	fs.BoolVar(&a.help, "help", false, "")
-	fs.BoolVar(&a.help, "h", false, "")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args, &a.help); err != nil {
 		return a, err
-	}
-	if fs.NArg() > 0 {
-		return a, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
 	a.email = strings.ToLower(strings.TrimSpace(a.email))
 	return a, nil
