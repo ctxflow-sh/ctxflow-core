@@ -19,7 +19,7 @@ const (
 )
 
 // SecurityHeaders sets, on every response, the headers that keep the app out
-// of other sites' frames and pin HTTPS.
+// of other sites' frames and of search indexes, and pin HTTPS.
 func SecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -28,6 +28,9 @@ func SecurityHeaders(next http.Handler) http.Handler {
 		h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		// The app, the API and the sign-in pages are not search content. robots.txt lets crawlers fetch pages, so
+		// they see this header and drop the URLs.
+		h.Set("X-Robots-Tag", "noindex, nofollow")
 		next.ServeHTTP(w, r)
 	})
 }
