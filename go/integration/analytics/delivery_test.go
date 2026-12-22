@@ -35,10 +35,12 @@ type deliverySelection struct {
 
 // turnDelivery is what getTurn says about the delivery of a turn.
 type turnDelivery struct {
-	RetrievedItems int                 `json:"retrievedItems"`
-	DeliveredItems int                 `json:"deliveredItems"`
-	Selections     []deliverySelection `json:"selections"`
-	ToolCalls      []struct {
+	RetrievedItems    int                 `json:"retrievedItems"`
+	RetrievedComplete bool                `json:"retrievedComplete"`
+	DeliveredItems    int                 `json:"deliveredItems"`
+	DeliveredList     []deliveryItem      `json:"delivered"`
+	Selections        []deliverySelection `json:"selections"`
+	ToolCalls         []struct {
 		SpanRef      string         `json:"spanRef"`
 		ContextItems []deliveryItem `json:"contextItems"`
 	} `json:"toolCalls"`
@@ -47,8 +49,12 @@ type turnDelivery struct {
 // deliveryView is a turnDelivery with its tool calls keyed by span id and every list in a stable order.
 type deliveryView struct {
 	Retrieved, Delivered int
-	Selections           []deliverySelection
-	Calls                map[string][]deliveryItem
+	// Complete says that no step may have held more items than Retrieved counts.
+	Complete bool
+	// List is the delivered items of a turn with steps, in the order of the outputs that last passed them on.
+	List       []deliveryItem
+	Selections []deliverySelection
+	Calls      map[string][]deliveryItem
 }
 
 // deliveryRoot is the span label of the agent turn; the calls of a case are its children.
@@ -117,6 +123,7 @@ func openinferenceAlone() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 3, Delivered: 1,
+			Complete: true, List: items(delivered("a")),
 			Selections: []deliverySelection{
 				declaredStep(3, "rerank", "model-oi", 3, 1, leftOut("b", 3, "declared"), leftOut("c", 3, "declared")),
 			},
@@ -143,6 +150,7 @@ func stepsInSeries() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 4, Delivered: 1,
+			Complete: true, List: items(delivered("a")),
 			Selections: []deliverySelection{
 				declaredStep(3, "rerank", "model-r", 4, 3, d),
 				withReason(declaredStep(4, "select", "budget", 3, 1, b, c), "token budget"),
@@ -173,6 +181,7 @@ func parallelSearches() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 3, Delivered: 3,
+			Complete: true, List: items(delivered("a"), delivered("b"), delivered("c")),
 			Selections: []deliverySelection{declaredStep(4, "rerank", "model-r", 2, 1, delivered("b"))},
 			Calls: map[string][]deliveryItem{
 				harness.SpanOf(2): items(delivered("a"), delivered("b")),
@@ -198,6 +207,7 @@ func failedStep() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 2, Delivered: 2,
+			Complete: true, List: items(delivered("a"), delivered("b")),
 			Selections: []deliverySelection{{
 				ID: harness.SpanOf(3), Name: "broken", Kind: "select", Status: "error", Basis: "unknown",
 				Received: new(2), Discarded: items(), UnsureOrigins: []string{},
@@ -222,6 +232,7 @@ func retrievedAgain() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 2, Delivered: 2,
+			Complete: true, List: items(delivered("a"), delivered("b")),
 			Selections: []deliverySelection{declaredStep(3, "rerank", "model-r", 2, 1, delivered("b"))},
 			Calls: map[string][]deliveryItem{
 				harness.SpanOf(2): items(delivered("a"), delivered("b")),
@@ -244,6 +255,7 @@ func inferred() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 3, Delivered: 1,
+			Complete: true, List: items(delivered("a")),
 			Selections: []deliverySelection{inferredStep(3, "model-r", 1, nil, b, c)},
 			Calls: map[string][]deliveryItem{
 				harness.SpanOf(2): items(delivered("a"), b, c),
@@ -266,6 +278,7 @@ func inferredUnsure() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 4, Delivered: 3,
+			Complete: true, List: items(delivered("x"), delivered("y"), delivered("a")),
 			Selections: []deliverySelection{inferredStep(4, "model-r", 1, []int{3}, b)},
 			Calls: map[string][]deliveryItem{
 				harness.SpanOf(2): items(delivered("a"), b),
@@ -285,6 +298,7 @@ func noSearch() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 3, Delivered: 1,
+			Complete: true, List: items(delivered("a")),
 			Selections: []deliverySelection{declaredStep(2, "select", "pick", 3, 1, b, c)},
 			Calls:      map[string][]deliveryItem{harness.SpanOf(2): items(delivered("a"))},
 		},
@@ -311,6 +325,7 @@ func sourceRecords() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 2, Delivered: 1,
+			Complete: true, List: items(delivered("crm/r-1")),
 			Selections: []deliverySelection{declaredStep(3, "select", "pick", 2, 1, left)},
 			Calls: map[string][]deliveryItem{
 				harness.SpanOf(2): items(delivered("crm/r-1"), left),
@@ -328,6 +343,7 @@ func withoutSteps() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 3, Delivered: 3,
+			Complete: true, List: items(),
 			Selections: []deliverySelection{},
 			Calls: map[string][]deliveryItem{
 				harness.SpanOf(2): items(delivered("a"), delivered("b")),
@@ -356,7 +372,7 @@ func (d turnDelivery) view(environment, traceID string) deliveryView {
 		byRef(d.Selections[i].Discarded)
 		d.Selections[i].Status = strings.ToLower(d.Selections[i].Status)
 	}
-	return deliveryView{d.RetrievedItems, d.DeliveredItems, d.Selections, calls}
+	return deliveryView{d.RetrievedItems, d.DeliveredItems, d.RetrievedComplete, d.DeliveredList, d.Selections, calls}
 }
 
 func TestTurnDelivery(t *testing.T) {
