@@ -155,6 +155,7 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listCatalogDocuments", "/projects/{projectId}/catalog/documents", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listCatalogChunks", "/projects/{projectId}/catalog/chunks", true,
 			map[string]string{"projectId": ids.ProjectID, "source": "doc://a"}),
+		get("listScoreConfigs", "/projects/{projectId}/score-configs", true, map[string]string{"projectId": ids.ProjectID}),
 		adminOnly(get("listEndUserErasures", "/projects/{projectId}/end-users/erasures", false, map[string]string{"projectId": ids.ProjectID})),
 		{
 			OperationID: "searchEndUser", Method: http.MethodPost, Template: "/projects/{projectId}/end-users/search",
@@ -198,6 +199,9 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	alice := Find(t, conversations.Items, "conversation c-alice", func(c refItem) bool { return c.Key == "c-alice" })
 	trace := Find(t, traces.Items, "the trace of turn T2", func(tr refItem) bool { return tr.TraceID == ScenarioTraceID(chunkT2.n) })
 	nightly := Find(t, runs.Items, "pipeline run nightly", func(r refItem) bool { return r.Name == "nightly" })
+	// a score field, so that the read of the fields answers rows: the seeded project is inserted by SQL and has none
+	API(t, s, owner, http.MethodPost, ProjectsPath+"/"+chunkEnv.ProjectID+"/score-configs",
+		map[string]any{"name": "rating", "valueType": "like"}).RequireStatus(t, http.StatusOK)
 	// a verification that ended, for the reads of verifications: it ends before any test takes a snapshot
 	started := DecodeVerification(t, StartVerification(t, s, owner, chunkEnv.EnvironmentID), http.StatusAccepted)
 	verification, _ := WaitVerification(t, s, owner, chunkEnv.EnvironmentID, started.ID)
