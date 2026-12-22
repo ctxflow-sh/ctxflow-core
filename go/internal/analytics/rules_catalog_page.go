@@ -40,7 +40,7 @@ type CatalogChunk struct {
 	Kind    string `json:"kind"`
 	// FilteredOut is, of the turns Retrieved counts, those in which a selection step declared that it received the chunk
 	// and did not pass it on; only steps that report what they received are covered.
-	FilteredOut int `json:"filteredOut" doc:"Of the turns that retrieved counts, those in which a reranker, filter or decision step received the chunk and did not pass it on. Never more than retrieved. Turns without a recorded retrieval of the chunk do not count, nor do steps that do not report what they received."`
+	FilteredOut int `json:"filteredOut" doc:"Of the turns that retrieved counts, those in which a reranker, filter or decision step received the chunk and did not pass it on. Retrieved counts the turns in which a search or a step gave the chunk, and a discard counts only in those turns, so this is never more than retrieved. Steps that do not report what they received do not count."`
 	// FilteredMostlyBy is the name of the step that did it in most turns, ties by name; nil when none did.
 	FilteredMostlyBy *string `json:"filteredMostlyBy" nullable:"true" doc:"The step that filtered the chunk out in most turns, ties by name; null when it was never filtered out. A step with no selection name takes the name the turn view shows: its tool name, else its span name."`
 }

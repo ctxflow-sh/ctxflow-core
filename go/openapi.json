@@ -1075,7 +1075,7 @@
             ]
           },
           "filteredOut": {
-            "description": "Of the turns that retrieved counts, those in which a reranker, filter or decision step received the chunk and did not pass it on. Never more than retrieved. Turns without a recorded retrieval of the chunk do not count, nor do steps that do not report what they received.",
+            "description": "Of the turns that retrieved counts, those in which a reranker, filter or decision step received the chunk and did not pass it on. Retrieved counts the turns in which a search or a step gave the chunk, and a discard counts only in those turns, so this is never more than retrieved. Steps that do not report what they received do not count.",
             "type": "integer"
           },
           "itemRef": {
@@ -31655,7 +31655,7 @@
     },
     "/projects/{projectId}/catalog/chunks": {
       "get": {
-        "description": "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. `retrieved` counts a chunk once per turn that retrieved it from the document; `filteredOut` is how many of those turns had a reranker, filter or decision step that reported receiving it and did not pass it on, so turns without a recorded retrieval do not count. Never content.",
+        "description": "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. `retrieved` counts the turns in which a search or a step gave the chunk; a discard counts in `filteredOut` only in those turns, once per turn, when a reranker, filter or decision step reported receiving the chunk and did not pass it on. Never content.",
         "operationId": "listCatalogChunks",
         "parameters": [
           {

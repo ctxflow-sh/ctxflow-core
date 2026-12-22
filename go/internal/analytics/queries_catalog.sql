@@ -134,7 +134,8 @@ order by p.retrieved desc, p.key_hash;
 -- retrieved the chunk from counts for that one only; one that declares none, or one the turn did not retrieve it from,
 -- counts for every document the turn retrieved it from. The steps of a turn count whenever they were received.
 -- A step's items match as in the turn view (rules_delivery.go): an item known only by the hash of its text is the first
--- item of the turn with that hash and an id, and a step leaves out what none of its own rows passed on.
+-- item of the turn with that hash and an id (a failed step gives none), and a step leaves out what none of its own rows
+-- passed on.
 -- Narrow first: the rows of the page's chunks (span_document_item_idx), then the spans of the turns they are in. The
 -- matching inside a turn is done with window functions over one set: the planner cannot size these sets, and a join
 -- between them becomes a nested loop over all of them.
@@ -156,11 +157,12 @@ ret as materialized (
     and s.tool_kind is not null and s.received_at >= e.floor_at
     and s.received_at >= coalesce(sqlc.narg('from_at')::timestamptz, '-infinity') and s.received_at < coalesce(sqlc.narg('to_at')::timestamptz, 'infinity')),
 calls as materialized (
-  select c.id, t.environment_id, t.trace_id, c.span_id, c.tool_kind, c.step, c.at,
+  select c.id, t.environment_id, t.trace_id, c.span_id, c.tool_kind, c.step, c.at, c.failed,
     bool_or(coalesce(c.tool_kind in ('rerank', 'select'), false)) over (partition by t.environment_id, t.trace_id) as stepped
   from (select distinct environment_id, trace_id, floor_at from ret where source = @source::text) t
   cross join lateral (
     select distinct on (s.span_id) s.id, s.span_id, s.tool_kind, coalesce(s.started_at, s.ended_at) as at,
+      coalesce(s.tool_status, s.status) = 'error' as failed,
       coalesce(nullif(s.selection_name, ''), nullif(s.tool_name, ''), s.name) as step
     from span s
     where s.tenant_id = @tenant_id and s.project_id = @project_id and s.environment_id = t.environment_id
@@ -169,7 +171,8 @@ calls as materialized (
   where c.tool_kind is not null),
 items as materialized (
   select c.environment_id, c.trace_id, c.id as call_id, c.span_id, c.at, c.step,
-    coalesce(c.tool_kind in ('rerank', 'select'), false) as is_step, d.rank, d.item_ref, d.text_hash, d.dropped,
+    coalesce(c.tool_kind in ('rerank', 'select'), false) as is_step,
+    coalesce(c.tool_kind in ('rerank', 'select') and c.failed, false) as failed_step, d.rank, d.item_ref, d.text_hash, d.dropped,
     coalesce(d.declared ->> 'ctxflow.source_id', '') as source
   from calls c
   join span_document d on d.span_id = c.id and d.tenant_id = @tenant_id and d.project_id = @project_id
@@ -177,15 +180,15 @@ items as materialized (
   where c.stepped),
 facts as (
   select environment_id, trace_id, call_id, span_id, at, rank, step, is_step, item_ref, text_hash, dropped, source,
-    false as retrieval
+    false as retrieval, failed_step or item_ref = 'hash:' || text_hash as no_id
   from items
   union all
-  select environment_id, trace_id, null, null, null, null, null, false, item_ref, text_hash, false, source, true from ret),
+  select environment_id, trace_id, null, null, null, null, null, false, item_ref, text_hash, false, source, true, true from ret),
 named as (
   select f.*,
     case when f.item_ref = 'hash:' || f.text_hash
-      then first_value(f.item_ref) over (partition by f.environment_id, f.trace_id, f.text_hash
-        order by (f.item_ref = 'hash:' || f.text_hash), f.retrieval, f.at, f.span_id, f.rank)
+      then coalesce(first_value(case when not f.no_id then f.item_ref end) over (partition by f.environment_id, f.trace_id, f.text_hash
+        order by f.no_id, f.at, f.span_id, f.rank), f.item_ref)
       else f.item_ref end as ref
   from facts f),
 marked as (

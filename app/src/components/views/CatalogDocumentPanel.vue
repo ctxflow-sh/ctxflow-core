@@ -161,13 +161,15 @@ const conversations = (): RouteLocationRaw | null =>
                 >
                 <TableCell
                   :class="[CARD_CELL, CARD_LABELLED]"
-                  class="max-w-32 break-words whitespace-normal max-md:max-w-full"
+                  class="break-words whitespace-normal"
                   data-label="Filtered mostly by"
                   data-testid="chunk-filtered-by"
                 >
-                  <template v-if="c.filteredMostlyBy !== null">{{
-                    c.filteredMostlyBy
-                  }}</template>
+                  <span
+                    v-if="c.filteredMostlyBy !== null"
+                    class="md:inline-block md:w-28"
+                    >{{ c.filteredMostlyBy }}</span
+                  >
                   <template v-else
                     ><span aria-hidden="true">—</span
                     ><span class="sr-only">None</span></template
@@ -180,10 +182,9 @@ const conversations = (): RouteLocationRaw | null =>
             class="px-3.5 py-2 text-xs text-muted-foreground"
             data-testid="catalog-chunks-note"
           >
-            Both columns count a chunk once per turn. Filtered out counts, of
-            the turns that retrieved it, those where a step left it out. Turns
-            without a recorded search do not count, nor do steps that do not
-            report what they received.
+            Retrieved counts the turns in which a search or a step gave the
+            chunk. Filtered out counts only those turns where a step reports
+            that it received the chunk and left it out.
           </p>
         </template>
         <button
