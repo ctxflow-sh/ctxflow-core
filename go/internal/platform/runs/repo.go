@@ -140,3 +140,51 @@ func dueQueueRun(ctx context.Context, h db.Handle) (*time.Time, error) {
 	}
 	return &t, nil
 }
+
+// storeClaim reserves the execution for external work and returns the time that identifies the claim.
+func storeClaim(ctx context.Context, h db.Handle, id string, total *int64) (time.Time, error) {
+	at, err := New(db.Q(h)).ClaimStep(ctx, ClaimStepParams{ID: id, Total: total})
+	if err != nil {
+		return time.Time{}, fmt.Errorf("claim step: %w", err)
+	}
+	return *at, nil
+}
+
+// countQueuedFailures sets the failure count and the last error of a queue row.
+func countQueuedFailures(ctx context.Context, h db.Handle, jobID string, errorCount int, lastError string) error {
+	err := New(db.Q(h)).MarkQueuedStep(ctx, MarkQueuedStepParams{JobID: jobID, ErrorCount: int64(errorCount), LastError: &lastError})
+	if err != nil {
+		return fmt.Errorf("mark queued step: %w", err)
+	}
+	return nil
+}
+
+// requeueStep makes a queue row due now.
+func requeueStep(ctx context.Context, h db.Handle, jobID string, errorCount int) error {
+	err := New(db.Q(h)).ReleaseQueuedStep(ctx, ReleaseQueuedStepParams{JobID: jobID, ErrorCount: int64(errorCount), RunAt: time.Now()})
+	if err != nil {
+		return fmt.Errorf("release queued step: %w", err)
+	}
+	return nil
+}
+
+// dropQueuedStep removes a queue row; found is false when it was not there any more.
+func dropQueuedStep(ctx context.Context, h db.Handle, jobID string) (found bool, err error) {
+	n, err := New(db.Q(h)).DeleteQueuedStep(ctx, jobID)
+	if err != nil {
+		return false, fmt.Errorf("delete queued step: %w", err)
+	}
+	return n == 1, nil
+}
+
+// claimExpiry is the earliest due time of a queued row that covers external work, nil when there is none.
+func claimExpiry(ctx context.Context, h db.Handle) (*time.Time, error) {
+	t, err := New(db.Q(h)).NextClaimExpiry(ctx, NextClaimExpiryParams{Queue: queueName, Priority: int64(claimPriority)})
+	if errors.Is(err, db.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read next claim expiry: %w", err)
+	}
+	return &t, nil
+}

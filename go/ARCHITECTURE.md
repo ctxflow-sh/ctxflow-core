@@ -177,6 +177,17 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   All in the same transaction, so a process that dies loses nothing and repeats nothing. `platform/db` makes that possible:
   `Pool.SQL` is a `database/sql` view of the pool for gue, and `Capture` gives the tenant handles on the transaction gue
   began (`db/queue.go`).
+- **A step that waits on an external service** declares `External` (prepare, work, save) in place of `Step`, so that no
+  transaction or connection is held while it waits: gue's own transaction would otherwise stay idle for the whole call.
+  `prepare` commits with a _claim_: the current queue row is replaced by one due at the step timeout plus ten seconds,
+  and `heartbeat_at` identifies the claim. `work` runs after that commit and renews `heartbeat_at` while it runs. `save`
+  is one transaction that deletes the claim row, locks the execution and writes only when both are still the claim's
+  (`heartbeat_at` as this process wrote it, a commit that reported an error included); otherwise it rolls back. A process
+  that stops in between leaves the row, and the step runs again from the same cursor (an orderly shutdown makes it due at
+  once). While a claim row is pending, a process that looked at the queue keeps a timer for its expiry, so the step needs
+  no activity to come back. The claim row counts one failure outside the step, so work that never reaches its save
+  stops after eight tries. What `prepare` wrote stays committed, and external calls may be repeated. One worker takes the
+  steps of every kind, so a step stays short, external work included.
 - **Work runs on demand, never in the background by itself.** `Start` queues and kicks; `Runner.Boot` (server start)
   queues the first execution of each periodic kind and works the queue once; `Runner.Activity` is called with
   `trigger.Kick` on request activity and makes no query: it looks at an in-memory "a step may be due at T" mark that
