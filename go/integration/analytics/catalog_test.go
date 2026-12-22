@@ -245,7 +245,7 @@ func turnAt(n int, at time.Time, calls ...spanMaker) map[string]any {
 func filteredTraffic(from time.Time) []map[string]any {
 	gamma := func(kept string) spanMaker { return chooses("gamma", []string{"f5", "f6"}, kept) }
 	second := func(kept string) map[string]any {
-		return turnAt(2, from.Add(time.Millisecond), searches("f1"), chooses("yak", []string{"f1"}), gamma(kept))
+		return turnAt(2, from.Add(time.Millisecond), searches("f1", "f5", "f6"), chooses("yak", []string{"f1"}), gamma(kept))
 	}
 	reranker := func(o harness.SpanOptions) harness.OTLPSpan {
 		doc := func(id string) harness.RerankedDocument { return harness.RerankedDocument{ID: id, Score: 0.5} }
@@ -335,8 +335,8 @@ func (c *catalogSuite) filteredChunks(t *testing.T) {
 		"f2": {1, 1, "alpha"},
 		"f3": {1, 0, "null"},
 		"f4": {1, 0, "null"},
-		"f5": {1, 0, "null"},
-		"f6": {1, 1, "gamma"},
+		"f5": {2, 0, "null"},
+		"f6": {2, 1, "gamma"},
 		// Declared in turns where no search returned it: neither column counts them.
 		"f7": {1, 0, "null"},
 		"f8": {1, 1, "model-oi"},

@@ -95,8 +95,9 @@ func stepThatChose(declared bool, s harness.Selection) spanMaker {
 // unknown to the index (ghost) or with no id and no text, and a dropped record that was written again before the turn (r-2).
 func selectionTraffic(declared bool) []map[string]any {
 	search := func(o harness.SpanOptions) harness.OTLPSpan {
-		o.Attributes = []harness.KeyValue{harness.StringList("ctxflow.retrieval.item_metadata", []string{sourceOf("doc-a")})}
-		return harness.RetrievalSpan("search", o, []string{"c3"}, []string{chunkHash("c3")})
+		metadata := []string{sourceOf("doc-a"), sourceOf("doc-a")}
+		o.Attributes = []harness.KeyValue{harness.StringList("ctxflow.retrieval.item_metadata", metadata)}
+		return harness.RetrievalSpan("search", o, []string{"c3", "c2"}, []string{chunkHash("c3"), chunkHash("c2")})
 	}
 	read := func(o harness.SpanOptions) harness.OTLPSpan {
 		o.Attributes = []harness.KeyValue{
@@ -122,11 +123,14 @@ func selectionTraffic(declared bool) []map[string]any {
 			InputHashes:   []string{chunkHash("c1"), chunkHash("c3"), chunkHash("d2")},
 			InputMetadata: []string{sourceOf("doc-a"), sourceOf("doc-a"), titledSource},
 		})),
+		// The rerank leaves out c3 of the search: declared with its input, deduced from what it kept (c2) without it.
 		turnBody(1, "09:00:00", search, stepThatChose(declared, harness.Selection{
 			Kind: "rerank", Name: "model-r", Kept: []string{"c1", "c2"}, KeptScores: []float64{0.75, 0.5},
-			Input: []string{"c1", "c2", "d1", "d2", "ghost"}, InputScores: []float64{0.75, 0.5, 0.25, 0.125, 0.0625},
-			InputHashes:   []string{chunkHash("c1"), chunkHash("c2"), chunkHash("d1"), chunkHash("d2"), ""},
-			InputMetadata: []string{sourceOf("doc-a"), sourceOf("doc-a"), sourceOf("doc-old"), titledSource, sourceOf("doc-ghost")},
+			Input: []string{"c1", "c2", "c3", "d1", "d2", "ghost"}, InputScores: []float64{0.75, 0.5, 0.375, 0.25, 0.125, 0.0625},
+			InputHashes: []string{chunkHash("c1"), chunkHash("c2"), chunkHash("c3"), chunkHash("d1"), chunkHash("d2"), ""},
+			InputMetadata: []string{
+				sourceOf("doc-a"), sourceOf("doc-a"), sourceOf("doc-a"), sourceOf("doc-old"), titledSource, sourceOf("doc-ghost"),
+			},
 		})),
 		turnBody(2, "09:10:00", reranker),
 		turnBody(3, "09:20:00", read,
@@ -337,14 +341,14 @@ func TestDroppedItemsChangeNoFigure(t *testing.T) {
 	t.Run("mixed traffic", func(t *testing.T) {
 		declared := assertNoFigureChanges(t, s, "selection", selectionScenario{
 			traffic: selectionTraffic, turns: []int{1, 2, 3, 4, 5, 6},
-			delivered:    []itemAt{{1, 11, 0}, {1, 12, 0}, {1, 12, 1}, {2, 21, 0}, {3, 32, 0}},
+			delivered:    []itemAt{{1, 11, 0}, {1, 11, 1}, {1, 12, 0}, {1, 12, 1}, {2, 21, 0}, {3, 32, 0}},
 			droppedRanks: []itemAt{{1, 12, 2}, {2, 21, 1}, {3, 32, 2}, {4, 41, 0}, {5, 51, 1}, {6, 61, 0}},
-			droppedRows:  12,
+			droppedRows:  13,
 			// Turn 3 holds a step that received an item with no id and no text: it cannot be identified, so no figure counts it
 			// and it does not make the count incomplete.
 			complete: map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true, 6: true},
 			filtered: map[string]map[string]filtering{
-				"{project}/catalog/chunks?source=doc-a": {"c1": {1, "early-filter"}, "c3": {1, "early-filter"}},
+				"{project}/catalog/chunks?source=doc-a": {"c3": {1, "model-r"}},
 			},
 		})
 		t.Run("a dropped item and a record a select names are not retrievals or reads", declared.absoluteFigures)
