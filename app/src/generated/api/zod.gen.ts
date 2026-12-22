@@ -604,6 +604,14 @@ export const zAnalyticsFigureBodyRunDurationUnavailable = z.object({
     value: z.null()
 });
 
+export const zAnalyticsFigureBodySelectionStepListUnavailable = z.object({
+    docsPath: z.string().nullable(),
+    reason: z.string(),
+    status: z.literal('unavailable'),
+    unlockedBy: z.string().nullable(),
+    value: z.null()
+});
+
 export const zAnalyticsFreshnessDay = z.object({
     day: z.string(),
     known: z.int(),
@@ -1372,6 +1380,51 @@ export const zAnalyticsHealthDataBody = z.object({
     freshness: zAnalyticsFigureBodyFreshnessTrend,
     ingest: zAnalyticsHealthIngestBody,
     pipelines: zAnalyticsHealthPipelinesBody
+});
+
+export const zAnalyticsSelectionStepRow = z.object({
+    calls: z.int(),
+    callsWithoutInput: z.int(),
+    callsWithoutOutput: z.int(),
+    discarded: z.int(),
+    failedCalls: z.int(),
+    rate: z.number().nullable(),
+    reason: z.string().nullable(),
+    received: z.int(),
+    step: z.string()
+});
+
+export const zAnalyticsSelectionStepList = z.object({
+    items: z.array(zAnalyticsSelectionStepRow),
+    nextCursor: z.string().min(1).nullable()
+});
+
+export const zAnalyticsFigureBodySelectionStepListAvailable = z.object({
+    docsPath: z.null(),
+    reason: z.null(),
+    status: z.literal('available'),
+    unlockedBy: z.null(),
+    value: zAnalyticsSelectionStepList
+});
+
+export const zAnalyticsFigureBodySelectionStepListPartial = z.object({
+    docsPath: z.string().nullable(),
+    reason: z.string(),
+    status: z.literal('partial'),
+    unlockedBy: z.string().nullable(),
+    value: zAnalyticsSelectionStepList
+});
+
+export const zAnalyticsFigureBodySelectionStepList = z.union([
+    zAnalyticsFigureBodySelectionStepListAvailable,
+    zAnalyticsFigureBodySelectionStepListPartial,
+    zAnalyticsFigureBodySelectionStepListUnavailable
+]);
+
+export const zAnalyticsSelectionStepsBody = z.object({
+    environmentId: z.string(),
+    range: zAnalyticsAppliedRange,
+    result: zAnalyticsFigureBodySelectionStepList
 });
 
 export const zAnalyticsSignalCoverage = z.object({
@@ -4128,6 +4181,19 @@ export const zGetRecordsReadQuery = z.object({
 });
 
 export const zGetRecordsReadResponse = zAnalyticsRecordsRead;
+
+export const zGetSelectionStepsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetSelectionStepsQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50),
+    cursor: z.string().min(1).max(232).optional()
+});
+
+export const zGetSelectionStepsResponse = zAnalyticsSelectionStepsBody;
 
 export const zGetSourceFreshnessPath = z.object({
     environmentId: z.string().min(1)

@@ -905,6 +905,32 @@ export type AnalyticsFigureBodyRunDurationUnavailable = {
     value: null;
 };
 
+export type AnalyticsFigureBodySelectionStepList = AnalyticsFigureBodySelectionStepListAvailable | AnalyticsFigureBodySelectionStepListPartial | AnalyticsFigureBodySelectionStepListUnavailable;
+
+export type AnalyticsFigureBodySelectionStepListAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsSelectionStepList;
+};
+
+export type AnalyticsFigureBodySelectionStepListPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsSelectionStepList;
+};
+
+export type AnalyticsFigureBodySelectionStepListUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
 export type AnalyticsFreshnessDay = {
     day: string;
     known: number;
@@ -1568,6 +1594,29 @@ export type AnalyticsSelectionBody = {
     status: string | null;
     unsureOrigins: Array<string>;
     unsureOriginsTruncated: boolean;
+};
+
+export type AnalyticsSelectionStepList = {
+    items: Array<AnalyticsSelectionStepRow>;
+    nextCursor: string | null;
+};
+
+export type AnalyticsSelectionStepRow = {
+    calls: number;
+    callsWithoutInput: number;
+    callsWithoutOutput: number;
+    discarded: number;
+    failedCalls: number;
+    rate: number | null;
+    reason: string | null;
+    received: number;
+    step: string;
+};
+
+export type AnalyticsSelectionStepsBody = {
+    environmentId: string;
+    range: AnalyticsAppliedRange;
+    result: AnalyticsFigureBodySelectionStepList;
 };
 
 export type AnalyticsSignalCapabilityBody = {
@@ -4803,6 +4852,38 @@ export type GetRecordsReadResponses = {
 };
 
 export type GetRecordsReadResponse = GetRecordsReadResponses[keyof GetRecordsReadResponses];
+
+export type GetSelectionStepsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+        limit?: number;
+        cursor?: string;
+    };
+    url: '/environments/{environmentId}/data/selections';
+};
+
+export type GetSelectionStepsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetSelectionStepsError = GetSelectionStepsErrors[keyof GetSelectionStepsErrors];
+
+export type GetSelectionStepsResponses = {
+    200: AnalyticsSelectionStepsBody;
+};
+
+export type GetSelectionStepsResponse = GetSelectionStepsResponses[keyof GetSelectionStepsResponses];
 
 export type GetSourceFreshnessData = {
     body?: never;

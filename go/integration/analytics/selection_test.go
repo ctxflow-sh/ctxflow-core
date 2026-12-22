@@ -5,11 +5,16 @@ package analytics
 import (
 	"fmt"
 	"maps"
+	"math"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
@@ -626,5 +631,260 @@ func assertDiscardAlone(t *testing.T, s *harness.Server, d discardScenario) {
 			harness.Equal(t, "status of the plain read", want.Status, 200)
 			harness.Equal(t, "answer", got, want)
 		})
+	}
+}
+
+// stepRow is a row of GET .../data/selections.
+type stepRow struct {
+	Step               string   `json:"step"`
+	Reason             *string  `json:"reason"`
+	Calls              int      `json:"calls"`
+	FailedCalls        int      `json:"failedCalls"`
+	CallsWithoutInput  int      `json:"callsWithoutInput"`
+	CallsWithoutOutput int      `json:"callsWithoutOutput"`
+	Received           int      `json:"received"`
+	Discarded          int      `json:"discarded"`
+	Rate               *float64 `json:"rate"`
+}
+
+// stepsBody is GET .../data/selections.
+type stepsBody struct {
+	EnvironmentID string    `json:"environmentId"`
+	Range         viewRange `json:"range"`
+	Result        figureOf[struct {
+		Items      []stepRow `json:"items"`
+		NextCursor *string   `json:"nextCursor"`
+	}] `json:"result"`
+}
+
+// stepCall is one call of a selection step: n items received and the first kept of them passed on. A negative number
+// leaves that list out of the span.
+type stepCall struct {
+	name, reason   string
+	received, kept int
+	rerank, failed bool
+}
+
+// selection is the declaration of the call.
+func (c stepCall) selection() harness.Selection {
+	s := harness.Selection{Kind: "select", Name: c.name, Reason: c.reason}
+	if c.rerank {
+		s.Kind = "rerank"
+	}
+	if c.failed {
+		s.Status = "ERROR"
+	}
+	ids := func(n int) []string {
+		if n < 0 {
+			return nil
+		}
+		out := make([]string, n)
+		for i := range out {
+			out[i] = "item-" + strconv.Itoa(i)
+		}
+		return out
+	}
+	s.Input, s.Kept = ids(c.received), ids(c.kept)
+	return s
+}
+
+// stepCallsBody is the agent turn of the trace at the instant (RFC 3339) with the calls under it. The same trace and
+// instant give the same span ids, so a second body sends the spans again.
+func stepCallsBody(trace int, at string, calls ...stepCall) map[string]any {
+	spans := []harness.OTLPSpan{harness.AgentSpan("picker", harness.SpanOptions{Trace: trace, Span: 1, At: at, To: 5000})}
+	for i, c := range calls {
+		o := harness.SpanOptions{Trace: trace, Span: i + 2, Parent: 1, At: at, From: 100 * (i + 1), To: 100*(i+1) + 50, Failed: c.failed}
+		spans = append(spans, harness.SelectionSpan(o, c.selection()))
+	}
+	return harness.RequestBody("picker", spans...)
+}
+
+// stepWindow is the day of the traffic of the step figures.
+const stepWindow = "from=2026-12-15T00:00:00Z&to=2026-12-16T00:00:00Z"
+
+// stepSuite is the environment whose step figures are read, and the scopes around it that must not add to them.
+type stepSuite struct {
+	s                           *harness.Server
+	main, sibling, far, foreign dataAccount
+}
+
+func newStepSuite(t *testing.T) *stepSuite {
+	t.Helper()
+	x := &stepSuite{s: harness.StartServer(t), main: account(t, "steps-a"), foreign: account(t, "steps-b")}
+	x.sibling = dataAccount{harness.SeedEnvironment(t, x.main.tenant, "steps-sibling"), x.main.cred}
+	otherProject := x.main.tenant
+	otherProject.ProjectID = uuid.NewString()
+	harness.Exec(t, `insert into project (id, tenant_id, name, slug) values ($1, $2, 'other', 'other')`,
+		otherProject.ProjectID, otherProject.TenantID)
+	x.far = dataAccount{harness.SeedEnvironment(t, otherProject, "steps-far"), x.main.cred}
+
+	top2 := func(received, kept int) stepCall {
+		return stepCall{name: "model-r", reason: "top 2", received: received, kept: kept, rerank: true}
+	}
+	failed := func(c stepCall) stepCall {
+		c.failed = true
+		return c
+	}
+	harness.IngestAll(t, x.s, x.main.tenant.Secret,
+		stepCallsBody(1, selectionAt("09:00:00"),
+			top2(4, 2), top2(3, 3), failed(top2(6, 1)), failed(top2(-1, 1)), top2(-1, 2), top2(5, -1),
+			stepCall{name: "model-r", reason: "threshold", received: 2, kept: 1, rerank: true},
+			stepCall{name: "budget", reason: "tokens", received: 4, kept: 2},
+			stepCall{received: 2, kept: 0},
+			stepCall{received: 5, kept: 4, rerank: true},
+			stepCall{name: "keeps-all", received: 2, kept: 2},
+			stepCall{name: "blind", received: -1, kept: 1},
+			failed(stepCall{name: "broken", received: 3, kept: 1}),
+		),
+		// The same span twice: the second version is the one that counts.
+		stepCallsBody(2, selectionAt("10:00:00"), stepCall{name: "resent", received: 3, kept: 3}),
+		stepCallsBody(2, selectionAt("10:00:00"), stepCall{name: "resent", received: 3, kept: 1}),
+		// Five days before the others.
+		stepCallsBody(3, "2026-12-10T09:00:00Z", stepCall{name: "earlier", received: 2, kept: 1}),
+	)
+	for i, other := range []dataAccount{x.sibling, x.far, x.foreign} {
+		harness.IngestAll(t, x.s, other.tenant.Secret,
+			stepCallsBody(1, selectionAt("09:00:00"), top2(10+i, 1), stepCall{name: "elsewhere", received: 1, kept: 0}))
+	}
+	// The contract does not say whether the range is on the time of the span or of its receipt: with both equal, the
+	// figures mean the same under either.
+	for _, a := range []dataAccount{x.main, x.sibling, x.far, x.foreign} {
+		harness.AlignReceived(t, a.tenant.EnvironmentID)
+	}
+	return x
+}
+
+// read gets the steps of the account over the query: the rows with their rates rounded to 9 decimals.
+func (x *stepSuite) read(t *testing.T, a dataAccount, query string) []stepRow {
+	t.Helper()
+	out, _ := readData[stepsBody](t, x.s, a, "selections", query)
+	harness.Equal(t, "environmentId", out.EnvironmentID, a.tenant.EnvironmentID)
+	harness.Equal(t, "status", out.Result.Status, "available")
+	value := harness.Deref(t, out.Result.Value, "result value")
+	harness.Equal(t, "nextCursor", value.NextCursor, nil)
+	for i, row := range value.Items {
+		if row.Rate != nil {
+			value.Items[i].Rate = new(roundRate(*row.Rate))
+		}
+	}
+	return value.Items
+}
+
+func roundRate(rate float64) float64 { return math.Round(rate*1e9) / 1e9 }
+
+// byStep sorts the rows by step and reason, to compare them as a set.
+func byStep(rows []stepRow) []stepRow {
+	key := func(r stepRow) string {
+		if r.Reason == nil {
+			return r.Step
+		}
+		return r.Step + "/" + *r.Reason
+	}
+	out := slices.Clone(rows)
+	slices.SortFunc(out, func(a, b stepRow) int { return strings.Compare(key(a), key(b)) })
+	return out
+}
+
+// ratedRow is a row of calls that all reported both lists.
+func ratedRow(step string, received, discarded int) stepRow {
+	return stepRow{Step: step, Calls: 1, Received: received, Discarded: discarded, Rate: new(roundRate(float64(discarded) / float64(received)))}
+}
+
+func withStepReason(r stepRow, reason string) stepRow {
+	r.Reason = &reason
+	return r
+}
+
+// mainRated are the rows of the main environment that have a rate, highest rate first, then most received.
+func mainRated() []stepRow {
+	top2 := withStepReason(ratedRow("model-r", 7, 2), "top 2")
+	top2.Calls, top2.FailedCalls, top2.CallsWithoutInput, top2.CallsWithoutOutput = 4, 2, 1, 1
+	return []stepRow{
+		ratedRow("select", 2, 2),
+		ratedRow("resent", 3, 2),
+		withStepReason(ratedRow("budget", 4, 2), "tokens"),
+		withStepReason(ratedRow("model-r", 2, 1), "threshold"),
+		top2,
+		ratedRow("rerank", 5, 1),
+		ratedRow("keeps-all", 2, 0),
+	}
+}
+
+// mainUnrated are the rows of the main environment with nothing received, so no rate.
+func mainUnrated() []stepRow {
+	return []stepRow{
+		{Step: "blind", Calls: 1, CallsWithoutInput: 1},
+		{Step: "broken", FailedCalls: 1},
+	}
+}
+
+func TestSelectionStepFigures(t *testing.T) {
+	t.Parallel()
+	x := newStepSuite(t)
+	t.Run("one row per step and reason, with the figures of the calls of the range", x.figures)
+	t.Run("another environment, project or organization adds nothing", x.isolation)
+	t.Run("an environment of another organization answers 404", x.foreignEnvironment)
+	t.Run("the range decides which calls count, up to 30 days", x.ranges)
+	t.Run("without from and to the range is the last 24 hours", x.defaultRange)
+	t.Run("is unavailable, with a reason, when the range has no steps", x.unavailable)
+}
+
+func (x *stepSuite) figures(t *testing.T) {
+	rows := x.read(t, x.main, stepWindow)
+	rated := harness.Select(rows, func(r stepRow) bool { return r.Rate != nil })
+	unrated := harness.Select(rows, func(r stepRow) bool { return r.Rate == nil })
+	harness.Equal(t, "rows with a rate, in order", rated, mainRated())
+	harness.Equal(t, "rows without a rate", byStep(unrated), mainUnrated())
+}
+
+func (x *stepSuite) isolation(t *testing.T) {
+	for i, other := range []dataAccount{x.sibling, x.far, x.foreign} {
+		harness.Equal(t, "rows of scope "+strconv.Itoa(i), byStep(x.read(t, other, stepWindow)), []stepRow{
+			ratedRow("elsewhere", 1, 1),
+			withStepReason(ratedRow("model-r", 10+i, 9+i), "top 2"),
+		})
+	}
+}
+
+func (x *stepSuite) foreignEnvironment(t *testing.T) {
+	r := harness.Get(t, x.s, x.foreign.cred, x.main.dataPath("selections", stepWindow))
+	harness.AssertCode(t, r, http.StatusNotFound, "NOT_FOUND")
+}
+
+func (x *stepSuite) ranges(t *testing.T) {
+	want := byStep(append(append(mainRated(), mainUnrated()...), ratedRow("earlier", 2, 1)))
+	// exactly 30 days
+	harness.Equal(t, "rows of 30 days", byStep(x.read(t, x.main, "from=2026-11-16T00:00:00Z&to=2026-12-16T00:00:00Z")), want)
+	harness.Equal(t, "rows of the earlier day", x.read(t, x.main, "from=2026-12-10T00:00:00Z&to=2026-12-11T00:00:00Z"),
+		[]stepRow{ratedRow("earlier", 2, 1)})
+}
+
+func (x *stepSuite) defaultRange(t *testing.T) {
+	a := dataAccount{harness.SeedEnvironment(t, x.main.tenant, "steps-recent"), x.main.cred}
+	ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
+	harness.IngestAll(t, x.s, a.tenant.Secret,
+		stepCallsBody(1, ago(time.Hour), stepCall{name: "recent", received: 2, kept: 1}),
+		stepCallsBody(2, ago(48*time.Hour), stepCall{name: "old", received: 2, kept: 1}))
+	harness.AlignReceived(t, a.tenant.EnvironmentID)
+	harness.Equal(t, "rows", x.read(t, a, ""), []stepRow{ratedRow("recent", 2, 1)})
+	out, _ := readData[stepsBody](t, x.s, a, "selections", "")
+	harness.Equal(t, "range is the default", out.Range.Defaulted, true)
+}
+
+func (x *stepSuite) unavailable(t *testing.T) {
+	empty := dataAccount{harness.SeedEnvironment(t, x.main.tenant, "steps-empty"), x.main.cred}
+	for _, c := range []struct {
+		name  string
+		a     dataAccount
+		query string
+	}{
+		{"an environment without spans", empty, stepWindow},
+		{"a range without steps", x.main, "from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z"},
+	} {
+		out, _ := readData[stepsBody](t, x.s, c.a, "selections", c.query)
+		assertUnavailable(t, c.name, out.Result, "")
+		if reason := out.Result.Reason; reason == nil || *reason == "" {
+			t.Errorf("%s: no reason", c.name)
+		}
 	}
 }

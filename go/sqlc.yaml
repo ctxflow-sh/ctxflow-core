@@ -123,6 +123,7 @@ sql:
       - internal/analytics/queries_health.sql
       - internal/analytics/queries_catalog.sql
       - internal/analytics/queries_actions.sql
+      - internal/analytics/queries_selections.sql
     gen:
       go:
         <<: *gogen
