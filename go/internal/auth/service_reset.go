@@ -34,6 +34,21 @@ const (
 	verifyIdentifier    = "verify-email:"
 )
 
+// Refusals of IssueOperatorReset that the caller tells apart.
+var (
+	// ErrUserNotFound is a reset asked for an email that has no user.
+	ErrUserNotFound = errors.New("auth: no user with that email")
+	// ErrNoPassword is a reset asked for a user that has no password.
+	ErrNoPassword = errors.New("auth: the user has no password")
+)
+
+// OperatorReset is a reset link an operator hands over.
+type OperatorReset struct {
+	Email     string
+	Link      string
+	ExpiresAt time.Time
+}
+
 var errResetToken = failure(400, "INVALID_TOKEN", "Invalid token")
 
 // resetRecord is the value of a reset verification row.
@@ -87,6 +102,33 @@ func (s *Accounts) IssuePasswordReset(ctx context.Context, userID string, channe
 		return "", err
 	}
 	return s.cfg.BaseURL + "/reset-password?token=" + token, nil
+}
+
+// IssueOperatorReset issues a reset link for the user with this email on behalf of an operator (the CLI). The link
+// does not prove the mailbox. It returns ErrUserNotFound or ErrNoPassword when there is nothing to reset.
+func (s *Accounts) IssueOperatorReset(ctx context.Context, email string) (OperatorReset, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	var user User
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		var err error
+		user, err = userByEmail(ctx, tx, email)
+		return err
+	})
+	if errors.Is(err, errGone) {
+		return OperatorReset{}, ErrUserNotFound
+	}
+	if err != nil {
+		return OperatorReset{}, err
+	}
+	issuedAt := s.now()
+	link, err := s.IssuePasswordReset(ctx, user.ID, ResetChannelOperator)
+	if errors.Is(err, errNoCredential) {
+		return OperatorReset{}, ErrNoPassword
+	}
+	if err != nil {
+		return OperatorReset{}, err
+	}
+	return OperatorReset{Email: user.Email, Link: link, ExpiresAt: issuedAt.Add(resetTokenLifetime).UTC()}, nil
 }
 
 // RequestPasswordReset mails a reset link when the email belongs to a user that has a password. It answers the

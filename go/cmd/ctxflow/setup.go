@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -406,37 +405,20 @@ func (e *codedError) Unwrap() error { return e.err }
 
 func coded(code string, err error) error { return &codedError{code: code, err: err} }
 
-// checkPasswordEnabled refuses when the server's sign-in methods (CTXFLOW_AUTH_METHODS, parsed like the server does)
-// leave out the password: the admin password would not sign in.
-func checkPasswordEnabled(getenv func(string) string) error {
-	methods, err := auth.ParseMethods(getenv("CTXFLOW_AUTH_METHODS"), false)
-	if err != nil {
-		return coded(codeInvalidConfig, err)
-	}
-	if !methods.Has(auth.MethodPassword) {
-		return coded(codePasswordDisabled, errors.New("CTXFLOW_AUTH_METHODS does not include password: the admin password could not sign in. Nothing was changed"))
-	}
-	return nil
-}
-
 // executeSetup checks the environment, opens the database and runs the steps. Its error is coded.
 func executeSetup(ctx context.Context, a setupArgs, base string, getenv func(string) string, result *setupOutput) error {
-	dbURL := strings.TrimSpace(getenv(databaseURLVar))
-	if dbURL == "" {
-		return coded(codeInvalidConfig, errors.New(databaseURLVar+" is not set (Postgres URL of the ctxflow_app role)"))
-	}
-	if err := checkPasswordEnabled(getenv); err != nil {
+	dbURL, err := appDatabaseURL(getenv)
+	if err != nil {
 		return err
 	}
-	pool, err := db.Open(ctx, db.Config{URL: dbURL})
+	if err := checkPasswordEnabled(getenv, "the admin password could not sign in. Nothing was changed"); err != nil {
+		return err
+	}
+	pool, err := openAppDatabase(ctx, dbURL)
 	if err != nil {
-		return redactedError(coded(codeConnectionFailed, err), dbURL)
+		return err
 	}
 	defer pool.Close()
-	// The pool connects on first use: ping now, so a database that cannot be reached is a connection failure.
-	if err := pool.Ping(ctx); err != nil {
-		return redactedError(coded(codeConnectionFailed, err), dbURL)
-	}
 	if a.password == "" {
 		if a.password, err = randomPassword(); err != nil {
 			return coded(codeStepFailed, err)
@@ -552,25 +534,12 @@ func isAlreadySetUp(err error) bool {
 	return errors.As(err, &de) && de.Code == apierr.AlreadySetUp
 }
 
-// setupFailureOut is the JSON object of a setup that created nothing.
-type setupFailureOut struct {
-	Error string `json:"error"`
-	Code  string `json:"code"`
-}
-
 func printSetupJSON(result *setupOutput, out io.Writer) {
-	var b []byte
-	var err error
 	if result.Admin.ID == "" {
-		b, err = json.MarshalIndent(setupFailureOut{Error: result.Error, Code: result.Code}, "", "  ")
-	} else {
-		b, err = json.MarshalIndent(result, "", "  ")
-	}
-	if err != nil {
-		say(out, "{\"error\":%q,\"code\":%q}\n", err.Error(), codeStepFailed)
+		printJSON(out, failureOut{Error: result.Error, Code: result.Code})
 		return
 	}
-	say(out, "%s\n", b)
+	printJSON(out, result)
 }
 
 func printSetupText(r *setupOutput, out io.Writer) {

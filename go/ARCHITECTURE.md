@@ -5,7 +5,8 @@ This file covers how the Go code is laid out and which rules the linters enforce
 ## Structure
 
 ```
-cmd/ctxflow/                 the binary (subcommands `serve`, `migrate`, `sweep`, `span rebuild`, `oauth-client`, `openapi`)
+cmd/ctxflow/                 the binary (subcommands `serve`, `openapi`, `migrate`, `sweep`, `span rebuild`, `oauth-client`, `setup`,
+                             `reset-password`, `bootstrap-roles`, `help`)
 internal/<module>/           one package per domain module
     service.go               use case: business rules, unit of work
     repo.go                  all database I/O of the module
