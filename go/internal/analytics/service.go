@@ -56,7 +56,7 @@ func invalidCursor() error {
 // per day and lag from the source, over `r`.
 func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environmentID string, r Range) (out IndexHealth, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
+		if err := tx.SetLocal(ctx, db.JIT(false), db.WorkMem(64)); err != nil {
 			return err
 		}
 		pipeline, err := loadPipelineWins(ctx, tx, env)

@@ -5,7 +5,7 @@ const (
 	idModeDeterministic = "deterministic"
 	idModeUnknown       = "unknown"
 
-	nothingReingested = "Nothing was re-ingested unchanged in this range: no chunk text of a source version was written again."
+	nothingReingested = "Nothing was re-ingested unchanged in this range: no chunk text of a source version was written again with the same id mode."
 	nothingOfIDMode   = "No source version was re-ingested unchanged with this id mode in this range."
 	noTextHashes      = "Text hashes are needed: the chunks of the re-ingested versions carry none, so it cannot be told which chunk kept its id."
 	textHashUnlock    = "ctxflow.chunks.text_hashes on the index writes (the ctxflow SDK sends them)"
