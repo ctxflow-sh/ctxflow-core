@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -17,7 +18,8 @@ import (
 // delivered when at least one of its occurrences is not consumed; otherwise it is discarded, by the last step that
 // consumed it, or, when none of its occurrences is in the turn, by the last step that received it. Delivered says
 // nothing of what the model did with the item, or of whether it is in the prompt. The turn counts every item that a span
-// held (returned, received or passed on), a failed step adding none; one that no output passed on is not delivered.
+// held (returned, received or passed on); one that no output passed on is not delivered. A failed step has no
+// occurrences and adds none, and an item with neither an id nor a text hash cannot be identified and is not counted.
 //
 // Precedes. A span precedes another when it is its descendant in the parent chain, unless the ancestor ended more than a
 // millisecond before the descendant started. Else, when only one of the two ended by the start of the other, that one
@@ -43,7 +45,8 @@ import (
 //   - two reranks that run one after the other, each on its own search, after both searches ended, are read as a series:
 //     what the first kept and the second also received is taken as passed from the first to the second;
 //   - a load by id of the same items between a rerank and a later step is taken as where that step got them, so the
-//     rerank's output of them stays delivered.
+//     rerank's output of them stays delivered;
+//   - a step whose parent is a search, started within a millisecond of the search's end, is read as nested in it.
 //
 // What a step received is declared when it kept its input rows (kept and left out). A step that did not declare it but
 // says what it kept is inferred, when at least one origin can be decided: the sources are chosen in the same way with the
@@ -51,14 +54,19 @@ import (
 // the output were left out. A preceding span that is no origin stays as it was, and the step is unsure about it.
 // Inference is computed here, at read, and never stored.
 //
-// A failed step, and a step that did not say what it kept, consume nothing. Pure.
+// A failed step, and a step that did not say what it kept, consume nothing. A failed step does not make the count
+// incomplete: what it received was returned before it. Pure.
 
 // clockOverlap is the clock error that is tolerated: how far a span may run past the start of a later one, or an ancestor
 // may seem to have ended before a descendant started.
 const clockOverlap = time.Millisecond
 
-// hashRefPrefix starts the ref of an item that has a text hash and no id.
-const hashRefPrefix = "hash:"
+// hashRefPrefix starts the ref of an item that has a text hash and no id, unidentifiedRefPrefix that of an item that
+// has neither.
+const (
+	hashRefPrefix         = "hash:"
+	unidentifiedRefPrefix = "unverifiable:"
+)
 
 // The states of an item and the bases of what a step received.
 const (
@@ -72,6 +80,9 @@ const (
 
 // itemKey is what two items match by.
 type itemKey struct{ Kind, Ref string }
+
+// unidentified is whether the item has neither an id nor a text hash, so it cannot be matched.
+func (k itemKey) unidentified() bool { return strings.HasPrefix(k.Ref, unidentifiedRefPrefix) }
 
 // deliveryRow is one item of a span: passed on, or (on a selection step) received and left out.
 type deliveryRow struct {
@@ -185,6 +196,9 @@ type deliveryRun struct {
 	applied            []*deliverySpan
 	consumer, receiver map[itemKey]itemDelivery
 }
+
+// failedStep is whether the span is a step that failed: its rows are no output.
+func (s *deliverySpan) failedStep() bool { return s.Step && s.Failed }
 
 // compareSpans is the deterministic order of spans: start (none last), then span id.
 func compareSpans(a, b *deliverySpan) int {
@@ -317,7 +331,7 @@ func newDeliveryRun(spans []deliverySpan) *deliveryRun {
 	run.nameByHash()
 	for _, s := range run.spans {
 		for i, row := range s.Rows {
-			if row.Dropped {
+			if row.Dropped || s.failedStep() {
 				continue
 			}
 			key := run.result.canonical(row.Key)
@@ -352,7 +366,7 @@ func (r *deliveryRun) idsByHash() map[hashed]itemKey {
 	ids := map[hashed]itemKey{}
 	for _, s := range r.spans {
 		for i, row := range s.Rows {
-			if row.TextHash == nil || row.byHashOnly() {
+			if row.TextHash == nil || row.byHashOnly() || s.failedStep() {
 				continue
 			}
 			at := hashed{row.Key.Kind, *row.TextHash}
@@ -444,16 +458,16 @@ func (r *deliveryRun) apply(s *deliverySpan) stepOutcome {
 	case len(kept) > 0:
 		r.inferred(s, kept, &out)
 	}
-	if out.Basis == basisUnknown || out.Basis == basisInferred && !r.allEarlier(s, kept) {
+	if !s.Failed && (out.Basis == basisUnknown || out.Basis == basisInferred && !r.allEarlier(s, kept)) {
 		r.result.Complete = false
 	}
 	return out
 }
 
-// allEarlier is whether every one of these items is in the output of a span that precedes the step.
+// allEarlier is whether every one of these items that can be identified is in the output of a span that precedes the step.
 func (r *deliveryRun) allEarlier(step *deliverySpan, items map[itemKey]bool) bool {
 	for key := range items {
-		if !slices.ContainsFunc(r.byKey[key], func(o *occurrence) bool { return precedes(o.span, step) }) {
+		if !key.unidentified() && !slices.ContainsFunc(r.byKey[key], func(o *occurrence) bool { return precedes(o.span, step) }) {
 			return false
 		}
 	}
@@ -542,16 +556,18 @@ type tally struct {
 	spans           map[string]*deliverySpan
 }
 
-// count fills the items the turn held and lists the delivered ones. A failed step adds none.
+// count fills the items the turn held and lists the delivered ones. A failed step and an unidentified item add none.
 func (r *deliveryRun) count() {
 	t := tally{held: map[itemKey]bool{}, returned: map[itemKey]rowRef{}, after: map[itemKey]rowRef{}, at: map[itemKey]place{}, spans: map[string]*deliverySpan{}}
 	for output, s := range r.applied {
 		t.spans[s.SpanID] = s
-		if s.Step && s.Failed {
+		if s.failedStep() {
 			continue
 		}
 		for _, row := range s.Rows {
-			t.held[r.result.canonical(row.Key)] = true
+			if key := r.result.canonical(row.Key); !key.unidentified() {
+				t.held[key] = true
+			}
 		}
 		r.passedOn(&t, s, output)
 	}
