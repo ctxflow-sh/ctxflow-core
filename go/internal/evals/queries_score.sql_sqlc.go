@@ -10,90 +10,6 @@ import (
 	"time"
 )
 
-const anyErasurePending = `-- name: AnyErasurePending :one
-SELECT EXISTS (
-    SELECT 1 FROM end_user_erasure_trace
-    WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
-      AND trace_id = ANY($4::text[])
-) AS found
-`
-
-type AnyErasurePendingParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	TraceIds      []string
-}
-
-// True when a pending erasure request hides one of the traces.
-func (q *Queries) AnyErasurePending(ctx context.Context, arg AnyErasurePendingParams) (bool, error) {
-	row := q.db.QueryRow(ctx, anyErasurePending,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.TraceIds,
-	)
-	var found bool
-	err := row.Scan(&found)
-	return found, err
-}
-
-const currentScore = `-- name: CurrentScore :one
-SELECT id, tenant_id, project_id, environment_id, config_id, trace_id, span_id, item_ref, value_num, value_text, source, author_key, evaluator_run_id, comment, text_expired_at, created_at, superseded_at
-FROM score
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
-  AND trace_id = $4 AND span_id = $5 AND item_ref = $6 AND config_id = $7
-  AND source = $8 AND author_key = $9 AND superseded_at IS NULL
-`
-
-type CurrentScoreParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	TraceID       string
-	SpanID        string
-	ItemRef       string
-	ConfigID      string
-	Source        string
-	AuthorKey     string
-}
-
-// The current score of one target, field, source and author (at most one: score_current_uq).
-func (q *Queries) CurrentScore(ctx context.Context, arg CurrentScoreParams) (Score, error) {
-	row := q.db.QueryRow(ctx, currentScore,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.TraceID,
-		arg.SpanID,
-		arg.ItemRef,
-		arg.ConfigID,
-		arg.Source,
-		arg.AuthorKey,
-	)
-	var i Score
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.ProjectID,
-		&i.EnvironmentID,
-		&i.ConfigID,
-		&i.TraceID,
-		&i.SpanID,
-		&i.ItemRef,
-		&i.ValueNum,
-		&i.ValueText,
-		&i.Source,
-		&i.AuthorKey,
-		&i.EvaluatorRunID,
-		&i.Comment,
-		&i.TextExpiredAt,
-		&i.CreatedAt,
-		&i.SupersededAt,
-	)
-	return i, err
-}
-
 const deleteCurrentScore = `-- name: DeleteCurrentScore :execrows
 DELETE FROM score
 WHERE tenant_id = $1 AND project_id = $2 AND id = $3 AND superseded_at IS NULL
@@ -150,77 +66,47 @@ func (q *Queries) DeleteSupersededScores(ctx context.Context, arg DeleteSupersed
 	return result.RowsAffected(), nil
 }
 
-const insertScore = `-- name: InsertScore :one
+const insertNewScores = `-- name: InsertNewScores :exec
 INSERT INTO score (id, tenant_id, project_id, environment_id, config_id, trace_id, span_id, item_ref, value_num,
                    value_text, source, author_key, evaluator_run_id, comment, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-        $9, $10, $11, $12, $13,
-        $14, clock_timestamp())
-RETURNING id, tenant_id, project_id, environment_id, config_id, trace_id, span_id, item_ref, value_num, value_text, source, author_key, evaluator_run_id, comment, text_expired_at, created_at, superseded_at
+SELECT i.id, $1, $2, $3, i.config_id, i.trace_id, i.span_id, i.item_ref, i.value_num,
+       i.value_text, $4, $5, $6, i.comment, clock_timestamp()
+FROM jsonb_to_recordset($7::jsonb)
+    AS i(id uuid, trace_id text, span_id text, item_ref text, config_id text, value_num float8, value_text text, comment text)
+ON CONFLICT (tenant_id, project_id, environment_id, trace_id, span_id, item_ref, config_id, source, author_key)
+    WHERE superseded_at IS NULL DO NOTHING
 `
 
-type InsertScoreParams struct {
-	ID             string
+type InsertNewScoresParams struct {
 	TenantID       string
 	ProjectID      string
 	EnvironmentID  string
-	ConfigID       string
-	TraceID        string
-	SpanID         string
-	ItemRef        string
-	ValueNum       *float64
-	ValueText      *string
 	Source         string
 	AuthorKey      string
 	EvaluatorRunID *string
-	Comment        *string
+	Scores         []byte
 }
 
-func (q *Queries) InsertScore(ctx context.Context, arg InsertScoreParams) (Score, error) {
-	row := q.db.QueryRow(ctx, insertScore,
-		arg.ID,
+// Inserts the entries of the batch that have no current score: the new keys and the ones just replaced.
+func (q *Queries) InsertNewScores(ctx context.Context, arg InsertNewScoresParams) error {
+	_, err := q.db.Exec(ctx, insertNewScores,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.ConfigID,
-		arg.TraceID,
-		arg.SpanID,
-		arg.ItemRef,
-		arg.ValueNum,
-		arg.ValueText,
 		arg.Source,
 		arg.AuthorKey,
 		arg.EvaluatorRunID,
-		arg.Comment,
+		arg.Scores,
 	)
-	var i Score
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.ProjectID,
-		&i.EnvironmentID,
-		&i.ConfigID,
-		&i.TraceID,
-		&i.SpanID,
-		&i.ItemRef,
-		&i.ValueNum,
-		&i.ValueText,
-		&i.Source,
-		&i.AuthorKey,
-		&i.EvaluatorRunID,
-		&i.Comment,
-		&i.TextExpiredAt,
-		&i.CreatedAt,
-		&i.SupersededAt,
-	)
-	return i, err
+	return err
 }
 
-const listCurrentScores = `-- name: ListCurrentScores :many
-SELECT s.id, s.tenant_id, s.project_id, s.environment_id, s.config_id, s.trace_id, s.span_id, s.item_ref, s.value_num, s.value_text, s.source, s.author_key, s.evaluator_run_id, s.comment, s.text_expired_at, s.created_at, s.superseded_at
+const listCurrentScoreKeys = `-- name: ListCurrentScoreKeys :many
+SELECT s.id, s.created_at, s.text_bytes
 FROM score_config c
 CROSS JOIN LATERAL (
-    SELECT sc.id, sc.tenant_id, sc.project_id, sc.environment_id, sc.config_id, sc.trace_id, sc.span_id, sc.item_ref, sc.value_num, sc.value_text, sc.source, sc.author_key, sc.evaluator_run_id, sc.comment, sc.text_expired_at, sc.created_at, sc.superseded_at
+    SELECT sc.id, sc.created_at,
+           (coalesce(octet_length(sc.value_text), 0) + coalesce(octet_length(sc.comment), 0))::int AS text_bytes
     FROM score sc
     WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
       AND sc.config_id = c.id AND sc.superseded_at IS NULL
@@ -243,7 +129,7 @@ ORDER BY s.created_at DESC, s.id DESC
 LIMIT $11::int
 `
 
-type ListCurrentScoresParams struct {
+type ListCurrentScoreKeysParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
@@ -258,11 +144,17 @@ type ListCurrentScoresParams struct {
 	ConfigID      *string
 }
 
-// A keyset page of the current scores, newest first. Each field gives at most one page of its own index range
-// (score_config_created_idx) and the pages are merged, so no more rows are read than the fields times the page. The
-// position is (before_at, before_id): the first page passes the end of the window and the zero uuid.
-func (q *Queries) ListCurrentScores(ctx context.Context, arg ListCurrentScoresParams) ([]Score, error) {
-	rows, err := q.db.Query(ctx, listCurrentScores,
+type ListCurrentScoreKeysRow struct {
+	ID        string
+	CreatedAt time.Time
+	TextBytes int32
+}
+
+// A keyset page of the current scores, newest first, without their texts. Each field gives at most one page of its own
+// index range (score_config_created_idx) and the pages are merged, so no more rows are read than the fields times the
+// page. The position is (before_at, before_id): the first page passes the end of the window and the zero uuid.
+func (q *Queries) ListCurrentScoreKeys(ctx context.Context, arg ListCurrentScoreKeysParams) ([]ListCurrentScoreKeysRow, error) {
+	rows, err := q.db.Query(ctx, listCurrentScoreKeys,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -280,28 +172,10 @@ func (q *Queries) ListCurrentScores(ctx context.Context, arg ListCurrentScoresPa
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Score
+	var items []ListCurrentScoreKeysRow
 	for rows.Next() {
-		var i Score
-		if err := rows.Scan(
-			&i.ID,
-			&i.TenantID,
-			&i.ProjectID,
-			&i.EnvironmentID,
-			&i.ConfigID,
-			&i.TraceID,
-			&i.SpanID,
-			&i.ItemRef,
-			&i.ValueNum,
-			&i.ValueText,
-			&i.Source,
-			&i.AuthorKey,
-			&i.EvaluatorRunID,
-			&i.Comment,
-			&i.TextExpiredAt,
-			&i.CreatedAt,
-			&i.SupersededAt,
-		); err != nil {
+		var i ListCurrentScoreKeysRow
+		if err := rows.Scan(&i.ID, &i.CreatedAt, &i.TextBytes); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -312,56 +186,72 @@ func (q *Queries) ListCurrentScores(ctx context.Context, arg ListCurrentScoresPa
 	return items, nil
 }
 
-const listTraceScores = `-- name: ListTraceScores :many
-SELECT id, tenant_id, project_id, environment_id, config_id, trace_id, span_id, item_ref, value_num, value_text, source, author_key, evaluator_run_id, comment, text_expired_at, created_at, superseded_at
-FROM score
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
-  AND trace_id = $4 AND (superseded_at IS NOT NULL) = $5::boolean
+const listTraceScoreKeys = `-- name: ListTraceScoreKeys :many
+SELECT sc.id, sc.created_at,
+       (coalesce(octet_length(sc.value_text), 0) + coalesce(octet_length(sc.comment), 0))::int AS text_bytes
+FROM score sc
+WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
+  AND sc.trace_id = $4 AND (sc.superseded_at IS NULL OR $5::boolean)
+  AND sc.created_at >= $6 AND (sc.created_at, sc.id) < ($7::timestamptz, $8::uuid)
+  AND ($9::text IS NULL OR sc.config_id = $9)
+  AND ($10::text IS NULL OR sc.source = $10)
+  AND ($11::text IS NULL OR sc.author_key = $11)
+  AND ($12::float8 IS NULL OR sc.value_num >= $12)
+  AND ($13::float8 IS NULL OR sc.value_num <= $13)
+ORDER BY sc.created_at DESC, sc.id DESC
+LIMIT $14::int
 `
 
-type ListTraceScoresParams struct {
+type ListTraceScoreKeysParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
 	TraceID       string
-	Superseded    bool
+	History       bool
+	FromTime      time.Time
+	BeforeAt      time.Time
+	BeforeID      string
+	ConfigID      *string
+	Source        *string
+	Author        *string
+	MinValue      *float64
+	MaxValue      *float64
+	PageLimit     int32
 }
 
-// Every current score of one trace, or every replaced one, narrowed by the trace; the reader filters and pages them.
-func (q *Queries) ListTraceScores(ctx context.Context, arg ListTraceScoresParams) ([]Score, error) {
-	rows, err := q.db.Query(ctx, listTraceScores,
+type ListTraceScoreKeysRow struct {
+	ID        string
+	CreatedAt time.Time
+	TextBytes int32
+}
+
+// The same page for one trace; with history, of the replaced versions too. Without it the trace narrows on
+// score_current_uq; the replaced versions have no index by trace.
+func (q *Queries) ListTraceScoreKeys(ctx context.Context, arg ListTraceScoreKeysParams) ([]ListTraceScoreKeysRow, error) {
+	rows, err := q.db.Query(ctx, listTraceScoreKeys,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.TraceID,
-		arg.Superseded,
+		arg.History,
+		arg.FromTime,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.ConfigID,
+		arg.Source,
+		arg.Author,
+		arg.MinValue,
+		arg.MaxValue,
+		arg.PageLimit,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Score
+	var items []ListTraceScoreKeysRow
 	for rows.Next() {
-		var i Score
-		if err := rows.Scan(
-			&i.ID,
-			&i.TenantID,
-			&i.ProjectID,
-			&i.EnvironmentID,
-			&i.ConfigID,
-			&i.TraceID,
-			&i.SpanID,
-			&i.ItemRef,
-			&i.ValueNum,
-			&i.ValueText,
-			&i.Source,
-			&i.AuthorKey,
-			&i.EvaluatorRunID,
-			&i.Comment,
-			&i.TextExpiredAt,
-			&i.CreatedAt,
-			&i.SupersededAt,
-		); err != nil {
+		var i ListTraceScoreKeysRow
+		if err := rows.Scan(&i.ID, &i.CreatedAt, &i.TextBytes); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -380,6 +270,46 @@ SELECT pg_advisory_xact_lock(hashtextextended(k.key, 0)) FROM unnest($1::text[])
 func (q *Queries) LockKeys(ctx context.Context, keys []string) error {
 	_, err := q.db.Exec(ctx, lockKeys, keys)
 	return err
+}
+
+const pendingErasures = `-- name: PendingErasures :many
+SELECT DISTINCT trace_id
+FROM end_user_erasure_trace
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
+  AND trace_id = ANY($4::text[])
+`
+
+type PendingErasuresParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceIds      []string
+}
+
+// The traces among the given ones that a pending erasure request hides.
+func (q *Queries) PendingErasures(ctx context.Context, arg PendingErasuresParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, pendingErasures,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var trace_id string
+		if err := rows.Scan(&trace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, trace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const scoreByID = `-- name: ScoreByID :one
@@ -499,6 +429,58 @@ func (q *Queries) ScoreDays(ctx context.Context, arg ScoreDaysParams) ([]ScoreDa
 	return items, nil
 }
 
+const scoresByID = `-- name: ScoresByID :many
+SELECT id, tenant_id, project_id, environment_id, config_id, trace_id, span_id, item_ref, value_num, value_text, source, author_key, evaluator_run_id, comment, text_expired_at, created_at, superseded_at
+FROM score
+WHERE tenant_id = $1 AND project_id = $2 AND id = ANY($3::uuid[])
+ORDER BY created_at DESC, id DESC
+`
+
+type ScoresByIDParams struct {
+	TenantID  string
+	ProjectID string
+	Ids       []string
+}
+
+// The scores of a page, with their texts.
+func (q *Queries) ScoresByID(ctx context.Context, arg ScoresByIDParams) ([]Score, error) {
+	rows, err := q.db.Query(ctx, scoresByID, arg.TenantID, arg.ProjectID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Score
+	for rows.Next() {
+		var i Score
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.ConfigID,
+			&i.TraceID,
+			&i.SpanID,
+			&i.ItemRef,
+			&i.ValueNum,
+			&i.ValueText,
+			&i.Source,
+			&i.AuthorKey,
+			&i.EvaluatorRunID,
+			&i.Comment,
+			&i.TextExpiredAt,
+			&i.CreatedAt,
+			&i.SupersededAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const scoringSettings = `-- name: ScoringSettings :one
 SELECT store_text, (now() - make_interval(days => text_retention_days))::timestamptz AS text_after, now()::timestamptz AS now
 FROM project
@@ -525,18 +507,104 @@ func (q *Queries) ScoringSettings(ctx context.Context, arg ScoringSettingsParams
 	return i, err
 }
 
-const supersedeScore = `-- name: SupersedeScore :exec
-UPDATE score SET superseded_at = clock_timestamp()
-WHERE tenant_id = $1 AND project_id = $2 AND id = $3
+const supersedeChangedScores = `-- name: SupersedeChangedScores :exec
+UPDATE score s SET superseded_at = clock_timestamp()
+FROM jsonb_to_recordset($8::jsonb)
+    AS i(trace_id text, span_id text, item_ref text, config_id text, value_num float8, value_text text, comment text)
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND (s.trace_id, s.span_id, s.item_ref, s.config_id) = (i.trace_id, i.span_id, i.item_ref, i.config_id)
+  AND s.source = $4 AND s.author_key = $5 AND s.superseded_at IS NULL
+  AND (s.value_num, CASE WHEN s.created_at >= $6 THEN s.value_text END,
+       CASE WHEN $7::boolean AND s.created_at >= $6 THEN s.comment END)
+      IS DISTINCT FROM (i.value_num, i.value_text, i.comment)
 `
 
-type SupersedeScoreParams struct {
-	TenantID  string
-	ProjectID string
-	ID        string
+type SupersedeChangedScoresParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Source        string
+	AuthorKey     string
+	TextAfter     time.Time
+	StoreText     bool
+	Scores        []byte
 }
 
-func (q *Queries) SupersedeScore(ctx context.Context, arg SupersedeScoreParams) error {
-	_, err := q.db.Exec(ctx, supersedeScore, arg.TenantID, arg.ProjectID, arg.ID)
+// Marks as replaced the current scores of one writer that the batch changes: another value, or another comment when the
+// project stores text. Text past the retention counts as absent. Each entry probes score_current_uq.
+func (q *Queries) SupersedeChangedScores(ctx context.Context, arg SupersedeChangedScoresParams) error {
+	_, err := q.db.Exec(ctx, supersedeChangedScores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Source,
+		arg.AuthorKey,
+		arg.TextAfter,
+		arg.StoreText,
+		arg.Scores,
+	)
 	return err
+}
+
+const writtenScores = `-- name: WrittenScores :many
+SELECT s.id, s.tenant_id, s.project_id, s.environment_id, s.config_id, s.trace_id, s.span_id, s.item_ref, s.value_num, s.value_text, s.source, s.author_key, s.evaluator_run_id, s.comment, s.text_expired_at, s.created_at, s.superseded_at
+FROM jsonb_to_recordset($1::jsonb) AS b(trace_id text, span_id text, item_ref text, config_id text)
+JOIN score s ON (s.trace_id, s.span_id, s.item_ref, s.config_id) = (b.trace_id, b.span_id, b.item_ref, b.config_id)
+WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4
+  AND s.source = $5 AND s.author_key = $6 AND s.superseded_at IS NULL
+`
+
+type WrittenScoresParams struct {
+	Scores        []byte
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Source        string
+	AuthorKey     string
+}
+
+// The current score of every entry of the batch, in no order.
+func (q *Queries) WrittenScores(ctx context.Context, arg WrittenScoresParams) ([]Score, error) {
+	rows, err := q.db.Query(ctx, writtenScores,
+		arg.Scores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Source,
+		arg.AuthorKey,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Score
+	for rows.Next() {
+		var i Score
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.ConfigID,
+			&i.TraceID,
+			&i.SpanID,
+			&i.ItemRef,
+			&i.ValueNum,
+			&i.ValueText,
+			&i.Source,
+			&i.AuthorKey,
+			&i.EvaluatorRunID,
+			&i.Comment,
+			&i.TextExpiredAt,
+			&i.CreatedAt,
+			&i.SupersededAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

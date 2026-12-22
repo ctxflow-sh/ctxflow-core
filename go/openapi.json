@@ -35621,7 +35621,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/scores": {
       "get": {
-        "description": "Current scores, newest first, filtered and paged with a cursor. The window is on the time of the score: without `from` and `to` the last 24 hours, at most 366 days; with `traceId` and no `from`, every score of the trace.",
+        "description": "Current scores, newest first, filtered and paged with a cursor. The window is on the time of the score: without `from` and `to` the last 24 hours, at most 366 days; with `traceId` and no `from`, every score of the trace. A page holds fewer than `limit` when its texts add up to over 1 MiB: follow `nextCursor` until it is null. A cursor belongs to its filters.",
         "operationId": "listScores",
         "parameters": [
           {
@@ -36309,7 +36309,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/scores/{scoreId}": {
       "delete": {
-        "description": "Removes the score and the versions it replaced. Your own score, or any score as owner or admin.",
+        "description": "Removes the score and the versions it replaced. A person deletes their own scores; any other score, and any delete with an API key, needs the owner or admin role.",
         "operationId": "deleteScore",
         "parameters": [
           {

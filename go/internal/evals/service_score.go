@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -47,8 +48,9 @@ type Written struct {
 
 // Write writes a batch of scores in the transaction of the caller, all or nothing: the caller rolls back on an error. A
 // score equal to the current one (value and comment) writes nothing; any other replaces it and keeps it as history. A
-// score may name a trace that has not arrived. VALIDATION and NOT_FOUND name the failed input as `scores[i]`.
-// The caller calls it once per transaction: it takes all the locks of the batch in one order.
+// score may name a trace that has not arrived. VALIDATION and NOT_FOUND name the failed input as `scores[i]`. Entries of
+// a trace under a pending erasure, or repeated in the batch, are a *RefusedError: the caller may write the others in
+// the same transaction. Otherwise it is called once per writer and transaction: it takes its locks in one order.
 func (s *Service) Write(ctx context.Context, tx db.TenantTx, env db.Environment, w Writer, inputs []ScoreInput) (Written, error) {
 	if err := checkInputs(inputs); err != nil {
 		return Written{}, err
@@ -64,30 +66,48 @@ func (s *Service) Write(ctx context.Context, tx db.TenantTx, env db.Environment,
 	if err != nil {
 		return Written{}, err
 	}
-	values, err := checkValues(inputs, fields, settings.StoreText)
+	values, repeated, err := checkValues(inputs, fields, settings.StoreText)
 	if err != nil {
 		return Written{}, err
 	}
-	if err := lockForWrite(ctx, tx, env, inputs); err != nil {
+	if err := lockForWrite(ctx, tx, env, w, inputs, repeated); err != nil {
 		return Written{}, err
 	}
-	out := Written{Scores: make([]ScoreView, len(inputs))}
-	for i, in := range inputs {
-		var comment *string
-		switch {
-		case in.Comment == "":
-		case !settings.StoreText:
-			out.CommentDropped = true
-		default:
-			comment = &in.Comment
-		}
-		row, err := writeOne(ctx, tx, env, w, in.Target, fields[i].ID, values[i], comment, settings)
-		if err != nil {
-			return Written{}, err
-		}
-		out.Scores[i] = ScoreView{Score: visible(row, settings.TextAfter), Field: fields[i], TextExpired: textExpired(row, settings.TextAfter)}
+	rows, commentDropped := batchRows(inputs, fields, values, settings.StoreText)
+	written, err := writeBatch(ctx, tx, env, w, settings, rows)
+	if err != nil {
+		return Written{}, err
+	}
+	out := Written{Scores: make([]ScoreView, len(written)), CommentDropped: commentDropped}
+	for i, row := range written {
+		out.Scores[i] = viewOf(row, fields[i], settings.TextAfter)
 	}
 	return out, nil
+}
+
+// viewOf is the score as a reader may see it, with its field.
+func viewOf(s Score, f ScoreConfig, textAfter time.Time) ScoreView {
+	return ScoreView{Score: visible(s, textAfter), Field: f, TextExpired: textExpired(s, textAfter)}
+}
+
+// batchRows is the entries as they are written; true when a comment was dropped because the project stores no text.
+func batchRows(inputs []ScoreInput, fields []ScoreConfig, values []scoreValue, storeText bool) ([]batchRow, bool) {
+	rows := make([]batchRow, len(inputs))
+	dropped := false
+	for i, in := range inputs {
+		rows[i] = batchRow{
+			ID: uuid.NewString(), TraceID: in.TraceID, SpanID: in.SpanID, ItemRef: in.ItemRef,
+			ConfigID: fields[i].ID, ValueNum: values[i].number, ValueText: values[i].text,
+		}
+		switch {
+		case in.Comment == "":
+		case !storeText:
+			dropped = true
+		default:
+			rows[i].Comment = &in.Comment
+		}
+	}
+	return rows, dropped
 }
 
 // checkInputs is the checks that need no database: the targets, the comments and how the field is named.
@@ -105,62 +125,44 @@ func checkInputs(inputs []ScoreInput) error {
 	return issues.err()
 }
 
-// lockForWrite locks the traces of the batch and refuses the ones a pending erasure hides.
-func lockForWrite(ctx context.Context, tx db.TenantTx, env db.Environment, inputs []ScoreInput) error {
+// lockForWrite locks the writer on the traces of the batch, and refuses the repeated entries and the ones of a trace
+// a pending erasure hides.
+func lockForWrite(ctx context.Context, tx db.TenantTx, env db.Environment, w Writer, inputs []ScoreInput, repeated []int) error {
 	traces := make([]string, len(inputs))
 	for i, in := range inputs {
 		traces[i] = in.TraceID
 	}
-	if err := lockTraces(ctx, tx, writerLocks(env.EnvironmentID, traces)); err != nil {
+	if err := lockTraces(ctx, tx, writerLocks(env.EnvironmentID, w.Source, w.Author, traces)); err != nil {
 		return err
 	}
-	hidden, err := erasurePending(ctx, tx, env, traces)
-	if err == nil && hidden {
-		return apierr.NewNotFound(traceNotFoundMessage)
-	}
-	return err
-}
-
-// writeOne makes value and comment the current score of the key, and returns the current row.
-func writeOne(ctx context.Context, tx db.TenantTx, env db.Environment, w Writer, t Target, configID string,
-	value scoreValue, comment *string, settings ScoringSettingsRow,
-) (Score, error) {
-	current, found, err := readCurrent(ctx, tx, CurrentScoreParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceID: t.TraceID,
-		SpanID: t.SpanID, ItemRef: t.ItemRef, ConfigID: configID, Source: w.Source, AuthorKey: w.Author,
-	})
+	hidden, err := hiddenTraces(ctx, tx, env, traces)
 	if err != nil {
-		return Score{}, err
+		return err
 	}
-	if found {
-		if sameContent(visible(current, settings.TextAfter), value, comment) {
-			return current, nil
-		}
-		if err := markSuperseded(ctx, tx, env, current.ID); err != nil {
-			return Score{}, err
+	refused := &RefusedError{Repeated: repeated}
+	for i, id := range traces {
+		if slices.Contains(hidden, id) {
+			refused.Erased = append(refused.Erased, i)
 		}
 	}
-	return addScore(ctx, tx, InsertScoreParams{
-		ID: uuid.NewString(), TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		ConfigID: configID, TraceID: t.TraceID, SpanID: t.SpanID, ItemRef: t.ItemRef, ValueNum: value.number,
-		ValueText: value.text, Source: w.Source, AuthorKey: w.Author, EvaluatorRunID: w.EvaluatorRunID, Comment: comment,
-	})
+	if len(refused.Erased)+len(refused.Repeated) > 0 {
+		return refused
+	}
+	return nil
 }
 
-// checkValues checks each value against its field, and that no two inputs write the same score.
-func checkValues(inputs []ScoreInput, fields []ScoreConfig, storeText bool) ([]scoreValue, error) {
-	type key struct {
-		Target
-		configID string
-	}
+// checkValues checks each value against its field. It also gives the positions of the entries that write the same
+// score as an earlier one.
+func checkValues(inputs []ScoreInput, fields []ScoreConfig, storeText bool) ([]scoreValue, []int, error) {
 	var issues issueSet
-	seen := make(map[key]bool, len(inputs))
+	var repeated []int
+	seen := make(map[scoreKey]bool, len(inputs))
 	values := make([]scoreValue, len(inputs))
 	for i, in := range inputs {
 		f := fields[i]
-		switch k := (key{in.Target, f.ID}); {
+		switch k := (scoreKey{in.Target, f.ID}); {
 		case seen[k]:
-			issues.add("the same field is scored twice for this target", "scores", i)
+			repeated = append(repeated, i)
 		case f.ArchivedAt != nil:
 			issues.add("the field "+f.Name+" is archived", "scores", i, "field")
 		case f.ValueType == TypeText && !storeText:
@@ -170,7 +172,7 @@ func checkValues(inputs []ScoreInput, fields []ScoreConfig, storeText bool) ([]s
 			values[i] = valueOf(&issues, in, f.ValueType, i)
 		}
 	}
-	return values, issues.err()
+	return values, repeated, issues.err()
 }
 
 // fieldIndex is the fields of a project by id and by name.
@@ -333,8 +335,8 @@ func (s *Service) writerOf(ctx context.Context, c tenant.Context, author *string
 	return w, nil
 }
 
-// DeleteScore removes a current score and the versions it replaced. A person owns their own scores and a service key
-// the scores given through the API; any other needs the configure permission. It returns the versions removed.
+// DeleteScore removes a current score and the versions it replaced. A person owns the scores they gave; any other
+// score, and any delete with a service key, needs the configure permission. It returns the versions removed.
 func (s *Service) DeleteScore(ctx context.Context, c tenant.Context, projectID, environmentID, scoreID string) (deleted int64, err error) {
 	if !parseScoreID(scoreID) {
 		return 0, apierr.NewNotFound(scoreNotFoundMessage)
@@ -353,27 +355,25 @@ func (s *Service) DeleteScore(ctx context.Context, c tenant.Context, projectID, 
 	return deleted, err
 }
 
-// mayDelete reports whether the caller owns the score or may delete any.
+// mayDelete reports whether the caller owns the score or may delete any. A score does not record which service key
+// wrote it, so a key owns none.
 func mayDelete(c tenant.Context, s Score) bool {
-	own := s.Source == SourceAPI
-	if c.UserID != "" {
-		own = s.Source == SourceHuman && s.AuthorKey == c.UserID
-	}
+	own := c.UserID != "" && s.Source == SourceHuman && s.AuthorKey == c.UserID
 	return own || auth.Role(c.Role).Allows(auth.Permissions{"score": {"configure"}})
 }
 
-// deleteLocked removes the versions of a score under the lock of its trace; NOT_FOUND when a pending erasure hides the
+// deleteLocked removes the versions of a score under the lock of its writer; NOT_FOUND when a pending erasure hides the
 // trace or another request removed the score first.
 func deleteLocked(ctx context.Context, tx db.TenantTx, env db.Environment, s Score) (int64, error) {
-	if err := lockTraces(ctx, tx, writerLocks(env.EnvironmentID, []string{s.TraceID})); err != nil {
+	if err := lockTraces(ctx, tx, writerLocks(env.EnvironmentID, s.Source, s.AuthorKey, []string{s.TraceID})); err != nil {
 		return 0, err
 	}
-	hidden, err := erasurePending(ctx, tx, env, []string{s.TraceID})
+	hidden, err := hiddenTraces(ctx, tx, env, []string{s.TraceID})
 	if err != nil {
 		return 0, err
 	}
 	deleted, err := deleteVersions(ctx, tx, s)
-	if err == nil && (hidden || deleted == 0) {
+	if err == nil && (len(hidden) > 0 || deleted == 0) {
 		return 0, apierr.NewNotFound(scoreNotFoundMessage)
 	}
 	return deleted, err

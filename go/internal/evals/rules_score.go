@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 )
 
 // The sources of a score.
@@ -29,9 +28,12 @@ const (
 	// maxRefLength is the longest trace id, span id, item ref and author, in UTF-16 code units: the bound of the keys
 	// of the span tables. They are part of an index key, so they cannot be unbounded.
 	maxRefLength = 256
-	// lockBuckets is the number of advisory locks the writers of one environment share: a transaction takes at most
-	// this many, whatever the number of traces it writes.
-	lockBuckets = 256
+	// lockBuckets is the number of advisory locks one writer of an environment has: a transaction takes at most this
+	// many, whatever the number of traces it writes.
+	lockBuckets = 64
+	// maxPageTextBytes ends a page of scores early when their texts and comments add up to more: a page holds at most
+	// this plus one score.
+	maxPageTextBytes = 1 << 20
 )
 
 // The messages of the errors of the scores.
@@ -39,7 +41,7 @@ const (
 	scoreNotFoundMessage       = "Score not found"
 	environmentNotFoundMessage = "Environment not found"
 	traceNotFoundMessage       = "Trace not found"
-	notYourScoreMessage        = "Only an admin can delete the score of someone else"
+	notYourScoreMessage        = "Only an owner or admin can delete a score that is not your own"
 	textNotStoredMessage       = "This project does not store text, so a text field cannot be scored"
 	unstorableMessage          = "must be valid UTF-8 text without U+0000"
 )
@@ -55,6 +57,12 @@ type ScoreInput struct {
 	Like           *bool
 	Text           *string
 	Comment        string
+}
+
+// scoreKey is what a score of one writer is unique by.
+type scoreKey struct {
+	Target
+	configID string
 }
 
 // scoreValue is a checked value in the form the table holds it: a number (like is 1, dislike 0) or a text.
@@ -171,16 +179,46 @@ func valueOf(issues *issueSet, in ScoreInput, fieldType string, i int) scoreValu
 	return scoreValue{text: in.Text}
 }
 
-// writerLocks are the advisory locks of the writers of the traces, in the order every writer takes them.
-func writerLocks(environmentID string, traceIDs []string) []string {
+// writerLocks are the advisory locks of one writer (source and author) on the traces, in the order it takes them. Only
+// writes of the same source and author can collide on a score, so no other writer waits for them.
+func writerLocks(environmentID, source, author string, traceIDs []string) []string {
+	// No part can hold U+0000, and hashtextextended takes no such text: the unit separator keeps the parts apart.
+	prefix := strings.Join([]string{"score", environmentID, source, author, ""}, "\x1f")
 	keys := make([]string, 0, len(traceIDs))
 	for _, id := range traceIDs {
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(id)) // a hash never fails to write
-		keys = append(keys, "score:"+environmentID+":"+strconv.FormatUint(uint64(h.Sum32()%lockBuckets), 10))
+		keys = append(keys, prefix+strconv.FormatUint(uint64(h.Sum32()%lockBuckets), 10))
 	}
 	slices.Sort(keys)
 	return slices.Compact(keys)
+}
+
+// RefusedError names the entries a write cannot store. Nothing is written: the caller may write the others.
+type RefusedError struct {
+	// Erased are the positions of the entries whose trace a pending erasure hides.
+	Erased []int
+	// Repeated are the positions of the entries that score a field of a target already scored by an earlier one.
+	Repeated []int
+}
+
+// Error implements error.
+func (e *RefusedError) Error() string { return "refused scores: " + e.Unwrap().Error() }
+
+// Unwrap is the error of the API: NOT_FOUND when a trace is hidden, else VALIDATION on the repeated entries.
+func (e *RefusedError) Unwrap() error {
+	if len(e.Erased) > 0 {
+		names := make([]string, len(e.Erased))
+		for i, at := range e.Erased {
+			names[i] = "scores[" + strconv.Itoa(at) + "]"
+		}
+		return apierr.NewNotFound(traceNotFoundMessage + ": " + strings.Join(names, ", "))
+	}
+	var issues issueSet
+	for _, at := range e.Repeated {
+		issues.add("the same field is scored twice for this target", "scores", at)
+	}
+	return issues.err()
 }
 
 // textExpired reports whether the text of a score is past the retention of its project: swept already, or old enough.
@@ -200,23 +238,39 @@ func visible(s Score, textAfter time.Time) Score {
 	return s
 }
 
-// sameContent reports whether a write would change nothing in the current score.
-func sameContent(current Score, value scoreValue, comment *string) bool {
-	return ptrx.Equal(current.ValueNum, value.number) && ptrx.Equal(current.ValueText, value.text) && ptrx.Equal(current.Comment, comment)
+// pageKey is what a page needs of a score before its texts are read.
+type pageKey struct {
+	ID        string
+	CreatedAt time.Time
+	TextBytes int32
 }
 
-// pageCursor is the position after a page and the window the page was read over.
+// pageSize is the number of keys the page takes: at most limit, and no more once their texts pass maxPageTextBytes.
+func pageSize(keys []pageKey, limit int) int {
+	n, bytes := 0, 0
+	for n < min(len(keys), limit) {
+		bytes += int(keys[n].TextBytes)
+		if n > 0 && bytes > maxPageTextBytes {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// pageCursor is the position after a page, and the window and filters the page was read with.
 type pageCursor struct {
-	From time.Time `json:"f"`
-	To   time.Time `json:"t"`
-	At   time.Time `json:"a"`
-	ID   string    `json:"i"`
+	From    time.Time `json:"f"`
+	To      time.Time `json:"t"`
+	At      time.Time `json:"a"`
+	ID      string    `json:"i"`
+	Filters string    `json:"q"`
 }
 
 func encodePageCursor(c pageCursor) string {
 	raw, err := json.Marshal(c)
 	if err != nil {
-		return "" // unreachable: times of the database and a string
+		return "" // unreachable: times of the database and strings
 	}
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
@@ -235,13 +289,17 @@ func parseScoreID(id string) bool {
 	return true
 }
 
+func invalidCursor() error {
+	var issues issueSet
+	issues.add("invalid cursor", "cursor")
+	return issues.err()
+}
+
 func decodePageCursor(text string) (pageCursor, error) {
 	var c pageCursor
 	raw, err := base64.RawURLEncoding.DecodeString(text)
 	if err != nil || json.Unmarshal(raw, &c) != nil || !parseScoreID(c.ID) || c.At.IsZero() {
-		var issues issueSet
-		issues.add("invalid cursor", "cursor")
-		return pageCursor{}, issues.err()
+		return pageCursor{}, invalidCursor()
 	}
 	return c, nil
 }

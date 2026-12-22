@@ -2,10 +2,13 @@ package evals
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // loadSettings returns the text rules of the project and the clock of the database.
@@ -22,33 +25,66 @@ func lockTraces(ctx context.Context, tx db.TenantTx, keys []string) error {
 	return db.Wrap(New(db.Q(tx)).LockKeys(ctx, keys), "lock scores")
 }
 
-// erasurePending reports whether a pending erasure request hides one of the traces.
-func erasurePending(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (bool, error) {
-	found, err := New(db.Q(tx)).AnyErasurePending(ctx, AnyErasurePendingParams{
+// hiddenTraces returns the traces among traceIDs that a pending erasure request hides.
+func hiddenTraces(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]string, error) {
+	hidden, err := New(db.Q(tx)).PendingErasures(ctx, PendingErasuresParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs,
 	})
-	return found, db.Wrap(err, "pending erasure")
+	return hidden, db.Wrap(err, "pending erasures")
 }
 
-// readCurrent returns the current score of one target, field, source and author; false when there is none.
-func readCurrent(ctx context.Context, tx db.TenantTx, p CurrentScoreParams) (Score, bool, error) {
-	row, err := New(db.Q(tx)).CurrentScore(ctx, p)
-	if errors.Is(err, db.ErrNoRows) {
-		return Score{}, false, nil
+// batchRow is one entry of a write as the batch statements read it.
+type batchRow struct {
+	ID        string   `json:"id"`
+	TraceID   string   `json:"trace_id"`
+	SpanID    string   `json:"span_id"`
+	ItemRef   string   `json:"item_ref"`
+	ConfigID  string   `json:"config_id"`
+	ValueNum  *float64 `json:"value_num"`
+	ValueText *string  `json:"value_text"`
+	Comment   *string  `json:"comment"`
+}
+
+// key is the entry's score of one writer.
+func (r batchRow) key() scoreKey { return scoreKey{Target{r.TraceID, r.SpanID, r.ItemRef}, r.ConfigID} }
+
+// writeBatch makes the entries of one writer the current scores of their keys, in three statements whatever the size of
+// the batch, and returns the current row of each, in order. The caller holds the locks of the writer.
+func writeBatch(ctx context.Context, tx db.TenantTx, env db.Environment, w Writer, settings ScoringSettingsRow,
+	rows []batchRow,
+) ([]Score, error) {
+	scores, err := json.Marshal(rows)
+	if err != nil {
+		return nil, fmt.Errorf("encode scores: %w", err)
 	}
-	return row, err == nil, db.Wrap(err, "current score")
-}
-
-// markSuperseded marks a current score as replaced.
-func markSuperseded(ctx context.Context, tx db.TenantTx, env db.Environment, id string) error {
-	err := New(db.Q(tx)).SupersedeScore(ctx, SupersedeScoreParams{TenantID: env.TenantID, ProjectID: env.ProjectID, ID: id})
-	return db.Wrap(err, "supersede score")
-}
-
-// addScore inserts a current score.
-func addScore(ctx context.Context, tx db.TenantTx, p InsertScoreParams) (Score, error) {
-	row, err := New(db.Q(tx)).InsertScore(ctx, p)
-	return row, db.Wrap(err, "insert score")
+	q := New(db.Q(tx))
+	if err := q.SupersedeChangedScores(ctx, SupersedeChangedScoresParams{
+		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		Source: w.Source, AuthorKey: w.Author, TextAfter: settings.TextAfter, StoreText: settings.StoreText,
+	}); err != nil {
+		return nil, fmt.Errorf("supersede scores: %w", err)
+	}
+	if err := q.InsertNewScores(ctx, InsertNewScoresParams{
+		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		Source: w.Source, AuthorKey: w.Author, EvaluatorRunID: w.EvaluatorRunID,
+	}); err != nil {
+		return nil, fmt.Errorf("insert scores: %w", err)
+	}
+	written, err := q.WrittenScores(ctx, WrittenScoresParams{
+		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		Source: w.Source, AuthorKey: w.Author,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("written scores: %w", err)
+	}
+	byKey := make(map[scoreKey]Score, len(written))
+	for _, s := range written {
+		byKey[scoreKey{Target{s.TraceID, s.SpanID, s.ItemRef}, s.ConfigID}] = s
+	}
+	if len(byKey) != len(rows) {
+		return nil, fmt.Errorf("written scores: %d of %d", len(byKey), len(rows))
+	}
+	return slicesx.Map(rows, func(r batchRow) Score { return byKey[r.key()] }), nil
 }
 
 // findScore returns a current score of the environment, or a NOT_FOUND domain error.
@@ -75,21 +111,26 @@ func deleteVersions(ctx context.Context, tx db.TenantTx, s Score) (int64, error)
 	return current + replaced, db.Wrap(err, "delete replaced scores")
 }
 
-// currentScores returns a page of the current scores of an environment.
-func currentScores(ctx context.Context, tx db.TenantTx, p ListCurrentScoresParams) ([]Score, error) {
-	rows, err := New(db.Q(tx)).ListCurrentScores(ctx, p)
-	return rows, db.Wrap(err, "list scores")
+// currentScoreKeys returns the keys of a page of the current scores of an environment.
+func currentScoreKeys(ctx context.Context, tx db.TenantTx, p ListCurrentScoreKeysParams) ([]pageKey, error) {
+	rows, err := New(db.Q(tx)).ListCurrentScoreKeys(ctx, p)
+	return pageKeys(rows), db.Wrap(err, "list scores")
 }
 
-// traceScores returns the current scores of one trace; with history, the replaced ones too.
-func traceScores(ctx context.Context, tx db.TenantTx, p ListTraceScoresParams, history bool) ([]Score, error) {
-	rows, err := New(db.Q(tx)).ListTraceScores(ctx, p)
-	if err != nil || !history {
-		return rows, db.Wrap(err, "list trace scores")
-	}
-	p.Superseded = true
-	replaced, err := New(db.Q(tx)).ListTraceScores(ctx, p)
-	return append(rows, replaced...), db.Wrap(err, "list replaced scores")
+// traceScoreKeys returns the keys of a page of the scores of one trace.
+func traceScoreKeys(ctx context.Context, tx db.TenantTx, p ListTraceScoreKeysParams) ([]pageKey, error) {
+	rows, err := New(db.Q(tx)).ListTraceScoreKeys(ctx, p)
+	return pageKeys(rows), db.Wrap(err, "list trace scores")
+}
+
+func pageKeys[R ListCurrentScoreKeysRow | ListTraceScoreKeysRow](rows []R) []pageKey {
+	return slicesx.Map(rows, func(r R) pageKey { return pageKey(r) })
+}
+
+// pageScores returns the scores of the ids, newest first.
+func pageScores(ctx context.Context, tx db.TenantTx, env db.Environment, ids []string) ([]Score, error) {
+	rows, err := New(db.Q(tx)).ScoresByID(ctx, ScoresByIDParams{TenantID: env.TenantID, ProjectID: env.ProjectID, Ids: ids})
+	return rows, db.Wrap(err, "read scores")
 }
 
 // readDays returns the count and sum of the current scores per field, source and day.
