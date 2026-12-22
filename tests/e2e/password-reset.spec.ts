@@ -82,8 +82,9 @@ test("forgot password: the mailed link sets a new password and signs the user in
   await page.getByTestId("reset-password").fill(NEW_PASSWORD);
   await page.getByTestId("reset-submit").click();
 
-  // Signed in and in the app: not on the reset or login screens, and the session is the user's.
-  await expect(page).not.toHaveURL(/\/(reset-password|login)/);
+  // Signed in and in the app (`/`, or `/onboarding` for a user with no organization), with the notice.
+  await expect(page).toHaveURL(/\/(onboarding)?$/);
+  await expect(page.getByTestId("notice-password-updated")).toBeVisible();
   const session = await page.request.get(
     `${server.baseUrl}/api/v1/auth/session`,
   );

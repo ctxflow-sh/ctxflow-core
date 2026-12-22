@@ -202,9 +202,7 @@ func assertStatusOK(t *testing.T, res harness.Resp) {
 // assertInvalidToken checks the refusal of a token that is unknown, used or expired.
 func assertInvalidToken(t *testing.T, res harness.Resp) {
 	t.Helper()
-	if e := harness.AssertAuthError(t, res, http.StatusBadRequest); e.Code != "INVALID_TOKEN" {
-		t.Errorf("code %s, want INVALID_TOKEN", e.Code)
-	}
+	assertErrorCode(t, res, http.StatusBadRequest, "INVALID_TOKEN")
 }
 
 // TestPasswordReset checks the password reset by email (AC1, AC2) on a server with password sign-in and mail.
@@ -460,11 +458,14 @@ func TestEmailVerification(t *testing.T) {
 	t.Run("AC3 creates the account unverified, mails a 24 h link, verifies once, and then the invitation can be accepted", f.joinVerifyAccept)
 	t.Run("AC3 refuses an expired verification link with INVALID_TOKEN and leaves the user unverified", f.expiredVerification)
 	t.Run("AC3 sends no mail to an already verified user, refuses an anonymous request, and limits to 3 per 60 s", f.resendLimits)
-	t.Run("keeps /api/auth/sign-up/email and /api/auth/verify-password closed", func(t *testing.T) {
-		for _, path := range []string{"/api/auth/sign-up/email", "/api/auth/verify-password"} {
-			if res := f.post(t, path, map[string]any{}); res.Status != http.StatusNotFound {
-				t.Errorf("POST %s -> %d, want 404", path, res.Status)
+	t.Run("keeps the raw /api/auth paths of these features closed (404)", func(t *testing.T) {
+		for _, path := range []string{"/request-password-reset", "/reset-password", "/send-verification-email", "/sign-up/email", "/verify-password"} {
+			if res := f.post(t, "/api/auth"+path, map[string]any{}); res.Status != http.StatusNotFound {
+				t.Errorf("POST /api/auth%s -> %d, want 404", path, res.Status)
 			}
+		}
+		if res := harness.GetNoFollow(t, f.s.BaseURL+"/api/auth/reset-password/some-token?callbackURL=/", nil); res.Status != http.StatusNotFound {
+			t.Errorf("GET /api/auth/reset-password/:token -> %d, want 404", res.Status)
 		}
 	})
 }
@@ -496,9 +497,7 @@ func (f *resetSuite) joinVerifyAccept(t *testing.T) {
 
 	// Unverified: the invitation cannot be accepted.
 	refused := f.acceptStatus(t, user)
-	if e := harness.AssertAuthError(t, refused, http.StatusForbidden); e.Code != "EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION" {
-		t.Errorf("code %s, want EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION", e.Code)
-	}
+	assertErrorCode(t, refused, http.StatusForbidden, "EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION")
 
 	// Resend: a new mail with a new link.
 	assertStatusOK(t, f.call(t, user.cookie, sendVerify, nil))
@@ -569,6 +568,8 @@ func (f *resetSuite) resendLimits(t *testing.T) {
 	}
 	if res := f.call(t, "", sendVerify, nil); res.Status != http.StatusUnauthorized {
 		t.Errorf("anonymous resend -> %d, want 401", res.Status)
+	} else {
+		assertErrorCode(t, res, http.StatusUnauthorized, "UNAUTHORIZED")
 	}
 	ip := map[string]string{"x-test-client-ip": resetFixedClient}
 	ask := func() harness.Resp {
