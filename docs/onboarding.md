@@ -228,7 +228,7 @@ What a turn shows it lacks. There are four kinds today. Each comes with a reason
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `no_retrieval`     | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval). A turn that used tools but no retrieval is listed with `confidence: low` (it may be an action that needs no documents) and is not counted. | agent turns turn, tools tools, and retrieval calls in the environment                                 |
 | `tool_failed`      | A tool call, client or server side, with status `error`; a tool that returns retrieved items (a native or MCP search tool) is a tool call. The client and the server call of one pair count once.                                                                                                                                      | tools tools                                                                                           |
-| `retrieval_failed` | A retrieval call that is no tool call (the generic retrieval span of a framework or SDK, or a rerank) with status `error`, client or server side. One per call; a call is either `tool_failed` or `retrieval_failed`.                                                                                                                  | agent turns turns, and retrieval calls recorded                                                       |
+| `retrieval_failed` | A retrieval call that is no tool call (the generic retrieval span of a framework or SDK, or a rerank or select step) with status `error`, client or server side. One per call; a call is either `tool_failed` or `retrieval_failed`.                                                                                                   | agent turns turns, and retrieval calls recorded                                                       |
 | `stale_context`    | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                                                                                                                                      | retrieval ids retrieval with ids, source reads source reads, and at least one item with a known state |
 
 **Availability.** A kind whose signals are missing is `unavailable` with a `reason`. It is never counted as 0, and its rows are not listed (without the signals they would be false: with no retrieval recorded, every turn would lack one). `no_retrieval` also needs retrieval calls to exist in the environment.
@@ -282,7 +282,7 @@ What to send to unlock each part:
 
 ### Actions per user
 
-Tool calls of the agent grouped by the user its turns name (`user.id`). One action is one logical call: the client and the server call of one pair count once. Retrieval and rerank calls are not actions. Needs tools (tools); the user needs identity, otherwise calls go to the `unattributed` bucket, never dropped. Query: `from`, `to`, `agent` as in Metrics, plus `limit` and `cursor`.
+Tool calls of the agent grouped by the user its turns name (`user.id`). One action is one logical call: the client and the server call of one pair count once. Retrieval, rerank and select calls are not actions. Needs tools (tools); the user needs identity, otherwise calls go to the `unattributed` bucket, never dropped. Query: `from`, `to`, `agent` as in Metrics, plus `limit` and `cursor`.
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/actions/users?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
@@ -357,7 +357,7 @@ A document is listed when at least one of its live chunks was never retrieved in
 
 ### Consulted catalog
 
-What the agent retrieves (the context delivered to the model), per project: the documents (grouped by the `source_id` of your declared source metadata) with how many times they were retrieved, in how many turns, and the versions seen. A chunk counts once per turn, however many searches or reranks returned it. Add `environment`, `from` and `to` to narrow it:
+What the agent retrieves (the context delivered to the model), per project: the documents (grouped by the `source_id` of your declared source metadata) with how many times they were retrieved, in how many turns, and the versions seen. A chunk counts once per turn, however many searches, reranks or select steps returned it. Add `environment`, `from` and `to` to narrow it:
 
 ```sh
 curl -H "Authorization: Bearer <key>" \

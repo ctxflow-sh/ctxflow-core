@@ -30,7 +30,7 @@ ci as materialized (
     and s.tool_kind is not null and s.received_at >= e.floor_at
     and s.received_at >= coalesce($5::timestamptz, '-infinity') and s.received_at < coalesce($6::timestamptz, 'infinity')
   join span_document d on d.span_id = s.id and d.tenant_id = $2 and d.project_id = $3
-    and d.environment_id = e.id and d.kind = 'chunk' and d.id <= coalesce($7::bigint, 9223372036854775807)
+    and d.environment_id = e.id and d.kind = 'chunk' and not d.dropped and d.id <= coalesce($7::bigint, 9223372036854775807)
     and coalesce(nullif(d.declared ->> 'ctxflow.source_id', ''), '') = $8::text),
 g as (
   select item_ref, min(kind) as kind, md5(item_ref) as key_hash,
@@ -152,7 +152,7 @@ ci as materialized (
     and s.tool_kind is not null and s.received_at >= e.floor_at
     and s.received_at >= coalesce($5::timestamptz, '-infinity') and s.received_at < coalesce($6::timestamptz, 'infinity')
   join span_document d on d.span_id = s.id and d.tenant_id = $2 and d.project_id = $3
-    and d.environment_id = e.id and d.kind = 'chunk' and d.id <= coalesce($7::bigint, 9223372036854775807)),
+    and d.environment_id = e.id and d.kind = 'chunk' and not d.dropped and d.id <= coalesce($7::bigint, 9223372036854775807)),
 pg as (
   select source_key, max(retrieved_at) as last_retrieved_at, max(document_id) as as_of from ci group by source_key),
 pr as (

@@ -148,7 +148,7 @@ items AS (
          d.declared, (extract(epoch FROM c.started_at) * 1000000)::float8 AS t,
          c.started_at AS started_at, c.id
   FROM newest c JOIN span_document d ON d.span_id = c.id
-  WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
+  WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id AND NOT d.dropped
   ORDER BY c.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' IS NULL), c.id)
 SELECT jsonb_build_object(
   'trace_id', items.trace_id, 'item_ref', items.item_ref, 'kind', items.kind, 'verifiable', items.verifiable,
@@ -200,6 +200,6 @@ FROM (
   SELECT DISTINCT ON (s.trace_id, d.item_ref) s.trace_id, d.item_ref, d.kind, d.verifiable, d.declared, s.started_at
   FROM tools s
   JOIN span_document d ON d.span_id = s.id
-  WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
+  WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id AND NOT d.dropped
   ORDER BY s.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' IS NULL), s.id
   LIMIT @row_limit::bigint) x;

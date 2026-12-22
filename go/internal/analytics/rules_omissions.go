@@ -45,7 +45,7 @@ var omissionLabels = map[string]struct{ label, definition string }{
 	},
 	"retrieval_failed": {
 		"Retrieval failed",
-		"A retrieval call (the generic retrieval span of a framework or SDK, or a rerank) with status error, client or server side. " +
+		"A retrieval call (the generic retrieval span of a framework or SDK, or a rerank or select step) with status error, client or server side. " +
 			"The client and the server call of one pair count once. A tool that returns retrieved items (a native or MCP search tool) is a tool call: its failure is `tool_failed`.",
 	},
 	"stale_context": {

@@ -218,7 +218,7 @@
             "type": "integer"
           },
           "failures": {
-            "description": "Calls with status error on either side, among tool calls only (a native retrieval tool is one): a failed generic retrieval or rerank is a retrieval_failed omission, not a failure here.",
+            "description": "Calls with status error on either side, among tool calls only (a native retrieval tool is one): a failed generic retrieval, rerank or select step is a retrieval_failed omission, not a failure here.",
             "type": "integer"
           },
           "lastCallAt": {
