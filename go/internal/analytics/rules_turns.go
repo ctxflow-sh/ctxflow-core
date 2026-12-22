@@ -65,6 +65,10 @@ type DetailSpan struct {
 	AppProtocolCall    *bool
 	ObsKind            *string
 	ObsDataSource      *string
+	// The columns of a selection step (a rerank or a select); nil on any other span.
+	SelectionName     *string
+	SelectionReason   *string
+	SelectionReceived *int32
 }
 
 // DetailTrace is a trace of latest span versions with the labels the per-trace rules give them.
@@ -309,6 +313,8 @@ type ItemRow struct {
 	Declared    map[string]string
 	Verifiable  bool
 	Identified  bool
+	// Dropped is an item a selection step received and did not pass on.
+	Dropped bool
 }
 
 const declaredSourceID = "ctxflow.source_id"

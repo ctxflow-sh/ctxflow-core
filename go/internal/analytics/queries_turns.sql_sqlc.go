@@ -457,7 +457,8 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.llm_tokens_in, s.llm_tokens_out, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
-  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source
+  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
+  s.selection_name, s.selection_reason, s.selection_received
 FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND s.trace_id = ANY($4::text[]) AND s.received_at >= $5
@@ -527,6 +528,9 @@ type DetailSpansRow struct {
 	AppProtocolCall    *bool
 	ObsKind            *string
 	ObsDataSource      *string
+	SelectionName      *string
+	SelectionReason    *string
+	SelectionReceived  *int32
 }
 
 // The latest version of every span of the traces (a few, already narrowed by id; never a window), with the columns the
@@ -602,6 +606,9 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 			&i.AppProtocolCall,
 			&i.ObsKind,
 			&i.ObsDataSource,
+			&i.SelectionName,
+			&i.SelectionReason,
+			&i.SelectionReceived,
 		); err != nil {
 			return nil, err
 		}
@@ -1303,6 +1310,73 @@ func (q *Queries) ResolveConversationRef(ctx context.Context, arg ResolveConvers
 	var conversation_key string
 	err := row.Scan(&conversation_key)
 	return conversation_key, err
+}
+
+const spanItems = `-- name: SpanItems :many
+SELECT d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash, d.declared, d.verifiable, d.identified, d.dropped
+FROM span_document d
+WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
+  AND d.span_id = ANY($4::bigint[])
+ORDER BY d.span_id, d.rank
+`
+
+type SpanItemsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SpanIds       []int64
+}
+
+type SpanItemsRow struct {
+	SpanID      int64
+	Rank        int32
+	ItemRef     string
+	Score       *float64
+	Kind        string
+	ContentHash *string
+	TextHash    *string
+	Declared    []byte
+	Verifiable  bool
+	Identified  bool
+	Dropped     bool
+}
+
+// Every item row of these spans (span row ids of one trace), the ones a selection step left out included, by rank.
+func (q *Queries) SpanItems(ctx context.Context, arg SpanItemsParams) ([]SpanItemsRow, error) {
+	rows, err := q.db.Query(ctx, spanItems,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SpanIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SpanItemsRow
+	for rows.Next() {
+		var i SpanItemsRow
+		if err := rows.Scan(
+			&i.SpanID,
+			&i.Rank,
+			&i.ItemRef,
+			&i.Score,
+			&i.Kind,
+			&i.ContentHash,
+			&i.TextHash,
+			&i.Declared,
+			&i.Verifiable,
+			&i.Identified,
+			&i.Dropped,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const textFallbackRows = `-- name: TextFallbackRows :many

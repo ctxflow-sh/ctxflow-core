@@ -141,7 +141,14 @@ type ItemLineageBody struct {
 	EvidenceIDs        []int64                        `json:"evidenceIds"`
 }
 
-// ContextItemBody is an item a tool call returned.
+// DeliveryBody says whether an item came out at the end of the trace.
+type DeliveryBody struct {
+	State string `json:"state" enum:"delivered,discarded" doc:"delivered: at least one output that holds the item was not received by a later selection step. discarded: a selection step left it out. It does not say what the model did with the item, or whether it is in the prompt."`
+	By    string `json:"by,omitempty" doc:"Span id of the last selection step that received a discarded item."`
+	Basis string `json:"basis,omitempty" enum:"declared,inferred" doc:"Whether that step declared what it received, or it was inferred from what it kept."`
+}
+
+// ContextItemBody is an item a tool call returned, or a selection step left out.
 type ContextItemBody struct {
 	Rank           int                        `json:"rank"`
 	Kind           string                     `json:"kind"`
@@ -153,6 +160,23 @@ type ContextItemBody struct {
 	Version        api.Nullable[VersionFacts] `json:"version"`
 	SourceTitle    *string                    `json:"sourceTitle" nullable:"true"`
 	Lineage        ItemLineageBody            `json:"lineage"`
+	Delivery       DeliveryBody               `json:"delivery"`
+}
+
+// SelectionBody is one selection step (a rerank or a select) of a turn.
+type SelectionBody struct {
+	ID                 string            `json:"id" doc:"Span id of the step."`
+	Span               trace.SpanLink    `json:"span"`
+	Name               string            `json:"name"`
+	Kind               string            `json:"kind" enum:"rerank,select"`
+	Reason             *string           `json:"reason" nullable:"true"`
+	Status             *string           `json:"status" nullable:"true"`
+	Basis              string            `json:"basis" enum:"declared,inferred,unknown" doc:"How what the step received is known. unknown: it failed, or did not say what it kept, so it leaves nothing out."`
+	Received           *int32            `json:"received" nullable:"true" doc:"Distinct items the step said it received."`
+	Kept               int               `json:"kept" doc:"Distinct items the step passed on; they are the context items of its tool call."`
+	Discarded          []ContextItemBody `json:"discarded" doc:"Items the step left out. Their delivery can still be delivered when another output holds them."`
+	DiscardedTruncated bool              `json:"discardedTruncated"`
+	UnsureOrigins      []string          `json:"unsureOrigins" doc:"Span ids of earlier outputs that share no item with what an inferred step kept, so it cannot be said whether it received them."`
 }
 
 // ToolCallBody is a tool call of the turn on the wire.
@@ -225,6 +249,9 @@ type TurnDetailBody struct {
 	ModelTransport      []ModelTransport                      `json:"modelTransport"`
 	Omissions           []OmissionBody                        `json:"omissions"`
 	UnavailableOmission []UnavailableOmissionKind             `json:"unavailableOmissions"`
+	Selections          []SelectionBody                       `json:"selections" doc:"The selection steps of the turn, in time order."`
+	RetrievedItems      int                                   `json:"retrievedItems" doc:"Distinct items returned by the retrievals and reads of the turn, plus the ones a step declared it received that none returned."`
+	DeliveredItems      int                                   `json:"deliveredItems" doc:"How many of retrievedItems are delivered."`
 }
 
 func stepBodyOf(s StepSummary) StepSummaryBody {
@@ -263,17 +290,22 @@ func lineageBodyOf(l ItemLineage) ItemLineageBody {
 	}
 }
 
-func toolCallBodyOf(c ToolCallView) ToolCallBody {
-	items := make([]ContextItemBody, len(c.ContextItems))
-	for i, it := range c.ContextItems {
+func contextItemBodies(views []ContextItemView) []ContextItemBody {
+	items := make([]ContextItemBody, len(views))
+	for i, it := range views {
 		items[i] = ContextItemBody{
 			Rank: it.Rank, Kind: it.Kind, Ref: it.Ref, Score: it.Score, DeclaredSource: it.DeclaredSource, HasContentHash: it.HasContentHash,
 			ChunkOrdinal: it.ChunkOrdinal, Version: nullableOf(it.Version), SourceTitle: it.SourceTitle, Lineage: lineageBodyOf(it.Lineage),
+			Delivery: DeliveryBody{State: it.Delivery.State, By: it.Delivery.By, Basis: it.Delivery.Basis},
 		}
 	}
+	return items
+}
+
+func toolCallBodyOf(c ToolCallView) ToolCallBody {
 	return ToolCallBody{
 		ID: c.ID, SpanRef: c.SpanRef, Span: c.Span, ToolName: c.ToolName, Side: c.Side, Kind: c.Kind, Tool: c.Tool, Status: c.Status,
-		PairID: c.PairID, CallKey: c.CallKey, Remote: c.Remote, StartedAt: c.StartedAt, EndedAt: c.EndedAt, ContextItems: items,
+		PairID: c.PairID, CallKey: c.CallKey, Remote: c.Remote, StartedAt: c.StartedAt, EndedAt: c.EndedAt, ContextItems: contextItemBodies(c.ContextItems),
 		ContextItemsTruncated: c.ContextItemsTruncated, ServerName: c.ServerName, Access: c.Access,
 		DeclaredOperation: c.DeclaredOperation, DeclaredMismatch: c.DeclaredMismatch, Activity: activityBodyOf(c.Activity),
 	}
@@ -293,6 +325,13 @@ func turnDetailBody(d TurnDetail) TurnDetailBody {
 		Closed: d.Closed, ToolCalls: make([]ToolCallBody, len(d.ToolCalls)), OutsideTool: activityBodyOf(d.OutsideTool),
 		ProtocolCalls:  ProtocolCallsBody{Count: d.ProtocolCalls.Count, Methods: d.ProtocolCalls.Methods, Operations: d.ProtocolCalls.Operations},
 		ModelTransport: d.ModelTransport, Omissions: make([]OmissionBody, len(d.Omissions)), UnavailableOmission: d.Unavailable,
+		Selections: make([]SelectionBody, len(d.Selections)), RetrievedItems: d.RetrievedItems, DeliveredItems: d.DeliveredItems,
+	}
+	for i, s := range d.Selections {
+		out.Selections[i] = SelectionBody{
+			ID: s.ID, Span: s.Span, Name: s.Name, Kind: s.Kind, Reason: s.Reason, Status: s.Status, Basis: s.Basis, Received: s.Received,
+			Kept: s.Kept, Discarded: contextItemBodies(s.Discarded), DiscardedTruncated: s.DiscardedTruncated, UnsureOrigins: s.UnsureOrigins,
+		}
 	}
 	for i, c := range d.ToolCalls {
 		out.ToolCalls[i] = toolCallBodyOf(c)

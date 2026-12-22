@@ -59,6 +59,7 @@ func detailSpanOf(r DetailSpansRow) DetailSpan {
 		AppSystem: r.AppSystem, AppServer: r.AppServer, AppStatusCode: r.AppStatusCode, AppStatus: r.AppStatus,
 		AppDeclaredOp: r.AppDeclaredOp, AppAccess: r.AppAccess, AppAccessBasis: r.AppAccessBasis, AppProtocolCall: r.AppProtocolCall,
 		ObsKind: r.ObsKind, ObsDataSource: r.ObsDataSource,
+		SelectionName: r.SelectionName, SelectionReason: r.SelectionReason, SelectionReceived: r.SelectionReceived,
 	}
 }
 
@@ -89,6 +90,34 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 		out[spanID] = append(out[spanID], ItemRow{
 			CallSpanID: spanID, Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
 			TextHash: r.TextHash, Declared: declared, Verifiable: r.Verifiable, Identified: r.Identified,
+		})
+	}
+	return out, nil
+}
+
+// loadSpanItems is every item row of these spans, the ones a selection step left out included, by span id and rank.
+func loadSpanItems(ctx context.Context, tx db.TenantTx, env db.Environment, spans []*DetailSpan) (map[string][]ItemRow, error) {
+	out := map[string][]ItemRow{}
+	if len(spans) == 0 {
+		return out, nil
+	}
+	byRow := make(map[int64]string, len(spans))
+	ids := make([]int64, 0, len(spans))
+	for _, s := range spans {
+		byRow[s.ID] = s.SpanID
+		ids = append(ids, s.ID)
+	}
+	rows, err := New(db.Q(tx)).SpanItems(ctx, SpanItemsParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("span items: %w", err)
+	}
+	for _, r := range rows {
+		spanID := byRow[r.SpanID]
+		out[spanID] = append(out[spanID], ItemRow{
+			CallSpanID: spanID, Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
+			TextHash: r.TextHash, Declared: declaredOf(r.Declared), Verifiable: r.Verifiable, Identified: r.Identified, Dropped: r.Dropped,
 		})
 	}
 	return out, nil

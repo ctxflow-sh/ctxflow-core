@@ -1340,6 +1340,9 @@
               "null"
             ]
           },
+          "delivery": {
+            "$ref": "#/components/schemas/AnalyticsDeliveryBody"
+          },
           "hasContentHash": {
             "type": "boolean"
           },
@@ -1389,7 +1392,8 @@
           "chunkOrdinal",
           "version",
           "sourceTitle",
-          "lineage"
+          "lineage",
+          "delivery"
         ],
         "type": "object"
       },
@@ -1820,6 +1824,34 @@
           "chunks",
           "turns",
           "perTurn"
+        ],
+        "type": "object"
+      },
+      "AnalyticsDeliveryBody": {
+        "properties": {
+          "basis": {
+            "description": "Whether that step declared what it received, or it was inferred from what it kept.",
+            "enum": [
+              "declared",
+              "inferred"
+            ],
+            "type": "string"
+          },
+          "by": {
+            "description": "Span id of the last selection step that received a discarded item.",
+            "type": "string"
+          },
+          "state": {
+            "description": "delivered: at least one output that holds the item was not received by a later selection step. discarded: a selection step left it out. It does not say what the model did with the item, or whether it is in the prompt.",
+            "enum": [
+              "delivered",
+              "discarded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -7262,6 +7294,91 @@
         ],
         "type": "object"
       },
+      "AnalyticsSelectionBody": {
+        "properties": {
+          "basis": {
+            "description": "How what the step received is known. unknown: it failed, or did not say what it kept, so it leaves nothing out.",
+            "enum": [
+              "declared",
+              "inferred",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "discarded": {
+            "description": "Items the step left out. Their delivery can still be delivered when another output holds them.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsContextItemBody"
+            },
+            "type": "array"
+          },
+          "discardedTruncated": {
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Span id of the step.",
+            "type": "string"
+          },
+          "kept": {
+            "description": "Distinct items the step passed on; they are the context items of its tool call.",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "rerank",
+              "select"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "received": {
+            "description": "Distinct items the step said it received.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "span": {
+            "$ref": "#/components/schemas/TraceSpanLink"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unsureOrigins": {
+            "description": "Span ids of earlier outputs that share no item with what an inferred step kept, so it cannot be said whether it received them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "span",
+          "name",
+          "kind",
+          "reason",
+          "status",
+          "basis",
+          "received",
+          "kept",
+          "discarded",
+          "discardedTruncated",
+          "unsureOrigins"
+        ],
+        "type": "object"
+      },
       "AnalyticsSignalCapabilityBody": {
         "properties": {
           "collected": {
@@ -8521,6 +8638,10 @@
               "null"
             ]
           },
+          "deliveredItems": {
+            "description": "How many of retrievedItems are delivered.",
+            "type": "integer"
+          },
           "endedAt": {
             "format": "date-time",
             "type": [
@@ -8566,6 +8687,17 @@
           },
           "ref": {
             "type": "string"
+          },
+          "retrievedItems": {
+            "description": "Distinct items returned by the retrievals and reads of the turn, plus the ones a step declared it received that none returned.",
+            "type": "integer"
+          },
+          "selections": {
+            "description": "The selection steps of the turn, in time order.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsSelectionBody"
+            },
+            "type": "array"
           },
           "seq": {
             "type": [
@@ -8641,6 +8773,9 @@
           "modelTransport",
           "omissions",
           "unavailableOmissions",
+          "selections",
+          "retrievedItems",
+          "deliveredItems",
           "id",
           "ref",
           "conversationRef",
