@@ -530,8 +530,9 @@ func (f *resetSuite) joinVerifyAccept(t *testing.T) {
 
 	// The link verifies, redirects to the app with the notice, and works once.
 	verified := harness.GetNoFollow(t, links[1], nil)
-	if loc := verified.Header.Get("Location"); verified.Status < 300 || verified.Status >= 400 || !strings.HasSuffix(loc, "/?emailVerified=1") {
-		t.Fatalf("verify -> %d, location %q, want a redirect to /?emailVerified=1", verified.Status, loc)
+	wantTarget := "/?emailVerified=1&email=" + url.QueryEscape(user.email)
+	if loc := verified.Header.Get("Location"); verified.Status < 300 || verified.Status >= 400 || !strings.HasSuffix(loc, wantTarget) {
+		t.Fatalf("verify -> %d, location %q, want a redirect to %s", verified.Status, loc, wantTarget)
 	}
 	if !f.verified(t, user.email) {
 		t.Error("user.email_verified is false after the link, want true")
