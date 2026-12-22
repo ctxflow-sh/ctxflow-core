@@ -6,6 +6,7 @@ import { useRoute, useRouter } from "vue-router";
 import AppSidebar from "@/components/app/AppSidebar.vue";
 import ContextBar from "@/components/app/ContextBar.vue";
 import LicenseBanner from "@/components/app/LicenseBanner.vue";
+import VerifyBanner from "@/components/app/VerifyBanner.vue";
 import RebuildBanner from "@/components/app/RebuildBanner.vue";
 import VolumeBanner from "@/components/app/VolumeBanner.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -144,6 +145,10 @@ const barEnvironmentId = computed(() =>
         :now="shell.now.value"
         :keys-to="keysTo"
         @refresh-environments="shell.refreshEnvironments()"
+      />
+      <VerifyBanner
+        v-if="session?.user.emailVerified === false"
+        :email="session.user.email"
       />
       <LicenseBanner
         v-if="licenseNotice"

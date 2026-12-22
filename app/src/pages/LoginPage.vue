@@ -168,6 +168,7 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
       :google-enabled="providers?.google ?? false"
       :github-enabled="providers?.github ?? false"
       :password-enabled="providers?.password ?? false"
+      :password-reset-enabled="providers?.passwordReset ?? false"
       :magic-link-enabled="providers?.magicLink ?? false"
       :join-organization="invitationPreview?.organizationName"
       :fixed-email="fixedEmail"

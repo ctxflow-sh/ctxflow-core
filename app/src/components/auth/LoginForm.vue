@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { emailError } from "@/lib/validation";
+import { RouterLink } from "vue-router";
 
 type LoginErrorCode =
   | "cancelled"
@@ -34,6 +35,8 @@ const props = withDefaults(
     githubEnabled?: boolean;
     /** Email and password fields, with "Sign in". */
     passwordEnabled?: boolean;
+    /** "Forgot password?" is offered only when the instance can mail a reset link. */
+    passwordResetEnabled?: boolean;
     /** The email link is offered only when the instance enables magic link. */
     magicLinkEnabled?: boolean;
     /** An auth request is in flight: every CTA is disabled. */
@@ -57,6 +60,7 @@ const props = withDefaults(
     googleEnabled: false,
     githubEnabled: false,
     passwordEnabled: false,
+    passwordResetEnabled: false,
     magicLinkEnabled: false,
     pending: false,
     error: undefined,
@@ -367,6 +371,15 @@ function social(provider: "google" | "github"): void {
           >
             Enter your password.
           </p>
+          <div v-if="passwordResetEnabled" class="text-right">
+            <RouterLink
+              to="/forgot-password"
+              class="text-xs text-muted-foreground underline-offset-4 hover:underline"
+              data-testid="login-forgot"
+            >
+              Forgot password?
+            </RouterLink>
+          </div>
         </template>
         <TermsCheckbox
           v-if="termsRequired"

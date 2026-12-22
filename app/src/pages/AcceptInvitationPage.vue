@@ -11,6 +11,7 @@ import { useRoute, useRouter } from "vue-router";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import InvitationJoinForm from "@/components/auth/InvitationJoinForm.vue";
 import { Button } from "@/components/ui/button";
+import { useResendVerification } from "@/composables/useResendVerification";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import {
   getInvitationPreview,
@@ -56,6 +57,7 @@ const { data: providers, isPending: providersPending } = useQuery(
 const terms = reactive(useTerms());
 
 const { busy, answer } = useAnswerInvitation();
+const resendVerification = useResendVerification();
 
 /** The invitation does not exist (any miss is a 404); another failure is not "invalid". */
 const missing = computed(
@@ -97,6 +99,12 @@ async function create(name: string, password: string): Promise<void> {
   } catch (error) {
     joinError.value =
       errorStatus(error) === 403 ? "invitation_invalid" : "failed";
+    joining.value = false;
+    return;
+  }
+  // With mail configured the new account is not verified: the server refuses the answer until the email is confirmed.
+  const created = await loadSession();
+  if (created !== null && !created.user.emailVerified) {
     joining.value = false;
     return;
   }
@@ -193,7 +201,38 @@ async function signOut(): Promise<void> {
       <span class="text-foreground">{{ invitation.organizationName }}</span>
       as <span class="font-mono">{{ invitation.role }}</span>.
     </p>
-    <div class="flex gap-3">
+    <div v-if="session?.user.emailVerified === false" class="space-y-3">
+      <p
+        role="status"
+        class="text-center text-sm"
+        data-testid="invitation-verify-required"
+      >
+        Confirm your email to accept this invitation.
+      </p>
+      <div class="flex items-center justify-center gap-3">
+        <span
+          v-if="resendVerification.state.value === 'sent'"
+          class="text-xs text-muted-foreground"
+          data-testid="verify-sent"
+          >Sent.</span
+        >
+        <span
+          v-else-if="resendVerification.state.value === 'failed'"
+          class="text-xs text-destructive"
+          data-testid="verify-failed"
+          >Could not send it. Try again in a minute.</span
+        >
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="verify-resend"
+          :disabled="resendVerification.pending.value"
+          @click="resendVerification.resend()"
+          >Resend</Button
+        >
+      </div>
+    </div>
+    <div v-else class="flex gap-3">
       <Button
         class="flex-1"
         data-testid="invitation-accept"

@@ -1959,8 +1959,18 @@ export type AuthProvidersBody = {
     magicLink: boolean;
     mail: boolean;
     password: boolean;
+    passwordReset: boolean;
     setupAdminConfigured: boolean;
     setupOpen: boolean;
+};
+
+export type AuthRequestPasswordResetBody = {
+    email: string | null;
+};
+
+export type AuthResetPasswordBody = {
+    newPassword: string | null;
+    token: string | null;
 };
 
 export type AuthSessionBody = {
@@ -3970,6 +3980,87 @@ export type GetPasswordStatusResponses = {
 };
 
 export type GetPasswordStatusResponse = GetPasswordStatusResponses[keyof GetPasswordStatusResponses];
+
+export type RequestPasswordResetData = {
+    body: AuthRequestPasswordResetBody;
+    path?: never;
+    query?: never;
+    url: '/auth/request-password-reset';
+};
+
+export type RequestPasswordResetErrors = {
+    400: ValidationError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type RequestPasswordResetError = RequestPasswordResetErrors[keyof RequestPasswordResetErrors];
+
+export type RequestPasswordResetResponses = {
+    200: AuthStatusBody;
+};
+
+export type RequestPasswordResetResponse = RequestPasswordResetResponses[keyof RequestPasswordResetResponses];
+
+export type ResetPasswordData = {
+    body: AuthResetPasswordBody;
+    path?: never;
+    query?: never;
+    url: '/auth/reset-password';
+};
+
+export type ResetPasswordErrors = {
+    400: ValidationError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type ResetPasswordError = ResetPasswordErrors[keyof ResetPasswordErrors];
+
+export type ResetPasswordResponses = {
+    200: AuthTokenBody;
+};
+
+export type ResetPasswordResponse = ResetPasswordResponses[keyof ResetPasswordResponses];
+
+export type SendVerificationEmailData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/send-verification-email';
+};
+
+export type SendVerificationEmailErrors = {
+    400: UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type SendVerificationEmailError = SendVerificationEmailErrors[keyof SendVerificationEmailErrors];
+
+export type SendVerificationEmailResponses = {
+    200: AuthStatusBody;
+};
+
+export type SendVerificationEmailResponse = SendVerificationEmailResponses[keyof SendVerificationEmailResponses];
 
 export type GetSessionData = {
     body?: never;

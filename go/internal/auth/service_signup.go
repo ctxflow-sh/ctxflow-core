@@ -26,7 +26,8 @@ type NewAccountInput struct {
 	Client                ClientInfo
 }
 
-// SignUp creates the account of the first admin or of an invitation holder, verified and signed in.
+// SignUp creates the account of the first admin or of an invitation holder and signs it in. The first admin is
+// verified; an invitation holder is too unless a mail transport is set, which then mails the confirmation link.
 // Setup says why it refuses; join answers the one `signup_closed` for every refusal. The rule is
 // asked before any hashing, so a refusal costs no work and never tells whether the email has an account.
 func (s *Accounts) SignUp(ctx context.Context, in NewAccountInput) (NewSession, error) {
@@ -57,6 +58,12 @@ func (s *Accounts) SignUp(ctx context.Context, in NewAccountInput) (NewSession, 
 	})
 	if errors.Is(err, errEmailTaken) || errors.Is(err, errSignupRefused) {
 		return NewSession{}, refused
+	}
+	if err == nil && !out.User.EmailVerified {
+		// The account is created and signed in: a mail that fails is told by the banner, whose Resend sends it again.
+		if mailErr := s.sendVerificationMail(ctx, out.User); mailErr != nil {
+			s.log.Error("auth: could not send the confirmation after sign-up", "error", mailErr.Error())
+		}
 	}
 	return out, err
 }
@@ -108,7 +115,9 @@ func (s *Accounts) createPasswordAccount(ctx context.Context, tx db.Unscoped, in
 		return NewSession{}, err
 	}
 	now := s.now()
-	user, err := createUserRow(ctx, tx, newUser{ID: id, Name: in.Name, Email: email, EmailVerified: true}, now)
+	// An invitation does not prove the mailbox: with mail configured the account waits for its confirmation link.
+	verified := in.Entry != EntryJoin || !s.mailer.Configured()
+	user, err := createUserRow(ctx, tx, newUser{ID: id, Name: in.Name, Email: email, EmailVerified: verified}, now)
 	if err != nil {
 		return NewSession{}, err
 	}

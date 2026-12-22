@@ -223,3 +223,11 @@ func organizationsOf(ctx context.Context, tx db.Unscoped, userID string) ([]owne
 	}
 	return out, nil
 }
+
+// markVerified marks the email of a user as proven, and nothing else.
+func markVerified(ctx context.Context, tx db.Unscoped, userID string, now time.Time) error {
+	if err := New(db.Q(tx)).MarkUserVerified(ctx, MarkUserVerifiedParams{ID: userID, Now: now}); err != nil {
+		return fmt.Errorf("mark user verified: %w", err)
+	}
+	return nil
+}

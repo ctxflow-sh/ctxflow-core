@@ -232,7 +232,7 @@ func newSetupDeps(pool *db.Pool, base, email string, getenv func(string) string,
 	// is the admin of this one call (password sign-in was checked to be on). The HTTP setup route keeps its own rules.
 	accounts := auth.NewAccounts(pool, auth.AccountsConfig{
 		BaseURL: base, Methods: auth.Methods{auth.MethodPassword}, Admins: map[string]bool{email: true},
-	}, mailer, nil, logger)
+	}, mailer, nil, bg, logger)
 	projections := projection.NewService(pool, logger)
 	return &setupDeps{
 		accounts: accounts,
