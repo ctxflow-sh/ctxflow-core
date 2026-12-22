@@ -48,8 +48,10 @@ var errMailDelivery = func(what string) *FailureError {
 	return failure(500, "", "We could not send the "+what+" email. Try again later.")
 }
 
-// RequestMagicLink stores a single-use token (as its hash) and mails the link. To sign in with an email that has no
-// account it mails a notice that points to /register instead, and stores nothing. The answer is the same either way.
+// RequestMagicLink stores a single-use token (as its hash) and mails the link after the answer, so that the answer does
+// not wait for the mail. To sign in with an email that has no account it mails a notice that points to /register
+// instead, and stores no token (one insert less before the answer). The answer is the same either way. A mail that
+// fails is logged.
 func (s *Accounts) RequestMagicLink(ctx context.Context, in MagicLinkInput) error {
 	if !s.cfg.Methods.Has(MethodMagicLink) {
 		return failure(404, "", "Sign-in by email link is not enabled.")
@@ -60,7 +62,8 @@ func (s *Accounts) RequestMagicLink(ctx context.Context, in MagicLinkInput) erro
 			return err
 		}
 		if !known {
-			return s.mailNoAccount(ctx, in.Email)
+			s.sendInBackground(ctx, "no-account notice", s.noAccountMessage(in.Email))
+			return nil
 		}
 	}
 	token, err := randx.String(32, alphaMagic)
@@ -94,16 +97,23 @@ func (s *Accounts) RequestMagicLink(ctx context.Context, in MagicLinkInput) erro
 		pairs = append(pairs, "errorCallbackURL", in.ErrorURL)
 	}
 	link := s.cfg.BaseURL + "/api/auth/magic-link/verify?" + encodeQuery(pairs)
-	err = s.mailer.Send(ctx, mail.Message{
+	s.sendInBackground(ctx, "magic link", mail.Message{
 		To:      in.Email,
 		Subject: "Your ctxflow sign-in link",
 		Text:    fmt.Sprintf("Sign in to ctxflow: %s\n\nThe link expires in 5 minutes and works once. If you did not ask for it, ignore this email.", link),
 	})
-	if err != nil {
-		s.log.Error("auth: could not send the magic link", "error", err.Error())
-		return errMailDelivery("sign-in")
-	}
 	return nil
+}
+
+// sendInBackground sends msg after the answer; a failure is logged (what names the mail in the log).
+func (s *Accounts) sendInBackground(ctx context.Context, what string, msg mail.Message) {
+	s.bg.Go(func() {
+		sendCtx, cancel := s.bg.Detached(ctx, resetMailTimeout)
+		defer cancel()
+		if err := s.mailer.Send(sendCtx, msg); err != nil {
+			s.log.Error("auth: could not send the "+what, "error", err.Error())
+		}
+	})
 }
 
 // hasAccount reports whether an account exists for email.
@@ -118,19 +128,14 @@ func (s *Accounts) hasAccount(ctx context.Context, email string) (bool, error) {
 	return err == nil, err
 }
 
-// mailNoAccount tells an email that tried to sign in that it has no account, and where to create one.
-func (s *Accounts) mailNoAccount(ctx context.Context, email string) error {
+// noAccountMessage is the mail that tells an email that tried to sign in that it has no account, and where to create one.
+func (s *Accounts) noAccountMessage(email string) mail.Message {
 	link := s.cfg.BaseURL + "/register?email=" + url.QueryEscape(email)
-	err := s.mailer.Send(ctx, mail.Message{
+	return mail.Message{
 		To:      email,
 		Subject: "No ctxflow account for this email",
 		Text:    fmt.Sprintf("Someone asked to sign in to ctxflow with this email, but it has no account. Create one: %s\n\nIf it was not you, ignore this email.", link),
-	})
-	if err != nil {
-		s.log.Error("auth: could not send the no-account notice", "error", err.Error())
-		return errMailDelivery("sign-in")
 	}
-	return nil
 }
 
 // MagicLinkResult is the outcome of opening a magic link: a session, or the error the browser is sent back with.
@@ -217,6 +222,10 @@ func (s *Accounts) createVerifiedUser(ctx context.Context, tx db.Unscoped, email
 	none, err := noUsers(ctx, tx)
 	if err != nil {
 		return User{}, "", err
+	}
+	// With password sign-in on, the first account of an empty instance is created at /setup, by its admin, and by nothing else.
+	if none && s.cfg.Methods.Has(MethodPassword) {
+		return User{}, "signup_closed", nil
 	}
 	if !SignupAllowed(s.cfg.Signup, s.isAdmin(email, true), invited, none) {
 		return User{}, "signup_closed", nil

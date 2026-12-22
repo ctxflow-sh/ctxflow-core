@@ -10,6 +10,7 @@ import AuthAlert from "@/components/auth/AuthAlert.vue";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import PasswordField from "@/components/auth/PasswordField.vue";
 import SocialButtons from "@/components/auth/SocialButtons.vue";
+import TermsCheckbox from "@/components/auth/TermsCheckbox.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,6 +47,10 @@ const props = withDefaults(
     error?: string;
     /** The magic link was sent. */
     sent?: boolean;
+    /** Terms of Service URL. Set only where signing in may create the account (the invitation page); empty: no checkbox. */
+    termsUrl?: string;
+    /** Privacy Policy URL. Empty: the label links only the terms. */
+    privacyUrl?: string;
     /** Anyone may create an account on this instance: the card links to /register. */
     signupOpen?: boolean;
     /** The query the link to /register carries (the `next` of the page). */
@@ -66,6 +71,8 @@ const props = withDefaults(
     pending: false,
     error: undefined,
     sent: false,
+    termsUrl: "",
+    privacyUrl: "",
     signupOpen: false,
     registerQuery: () => ({}),
     joinOrganization: undefined,
@@ -73,6 +80,9 @@ const props = withDefaults(
     showLead: true,
   },
 );
+
+/** The terms are accepted. Only meaningful (and required for the email link and the providers) when `termsUrl` is set. */
+const accepted = defineModel<boolean>("accepted", { default: false });
 
 const emit = defineEmits<{
   google: [];
@@ -118,6 +128,8 @@ const errorMessage = computed(() => {
     : "Something went wrong during sign-in. Please try again.";
 });
 const EMAIL_ID = "magic-link-email";
+const TERMS_ID = "login-terms";
+const termsRequired = computed(() => props.termsUrl !== "");
 const PASSWORD_ID = "login-password";
 const PASSWORD_ERROR_ID = "login-password-error";
 const canSend = computed(() => email.value.trim() !== "" && !props.pending);
@@ -154,6 +166,20 @@ function useAnotherEmail(): void {
   void nextTick(() => document.getElementById(EMAIL_ID)?.focus());
 }
 
+/** The user tried to continue without the terms: show the inline warning. */
+const termsWarning = ref(false);
+watch(accepted, (value) => {
+  if (value) termsWarning.value = false;
+});
+
+/** True when the terms are accepted (or not required); otherwise shows the warning and focuses the checkbox. */
+function ensureTerms(): boolean {
+  if (!termsRequired.value || accepted.value) return true;
+  termsWarning.value = true;
+  document.getElementById(TERMS_ID)?.focus();
+  return false;
+}
+
 /** True when the email is valid; otherwise shows the inline error and focuses the field. */
 function ensureEmail(): boolean {
   if (emailError(email.value.trim()) === null) return true;
@@ -165,7 +191,13 @@ function ensureEmail(): boolean {
 /** Sends the sign-in link to the email typed (the password is ignored). */
 function sendLink(): void {
   if (!canSend.value) return;
-  if (ensureEmail()) emit("magicLink", email.value.trim());
+  if (ensureEmail() && ensureTerms()) emit("magicLink", email.value.trim());
+}
+
+function social(provider: "google" | "github"): void {
+  if (!ensureTerms()) return;
+  if (provider === "google") emit("google");
+  else emit("github");
 }
 
 function submit(): void {
@@ -215,8 +247,18 @@ function submit(): void {
         :google-enabled="googleEnabled"
         :github-enabled="githubEnabled"
         :disabled="pending"
-        @google="emit('google')"
-        @github="emit('github')"
+        @google="social('google')"
+        @github="social('github')"
+      />
+      <TermsCheckbox
+        v-if="termsRequired && !hasEmailForm"
+        v-model="accepted"
+        prefix="login"
+        :terms-url="termsUrl"
+        :privacy-url="privacyUrl"
+        :warning="termsWarning"
+        :disabled="pending"
+        class="mb-6"
       />
       <div v-if="hasEmailForm" class="mb-6 flex items-center gap-3">
         <Separator class="flex-1" />
@@ -315,6 +357,15 @@ function submit(): void {
             </RouterLink>
           </div>
         </template>
+        <TermsCheckbox
+          v-if="termsRequired"
+          v-model="accepted"
+          prefix="login"
+          :terms-url="termsUrl"
+          :privacy-url="privacyUrl"
+          :warning="termsWarning"
+          :disabled="pending"
+        />
         <Button
           v-if="passwordEnabled"
           type="submit"

@@ -12,12 +12,12 @@ import PasswordField from "@/components/auth/PasswordField.vue";
 import SocialButtons from "@/components/auth/SocialButtons.vue";
 import TermsCheckbox from "@/components/auth/TermsCheckbox.vue";
 import { Button } from "@/components/ui/button";
+import { focusId, useAccountFields } from "@/composables/useAccountFields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { emailError } from "@/lib/validation";
 import { PASSWORD_MIN_LENGTH } from "#shared/instance";
-import { focusId, useAccountFields } from "@/composables/useAccountFields";
 
 type RegisterErrorCode =
   | "failed"
@@ -221,6 +221,16 @@ function social(provider: "google" | "github"): void {
         :disabled="pending"
         @google="social('google')"
         @github="social('github')"
+      />
+      <TermsCheckbox
+        v-if="termsRequired && !hasForm"
+        v-model="accepted"
+        prefix="register"
+        :terms-url="termsUrl"
+        :privacy-url="privacyUrl"
+        :warning="termsWarning"
+        :disabled="pending"
+        class="mb-6"
       />
       <div v-if="hasForm" class="mb-6 flex items-center gap-3">
         <Separator class="flex-1" />

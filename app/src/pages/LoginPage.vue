@@ -11,6 +11,7 @@ import {
   signInWithPassword,
   signInWithProvider,
 } from "@/generated/api/sdk.gen";
+import { useTerms } from "@/composables/useTerms";
 import { absoluteAppUrl } from "@/lib/app-url";
 import { callbackErrorCode } from "@/lib/callback-error";
 import { errorStatus } from "@/lib/errors";
@@ -46,6 +47,25 @@ const next = computed(
     safeNext(route.query.next),
 );
 
+/** The return target as a query, carried to /register (a pending authorization request of an app included). */
+const nextQuery = computed((): Record<string, string> =>
+  next.value === "/" ? {} : { next: next.value },
+);
+/** This page, with its return target: where a provider or a link sends the user back when it refuses. */
+const loginUrl = computed(() =>
+  absoluteAppUrl(
+    next.value === "/"
+      ? "/login"
+      : `/login?next=${encodeURIComponent(next.value)}`,
+  ),
+);
+
+/**
+ * Where the invitation page embeds this form, signing in may create the account (the invited address may have none),
+ * so the terms are asked here, as on /register. The plain page has none.
+ */
+const terms = props.embedded ? useTerms() : undefined;
+
 /** Organization of the invitation behind `?next=/accept-invitation/<id>`; without it the page stays generic. */
 const invitationId = computed(
   () => /^\/accept-invitation\/([A-Za-z0-9_-]{16,64})$/.exec(next.value)?.[1],
@@ -71,10 +91,12 @@ const error = computed(() => {
   return callbackErrorCode(code);
 });
 
-/** The `next` of this page as a query, carried to /register. */
-const nextQuery = computed((): Record<string, string> => {
-  const { next } = route.query;
-  return typeof next === "string" ? { next } : {};
+/** The terms box of the embedded form; unused (never shown) on the plain page. */
+const accepted = computed({
+  get: () => terms?.accepted.value ?? false,
+  set: (value: boolean) => {
+    if (terms !== undefined) terms.accepted.value = value;
+  },
 });
 
 /** A provider that has no account for its email sends the user to sign up with that email. */
@@ -121,6 +143,7 @@ async function run(
 }
 
 async function onMagicLink(email: string): Promise<void> {
+  terms?.remember();
   sent.value = false;
   sent.value = await run(
     () =>
@@ -128,7 +151,7 @@ async function onMagicLink(email: string): Promise<void> {
         body: {
           email,
           callbackURL: absoluteAppUrl(next.value),
-          errorCallbackURL: absoluteAppUrl("/login"),
+          errorCallbackURL: loginUrl.value,
           intent: intent.value,
         },
       }),
@@ -149,12 +172,13 @@ async function onPassword(email: string, password: string): Promise<void> {
 
 /** Starts the OAuth flow of a configured social provider. */
 async function onSocial(provider: "google" | "github"): Promise<void> {
+  terms?.remember();
   await run(async () => {
     const result = await signInWithProvider({
       body: {
         provider,
         callbackURL: absoluteAppUrl(next.value),
-        errorCallbackURL: absoluteAppUrl("/login"),
+        errorCallbackURL: loginUrl.value,
         intent: intent.value,
       },
     });
@@ -165,12 +189,18 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
 </script>
 
 <template>
-  <QueryState :pending="providersPending" :error="null">
+  <QueryState
+    :pending="providersPending || (terms?.pending.value ?? false)"
+    :error="null"
+  >
     <template #loading><span class="sr-only">Loading…</span></template>
     <LoginForm
-      :error="error"
+      v-model:accepted="accepted"
+      :error="terms?.failed.value ? 'load_failed' : error"
       :sent="sent"
-      :pending="pending"
+      :pending="pending || (terms?.failed.value ?? false)"
+      :terms-url="terms?.termsUrl.value ?? ''"
+      :privacy-url="terms?.privacyUrl.value ?? ''"
       :signup-open="!embedded && (providers?.signupOpen ?? false)"
       :register-query="nextQuery"
       :google-enabled="providers?.google ?? false"

@@ -271,6 +271,8 @@ func (s *Accounts) Providers(ctx context.Context) (Providers, error) {
 		if err != nil {
 			return Providers{}, err
 		}
+		// While the instance has no user, the first account is made at /setup.
+		p.PasswordSignup = p.PasswordSignup && !p.SetupOpen
 	}
 	return p, nil
 }

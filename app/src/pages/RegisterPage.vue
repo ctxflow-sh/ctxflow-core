@@ -38,6 +38,14 @@ const nextQuery = computed((): Record<string, string> => {
   const { next } = route.query;
   return typeof next === "string" ? { next } : {};
 });
+/** This page, with its return target: where a provider or a link sends the user back when it refuses. */
+const registerUrl = computed(() =>
+  absoluteAppUrl(
+    next.value === "/"
+      ? "/register"
+      : `/register?next=${encodeURIComponent(next.value)}`,
+  ),
+);
 const initialEmail = computed(() =>
   typeof route.query.email === "string" ? route.query.email : "",
 );
@@ -88,7 +96,7 @@ async function onMagicLink(name: string, email: string): Promise<void> {
             name,
             intent: "signup",
             callbackURL: absoluteAppUrl(next.value),
-            errorCallbackURL: absoluteAppUrl("/register"),
+            errorCallbackURL: registerUrl.value,
           },
         }),
       "email_failed",
@@ -120,7 +128,7 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
         provider,
         intent: "signup",
         callbackURL: absoluteAppUrl(next.value),
-        errorCallbackURL: absoluteAppUrl("/register"),
+        errorCallbackURL: registerUrl.value,
       },
     });
     if (result.data?.redirect === true) location.assign(result.data.url);

@@ -207,7 +207,8 @@ type RegisterInput struct{ Name, Email, Password string }
 
 // Register creates an unverified account with a password and mails the link that confirms the email; it does not sign
 // in. For an email that has an account it changes nothing and mails a notice. It answers the same in both cases: the
-// work (the hash, the writes) is done before the answer, the mail after it.
+// hash and the user write are done before the answer, the token write and the mail after it. While the instance has no
+// user it answers 404: the first account is made at /setup.
 func (s *Accounts) Register(ctx context.Context, in RegisterInput) error {
 	if !s.PasswordSignupAvailable() {
 		return failure(404, "", "Not found")
@@ -215,26 +216,19 @@ func (s *Accounts) Register(ctx context.Context, in RegisterInput) error {
 	if f := checkPasswordLength(in.Password); f != nil {
 		return f
 	}
+	first, err := s.noUsers(ctx)
+	if err != nil {
+		return err
+	}
+	if first {
+		return failure(404, "", "Not found")
+	}
 	email := strings.ToLower(in.Email)
 	hash, err := HashPassword(in.Password)
 	if err != nil {
 		return err
 	}
-	var created User
-	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		id, err := NewID()
-		if err != nil {
-			return err
-		}
-		if created, err = createUserRow(ctx, tx, newUser{ID: id, Name: in.Name, Email: email}, s.now()); err != nil {
-			return err
-		}
-		accountID, err := NewID()
-		if err != nil {
-			return err
-		}
-		return createAccountRow(ctx, tx, newAccount{ID: accountID, AccountID: created.ID, ProviderID: "credential", UserID: created.ID, Password: &hash}, s.now())
-	})
+	created, err := s.insertPasswordUser(ctx, in.Name, email, hash)
 	taken := errors.Is(err, errEmailTaken)
 	if err != nil && !taken {
 		return err
@@ -251,6 +245,26 @@ func (s *Accounts) Register(ctx context.Context, in RegisterInput) error {
 	return nil
 }
 
+// insertPasswordUser inserts an unverified user and its credential account; errEmailTaken when the email has an account.
+func (s *Accounts) insertPasswordUser(ctx context.Context, name, email, hash string) (User, error) {
+	var created User
+	err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		id, err := NewID()
+		if err != nil {
+			return err
+		}
+		if created, err = createUserRow(ctx, tx, newUser{ID: id, Name: name, Email: email}, s.now()); err != nil {
+			return err
+		}
+		accountID, err := NewID()
+		if err != nil {
+			return err
+		}
+		return createAccountRow(ctx, tx, newAccount{ID: accountID, AccountID: created.ID, ProviderID: "credential", UserID: created.ID, Password: &hash}, s.now())
+	})
+	return created, err
+}
+
 // mailAlreadyRegistered tells an email that tried to sign up that it has an account, and where to sign in.
 func (s *Accounts) mailAlreadyRegistered(ctx context.Context, email string) {
 	err := s.mailer.Send(ctx, mail.Message{
@@ -261,4 +275,15 @@ func (s *Accounts) mailAlreadyRegistered(ctx context.Context, email string) {
 	if err != nil {
 		s.log.Error("auth: could not send the already-registered notice", "error", err.Error())
 	}
+}
+
+// noUsers reports whether the instance has no user yet.
+func (s *Accounts) noUsers(ctx context.Context) (bool, error) {
+	var none bool
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		var err error
+		none, err = noUsers(ctx, tx)
+		return err
+	})
+	return none, err
 }
