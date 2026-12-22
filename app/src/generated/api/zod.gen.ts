@@ -153,6 +153,8 @@ export const zAnalyticsArtifactNodeBody = z.object({
 });
 
 export const zAnalyticsCatalogChunk = z.object({
+    filteredMostlyBy: z.string().nullable(),
+    filteredOut: z.int(),
     itemRef: z.string(),
     kind: z.string(),
     lastRetrievedAt: z.iso.datetime(),

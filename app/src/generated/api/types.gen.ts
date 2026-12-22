@@ -213,6 +213,8 @@ export type AnalyticsCallActivityBody = {
 };
 
 export type AnalyticsCatalogChunk = {
+    filteredMostlyBy: string | null;
+    filteredOut: number;
     itemRef: string;
     kind: string;
     lastRetrievedAt: string;

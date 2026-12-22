@@ -169,12 +169,19 @@ func (s *Service) CatalogChunks(ctx context.Context, c tenant.Context, projectID
 		}
 		page := rows[:min(len(rows), q.Limit)]
 		out.Items = make([]CatalogChunk, len(page))
+		refs := make([]string, len(page))
 		for i, r := range page {
+			refs[i] = r.ItemRef
 			out.Items[i] = CatalogChunk{
 				CatalogCounts: catalogCounts(r.Retrieved, r.Turns, r.LastRetrievedAt, r.Versions, r.VersionsCount),
 				ItemRef:       r.ItemRef, Kind: r.Kind,
 			}
 		}
+		filtered, err := loadCatalogFiltered(ctx, tx, scope, document, refs)
+		if err != nil {
+			return err
+		}
+		addFiltered(out.Items, filtered)
 		if len(page) > 0 {
 			last := page[len(page)-1]
 			out.NextCursor = catalogNextCursor(len(rows), q.Limit, last.Retrieved, last.KeyHash, last.AsOf, scope.After)
