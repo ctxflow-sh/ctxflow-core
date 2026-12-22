@@ -3,6 +3,8 @@
 package projection
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -19,6 +21,8 @@ const (
 	selectFailed
 	selectRecords
 	selectRepeated
+	textRerank
+	selectByHash
 )
 
 const selectionTrace = 1
@@ -42,6 +46,12 @@ func kept(ref string, score float64) storedItem { return storedItem{Ref: ref, Sc
 func dropped(ref string, score float64) storedItem {
 	return storedItem{Ref: ref, Score: &score, Dropped: true}
 }
+
+// The texts of the documents that have no id.
+const textV, textW = "the second passage", "the third passage"
+
+// textRef is the ref of an item without id: the hash of its text.
+func textRef(text string) string { return fmt.Sprintf("hash:%x", sha256.Sum256([]byte(text))) }
 
 // selectionSpans is one agent turn with a selection step per case.
 func selectionSpans() []harness.OTLPSpan {
@@ -73,7 +83,9 @@ func selectionSpans() []harness.OTLPSpan {
 		harness.SelectionSpan(at(selectNothing), harness.Selection{
 			Kind: "select", Input: []string{"m", "n"}, InputScores: []float64{0.5, 0.25}, Kept: []string{},
 		}),
-		harness.SelectionSpan(failed, harness.Selection{Kind: "select", Status: "ERROR", Input: []string{"o", "p"}, Kept: []string{}}),
+		harness.SelectionSpan(failed, harness.Selection{
+			Kind: "select", Status: "ERROR", Input: []string{"o", "p"}, Kept: []string{"o"}, KeptScores: []float64{0.75},
+		}),
 		harness.SelectionSpan(at(selectRecords), harness.Selection{
 			Kind: "select", Source: "crm", Input: []string{"r-1", "r-2"}, InputScores: []float64{0.5, 0.25},
 			Kept: []string{"r-1"}, KeptScores: []float64{0.75},
@@ -81,6 +93,13 @@ func selectionSpans() []harness.OTLPSpan {
 		harness.SelectionSpan(at(selectRepeated), harness.Selection{
 			Kind: "select", Input: []string{"s", "t", "s"}, InputScores: []float64{0.5, 0.25, 0.5},
 			Kept: []string{"t"}, KeptScores: []float64{0.75},
+		}),
+		harness.RerankerSpan(at(textRerank), "model-text",
+			[]harness.RerankedDocument{{ID: "u", Score: 0.5}, {Text: textV, Score: 0.25}, {Text: textW, Score: 0.125}},
+			[]harness.RerankedDocument{{ID: "u", Score: 0.875}, {Text: textV, Score: 0.625}}),
+		harness.SelectionSpan(at(selectByHash), harness.Selection{
+			Kind: "select", InputHashes: []string{harness.HexHash("1"), harness.HexHash("2"), harness.HexHash("3")},
+			InputScores: []float64{0.5, 0.25, 0.125}, KeptHashes: []string{harness.HexHash("1")}, KeptScores: []float64{0.75},
 		}),
 	}
 }
@@ -128,13 +147,15 @@ func (x selectionSuite) toolKind(t *testing.T, span int) string {
 
 func TestSelectionSteps(t *testing.T) {
 	x := newSelectionSuite(t, harness.StartServer(t), "selection")
-	t.Run("AC1 a reranker keeps 2 of 4: 2 kept rows, 2 dropped rows with their input scores (native keys)", x.nativeReranker)
-	t.Run("AC1 the same from an OpenInference RERANKER span", x.openinferenceReranker)
-	t.Run("AC2 a kept item that was not received: the list is incomplete, no dropped rows", x.incompleteList)
-	t.Run("AC3 select: absent item_ids drops nothing, empty item_ids drops everything", x.selectKept)
-	t.Run("AC4 a step with status error drops nothing", x.failedStep)
-	t.Run("AC5 a select on the source crm handles the records crm/<id>", x.records)
+	t.Run("a reranker keeps 2 of 4: 2 kept rows, 2 dropped rows with their input scores (native keys)", x.nativeReranker)
+	t.Run("the same from an OpenInference RERANKER span", x.openinferenceReranker)
+	t.Run("a kept item that was not received: the list is incomplete, no dropped rows", x.incompleteList)
+	t.Run("select: absent item_ids drops nothing, empty item_ids drops everything", x.selectKept)
+	t.Run("a step with status error drops nothing and keeps what it kept", x.failedStep)
+	t.Run("a select on the source crm handles the records crm/<id>", x.records)
 	t.Run("selection_received counts the distinct received items", x.repeated)
+	t.Run("a reranker: a document without id is known by the hash of its text", x.textDocuments)
+	t.Run("a select by item_hashes alone keeps and drops by hash", x.hashes)
 	t.Run("the turn delivers only what each step passed on", x.turnReadBack)
 }
 
@@ -160,7 +181,18 @@ func (x selectionSuite) selectKept(t *testing.T) {
 }
 
 func (x selectionSuite) failedStep(t *testing.T) {
-	harness.Equal(t, "items of the failed step", x.items(t, selectFailed), []storedItem{})
+	x.assertStep(t, selectFailed, storedSelection{Received: new(2)}, kept("o", 0.75))
+}
+
+func (x selectionSuite) textDocuments(t *testing.T) {
+	// The rows are ordered by ref: a hash sorts before "u".
+	x.assertStep(t, textRerank, storedSelection{Name: new("model-text"), Received: new(3)},
+		kept(textRef(textV), 0.625), kept("u", 0.875), dropped(textRef(textW), 0.125))
+}
+
+func (x selectionSuite) hashes(t *testing.T) {
+	x.assertStep(t, selectByHash, storedSelection{Received: new(3)}, kept("hash:"+harness.HexHash("1"), 0.75),
+		dropped("hash:"+harness.HexHash("2"), 0.25), dropped("hash:"+harness.HexHash("3"), 0.125))
 }
 
 func (x selectionSuite) records(t *testing.T) {
@@ -183,13 +215,15 @@ func (x selectionSuite) turnReadBack(t *testing.T) {
 		}
 	}
 	slices.Sort(refs)
-	harness.Equal(t, "delivered items", refs, []string{"a", "b", "crm/r-1", "e", "g", "i", "stranger", "t"})
+	harness.Equal(t, "delivered items", refs, slices.Sorted(slices.Values([]string{
+		"a", "b", "crm/r-1", "e", "g", "i", "o", "stranger", "t", "u", textRef(textV), "hash:" + harness.HexHash("1"),
+	})))
 }
 
 // selectionFacts are the selection columns and item rows of every step, as the two builds compare them.
 func (x selectionSuite) selectionFacts(t *testing.T) (steps []storedSelection, items [][]storedItem) {
 	t.Helper()
-	for span := nativeRerank; span <= selectRepeated; span++ {
+	for span := nativeRerank; span <= selectByHash; span++ {
 		steps = append(steps, x.selection(t, span))
 		items = append(items, x.items(t, span))
 	}
@@ -212,7 +246,7 @@ func TestSelectionAfterRebuild(t *testing.T) {
 	harness.Equal(t, "dropped rows of the ingest", harness.One[int](t,
 		`select count(*)::int from span_document where environment_id = $1 and dropped`, env) > 0, true)
 
-	t.Run("AC7 spans stored by an earlier projection get their received and dropped items back", func(t *testing.T) {
+	t.Run("spans stored by an earlier projection get their received and dropped items back", func(t *testing.T) {
 		// A state the API cannot reach: the rows as a server that did not read the received items left them.
 		harness.Exec(t, `delete from span_document where environment_id = $1 and dropped`, env)
 		harness.Exec(t, `update span set selection_received = null, selection_name = null, selection_reason = null
@@ -220,7 +254,7 @@ func TestSelectionAfterRebuild(t *testing.T) {
 		harness.Exec(t, `update span_rebuild_cursor set projection_tag = 'span-projection@earlier' where environment_id = $1`, env)
 		x.assertRebuilt(t, steps, items)
 	})
-	t.Run("AC7 a rebuild from the ledger alone reads the same", func(t *testing.T) {
+	t.Run("a rebuild from the ledger alone reads the same", func(t *testing.T) {
 		harness.Exec(t, `delete from span where environment_id = $1`, env)
 		harness.Exec(t, `delete from span_rebuild_cursor where environment_id = $1`, env)
 		x.assertRebuilt(t, steps, items)

@@ -15,8 +15,9 @@ type Selection struct {
 	InputScores   []float64
 	InputHashes   []string
 	InputMetadata []string
-	// Kept are the ids the step passed on, KeptScores their scores.
+	// Kept are the ids the step passed on, KeptHashes and KeptScores their hashes and scores.
 	Kept       []string
+	KeptHashes []string
 	KeptScores []float64
 	// Status is ctxflow.tool.status; default OK.
 	Status string
@@ -34,6 +35,7 @@ func (s Selection) attributes() []KeyValue {
 		{"ctxflow.selection.input_hashes", s.InputHashes},
 		{"ctxflow.selection.input_metadata", s.InputMetadata},
 		{"ctxflow.retrieval.item_ids", s.Kept},
+		{"ctxflow.retrieval.item_hashes", s.KeptHashes},
 	} {
 		if list.values != nil {
 			attrs = append(attrs, StringList(list.key, list.values))
@@ -67,9 +69,10 @@ func SelectionSpan(o SpanOptions, s Selection) OTLPSpan {
 	return NewSpan(withAttributes(o, name, s.attributes()...))
 }
 
-// RerankedDocument is a document of an OpenInference reranker; an empty Metadata is left out.
+// RerankedDocument is a document of an OpenInference reranker; an empty ID or Metadata is left out, and an empty Text is
+// written as "text of <ID>".
 type RerankedDocument struct {
-	ID       string
+	ID, Text string
 	Score    float64
 	Metadata string
 }
@@ -80,7 +83,10 @@ func RerankerSpan(o SpanOptions, model string, input, output []RerankedDocument)
 	for side, documents := range map[string][]RerankedDocument{"input": input, "output": output} {
 		for i, d := range documents {
 			key := fmt.Sprintf("reranker.%s_documents.%d.document.", side, i)
-			attrs = append(attrs, Attribute(key+"id", d.ID), Attribute(key+"content", "text of "+d.ID), Attribute(key+"score", d.Score))
+			attrs = append(attrs, Attribute(key+"content", cmp.Or(d.Text, "text of "+d.ID)), Attribute(key+"score", d.Score))
+			if d.ID != "" {
+				attrs = append(attrs, Attribute(key+"id", d.ID))
+			}
 			if d.Metadata != "" {
 				attrs = append(attrs, Attribute(key+"metadata", d.Metadata))
 			}

@@ -13,58 +13,84 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-// selectionTraffic is the same traffic for both environments, except that with declared each selection step also says what
-// it received: dropped chunks that are unretrieved (d2), of a deleted source (d1) or unknown to the index (ghost), and a
-// dropped record that was written again before the turn (r-2).
-func selectionTraffic(declared bool) []map[string]any {
-	source := func(id string) string { return `{"ctxflow.source_id":"` + id + `"}` }
+// chunkHash is the text hash of a chunk of the corpus: a sha256 as hex.
+func chunkHash(chunk string) string {
+	return harness.HexHash(map[string]string{"c1": "1", "c2": "2", "c3": "3", "d1": "d", "d2": "e"}[chunk])
+}
+
+// sourceOf is the metadata of an item of the document id.
+func sourceOf(id string) string { return `{"ctxflow.source_id":"` + id + `"}` }
+
+// droppedTitle is the source title that only a dropped item carries.
+const droppedTitle = "Title only a dropped item carries"
+
+var titledSource = `{"ctxflow.source_id":"doc-b","ctxflow.source_title":"` + droppedTitle + `"}`
+
+// The day of the traffic, in the past: the record views leave out what is dated after now. The month holds it.
+const (
+	selectionDay   = "2026-12-15"
+	selectionMonth = "from=2026-12-01T00:00:00Z&to=2026-12-30T00:00:00Z"
+)
+
+// selectionAt is a time of the day of the traffic as an RFC 3339 text.
+func selectionAt(clock string) string { return selectionDay + "T" + clock + "Z" }
+
+// corpusBody is the ingestion of the three documents into the index (parse, chunk, upsert), the writes of two records and
+// the delete of doc-old.
+func corpusBody() map[string]any {
 	ingest := func(name, service string, span int, at string, p harness.PipelineSpan) harness.PipelineSpan {
-		p.Name, p.Service, p.Trace, p.Span, p.At = name, service, span, span, at
+		p.Name, p.Service, p.Trace, p.Span, p.At = name, service, span, span, selectionAt(at)
 		return p
 	}
-	upsert := func(span int, chunk, doc string) harness.PipelineSpan {
-		return ingest("ingest.upsert", "kb", span, "08:00:02", harness.PipelineSpan{
-			IDs: []string{chunk}, Hashes: []string{harness.HexHash(chunk)}, SourceID: doc, SourceVersion: "v1",
-		})
+	var spans []harness.PipelineSpan
+	for i, c := range [][2]string{{"c1", "doc-a"}, {"c2", "doc-a"}, {"c3", "doc-a"}, {"d1", "doc-old"}, {"d2", "doc-b"}} {
+		p := harness.PipelineSpan{IDs: []string{c[0]}, Hashes: []string{chunkHash(c[0])}, SourceID: c[1], SourceVersion: "v1"}
+		spans = append(spans, ingest("ingest.chunk", "splitter", 121+i, "08:00:01", p), ingest("ingest.upsert", "kb", 104+i, "08:00:02", p))
 	}
-	parse := func(span int, doc string) harness.PipelineSpan {
-		return ingest("ingest.parse", "corpus", span, "08:00:00", harness.PipelineSpan{SourceID: doc, SourceVersion: "v1"})
+	for i, doc := range []string{"doc-a", "doc-b", "doc-old"} {
+		spans = append(spans, ingest("ingest.parse", "corpus", 101+i, "08:00:00", harness.PipelineSpan{SourceID: doc, SourceVersion: "v1"}))
 	}
-	write := func(span int, at, id, version string) harness.PipelineSpan {
-		return ingest("data.write", "sync", span, at, harness.PipelineSpan{
-			Record: &harness.PipelineRecord{Source: "crm", IDs: []string{id}, Versions: []string{version}},
-		})
+	for i, w := range [][3]string{{"08:00:00", "r-1", "v1"}, {"08:00:00", "r-2", "v1"}, {"08:30:00", "r-2", "v2"}} {
+		spans = append(spans, ingest("data.write", "sync", 109+i, w[0], harness.PipelineSpan{
+			Record: &harness.PipelineRecord{Source: "crm", IDs: []string{w[1]}, Versions: []string{w[2]}},
+		}))
 	}
-	corpus := harness.PipelineBody(
-		parse(101, "doc-a"), parse(102, "doc-b"), parse(103, "doc-old"),
-		upsert(104, "c1", "doc-a"), upsert(105, "c2", "doc-a"), upsert(106, "c3", "doc-a"),
-		upsert(107, "d1", "doc-old"), upsert(108, "d2", "doc-b"),
-		write(109, "08:00:00", "r-1", "v1"), write(110, "08:00:00", "r-2", "v1"), write(111, "08:30:00", "r-2", "v2"),
-		ingest("ingest.delete", "corpus", 112, "08:40:00", harness.PipelineSpan{SourceID: "doc-old"}),
-	)
+	spans = append(spans, ingest("ingest.delete", "corpus", 112, "08:40:00", harness.PipelineSpan{SourceID: "doc-old"}))
+	return harness.PipelineBody(spans...)
+}
 
-	turn := func(n int, at string, calls ...func(harness.SpanOptions) harness.OTLPSpan) map[string]any {
-		spans := []harness.OTLPSpan{harness.AgentSpan("picker", harness.SpanOptions{
-			Trace: n, Span: n * 10, At: at, To: 5000, Attributes: []harness.KeyValue{
-				harness.Attribute("session.id", "sel-"+strconv.Itoa(n)), harness.Attribute("user.id", "alice"),
-			},
-		})}
-		for i, call := range calls {
-			spans = append(spans, call(harness.SpanOptions{
-				Trace: n, Span: n*10 + i + 1, Parent: n * 10, At: at, From: 100 * (i + 1), To: 100*(i+1) + 50,
-			}))
-		}
-		return harness.RequestBody("picker", spans...)
+type spanMaker = func(harness.SpanOptions) harness.OTLPSpan
+
+// turnBody is the agent turn n at the time of the day, in the conversation "sel-<n>", with the calls in order.
+func turnBody(n int, at string, calls ...spanMaker) map[string]any {
+	spans := []harness.OTLPSpan{harness.AgentSpan("picker", harness.SpanOptions{
+		Trace: n, Span: n * 10, At: selectionAt(at), To: 5000, Attributes: []harness.KeyValue{
+			harness.Attribute("session.id", "sel-"+strconv.Itoa(n)), harness.Attribute("user.id", "alice"),
+		},
+	})}
+	for i, call := range calls {
+		spans = append(spans, call(harness.SpanOptions{
+			Trace: n, Span: n*10 + i + 1, Parent: n * 10, At: selectionAt(at), From: 100 * (i + 1), To: 100*(i+1) + 50,
+		}))
 	}
-	selection := func(s harness.Selection) func(harness.SpanOptions) harness.OTLPSpan {
-		if !declared {
-			s.Input, s.InputScores, s.InputHashes, s.InputMetadata = nil, nil, nil, nil
-		}
-		return func(o harness.SpanOptions) harness.OTLPSpan { return harness.SelectionSpan(o, s) }
+	return harness.RequestBody("picker", spans...)
+}
+
+// stepThatChose is the span of a selection step; without declared it says nothing about what it received.
+func stepThatChose(declared bool, s harness.Selection) spanMaker {
+	if !declared {
+		s.Input, s.InputScores, s.InputHashes, s.InputMetadata = nil, nil, nil, nil
 	}
+	return func(o harness.SpanOptions) harness.OTLPSpan { return harness.SelectionSpan(o, s) }
+}
+
+// selectionTraffic is the same traffic for both environments, except that with declared each selection step also says what
+// it received: chunks dropped before they are first retrieved (turn 6), unretrieved (d2), of a deleted source (d1),
+// unknown to the index (ghost) or with no id and no text, and a dropped record that was written again before the turn (r-2).
+func selectionTraffic(declared bool) []map[string]any {
 	search := func(o harness.SpanOptions) harness.OTLPSpan {
-		o.Attributes = []harness.KeyValue{harness.StringList("ctxflow.retrieval.item_metadata", []string{source("doc-a")})}
-		return harness.RetrievalSpan("search", o, []string{"c3"}, []string{harness.HexHash("c3")})
+		o.Attributes = []harness.KeyValue{harness.StringList("ctxflow.retrieval.item_metadata", []string{sourceOf("doc-a")})}
+		return harness.RetrievalSpan("search", o, []string{"c3"}, []string{chunkHash("c3")})
 	}
 	read := func(o harness.SpanOptions) harness.OTLPSpan {
 		o.Attributes = []harness.KeyValue{
@@ -75,7 +101,7 @@ func selectionTraffic(declared bool) []map[string]any {
 	}
 	reranker := func(o harness.SpanOptions) harness.OTLPSpan {
 		doc := func(id, sourceID string) harness.RerankedDocument {
-			return harness.RerankedDocument{ID: id, Score: 0.5, Metadata: source(sourceID)}
+			return harness.RerankedDocument{ID: id, Score: 0.5, Metadata: sourceOf(sourceID)}
 		}
 		var input []harness.RerankedDocument
 		if declared {
@@ -84,20 +110,47 @@ func selectionTraffic(declared bool) []map[string]any {
 		return harness.RerankerSpan(o, "model-oi", input, []harness.RerankedDocument{doc("c1", "doc-a")})
 	}
 	return []map[string]any{
-		corpus,
-		turn(1, "09:00:00", search, selection(harness.Selection{
+		corpusBody(),
+		turnBody(6, "08:50:00", stepThatChose(declared, harness.Selection{
+			Kind: "select", Kept: []string{}, Input: []string{"c1", "c3", "d2"},
+			InputHashes:   []string{chunkHash("c1"), chunkHash("c3"), chunkHash("d2")},
+			InputMetadata: []string{sourceOf("doc-a"), sourceOf("doc-a"), titledSource},
+		})),
+		turnBody(1, "09:00:00", search, stepThatChose(declared, harness.Selection{
 			Kind: "rerank", Name: "model-r", Kept: []string{"c1", "c2"}, KeptScores: []float64{0.75, 0.5},
 			Input: []string{"c1", "c2", "d1", "d2", "ghost"}, InputScores: []float64{0.75, 0.5, 0.25, 0.125, 0.0625},
-			InputHashes:   []string{harness.HexHash("c1"), harness.HexHash("c2"), harness.HexHash("d1"), harness.HexHash("d2"), ""},
-			InputMetadata: []string{source("doc-a"), source("doc-a"), source("doc-old"), source("doc-b"), source("doc-ghost")},
+			InputHashes:   []string{chunkHash("c1"), chunkHash("c2"), chunkHash("d1"), chunkHash("d2"), ""},
+			InputMetadata: []string{sourceOf("doc-a"), sourceOf("doc-a"), sourceOf("doc-old"), titledSource, sourceOf("doc-ghost")},
 		})),
-		turn(2, "09:10:00", reranker),
-		turn(3, "09:20:00", read, selection(harness.Selection{
-			Kind: "select", Source: "crm", Kept: []string{"r-1"}, Input: []string{"r-1", "r-2"},
-		})),
-		turn(4, "09:30:00", selection(harness.Selection{
+		turnBody(2, "09:10:00", reranker),
+		turnBody(3, "09:20:00", read,
+			stepThatChose(declared, harness.Selection{
+				Kind: "select", Source: "crm", Kept: []string{"r-1", "r-9"}, Input: []string{"r-1", "r-2", "r-9"},
+			}),
+			stepThatChose(declared, harness.Selection{
+				Kind: "select", Kept: []string{}, Input: []string{""}, InputHashes: []string{""},
+			})),
+		turnBody(4, "09:30:00", stepThatChose(declared, harness.Selection{
 			Kind: "select", Kept: []string{}, Input: []string{"d1", "d2"},
-			InputMetadata: []string{source("doc-old"), source("doc-b")},
+			InputHashes: []string{chunkHash("d1"), chunkHash("d2")}, InputMetadata: []string{sourceOf("doc-old"), titledSource},
+		})),
+		// The kept item is known only by the hash of its text; the dropped one has an id.
+		turnBody(5, "09:40:00", stepThatChose(declared, harness.Selection{
+			Kind: "rerank", Kept: []string{""}, KeptHashes: []string{harness.HexHash("a")}, KeptScores: []float64{0.75},
+			Input: []string{"", "d2"}, InputHashes: []string{harness.HexHash("a"), chunkHash("d2")},
+			InputScores: []float64{0.75, 0.25}, InputMetadata: []string{"", titledSource},
+		})),
+	}
+}
+
+// onlyDroppedTraffic is the corpus and one select that keeps nothing: with declared, the only items of the environment are
+// dropped ones.
+func onlyDroppedTraffic(declared bool) []map[string]any {
+	return []map[string]any{
+		corpusBody(),
+		turnBody(4, "09:30:00", stepThatChose(declared, harness.Selection{
+			Kind: "select", Kept: []string{}, Input: []string{"d1", "d2"},
+			InputHashes: []string{chunkHash("d1"), chunkHash("d2")}, InputMetadata: []string{sourceOf("doc-old"), titledSource},
 		})),
 	}
 }
@@ -201,17 +254,29 @@ func dropSelectionReport(body any) {
 	}
 }
 
+// itemAt is the item at rank of the call with the span label in the turn of the trace label.
+type itemAt struct{ trace, span, rank int }
+
+// selectionScenario is a traffic with the turns it holds, the items it delivered and the ranks where only a declaring step
+// has something: a dropped item.
+type selectionScenario struct {
+	traffic                 func(declared bool) []map[string]any
+	turns                   []int
+	delivered, droppedRanks []itemAt
+	// droppedRows counts the rows of the declaring environment, those of the item with no id and no text left out.
+	droppedRows int
+}
+
 // selectionPaths are the reads whose figures a dropped item must not change; {env} and {project} are the environment's.
-func selectionPaths(t *testing.T, v selectionView) []string {
-	t.Helper()
-	window := "?" + harness.Window
+func selectionPaths(v selectionView, sc selectionScenario) []string {
+	window, month := "?"+harness.Window, "?"+selectionMonth
 	paths := []string{
 		"{env}/conversations" + window, "{env}/conversations/issue-counts" + window,
 		"{env}/omissions" + window, "{env}/omissions/summary" + window, "{env}/metrics" + window, "{env}/health" + window,
 		"{env}/status", "{env}/capabilities", "{env}/agents" + window,
 		"{env}/data/delivered" + window, "{env}/data/sources" + window, "{env}/data/index-health" + window,
 		"{env}/data/never-retrieved" + window, "{env}/data/never-retrieved" + window + "&level=chunks",
-		"{env}/data/records" + window, "{env}/data/record-versions?from=2027-01-01T00:00:00Z&to=2027-01-30T00:00:00Z",
+		"{env}/data/records" + month, "{env}/data/record-versions" + month,
 		"{env}/data/record?source=crm&id=r-1", "{env}/data/record?source=crm&id=r-2",
 		"{project}/catalog/documents" + window, "{project}/catalog/chunks?unknownSource=true",
 		"{env}/provenance?start=artifact&kind=chunk&ref=d1&direction=forward",
@@ -219,22 +284,30 @@ func selectionPaths(t *testing.T, v selectionView) []string {
 		"{env}/provenance?start=artifact&kind=record&ref=" + url.QueryEscape("crm/r-2") + "&direction=forward",
 		"{env}/provenance?start=artifact&kind=document&ref=doc-old&direction=forward",
 	}
-	for _, doc := range []string{"doc-a", "doc-b", "doc-old"} {
-		paths = append(paths, "{env}/conversations"+window+"&document="+doc, "{project}/catalog/chunks?source="+doc)
+	// doc-b, doc-old and doc-ghost have dropped items that no other step retrieved.
+	for _, doc := range []string{"doc-a", "doc-b", "doc-old", "doc-ghost"} {
+		paths = append(paths, "{env}/conversations"+window+"&document="+doc,
+			"{env}/conversations/issue-counts"+window+"&document="+doc, "{project}/catalog/chunks?source="+doc)
 	}
 	for _, kind := range []string{"no_retrieval", "tool_failed", "retrieval_failed", "stale_context"} {
 		paths = append(paths, "{env}/conversations"+window+"&kind="+kind)
 	}
-	for n := 1; n <= 4; n++ {
-		key := "sel-" + strconv.Itoa(n)
-		conversation := harness.StableRef(v.a.tenant.EnvironmentID, key)
-		turnRef := harness.TraceOf(n) + "-" + harness.SpanOf(n*10)
+	for _, n := range sc.turns {
+		conversation := harness.StableRef(v.a.tenant.EnvironmentID, "sel-"+strconv.Itoa(n))
+		turnRef := turnRefOf(n)
 		paths = append(paths, "{env}/conversations/"+conversation+"/turns", "{env}/turns/"+turnRef, "{env}/turns/"+turnRef+"/text")
 	}
-	for _, item := range []struct{ trace, span, rank int }{{1, 11, 0}, {1, 12, 0}, {1, 12, 1}, {2, 21, 0}, {3, 32, 0}} {
+	return append(paths, itemPaths(v, sc.delivered)...)
+}
+
+func turnRefOf(n int) string { return harness.TraceOf(n) + "-" + harness.SpanOf(n*10) }
+
+// itemPaths are the provenance reads that start from the items.
+func itemPaths(v selectionView, items []itemAt) []string {
+	paths := make([]string, len(items))
+	for i, item := range items {
 		call := harness.StableRef(v.a.tenant.EnvironmentID, harness.TraceOf(item.trace), harness.SpanOf(item.span))
-		paths = append(paths, "{env}/provenance?start=item&turn="+harness.TraceOf(item.trace)+"-"+harness.SpanOf(item.trace*10)+
-			"&call="+call+"&rank="+strconv.Itoa(item.rank))
+		paths[i] = "{env}/provenance?start=item&turn=" + turnRefOf(item.trace) + "&call=" + call + "&rank=" + strconv.Itoa(item.rank)
 	}
 	return paths
 }
@@ -242,43 +315,105 @@ func selectionPaths(t *testing.T, v selectionView) []string {
 func TestDroppedItemsChangeNoFigure(t *testing.T) {
 	t.Parallel()
 	s := harness.StartServer(t)
-	views := [2]selectionView{{s, account(t, "selection-plain")}, {s, account(t, "selection-declared")}}
+	t.Run("mixed traffic", func(t *testing.T) {
+		declared := assertNoFigureChanges(t, s, "selection", selectionScenario{
+			traffic: selectionTraffic, turns: []int{1, 2, 3, 4, 5, 6},
+			delivered:    []itemAt{{1, 11, 0}, {1, 12, 0}, {1, 12, 1}, {2, 21, 0}, {3, 32, 0}},
+			droppedRanks: []itemAt{{1, 12, 2}, {2, 21, 1}, {3, 32, 2}, {4, 41, 0}, {5, 51, 1}, {6, 61, 0}},
+			droppedRows:  12,
+		})
+		t.Run("a dropped item and a record a select names are not retrievals or reads", declared.absoluteFigures)
+	})
+	t.Run("an environment whose only items are dropped", func(t *testing.T) {
+		assertNoFigureChanges(t, s, "selection-only", selectionScenario{
+			traffic: onlyDroppedTraffic, turns: []int{4}, droppedRanks: []itemAt{{4, 41, 0}}, droppedRows: 2,
+		})
+	})
+}
+
+// assertNoFigureChanges sends the traffic of the scenario to two environments, one with what the steps received, compares
+// every read, and returns the declaring one.
+func assertNoFigureChanges(t *testing.T, s *harness.Server, label string, sc selectionScenario) selectionView {
+	t.Helper()
+	views := [2]selectionView{{s, account(t, label+"-plain")}, {s, account(t, label+"-declared")}}
 	for i, v := range views {
-		harness.IngestAll(t, s, v.a.tenant.Secret, selectionTraffic(i == 1)...)
+		harness.IngestAll(t, s, v.a.tenant.Secret, sc.traffic(i == 1)...)
 	}
 	plain, declared := views[0], views[1]
-	droppedRows := func(v selectionView) int {
-		return harness.One[int](t, `select count(*)::int from span_document where environment_id = $1 and dropped`, v.a.tenant.EnvironmentID)
-	}
-	// The premise: only one environment holds dropped items (3 of the reranker, 2 of the OpenInference one, 1 record, 2 of
-	// the step that kept nothing).
-	harness.Equal(t, "dropped rows", [2]int{droppedRows(plain), droppedRows(declared)}, [2]int{0, 8})
+	assertPremise(t, plain, declared, sc.droppedRows)
 
-	plainPaths, declaredPaths := selectionPaths(t, plain), selectionPaths(t, declared)
-	for i, path := range declaredPaths {
-		name := strings.ReplaceAll(plainPaths[i], plain.a.tenant.EnvironmentID, "ENV")
-		t.Run("AC6 "+name, func(t *testing.T) {
-			want, got := plain.read(t, plainPaths[i]), declared.read(t, path)
-			if strings.HasPrefix(path, "{env}/turns/") && !strings.HasSuffix(path, "/text") {
-				dropSelectionReport(want.Body)
-				dropSelectionReport(got.Body)
-			}
-			harness.Equal(t, "answer", got, want)
-		})
+	plainPaths, declaredPaths := selectionPaths(plain, sc), selectionPaths(declared, sc)
+	plainRefused, declaredRefused := itemPaths(plain, sc.droppedRanks), itemPaths(declared, sc.droppedRanks)
+	plainAll, declaredAll := slices.Concat(plainPaths, plainRefused), slices.Concat(declaredPaths, declaredRefused)
+	for i, path := range declaredAll {
+		name := strings.ReplaceAll(plainAll[i], plain.a.tenant.EnvironmentID, "ENV")
+		t.Run(name, func(t *testing.T) { assertSameAnswer(t, plain, plainAll[i], declared, path) })
 	}
-	t.Run("AC6 the compared answers hold figures", func(t *testing.T) {
+	t.Run("every read answers 200, and provenance from the rank of a dropped item is refused", func(t *testing.T) {
 		var refused []string
-		for _, path := range declaredPaths {
+		for _, path := range declaredAll {
 			if r := declared.read(t, path); r.Status != 200 {
 				refused = append(refused, path)
 				t.Logf("%d %s %v", r.Status, path, r.Body)
 			}
 		}
-		harness.Equal(t, "reads that did not answer 200", refused, []string(nil))
-		never := declared.read(t, "{env}/data/never-retrieved?"+harness.Window+"&level=chunks")
-		ids := harness.Pluck(harness.JSONAt(t, never.Body, "result", "value", "page", "items").([]any),
-			func(item any) string { return harness.JSONAt(t, item, "chunkId").(string) })
-		slices.Sort(ids)
-		harness.Equal(t, "chunks never retrieved", ids, []string{"d1", "d2"})
+		harness.Equal(t, "reads that did not answer 200", refused, declaredRefused)
 	})
+	return declared
+}
+
+func assertSameAnswer(t *testing.T, plain selectionView, plainPath string, declared selectionView, declaredPath string) {
+	t.Helper()
+	want, got := plain.read(t, plainPath), declared.read(t, declaredPath)
+	if strings.HasPrefix(declaredPath, "{env}/turns/") && !strings.HasSuffix(declaredPath, "/text") {
+		dropSelectionReport(want.Body)
+		dropSelectionReport(got.Body)
+	}
+	harness.Equal(t, "answer", got, want)
+}
+
+// assertPremise fails unless only the declaring environment holds dropped items, with their hashes and the title.
+func assertPremise(t *testing.T, plain, declared selectionView, want int) {
+	t.Helper()
+	count := func(v selectionView, needle string) int {
+		// The step of the item with no id and no text (span 33) is left out: the spec does not say what it stores.
+		return harness.One[int](t, `select count(*)::int from span_document d join span s on s.id = d.span_id
+			where d.environment_id = $1 and d.dropped and s.span_id <> $2 and strpos(d::text, $3) > 0`,
+			v.a.tenant.EnvironmentID, harness.SpanOf(33), needle)
+	}
+	harness.Equal(t, "dropped rows", [2]int{count(plain, ""), count(declared, "")}, [2]int{0, want})
+	harness.Equal(t, "dropped rows with the hash of d2", count(declared, chunkHash("d2")) > 0, true)
+	harness.Equal(t, "dropped rows with the title", count(declared, droppedTitle) > 0, true)
+}
+
+// absoluteFigures checks, in the declaring environment, figures that a fault present in both environments would change.
+func (v selectionView) absoluteFigures(t *testing.T) {
+	never := v.read(t, "{env}/data/never-retrieved?"+harness.Window+"&level=chunks")
+	ids := harness.Pluck(harness.JSONAt(t, never.Body, "result", "value", "page", "items").([]any),
+		func(item any) string { return harness.JSONAt(t, item, "chunkId").(string) })
+	slices.Sort(ids)
+	harness.Equal(t, "chunks never retrieved", ids, []string{"d1", "d2"})
+	// Retrievals, reranks and record reads: the search, the two rerankers with ids, the load of a record and the rerank that
+	// kept an item known only by its text, which has no id. No select adds to it.
+	harness.AssertJSONEqual(t, "retrievalIdCoverage",
+		harness.JSONAt(t, never.Body, "result", "value", "guard", "retrievalIdCoverage"), ratioText(4, 5))
+
+	// r-1 was loaded once and then selected: one read, by the load.
+	detail := v.read(t, "{env}/data/record?source=crm&id=r-1")
+	harness.Equal(t, "status of r-1", detail.Status, 200)
+	harness.Equal(t, "reads of r-1", harness.JSONAt(t, detail.Body, "summary", "reads", "total"), any(float64(1)))
+	items := harness.JSONAt(t, detail.Body, "summary", "reads", "items").([]any)
+	reads := harness.Pluck(items, func(r any) [2]any {
+		return [2]any{harness.JSONAt(t, r, "tool"), harness.JSONAt(t, r, "turnRef")}
+	})
+	harness.Equal(t, "who read r-1", reads, [][2]any{{"load", turnRefOf(3)}})
+
+	versions, _ := readData[recordVersionsPage](t, v.s, v.a, "record-versions", selectionMonth)
+	r1 := harness.Find(t, versions.Items, "r-1 in record versions", func(r recordVersion) bool { return r.ID == "r-1" })
+	harness.Equal(t, "reads of r-1 in record versions", r1.Reads, 1)
+
+	// r-9 is named by a select only: nothing read or wrote it.
+	harness.Equal(t, "status of r-9", v.read(t, "{env}/data/record?source=crm&id=r-9").Status, 404)
+	harness.Equal(t, "r-9 in record versions", harness.Select(versions.Items, func(r recordVersion) bool { return r.ID == "r-9" }),
+		[]recordVersion(nil))
 }
