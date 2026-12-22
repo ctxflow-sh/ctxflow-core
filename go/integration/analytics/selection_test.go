@@ -182,6 +182,25 @@ func stripFields(v map[string]any) map[string]any {
 	return out
 }
 
+// dropSelectionReport removes from a getTurn body the four fields that report what the selection steps did, which are
+// meant to change when a step declares what it received: retrievedItems, deliveredItems, selections and the delivery of
+// each context item. Every other field stays in the comparison.
+func dropSelectionReport(body any) {
+	turn, _ := body.(map[string]any)
+	delete(turn, "retrievedItems")
+	delete(turn, "deliveredItems")
+	delete(turn, "selections")
+	calls, _ := turn["toolCalls"].([]any)
+	for _, c := range calls {
+		call, _ := c.(map[string]any)
+		items, _ := call["contextItems"].([]any)
+		for _, i := range items {
+			item, _ := i.(map[string]any)
+			delete(item, "delivery")
+		}
+	}
+}
+
 // selectionPaths are the reads whose figures a dropped item must not change; {env} and {project} are the environment's.
 func selectionPaths(t *testing.T, v selectionView) []string {
 	t.Helper()
@@ -240,6 +259,10 @@ func TestDroppedItemsChangeNoFigure(t *testing.T) {
 		name := strings.ReplaceAll(plainPaths[i], plain.a.tenant.EnvironmentID, "ENV")
 		t.Run("AC6 "+name, func(t *testing.T) {
 			want, got := plain.read(t, plainPaths[i]), declared.read(t, path)
+			if strings.HasPrefix(path, "{env}/turns/") && !strings.HasSuffix(path, "/text") {
+				dropSelectionReport(want.Body)
+				dropSelectionReport(got.Body)
+			}
 			harness.Equal(t, "answer", got, want)
 		})
 	}
