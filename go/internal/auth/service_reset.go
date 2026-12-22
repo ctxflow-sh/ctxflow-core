@@ -29,6 +29,7 @@ const (
 const (
 	resetTokenLifetime  = 30 * time.Minute
 	verifyTokenLifetime = 24 * time.Hour
+	resetMailTimeout    = 30 * time.Second
 	resetIdentifier     = "reset-password:"
 	verifyIdentifier    = "verify-email:"
 )
@@ -113,15 +114,19 @@ func (s *Accounts) RequestPasswordReset(ctx context.Context, email string) error
 	if err != nil {
 		return err
 	}
-	err = s.mailer.Send(ctx, mail.Message{
+	// Sent after the answer: the time of the send would tell which emails have an account.
+	msg := mail.Message{
 		To:      user.Email,
 		Subject: "Reset your ctxflow password",
 		Text:    fmt.Sprintf("Reset your ctxflow password: %s\n\nThe link expires in 30 minutes and works once. If you did not ask for it, ignore this email.", link),
-	})
-	if err != nil {
-		// Not told to the caller: an error here would tell that the email has an account.
-		s.log.Error("auth: could not send the password reset link", "error", err.Error())
 	}
+	s.bg.Go(func() {
+		sendCtx, cancel := s.bg.Detached(ctx, resetMailTimeout)
+		defer cancel()
+		if err := s.mailer.Send(sendCtx, msg); err != nil {
+			s.log.Error("auth: could not send the password reset link", "error", err.Error())
+		}
+	})
 	return nil
 }
 

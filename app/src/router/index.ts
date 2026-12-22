@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
+import { emailConfirmedNotice } from "@/router/notices";
 import { authGuard } from "@/router/guard";
 import { authRoutes } from "@/router/routes/auth";
 import { devRoutes } from "@/router/routes/dev";
@@ -24,6 +25,8 @@ export function createAppRouter() {
       },
     ],
   });
+  // Before the session guard: it may send the user elsewhere (onboarding) and drop the query.
+  router.beforeEach(emailConfirmedNotice);
   router.beforeEach(authGuard);
   return router;
 }

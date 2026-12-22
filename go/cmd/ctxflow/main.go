@@ -338,7 +338,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, err
 	}
-	accounts := auth.NewAccounts(pool, st.accounts, st.mailer, purger, logger)
+	accounts := auth.NewAccounts(pool, st.accounts, st.mailer, purger, bg, logger)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
 	oauthSvc, err := registerOAuth(ctx, contract, pool, runner, cfg, st.oauth, authenticator, logger, offline)
 	if err != nil {

@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { loadSession } from "@/composables/useSession";
 import { resetPassword } from "@/generated/api/sdk.gen";
 import { notice } from "@/lib/notice";
-import { errorCode, errorStatus } from "@/lib/errors";
+import { errorEnvelopeCode, errorStatus } from "@/lib/errors";
 import { authProvidersQueryOptions } from "@/lib/query-client";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "#shared/instance";
 
@@ -40,10 +40,9 @@ const hintId = useId();
 
 async function submit(): Promise<void> {
   if (pending.value) return;
-  if (
-    password.value.length < PASSWORD_MIN_LENGTH ||
-    password.value.length > PASSWORD_MAX_LENGTH
-  ) {
+  // Code points, as the server counts them.
+  const length = [...password.value].length;
+  if (length < PASSWORD_MIN_LENGTH || length > PASSWORD_MAX_LENGTH) {
     failure.value = `Choose a password of ${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters.`;
     return;
   }
@@ -61,7 +60,7 @@ async function submit(): Promise<void> {
       notice("Password updated.", "notice-password-updated");
       return;
     }
-    if (errorCode(error) === "INVALID_TOKEN") expired.value = true;
+    if (errorEnvelopeCode(error) === "INVALID_TOKEN") expired.value = true;
     else
       failure.value =
         errorStatus(error) === 429

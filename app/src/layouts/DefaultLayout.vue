@@ -18,7 +18,6 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
 import { useVerifyWatcher } from "@/composables/useVerifyWatcher";
 import { useShell } from "@/composables/useShell";
-import { notice } from "@/lib/notice";
 import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
 import { environmentKeysPath } from "@/lib/nav";
 import { GRACE_SECONDS } from "#shared/license";
@@ -55,14 +54,6 @@ useVerifyWatcher();
 const { status: license } = useLicenseStatus();
 const canManageLicense = useCanManageLicense();
 const route = useRoute();
-// The mail link of the email confirmation lands on `/?emailVerified=1`: tell it once and clean the address.
-onMounted(() => {
-  if (route.query.emailVerified === undefined) return;
-  notice("Email confirmed.", "notice-email-confirmed");
-  const query = { ...route.query };
-  delete query.emailVerified;
-  void router.replace({ query });
-});
 const licenseNotice = computed<{
   kind: LicenseBannerKind;
   date: string;

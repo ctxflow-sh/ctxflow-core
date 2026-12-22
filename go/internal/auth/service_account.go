@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
@@ -51,14 +52,15 @@ type Accounts struct {
 	cfg     AccountsConfig
 	mailer  Mailer
 	deleter AccountDeleter
+	bg      *background.Group
 	log     *slog.Logger
 	now     func() time.Time
 }
 
-// NewAccounts returns the account use cases. deleter may be nil: the account delete by link is then
+// NewAccounts returns the account use cases; bg tracks the mails that are sent after the answer. deleter may be nil: the account delete by link is then
 // answered 501.
-func NewAccounts(pool *db.Pool, cfg AccountsConfig, mailer Mailer, deleter AccountDeleter, log *slog.Logger) *Accounts {
-	return &Accounts{pool: pool, cfg: cfg, mailer: mailer, deleter: deleter, log: log, now: time.Now}
+func NewAccounts(pool *db.Pool, cfg AccountsConfig, mailer Mailer, deleter AccountDeleter, bg *background.Group, log *slog.Logger) *Accounts {
+	return &Accounts{pool: pool, cfg: cfg, mailer: mailer, deleter: deleter, bg: bg, log: log, now: time.Now}
 }
 
 // NewSession is a session that was just created.

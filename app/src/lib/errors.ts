@@ -156,6 +156,13 @@ export function errorStatus(error: unknown): number | null {
   return typeof status === "number" ? status : null;
 }
 
+/** The `code` of the error envelope of a failed call (`INVALID_TOKEN`, `VALIDATION_ERROR`, ...), when it has one. */
+export function errorEnvelopeCode(error: unknown): string | null {
+  if (error instanceof ApiError) return error.code;
+  const { code } = asRecord(error);
+  return typeof code === "string" ? code : null;
+}
+
 /** A string field of the `data` of an API error envelope (`code`, `reason`, ...), or null. */
 function errorData(error: unknown, key: string): string | null {
   if (!(error instanceof ApiError)) return null;

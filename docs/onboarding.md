@@ -7,7 +7,7 @@ From zero to your first traces in ctxflow. `<core>` is the base URL of your ctxf
 Open `<core>/login`. Ways to sign in:
 
 - **First visit to a new instance with password sign-in**: `<core>/login` opens `<core>/setup`. Enter your name, an email and a password (12 to 128 characters) to create the first administrator, who is signed in at once. The email must be one of the addresses in `CTXFLOW_INSTANCE_ADMINS` (any listed address may do it). With none configured, the page says so: set at least one, restart the service and press "Try again". Once the first user exists, `<core>/setup` goes to `<core>/login`.
-- **Email and password**: shown when `CTXFLOW_AUTH_METHODS` includes `password`. With a mail transport configured, "Forgot password?" mails a link (valid 30 minutes, works once) that sets a new password and signs you in. Without mail, ask an administrator.
+- **Email and password**: shown when `CTXFLOW_AUTH_METHODS` includes `password`. With a mail transport configured, "Forgot password?" mails a link (valid 30 minutes, works once) that sets a new password and signs you in.
 - **Email link**: enter your email. You receive a link that works once and expires in 5 minutes.
 - **Google** and **GitHub**: each shown only when the operator configured it (see Operator notes).
 
