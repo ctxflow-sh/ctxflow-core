@@ -368,17 +368,18 @@ func (q *Queries) MarkQueuedStep(ctx context.Context, arg MarkQueuedStepParams) 
 }
 
 const nextClaimExpiry = `-- name: NextClaimExpiry :one
-SELECT run_at FROM gue_jobs WHERE queue = $1 AND last_error = $2::text ORDER BY run_at LIMIT 1
+SELECT run_at FROM gue_jobs WHERE queue = $1 AND priority = ($2::bigint)::smallint ORDER BY run_at LIMIT 1
 `
 
 type NextClaimExpiryParams struct {
-	Queue string
-	Mark  string
+	Queue    string
+	Priority int64
 }
 
-// The earliest due time of a queued step that covers external work (by its mark); no row when there is none.
+// The earliest due time of a queued step that covers external work (by its priority, which the queue never rewrites);
+// no row when there is none.
 func (q *Queries) NextClaimExpiry(ctx context.Context, arg NextClaimExpiryParams) (time.Time, error) {
-	row := q.db.QueryRow(ctx, nextClaimExpiry, arg.Queue, arg.Mark)
+	row := q.db.QueryRow(ctx, nextClaimExpiry, arg.Queue, arg.Priority)
 	var run_at time.Time
 	err := row.Scan(&run_at)
 	return run_at, err

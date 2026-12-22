@@ -179,7 +179,7 @@ func dropQueuedStep(ctx context.Context, h db.Handle, jobID string) (found bool,
 
 // claimExpiry is the earliest due time of a queued row that covers external work, nil when there is none.
 func claimExpiry(ctx context.Context, h db.Handle) (*time.Time, error) {
-	t, err := New(db.Q(h)).NextClaimExpiry(ctx, NextClaimExpiryParams{Queue: queueName, Mark: lostWork})
+	t, err := New(db.Q(h)).NextClaimExpiry(ctx, NextClaimExpiryParams{Queue: queueName, Priority: int64(claimPriority)})
 	if errors.Is(err, db.ErrNoRows) {
 		return nil, nil
 	}

@@ -101,5 +101,6 @@ UPDATE gue_jobs SET run_at = @run_at, error_count = (@error_count::bigint)::inte
 DELETE FROM gue_jobs WHERE job_id = @job_id;
 
 -- name: NextClaimExpiry :one
--- The earliest due time of a queued step that covers external work (by its mark); no row when there is none.
-SELECT run_at FROM gue_jobs WHERE queue = @queue AND last_error = @mark::text ORDER BY run_at LIMIT 1;
+-- The earliest due time of a queued step that covers external work (by its priority, which the queue never rewrites);
+-- no row when there is none.
+SELECT run_at FROM gue_jobs WHERE queue = @queue AND priority = (@priority::bigint)::smallint ORDER BY run_at LIMIT 1;

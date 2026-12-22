@@ -18,6 +18,8 @@ const (
 	beatsPerPause = 4
 	// shutdownSave is how long the save of finished external work may still take once the process is stopping.
 	shutdownSave = 3 * time.Second
+	// claimPriority marks the queue row of a claim. In one queue with one worker it only breaks ties of due time.
+	claimPriority = gue.JobPriorityLow
 	// lostWork is the error of a queue row whose external work never reached its save.
 	lostWork = "the process stopped, or the result of the step could not be committed"
 )
@@ -159,6 +161,7 @@ func (w *stepWork) claim(ctx context.Context, scope Scope, h db.Handle, args ste
 		if err != nil {
 			return stepResult{}, err
 		}
+		job.Priority = claimPriority
 		if err := w.enqueue(ctx, job); err != nil {
 			return stepResult{}, fmt.Errorf("runs: queue the claim: %w", err)
 		}

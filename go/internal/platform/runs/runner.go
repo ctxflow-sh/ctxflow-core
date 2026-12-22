@@ -251,7 +251,13 @@ func (r *Runner) workAll(base context.Context) (stuck bool) {
 	for base.Err() == nil {
 		slot := &claimSlot{}
 		ctx, _ := r.pool.Capture(context.WithValue(base, claimSlotKey{}, slot))
-		if !r.worker.WorkOne(ctx) {
+		worked := r.worker.WorkOne(ctx)
+		if slot.claim != nil { // known from here on: the next read of the queue may fail
+			r.mu.Lock()
+			r.claimed = true
+			r.mu.Unlock()
+		}
+		if !worked {
 			return false
 		}
 		if r.stuck.Load() {
@@ -301,6 +307,9 @@ func (r *Runner) nextWake(stuck bool) wakeUp {
 	case next == nil:
 		return wakeUp{}
 	case stuck && next.Before(later):
+		if claim != nil && claim.Before(later) { // the same wait after a failure
+			claim = &later
+		}
 		return wakeUp{pending: true, wake: later, claim: claim}
 	case !next.After(time.Now()):
 		return wakeUp{pending: true, wake: time.Now().Add(retryWhenBusy), claim: claim}
