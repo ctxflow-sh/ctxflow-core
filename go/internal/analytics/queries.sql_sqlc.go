@@ -304,11 +304,12 @@ turns as materialized (
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 retrieved_documents as materialized (
-  select span.trace_id, span.span_id, span.started_at, d.item_ref, d.kind,
+  select span.trace_id, span.span_id, span.parent_span_id, span.seq, span.started_at, span.ended_at, span.tool_kind,
+    d.item_ref, d.kind, d.text_hash, d.dropped,
     nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
     nullif(d.declared ->> 'ctxflow.source_title', '') as title
   from span
-  join span_document d on d.span_id = span.id and not d.dropped
+  join span_document d on d.span_id = span.id
   where span.tenant_id = $1 AND span.project_id = $2 AND span.environment_id = $3 AND span.received_at >= $4
           and span.received_at >= $5::timestamptz and span.received_at < $6::timestamptz and (span.tool_name is not null or span.tool_kind is not null)
     and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $4
@@ -319,11 +320,50 @@ sm as materialized (
   where a.tool_name is not null or a.tool_kind is not null
   order by a.trace_id, a.span_id,
     (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
+placed as materialized (
+  select r.trace_id, sm.turn_span, r.span_id, r.parent_span_id, r.seq, r.started_at, r.item_ref, r.kind, r.text_hash, r.dropped,
+    r.source_id, r.title, coalesce(r.started_at, r.ended_at) as first_at, coalesce(r.ended_at, r.started_at) as last_at,
+    coalesce(r.tool_kind in ('rerank', 'select'), false) as is_step
+  from retrieved_documents r join sm on sm.trace_id = r.trace_id and sm.span_id = r.span_id),
+any_dropped as materialized (select exists (select 1 from placed where dropped) as yes),
+named as (
+  select p.trace_id, p.turn_span, p.span_id, p.parent_span_id, p.seq, p.started_at, p.item_ref, p.kind, p.text_hash, p.dropped, p.source_id, p.title, p.first_at, p.last_at, p.is_step, min(p.item_ref) filter (where p.item_ref <> 'hash:' || p.text_hash)
+    over (partition by p.trace_id, p.turn_span, p.kind, p.text_hash) as id_of_hash
+  from placed p where (select yes from any_dropped)),
+keyed as (
+  select n.trace_id, n.turn_span, n.span_id, n.parent_span_id, n.seq, n.started_at, n.item_ref, n.kind, n.text_hash, n.dropped, n.source_id, n.title, n.first_at, n.last_at, n.is_step, n.id_of_hash, case when n.item_ref = 'hash:' || n.text_hash then coalesce(n.id_of_hash, n.item_ref) else n.item_ref end as item_key
+  from named n),
+last_drop as (
+  select k.trace_id, k.turn_span, k.span_id, k.parent_span_id, k.seq, k.started_at, k.item_ref, k.kind, k.text_hash, k.dropped, k.source_id, k.title, k.first_at, k.last_at, k.is_step, k.id_of_hash, k.item_key,
+    first_value(k.dropped) over w as was_dropped, first_value(k.span_id) over w as step_span,
+    first_value(k.parent_span_id) over w as step_parent, first_value(k.first_at) over w as step_first,
+    first_value(k.last_at) over w as step_last, first_value(k.seq) over w as step_seq
+  from keyed k
+  window w as (partition by k.trace_id, k.turn_span, k.kind, k.item_key
+    order by k.dropped desc, k.last_at desc nulls last, k.first_at desc nulls last, k.seq desc)),
+judged as (
+  select l.trace_id, l.turn_span, l.span_id, l.parent_span_id, l.seq, l.started_at, l.item_ref, l.kind, l.text_hash, l.dropped, l.source_id, l.title, l.first_at, l.last_at, l.is_step, l.id_of_hash, l.item_key, l.was_dropped, l.step_span, l.step_parent, l.step_first, l.step_last, l.step_seq, bool_or(not l.dropped and not case
+      when l.span_id = l.step_span then false
+      when l.parent_span_id = l.step_span then true
+      when l.step_parent = l.span_id then false
+      when l.first_at is null or l.step_first is null then false
+      when (l.last_at <= l.step_first) <> (l.step_last <= l.first_at) then l.last_at <= l.step_first
+      when least(l.last_at, l.step_last) - greatest(l.first_at, l.step_first) > interval '1 millisecond' then false
+      when l.first_at <> l.step_first then l.first_at < l.step_first
+      else not l.is_step or l.seq < l.step_seq end)
+    over (partition by l.trace_id, l.turn_span, l.kind, l.item_key) as given_again
+  from last_drop l),
+delivered as (
+  select j.trace_id, j.turn_span, j.item_ref, j.kind, j.source_id, j.title, j.started_at
+  from judged j where not j.dropped and (not j.was_dropped or j.given_again)
+  union all
+  select p.trace_id, p.turn_span, p.item_ref, p.kind, p.source_id, p.title, p.started_at
+  from placed p where not (select yes from any_dropped)),
 d as materialized (
-  select distinct on (sm.trace_id, sm.turn_span, retrieved_documents.item_ref, retrieved_documents.source_id)
-    sm.trace_id, sm.turn_span, retrieved_documents.item_ref, retrieved_documents.kind, retrieved_documents.source_id, retrieved_documents.title
-  from retrieved_documents join sm on sm.trace_id = retrieved_documents.trace_id and sm.span_id = retrieved_documents.span_id
-  order by sm.trace_id, sm.turn_span, retrieved_documents.item_ref, retrieved_documents.source_id, retrieved_documents.started_at desc nulls last),
+  select distinct on (x.trace_id, x.turn_span, x.item_ref, x.source_id)
+    x.trace_id, x.turn_span, x.item_ref, x.kind, x.source_id, x.title
+  from delivered x
+  order by x.trace_id, x.turn_span, x.item_ref, x.source_id, x.started_at desc nulls last),
 n_turns as (select count(*)::int as n from turns),
 per_trace as (select trace_id, turn_span, count(*)::int as n from d group by trace_id, turn_span),
 per_turn as (
@@ -361,7 +401,12 @@ type DeliveredRow struct {
 }
 
 // Items delivered by the tool and retrieval spans of the window, counted once per turn: the totals (part 'totals') and the
-// top documents (part 'doc').
+// top documents (part 'doc'). An item is not delivered in a turn when a selection step left it out (a dropped row) and no
+// span gave it again after that step: the range form of the rule in rules_delivery.go. It adds no join, so that the plan
+// of the rows stays as it is, and its windows run only when the range holds a dropped row.
+// An item known only by the hash of its text is the item of the turn with that hash and an id.
+// The last step of the turn that left each item out, on every row of the item (dropped rows sort first).
+// Given again: passed on by a span that does not precede that step (see precedes in rules_delivery.go).
 func (q *Queries) Delivered(ctx context.Context, arg DeliveredParams) ([]DeliveredRow, error) {
 	rows, err := q.db.Query(ctx, delivered,
 		arg.TenantID,
