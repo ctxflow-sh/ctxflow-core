@@ -23,6 +23,7 @@ type authProviders struct {
 	SetupAdminConfigured bool   `json:"setupAdminConfigured"`
 	MagicLink            bool   `json:"magicLink"`
 	Mail                 bool   `json:"mail"`
+	PasswordReset        bool   `json:"passwordReset"`
 	Google               bool   `json:"google"`
 	GitHub               bool   `json:"github"`
 	BaseURL              string `json:"baseUrl"`
@@ -72,7 +73,7 @@ func TestSignInMethodsByConfiguration(t *testing.T) {
 
 	t.Run("starts without mail, reports the methods and has no magic-link endpoint", func(t *testing.T) {
 		got := providersOf(t, s)
-		want := authProviders{Password: true, BaseURL: s.BaseURL, SetupOpen: got.SetupOpen, SetupAdminConfigured: got.SetupAdminConfigured}
+		want := authProviders{Password: true, PasswordReset: false, BaseURL: s.BaseURL, SetupOpen: got.SetupOpen, SetupAdminConfigured: got.SetupAdminConfigured}
 		if got != want {
 			t.Errorf("auth-providers %+v, want %+v", got, want)
 		}
