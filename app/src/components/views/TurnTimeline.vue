@@ -10,6 +10,7 @@ import { RouterLink } from "vue-router";
 import type {
   AnalyticsTurnDetailBody as TurnDetail,
   AnalyticsTurnText as TurnText,
+  AnalyticsTextValue as TextValue,
 } from "@/generated/api/types.gen";
 import { Badge } from "@/components/ui/badge";
 import AnswerLine from "@/components/views/AnswerLine.vue";
@@ -18,6 +19,7 @@ import CallRows from "@/components/views/CallRows.vue";
 import ChunkRows from "@/components/views/ChunkRows.vue";
 import OperationLine from "@/components/views/OperationLine.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
+import TurnSelections from "@/components/views/TurnSelections.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import { ISSUES } from "@/lib/issues";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
@@ -30,6 +32,7 @@ import {
   hasActivity,
   RETRIEVAL_NOT_MEASURED,
   lowNoRetrieval,
+  selectionTrail,
   type CallRow,
 } from "@/lib/turn-view";
 import {
@@ -72,14 +75,14 @@ function callRowTexts(): TextsOf<ReturnType<typeof callTexts>> | undefined {
   if (props.text === undefined) return undefined;
   return { values: byCall.value, settings: textSettings.value };
 }
-function chunkTexts(r: CallRow) {
+function chunkTexts(r: CallRow | null) {
   if (props.text === undefined) return undefined;
   const all = byCall.value;
   return {
     values:
       all === undefined || all === null
         ? all
-        : (all.get(r.id)?.items ?? new Map()),
+        : (all.get(r?.id ?? "")?.items ?? new Map<number, TextValue>()),
     settings: textSettings.value,
   };
 }
@@ -97,6 +100,12 @@ const tools = computed(() => props.calls.filter((c) => c.tool));
 /** Failed calls that are neither a retrieval row nor a tool (a rerank): listed with the retrievals. */
 const failedOthers = computed(() =>
   props.calls.filter((c) => !c.tool && !c.retrieval && c.status === "failed"),
+);
+/** Set when the turn has selection steps: the context then reads as their trail. */
+const trail = computed(() => selectionTrail(props.turn, props.calls));
+/** A turn with a trail names its calls there. */
+const headingCalls = computed(() =>
+  trail.value === null ? [...retrievals.value, ...failedOthers.value] : [],
 );
 const hasChunks = computed(() =>
   retrievals.value.some((r) => r.chunks.length > 0),
@@ -129,7 +138,13 @@ const highEvidenceIds = computed(
       >
         Context delivered
         <span
-          v-for="r in [...retrievals, ...failedOthers]"
+          v-if="trail && missing.retrieval.length === 0"
+          class="font-normal text-muted-foreground tabular-nums"
+          data-testid="selection-heading"
+          >{{ trail.heading }}</span
+        >
+        <span
+          v-for="r in headingCalls"
           :key="r.id"
           class="font-normal text-muted-foreground tabular-nums"
           data-testid="retrieval-call"
@@ -149,9 +164,16 @@ const highEvidenceIds = computed(
         testid="unavailable-retrieval"
         :missing="missing.retrieval"
       />
-      <template v-else-if="retrievals.length > 0">
+      <template v-else-if="trail || retrievals.length > 0">
+        <TurnSelections
+          v-if="trail"
+          :trail="trail"
+          :texts-of="chunkTexts"
+          :open-chunk="openChunk ?? null"
+          @chain="showChain"
+        />
         <ChunkRows
-          v-for="(r, i) in retrievals"
+          v-for="(r, i) in trail ? [] : retrievals"
           :id="i === 0 ? 'context-list' : undefined"
           :key="r.id"
           :rows="r.chunks"
@@ -162,7 +184,7 @@ const highEvidenceIds = computed(
         />
         <p
           v-if="retrievals.some((r) => r.truncated)"
-          class="mt-2 text-xs text-muted-foreground"
+          class="mt-2 px-3.5 text-xs text-muted-foreground"
           data-testid="chunks-truncated"
         >
           Only the first chunks of a long result are shown.

@@ -5,10 +5,11 @@
  * and no index row (a record has no index).
  * The reason sentence, the served → now line, the evidence ids and the chunk id live in the
  * expandable detail. An unknown source state is a quiet icon in the row; the detail says why.
+ * A list of discarded rows is muted and marked with an icon: they were not delivered.
  */
 
 import { ref, watch, nextTick, useId } from "vue";
-import { ArrowRight, ChevronRight } from "@lucide/vue";
+import { ArrowRight, ChevronRight, CircleMinus } from "@lucide/vue";
 import { DECLARED_SOURCE_HASH, DECLARED_SOURCE_ID } from "#shared/agent-read";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import CopyId from "@/components/app/CopyId.vue";
@@ -34,6 +35,8 @@ const props = defineProps<{
   texts?: TextsOf<Map<number, TextValue>>;
   /** The call this list belongs to can be walked back: rows offer "Show chain". */
   chainable?: boolean;
+  /** The rows of this list were left out by a step. */
+  discarded?: boolean;
 }>();
 const emit = defineEmits<{ chain: [rank: number] }>();
 
@@ -78,7 +81,10 @@ watch(
 
 <template>
   <ol
-    class="divide-y divide-border border-y border-border"
+    :class="[
+      'divide-y divide-border border-border',
+      discarded ? 'border-b' : 'border-y',
+    ]"
     data-testid="chunk-rows"
   >
     <li
@@ -88,6 +94,7 @@ watch(
       :data-kind="r.kind"
       :data-ref="r.item.ref"
       :data-state="r.item.lineage.sourceState"
+      :data-delivery="r.item.delivery.state"
     >
       <button
         type="button"
@@ -101,9 +108,22 @@ watch(
           r.item.rank
         }}</span>
         <span
-          class="min-w-0 truncate"
+          :class="[
+            'min-w-0',
+            discarded && r.item.delivery.state === 'delivered'
+              ? 'break-words'
+              : 'truncate',
+            discarded ? 'text-muted-foreground' : '',
+          ]"
           :title="r.item.declaredSource?.[DECLARED_SOURCE_ID] ?? undefined"
         >
+          <template v-if="discarded && r.item.delivery.state === 'discarded'">
+            <CircleMinus
+              class="mr-1.5 inline size-3.5 align-[-2px]"
+              aria-hidden="true"
+              data-testid="chunk-not-delivered"
+            /><span class="sr-only">Not delivered: </span>
+          </template>
           <span data-testid="chunk-document">{{ r.document }}</span>
           <template v-if="r.ordinal">
             <span class="text-sm text-muted-foreground" aria-hidden="true">
@@ -121,6 +141,12 @@ watch(
             :title="r.versionRaw ?? undefined"
             data-testid="chunk-version"
             >{{ r.version }}</span
+          >
+          <span
+            v-if="discarded && r.item.delivery.state === 'delivered'"
+            class="ml-1.5 text-sm text-foreground"
+            data-testid="chunk-still-delivered"
+            >· still delivered, from another result</span
           >
         </span>
         <span

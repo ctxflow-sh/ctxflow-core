@@ -38,6 +38,7 @@ import { stoppedSignals } from "@/lib/signals";
 import {
   callRows,
   callSpanRef,
+  chipCalls,
   lowNoRetrieval,
   summaryOf,
 } from "@/lib/turn-view";
@@ -291,7 +292,7 @@ const itemName = computed(() => {
         </header>
         <TurnReadChips
           class="mt-2 border-t"
-          :calls="calls"
+          :calls="chipCalls(turn, calls)"
           @item="selection.pickItem"
           @span="selection.pickSpan"
         />
