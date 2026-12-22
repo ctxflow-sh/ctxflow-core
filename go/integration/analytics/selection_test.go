@@ -703,8 +703,7 @@ func newStepSuite(t *testing.T) *stepSuite {
 		harness.IngestAll(t, x.s, other.tenant.Secret,
 			stepCallsBody(1, selectionAt("09:00:00"), top2(10+i, 1), stepCall{name: "elsewhere", received: 1, kept: 0}))
 	}
-	// The contract does not say whether the range is on the time of the span or of its receipt: with both equal, the
-	// figures mean the same under either.
+	// The range is on the time a span was received, so the past traffic is dated as received when it ran.
 	for _, a := range []dataAccount{x.main, x.sibling, x.far, x.foreign} {
 		harness.AlignReceived(t, a.tenant.EnvironmentID)
 	}

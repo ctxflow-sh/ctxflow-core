@@ -159,39 +159,39 @@ func (v *viewsOverScenarios) delivered(t *testing.T) {
 }
 
 // deliveredAfterSelection reads an environment of its own: a turn with a step that keeps a1 of a1 a2 a3 and a later
-// search that returns a3 again, and a turn without steps.
+// search that returns a3 again, a turn without steps, and a turn of two rounds of search and rerank. The steps pass on
+// ids only: an item is one per turn, whichever span gives its source.
 func (v *viewsOverScenarios) deliveredAfterSelection(t *testing.T) {
 	a := dataAccount{harness.SeedEnvironment(t, v.w.A.Tenant, "selected"), v.chunks.cred}
-	hashOf := func(id string) string { return harness.HexHash(id[1:]) }
-	// fromSource declares the source of each of the n items of a span. The step repeats it, and the hash, for what it kept:
-	// an item is the same in both spans only with both.
-	fromSource := func(n int, call spanMaker) spanMaker {
+	search := func(ids ...string) spanMaker {
 		return func(o harness.SpanOptions) harness.OTLPSpan {
-			o.Attributes = []harness.KeyValue{
-				harness.StringList("ctxflow.retrieval.item_metadata", slices.Repeat([]string{sourceOf("doc://a")}, n)),
-			}
-			return call(o)
+			metadata := harness.Pluck(ids, func(string) string { return sourceOf("doc://a") })
+			o.Attributes = []harness.KeyValue{harness.StringList("ctxflow.retrieval.item_metadata", metadata)}
+			return harness.RetrievalSpan("search", o, ids, harness.Pluck(ids, func(id string) string { return harness.HexHash(id[1:]) }))
 		}
 	}
-	search := func(ids ...string) spanMaker {
-		return fromSource(len(ids), func(o harness.SpanOptions) harness.OTLPSpan {
-			return harness.RetrievalSpan("search", o, ids, harness.Pluck(ids, hashOf))
-		})
+	step := func(kind string, input []string, kept ...string) spanMaker {
+		return stepThatChose(true, harness.Selection{Kind: kind, Input: input, Kept: kept})
 	}
 	harness.IngestAll(t, v.s, a.tenant.Secret,
-		turnBody(1, "09:00:00", search("a1", "a2", "a3"),
-			fromSource(1, stepThatChose(true, harness.Selection{
-				Kind: "select", Input: []string{"a1", "a2", "a3"}, Kept: []string{"a1"}, KeptHashes: []string{hashOf("a1")},
-			})),
-			search("a3")),
-		turnBody(2, "09:10:00", search("a1", "a2")))
+		turnBody(1, "09:00:00", search("a1", "a2", "a3"), step("select", []string{"a1", "a2", "a3"}, "a1"), search("a3")),
+		turnBody(2, "09:10:00", search("a1", "a2")),
+		turnBody(3, "09:20:00",
+			search("a1", "a2"), step("rerank", []string{"a1", "a2"}, "a1"),
+			search("a1", "a2", "a3", "a4"), step("rerank", []string{"a1", "a2", "a3", "a4"}, "a4")))
 
 	_, doc := readData[deliveredBody](t, v.s, a, "delivered", selectionMonth)
-	// Turn 1 delivers a1 and a3 (a2 was left out), turn 2 delivers a1 and a2.
+	// Turn 1 delivers a1 and a3, turn 2 a1 and a2, turn 3 a1 (from its first round) and a4.
 	harness.AssertJSONEqual(t, "result value", harness.JSONAt(t, doc, "result", "value"), `{
-		"chunks": 4, "turns": 2, "perTurn": 2,
-		"distribution": [{"label":"0","turns":0},{"label":"1","turns":0},{"label":"2-3","turns":2},{"label":"4-6","turns":0},{"label":"7+","turns":0}],
-		"topDocuments": [{"sourceId":"doc://a","sourceTitle":null,"delivered":4,"turns":2}]}`)
+		"chunks": 6, "turns": 3, "perTurn": 2,
+		"distribution": [{"label":"0","turns":0},{"label":"1","turns":0},{"label":"2-3","turns":3},{"label":"4-6","turns":0},{"label":"7+","turns":0}],
+		"topDocuments": [{"sourceId":"doc://a","sourceTitle":null,"delivered":6,"turns":3}]}`)
+	var ofTurns []int
+	for n := 1; n <= 3; n++ {
+		path := a.tenant.API() + "/turns/" + harness.TraceOf(n) + "-" + harness.SpanOf(n*10)
+		ofTurns = append(ofTurns, harness.OK[turnDelivery](t, harness.Get(t, v.s, a.cred, path)).DeliveredItems)
+	}
+	harness.Equal(t, "deliveredItems of getTurn", ofTurns, []int{2, 2, 2})
 }
 
 func (v *viewsOverScenarios) neverByDocument(t *testing.T) {
