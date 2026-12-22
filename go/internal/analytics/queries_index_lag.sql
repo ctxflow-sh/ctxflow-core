@@ -24,6 +24,10 @@ select exists (select 1 from span sp
 -- chunk span that declared the id at or before the write. Writes and declarations are never joined to each other:
 -- they are merged in time order per chunk id, so the cost grows with their number, not with its square.
 --
+-- The plan must hold for an environment the statistics do not know yet (every estimate is one row): the latest-version
+-- check compares `l.seq + 0` so that only the identity of the span picks its index, and the chunks of one upsert are
+-- read by span id alone, in position order.
+--
 -- Only the sources written or parsed in the range can give a change or a pending version, so only their history is
 -- read. The exception: an upsert that names no source has none until its chunks are read, so all of those are.
 with upserts as materialized (
@@ -56,7 +60,7 @@ latest as materialized (
   where (u.source_id = '' or u.source_id in (select w.source_id from wanted w)
       or exists (select 1 from upserts n where n.in_range and n.source_id = ''))
     and not exists (select 1 from span l where l.tenant_id = @tenant_id and l.project_id = @project_id
-      and l.environment_id = @environment_id and l.trace_id = u.trace_id and l.span_id = u.span_id and l.seq > u.seq)),
+      and l.environment_id = @environment_id and l.trace_id = u.trace_id and l.span_id = u.span_id and l.seq + 0 > u.seq)),
 -- One row per chunk of the upserts that name no source.
 nameless as materialized (
   select u.seq, u.index_name, u.at, u.run_ref, u.version_hash, u.version_label, c.chunk_id
@@ -74,7 +78,7 @@ declared as materialized (
   join span d on d.id = c.span_id
   where d.step_kind = 'chunk' and d.status <> 'error' and d.step_source_id <> '' and d.received_at >= @floor_at::timestamptz
     and not exists (select 1 from span l where l.tenant_id = @tenant_id and l.project_id = @project_id
-      and l.environment_id = @environment_id and l.trace_id = d.trace_id and l.span_id = d.span_id and l.seq > d.seq)),
+      and l.environment_id = @environment_id and l.trace_id = d.trace_id and l.span_id = d.span_id and l.seq + 0 > d.seq)),
 timeline as (
   select false as is_write, d.chunk_id, d.at, d.seq, d.source_id, d.version_hash, d.version_label,
          ''::text as index_name, ''::text as run_ref
@@ -104,7 +108,8 @@ writes as (
   from latest u
   left join lateral (
     select found.version_hash, found.version_label
-    from span_chunk w
+    from (select own.chunk_id, own.position, own.tenant_id, own.project_id, own.environment_id
+          from span_chunk own where own.span_id = u.id order by own.position offset 0) w
     cross join lateral (
       select d.step_version_hash as version_hash, d.step_version_label as version_label
       from span_chunk c
@@ -114,10 +119,9 @@ writes as (
         and d.step_source_id = u.source_id and d.received_at >= @floor_at::timestamptz
         and coalesce(d.ended_at, d.started_at, d.received_at) <= u.at
         and not exists (select 1 from span l where l.tenant_id = @tenant_id and l.project_id = @project_id
-          and l.environment_id = @environment_id and l.trace_id = d.trace_id and l.span_id = d.span_id and l.seq > d.seq)
+          and l.environment_id = @environment_id and l.trace_id = d.trace_id and l.span_id = d.span_id and l.seq + 0 > d.seq)
       order by coalesce(d.ended_at, d.started_at, d.received_at) desc, d.seq desc limit 1) found
-    where w.span_id = u.id and w.tenant_id = @tenant_id and w.project_id = @project_id
-      and w.environment_id = @environment_id
+    where w.tenant_id = @tenant_id and w.project_id = @project_id and w.environment_id = @environment_id
     order by w.position limit 1) x on true
   where u.source_id <> '' and (u.version_hash = '' or u.version_label = '')
   union all
@@ -134,7 +138,7 @@ index_first as (
     where (o.source_id <> '' or exists (select 1 from span_chunk c where c.span_id = o.id
         and c.tenant_id = @tenant_id and c.project_id = @project_id and c.environment_id = @environment_id))
       and not exists (select 1 from span l where l.tenant_id = @tenant_id and l.project_id = @project_id
-        and l.environment_id = @environment_id and l.trace_id = o.trace_id and l.span_id = o.span_id and l.seq > o.seq)
+        and l.environment_id = @environment_id and l.trace_id = o.trace_id and l.span_id = o.span_id and l.seq + 0 > o.seq)
     limit 1) first)
 select 'write'::text as kind, w.index_name::text as index_name, w.run_ref::text as run_ref, w.source_id::text as source_id, w.version_hash::text as version_hash,
        w.version_label::text as version_label, min(w.at)::timestamptz as written_at

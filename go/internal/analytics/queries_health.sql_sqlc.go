@@ -304,7 +304,7 @@ unnamed_timeline as (
   from (select distinct w.chunk_id from unnamed_writes w) i
   join span_chunk c on c.tenant_id = $1 and c.project_id = $2 and c.environment_id = $3
     and c.chunk_id = i.chunk_id
-  join history d on d.id = c.span_id and d.step_kind = 'chunk'
+  join history d on d.id = c.span_id and d.step_kind = 'chunk' and d.source_id <> ''
   where not exists (select 1 from span l where l.tenant_id = $1 and l.project_id = $2
     and l.environment_id = $3 and l.trace_id = d.trace_id and l.span_id = d.span_id and l.seq > d.seq)
   union all
@@ -533,7 +533,8 @@ type IDStabilityComparisonsRow struct {
 // writes of one source version by one pipeline run, else one trace.
 // Attribution of a written chunk, one rule everywhere: source, source hash, version label and id mode are the
 // upsert's; a field it lacks comes from the latest chunk span that declared the chunk id at or before the write. An
-// upsert that names a source takes them only from a declaration of that source.
+// upsert that names a source takes them only from a declaration of that source. A chunk span that names no source
+// declares nothing.
 // Narrowed first by the upserts of the range, then to the source versions that more than one run holds (within
 // retention), and only then are their chunks read. Upserts that name no source need their chunks to find it, so all of
 // theirs are attributed first, in one sort of writes and declarations (never one join of each write with each

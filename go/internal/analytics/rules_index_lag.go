@@ -51,14 +51,14 @@ func sameVersion(hash, label, otherHash, otherLabel string) bool {
 	return label != "" && label == otherLabel
 }
 
-// runLabel is one version label of a source in one pipeline run.
-type runLabel struct{ run, sourceID, label string }
+// runLabel is one version label of a source in one pipeline run and index.
+type runLabel struct{ index, run, sourceID, label string }
 
-// hashesByRunLabel is the hashes the writes of each run, source and label carry.
+// hashesByRunLabel is the hashes the writes of each index, run, source and label carry.
 func hashesByRunLabel(writes []versionWrite) map[runLabel][]string {
 	out := map[runLabel][]string{}
 	for _, w := range writes {
-		k := runLabel{w.run, w.sourceID, w.label}
+		k := runLabel{w.index, w.run, w.sourceID, w.label}
 		if w.hash != "" && w.label != "" && !slices.Contains(out[k], w.hash) {
 			out[k] = append(out[k], w.hash)
 		}
@@ -66,13 +66,13 @@ func hashesByRunLabel(writes []versionWrite) map[runLabel][]string {
 	return out
 }
 
-// withRunHashes gives a write without hash the hash of the writes of its run and source with the same label, when
+// withRunHashes gives a write without hash the hash of the writes of its index, run and source with the same label, when
 // there is only one; writes left without hash and label name no version and are dropped.
 func withRunHashes(writes []versionWrite) []versionWrite {
 	hashes := hashesByRunLabel(writes)
 	out := []versionWrite{}
 	for _, w := range writes {
-		if of := hashes[runLabel{w.run, w.sourceID, w.label}]; w.hash == "" && len(of) == 1 {
+		if of := hashes[runLabel{w.index, w.run, w.sourceID, w.label}]; w.hash == "" && len(of) == 1 {
 			w.hash = of[0]
 		}
 		if w.hash != "" || w.label != "" {
