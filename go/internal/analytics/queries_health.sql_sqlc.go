@@ -266,6 +266,228 @@ func (q *Queries) ChunkWritesInRange(ctx context.Context, arg ChunkWritesInRange
 	return i, err
 }
 
+const iDStabilityComparisons = `-- name: IDStabilityComparisons :many
+with range_writes as materialized (
+  select sp.id, sp.step_source_id
+  from span sp
+  where sp.tenant_id = $1 and sp.project_id = $2 and sp.environment_id = $3
+    and sp.step_kind = 'upsert' and sp.status <> 'error' and sp.received_at >= $4::timestamptz
+    and coalesce(sp.ended_at, sp.started_at, sp.received_at) >= $4::timestamptz
+    and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $5::timestamptz
+    and not exists (select 1 from span l where l.tenant_id = $1 and l.project_id = $2
+      and l.environment_id = $3 and l.trace_id = sp.trace_id and l.span_id = sp.span_id and l.seq > sp.seq)),
+range_ids as materialized (
+  select distinct c.chunk_id from range_writes w join span_chunk c on c.span_id = w.id
+    and c.tenant_id = $1 and c.project_id = $2 and c.environment_id = $3),
+sources as materialized (
+  select w.step_source_id as source_id from range_writes w where w.step_source_id <> ''
+  union
+  select d.step_source_id
+  from range_ids i
+  join span_chunk c on c.tenant_id = $1 and c.project_id = $2 and c.environment_id = $3
+    and c.chunk_id = i.chunk_id
+  join span d on d.id = c.span_id
+  where d.step_kind = 'chunk' and d.status <> 'error' and d.received_at >= $6::timestamptz and d.step_source_id <> ''),
+declared_ids as materialized (
+  select distinct c.chunk_id
+  from span d
+  join span_chunk c on c.span_id = d.id
+    and c.tenant_id = $1 and c.project_id = $2 and c.environment_id = $3
+  where d.tenant_id = $1 and d.project_id = $2 and d.environment_id = $3
+    and d.step_kind = 'chunk' and d.status <> 'error' and d.received_at >= $6::timestamptz
+    and d.step_source_id in (select s.source_id from sources s)),
+candidates as materialized (
+  select sp.id
+  from span sp
+  where sp.tenant_id = $1 and sp.project_id = $2 and sp.environment_id = $3
+    and sp.step_kind = 'upsert' and sp.received_at >= $6::timestamptz
+    and sp.step_source_id in (select s.source_id from sources s)
+  union
+  select c.span_id
+  from declared_ids i
+  join span_chunk c on c.tenant_id = $1 and c.project_id = $2 and c.environment_id = $3
+    and c.chunk_id = i.chunk_id),
+writes as materialized (
+  select sp.seq, coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
+         nullif(c.text_hash, '') as text_hash, coalesce(sp.ended_at, sp.started_at, sp.received_at) as written_at,
+         coalesce('run:' || sp.pipeline_ref, 'trace:' || sp.trace_id) as run_ref,
+         sp.step_source_id as source_id, sp.step_version_label as version_label,
+         sp.step_version_hash as version_hash, sp.step_id_mode as id_mode
+  from candidates k
+  join span sp on sp.id = k.id
+  join span_chunk c on c.span_id = sp.id
+    and c.tenant_id = $1 and c.project_id = $2 and c.environment_id = $3
+  where sp.step_kind = 'upsert' and sp.status <> 'error' and sp.received_at >= $6::timestamptz
+    and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $5::timestamptz
+    and not exists (select 1 from span l where l.tenant_id = $1 and l.project_id = $2
+      and l.environment_id = $3 and l.trace_id = sp.trace_id and l.span_id = sp.span_id and l.seq > sp.seq)),
+declarations as (
+  select d.seq, c.chunk_id, coalesce(d.ended_at, d.started_at, d.received_at) as declared_at,
+         d.step_source_id as source_id, d.step_version_label as version_label,
+         d.step_version_hash as version_hash, d.step_id_mode as id_mode
+  from (select distinct w.chunk_id from writes w) i
+  join span_chunk c on c.tenant_id = $1 and c.project_id = $2 and c.environment_id = $3
+    and c.chunk_id = i.chunk_id
+  join span d on d.id = c.span_id
+  where d.step_kind = 'chunk' and d.status <> 'error' and d.received_at >= $6::timestamptz
+    and not exists (select 1 from span l where l.tenant_id = $1 and l.project_id = $2
+      and l.environment_id = $3 and l.trace_id = d.trace_id and l.span_id = d.span_id and l.seq > d.seq)),
+timeline as (
+  select false as is_write, d.seq, d.chunk_id, d.declared_at as at, d.source_id, d.version_label, d.version_hash,
+         d.id_mode, null::text as index_name, null::text as text_hash, null::text as run_ref
+  from declarations d
+  union all
+  select true, w.seq, w.chunk_id, w.written_at, w.source_id, w.version_label, w.version_hash,
+         w.id_mode, w.index_name, w.text_hash, w.run_ref
+  from writes w),
+grouped as (
+  select t.is_write, t.seq, t.chunk_id, t.at, t.source_id, t.version_label, t.version_hash, t.id_mode, t.index_name, t.text_hash, t.run_ref, count(*) filter (where not t.is_write)
+           over (partition by t.chunk_id collate "C" order by t.at, t.is_write, t.seq) as declaration
+  from timeline t),
+keyed as (
+  select g.is_write, g.seq, g.at, g.chunk_id, g.index_name, g.text_hash, g.run_ref,
+         case when g.declaration = 0 then g.source_id
+              else max(g.source_id) filter (where not g.is_write) over one end as source_id,
+         case when g.declaration = 0 then g.version_label
+              else max(g.version_label) filter (where not g.is_write) over one end as version_label,
+         case when g.declaration = 0 then g.version_hash
+              else max(g.version_hash) filter (where not g.is_write) over one end as version_hash,
+         case when g.declaration = 0 then g.id_mode
+              else max(g.id_mode) filter (where not g.is_write) over one end as id_mode
+  from grouped g
+  window one as (partition by g.chunk_id collate "C", g.declaration)),
+run_chunks as (
+  select k.index_name, k.source_id, coalesce(nullif(k.version_hash, ''), nullif(k.version_label, '')) as version,
+         k.run_ref, k.chunk_id, k.text_hash, nullif(k.version_hash, '') as version_hash,
+         nullif(k.version_label, '') as version_label, k.id_mode, k.at, k.seq
+  from keyed k
+  where k.is_write and k.source_id <> ''
+    and coalesce(nullif(k.version_hash, ''), nullif(k.version_label, '')) is not null),
+timed as (
+  select r.index_name, r.source_id, r.version, r.run_ref, r.chunk_id, r.text_hash, r.version_hash, r.version_label, r.id_mode, r.at, r.seq, min(r.at) over run as first_at, min(r.seq) over run as first_seq
+  from run_chunks r
+  window run as (partition by r.index_name, r.source_id, r.version, r.run_ref)),
+numbered as materialized (
+  select t.index_name, t.source_id, t.version, t.run_ref, t.chunk_id, t.text_hash, t.version_hash, t.version_label, t.id_mode, t.at, t.seq, t.first_at, t.first_seq, dense_rank() over (order by t.first_at, t.first_seq, t.index_name, t.source_id, t.version, t.run_ref) as run_no
+  from timed t),
+runs as (
+  select n.run_no, n.index_name, n.source_id, max(n.version_hash) as version_hash,
+         max(n.version_label) as version_label, max(n.id_mode) as id_mode, max(n.at) as last_at
+  from numbered n
+  group by n.run_no, n.index_name, n.source_id),
+matched as (
+  select r.run_no, r.id_mode, r.last_at,
+         case when r.version_hash is null
+              then case when r.version_label is not null then max(r.run_no) over by_label end
+              else greatest(max(r.run_no) over by_hash,
+                     case when r.version_label is not null
+                          then max(r.run_no) filter (where r.version_hash is null) over by_label end) end as previous_no
+  from runs r
+  window by_hash as (partition by r.index_name, r.source_id, r.version_hash order by r.run_no
+                     rows between unbounded preceding and 1 preceding),
+         by_label as (partition by r.index_name, r.source_id, r.version_label order by r.run_no
+                      rows between unbounded preceding and 1 preceding)),
+pairs as materialized (
+  select m.run_no, m.previous_no, m.id_mode
+  from matched m
+  where m.previous_no is not null and m.last_at >= $4::timestamptz),
+linked as (
+  select x.run_no, x.chunk_id, x.text_hash,
+         array_agg(x.successor) filter (where x.successor is not null) over (partition by x.run_no) as successors
+  from (select n.run_no, n.chunk_id, n.text_hash, null::bigint as successor from numbered n
+        union all
+        select p.previous_no, null, null, p.run_no from pairs p) x),
+sides as (
+  select u.successor as run_no, l.chunk_id, l.text_hash, true as before
+  from linked l cross join lateral unnest(l.successors) u(successor)
+  where l.chunk_id is not null
+  union all
+  select l.run_no, l.chunk_id, l.text_hash, false from linked l where l.chunk_id is not null),
+chunks as (
+  select d.run_no, d.text_hash, bool_or(d.before) as was_there, bool_or(not d.before) as is_there
+  from sides d
+  group by d.run_no, d.text_hash, d.chunk_id),
+texts as (
+  select c.run_no, c.text_hash, c.was_there, c.is_there,
+         bool_or(c.is_there) over (partition by c.run_no, c.text_hash) as text_again
+  from chunks c),
+compared as (
+  select f.run_no, max(f.id_mode) as id_mode, bool_and(f.hashed) as hashed,
+         sum(f.repeated) as repeated, sum(f.kept) as kept
+  from (
+    select p.run_no, p.id_mode, true as is_pair, true as hashed, 0 as repeated, 0 as kept from pairs p
+    union all
+    select t.run_no, null, false, t.text_hash is not null, (t.was_there and t.text_again)::int,
+           (t.was_there and t.is_there)::int
+    from texts t) f
+  group by f.run_no
+  having bool_or(f.is_pair))
+select coalesce(c.id_mode, '')::text as id_mode, (not bool_and(c.hashed))::boolean as unhashed,
+       coalesce(sum(c.repeated) filter (where c.hashed), 0)::bigint as repeated,
+       coalesce(sum(c.kept) filter (where c.hashed), 0)::bigint as kept
+from compared c
+group by 1
+`
+
+type IDStabilityComparisonsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	FromAt        time.Time
+	ToAt          time.Time
+	FloorAt       time.Time
+}
+
+type IDStabilityComparisonsRow struct {
+	IDMode   string
+	Unhashed bool
+	Repeated int64
+	Kept     int64
+}
+
+// ID stability of the runs with a write in [from_at, to_at), per id mode: each run against the previous run of the same
+// index, source and unchanged version (same source hash, else same version label). A run is the writes of one source
+// version by one pipeline run, else one trace. The source, version and id mode of a written chunk come from the latest
+// chunk span that declares its id at or before the write, only when none does from the upsert. Narrowed first by the
+// upserts of the range, then by their sources, and only then by the chunks of those sources (within retention).
+// A comparison counts only when both runs carry the text hash of every chunk.
+// Each declaration opens a group of its chunk id; the writes after it, or at its time, belong to it.
+// From here on no join: the planner cannot estimate these rows, and a nested loop over them does not scale.
+// The latest earlier run of the same version: the same hash, or the same label when either run has no hash.
+// Each chunk of a run learns the runs that compare themselves with it.
+// One row per compared run: hashed only when every chunk of the run and of the one before it carries a text hash.
+func (q *Queries) IDStabilityComparisons(ctx context.Context, arg IDStabilityComparisonsParams) ([]IDStabilityComparisonsRow, error) {
+	rows, err := q.db.Query(ctx, iDStabilityComparisons,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.FromAt,
+		arg.ToAt,
+		arg.FloorAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IDStabilityComparisonsRow
+	for rows.Next() {
+		var i IDStabilityComparisonsRow
+		if err := rows.Scan(
+			&i.IDMode,
+			&i.Unhashed,
+			&i.Repeated,
+			&i.Kept,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ingestEver = `-- name: IngestEver :one
 select exists (select 1 from span e
                where e.tenant_id = $1 and e.project_id = $2 and e.environment_id = $3

@@ -69,7 +69,7 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 		}
 		out = IndexHealth{
 			EnvironmentID: env.EnvironmentID, AsOf: wire.ISO(r.To), Range: windowRange(&r.From, &r.To, r.Defaulted),
-			IDStability: idStabilityFigure(), Lag: lagFigure(present, pipeline),
+			Lag: lagFigure(present, pipeline),
 		}
 		if noIndex := missingWhy([]Signal{SignalIndexWrites}, present); noIndex != nil {
 			out.Coverage = CoverageSection{Indexes: []IndexCoverage{}, Total: na[Ratio](*noIndex)}
@@ -88,6 +88,11 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 			return err
 		}
 		out.Daily = dailyFigure(daily, from, to, capped)
+		comparisons, err := loadIDComparisons(ctx, tx, env, r.From, r.To)
+		if err != nil {
+			return err
+		}
+		out.IDStability = idStabilityFigure(comparisons)
 		return nil
 	})
 	return out, err
