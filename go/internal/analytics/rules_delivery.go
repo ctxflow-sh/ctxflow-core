@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 )
@@ -15,23 +16,34 @@ import (
 // A step consumes occurrences of the items it received, from its sources among the spans that precede it. An item is
 // delivered when at least one of its occurrences is not consumed; otherwise it is discarded, by the last step that
 // consumed it, or, when none of its occurrences is in the turn, by the last step that received it. Delivered says
-// nothing of what the model did with the item, or of whether it is in the prompt.
+// nothing of what the model did with the item, or of whether it is in the prompt. The turn counts every item that a span
+// held (returned, received or passed on), a failed step adding none; one that no output passed on is not delivered.
 //
-// Precedes. A span precedes another when it is its descendant in the parent chain. Else, when only one of the two ended
-// by the start of the other, that one does. Else, when they overlap by no more than a millisecond, the earlier start
-// does; with the same start a search precedes a step, and between two steps or two searches the lower ledger position
-// does. The end does not break a tie: a client may take a start in whole milliseconds and add a finer duration to it, so
-// the later of two short spans can show the earlier end. A known limit of this: two steps with the same start that were
-// stored in the reverse order are read in that order, as no other fact tells which one was first. Else they ran in
-// parallel: neither precedes and neither consumes the other. So a step that contains another consumes what the inner one
-// produced, never the reverse, and a retrieval that contains a step keeps its own output, which is what the application
-// got. Spans are applied in an order in which each comes after those that precede it.
+// Precedes. A span precedes another when it is its descendant in the parent chain, unless the ancestor ended more than a
+// millisecond before the descendant started. Else, when only one of the two ended by the start of the other, that one
+// does. Else one of the two is taken as the first: the earlier start; with the same start a search before a step, and
+// between two steps or two searches the lower ledger position. It precedes the other when it ran past the start of the
+// other by no more than a millisecond. Both tolerances are for the clock of a client: it may take a start in whole
+// milliseconds and add a finer duration to it, so a child can seem to start after its parent ended, and the later of two
+// short spans can show the earlier end; for that reason the end does not break a tie either. A known limit of this: two
+// steps with the same start that were stored in the reverse order are read in that order, as no other fact tells which
+// one was first. Else they ran in parallel: neither precedes and neither consumes the other. So a step that contains
+// another consumes what the inner one produced, never the reverse, and a retrieval that contains a step keeps its own
+// output, which is what the application got. Spans are applied in an order in which each comes after those that precede
+// it.
 //
 // Sources. Every search (a span that is not a selection step) that precedes a step is consumed for the items the step
 // received. The output of an earlier step is a source only when it supplies, unconsumed, a received item that no
-// producer applied later supplies: an item found again by another search was not taken from the earlier step. A known
-// limit of this: when a step that merges two branches receives nothing that only one of them supplies, that branch keeps
-// its items as delivered.
+// producer applied later explains: an item found again by another search was not taken from the earlier step. A
+// producer that is an ancestor of the earlier step does not explain its items: it is the same output passed up.
+//
+// Known limits of this, as neither the clocks nor the items tell these apart:
+//   - when a step that merges two branches receives nothing that only one of them supplies, that branch keeps its items as
+//     delivered;
+//   - two reranks that run one after the other, each on its own search, after both searches ended, are read as a series:
+//     what the first kept and the second also received is taken as passed from the first to the second;
+//   - a load by id of the same items between a rerank and a later step is taken as where that step got them, so the
+//     rerank's output of them stays delivered.
 //
 // What a step received is declared when it kept its input rows (kept and left out). A step that did not declare it but
 // says what it kept is inferred, when at least one origin can be decided: the sources are chosen in the same way with the
@@ -41,7 +53,8 @@ import (
 //
 // A failed step, and a step that did not say what it kept, consume nothing. Pure.
 
-// clockOverlap is the most two spans may overlap and still be taken as one after the other.
+// clockOverlap is the clock error that is tolerated: how far a span may run past the start of a later one, or an ancestor
+// may seem to have ended before a descendant started.
 const clockOverlap = time.Millisecond
 
 // hashRefPrefix starts the ref of an item that has a text hash and no id.
@@ -88,6 +101,8 @@ type deliverySpan struct {
 	// Received is how many distinct items the step said it received; nil when it did not say.
 	Received *int32
 	Rows     []deliveryRow
+	// applied is set while the rule runs, once the span has had its turn.
+	applied bool
 }
 
 // rowRef points at one row of one span of the input.
@@ -96,9 +111,9 @@ type rowRef struct {
 	Row    int
 }
 
-// discardedItem is an item a step left out, with the row that describes it: the first occurrence the step consumed, else
-// the row of the step itself; a row with the id of the item when that one has only its hash.
-type discardedItem struct {
+// sourcedItem is an item with the row that describes it. For one a step left out it is the first occurrence the step
+// consumed, else the row of the step itself; a row with the id of the item when that one has only its hash.
+type sourcedItem struct {
 	Key    itemKey
 	Source rowRef
 }
@@ -108,7 +123,7 @@ type stepOutcome struct {
 	SpanID    string
 	Basis     string
 	Kept      int
-	Discarded []discardedItem
+	Discarded []sourcedItem
 	// UnsureOrigins are the spans an inferred step could not decide on.
 	UnsureOrigins []string
 }
@@ -121,11 +136,15 @@ type itemDelivery struct {
 }
 
 // deliveryResult is the outcome of the rule over one turn: the steps in the order in which they were applied (a step
-// after those that precede it) and the state of every item that was
-// left out. An item that is absent is delivered.
+// after those that precede it) and the state of every item that was left out. An item that is absent is delivered.
 type deliveryResult struct {
 	Steps []stepOutcome
-	items map[itemKey]itemDelivery
+	// Retrieved is how many distinct items the turn held, Delivered the delivered ones, in the order of the output that
+	// last passed them on. Complete is false when some step may have had items that no span of the turn records.
+	Retrieved int
+	Delivered []sourcedItem
+	Complete  bool
+	items     map[itemKey]itemDelivery
 	// aliases are the hash-only keys that are an item with an id.
 	aliases map[itemKey]itemKey
 }
@@ -190,40 +209,38 @@ func endedBy(p, s *deliverySpan) bool {
 	return p.EndedAt != nil && s.StartedAt != nil && !p.EndedAt.After(*s.StartedAt)
 }
 
-// overlapsBriefly is whether two spans with known times overlap by no more than clockOverlap.
-func overlapsBriefly(a, b *deliverySpan) bool {
-	if a.StartedAt == nil || a.EndedAt == nil || b.StartedAt == nil || b.EndedAt == nil {
-		return false
+// ranBrieflyPast is whether first, with known times, ran past the start of second by no more than clockOverlap.
+func ranBrieflyPast(first, second *deliverySpan) bool {
+	return first.EndedAt != nil && second.StartedAt != nil && first.EndedAt.Sub(*second.StartedAt) <= clockOverlap
+}
+
+// kindRank orders a search before a step.
+func kindRank(s *deliverySpan) int {
+	if s.Step {
+		return 1
 	}
-	start, end := a.StartedAt, a.EndedAt
-	if b.StartedAt.After(*start) {
-		start = b.StartedAt
-	}
-	if b.EndedAt.Before(*end) {
-		end = b.EndedAt
-	}
-	return end.Sub(*start) <= clockOverlap
+	return 0
+}
+
+// endedLongBefore is whether p ended more than clockOverlap before the start of s.
+func endedLongBefore(p, s *deliverySpan) bool {
+	return p.EndedAt != nil && s.StartedAt != nil && s.StartedAt.Sub(*p.EndedAt) > clockOverlap
 }
 
 // precedes is whether p precedes s.
 func precedes(p, s *deliverySpan) bool {
 	switch {
-	case p == s || p.Ancestors[s.SpanID]:
-		return p != s
-	case s.Ancestors[p.SpanID]:
+	case p == s:
+		return false
+	case p.Ancestors[s.SpanID] && !endedLongBefore(s, p):
+		return true
+	case s.Ancestors[p.SpanID] && !endedLongBefore(p, s):
 		return false
 	case endedBy(p, s) != endedBy(s, p):
 		return endedBy(p, s)
-	case !overlapsBriefly(p, s):
-		return false
 	}
-	if byStart := compareTimes(p.StartedAt, s.StartedAt); byStart != 0 {
-		return byStart < 0
-	}
-	if p.Step != s.Step {
-		return s.Step
-	}
-	return p.Seq < s.Seq
+	first := cmp.Or(compareTimes(p.StartedAt, s.StartedAt), cmp.Compare(kindRank(p), kindRank(s)), cmp.Compare(p.Seq, s.Seq))
+	return first < 0 && ranBrieflyPast(p, s)
 }
 
 // deliveryOf applies the rule to the spans of one turn (latest versions).
@@ -234,8 +251,10 @@ func deliveryOf(spans []deliverySpan) deliveryResult {
 			run.result.Steps = append(run.result.Steps, run.apply(s))
 		}
 		run.applied = append(run.applied, s)
+		s.applied = true
 	}
 	run.settle()
+	run.count()
 	return run.result
 }
 
@@ -284,7 +303,7 @@ func inOrder(spans []*deliverySpan) []*deliverySpan {
 
 func newDeliveryRun(spans []deliverySpan) *deliveryRun {
 	run := &deliveryRun{
-		result: deliveryResult{Steps: []stepOutcome{}, items: map[itemKey]itemDelivery{}, aliases: map[itemKey]itemKey{}},
+		result: deliveryResult{Steps: []stepOutcome{}, Delivered: []sourcedItem{}, Complete: true, items: map[itemKey]itemDelivery{}, aliases: map[itemKey]itemKey{}},
 		byKey:  map[itemKey][]*occurrence{}, bySpan: map[string][]*occurrence{}, named: map[itemKey]rowRef{},
 		consumer: map[itemKey]itemDelivery{}, receiver: map[itemKey]itemDelivery{},
 	}
@@ -347,7 +366,7 @@ func (r *deliveryRun) idsByHash() map[hashed]itemKey {
 
 // consumable is whether a step may consume what a span produced: the span precedes it and was applied before it.
 func (r *deliveryRun) consumable(producer, step *deliverySpan) bool {
-	return slices.Contains(r.applied, producer) && precedes(producer, step)
+	return producer.applied && precedes(producer, step)
 }
 
 // unconsumed are the occurrences of a span that no step has consumed.
@@ -364,7 +383,7 @@ func (r *deliveryRun) unconsumed(s *deliverySpan) []*occurrence {
 // sourcesOf are the spans a step took the wanted items from, going from the last applied producer to the first: a
 // search that supplies one of them, and an earlier step that supplies one that no later producer supplies.
 func (r *deliveryRun) sourcesOf(step *deliverySpan, wanted map[itemKey]bool) map[*deliverySpan]bool {
-	sources, explained := map[*deliverySpan]bool{}, map[itemKey]bool{}
+	sources, explainers := map[*deliverySpan]bool{}, map[itemKey][]*deliverySpan{}
 	for _, p := range slices.Backward(r.applied) {
 		if !precedes(p, step) {
 			continue
@@ -375,14 +394,20 @@ func (r *deliveryRun) sourcesOf(step *deliverySpan, wanted map[itemKey]bool) map
 				supplies = append(supplies, key)
 			}
 		}
-		if p.Step && !slices.ContainsFunc(supplies, func(k itemKey) bool { return !explained[k] }) {
+		if p.Step && !slices.ContainsFunc(supplies, func(k itemKey) bool { return !explains(explainers[k], p) }) {
 			continue
 		}
 		for _, key := range supplies {
-			explained[key], sources[p] = true, true
+			explainers[key], sources[p] = append(explainers[key], p), true
 		}
 	}
 	return sources
+}
+
+// explains is whether a later producer of an item accounts for it instead of an earlier step: one that is not an
+// ancestor of the step, as an ancestor only passes up the output of the step.
+func explains(later []*deliverySpan, step *deliverySpan) bool {
+	return slices.ContainsFunc(later, func(p *deliverySpan) bool { return !step.Ancestors[p.SpanID] })
 }
 
 // keyOf is the canonical key of the item of an occurrence.
@@ -393,12 +418,12 @@ func (r *deliveryRun) discard(out *stepOutcome, key itemKey, at rowRef, row deli
 	if named, ok := r.named[key]; ok && row.Key != key {
 		at = named
 	}
-	out.Discarded = append(out.Discarded, discardedItem{Key: key, Source: at})
+	out.Discarded = append(out.Discarded, sourcedItem{Key: key, Source: at})
 }
 
 // apply consumes what one step received and says what it left out.
 func (r *deliveryRun) apply(s *deliverySpan) stepOutcome {
-	out := stepOutcome{SpanID: s.SpanID, Basis: basisUnknown, Discarded: []discardedItem{}, UnsureOrigins: []string{}}
+	out := stepOutcome{SpanID: s.SpanID, Basis: basisUnknown, Discarded: []sourcedItem{}, UnsureOrigins: []string{}}
 	kept := map[itemKey]bool{}
 	// rows are counted by their own refs: that is how the step counted what it received.
 	rows := map[itemKey]bool{}
@@ -419,7 +444,20 @@ func (r *deliveryRun) apply(s *deliverySpan) stepOutcome {
 	case len(kept) > 0:
 		r.inferred(s, kept, &out)
 	}
+	if out.Basis == basisUnknown || out.Basis == basisInferred && !r.allEarlier(s, kept) {
+		r.result.Complete = false
+	}
 	return out
+}
+
+// allEarlier is whether every one of these items is in the output of a span that precedes the step.
+func (r *deliveryRun) allEarlier(step *deliverySpan, items map[itemKey]bool) bool {
+	for key := range items {
+		if !slices.ContainsFunc(r.byKey[key], func(o *occurrence) bool { return precedes(o.span, step) }) {
+			return false
+		}
+	}
+	return true
 }
 
 // declared applies a step that kept the rows of its input: it received its kept and left-out rows.
@@ -492,41 +530,66 @@ func (r *deliveryRun) inferred(s *deliverySpan, kept map[itemKey]bool, out *step
 	}
 }
 
-// turnItemTotals counts the distinct items of a turn and how many of them are delivered. The items of a turn are those
-// its retrievals and reads returned, and those its declared steps received that none of them returned (the search was not
-// instrumented).
-func turnItemTotals(spans []deliverySpan, result deliveryResult) (retrieved, delivered int) {
-	items := itemsOfTurn(spans, result)
-	for key := range items {
-		if result.of(key).State == deliveryDelivered {
-			delivered++
-		}
-	}
-	return len(items), delivered
+// place is where an item was last passed on: the output, in application order, and the rank in it.
+type place struct{ output, rank int }
+
+// tally is what the turn held and passed on: the last retrieval or read that returned each item, and the last output that
+// passed it on with no step taking it afterwards.
+type tally struct {
+	held            map[itemKey]bool
+	returned, after map[itemKey]rowRef
+	at              map[itemKey]place
+	spans           map[string]*deliverySpan
 }
 
-// itemsOfTurn are the items turnItemTotals counts.
-func itemsOfTurn(spans []deliverySpan, result deliveryResult) map[itemKey]bool {
-	declared := map[string]bool{}
-	for _, s := range result.Steps {
-		declared[s.SpanID] = s.Basis == basisDeclared
-	}
-	returned := map[itemKey]bool{}
-	for _, s := range spans {
+// count fills the items the turn held and lists the delivered ones. A failed step adds none.
+func (r *deliveryRun) count() {
+	t := tally{held: map[itemKey]bool{}, returned: map[itemKey]rowRef{}, after: map[itemKey]rowRef{}, at: map[itemKey]place{}, spans: map[string]*deliverySpan{}}
+	for output, s := range r.applied {
+		t.spans[s.SpanID] = s
+		if s.Step && s.Failed {
+			continue
+		}
 		for _, row := range s.Rows {
-			key := result.canonical(row.Key)
-			returned[key] = returned[key] || !s.Step
+			t.held[r.result.canonical(row.Key)] = true
+		}
+		r.passedOn(&t, s, output)
+	}
+	r.result.Retrieved = len(t.held)
+	keys := slices.DeleteFunc(slices.Collect(maps.Keys(t.held)), func(k itemKey) bool {
+		_, passed := t.at[k]
+		return !passed
+	})
+	slices.SortFunc(keys, func(a, b itemKey) int {
+		return cmp.Or(cmp.Compare(t.at[a].output, t.at[b].output), cmp.Compare(t.at[a].rank, t.at[b].rank), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Ref, b.Ref))
+	})
+	for _, key := range keys {
+		r.result.Delivered = append(r.result.Delivered, r.describe(&t, key))
+	}
+}
+
+// passedOn notes the occurrences of one output.
+func (r *deliveryRun) passedOn(t *tally, s *deliverySpan, output int) {
+	for _, o := range r.bySpan[s.SpanID] {
+		key, row := r.keyOf(o), rowRef{SpanID: s.SpanID, Row: o.row}
+		if !s.Step {
+			t.returned[key] = row
+		}
+		if at, seen := t.at[key]; !o.consumed && (!seen || at.output != output) {
+			t.at[key], t.after[key] = place{output, s.Rows[o.row].Rank}, row
 		}
 	}
-	items := map[itemKey]bool{}
-	for _, s := range spans {
-		// An inferred step says nothing of items no retrieval returned.
-		counted := !s.Step || declared[s.SpanID]
-		for _, row := range s.Rows {
-			if key := result.canonical(row.Key); counted && (!s.Step || !returned[key]) {
-				items[key] = true
-			}
-		}
+}
+
+// describe is a delivered item with the row that describes it: that of the last retrieval or read that returned it, else
+// of the step that passed it on; a row with the id of the item when that one has only its hash.
+func (r *deliveryRun) describe(t *tally, key itemKey) sourcedItem {
+	at, ok := t.returned[key]
+	if !ok {
+		at = t.after[key]
 	}
-	return items
+	if named, ok := r.named[key]; ok && t.spans[at.SpanID].Rows[at.Row].Key != key {
+		at = named
+	}
+	return sourcedItem{Key: key, Source: at}
 }
