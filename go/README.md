@@ -27,6 +27,23 @@ Health answers 503 when the database ping does not finish in 5 s.
 
 **Database limits.** A transaction that a request opens gets `statement_timeout` (`CTXFLOW_DB_STATEMENT_TIMEOUT`, default 60 s, `0` is off, at least 1 ms otherwise), set with `set_config(..., true)` in the statement that sets the tenant, and waits at most 10 s for a connection of the pool. The transaction turns both failures into the domain error `UNAVAILABLE`, and every HTTP error sink (the contract, `/api/auth/*`, the organization and OAuth routes, the license push, the web app) answers it as 503. A context marked with `txmode.Background` is exempt from both: the job runner, `background.Group.Detached`, the base context of the job trigger, the start-up work of `serve` (role check, license cert and activation, the missing-row warning) and the root context of every command but `serve` (`migrate`, `sweep`, `span`, `oauth-client`, `openapi`). The job lock connection does not use these helpers.
 
+## Commands
+
+`ctxflow <command>`; `ctxflow <command> --help` lists the options of a command. The image maps its first argument to the same commands (`rebuild` is `span rebuild`).
+
+| Command                                   | What it does                                                                                                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `serve`                                   | Start the server (migrates first in the default upgrade mode).                                                                                                           |
+| `openapi [--public]`                      | Print the OpenAPI document.                                                                                                                                              |
+| `migrate [up\|status]`                    | Apply or show the migrations.                                                                                                                                            |
+| `sweep [job...\|runs]`                    | Run the background jobs once.                                                                                                                                            |
+| `span rebuild`                            | Project the ledger into `span` again.                                                                                                                                    |
+| `oauth-client add\|list\|disable\|remove` | Manage the OAuth clients.                                                                                                                                                |
+| `setup`                                   | First admin, organization, project, keys and sample data, no browser.                                                                                                    |
+| `reset-password --email <email>`          | Print a single-use password reset link for a user (30 minutes, no mail, no sign-in). Needs `CTXFLOW_DATABASE_URL` and `CTXFLOW_BASE_URL`; the user must have a password. |
+| `bootstrap-roles`                         | Create the database roles (admin connection, once per database).                                                                                                         |
+| `help`                                    | Print the usage text.                                                                                                                                                    |
+
 ## Environment
 
 Every variable (database, auth, mail, OAuth, limits, jobs, web app directory) is listed in the [configuration reference](../docs/configuration.md). `CTXFLOW_DATABASE_URL`, `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required; every configuration problem is reported at once, and the process exits with a non-zero status.
