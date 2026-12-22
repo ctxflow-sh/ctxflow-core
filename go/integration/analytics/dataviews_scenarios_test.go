@@ -133,6 +133,7 @@ func (v *viewsOverScenarios) delivered(t *testing.T) {
 				{"sourceId":"doc://b","sourceTitle":null,"delivered":2,"turns":2}]}`)
 		harness.AssertUnchanged(t, v.w.A.Tenant.TenantID, before)
 	})
+	t.Run("leaves out what a step declared it discarded, unless a later span returned it again", v.deliveredAfterSelection)
 	for _, c := range []struct {
 		name          string
 		rng           harness.DayRange
@@ -155,6 +156,42 @@ func (v *viewsOverScenarios) delivered(t *testing.T) {
 		harness.Equal(t, "unlockedBy", out.Result.UnlockedBy, new(retrievalIDsUnlock))
 		harness.Equal(t, "docsPath", out.Result.DocsPath, new(retrievalGuide))
 	})
+}
+
+// deliveredAfterSelection reads an environment of its own: a turn with a step that keeps a1 of a1 a2 a3 and a later
+// search that returns a3 again, and a turn without steps.
+func (v *viewsOverScenarios) deliveredAfterSelection(t *testing.T) {
+	a := dataAccount{harness.SeedEnvironment(t, v.w.A.Tenant, "selected"), v.chunks.cred}
+	hashOf := func(id string) string { return harness.HexHash(id[1:]) }
+	// fromSource declares the source of each of the n items of a span. The step repeats it, and the hash, for what it kept:
+	// an item is the same in both spans only with both.
+	fromSource := func(n int, call spanMaker) spanMaker {
+		return func(o harness.SpanOptions) harness.OTLPSpan {
+			o.Attributes = []harness.KeyValue{
+				harness.StringList("ctxflow.retrieval.item_metadata", slices.Repeat([]string{sourceOf("doc://a")}, n)),
+			}
+			return call(o)
+		}
+	}
+	search := func(ids ...string) spanMaker {
+		return fromSource(len(ids), func(o harness.SpanOptions) harness.OTLPSpan {
+			return harness.RetrievalSpan("search", o, ids, harness.Pluck(ids, hashOf))
+		})
+	}
+	harness.IngestAll(t, v.s, a.tenant.Secret,
+		turnBody(1, "09:00:00", search("a1", "a2", "a3"),
+			fromSource(1, stepThatChose(true, harness.Selection{
+				Kind: "select", Input: []string{"a1", "a2", "a3"}, Kept: []string{"a1"}, KeptHashes: []string{hashOf("a1")},
+			})),
+			search("a3")),
+		turnBody(2, "09:10:00", search("a1", "a2")))
+
+	_, doc := readData[deliveredBody](t, v.s, a, "delivered", selectionMonth)
+	// Turn 1 delivers a1 and a3 (a2 was left out), turn 2 delivers a1 and a2.
+	harness.AssertJSONEqual(t, "result value", harness.JSONAt(t, doc, "result", "value"), `{
+		"chunks": 4, "turns": 2, "perTurn": 2,
+		"distribution": [{"label":"0","turns":0},{"label":"1","turns":0},{"label":"2-3","turns":2},{"label":"4-6","turns":0},{"label":"7+","turns":0}],
+		"topDocuments": [{"sourceId":"doc://a","sourceTitle":null,"delivered":4,"turns":2}]}`)
 }
 
 func (v *viewsOverScenarios) neverByDocument(t *testing.T) {
