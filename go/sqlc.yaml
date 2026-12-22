@@ -233,9 +233,21 @@ sql:
         package: runs
         out: internal/platform/runs
   - <<: *module
-    queries: internal/evals/queries.sql
+    queries:
+      - internal/evals/queries.sql
+      - internal/evals/queries_score.sql
     gen:
       go:
         <<: *gogen
         package: evals
         out: internal/evals
+        overrides:
+          - db_type: "uuid"
+            go_type: string
+          - db_type: "pg_catalog.timestamptz"
+            go_type: time.Time
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+          - db_type: "timestamptz"
+            go_type: time.Time
