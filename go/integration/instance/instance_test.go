@@ -220,7 +220,7 @@ func (f *suite) authProviders(t *testing.T) {
 	plain.ValidateContract(t)
 	harness.Equal(t, "sign-in methods", plain.Map(t), map[string]any{
 		"password": false, "setupOpen": false, "setupAdminConfigured": false, "magicLink": true, "mail": true, "passwordReset": false,
-		"google": false, "github": false, "baseUrl": f.s.BaseURL,
+		"signupOpen": false, "passwordSignup": false, "google": false, "github": false, "baseUrl": f.s.BaseURL,
 	})
 	configured := get(t, f.adminServer, "/api/v1/auth-providers").RequireStatus(t, http.StatusOK)
 	configured.ValidateContract(t)
