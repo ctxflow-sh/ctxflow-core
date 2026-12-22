@@ -45,12 +45,27 @@ test("login: asks for no terms and sends the sign-in intent", async ({
   await expect(page.getByTestId("login-terms-error")).toHaveCount(0);
   await expect(page.getByTestId("login-to-register")).toBeVisible();
 
+  // An invalid email plus Enter shows the inline error and sends nothing.
+  const email = page.getByTestId("login-email");
+  await email.fill("not-an-email");
+  await email.press("Enter");
+  await expect(page.getByTestId("login-email-error")).toBeVisible();
+  await expect(email).toBeFocused();
+  await page.waitForTimeout(500);
+  expect(bodies).toHaveLength(0);
+
   // No terms in the way: the email alone sends the request, with the sign-in intent.
-  await page.getByTestId("login-email").fill("terms-login-e2e@example.com");
+  await email.fill("terms-login-e2e@example.com");
   await page.getByTestId("login-magic-link-submit").click();
   await expect(page.getByTestId("login-sent")).toBeVisible();
   expect(bodies).toHaveLength(1);
   expect(JSON.parse(bodies[0] ?? "{}")).toMatchObject({ intent: "signin" });
+
+  // The sent state has a way back: the form returns with the email kept.
+  await page.getByTestId("login-sent-back").click();
+  await expect(page.getByTestId("login-sent")).toHaveCount(0);
+  await expect(email).toBeFocused();
+  await expect(email).toHaveValue("terms-login-e2e@example.com");
 });
 
 test("register: the sign-up link needs the terms, and the accepted version is remembered", async ({
@@ -76,6 +91,7 @@ test("register: the sign-up link needs the terms, and the accepted version is re
   await email.fill("terms-e2e@example.com");
   await email.press("Enter");
   await expect(page.getByTestId("register-terms-error")).toBeVisible();
+  await expect(checkbox).toBeFocused();
   await expect(checkbox).toHaveAttribute("aria-invalid", "true");
   await page.waitForTimeout(500);
   expect(bodies).toHaveLength(0);

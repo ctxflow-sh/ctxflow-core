@@ -115,13 +115,21 @@ func TestMagicLinkIntent(t *testing.T) {
 }
 
 func (f *intentSuite) signinUnknown(t *testing.T) {
+	// The answer for an email with an account is the reference: an unknown email must not differ.
+	knownEmail := "ref-" + uuid.NewString() + "@example.test"
+	harness.SeedMember(t, harness.SeedTenant(t, "register-ref"), harness.MemberOpts{Email: knownEmail})
+	known := askMagicLink(t, f.closed, map[string]any{"email": knownEmail, "intent": "signin"})
+	assertStatusOK(t, known)
 	for name, body := range map[string]func(email string) map[string]any{
 		"intent signin":  func(email string) map[string]any { return map[string]any{"email": email, "intent": "signin"} },
 		"default intent": func(email string) map[string]any { return map[string]any{"email": email} },
 	} {
 		email := "nobody-" + uuid.NewString() + "@example.test"
 		res := askMagicLink(t, f.closed, body(email))
-		assertStatusOK(t, res)
+		if res.Status != known.Status || string(res.Body) != string(known.Body) {
+			t.Errorf("%s: %d %s, want the answer of a known email: %d %s", name, res.Status, res.Body, known.Status, known.Body)
+		}
+		// The mail comes after the answer: wait for it before checking what was not sent or stored.
 		link := f.closed.LoggedLink(t, email, noAccountMail)
 		assertRegisterLink(t, f.closed, link, email)
 		if got := f.closed.LoggedMailCount(email, signInSubject); got != 0 {
@@ -386,8 +394,11 @@ func (f *registerSuite) newAccount(t *testing.T) {
 
 func (f *registerSuite) existingAccount(t *testing.T) {
 	// The first admin has an account and a password; a new email is the reference answer.
-	fresh := f.signUp(t, nil, map[string]any{"name": "Fresh", "email": "fresh-" + uuid.NewString() + "@example.test", "password": password})
+	freshEmail := "fresh-" + uuid.NewString() + "@example.test"
+	fresh := f.signUp(t, nil, map[string]any{"name": "Fresh", "email": freshEmail, "password": password})
 	assertStatusOK(t, fresh)
+	// The mail and its token may come after the answer: wait for the mail, then snapshot.
+	f.s.LoggedLinks(t, freshEmail, confirmSubject, 1)
 	before := f.verificationIDs(t)
 	nameBefore := harness.OneOn[string](t, f.db, `select name from "user" where email = $1`, adminEmail)
 	const other = "a different long passphrase"
