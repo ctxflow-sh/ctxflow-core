@@ -39,11 +39,8 @@ const appURL = "http://localhost:3000"
 
 const authSecret = "upgrade-test-secret-0123456789abcdef0123"
 
-// Where each release takes the request of a sign-in link.
-const (
-	oldLinkPath = "/api/auth/sign-in/magic-link"
-	newLinkPath = "/api/v1/auth/sign-in/magic-link"
-)
+// signInLinkPath takes the request of a sign-in link: the previous release is already the Go core, like this one.
+const signInLinkPath = "/api/v1/auth/sign-in/magic-link"
 
 // probeTimeout is the time a probe of the previous release may take: an image that has all it needs starts to serve.
 const probeTimeout = 15 * time.Second
@@ -316,8 +313,8 @@ func (u *upgrade) startsPreviousRelease(t *testing.T) {
 
 func (u *upgrade) createsProjectAndKeys(t *testing.T) {
 	u.email = "upgrade-" + uuid.NewString() + "@example.test"
-	u.cookie = u.signUp(t, u.current, u.email, oldLinkPath)
-	u.call(t, u.current, u.user(), http.MethodPost, "/api/auth/organization/create",
+	u.cookie = u.signUp(t, u.current, u.email, signInLinkPath)
+	u.call(t, u.current, u.user(), http.MethodPost, "/api/v1/auth/organization/create",
 		map[string]string{"name": "Upgrade", "slug": "upgrade-" + uuid.NewString()[:8]}).RequireStatus(t, http.StatusOK)
 	// The old server is another release: its bodies are read without the contract check.
 	u.project = harness.Decode[idBody](t, u.call(t, u.current, u.user(), http.MethodPost, "/api/v1/projects",
@@ -413,7 +410,7 @@ func (u *upgrade) keepsRows(t *testing.T) {
 
 func (u *upgrade) rebuilds(t *testing.T) {
 	// The session cookie of the old release is not read by this one: the user signs in again and finds the same data.
-	u.cookie = u.signUp(t, u.current, u.email, newLinkPath)
+	u.cookie = u.signUp(t, u.current, u.email, signInLinkPath)
 	env := map[string]string{"CTXFLOW_DATABASE_URL": u.stack.url(appRole)}
 	// Exit 2: another run (for example the server's own) holds the chains: wait and run again.
 	status := 2
