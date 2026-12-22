@@ -337,7 +337,7 @@ The lag is the time until a new version of a source is first written to an index
 - `initialLoad`: changes made before the first write of their index. They are not in `fromChange`.
 - `pending`: versions read in the range and not written, with the age of the oldest. A failed write is pending too.
 
-A negative time is not measured. ID stability is `partial` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
+A negative time is not measured. ID stability is `unavailable` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&limit=20"
