@@ -264,6 +264,90 @@ func (q *Queries) CatalogDocuments(ctx context.Context, arg CatalogDocumentsPara
 	return items, nil
 }
 
+const catalogFiltered = `-- name: CatalogFiltered :many
+with envs as (
+  select e.id,
+    coalesce($1::timestamptz,
+      case when e.ledger_retention_days is null then 'epoch'::timestamptz
+      else date_trunc('day', now() at time zone 'UTC' - make_interval(days => e.ledger_retention_days)) at time zone 'UTC' end) as floor_at
+  from environment e
+  where e.tenant_id = $2 and e.project_id = $3
+    and (e.id = $4::text or ($4::text is null and e.deleted_at is null))),
+calls as (
+  select d.item_ref, coalesce(nullif(s.selection_name, ''), nullif(s.tool_name, ''), s.name) as step,
+    count(distinct (s.environment_id, s.trace_id, s.span_id)) as calls
+  from envs e
+  join span_document d on d.tenant_id = $2 and d.project_id = $3 and d.environment_id = e.id
+    and d.item_ref = any($5::text[]) and d.dropped and d.kind = 'chunk'
+    and coalesce(d.declared ->> 'ctxflow.source_id', '') in ('', $6::text)
+  join span s on s.id = d.span_id and s.tenant_id = $2 and s.project_id = $3 and s.environment_id = e.id
+    and s.tool_kind in ('rerank', 'select') and s.received_at >= e.floor_at
+    and s.received_at >= coalesce($7::timestamptz, '-infinity') and s.received_at < coalesce($8::timestamptz, 'infinity')
+  where not exists (
+    select 1 from span v
+    where v.tenant_id = $2 and v.project_id = $3 and v.environment_id = e.id
+      and v.trace_id = s.trace_id and v.span_id = s.span_id and v.seq > s.seq)
+  group by 1, 2),
+ranked as (
+  select item_ref, step, sum(calls) over (partition by item_ref) as filtered_out,
+    row_number() over (partition by item_ref order by calls desc, step) as pos
+  from calls)
+select item_ref::text as item_ref, filtered_out::int as filtered_out, step::text as filtered_mostly_by
+from ranked where pos = 1
+`
+
+type CatalogFilteredParams struct {
+	EnvFloor      *time.Time
+	TenantID      string
+	ProjectID     string
+	EnvironmentID *string
+	ItemRefs      []string
+	Source        string
+	FromAt        *time.Time
+	ToAt          *time.Time
+}
+
+type CatalogFilteredRow struct {
+	ItemRef          string
+	FilteredOut      int32
+	FilteredMostlyBy string
+}
+
+// For the chunks `item_refs` of one page of CatalogChunks: how many calls of selection steps declared that they received
+// the chunk and did not pass it on (a dropped row of span_document; a failed step writes none), and the name of the step
+// that did it most often, ties by name. A call is one span, however many times it was sent, and its latest version
+// decides. The same environments, window and retention floor as the page, on the time the step was received. A dropped
+// row that declares another document than `source` is not counted; one that declares none is, because a step is not
+// bound to send the metadata of what it received. Narrow first: span_document_item_idx gives the rows of the chunks.
+func (q *Queries) CatalogFiltered(ctx context.Context, arg CatalogFilteredParams) ([]CatalogFilteredRow, error) {
+	rows, err := q.db.Query(ctx, catalogFiltered,
+		arg.EnvFloor,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ItemRefs,
+		arg.Source,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CatalogFilteredRow
+	for rows.Next() {
+		var i CatalogFilteredRow
+		if err := rows.Scan(&i.ItemRef, &i.FilteredOut, &i.FilteredMostlyBy); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const catalogProjectVisible = `-- name: CatalogProjectVisible :one
 
 select exists (

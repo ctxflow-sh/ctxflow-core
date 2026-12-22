@@ -64,3 +64,23 @@ func loadCatalogChunks(ctx context.Context, tx db.TenantTx, c catalogScope, sour
 		FromAt: c.From, ToAt: c.To, AsOf: c.AsOf, Source: source, HasCursor: has, AfterCount: count, AfterKey: key, RowLimit: int64(limit),
 	})
 }
+
+// loadCatalogFiltered is how often selection steps left out each of the chunks of a page of the document source, by
+// item ref; a chunk none left out is absent.
+func loadCatalogFiltered(ctx context.Context, tx db.TenantTx, c catalogScope, source string, itemRefs []string) (map[string]filteredChunk, error) {
+	if len(itemRefs) == 0 {
+		return nil, nil
+	}
+	rows, err := db.Queried(ctx, "catalog filtered chunks", New(db.Q(tx)).CatalogFiltered, CatalogFilteredParams{
+		EnvFloor: c.floor(), TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.environmentID(),
+		FromAt: c.From, ToAt: c.To, Source: source, ItemRefs: itemRefs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]filteredChunk, len(rows))
+	for _, r := range rows {
+		out[r.ItemRef] = filteredChunk{Calls: int(r.FilteredOut), MostlyBy: r.FilteredMostlyBy}
+	}
+	return out, nil
+}

@@ -38,6 +38,11 @@ type CatalogChunk struct {
 	CatalogCounts
 	ItemRef string `json:"itemRef"`
 	Kind    string `json:"kind"`
+	// FilteredOut is the calls of selection steps that declared that they received the chunk and did not pass it on. It
+	// counts calls, not turns, and only steps that report what they received.
+	FilteredOut int `json:"filteredOut" doc:"Calls of reranker, filter or decision steps that received the chunk and did not pass it on. Counts only steps that report what they received."`
+	// FilteredMostlyBy is the name of the step that did it most often, ties by name; nil when none did.
+	FilteredMostlyBy *string `json:"filteredMostlyBy" nullable:"true"`
 }
 
 // CatalogCoverage is how many retrievals declared no source, over all of them.
@@ -57,6 +62,21 @@ type CatalogDocumentsPage struct {
 type CatalogChunksPage struct {
 	Items      []CatalogChunk
 	NextCursor *string
+}
+
+// addFiltered sets on each chunk of a page how often a selection step left it out.
+func addFiltered(items []CatalogChunk, filtered map[string]filteredChunk) {
+	for i := range items {
+		if f, ok := filtered[items[i].ItemRef]; ok {
+			items[i].FilteredOut, items[i].FilteredMostlyBy = f.Calls, &f.MostlyBy
+		}
+	}
+}
+
+// filteredChunk is how often the selection steps left one chunk out and the step that did it most often.
+type filteredChunk struct {
+	Calls    int
+	MostlyBy string
 }
 
 // countCursor is the position of a count-sorted page: the count and the hash key of the last row, and the highest
