@@ -2020,6 +2020,11 @@ export const zAuthRequestPasswordResetBody = z.object({
     email: z.string().nullable()
 });
 
+export const zAuthResetLinkBody = z.object({
+    expiresAt: z.iso.datetime(),
+    url: z.string()
+});
+
 export const zAuthResetPasswordBody = z.object({
     newPassword: z.string().nullable(),
     token: z.string().nullable()
@@ -2117,6 +2122,13 @@ export const zCreateServiceKeyInputBody = z.object({
         'member',
         'admin'
     ])
+});
+
+export const zCredentialAccountNotFoundError = z.object({
+    code: z.literal('CREDENTIAL_ACCOUNT_NOT_FOUND'),
+    defined: z.literal(true),
+    message: z.string().default('This user has no password.'),
+    status: z.literal(409)
 });
 
 export const zCredentialsCreatedPersonalToken = z.object({
@@ -4770,3 +4782,9 @@ export const zUpdateProjectSettingsResponse = zProjectsSettingsBody;
 export const zGetRebuildStatusResponse = zRebuildOutputBody;
 
 export const zGetUsageResponse = zInstanceUsageBody;
+
+export const zCreatePasswordResetLinkPath = z.object({
+    userId: z.string().min(1)
+});
+
+export const zCreatePasswordResetLinkResponse = zAuthResetLinkBody;
