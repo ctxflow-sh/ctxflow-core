@@ -1565,6 +1565,7 @@ export type AnalyticsSelectionBody = {
     span: TraceSpanLink;
     status: string | null;
     unsureOrigins: Array<string>;
+    unsureOriginsTruncated: boolean;
 };
 
 export type AnalyticsSignalCapabilityBody = {

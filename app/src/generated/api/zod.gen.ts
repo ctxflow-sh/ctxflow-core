@@ -3358,7 +3358,8 @@ export const zAnalyticsSelectionBody = z.object({
     received: z.int().nullable(),
     span: zTraceSpanLink,
     status: z.string().nullable(),
-    unsureOrigins: z.array(z.string())
+    unsureOrigins: z.array(z.string()),
+    unsureOriginsTruncated: z.boolean()
 });
 
 export const zAnalyticsStepSummaryBody = z.object({

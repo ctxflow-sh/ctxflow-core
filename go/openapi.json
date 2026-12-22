@@ -1842,7 +1842,7 @@
             "type": "string"
           },
           "state": {
-            "description": "delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt.",
+            "description": "delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt. Known limit: when a step that merges two branches receives nothing that only one of them supplies, that branch keeps its items as delivered.",
             "enum": [
               "delivered",
               "discarded"
@@ -7356,11 +7356,14 @@
             ]
           },
           "unsureOrigins": {
-            "description": "Span ids of earlier outputs that share no item with what an inferred step kept, so it cannot be said whether it received them.",
+            "description": "Span ids of earlier outputs that an inferred step is not known to have received: they share no item with what it kept, or other later outputs explain the ones they share.",
             "items": {
               "type": "string"
             },
             "type": "array"
+          },
+          "unsureOriginsTruncated": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7375,7 +7378,8 @@
           "kept",
           "discarded",
           "discardedTruncated",
-          "unsureOrigins"
+          "unsureOrigins",
+          "unsureOriginsTruncated"
         ],
         "type": "object"
       },

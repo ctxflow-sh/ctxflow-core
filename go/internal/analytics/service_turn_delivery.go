@@ -22,10 +22,15 @@ type SelectionView struct {
 	Basis    string
 	Received *int32
 	Kept     int
-	// Discarded are the first maxItemsPerCall items the step left out.
-	Discarded          []ContextItemView
-	DiscardedTruncated bool
-	UnsureOrigins      []string
+	// Discarded are the items the step left out, UnsureOrigins the spans it could not decide on.
+	Discarded     cappedList[ContextItemView]
+	UnsureOrigins cappedList[string]
+}
+
+// cappedList is the first maxItemsPerCall entries of a list, and whether there are more.
+type cappedList[T any] struct {
+	Shown     []T
+	Truncated bool
 }
 
 // turnDelivery is the delivery of a turn, with the spans it was computed from.
@@ -55,9 +60,24 @@ func loadDelivery(ctx context.Context, tx db.TenantTx, env db.Environment, in tu
 	out := turnDelivery{in: in, spans: make([]deliverySpan, len(calls))}
 	for i, s := range calls {
 		out.spans[i] = deliverySpanOf(s, keys[s.SpanID])
+		out.spans[i].Ancestors = ancestorsOf(in.trace, s)
 	}
 	out.result = deliveryOf(out.spans)
 	return out, nil
+}
+
+// ancestorsOf are the span ids above a span in its parent chain.
+func ancestorsOf(t *DetailTrace, s *DetailSpan) map[string]bool {
+	out := map[string]bool{}
+	for s.ParentSpanID != nil && *s.ParentSpanID != s.SpanID && !out[*s.ParentSpanID] {
+		parent := t.ByID[*s.ParentSpanID]
+		if parent == nil {
+			break
+		}
+		out[parent.SpanID] = true
+		s = parent
+	}
+	return out
 }
 
 // keysOfItems are the delivery rows of items that were all passed on.
@@ -127,7 +147,7 @@ func turnItemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	for i, step := range delivery.result.Steps {
 		shown := min(len(step.Discarded), maxItemsPerCall)
 		selections[i] = selectionViewOf(env.EnvironmentID, delivery.in.trace.ByID[step.SpanID], step)
-		selections[i].Discarded, rest = rest[:shown:shown], rest[shown:]
+		selections[i].Discarded.Shown, rest = rest[:shown:shown], rest[shown:]
 	}
 	return byCall, selections, nil
 }
@@ -145,6 +165,9 @@ func selectionViewOf(environmentID string, s *DetailSpan, step stepOutcome) Sele
 	return SelectionView{
 		ID: s.SpanID, Span: trace.SpanLinkOf(environmentID, s.TraceID, s.SpanID, s.Seq), Name: name, Kind: *s.ToolKind,
 		Reason: s.SelectionReason, Status: shownStatus(s.ToolStatus, s.EndedAt), Basis: step.Basis, Received: s.SelectionReceived,
-		Kept: step.Kept, DiscardedTruncated: len(step.Discarded) > maxItemsPerCall, UnsureOrigins: step.UnsureOrigins,
+		Kept: step.Kept, Discarded: cappedList[ContextItemView]{Truncated: len(step.Discarded) > maxItemsPerCall},
+		UnsureOrigins: cappedList[string]{
+			Shown: step.UnsureOrigins[:min(len(step.UnsureOrigins), maxItemsPerCall)], Truncated: len(step.UnsureOrigins) > maxItemsPerCall,
+		},
 	}
 }

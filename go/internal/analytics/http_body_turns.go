@@ -141,9 +141,9 @@ type ItemLineageBody struct {
 	EvidenceIDs        []int64                        `json:"evidenceIds"`
 }
 
-// DeliveryBody says whether an item came out at the end of the trace.
+// DeliveryBody says whether an item came out at the end of the turn.
 type DeliveryBody struct {
-	State string `json:"state" enum:"delivered,discarded" doc:"delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt."`
+	State string `json:"state" enum:"delivered,discarded" doc:"delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt. Known limit: when a step that merges two branches receives nothing that only one of them supplies, that branch keeps its items as delivered."`
 	By    string `json:"by,omitempty" doc:"Span id of the last selection step that received a discarded item; it is one of selections."`
 	Basis string `json:"basis,omitempty" enum:"declared,inferred" doc:"Whether that step declared what it received, or it was inferred from what it kept."`
 }
@@ -165,18 +165,19 @@ type ContextItemBody struct {
 
 // SelectionBody is one selection step (a rerank or a select) of a turn.
 type SelectionBody struct {
-	ID                 string            `json:"id" doc:"Span id of the step."`
-	Span               trace.SpanLink    `json:"span"`
-	Name               string            `json:"name"`
-	Kind               string            `json:"kind" enum:"rerank,select"`
-	Reason             *string           `json:"reason" nullable:"true"`
-	Status             *string           `json:"status" nullable:"true"`
-	Basis              string            `json:"basis" enum:"declared,inferred,unknown" doc:"How what the step received is known. declared: it said it. inferred: worked out from what it kept, for at least one earlier output. unknown: it failed, did not say what it kept, or did not say what it received and no earlier output shares an item with what it kept; it leaves nothing out. An item in the discarded list of a step can still be delivered through another output."`
-	Received           *int32            `json:"received" nullable:"true" doc:"Distinct items the step said it received."`
-	Kept               int               `json:"kept" doc:"Distinct items the step passed on; they are the context items of its tool call."`
-	Discarded          []ContextItemBody `json:"discarded" doc:"Items the step received and did not pass on. A discarded entry of a step can still be delivered through another output: its delivery says so."`
-	DiscardedTruncated bool              `json:"discardedTruncated"`
-	UnsureOrigins      []string          `json:"unsureOrigins" doc:"Span ids of earlier outputs that share no item with what an inferred step kept, so it cannot be said whether it received them."`
+	ID                     string            `json:"id" doc:"Span id of the step."`
+	Span                   trace.SpanLink    `json:"span"`
+	Name                   string            `json:"name"`
+	Kind                   string            `json:"kind" enum:"rerank,select"`
+	Reason                 *string           `json:"reason" nullable:"true"`
+	Status                 *string           `json:"status" nullable:"true"`
+	Basis                  string            `json:"basis" enum:"declared,inferred,unknown" doc:"How what the step received is known. declared: it said it. inferred: worked out from what it kept, for at least one earlier output. unknown: it failed, did not say what it kept, or did not say what it received and no earlier output shares an item with what it kept; it leaves nothing out. An item in the discarded list of a step can still be delivered through another output."`
+	Received               *int32            `json:"received" nullable:"true" doc:"Distinct items the step said it received."`
+	Kept                   int               `json:"kept" doc:"Distinct items the step passed on; they are the context items of its tool call."`
+	Discarded              []ContextItemBody `json:"discarded" doc:"Items the step received and did not pass on. A discarded entry of a step can still be delivered through another output: its delivery says so."`
+	DiscardedTruncated     bool              `json:"discardedTruncated"`
+	UnsureOrigins          []string          `json:"unsureOrigins" doc:"Span ids of earlier outputs that an inferred step is not known to have received: they share no item with what it kept, or other later outputs explain the ones they share."`
+	UnsureOriginsTruncated bool              `json:"unsureOriginsTruncated"`
 }
 
 // ToolCallBody is a tool call of the turn on the wire.
@@ -330,7 +331,8 @@ func turnDetailBody(d TurnDetail) TurnDetailBody {
 	for i, s := range d.Selections {
 		out.Selections[i] = SelectionBody{
 			ID: s.ID, Span: s.Span, Name: s.Name, Kind: s.Kind, Reason: s.Reason, Status: s.Status, Basis: s.Basis, Received: s.Received,
-			Kept: s.Kept, Discarded: contextItemBodies(s.Discarded), DiscardedTruncated: s.DiscardedTruncated, UnsureOrigins: s.UnsureOrigins,
+			Kept: s.Kept, Discarded: contextItemBodies(s.Discarded.Shown), DiscardedTruncated: s.Discarded.Truncated,
+			UnsureOrigins: s.UnsureOrigins.Shown, UnsureOriginsTruncated: s.UnsureOrigins.Truncated,
 		}
 	}
 	for i, c := range d.ToolCalls {

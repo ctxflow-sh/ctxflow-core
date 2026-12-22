@@ -12,28 +12,37 @@ import (
 // an item in the output of a span: a retrieval, a data-reading tool or a selection step (a rerank or a select). Items
 // match by ref and kind; an item known only by the hash of its text is the item of the turn with that hash and an id.
 //
-// A step consumes an occurrence when the span that produced it precedes the step and the step received the item. An item
-// is delivered when at least one of its occurrences is not consumed; otherwise it is discarded, by the last step that
+// A step consumes occurrences of the items it received, from its sources among the spans that precede it. An item is
+// delivered when at least one of its occurrences is not consumed; otherwise it is discarded, by the last step that
 // consumed it, or, when none of its occurrences is in the turn, by the last step that received it. Delivered says
 // nothing of what the model did with the item, or of whether it is in the prompt.
 //
-// Precedes. Clocks: a client may take the start of a span with less precision than its end, so times are compared with
-// a tolerance. A span precedes a step when it ended at or before the start of the step, or when it ran inside the step.
-// When that holds both ways, the one with the lower ledger position precedes, as spans are exported in the order in which
-// they end. Nesting: a step that contains another consumes what the inner one produced, never the reverse, and a
-// retrieval that contains a step keeps its own output, which is what the application got. A step never consumes its own
-// output, and two steps never consume each other.
+// Precedes. A span precedes another when it is its descendant in the parent chain. Else, when only one of the two ended
+// by the start of the other, that one does. Else, when they overlap by no more than a millisecond, the earlier start
+// does; with the same start a search precedes a step, and between two steps or two searches the lower ledger position
+// does. The end does not break a tie: a client may take a start in whole milliseconds and add a finer duration to it, so
+// the later of two short spans can show the earlier end. A known limit of this: two steps with the same start that were
+// stored in the reverse order are read in that order, as no other fact tells which one was first. Else they ran in
+// parallel: neither precedes and neither consumes the other. So a step that contains another consumes what the inner one
+// produced, never the reverse, and a retrieval that contains a step keeps its own output, which is what the application
+// got. Spans are applied in an order in which each comes after those that precede it.
+//
+// Sources. Every search (a span that is not a selection step) that precedes a step is consumed for the items the step
+// received. The output of an earlier step is a source only when it supplies, unconsumed, a received item that no
+// producer applied later supplies: an item found again by another search was not taken from the earlier step. A known
+// limit of this: when a step that merges two branches receives nothing that only one of them supplies, that branch keeps
+// its items as delivered.
 //
 // What a step received is declared when it kept its input rows (kept and left out). A step that did not declare it but
-// says what it kept is inferred, when at least one span can be decided: among the spans that precede it with unconsumed
-// occurrences, those that share an item with its output were its input, and their items missing from the output were
-// left out. A span that shares none stays as it was, and the step is unsure about it. Inference is computed here, at
-// read, and never stored.
+// says what it kept is inferred, when at least one origin can be decided: the sources are chosen in the same way with the
+// kept items in place of the received ones, and every unconsumed item of an origin was its input, so those missing from
+// the output were left out. A preceding span that is no origin stays as it was, and the step is unsure about it.
+// Inference is computed here, at read, and never stored.
 //
 // A failed step, and a step that did not say what it kept, consume nothing. Pure.
 
-// clockTolerance is how much later than the start of a step a span may end and still precede it.
-const clockTolerance = time.Millisecond
+// clockOverlap is the most two spans may overlap and still be taken as one after the other.
+const clockOverlap = time.Millisecond
 
 // hashRefPrefix starts the ref of an item that has a text hash and no id.
 const hashRefPrefix = "hash:"
@@ -68,7 +77,9 @@ func (r deliveryRow) byHashOnly() bool {
 type deliverySpan struct {
 	SpanID string
 	// Seq is the ledger position of the span.
-	Seq       int64
+	Seq int64
+	// Ancestors are the span ids above the span in its parent chain.
+	Ancestors map[string]bool
 	StartedAt *time.Time
 	EndedAt   *time.Time
 	// Step is whether the span is a selection step; the fields below are read for steps only.
@@ -151,8 +162,8 @@ type deliveryRun struct {
 	bySpan map[string][]*occurrence
 	// named is the first row that gives each item its id.
 	named map[itemKey]rowRef
-	// applied are the steps already applied.
-	applied            map[*deliverySpan]bool
+	// applied are the spans already applied, in that order.
+	applied            []*deliverySpan
 	consumer, receiver map[itemKey]itemDelivery
 }
 
@@ -174,27 +185,55 @@ func compareTimes(a, b *time.Time) int {
 	return 0
 }
 
-// noLaterThan is whether both times are known and a is at most the tolerance after b.
-func noLaterThan(a, b *time.Time) bool {
-	return a != nil && b != nil && !a.After(b.Add(clockTolerance))
+// endedBy is whether p ended at or before the start of s.
+func endedBy(p, s *deliverySpan) bool {
+	return p.EndedAt != nil && s.StartedAt != nil && !p.EndedAt.After(*s.StartedAt)
 }
 
-// ranBefore is whether p ended when s started, or p ran inside s, within the tolerance.
-func ranBefore(p, s *deliverySpan) bool {
-	return noLaterThan(p.EndedAt, s.StartedAt) || (noLaterThan(s.StartedAt, p.StartedAt) && noLaterThan(p.EndedAt, s.EndedAt))
+// overlapsBriefly is whether two spans with known times overlap by no more than clockOverlap.
+func overlapsBriefly(a, b *deliverySpan) bool {
+	if a.StartedAt == nil || a.EndedAt == nil || b.StartedAt == nil || b.EndedAt == nil {
+		return false
+	}
+	start, end := a.StartedAt, a.EndedAt
+	if b.StartedAt.After(*start) {
+		start = b.StartedAt
+	}
+	if b.EndedAt.Before(*end) {
+		end = b.EndedAt
+	}
+	return end.Sub(*start) <= clockOverlap
 }
 
-// precedes is whether p precedes s; of two spans that each ran before the other, the lower ledger position does.
+// precedes is whether p precedes s.
 func precedes(p, s *deliverySpan) bool {
-	return p != s && ranBefore(p, s) && (!ranBefore(s, p) || p.Seq < s.Seq)
+	switch {
+	case p == s || p.Ancestors[s.SpanID]:
+		return p != s
+	case s.Ancestors[p.SpanID]:
+		return false
+	case endedBy(p, s) != endedBy(s, p):
+		return endedBy(p, s)
+	case !overlapsBriefly(p, s):
+		return false
+	}
+	if byStart := compareTimes(p.StartedAt, s.StartedAt); byStart != 0 {
+		return byStart < 0
+	}
+	if p.Step != s.Step {
+		return s.Step
+	}
+	return p.Seq < s.Seq
 }
 
 // deliveryOf applies the rule to the spans of one turn (latest versions).
 func deliveryOf(spans []deliverySpan) deliveryResult {
 	run := newDeliveryRun(spans)
-	for _, s := range stepsInOrder(run.spans) {
-		run.result.Steps = append(run.result.Steps, run.apply(s))
-		run.applied[s] = true
+	for _, s := range inOrder(run.spans) {
+		if s.Step {
+			run.result.Steps = append(run.result.Steps, run.apply(s))
+		}
+		run.applied = append(run.applied, s)
 	}
 	run.settle()
 	return run.result
@@ -213,17 +252,12 @@ func (r *deliveryRun) settle() {
 	}
 }
 
-// stepsInOrder are the steps so that each comes after the steps that precede it; ties, and a cycle that the tolerance
-// could make among three spans, go by end, ledger position and span id.
-func stepsInOrder(spans []*deliverySpan) []*deliverySpan {
-	var rest []*deliverySpan
-	for _, s := range spans {
-		if s.Step {
-			rest = append(rest, s)
-		}
-	}
+// inOrder are the spans so that each comes after those that precede it; ties, and a cycle that the tolerance or odd
+// clocks could make, go by end, start, ledger position and span id.
+func inOrder(spans []*deliverySpan) []*deliverySpan {
+	rest := slices.Clone(spans)
 	slices.SortFunc(rest, func(a, b *deliverySpan) int {
-		return cmp.Or(compareTimes(a.EndedAt, b.EndedAt), cmp.Compare(a.Seq, b.Seq), cmp.Compare(a.SpanID, b.SpanID))
+		return cmp.Or(compareTimes(a.EndedAt, b.EndedAt), compareTimes(a.StartedAt, b.StartedAt), cmp.Compare(a.Seq, b.Seq), cmp.Compare(a.SpanID, b.SpanID))
 	})
 	waiting := map[*deliverySpan]int{}
 	for _, p := range rest {
@@ -252,10 +286,13 @@ func newDeliveryRun(spans []deliverySpan) *deliveryRun {
 	run := &deliveryRun{
 		result: deliveryResult{Steps: []stepOutcome{}, items: map[itemKey]itemDelivery{}, aliases: map[itemKey]itemKey{}},
 		byKey:  map[itemKey][]*occurrence{}, bySpan: map[string][]*occurrence{}, named: map[itemKey]rowRef{},
-		applied: map[*deliverySpan]bool{}, consumer: map[itemKey]itemDelivery{}, receiver: map[itemKey]itemDelivery{},
+		consumer: map[itemKey]itemDelivery{}, receiver: map[itemKey]itemDelivery{},
 	}
 	for i := range spans {
-		run.spans = append(run.spans, &spans[i])
+		// A missing start or end takes the value of the other one.
+		s := spans[i]
+		s.StartedAt, s.EndedAt = cmp.Or(s.StartedAt, s.EndedAt), cmp.Or(s.EndedAt, s.StartedAt)
+		run.spans = append(run.spans, &s)
 	}
 	slices.SortFunc(run.spans, compareSpans)
 	run.nameByHash()
@@ -308,10 +345,44 @@ func (r *deliveryRun) idsByHash() map[hashed]itemKey {
 	return ids
 }
 
-// consumable is whether a step may consume what a span produced: the span precedes it and, when it is a step, was
-// applied before it.
+// consumable is whether a step may consume what a span produced: the span precedes it and was applied before it.
 func (r *deliveryRun) consumable(producer, step *deliverySpan) bool {
-	return precedes(producer, step) && (!producer.Step || r.applied[producer])
+	return slices.Contains(r.applied, producer) && precedes(producer, step)
+}
+
+// unconsumed are the occurrences of a span that no step has consumed.
+func (r *deliveryRun) unconsumed(s *deliverySpan) []*occurrence {
+	var out []*occurrence
+	for _, o := range r.bySpan[s.SpanID] {
+		if !o.consumed {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// sourcesOf are the spans a step took the wanted items from, going from the last applied producer to the first: a
+// search that supplies one of them, and an earlier step that supplies one that no later producer supplies.
+func (r *deliveryRun) sourcesOf(step *deliverySpan, wanted map[itemKey]bool) map[*deliverySpan]bool {
+	sources, explained := map[*deliverySpan]bool{}, map[itemKey]bool{}
+	for _, p := range slices.Backward(r.applied) {
+		if !precedes(p, step) {
+			continue
+		}
+		var supplies []itemKey
+		for _, o := range r.unconsumed(p) {
+			if key := r.keyOf(o); wanted[key] {
+				supplies = append(supplies, key)
+			}
+		}
+		if p.Step && !slices.ContainsFunc(supplies, func(k itemKey) bool { return !explained[k] }) {
+			continue
+		}
+		for _, key := range supplies {
+			explained[key], sources[p] = true, true
+		}
+	}
+	return sources
 }
 
 // keyOf is the canonical key of the item of an occurrence.
@@ -354,25 +425,22 @@ func (r *deliveryRun) apply(s *deliverySpan) stepOutcome {
 // declared applies a step that kept the rows of its input: it received its kept and left-out rows.
 func (r *deliveryRun) declared(s *deliverySpan, kept map[itemKey]bool, out *stepOutcome) {
 	out.Basis = basisDeclared
+	received := map[itemKey]bool{}
+	for _, row := range s.Rows {
+		received[r.result.canonical(row.Key)] = true
+	}
+	sources := r.sourcesOf(s, received)
 	by := itemDelivery{State: deliveryDiscarded, By: s.SpanID, Basis: basisDeclared}
-	seen := map[itemKey]bool{}
 	for i, row := range s.Rows {
 		key := r.result.canonical(row.Key)
-		if seen[key] {
+		if !received[key] {
 			continue
 		}
-		seen[key] = true
+		delete(received, key)
 		at, source := rowRef{SpanID: s.SpanID, Row: i}, row
-		found := false
-		for _, o := range r.byKey[key] {
-			if !r.consumable(o.span, s) {
-				continue
-			}
-			o.consumed = true
+		if first := r.consume(key, s, sources); first != nil {
 			r.consumer[key] = by
-			if !found {
-				at, source, found = rowRef{SpanID: o.span.SpanID, Row: o.row}, o.span.Rows[o.row], true
-			}
+			at, source = rowRef{SpanID: first.span.SpanID, Row: first.row}, first.span.Rows[first.row]
 		}
 		r.receiver[key] = by
 		if !kept[key] {
@@ -381,27 +449,34 @@ func (r *deliveryRun) declared(s *deliverySpan, kept map[itemKey]bool, out *step
 	}
 }
 
-// inferred applies a step that only says what it kept. It stays unknown when no span shares an item with its output.
+// consume consumes the occurrences of an item that a declared step takes: those of every preceding search and of the
+// steps that are its sources. It returns the first one in time, nil when there is none.
+func (r *deliveryRun) consume(key itemKey, step *deliverySpan, sources map[*deliverySpan]bool) *occurrence {
+	var first *occurrence
+	for _, o := range r.byKey[key] {
+		if r.consumable(o.span, step) && (!o.span.Step || sources[o.span]) {
+			o.consumed = true
+			first = cmp.Or(first, o)
+		}
+	}
+	return first
+}
+
+// inferred applies a step that only says what it kept. It stays unknown when it has no origin.
 func (r *deliveryRun) inferred(s *deliverySpan, kept map[itemKey]bool, out *stepOutcome) {
+	sources := r.sourcesOf(s, kept)
 	var input []*occurrence
-	for _, origin := range r.spans {
-		if !r.consumable(origin, s) {
+	for _, p := range r.applied {
+		if !precedes(p, s) {
 			continue
 		}
-		var open []*occurrence
-		shares := false
-		for _, o := range r.bySpan[origin.SpanID] {
-			if !o.consumed {
-				open = append(open, o)
-				shares = shares || kept[r.keyOf(o)]
-			}
-		}
+		open := r.unconsumed(p)
 		switch {
-		case shares:
+		case sources[p]:
 			out.Basis = basisInferred
 			input = append(input, open...)
 		case len(open) > 0:
-			out.UnsureOrigins = append(out.UnsureOrigins, origin.SpanID)
+			out.UnsureOrigins = append(out.UnsureOrigins, p.SpanID)
 		}
 	}
 	by := itemDelivery{State: deliveryDiscarded, By: s.SpanID, Basis: basisInferred}
