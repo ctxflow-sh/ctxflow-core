@@ -78,10 +78,7 @@ func transportKind(ctx context.Context, err error) error {
 // statusError names a response that is not a 200. From its body come only the error code, the token counts and whether
 // the error is about the response format.
 func statusError(res *http.Response, body []byte, now time.Time) *Error {
-	var doc errorBody
-	if json.Unmarshal(body, &doc) != nil {
-		doc = errorBody{}
-	}
+	doc := parseErrorBody(body)
 	e := &Error{Status: res.StatusCode, RetryAfter: retryAfter(res.Header.Get("Retry-After"), now), Usage: doc.usage()}
 	switch {
 	case doc.code() == "model_not_found" || res.StatusCode == http.StatusNotFound:

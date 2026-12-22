@@ -94,7 +94,8 @@ const (
 	defaultTimeout = 5 * time.Minute
 )
 
-// Request is one question to a model. Printing or logging it does not show the prompt.
+// Request is one question to a model. Printing or logging it does not show the prompt, but a value held in an
+// unexported field of another struct can still be printed: never log such a struct.
 type Request struct {
 	Model  string
 	Prompt string
@@ -102,8 +103,9 @@ type Request struct {
 	// common subset: every property required, additionalProperties false, enum for a closed set of values, and no
 	// numeric, length or array size constraints.
 	Schema json.RawMessage
-	// MaxOutputTokens is the most tokens the answer may take; zero means 16000. A server may refuse a request whose
-	// prompt and limit do not fit in the context of the model.
+	// MaxOutputTokens is the most tokens the answer may take. Zero means 16000 for OpenAI and Anthropic, and no limit
+	// for a compatible server: such a server may refuse a request whose prompt and limit do not fit in the context of
+	// the model.
 	MaxOutputTokens int
 }
 
@@ -197,6 +199,24 @@ func compatibleEndpoint(cfg Config) (string, egress.Policy, error) {
 	return strings.TrimRight(u.String(), "/"), allow, nil
 }
 
+// CheckEndpoint reports whether a client for cfg may connect: ErrRefusedAddress for an address or a scheme that is not
+// allowed, ErrRejected for a configuration that names no endpoint. A host that does not resolve now is accepted: every
+// connection checks the address again.
+func CheckEndpoint(ctx context.Context, cfg Config) error {
+	base, allow, err := endpoint(cfg)
+	if err != nil {
+		return err
+	}
+	u, err := url.Parse(base)
+	if err != nil {
+		return &Error{Kind: ErrRejected}
+	}
+	if _, err := egress.Resolve(ctx, u.Hostname(), allow); errors.Is(err, egress.ErrRefused) {
+		return &Error{Kind: ErrRefusedAddress}
+	}
+	return nil
+}
+
 // Complete sends the prompt to the model and returns its answer, checked against the schema. The deadline is the one of
 // ctx, or five minutes when it has none. An openai_compatible server whose 400 or 422 is about the structured response
 // format is asked once more without it, with the schema in the prompt only; the answer is checked in the same way.
@@ -208,7 +228,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, &Error{Kind: ErrRejected}
 	}
-	if req.MaxOutputTokens <= 0 {
+	if req.MaxOutputTokens <= 0 && c.provider != OpenAICompatible {
 		req.MaxOutputTokens = defaultMaxOutputTokens
 	}
 	ctx, cancel := withDeadline(ctx)
