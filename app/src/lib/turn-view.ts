@@ -338,24 +338,25 @@ interface Measured {
   noRetrievalLow: boolean;
 }
 
-/** The items of a turn with selection steps, each counted once by the server. */
-function selectionParts(turn: TurnDetail, calls: CallRow[]): SummaryPart[] {
+/** The items of a turn with selection steps: the figures and the delivered list are the server's. */
+function selectionParts(turn: TurnDetail): SummaryPart[] {
+  const delivered = `${turn.deliveredItems} delivered`;
   const parts: SummaryPart[] = [
     {
-      text: `${turn.retrievedItems} retrieved, ${turn.deliveredItems} delivered`,
+      text: turn.retrievedComplete
+        ? `${turn.retrievedItems} retrieved, ${delivered}`
+        : `${delivered}, number retrieved not known`,
       tone: "neutral",
     },
   ];
   // Only what was delivered: a stale chunk that a step left out never reached the answer.
-  const stale = new Set(
-    calls
-      .flatMap((c) => c.chunks)
-      .filter((c) => c.item.delivery.state === "delivered")
-      .filter((c) => c.item.lineage.sourceState === "stale")
-      .map(itemKeyOf),
-  );
-  if (stale.size > 0)
-    parts.push({ text: `${stale.size} stale`, tone: "attention" });
+  const stale = turn.delivered.filter(
+    (i) => i.lineage.sourceState === "stale",
+  ).length;
+  if (stale > 0) {
+    const least = turn.deliveredTruncated ? "at least " : "";
+    parts.push({ text: `${least}${stale} stale`, tone: "attention" });
+  }
   return parts;
 }
 
@@ -406,11 +407,17 @@ function contextParts(
   calls: CallRow[],
   measured: Measured,
 ): SummaryPart[] {
-  const retrievals = calls.filter((c) => c.retrieval);
-  const counted = turn.retrievedItems > 0 || retrievals.length > 0;
-  return turn.selections.length > 0 && counted
-    ? selectionParts(turn, calls)
-    : retrievalParts(retrievals, measured);
+  if (turn.selections.length === 0) {
+    return retrievalParts(
+      calls.filter((c) => c.retrieval),
+      measured,
+    );
+  }
+  // Steps that held nothing and no search: the turn reads as one with no retrieval.
+  const searches = searchCalls(turn, calls);
+  return turn.retrievedItems > 0 || searches.length > 0
+    ? selectionParts(turn)
+    : retrievalParts(searches, measured);
 }
 
 /** "3 chunks · 3 stale · 1 tool failed": figures first, colour only where it matters. */
@@ -647,6 +654,7 @@ interface TrailStop {
 /** One selection step: what it left out and what is known about it. */
 export interface SelectionGroup {
   id: string;
+  name: string;
   status: "ok" | "failed";
   basis: Selection["basis"];
   title: string;
@@ -664,23 +672,31 @@ export interface SelectionGroup {
 
 /** The retrieval of a turn with selection steps. */
 export interface SelectionTrail {
-  /** "2 of 8 retrieved chunks". */
-  heading: string;
+  /** "2 of 8 retrieved chunks"; null when the turn held no item. */
+  heading: string | null;
   /** "Some chunks may not have reached the reranker"; empty when all origins are known. */
   warnings: string[];
   searches: TrailStop[];
   steps: TrailStop[];
   delivered: TrailStop;
-  /** What was delivered, each item once. */
+  /** What was delivered, in the order of the server. */
   kept: RowGroup[];
+  /** Nothing was delivered at all; a list that is only empty here says nothing. */
+  nothingDelivered: boolean;
+  /** "Only the first 200 delivered chunks are listed."; null when the list is whole. */
+  keptTruncated: string | null;
   /** The steps, the last one first: the nearest to what was delivered. */
   groups: SelectionGroup[];
 }
 
 /** "chunk", "record" or, for a mix of both, "item". */
-function nounOf(rows: readonly ChunkRow[], count: number): string {
-  const kinds = new Set(rows.map((r) => r.kind));
-  const noun = kinds.size > 1 ? "item" : (rows[0]?.kind ?? "chunk");
+export function nounOf(
+  items: readonly { kind: string }[],
+  count: number,
+): string {
+  const records = items.filter((i) => i.kind === "record").length;
+  let noun = records === 0 ? "chunk" : "item";
+  if (records > 0 && records === items.length) noun = "record";
   return count === 1 ? noun : `${noun}s`;
 }
 
@@ -690,22 +706,29 @@ function listed(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 }
 
-/** Rows put together by the call they come from, in order of first appearance. */
+/** Neighbour rows of one call put together, keeping the order. */
 function groupByCall(rows: readonly [CallRow | null, ChunkRow][]): RowGroup[] {
-  const groups = new Map<CallRow | null, ChunkRow[]>();
+  const groups: RowGroup[] = [];
   for (const [call, row] of rows) {
-    const held = groups.get(call);
-    if (held) held.push(row);
-    else groups.set(call, [row]);
+    const last = groups.at(-1);
+    if (last?.call === call) last.rows.push(row);
+    else groups.push({ call, rows: [row] });
   }
-  return [...groups].map(([call, list]) => ({ call, rows: list }));
+  return groups;
 }
 
-/** What the trail reads of the turn: every item once, with the call that describes it. */
+/** The calls that are no selection step and returned or searched for items. */
+function searchCalls(turn: TurnDetail, calls: CallRow[]): CallRow[] {
+  const stepIds = new Set(turn.selections.map((s) => s.id));
+  return calls.filter(
+    (c) => c.retrieval && !c.spans.some((s) => stepIds.has(s.id)),
+  );
+}
+
+/** What the trail reads of the turn's calls. */
 interface TrailContext {
-  /** Searches first: an item is described by the retrieval that found it. */
+  /** Searches first: their row is the one with the text and the chain of an item. */
   calls: CallRow[];
-  items: Map<string, [CallRow, ChunkRow]>;
   /** The call of each span, to name an earlier result and to know what a step kept. */
   bySpan: Map<string, CallRow>;
   names: Map<string, string>;
@@ -713,12 +736,6 @@ interface TrailContext {
 
 function trailContext(turn: TurnDetail, searches: CallRow[], all: CallRow[]) {
   const calls = [...searches, ...all.filter((c) => !searches.includes(c))];
-  const items = new Map<string, [CallRow, ChunkRow]>();
-  for (const call of calls) {
-    for (const row of call.chunks) {
-      if (!items.has(itemKeyOf(row))) items.set(itemKeyOf(row), [call, row]);
-    }
-  }
   const bySpan = new Map(
     all.flatMap((c) => c.spans.map((s) => [s.id, c] as const)),
   );
@@ -729,7 +746,25 @@ function trailContext(turn: TurnDetail, searches: CallRow[], all: CallRow[]) {
       .map(([id, c]) => [id, c.name] as const),
     ...turn.selections.map((s) => [s.id, s.name] as const),
   ]);
-  return { calls, items, bySpan, names } satisfies TrailContext;
+  return { calls, bySpan, names } satisfies TrailContext;
+}
+
+/**
+ * The row of an item the server lists, placed on a call that holds it, so that its text and chain
+ * open: the call with it at the same rank, else any call with it (at the rank it has there).
+ */
+function placed(
+  item: ContextItemView,
+  context: TrailContext,
+): [CallRow | null, ChunkRow] {
+  const held = context.calls.flatMap((call) =>
+    call.chunks
+      .filter((r) => r.item.kind === item.kind && r.item.ref === item.ref)
+      .map((r) => ({ call, rank: r.item.rank })),
+  );
+  const hit = held.find((h) => h.rank === item.rank) ?? held[0];
+  if (hit === undefined) return [null, chunkRowOf(item)];
+  return [hit.call, chunkRowOf({ ...item, rank: hit.rank })];
 }
 
 /**
@@ -749,12 +784,13 @@ function unsureNote(step: Selection, context: TrailContext): string | null {
   const origins = step.unsureOrigins.flatMap(
     (id) => context.bySpan.get(id)?.chunks ?? [],
   );
+  const items = origins.map((r) => r.item);
   const kept = new Set(
     context.bySpan.get(step.id)?.chunks.map(itemKeyOf) ?? [],
   );
   const first = origins.some((r) => kept.has(itemKeyOf(r)))
-    ? `${step.name} did not say what it received, so it is not known whether the chunks of ${listed(names)} reached it.`
-    : `${step.name} kept no chunk from ${listed(names)} and did not say what it received.`;
+    ? `${step.name} did not say what it received, so it is not known whether the ${nounOf(items, 2)} of ${listed(names)} reached it.`
+    : `${step.name} kept no ${nounOf(items, 1)} from ${listed(names)} and did not say what it received.`;
   const allDelivered = origins.every(
     (r) => r.item.delivery.state === "delivered",
   );
@@ -775,16 +811,9 @@ function selectionGroup(
   context: TrailContext,
 ): SelectionGroup {
   const failed = step.status === "error";
-  const rows = step.discarded.map(
-    (item): [CallRow | null, ChunkRow] =>
-      context.items.get(`${item.kind}:${item.ref}`) ?? [null, chunkRowOf(item)],
-  );
+  const rows = step.discarded.map((item) => placed(item, context));
   const count = rows.length;
-  const noun = nounOf(
-    rows.map(([, r]) => r),
-    count,
-  );
-  const countText = `${count} ${noun}`;
+  const countText = `${count} ${nounOf(step.discarded, count)}`;
   const total = step.discardedTruncated ? `More than ${countText}` : countText;
   const reason = step.reason === null ? "" : `, ${step.reason}`;
   const unsure = failed ? null : unsureNote(step, context);
@@ -796,6 +825,7 @@ function selectionGroup(
     count === 0 && step.reason !== null ? ` Reason: ${step.reason}.` : "";
   return {
     id: step.id,
+    name: step.name,
     status: failed ? "failed" : "ok",
     basis: step.basis,
     title,
@@ -821,12 +851,40 @@ function stepStop(group: SelectionGroup, name: string): TrailStop {
   const least = group.truncated ? "at least " : "";
   return {
     ...stop,
-    figure: `−${group.count}${plus}`,
+    figure: group.count === 0 ? "0" : `−${group.count}${plus}`,
     spoken: `left out ${least}${group.count}`,
   };
 }
 
-/** The searches of the trail; items that only a step named get a stop of their own. */
+/** The stop of the items that no search of the turn accounts for; none when there are none. */
+function otherStop(turn: TurnDetail, searches: CallRow[]): TrailStop[] {
+  const stop = { id: "unrecorded", failed: false };
+  if (!turn.retrievedComplete) {
+    return searches.length > 0 || turn.retrievedItems === 0
+      ? []
+      : [
+          {
+            ...stop,
+            figure: "Not known",
+            label: "Retrieved",
+            spoken: "number retrieved not known",
+          },
+        ];
+  }
+  const seen = new Set(searches.flatMap((c) => c.chunks.map(itemKeyOf)));
+  const others = turn.retrievedItems - seen.size;
+  if (others <= 0 || searches.some((c) => c.truncated)) return [];
+  return [
+    {
+      ...stop,
+      figure: String(others),
+      label: "Retrieved, no search recorded",
+      spoken: `${others} retrieved`,
+    },
+  ];
+}
+
+/** The searches of the trail; items that only a step held get a stop of their own. */
 function searchStops(turn: TurnDetail, searches: CallRow[]): TrailStop[] {
   const stops = searches.map((c): TrailStop => {
     const failed = c.status === "failed";
@@ -839,35 +897,48 @@ function searchStops(turn: TurnDetail, searches: CallRow[]): TrailStop[] {
       failed,
     };
   });
-  const seen = new Set(searches.flatMap((c) => c.chunks.map(itemKeyOf)));
-  const others = turn.retrievedItems - seen.size;
-  if (others > 0 && !searches.some((c) => c.truncated)) {
-    stops.push({
-      id: "unrecorded",
-      figure: String(others),
-      label: "Retrieved, no search recorded",
-      spoken: `${others} retrieved`,
-      failed: false,
-    });
-  }
-  return stops;
+  return [...stops, ...otherStop(turn, searches)];
 }
 
 /**
  * The calls as the chips of a turn list them: a selection step names only the items no other call
- * returned, so an item is not listed again by each step that passed it on.
+ * before it named, under the ref the server lists them with, so an item is not listed again by each
+ * step that passed it on (nor under the hash of its text).
  */
 export function chipCalls(turn: TurnDetail, calls: CallRow[]): CallRow[] {
   const stepIds = new Set(turn.selections.map((s) => s.id));
   const isStep = (c: CallRow) => c.spans.some((s) => stepIds.has(s.id));
-  const returned = new Set(
+  const named = new Set(
     calls.filter((c) => !isStep(c)).flatMap((c) => c.chunks.map(itemKeyOf)),
   );
-  return calls.map((c) =>
-    isStep(c)
-      ? { ...c, chunks: c.chunks.filter((r) => !returned.has(itemKeyOf(r))) }
-      : c,
+  const listed = new Set(
+    [...turn.delivered, ...turn.selections.flatMap((s) => s.discarded)].map(
+      (i) => `${i.kind}:${i.ref}`,
+    ),
   );
+  return calls.map((c) => {
+    if (!isStep(c)) return c;
+    const chunks = c.chunks.filter(
+      (r) => listed.has(itemKeyOf(r)) && !named.has(itemKeyOf(r)),
+    );
+    for (const r of chunks) named.add(itemKeyOf(r));
+    return { ...c, chunks };
+  });
+}
+
+/** "2 of 8 retrieved chunks", or what is known when the number retrieved is not. */
+function trailHeading(
+  turn: TurnDetail,
+  items: readonly { kind: string }[],
+): string | null {
+  const { retrievedItems: retrieved, deliveredItems: delivered } = turn;
+  if (retrieved === 0) return null;
+  if (!turn.retrievedComplete) {
+    return `${delivered} ${nounOf(items, delivered)} delivered, number retrieved not known`;
+  }
+  return retrieved === delivered
+    ? `${delivered} ${nounOf(items, delivered)}`
+    : `${delivered} of ${retrieved} retrieved ${nounOf(items, retrieved)}`;
 }
 
 /** The trail of a turn with selection steps; null for a turn without them, which reads as before. */
@@ -876,34 +947,26 @@ export function selectionTrail(
   calls: CallRow[],
 ): SelectionTrail | null {
   if (turn.selections.length === 0) return null;
-  const stepIds = new Set(turn.selections.map((s) => s.id));
-  const searches = calls.filter(
-    (c) => c.retrieval && !c.spans.some((s) => stepIds.has(s.id)),
-  );
+  const searches = searchCalls(turn, calls);
   const context = trailContext(turn, searches, calls);
-  // As the server counts: of what no search returned, only a step that declared its input counts.
-  const uncounted = new Set(
-    turn.selections.filter((s) => s.basis !== "declared").map((s) => s.id),
-  );
-  const kept = [...context.items.values()].filter(
-    ([call, r]) =>
-      r.item.delivery.state === "delivered" &&
-      !call.spans.some((s) => uncounted.has(s.id)),
-  );
   const groups = turn.selections.map((s) => selectionGroup(s, context));
-  const rows = [
-    ...kept.map(([, r]) => r),
-    ...groups.flatMap((g) => g.parts.flatMap((p) => p.rows)),
+  const items = [
+    ...turn.delivered,
+    ...turn.selections.flatMap((s) => s.discarded),
   ];
-  const { retrievedItems: retrieved, deliveredItems: delivered } = turn;
+  const delivered = turn.deliveredItems;
+  const unsure = turn.selections.filter(
+    (s) => s.status !== "error" && s.unsureOrigins.length > 0,
+  );
   return {
-    heading:
-      retrieved === delivered
-        ? `${delivered} ${nounOf(rows, delivered)}`
-        : `${delivered} of ${retrieved} retrieved ${nounOf(rows, retrieved)}`,
-    warnings: turn.selections
-      .filter((s) => s.status !== "error" && s.unsureOrigins.length > 0)
-      .map((s) => `Some chunks may not have reached ${s.name}`),
+    heading: trailHeading(turn, items),
+    warnings: [
+      ...new Set(
+        unsure.map(
+          (s) => `Some ${nounOf(items, 2)} may not have reached ${s.name}`,
+        ),
+      ),
+    ],
     searches: searchStops(turn, searches),
     steps: turn.selections.flatMap((s, i) => {
       const group = groups[i];
@@ -916,7 +979,11 @@ export function selectionTrail(
       spoken: `${delivered} delivered`,
       failed: false,
     },
-    kept: groupByCall(kept),
+    kept: groupByCall(turn.delivered.map((i) => placed(i, context))),
+    nothingDelivered: delivered === 0,
+    keptTruncated: turn.deliveredTruncated
+      ? `Only the first ${turn.delivered.length} delivered ${nounOf(turn.delivered, turn.delivered.length)} are listed.`
+      : null,
     groups: groups.toReversed(),
   };
 }

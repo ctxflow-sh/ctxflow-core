@@ -32,6 +32,7 @@ import {
   hasActivity,
   RETRIEVAL_NOT_MEASURED,
   lowNoRetrieval,
+  nounOf,
   selectionTrail,
   type CallRow,
 } from "@/lib/turn-view";
@@ -107,6 +108,19 @@ const trail = computed(() => selectionTrail(props.turn, props.calls));
 const headingCalls = computed(() =>
   trail.value === null ? [...retrievals.value, ...failedOthers.value] : [],
 );
+/** No item was held and nothing searched: the turn also says it did not retrieve. */
+const noSearch = computed(() =>
+  trail.value === null
+    ? retrievals.value.length === 0
+    : trail.value.heading === null && trail.value.searches.length === 0,
+);
+/** "chunks", or "records" when the calls only read records. */
+const truncatedNoun = computed(() =>
+  nounOf(
+    retrievals.value.flatMap((r) => r.chunks),
+    2,
+  ),
+);
 const hasChunks = computed(() =>
   retrievals.value.some((r) => r.chunks.length > 0),
 );
@@ -138,7 +152,7 @@ const highEvidenceIds = computed(
       >
         Context delivered
         <span
-          v-if="trail && missing.retrieval.length === 0"
+          v-if="trail?.heading && missing.retrieval.length === 0"
           class="font-normal text-muted-foreground tabular-nums"
           data-testid="selection-heading"
           >{{ trail.heading }}</span
@@ -164,81 +178,88 @@ const highEvidenceIds = computed(
         testid="unavailable-retrieval"
         :missing="missing.retrieval"
       />
-      <template v-else-if="trail || retrievals.length > 0">
-        <TurnSelections
-          v-if="trail"
-          :trail="trail"
-          :texts-of="chunkTexts"
-          :open-chunk="openChunk ?? null"
-          @chain="showChain"
-        />
-        <ChunkRows
-          v-for="(r, i) in trail ? [] : retrievals"
-          :id="i === 0 ? 'context-list' : undefined"
-          :key="r.id"
-          :rows="r.chunks"
-          :default-open="openChunk ?? null"
-          :texts="chunkTexts(r)"
-          chainable
-          @chain="(rank) => showChain(r, rank)"
-        />
-        <p
-          v-if="retrievals.some((r) => r.truncated)"
-          class="mt-2 px-3.5 text-xs text-muted-foreground"
-          data-testid="chunks-truncated"
-        >
-          Only the first chunks of a long result are shown.
-        </p>
-        <PlainUnavailable
-          v-if="hasChunks && (missing.metadata?.length ?? 0) > 0"
-          class="mt-2"
-          text="Document names and versions are not measured here."
-          label="document names and versions"
-          testid="unavailable-metadata"
-          :missing="missing.metadata"
-        />
-      </template>
-      <p
-        v-else-if="!noRetrieval"
-        class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5 text-sm text-muted-foreground"
-        data-testid="no-retrieval-call"
-      >
-        No retrieval call in this turn.
-        <template v-if="lowRetrieval !== null">
-          <Badge variant="outline" data-testid="no-retrieval-low-confidence"
-            >Low confidence</Badge
+      <template v-else>
+        <template v-if="trail || retrievals.length > 0">
+          <TurnSelections
+            v-if="trail"
+            :trail="trail"
+            :texts-of="chunkTexts"
+            :open-chunk="openChunk ?? null"
+            @chain="showChain"
+          />
+          <ChunkRows
+            v-for="(r, i) in trail ? [] : retrievals"
+            :id="i === 0 ? 'context-list' : undefined"
+            :key="r.id"
+            :rows="r.chunks"
+            :default-open="openChunk ?? null"
+            :texts="chunkTexts(r)"
+            chainable
+            @chain="(rank) => showChain(r, rank)"
+          />
+          <p
+            v-if="retrievals.some((r) => r.truncated)"
+            :class="[
+              'mt-2 text-xs text-muted-foreground',
+              trail ? 'px-3.5' : '',
+            ]"
+            data-testid="chunks-truncated"
           >
-          <span data-testid="no-retrieval-low-reason">{{
-            lowRetrieval.reason
-          }}</span>
-          <LedgerSeqLink
-            v-for="id in lowRetrieval.evidence.evidenceIds"
-            :key="id"
-            :seq="id"
-            :label="`Evidence #${id}`"
-            testid="omission-ledger-link"
+            Only the first {{ truncatedNoun }} of a long result are shown.
+          </p>
+          <PlainUnavailable
+            v-if="hasChunks && (missing.metadata?.length ?? 0) > 0"
+            class="mt-2"
+            text="Document names and versions are not measured here."
+            label="document names and versions"
+            testid="unavailable-metadata"
+            :missing="missing.metadata"
           />
         </template>
-      </p>
-      <p
-        v-else
-        class="flex flex-wrap items-center gap-2 border-y border-warning/40 bg-warning/5 px-3.5 py-2 text-sm"
-        data-testid="no-retrieval"
-      >
-        <component
-          :is="ISSUES['missing-retrieval'].icon"
-          class="size-4 shrink-0 text-warning"
-          aria-hidden="true"
-        />
-        <span>The agent answered without retrieving context.</span>
-        <LedgerSeqLink
-          v-for="id in highEvidenceIds"
-          :key="id"
-          :seq="id"
-          :label="`Evidence #${id}`"
-          testid="omission-ledger-link"
-        />
-      </p>
+        <template v-if="noSearch">
+          <p
+            v-if="!noRetrieval"
+            class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5 text-sm text-muted-foreground"
+            data-testid="no-retrieval-call"
+          >
+            No retrieval call in this turn.
+            <template v-if="lowRetrieval !== null">
+              <Badge variant="outline" data-testid="no-retrieval-low-confidence"
+                >Low confidence</Badge
+              >
+              <span data-testid="no-retrieval-low-reason">{{
+                lowRetrieval.reason
+              }}</span>
+              <LedgerSeqLink
+                v-for="id in lowRetrieval.evidence.evidenceIds"
+                :key="id"
+                :seq="id"
+                :label="`Evidence #${id}`"
+                testid="omission-ledger-link"
+              />
+            </template>
+          </p>
+          <p
+            v-else
+            class="flex flex-wrap items-center gap-2 border-y border-warning/40 bg-warning/5 px-3.5 py-2 text-sm"
+            data-testid="no-retrieval"
+          >
+            <component
+              :is="ISSUES['missing-retrieval'].icon"
+              class="size-4 shrink-0 text-warning"
+              aria-hidden="true"
+            />
+            <span>The agent answered without retrieving context.</span>
+            <LedgerSeqLink
+              v-for="id in highEvidenceIds"
+              :key="id"
+              :seq="id"
+              :label="`Evidence #${id}`"
+              testid="omission-ledger-link"
+            />
+          </p>
+        </template>
+      </template>
     </section>
 
     <section

@@ -6,6 +6,7 @@
 import { computed, ref, useId } from "vue";
 import { Badge } from "@/components/ui/badge";
 import ChunkRows from "@/components/views/ChunkRows.vue";
+import InfoPopover from "@/components/views/InfoPopover.vue";
 import type { CallRow, SelectionGroup, SelectionTrail } from "@/lib/turn-view";
 import type { TextsOf } from "@/lib/turn-text";
 import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
@@ -53,7 +54,7 @@ const stops = computed(() => [
     <p
       v-for="w in trail.warnings"
       :key="w"
-      class="px-3.5 pb-2 text-sm text-muted-foreground"
+      class="px-3.5 pb-2 text-sm wrap-anywhere text-muted-foreground"
       data-testid="selection-warning"
     >
       {{ w }}
@@ -66,7 +67,7 @@ const stops = computed(() => [
       <li
         v-for="s in stops"
         :key="`${s.testid}-${s.id}`"
-        class="min-w-26 rounded-lg border border-border px-3 py-1.5 last:bg-accent sm:-ml-px sm:rounded-none sm:first:ml-0 sm:first:rounded-l-lg sm:last:rounded-r-lg"
+        class="min-w-0 rounded-lg border border-border px-3 py-1.5 last:bg-accent sm:-ml-px sm:rounded-none sm:first:ml-0 sm:first:rounded-l-lg sm:min-w-26 sm:last:rounded-r-lg"
         :data-testid="s.testid"
         :data-step="s.id"
       >
@@ -79,7 +80,7 @@ const stops = computed(() => [
           data-testid="stop-figure"
           >{{ s.figure }}</span
         >
-        <span class="block text-xs break-words text-muted-foreground">{{
+        <span class="block text-xs wrap-anywhere text-muted-foreground">{{
           s.label
         }}</span>
         <span class="sr-only">: {{ s.spoken }}</span>
@@ -89,7 +90,7 @@ const stops = computed(() => [
     <div id="context-list" data-testid="delivered-list">
       <ChunkRows
         v-for="(g, i) in trail.kept"
-        :key="g.call?.id ?? i"
+        :key="i"
         :rows="g.rows"
         :default-open="openChunk ?? null"
         :texts="textsOf(g.call)"
@@ -97,7 +98,14 @@ const stops = computed(() => [
         @chain="(rank) => g.call && $emit('chain', g.call, rank)"
       />
       <p
-        v-if="trail.kept.length === 0"
+        v-if="trail.keptTruncated"
+        class="border-b border-border px-3.5 py-2 text-xs text-muted-foreground"
+        data-testid="delivered-truncated"
+      >
+        {{ trail.keptTruncated }}
+      </p>
+      <p
+        v-if="trail.nothingDelivered"
         class="border-y border-border px-3.5 py-2 text-sm text-muted-foreground"
         data-testid="nothing-delivered"
       >
@@ -117,25 +125,33 @@ const stops = computed(() => [
       <div
         class="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border bg-muted px-3.5 py-2 text-sm"
       >
-        <h3 class="font-medium break-words">{{ g.title }}</h3>
+        <h3 class="min-w-0 font-medium wrap-anywhere">{{ g.title }}</h3>
         <span
           v-if="g.detail"
-          class="text-muted-foreground"
+          class="min-w-0 wrap-anywhere text-muted-foreground"
           data-testid="selection-detail"
           >{{ g.detail }}</span
         >
-        <Badge
+        <span
           v-if="g.basis === 'inferred'"
-          variant="outline"
-          class="text-muted-foreground"
-          title="The step only said what it kept: what it left out is worked out from that."
-          data-testid="selection-inferred"
-          >Inferred</Badge
+          class="inline-flex items-center gap-1"
         >
+          <Badge
+            variant="outline"
+            class="text-muted-foreground"
+            data-testid="selection-inferred"
+            >Inferred</Badge
+          >
+          <InfoPopover
+            label="Inferred"
+            text="The step only said what it kept: what it left out is worked out from that."
+            testid="selection-inferred-info"
+          />
+        </span>
         <p
           v-if="g.note"
           :class="[
-            'basis-full',
+            'basis-full wrap-anywhere',
             g.status === 'failed'
               ? 'text-destructive'
               : 'text-muted-foreground',
@@ -154,14 +170,14 @@ const stops = computed(() => [
           @click="toggle(g)"
         >
           {{ isOpen(g) ? "Hide" : "Show" }} {{ g.countText }}
-          <span class="sr-only">{{ g.title.toLowerCase() }}</span>
+          <span class="sr-only">discarded by {{ g.name }}</span>
         </button>
       </div>
       <div v-if="g.count > 0" :id="listId(g.id)">
         <div v-if="isOpen(g)" data-testid="discarded-list">
           <ChunkRows
             v-for="(p, i) in g.parts"
-            :key="p.call?.id ?? i"
+            :key="i"
             discarded
             :rows="p.rows"
             :default-open="openChunk ?? null"
