@@ -4,6 +4,7 @@ package analytics
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -117,7 +118,7 @@ func selectionTraffic(declared bool) []map[string]any {
 	return []map[string]any{
 		corpusBody(),
 		turnBody(6, "08:50:00", stepThatChose(declared, harness.Selection{
-			Kind: "select", Kept: []string{}, Input: []string{"c1", "c3", "d2"},
+			Kind: "select", Name: "early-filter", Kept: []string{}, Input: []string{"c1", "c3", "d2"},
 			InputHashes:   []string{chunkHash("c1"), chunkHash("c3"), chunkHash("d2")},
 			InputMetadata: []string{sourceOf("doc-a"), sourceOf("doc-a"), titledSource},
 		})),
@@ -274,6 +275,15 @@ type selectionScenario struct {
 	// complete is retrievedComplete of each turn in the declaring environment. In the plain one no turn is complete: each
 	// holds a step that says nothing of what it received and whose input cannot be deduced.
 	complete map[int]bool
+	// filtered are, by catalog path, the chunks that the declaring environment says were filtered out. The plain
+	// environment says so of none.
+	filtered map[string]map[string]filtering
+}
+
+// filtering is the two figures of a catalog chunk that change by design when a step drops an item.
+type filtering struct {
+	out int
+	by  string
 }
 
 // selectionPaths are the reads whose figures a dropped item must not change; {env} and {project} are the environment's.
@@ -333,6 +343,9 @@ func TestDroppedItemsChangeNoFigure(t *testing.T) {
 			// Turn 3 holds a step that received an item with no id and no text: it cannot be identified, so no figure counts it
 			// and it does not make the count incomplete.
 			complete: map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true, 6: true},
+			filtered: map[string]map[string]filtering{
+				"{project}/catalog/chunks?source=doc-a": {"c1": {1, "early-filter"}, "c3": {1, "early-filter"}},
+			},
 		})
 		t.Run("a dropped item and a record a select names are not retrievals or reads", declared.absoluteFigures)
 	})
@@ -363,7 +376,7 @@ func assertNoFigureChanges(t *testing.T, s *harness.Server, label string, sc sel
 	plainAll, declaredAll := slices.Concat(plainPaths, plainRefused), slices.Concat(declaredPaths, declaredRefused)
 	for i, path := range declaredAll {
 		name := strings.ReplaceAll(plainAll[i], plain.a.tenant.EnvironmentID, "ENV")
-		t.Run(name, func(t *testing.T) { assertSameAnswer(t, plain, plainAll[i], declared, path) })
+		t.Run(name, func(t *testing.T) { assertSameAnswer(t, plain, plainAll[i], declared, path, sc.filtered[path]) })
 	}
 	t.Run("every read answers 200, and provenance from the rank of a dropped item is refused", func(t *testing.T) {
 		var refused []string
@@ -392,14 +405,40 @@ func assertCompleteness(t *testing.T, plain, declared selectionView, sc selectio
 	harness.Equal(t, "retrievedComplete {plain, declared} by turn", got, want)
 }
 
-func assertSameAnswer(t *testing.T, plain selectionView, plainPath string, declared selectionView, declaredPath string) {
+func assertSameAnswer(
+	t *testing.T, plain selectionView, plainPath string, declared selectionView, declaredPath string, filtered map[string]filtering,
+) {
 	t.Helper()
 	want, got := plain.read(t, plainPath), declared.read(t, declaredPath)
 	if strings.HasPrefix(declaredPath, "{env}/turns/") && !strings.HasSuffix(declaredPath, "/text") {
 		dropSelectionReport(want.Body)
 		dropSelectionReport(got.Body)
 	}
+	if strings.HasPrefix(declaredPath, "{project}/catalog/chunks") {
+		harness.Equal(t, "filtered without a declared step", takeFiltering(t, want.Body), map[string]filtering{})
+		expected := map[string]filtering{}
+		maps.Copy(expected, filtered)
+		harness.Equal(t, "filtered with the declared steps", takeFiltering(t, got.Body), expected)
+	}
 	harness.Equal(t, "answer", got, want)
+}
+
+// takeFiltering removes filteredOut and filteredMostlyBy from the chunks of a catalog body and returns, by item ref,
+// those that say the chunk was filtered out or give a step name that is not null.
+func takeFiltering(t *testing.T, body any) map[string]filtering {
+	t.Helper()
+	found := map[string]filtering{}
+	for _, item := range harness.JSONAt(t, body, "items").([]any) {
+		by := harness.JSONAt(t, item, "filteredMostlyBy")
+		out, _ := harness.JSONAt(t, item, "filteredOut").(float64)
+		if out != 0 || by != nil {
+			found[fmt.Sprint(harness.JSONAt(t, item, "itemRef"))] = filtering{int(out), fmt.Sprint(by)}
+		}
+		chunk, _ := item.(map[string]any)
+		delete(chunk, "filteredOut")
+		delete(chunk, "filteredMostlyBy")
+	}
+	return found
 }
 
 // assertPremise fails unless only the declaring environment holds dropped items, with their hashes and the title.
