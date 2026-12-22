@@ -73,7 +73,7 @@ func loadCatalogFiltered(ctx context.Context, tx db.TenantTx, c catalogScope, so
 	}
 	rows, err := db.Queried(ctx, "catalog filtered chunks", New(db.Q(tx)).CatalogFiltered, CatalogFilteredParams{
 		EnvFloor: c.floor(), TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.environmentID(),
-		FromAt: c.From, ToAt: c.To, Source: source, ItemRefs: itemRefs,
+		FromAt: c.From, ToAt: c.To, AsOf: c.AsOf, Source: source, ItemRefs: itemRefs,
 	})
 	if err != nil {
 		return nil, err

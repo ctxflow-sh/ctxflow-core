@@ -116,8 +116,12 @@ const conversations = (): RouteLocationRaw | null =>
               <TableRow>
                 <TableHead class="w-full">Chunk</TableHead>
                 <TableHead class="text-right">Retrieved</TableHead>
-                <TableHead class="text-right">Filtered out</TableHead>
-                <TableHead>Filtered mostly by</TableHead>
+                <TableHead class="text-right whitespace-normal"
+                  >Filtered out</TableHead
+                >
+                <TableHead class="whitespace-normal"
+                  >Filtered mostly by</TableHead
+                >
               </TableRow>
             </TableHeader>
             <TableBody :class="CARD_BODY">
@@ -129,17 +133,15 @@ const conversations = (): RouteLocationRaw | null =>
                 :data-item-ref="c.itemRef"
               >
                 <TableCell
-                  class="max-w-0 max-md:block max-md:max-w-full"
+                  class="whitespace-normal max-md:block"
                   :class="CARD_CELL"
                 >
-                  <code
-                    class="block truncate font-mono text-xs"
-                    :title="c.itemRef"
-                    >{{ c.itemRef }}</code
-                  >
+                  <code class="block font-mono text-xs break-all">{{
+                    c.itemRef
+                  }}</code>
                   <span
                     v-if="c.versions[0]"
-                    class="block truncate font-mono text-xs text-muted-foreground"
+                    class="block font-mono text-xs break-all text-muted-foreground"
                     >{{ c.versions[0] }}</span
                   >
                 </TableCell>
@@ -159,8 +161,7 @@ const conversations = (): RouteLocationRaw | null =>
                 >
                 <TableCell
                   :class="[CARD_CELL, CARD_LABELLED]"
-                  class="max-w-32 truncate max-md:max-w-full"
-                  :title="c.filteredMostlyBy ?? undefined"
+                  class="max-w-32 break-words whitespace-normal max-md:max-w-full"
                   data-label="Filtered mostly by"
                   data-testid="chunk-filtered-by"
                 >
@@ -179,8 +180,10 @@ const conversations = (): RouteLocationRaw | null =>
             class="px-3.5 py-2 text-xs text-muted-foreground"
             data-testid="catalog-chunks-note"
           >
-            Both columns count a chunk once per turn. Filtered out covers only
-            the steps that report what they received.
+            Both columns count a chunk once per turn. Filtered out counts, of
+            the turns that retrieved it, those where a step left it out. Turns
+            without a recorded search do not count, nor do steps that do not
+            report what they received.
           </p>
         </template>
         <button

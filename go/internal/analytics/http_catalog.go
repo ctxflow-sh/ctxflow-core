@@ -75,7 +75,7 @@ func registerCatalog(a *api.API, svc *Service) {
 		ID: "listCatalogChunks", Method: http.MethodGet, Path: "/projects/{projectId}/catalog/chunks", Tags: []string{catalogTag},
 		Summary: "Chunks of one document of the catalog",
 		Description: "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. " +
-			"`retrieved` and `filteredOut` count a chunk once per turn; `filteredOut` covers the reranker, filter and decision steps that reported receiving it and did not pass it on. Never content.",
+			"`retrieved` counts a chunk once per turn that retrieved it from the document; `filteredOut` is how many of those turns had a reranker, filter or decision step that reported receiving it and did not pass it on, so turns without a recorded retrieval do not count. Never content.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP:    &api.MCP{Expose: true, Description: "Takes a `source` id from listCatalogDocuments."},
 		Errors: []apierr.Code{apierr.NotFound, apierr.Validation},
