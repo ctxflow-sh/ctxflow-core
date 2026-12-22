@@ -131,6 +131,8 @@ type PipelineSpan struct {
 	Failed   bool
 	// SourceID, SourceVersion and SourceHash are left out when empty.
 	SourceID, SourceVersion, SourceHash string
+	// PipelineID is the pipeline run and IDMode how the chunk ids are produced; left out when empty.
+	PipelineID, IDMode string
 	// IDs and Hashes are the chunk ids and the text hash of each, same order; left out when nil.
 	IDs, Hashes []string
 	// Record is, for data.write, the source and the records it wrote.
@@ -150,7 +152,11 @@ func (p PipelineSpan) attributes() []KeyValue {
 		attrs = append(attrs, Attribute("ctxflow.ingest.operation", op))
 	}
 	for _, kv := range [][2]string{
-		{"ctxflow.source_id", p.SourceID}, {"ctxflow.source_version", p.SourceVersion}, {"ctxflow.source_hash", p.SourceHash},
+		{"ctxflow.source_id", p.SourceID},
+		{"ctxflow.source_version", p.SourceVersion},
+		{"ctxflow.source_hash", p.SourceHash},
+		{"ctxflow.pipeline.id", p.PipelineID},
+		{"ctxflow.id_mode", p.IDMode},
 	} {
 		if kv[1] != "" {
 			attrs = append(attrs, Attribute(kv[0], kv[1]))

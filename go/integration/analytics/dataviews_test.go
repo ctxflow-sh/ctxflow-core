@@ -36,6 +36,8 @@ type observed struct {
 	hash string
 	// sourceID, idMode and textHash are declared by an index event; version is ctxflow.source_version.
 	sourceID, version, idMode, textHash string
+	// run is ctxflow.pipeline.id, the pipeline run of the write; without it the run is the trace of the span.
+	run string
 }
 
 // observedIndex is an index event of the main scenario (index kb-main).
@@ -60,6 +62,7 @@ func (o observed) text(text string) observed   { o.textHash = text; return o }
 func (o observed) versioned(v string) observed { o.version = v; return o }
 func (o observed) onDay(day string) observed   { o.day = day; return o }
 func (o observed) of(name string) observed     { o.name = name; return o }
+func (o observed) inRun(run string) observed   { o.run = run; return o }
 
 // operation is the ingest operation the event is written with.
 func (o observed) operation() string {
@@ -92,6 +95,7 @@ func (o observed) attributes() []harness.KeyValue {
 		add("ctxflow.source_hash", o.hash)
 	}
 	add("ctxflow.id_mode", o.idMode)
+	add("ctxflow.pipeline.id", o.run)
 	attrs = append(attrs, harness.StringList("ctxflow.chunks.ids", []string{o.key}))
 	if o.textHash != "" {
 		attrs = append(attrs, harness.StringList("ctxflow.chunks.text_hashes", []string{o.textHash}))
@@ -145,6 +149,7 @@ var (
 //	  c7 (doc/e), c9 (doc/g), c10 (doc/h); faq: c6 (doc/d)
 //	09:00:00 re-ingestion of doc/a and doc/c: deletes c1 and c5 (no declared source: it comes from their previous
 //	  event); 09:00:10 inserts c1x and c5b (same text, new ids). c2, c14 and c11 keep their ids and emit nothing.
+//	The 08:00:00 inserts are one pipeline run and the 09:00:10 inserts another one.
 //	10:00:00 update c4; 11:00:40 delete c7; next day 08:00:00 update c3 (doc/b, version 2)
 //
 // Source reads, kb-git (and wiki for the versions-only one), all content-hashes unless said:
@@ -154,21 +159,21 @@ var (
 //	g insert 07:59:00, delete 12:00:00 (chunk c9 stays); h insert 08:00:00.
 func indexEvents() []observed {
 	return []observed{
-		observedIndex("c1", "insert", "08:00:00").declaring("doc/a", hA1, "t1"),
-		observedIndex("c2", "insert", "08:00:00").declaring("doc/a", hA1, "t2"),
-		observedIndex("c14", "insert", "08:00:00").declaring("doc/a", hA1, "t14"),
-		observedIndex("c3", "insert", "08:00:00").declaring("doc/b", hB1, "t3"),
-		observedIndex("c4", "insert", "08:00:00").text("t4"),
-		observedIndex("c5", "insert", "08:00:00").declaring("doc/c", hC1, "t5").deterministic(),
-		observedIndex("c11", "insert", "08:00:00").declaring("doc/c", hC1, "t11").deterministic(),
-		observedIndex("c7", "insert", "08:00:00").declaring("doc/e", hE1, "t7"),
-		observedIndex("c9", "insert", "08:00:00").declaring("doc/g", hG1, "t9"),
-		observedIndex("c10", "insert", "08:00:00").declaring("doc/h", hH1, "t10"),
-		observedIndex("c6", "insert", "08:00:00").of("faq").declaring("doc/d", hD1, "t6"),
+		observedIndex("c1", "insert", "08:00:00").declaring("doc/a", hA1, "t1").inRun("load"),
+		observedIndex("c2", "insert", "08:00:00").declaring("doc/a", hA1, "t2").inRun("load"),
+		observedIndex("c14", "insert", "08:00:00").declaring("doc/a", hA1, "t14").inRun("load"),
+		observedIndex("c3", "insert", "08:00:00").declaring("doc/b", hB1, "t3").inRun("load"),
+		observedIndex("c4", "insert", "08:00:00").text("t4").inRun("load"),
+		observedIndex("c5", "insert", "08:00:00").declaring("doc/c", hC1, "t5").deterministic().inRun("load"),
+		observedIndex("c11", "insert", "08:00:00").declaring("doc/c", hC1, "t11").deterministic().inRun("load"),
+		observedIndex("c7", "insert", "08:00:00").declaring("doc/e", hE1, "t7").inRun("load"),
+		observedIndex("c9", "insert", "08:00:00").declaring("doc/g", hG1, "t9").inRun("load"),
+		observedIndex("c10", "insert", "08:00:00").declaring("doc/h", hH1, "t10").inRun("load"),
+		observedIndex("c6", "insert", "08:00:00").of("faq").declaring("doc/d", hD1, "t6").inRun("load"),
 		observedIndex("c1", "delete", "09:00:00"),
 		observedIndex("c5", "delete", "09:00:00"),
-		observedIndex("c1x", "insert", "09:00:10").declaring("doc/a", hA1, "t1"),
-		observedIndex("c5b", "insert", "09:00:10").declaring("doc/c", hC1, "t5").deterministic(),
+		observedIndex("c1x", "insert", "09:00:10").declaring("doc/a", hA1, "t1").inRun("reload"),
+		observedIndex("c5b", "insert", "09:00:10").declaring("doc/c", hC1, "t5").deterministic().inRun("reload"),
 		observedIndex("c4", "update", "10:00:00").text("t4b"),
 		observedIndex("c7", "delete", "11:00:40"),
 		observedIndex("c3", "update", "08:00:00").onDay(dvNextDay).declaring("doc/b", hB2, "t3b").versioned("v2"),
@@ -306,12 +311,12 @@ func (d *dataViews) healthFigures(t *testing.T) {
 		{"indexName":"faq","level":"content-hashes","liveChunks":1,"coverage":`+available(1, 1)+`},
 		{"indexName":"kb-main","level":"content-hashes","liveChunks":9,"coverage":`+available(8, 9)+`}]`)
 
-	// ID stability needs the history of an observer, which is not read from the spans: unavailable, never 0 %.
-	harness.Equal(t, "idStability status", view.IDStability.Status, "unavailable")
-	if view.IDStability.Value != nil {
-		t.Errorf("idStability value %v, want none", *view.IDStability.Value)
-	}
-	harness.AssertSubstring(t, "idStability reason", view.IDStability.Reason, "observer")
+	// ID stability: the reload wrote doc/a and doc/c again, unchanged, and each repeated text got a new chunk id: c1x for
+	// c1 (default ids) and c5b for c5 (deterministic ids). The chunks it did not write again do not count.
+	harness.Equal(t, "idStability status", view.IDStability.Status, "available")
+	harness.AssertJSONEqual(t, "idStability", harness.JSONAt(t, doc, "idStability", "value"), `[
+		{"idMode":"default","stability":`+available(0, 1)+`},
+		{"idMode":"deterministic","stability":`+available(0, 1)+`}]`)
 
 	// Changes per day: a pipeline write has no baseline mark, so c10 is an ordinary insert.
 	harness.Equal(t, "daily status", view.Daily.Status, "available")
@@ -361,7 +366,7 @@ func (d *dataViews) healthWithoutSources(t *testing.T) {
 	harness.Equal(t, "coverage status", view.Coverage.Total.Status, "available")
 	harness.AssertJSONEqual(t, "coverage", harness.JSONAt(t, doc, "coverage", "total", "value"), ratioText(1, 1))
 	assertUnavailable(t, "lag", view.Lag, "Source reads")
-	// The stability is not read from the spans: unavailable, never 0 % or 100 %.
+	// One write, so nothing was re-ingested: the stability is unavailable, never 0 % or 100 %.
 	assertUnavailable(t, "idStability", view.IDStability, "")
 }
 
