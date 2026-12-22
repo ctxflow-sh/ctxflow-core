@@ -23,7 +23,7 @@ FROM (
          row_number() OVER (PARTITION BY d.span_id ORDER BY d.rank) AS pos
   FROM span_document d
   WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
-    AND d.span_id = ANY(@span_ids::bigint[])
+    AND d.span_id = ANY(@span_ids::bigint[]) AND NOT d.dropped
 ) x
 WHERE x.pos <= @per_call::int
 ORDER BY x.span_id, x.rank;
@@ -54,7 +54,7 @@ FROM (
       AND (NOT @has_document::bool OR s.trace_id IN (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
-          AND c.received_at >= @floor AND d.kind = 'chunk' AND d.declared ->> 'ctxflow.source_id' = @document::text))
+          AND c.received_at >= @floor AND d.kind = 'chunk' AND NOT d.dropped AND d.declared ->> 'ctxflow.source_id' = @document::text))
     GROUP BY s.conversation_key) k
   GROUP BY k.conversation_key
   HAVING CASE WHEN @active::bool THEN max(k.last_seen) >= @from_at::timestamptz ELSE min(k.first_seen) >= @from_at::timestamptz END
@@ -161,7 +161,7 @@ SELECT w.source_id::text AS source_id, w.item_ref::text AS item_ref, w.ordinal::
       WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id
         AND r.artifact_kind = 'document' AND r.artifact_ref = ANY(@source_ids::text[])) k
     JOIN span_document d ON d.item_ref = k.chunk_id AND d.tenant_id = @tenant_id AND d.project_id = @project_id
-      AND d.environment_id = @environment_id AND d.identified AND d.kind = 'chunk'
+      AND d.environment_id = @environment_id AND d.identified AND d.kind = 'chunk' AND NOT d.dropped
     JOIN span sp ON sp.id = d.span_id AND sp.received_at >= @floor AND NOT EXISTS (
       SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @floor
         AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)
@@ -280,7 +280,7 @@ select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) 
         where m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.end_user_ref = @end_user::text))
       and (not @has_document::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id and c.received_at >= @received_floor
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = @document::text))
+          and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = @document::text))
     group by s.conversation_key) k
   group by k.conversation_key
   having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end
@@ -459,7 +459,7 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
         where m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.end_user_ref = @end_user::text))
       and (not @has_document::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id and c.received_at >= @received_floor
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = @document::text))
+          and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = @document::text))
     group by s.conversation_key) k
   group by k.conversation_key
   having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end
@@ -639,7 +639,7 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
         where m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.end_user_ref = @end_user::text))
       and (not @has_document::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id and c.received_at >= @received_floor
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = @document::text))
+          and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = @document::text))
     group by s.conversation_key) k
   group by k.conversation_key
   having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end

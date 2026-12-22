@@ -169,7 +169,7 @@ FROM (
          row_number() OVER (PARTITION BY d.span_id ORDER BY d.rank) AS pos
   FROM span_document d
   WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
-    AND d.span_id = ANY($4::bigint[])
+    AND d.span_id = ANY($4::bigint[]) AND NOT d.dropped
 ) x
 WHERE x.pos <= $5::int
 ORDER BY x.span_id, x.rank
@@ -246,7 +246,7 @@ SELECT w.source_id::text AS source_id, w.item_ref::text AS item_ref, w.ordinal::
       WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3
         AND r.artifact_kind = 'document' AND r.artifact_ref = ANY($4::text[])) k
     JOIN span_document d ON d.item_ref = k.chunk_id AND d.tenant_id = $1 AND d.project_id = $2
-      AND d.environment_id = $3 AND d.identified AND d.kind = 'chunk'
+      AND d.environment_id = $3 AND d.identified AND d.kind = 'chunk' AND NOT d.dropped
     JOIN span sp ON sp.id = d.span_id AND sp.received_at >= $5 AND NOT EXISTS (
       SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $5
         AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)
@@ -321,7 +321,7 @@ FROM (
       AND (NOT $11::bool OR s.trace_id IN (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
-          AND c.received_at >= $6 AND d.kind = 'chunk' AND d.declared ->> 'ctxflow.source_id' = $12::text))
+          AND c.received_at >= $6 AND d.kind = 'chunk' AND NOT d.dropped AND d.declared ->> 'ctxflow.source_id' = $12::text))
     GROUP BY s.conversation_key) k
   GROUP BY k.conversation_key
   HAVING CASE WHEN $1::bool THEN max(k.last_seen) >= $13::timestamptz ELSE min(k.first_seen) >= $13::timestamptz END
@@ -648,7 +648,7 @@ select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) 
         where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $8::text))
       and (not $9::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $10::text))
+          and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = $10::text))
     group by s.conversation_key) k
   group by k.conversation_key
   having case when $1::bool then max(k.last_seen) >= $11::timestamptz else min(k.first_seen) >= $11::timestamptz end
@@ -864,7 +864,7 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
         where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $11::text))
       and (not $12::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $13::text))
+          and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = $13::text))
     group by s.conversation_key) k
   group by k.conversation_key
   having case when $9::bool then max(k.last_seen) >= $14::timestamptz else min(k.first_seen) >= $14::timestamptz end
@@ -1116,7 +1116,7 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
         where m.tenant_id = $3 AND m.project_id = $4 AND m.environment_id = $5 and m.received_at >= $6 and m.end_user_ref = $12::text))
       and (not $13::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = $3 AND c.project_id = $4 AND c.environment_id = $5 and c.received_at >= $6
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $14::text))
+          and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = $14::text))
     group by s.conversation_key) k
   group by k.conversation_key
   having case when $10::bool then max(k.last_seen) >= $15::timestamptz else min(k.first_seen) >= $15::timestamptz end

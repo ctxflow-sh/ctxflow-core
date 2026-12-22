@@ -164,7 +164,7 @@ retrievals_with_ids AS (
             SELECT DISTINCT c.trace_id, c.tk, c.lkey
             FROM calls c JOIN glob g ON g.trace_id = c.trace_id AND g.tk = c.tk AND g.lkey = c.lkey
             WHERE g.in_retrieval AND (sqlc.narg('agent')::text IS NULL OR g.agent = sqlc.narg('agent')::text)
-              AND (SELECT 1 FROM span_document d WHERE d.span_id = c.id AND d.identified LIMIT 1) IS NOT NULL) y) AS n
+              AND (SELECT 1 FROM span_document d WHERE d.span_id = c.id AND d.identified AND NOT d.dropped LIMIT 1) IS NOT NULL) y) AS n
   FROM glob g WHERE g.in_retrieval AND (sqlc.narg('agent')::text IS NULL OR g.agent = sqlc.narg('agent')::text)),
 tool_calls_linked AS (
   SELECT count(*) AS d,
@@ -176,7 +176,7 @@ tool_calls_linked AS (
 unverified AS (
   SELECT DISTINCT c.trace_id, c.turn_span
   FROM calls c JOIN span_document d ON d.span_id = c.id
-  WHERE c.turn_span IS NOT NULL AND NOT d.verifiable),
+  WHERE c.turn_span IS NOT NULL AND NOT d.verifiable AND NOT d.dropped),
 unlinked AS (
   SELECT DISTINCT c.trace_id, c.turn_span
   FROM calls c JOIN glob g ON g.trace_id = c.trace_id AND g.tk = c.tk AND g.lkey = c.lkey

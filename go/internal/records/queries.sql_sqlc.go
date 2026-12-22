@@ -15,7 +15,7 @@ SELECT (count(*) OVER ())::int AS total, s.trace_id, s.span_id, s.tool_name, s.s
        coalesce(d.declared ->> 'ctxflow.source_version', '')::text AS version, coalesce(d.declared ->> 'ctxflow.source_version', '') <> '' AS has_version
 FROM span_document d JOIN span s ON s.id = d.span_id
 WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
-  AND d.kind = 'record' AND d.item_ref = $4::text
+  AND d.kind = 'record' AND NOT d.dropped AND d.item_ref = $4::text
   AND nullif(d.declared ->> 'ctxflow.data.source', '') IS NOT DISTINCT FROM $5::text
   AND s.received_at >= $6
   AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2
