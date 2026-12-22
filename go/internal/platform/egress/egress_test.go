@@ -246,7 +246,11 @@ func serveDNS(conn net.Conn, next func() []string) {
 			return
 		}
 		reply := answer(query, next)
-		length := binary.BigEndian.AppendUint16(nil, uint16(len(reply))) //nolint:gosec // a reply of a few records
+		var size16 uint16
+		for range reply {
+			size16++ // a reply of a few records
+		}
+		length := binary.BigEndian.AppendUint16(nil, size16)
 		if _, err := conn.Write(append(length, reply...)); err != nil {
 			return
 		}

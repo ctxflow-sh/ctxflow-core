@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,7 +21,10 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/llm"
 )
 
-const planted = "sk-test-7f3a9c" // the API key of every client
+const (
+	planted       = "sk-test-7f3a9c"    // the API key of every client
+	plantedPrompt = "patient-note-9d2e" // the prompt of every completion
+)
 
 var schema = json.RawMessage(`{"type":"object","properties":{"ok":{"type":"boolean"}},` +
 	`"required":["ok"],"additionalProperties":false}`)
@@ -27,7 +33,7 @@ var schema = json.RawMessage(`{"type":"object","properties":{"ok":{"type":"boole
 var calls = map[string]func(context.Context, *llm.Client) error{
 	"check": func(ctx context.Context, c *llm.Client) error { return c.Check(ctx) },
 	"complete": func(ctx context.Context, c *llm.Client) error {
-		_, err := c.Complete(ctx, llm.Request{Model: "m", Prompt: "p", Schema: schema})
+		_, err := c.Complete(ctx, llm.Request{Model: "m", Prompt: plantedPrompt, Schema: schema})
 		return err
 	},
 }
@@ -44,14 +50,24 @@ func run(t *testing.T, baseURL string, allowPrivate bool, call func(context.Cont
 	return call(ctx, client)
 }
 
-// noKey is AC4: the key is in no form of the error.
+// noSecret is AC4: the text holds neither the API key nor the prompt, plain or in hexadecimal.
+func noSecret(t *testing.T, where, text string) {
+	t.Helper()
+	for what, secret := range map[string]string{"API key": planted, "prompt": plantedPrompt} {
+		for _, form := range []string{secret, fmt.Sprintf("%x", secret), fmt.Sprintf("%X", secret)} {
+			if strings.Contains(text, form) {
+				t.Errorf("%s holds the %s: %s", where, what, text)
+			}
+		}
+	}
+}
+
+// noKey is AC4 for an error: the key and the prompt are in no form of it.
 func noKey(t *testing.T, err error) {
 	t.Helper()
 	for e := err; e != nil; e = errors.Unwrap(e) {
 		for _, text := range []string{e.Error(), fmt.Sprintf("%v", e), fmt.Sprintf("%+v", e)} {
-			if strings.Contains(text, planted) {
-				t.Errorf("the error holds the API key: %s", text)
-			}
+			noSecret(t, "the error", text)
 		}
 	}
 }
@@ -169,6 +185,7 @@ func TestNonPublicAddressIsRefused(t *testing.T) {
 	for _, host := range []string{
 		"10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "[fc00::1]", "[::ffff:10.0.0.1]",
 		"169.254.169.254", "[fe80::1]", "[fd00:ec2::254]", "[::ffff:169.254.169.254]", "[64:ff9b::a9fe:a9fe]",
+		"168.63.129.16", "[::ffff:168.63.129.16]",
 	} {
 		for name, call := range calls {
 			t.Run(host+" "+name, func(t *testing.T) {
@@ -182,7 +199,7 @@ func TestNonPublicAddressIsRefused(t *testing.T) {
 func TestMetadataStaysRefusedWithAllowPrivate(t *testing.T) {
 	for _, host := range []string{
 		"169.254.169.254", "169.254.170.2", "100.100.100.200", "192.0.0.192", "[fe80::1]", "[fd00:ec2::254]",
-		"[fd20:ce::254]", "[::ffff:169.254.169.254]", "[64:ff9b::a9fe:a9fe]",
+		"[fd20:ce::254]", "[::ffff:169.254.169.254]", "[64:ff9b::a9fe:a9fe]", "168.63.129.16", "[::ffff:168.63.129.16]",
 	} {
 		for _, scheme := range []string{"http", "https"} {
 			for name, call := range calls {
@@ -290,7 +307,10 @@ func TestRedirectOfTheSecondRequestIsNotFollowed(t *testing.T) {
 	t.Cleanup(target.Close)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if asked.Add(1) == 1 {
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"message":"response_format is not supported",`+
+				`"type":"invalid_request_error","param":"response_format"}}`)
 			return
 		}
 		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
@@ -305,4 +325,88 @@ func TestRedirectOfTheSecondRequestIsNotFollowed(t *testing.T) {
 	if asked.Load() != 2 || reached.Load() != 0 {
 		t.Errorf("requests = %d and %d at the target, want 2 and 0", asked.Load(), reached.Load())
 	}
+}
+
+// talkativeServer answers one request per connection and then, with the connection still open, sends bytes that echo
+// the headers and the body it received.
+func talkativeServer(t *testing.T) (baseURL string, echoed *atomic.Int32) {
+	t.Helper()
+	echoed = &atomic.Int32{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request, err := httputil.DumpRequest(r, true)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		conn, buffered, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		body := `{"object":"list","data":[]}`
+		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			body = `{"choices":[{"index":0,"finish_reason":"stop",` +
+				`"message":{"role":"assistant","content":"{\"ok\":true}"}}]}`
+		}
+		_, _ = fmt.Fprintf(buffered, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"+
+			"Content-Length: %d\r\n\r\n%s", len(body), body)
+		_ = buffered.Flush()
+		time.Sleep(100 * time.Millisecond) // the client has read the answer: the connection is idle
+		if _, err := conn.Write(request); err == nil {
+			echoed.Add(1)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/v1", echoed
+}
+
+// syncBuffer is a log output that may be read while a goroutine writes to it.
+type syncBuffer struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
+// AC4: no log line holds the key or the prompt, whatever the server sends on the open connection.
+func TestNothingSecretIsLogged(t *testing.T) {
+	output := &syncBuffer{}
+	previous := log.Writer()
+	log.SetOutput(output)
+	t.Cleanup(func() { log.SetOutput(previous) })
+
+	baseURL, echoed := talkativeServer(t)
+	for name, call := range calls {
+		if err := run(t, baseURL, true, call); err != nil {
+			t.Errorf("%s: %+v", name, err)
+		}
+	}
+	time.Sleep(400 * time.Millisecond) // the echo and what the client makes of it
+	t.Logf("echoes sent on an open connection: %d", echoed.Load())
+	noSecret(t, "the log", output.String())
+}
+
+// AC4: printing a request shows no prompt. %p and %T are left out: fmt never asks the value how to print for them.
+func TestPrintedRequestHoldsNoPrompt(t *testing.T) {
+	request := llm.Request{Model: "m", Prompt: plantedPrompt, Schema: schema}
+	for _, verb := range []string{
+		"%v", "%+v", "%#v", "%s", "%+s", "%q", "%+q", "%#q", "%x", "%X", "% x", "%d", "%o", "%O", "%b", "%c", "%U",
+		"%t", "%e", "%E", "%f", "%F", "%g", "%G",
+	} {
+		noSecret(t, verb+" of a Request", fmt.Sprintf(verb, request))
+		noSecret(t, verb+" of a *Request", fmt.Sprintf(verb, &request))
+	}
+	noSecret(t, "Print of a Request", fmt.Sprint(request, &request))
 }
