@@ -22,11 +22,11 @@ defineEmits<{ close: [] }>();
   <div
     role="status"
     :data-testid="testid"
-    class="flex items-start gap-3 border-success bg-success/10 px-4 py-2.5 text-sm text-foreground"
+    class="flex items-start gap-3 border-success bg-success/15 px-4 py-2.5 text-sm text-foreground"
     :class="
       variant === 'bar'
         ? 'w-full border-b'
-        : 'mb-6 rounded-lg border border-success/40'
+        : 'mb-6 rounded-lg border border-success/60'
     "
   >
     <CircleCheck
@@ -34,7 +34,7 @@ defineEmits<{ close: [] }>();
       aria-hidden="true"
     />
     <div class="min-w-0 flex-1">
-      <p class="font-medium">{{ title }}</p>
+      <p class="font-semibold">{{ title }}</p>
       <p v-if="detail" class="text-[13px] text-muted-foreground">
         {{ detail }}
       </p>

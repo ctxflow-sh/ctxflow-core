@@ -109,7 +109,7 @@ const confirmation = computed(() =>
 /** The block of the login card: the same news, with the next step. */
 const cardNotice = {
   title: "Email confirmed.",
-  detail: "Sign in to continue.",
+  detail: "Your account is ready.",
   testid: "notice-email-confirmed",
 };
 

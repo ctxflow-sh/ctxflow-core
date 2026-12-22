@@ -450,7 +450,7 @@ const progress = ref(64);
             prefill-email="you@example.com"
             :notice="{
               title: 'Email confirmed.',
-              detail: 'Sign in to continue.',
+              detail: 'Your account is ready.',
               testid: 'kit-notice-login',
             }"
           />
