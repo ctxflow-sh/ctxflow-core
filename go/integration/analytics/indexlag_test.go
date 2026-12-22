@@ -216,8 +216,13 @@ func writeCases() []lagCase {
 			seed, read, a.chunked(clock("08:05:00")), unnamedWrite("r1", clock("08:10:00"), "doc/a#1"))},
 		{name: "a chunk span with no source declares nothing", want: pending, requests: sent(
 			seed, read, anonymous, unnamedWrite("r1", clock("08:10:00"), "doc/a#1"))},
-		{name: "the chunk span of another run declares nothing", want: pending, requests: sent(
-			seed, read, a.chunked(clock("08:05:00")), unnamedWrite("r2", clock("08:10:00"), "doc/a#1"))},
+		// doc/a is declared by the run r1 before the write of r2; doc/b only after its write, so it stays pending.
+		{
+			name: "a declaration of any run gives the source to a later write, not to an earlier one", requests: sent(
+				seed, read, a.chunked(clock("08:05:00")), unnamedWrite("r2", clock("08:10:00"), "doc/a#1"),
+				b.parsed(clock("08:00:00")), unnamedWrite("r2", clock("08:10:00"), "doc/b#1"), b.chunked(clock("08:20:00"))),
+			want: wantLag{fromRead: only(600), pending: 1, oldestAgeS: ageSinceEight},
+		},
 		{name: "a chunk span does not declare the chunks it does not name", want: pending, requests: sent(
 			seed, read, a.chunked(clock("08:05:00")), unnamedWrite("r1", clock("08:10:00"), "other#1"))},
 		{name: "a change outside the range is not counted", want: wantLag{fromRead: only(600)}, requests: sent(

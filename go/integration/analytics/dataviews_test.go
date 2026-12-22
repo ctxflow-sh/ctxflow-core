@@ -105,8 +105,7 @@ func (o observed) attributes() []harness.KeyValue {
 }
 
 // observedBody is one OTLP request with the ingestion spans of the events, one resource per name. The span ends at the
-// event time, and a source read also starts there, so that the lag does not depend on which of the two times of a read
-// counts; spans take the ids from next.
+// event time; spans take the ids from next.
 func observedBody(next *int, events []observed) map[string]any {
 	var names []string
 	bySpan := map[string][]harness.OTLPSpan{}
@@ -117,13 +116,9 @@ func observedBody(next *int, events []observed) map[string]any {
 		*next++
 		id := fmt.Sprintf("%016x", *next)
 		at := eventDay(e.day) + "T" + e.at + ".000000Z"
-		start := harness.Nano(at, -1000)
-		if e.source {
-			start = harness.Nano(at, 0)
-		}
 		bySpan[e.name] = append(bySpan[e.name], harness.WireSpan(harness.WireSpanOptions{
 			TraceID: strings.Repeat("b", 16) + id, SpanID: id, Name: "ingest." + e.operation(), Kind: 1,
-			Start: start, End: harness.Nano(at, 0), Attributes: e.attributes(), Status: map[string]any{"code": 0},
+			Start: harness.Nano(at, -1000), End: harness.Nano(at, 0), Attributes: e.attributes(), Status: map[string]any{"code": 0},
 		}))
 	}
 	return harness.ServicesExport(names, bySpan)
@@ -330,23 +325,24 @@ func (d *dataViews) healthFigures(t *testing.T) {
 		{"day":"2026-10-20","inserts":13,"updates":1,"deletes":3,"total":17,"baselines":0},
 		{"day":"2026-10-21","inserts":0,"updates":1,"deletes":0,"total":1,"baselines":0}]}`)
 
-	// Lag: no source read declares when its source changed, so every change is counted from its first read. In seconds
-	// to the first write of the version: doc/a 60, doc/b 30 and 120 (two versions), doc/c 10, doc/e 60, doc/g 60 and
-	// doc/h 0; doc/d was written before it was read (negative, not measured). The new hash of doc/c and the version of
-	// doc/f were never written: pending, the oldest read on 2026-10-20 at 08:00:00.
+	// Lag: no source read declares when its source changed, so every change is counted from the start of its first read,
+	// one second before the time of its event. In seconds to the first write of the version: doc/a 61, doc/b 31 and 121
+	// (two versions), doc/c 11, doc/e 61, doc/g 61 and doc/h 1; doc/d was written before it was read (negative, not
+	// measured). The new hash of doc/c and the version of doc/f were never written: pending, the oldest read on
+	// 2026-10-20 at 07:59:59.
 	lag := harness.Deref(t, view.Lag.Value, "lag")
 	assertNotMeasured(t, "lag.fromChange", lag.FromChange)
 	read := harness.Deref(t, lag.FromRead.Value, "lag.fromRead")
 	harness.Equal(t, "lag.fromRead measured, median and max",
 		[3]float64{float64(read.Measured), harness.Deref(t, read.MedianSeconds, "median"), harness.Deref(t, read.MaxS, "max")},
-		[3]float64{7, 60, 120})
-	// The percentile method is not specified: nearest rank gives 120, linear interpolation 102.
-	if p95 := harness.Deref(t, read.P95Seconds, "p95"); p95 != 120 && math.Abs(p95-102) > 1e-6 {
-		t.Errorf("lag.fromRead p95 %v, want 102 or 120", p95)
+		[3]float64{7, 61, 121})
+	// p95 interpolates: 70 % of the way from 61 to 121.
+	if p95 := harness.Deref(t, read.P95Seconds, "p95"); math.Abs(p95-103) > 1e-6 {
+		t.Errorf("lag.fromRead p95 %v, want 103", p95)
 	}
 	harness.Equal(t, "lag.initialLoad", lag.InitialLoad, 0)
 	harness.Equal(t, "lag.pending count", lag.Pending.Count, 2)
-	harness.Equal(t, "lag.pending oldestAgeS", harness.Deref(t, lag.Pending.OldestAgeS, "oldestAgeS"), float64(40*3600))
+	harness.Equal(t, "lag.pending oldestAgeS", harness.Deref(t, lag.Pending.OldestAgeS, "oldestAgeS"), float64(40*3600+1))
 }
 
 func (d *dataViews) healthIsolation(t *testing.T) {
@@ -540,11 +536,11 @@ func (d *dataViews) sourcesWithoutIndexHash(t *testing.T) {
 	assertUnavailable(t, "indexUpToDate", row.IndexUpToDate, "ctxflow.source_hash")
 	health, _ := readData[indexHealthBody](t, d.s, a, "index-health", dvRange)
 	// The write declares a version and no hash, the read a hash and no version: the version read was not written. Nothing
-	// is measured, and it is pending since its read on 2026-10-20 at 07:59:00.
+	// is measured, and it is pending since the start of its read on 2026-10-20 at 07:58:59.
 	lag := harness.Deref(t, health.Lag.Value, "lag")
 	assertNotMeasured(t, "lag.fromChange", lag.FromChange)
 	assertNotMeasured(t, "lag.fromRead", lag.FromRead)
 	harness.Equal(t, "lag.initialLoad", lag.InitialLoad, 0)
 	harness.Equal(t, "lag.pending count", lag.Pending.Count, 1)
-	harness.Equal(t, "lag.pending oldestAgeS", harness.Deref(t, lag.Pending.OldestAgeS, "oldestAgeS"), float64(40*3600+60))
+	harness.Equal(t, "lag.pending oldestAgeS", harness.Deref(t, lag.Pending.OldestAgeS, "oldestAgeS"), float64(40*3600+61))
 }
