@@ -126,12 +126,13 @@ cross join lateral (
 order by p.retrieved desc, p.key_hash;
 
 -- name: CatalogFiltered :many
--- For the chunks `item_refs` of one page of CatalogChunks: how many calls of selection steps declared that they received
--- the chunk and did not pass it on (a dropped row of span_document; a failed step writes none), and the name of the step
--- that did it most often, ties by name. A call is one span, however many times it was sent, and its latest version
--- decides. The same environments, window and retention floor as the page, on the time the step was received. A dropped
--- row that declares another document than `source` is not counted; one that declares none is, because a step is not
--- bound to send the metadata of what it received. Narrow first: span_document_item_idx gives the rows of the chunks.
+-- For the chunks `item_refs` of one page of CatalogChunks: in how many turns at least one selection step declared that it
+-- received the chunk and did not pass it on (a dropped row of span_document; a failed step writes none), and the name of
+-- the step that did it in most turns, ties by name. A turn is what `retrieved` counts one by (the trace of an
+-- environment), so a step counts once per turn however many calls or copies of a span it has; the latest version of a
+-- span decides. The same environments, window and retention floor as the page, on the time the step was received. A
+-- dropped row that declares another document than `source` is not counted; one that declares none is, because a step is
+-- not bound to send the metadata of what it received. Narrow first: span_document_item_idx gives the rows of the chunks.
 with envs as (
   select e.id,
     coalesce(sqlc.narg('env_floor')::timestamptz,
@@ -140,9 +141,9 @@ with envs as (
   from environment e
   where e.tenant_id = @tenant_id and e.project_id = @project_id
     and (e.id = sqlc.narg('environment_id')::text or (sqlc.narg('environment_id')::text is null and e.deleted_at is null))),
-calls as (
+hits as materialized (
   select d.item_ref, coalesce(nullif(s.selection_name, ''), nullif(s.tool_name, ''), s.name) as step,
-    count(distinct (s.environment_id, s.trace_id, s.span_id)) as calls
+    s.environment_id, s.trace_id
   from envs e
   join span_document d on d.tenant_id = @tenant_id and d.project_id = @project_id and d.environment_id = e.id
     and d.item_ref = any(@item_refs::text[]) and d.dropped and d.kind = 'chunk'
@@ -153,11 +154,12 @@ calls as (
   where not exists (
     select 1 from span v
     where v.tenant_id = @tenant_id and v.project_id = @project_id and v.environment_id = e.id
-      and v.trace_id = s.trace_id and v.span_id = s.span_id and v.seq > s.seq)
-  group by 1, 2),
-ranked as (
-  select item_ref, step, sum(calls) over (partition by item_ref) as filtered_out,
-    row_number() over (partition by item_ref order by calls desc, step) as pos
-  from calls)
-select item_ref::text as item_ref, filtered_out::int as filtered_out, step::text as filtered_mostly_by
-from ranked where pos = 1;
+      and v.trace_id = s.trace_id and v.span_id = s.span_id and v.seq > s.seq)),
+by_step as (
+  select item_ref, step, count(distinct (environment_id, trace_id)) as turns from hits group by 1, 2),
+mostly as (
+  select distinct on (item_ref) item_ref, step from by_step order by item_ref, turns desc, step),
+total as (
+  select item_ref, count(distinct (environment_id, trace_id)) as turns from hits group by 1)
+select t.item_ref::text as item_ref, t.turns::int as filtered_out, m.step::text as filtered_mostly_by
+from total t join mostly m using (item_ref);

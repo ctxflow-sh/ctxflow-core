@@ -59,7 +59,7 @@ const conversations = (): RouteLocationRaw | null =>
     >
       <dt class="text-muted-foreground">Chunks</dt>
       <dd class="tabular-nums">{{ doc.chunks }}</dd>
-      <dt class="text-muted-foreground">Chunks delivered</dt>
+      <dt class="text-muted-foreground">Chunks retrieved</dt>
       <dd class="tabular-nums" data-testid="catalog-panel-retrieved">
         {{ doc.retrieved }} in {{ plural(doc.turns, "turn") }}
         <RouterLink
@@ -163,8 +163,15 @@ const conversations = (): RouteLocationRaw | null =>
                   :title="c.filteredMostlyBy ?? undefined"
                   data-label="Filtered mostly by"
                   data-testid="chunk-filtered-by"
-                  >{{ c.filteredMostlyBy ?? "—" }}</TableCell
                 >
+                  <template v-if="c.filteredMostlyBy !== null">{{
+                    c.filteredMostlyBy
+                  }}</template>
+                  <template v-else
+                    ><span aria-hidden="true">—</span
+                    ><span class="sr-only">None</span></template
+                  >
+                </TableCell>
               </TableRow>
             </TableBody>
           </Table>
@@ -172,8 +179,8 @@ const conversations = (): RouteLocationRaw | null =>
             class="px-3.5 py-2 text-xs text-muted-foreground"
             data-testid="catalog-chunks-note"
           >
-            Retrieved counts a chunk once per turn. Filtered out counts the
-            calls of the steps that report what they received.
+            Both columns count a chunk once per turn. Filtered out covers only
+            the steps that report what they received.
           </p>
         </template>
         <button

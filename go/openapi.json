@@ -1074,7 +1074,7 @@
             ]
           },
           "filteredOut": {
-            "description": "Calls of reranker, filter or decision steps that received the chunk and did not pass it on. Counts only steps that report what they received.",
+            "description": "Turns in which a reranker, filter or decision step received the chunk and did not pass it on, each turn once. Covers only the steps that report what they received.",
             "type": "integer"
           },
           "itemRef": {
@@ -31637,7 +31637,7 @@
     },
     "/projects/{projectId}/catalog/chunks": {
       "get": {
-        "description": "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. `retrieved` counts a chunk once per turn, `filteredOut` the calls of reranker, filter and decision steps that reported receiving it and did not pass it on. Never content.",
+        "description": "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. `retrieved` and `filteredOut` count a chunk once per turn; `filteredOut` covers the reranker, filter and decision steps that reported receiving it and did not pass it on. Never content.",
         "operationId": "listCatalogChunks",
         "parameters": [
           {

@@ -65,7 +65,7 @@ func loadCatalogChunks(ctx context.Context, tx db.TenantTx, c catalogScope, sour
 	})
 }
 
-// loadCatalogFiltered is how often selection steps left out each of the chunks of a page of the document source, by
+// loadCatalogFiltered is in how many turns selection steps left out each of the chunks of a page of the document source, by
 // item ref; a chunk none left out is absent.
 func loadCatalogFiltered(ctx context.Context, tx db.TenantTx, c catalogScope, source string, itemRefs []string) (map[string]filteredChunk, error) {
 	if len(itemRefs) == 0 {
@@ -80,7 +80,7 @@ func loadCatalogFiltered(ctx context.Context, tx db.TenantTx, c catalogScope, so
 	}
 	out := make(map[string]filteredChunk, len(rows))
 	for _, r := range rows {
-		out[r.ItemRef] = filteredChunk{Calls: int(r.FilteredOut), MostlyBy: r.FilteredMostlyBy}
+		out[r.ItemRef] = filteredChunk{Turns: int(r.FilteredOut), MostlyBy: r.FilteredMostlyBy}
 	}
 	return out, nil
 }

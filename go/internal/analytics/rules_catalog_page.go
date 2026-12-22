@@ -9,7 +9,7 @@ import (
 // CatalogCounts are the counters shared by the documents and the chunks of the catalog. A chunk counts once per turn,
 // however many tool calls returned it in that turn.
 type CatalogCounts struct {
-	// Retrieved is the distinct (turn, item) pairs: how many times the agent was handed the item.
+	// Retrieved is the distinct (turn, item) pairs: how many times the agent retrieved the item.
 	Retrieved int `json:"retrieved"`
 	// Turns is the distinct turns that retrieved it.
 	Turns int `json:"turns"`
@@ -38,10 +38,10 @@ type CatalogChunk struct {
 	CatalogCounts
 	ItemRef string `json:"itemRef"`
 	Kind    string `json:"kind"`
-	// FilteredOut is the calls of selection steps that declared that they received the chunk and did not pass it on. It
-	// counts calls, not turns, and only steps that report what they received.
-	FilteredOut int `json:"filteredOut" doc:"Calls of reranker, filter or decision steps that received the chunk and did not pass it on. Counts only steps that report what they received."`
-	// FilteredMostlyBy is the name of the step that did it most often, ties by name; nil when none did.
+	// FilteredOut is the turns in which a selection step declared that it received the chunk and did not pass it on, once
+	// per turn as Retrieved; only steps that report what they received are covered.
+	FilteredOut int `json:"filteredOut" doc:"Turns in which a reranker, filter or decision step received the chunk and did not pass it on, each turn once. Covers only the steps that report what they received."`
+	// FilteredMostlyBy is the name of the step that did it in most turns, ties by name; nil when none did.
 	FilteredMostlyBy *string `json:"filteredMostlyBy" nullable:"true"`
 }
 
@@ -64,18 +64,18 @@ type CatalogChunksPage struct {
 	NextCursor *string
 }
 
-// addFiltered sets on each chunk of a page how often a selection step left it out.
+// addFiltered sets on each chunk of a page in how many turns a selection step left it out.
 func addFiltered(items []CatalogChunk, filtered map[string]filteredChunk) {
 	for i := range items {
 		if f, ok := filtered[items[i].ItemRef]; ok {
-			items[i].FilteredOut, items[i].FilteredMostlyBy = f.Calls, &f.MostlyBy
+			items[i].FilteredOut, items[i].FilteredMostlyBy = f.Turns, &f.MostlyBy
 		}
 	}
 }
 
-// filteredChunk is how often the selection steps left one chunk out and the step that did it most often.
+// filteredChunk is in how many turns selection steps left one chunk out and the step that did it in most of them.
 type filteredChunk struct {
-	Calls    int
+	Turns    int
 	MostlyBy string
 }
 
