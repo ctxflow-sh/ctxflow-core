@@ -12,6 +12,7 @@ import {
   signInWithProvider,
 } from "@/generated/api/sdk.gen";
 import { useTerms } from "@/composables/useTerms";
+import { currentNotice } from "@/lib/notice";
 import { absoluteAppUrl } from "@/lib/app-url";
 import { callbackErrorCode } from "@/lib/callback-error";
 import { errorStatus } from "@/lib/errors";
@@ -98,6 +99,19 @@ const accepted = computed({
     if (terms !== undefined) terms.accepted.value = value;
   },
 });
+
+/** The email confirmation told before this page (the link was opened without a session); the plain page only. */
+const confirmation = computed(() =>
+  !props.embedded && currentNotice.value?.testid === "notice-email-confirmed"
+    ? currentNotice.value
+    : null,
+);
+/** The block of the login card: the same news, with the next step. */
+const cardNotice = {
+  title: "Email confirmed.",
+  detail: "Sign in to continue.",
+  testid: "notice-email-confirmed",
+};
 
 /** A provider that has no account for its email sends the user to sign up with that email. */
 watch(
@@ -210,6 +224,8 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
       :magic-link-enabled="providers?.magicLink ?? false"
       :join-organization="invitationPreview?.organizationName"
       :fixed-email="fixedEmail"
+      :prefill-email="confirmation?.email"
+      :notice="confirmation ? cardNotice : undefined"
       :show-lead="!embedded"
       @magic-link="onMagicLink"
       @password="onPassword"

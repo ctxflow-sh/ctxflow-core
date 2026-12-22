@@ -2,6 +2,7 @@ package auth
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
@@ -104,7 +105,7 @@ func (rt *routes) sendVerificationEmail(w http.ResponseWriter, r *http.Request) 
 
 // verifyEmail consumes the token of a confirmation link and sends the browser to the app.
 func (rt *routes) verifyEmail(w http.ResponseWriter, r *http.Request) {
-	ok, err := rt.svc.VerifyEmail(r.Context(), r.URL.Query().Get("token"))
+	email, ok, err := rt.svc.VerifyEmail(r.Context(), r.URL.Query().Get("token"))
 	if err != nil {
 		rt.fail(w, r, err)
 		return
@@ -113,7 +114,7 @@ func (rt *routes) verifyEmail(w http.ResponseWriter, r *http.Request) {
 		redirect(w, "/login?error=INVALID_TOKEN")
 		return
 	}
-	redirect(w, "/?emailVerified=1")
+	redirect(w, "/?emailVerified=1&email="+url.QueryEscape(email))
 }
 
 // sessionUser is the user of the session of the request; false when it answered the refusal (401).

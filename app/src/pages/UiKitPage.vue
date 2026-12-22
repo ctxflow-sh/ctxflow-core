@@ -5,6 +5,7 @@ import { useTitle } from "@vueuse/core";
 import { nextTick, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { useColorMode } from "@/composables/useColorMode";
+import SuccessNotice from "@/components/app/SuccessNotice.vue";
 import KitLicense from "@/components/app/KitLicense.vue";
 import KitAccountData from "@/components/app/KitAccountData.vue";
 import KitDeletion from "@/components/app/KitDeletion.vue";
@@ -426,6 +427,17 @@ const progress = ref(64);
         <KitLicense />
       </KitSection>
 
+      <KitSection title="Success notice · bar">
+        <div class="space-y-3 overflow-hidden rounded-md border border-border">
+          <SuccessNotice title="Email confirmed" testid="kit-notice-bar" />
+          <SuccessNotice
+            title="Password updated"
+            detail="Other sessions were signed out."
+            testid="kit-notice-bar-detail"
+          />
+        </div>
+      </KitSection>
+
       <KitSection title="Sign in · states">
         <div
           class="grid grid-cols-1 items-start justify-items-center gap-6 lg:grid-cols-2"
@@ -433,6 +445,15 @@ const progress = ref(64);
           <LoginForm google-enabled github-enabled />
           <LoginForm error="cancelled" />
           <LoginForm sent />
+          <LoginForm
+            password-enabled
+            prefill-email="you@example.com"
+            :notice="{
+              title: 'Email confirmed.',
+              detail: 'Sign in to continue.',
+              testid: 'kit-notice-login',
+            }"
+          />
           <LoginForm google-enabled github-enabled pending />
         </div>
       </KitSection>

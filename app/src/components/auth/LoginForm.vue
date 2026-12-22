@@ -7,6 +7,7 @@
  */
 import { computed, nextTick, ref, watch } from "vue";
 import AuthAlert from "@/components/auth/AuthAlert.vue";
+import SuccessNotice from "@/components/app/SuccessNotice.vue";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import PasswordField from "@/components/auth/PasswordField.vue";
 import SocialButtons from "@/components/auth/SocialButtons.vue";
@@ -59,6 +60,10 @@ const props = withDefaults(
     joinOrganization?: string;
     /** The email the form is for (an invitation's): shown read-only, never typed. */
     fixedEmail?: string;
+    /** A success notice shown above the form (the email was just confirmed). */
+    notice?: { title: string; detail?: string; testid: string };
+    /** An email the field starts with; unlike `fixedEmail`, the person may change it. */
+    prefillEmail?: string;
     /** The line under the logo ("Sign in to continue"). */
     showLead?: boolean;
   }>(),
@@ -77,6 +82,8 @@ const props = withDefaults(
     registerQuery: () => ({}),
     joinOrganization: undefined,
     fixedEmail: undefined,
+    notice: undefined,
+    prefillEmail: undefined,
     showLead: true,
   },
 );
@@ -111,7 +118,7 @@ const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
   invalid_credentials: "Email or password is not correct.",
 };
 
-const email = ref(props.fixedEmail ?? "");
+const email = ref(props.fixedEmail ?? props.prefillEmail ?? "");
 const hasSocial = computed(() => props.googleEnabled || props.githubEnabled);
 /** Whether the page has anything to sign in with. */
 const hasMethod = computed(
@@ -231,6 +238,14 @@ function submit(): void {
         }}
       </p>
     </template>
+
+    <SuccessNotice
+      v-if="notice"
+      variant="block"
+      :title="notice.title"
+      :detail="notice.detail"
+      :testid="notice.testid"
+    />
 
     <AuthAlert
       v-if="errorMessage"

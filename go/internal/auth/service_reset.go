@@ -260,22 +260,26 @@ func (s *Accounts) SendVerificationEmail(ctx context.Context, user User) error {
 	return s.sendVerificationMail(ctx, user)
 }
 
-// VerifyEmail consumes a confirmation token and marks its user verified; false when the token is unknown, used or expired.
-func (s *Accounts) VerifyEmail(ctx context.Context, token string) (bool, error) {
+// VerifyEmail consumes a confirmation token and marks its user verified; it returns the email of the account, and
+// false when the token is unknown, used or expired.
+func (s *Accounts) VerifyEmail(ctx context.Context, token string) (string, bool, error) {
+	var email string
 	err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		userID, err := takeVerification(ctx, tx, verifyIdentifier+secretbox.SHA256Base64(token))
 		if err != nil {
 			return err
 		}
-		if _, err := userByID(ctx, tx, userID); err != nil {
+		user, err := userByID(ctx, tx, userID)
+		if err != nil {
 			return err
 		}
+		email = user.Email
 		return markVerified(ctx, tx, userID, s.now())
 	})
 	if errors.Is(err, errGone) {
-		return false, nil
+		return "", false, nil
 	}
-	return err == nil, err
+	return email, err == nil, err
 }
 
 // applyReset consumes the token and sets the password inside one transaction, and starts the session of the user.

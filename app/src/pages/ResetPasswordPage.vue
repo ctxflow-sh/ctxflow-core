@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { loadSession } from "@/composables/useSession";
 import { resetPassword } from "@/generated/api/sdk.gen";
-import { notice } from "@/lib/notice";
+import { showNotice } from "@/lib/notice";
 import { errorEnvelopeCode, errorStatus } from "@/lib/errors";
 import { authProvidersQueryOptions } from "@/lib/query-client";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "#shared/instance";
@@ -57,7 +57,14 @@ async function submit(): Promise<void> {
       queryClient.clear();
       await loadSession();
       await router.push("/");
-      notice("Password updated.", "notice-password-updated");
+      showNotice(
+        {
+          title: "Password updated",
+          detail: "Other sessions were signed out.",
+          testid: "notice-password-updated",
+        },
+        router.currentRoute.value.path,
+      );
       return;
     }
     if (errorEnvelopeCode(error) === "INVALID_TOKEN") expired.value = true;
