@@ -6,6 +6,7 @@ import { useRoute, useRouter } from "vue-router";
 import AppSidebar from "@/components/app/AppSidebar.vue";
 import ContextBar from "@/components/app/ContextBar.vue";
 import LicenseBanner from "@/components/app/LicenseBanner.vue";
+import VerifyBanner from "@/components/app/VerifyBanner.vue";
 import RebuildBanner from "@/components/app/RebuildBanner.vue";
 import VolumeBanner from "@/components/app/VolumeBanner.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -17,6 +18,7 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
 import { useVerifyWatcher } from "@/composables/useVerifyWatcher";
 import { useShell } from "@/composables/useShell";
+import { notice } from "@/lib/notice";
 import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
 import { environmentKeysPath } from "@/lib/nav";
 import { GRACE_SECONDS } from "#shared/license";
@@ -53,6 +55,14 @@ useVerifyWatcher();
 const { status: license } = useLicenseStatus();
 const canManageLicense = useCanManageLicense();
 const route = useRoute();
+// The mail link of the email confirmation lands on `/?emailVerified=1`: tell it once and clean the address.
+onMounted(() => {
+  if (route.query.emailVerified === undefined) return;
+  notice("Email confirmed.", "notice-email-confirmed");
+  const query = { ...route.query };
+  delete query.emailVerified;
+  void router.replace({ query });
+});
 const licenseNotice = computed<{
   kind: LicenseBannerKind;
   date: string;
@@ -144,6 +154,10 @@ const barEnvironmentId = computed(() =>
         :now="shell.now.value"
         :keys-to="keysTo"
         @refresh-environments="shell.refreshEnvironments()"
+      />
+      <VerifyBanner
+        v-if="session?.user.emailVerified === false"
+        :email="session.user.email"
       />
       <LicenseBanner
         v-if="licenseNotice"

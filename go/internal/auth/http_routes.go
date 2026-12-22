@@ -50,9 +50,12 @@ func RegisterRoutes(a *api.API, svc *Accounts, authn *Authenticator, cfg Config)
 	wireAuth[signInSocialIn, socialStartOut](a, "signInWithProvider", http.MethodPost, "/sign-in/social", "Start a sign-in with Google or GitHub", bodyStatuses, rt.signInSocial)
 	get("/callback/{provider}", rt.socialCallback)
 	get("/error", rt.errorPage)
-	// Endpoints that stay closed whatever the sign-in methods: the account is created only by setup
-	// and join, and the reset and verification mails are not offered.
-	for _, path := range []string{"/sign-up/email", "/request-password-reset", "/reset-password", "/send-verification-email", "/verify-password"} {
+	wireAuth[requestPasswordResetIn, statusOut](a, "requestPasswordReset", http.MethodPost, "/request-password-reset", "Mail a link to set a new password", bodyStatuses, rt.requestPasswordReset)
+	wireAuth[resetPasswordIn, tokenOut](a, "resetPassword", http.MethodPost, "/reset-password", "Set a new password with a reset token and sign in", bodyStatuses, rt.resetPassword)
+	wireAuth[noBody, statusOut](a, "sendVerificationEmail", http.MethodPost, "/send-verification-email", "Mail a new link to confirm the email of the session", bodyStatuses, rt.sendVerificationEmail)
+	get("/verify-email", rt.verifyEmail)
+	// Endpoints that stay closed whatever the sign-in methods: the account is created only by setup and join.
+	for _, path := range []string{"/sign-up/email", "/verify-password"} {
 		post(path, notFound)
 	}
 	get("/reset-password/{token}", notFound)
@@ -266,8 +269,7 @@ func (rt *routes) changePassword(w http.ResponseWriter, r *http.Request) {
 		rt.fail(w, r, err)
 		return
 	}
-	rt.setCookies(w, rt.names.SessionCookies(rt.cfg.Secret, ns.Token, false))
-	httpserver.WriteJSON(w, http.StatusOK, tokenBody{ns.Token, userOf(ns.User)})
+	rt.answerNewSession(w, ns)
 }
 
 // sessionFailure answers a refused session: 401.

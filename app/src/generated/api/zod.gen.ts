@@ -2011,8 +2011,18 @@ export const zAuthProvidersBody = z.object({
     magicLink: z.boolean(),
     mail: z.boolean(),
     password: z.boolean(),
+    passwordReset: z.boolean(),
     setupAdminConfigured: z.boolean(),
     setupOpen: z.boolean()
+});
+
+export const zAuthRequestPasswordResetBody = z.object({
+    email: z.string().nullable()
+});
+
+export const zAuthResetPasswordBody = z.object({
+    newPassword: z.string().nullable(),
+    token: z.string().nullable()
 });
 
 export const zAuthSessionJson = z.object({
@@ -3824,6 +3834,16 @@ export const zUpdateMemberRoleBody = zOrganizationsMemberChangeBody;
 export const zUpdateMemberRoleResponse = zOrganizationsMemberJson;
 
 export const zGetPasswordStatusResponse = zAuthPasswordStatusBody;
+
+export const zRequestPasswordResetBody = zAuthRequestPasswordResetBody;
+
+export const zRequestPasswordResetResponse = zAuthStatusBody;
+
+export const zResetPasswordBody = zAuthResetPasswordBody;
+
+export const zResetPasswordResponse = zAuthTokenBody;
+
+export const zSendVerificationEmailResponse = zAuthStatusBody;
 
 export const zGetSessionResponse = zAuthSessionBody.nullable();
 
