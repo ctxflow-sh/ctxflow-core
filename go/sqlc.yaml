@@ -232,3 +232,10 @@ sql:
         <<: *gogen
         package: runs
         out: internal/platform/runs
+  - <<: *module
+    queries: internal/evals/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: evals
+        out: internal/evals

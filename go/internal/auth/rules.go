@@ -43,6 +43,7 @@ var (
 		"project":      {"read"},
 		"environment":  {"read"},
 		"apiKey":       {"read"},
+		"score":        {"read"},
 	}
 	adminStatements = statements{
 		"organization": {"update"},
@@ -51,12 +52,15 @@ var (
 		"project":      {"create", "read", "update", "delete", "export", "erase"},
 		"environment":  {"create", "read", "update", "delete"},
 		"apiKey":       {"create", "read", "revoke"},
+		"score":        {"read", "annotate", "configure"},
 	}
 	ownerStatements = withResource(adminStatements, "organization", "update", "delete")
-	// A member reads everything, creates environments and manages API keys.
+	// A member reads everything, creates environments, manages API keys and annotates.
 	memberStatements = withResource(
-		withResource(viewerStatements, "environment", "create", "read"),
-		"apiKey", "create", "read", "revoke")
+		withResource(
+			withResource(viewerStatements, "environment", "create", "read"),
+			"apiKey", "create", "read", "revoke"),
+		"score", "read", "annotate")
 )
 
 // withResource returns a copy of s where resource allows actions.
