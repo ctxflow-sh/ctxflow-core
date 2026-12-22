@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"regexp"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/egress"
 )
 
 const fetchTimeout = 5 * time.Second
@@ -33,11 +35,11 @@ func NewFetcher() Fetcher {
 		}
 		ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 		defer cancel()
-		addr, err := publicAddress(ctx, u)
+		addrs, err := egress.Resolve(ctx, u.Hostname(), egress.PublicAddr)
 		if err != nil {
 			return nil, 0, fetchError(kind.failure())
 		}
-		res, err := pinnedGet(ctx, u, addr)
+		res, err := pinnedGet(ctx, u, addrs[0])
 		if err != nil {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				return nil, 0, fetchError(kind.timeout())
@@ -156,25 +158,4 @@ func keysBody(res *http.Response) ([]byte, error) {
 		return nil, fetchError("JWKS response exceeds 64 KiB")
 	}
 	return body, nil
-}
-
-// publicAddress resolves the host once and returns an address, refusing the host when any answer is not public.
-func publicAddress(ctx context.Context, u *url.URL) (netip.Addr, error) {
-	host := u.Hostname()
-	if ip, err := netip.ParseAddr(host); err == nil {
-		if !PublicAddr(ip) {
-			return netip.Addr{}, errors.New("the host is not a public address")
-		}
-		return ip, nil
-	}
-	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil || len(addrs) == 0 {
-		return netip.Addr{}, fmt.Errorf("the host does not resolve: %w", err)
-	}
-	for _, a := range addrs {
-		if !PublicAddr(a) {
-			return netip.Addr{}, errors.New("the host resolves to a non-public address")
-		}
-	}
-	return addrs[0], nil
 }

@@ -51,6 +51,9 @@ type Serve struct {
 	DBStatementTimeout string `env:"CTXFLOW_DB_STATEMENT_TIMEOUT"`
 	// SPADir is a directory with the built web app; empty serves the copy embedded in the binary.
 	SPADir string `env:"CTXFLOW_SPA_DIR"`
+	// AllowPrivateModelEndpoints ("1") lets a model endpoint of an OpenAI-compatible server be on a private or
+	// loopback address, such as a local model server.
+	AllowPrivateModelEndpoints string `env:"CTXFLOW_ALLOW_PRIVATE_MODEL_ENDPOINTS"`
 	// Host is the listen interface; empty means all interfaces.
 	Host string `env:"HOST"`
 	// Port is the listen port.
@@ -67,6 +70,9 @@ const maxJobsHistoryDays = 3650
 
 // JobsEnabled reports whether this process runs the background jobs.
 func (c Serve) JobsEnabled() bool { return c.Jobs != "off" }
+
+// PrivateModelEndpointsAllowed reports whether model endpoints may be on private addresses.
+func (c Serve) PrivateModelEndpointsAllowed() bool { return c.AllowPrivateModelEndpoints == "1" }
 
 // Sweep is the configuration of the sweep command.
 type Sweep struct {
