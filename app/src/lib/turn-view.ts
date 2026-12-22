@@ -629,6 +629,11 @@ export function callSpanRef(row: CallRow): string | null {
 export const RETRIEVAL_NOT_MEASURED =
   "Retrieval is not measured here. It needs the retrieval spans of the agent.";
 
+/** An item with neither an id nor a text hash: it matches nothing and the server does not count it. */
+export function isUnidentified(item: { ref: string }): boolean {
+  return item.ref.startsWith("unverifiable:");
+}
+
 /** What two items match by. */
 function itemKeyOf(r: ChunkRow): string {
   return `${r.item.kind}:${r.item.ref}`;
@@ -683,6 +688,8 @@ export interface SelectionTrail {
   kept: RowGroup[];
   /** Nothing was delivered at all; a list that is only empty here says nothing. */
   nothingDelivered: boolean;
+  /** Why a search shows more items than are counted; null when every item can be identified. */
+  uncounted: string | null;
   /** "Only the first 200 delivered chunks are listed."; null when the list is whole. */
   keptTruncated: string | null;
   /** The steps, the last one first: the nearest to what was delivered. */
@@ -871,7 +878,11 @@ function otherStop(turn: TurnDetail, searches: CallRow[]): TrailStop[] {
           },
         ];
   }
-  const seen = new Set(searches.flatMap((c) => c.chunks.map(itemKeyOf)));
+  const seen = new Set(
+    searches.flatMap((c) =>
+      c.chunks.filter((r) => !isUnidentified(r.item)).map(itemKeyOf),
+    ),
+  );
   const others = turn.retrievedItems - seen.size;
   if (others <= 0 || searches.some((c) => c.truncated)) return [];
   return [
@@ -941,6 +952,17 @@ function trailHeading(
     : `${delivered} of ${retrieved} retrieved ${nounOf(items, retrieved)}`;
 }
 
+/** "1 chunk has no id and no text, so it is not counted." */
+function uncountedNote(searches: CallRow[]): string | null {
+  const items = searches
+    .flatMap((c) => c.chunks.map((r) => r.item))
+    .filter(isUnidentified);
+  if (items.length === 0) return null;
+  const has = items.length === 1 ? "has" : "have";
+  const is = items.length === 1 ? "it is" : "they are";
+  return `${items.length} ${nounOf(items, items.length)} ${has} no id and no text, so ${is} not counted.`;
+}
+
 /** The trail of a turn with selection steps; null for a turn without them, which reads as before. */
 export function selectionTrail(
   turn: TurnDetail,
@@ -981,6 +1003,7 @@ export function selectionTrail(
     },
     kept: groupByCall(turn.delivered.map((i) => placed(i, context))),
     nothingDelivered: delivered === 0,
+    uncounted: uncountedNote(searches),
     keptTruncated: turn.deliveredTruncated
       ? `Only the first ${turn.delivered.length} delivered ${nounOf(turn.delivered, turn.delivered.length)} are listed.`
       : null,

@@ -87,7 +87,11 @@ const stops = computed(() => [
       </li>
     </ol>
 
-    <div id="context-list" data-testid="delivered-list">
+    <div
+      id="context-list"
+      class="[&>ol+ol]:-mt-px"
+      data-testid="delivered-list"
+    >
       <ChunkRows
         v-for="(g, i) in trail.kept"
         :key="i"
@@ -103,6 +107,13 @@ const stops = computed(() => [
         data-testid="delivered-truncated"
       >
         {{ trail.keptTruncated }}
+      </p>
+      <p
+        v-if="trail.uncounted"
+        class="border-b border-border px-3.5 py-2 text-xs text-muted-foreground"
+        data-testid="uncounted-items"
+      >
+        {{ trail.uncounted }}
       </p>
       <p
         v-if="trail.nothingDelivered"
