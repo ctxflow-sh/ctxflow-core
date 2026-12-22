@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ReadIDs are the ids a read case is built from. The cases of another organization reuse the shape with its own ids.
@@ -91,6 +92,13 @@ func ranged(args map[string]string) map[string]string {
 	return args
 }
 
+// scoreFrom and scoreTo are a window around the run: a score is dated by the server when it is written, and the answers
+// of two calls are only equal with both ends given.
+var (
+	scoreFrom = time.Now().UTC().Add(-24 * time.Hour).Format(time.RFC3339)
+	scoreTo   = time.Now().UTC().Add(48 * time.Hour).Format(time.RFC3339)
+)
+
 // ReadCases is every read procedure of the API under the active organization, with the ids of ids. The reads that
 // other blocks own are not here: invitation preview, deleted lists and delete impacts, credentials, license, OAuth,
 // demo agent, instance reads. searchEndUser is a POST read.
@@ -156,6 +164,10 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listCatalogChunks", "/projects/{projectId}/catalog/chunks", true,
 			map[string]string{"projectId": ids.ProjectID, "source": "doc://a"}),
 		get("listScoreConfigs", "/projects/{projectId}/score-configs", true, map[string]string{"projectId": ids.ProjectID}),
+		get("listScores", "/projects/{projectId}/environments/{environmentId}/scores", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "from", scoreFrom, "to", scoreTo)),
+		get("getScoreSummary", "/projects/{projectId}/environments/{environmentId}/scores/summary", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "from", scoreFrom, "to", scoreTo)),
 		adminOnly(get("listEndUserErasures", "/projects/{projectId}/end-users/erasures", false, map[string]string{"projectId": ids.ProjectID})),
 		{
 			OperationID: "searchEndUser", Method: http.MethodPost, Template: "/projects/{projectId}/end-users/search",
@@ -202,6 +214,10 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	// a score field, so that the read of the fields answers rows: the seeded project is inserted by SQL and has none
 	API(t, s, owner, http.MethodPost, ProjectsPath+"/"+chunkEnv.ProjectID+"/score-configs",
 		map[string]any{"name": "rating", "valueType": "like"}).RequireStatus(t, http.StatusOK)
+	// a score on turn T2, so that the score reads answer rows
+	API(t, s, owner, http.MethodPost, ProjectsPath+"/"+chunkEnv.ProjectID+"/environments/"+chunkEnv.EnvironmentID+"/scores",
+		map[string]any{"traceId": ScenarioTraceID(chunkT2.n), "scores": []any{map[string]any{"field": "rating", "like": true}}}).
+		RequireStatus(t, http.StatusOK)
 	// a verification that ended, for the reads of verifications: it ends before any test takes a snapshot
 	started := DecodeVerification(t, StartVerification(t, s, owner, chunkEnv.EnvironmentID), http.StatusAccepted)
 	verification, _ := WaitVerification(t, s, owner, chunkEnv.EnvironmentID, started.ID)
