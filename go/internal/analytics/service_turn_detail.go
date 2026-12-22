@@ -104,7 +104,11 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	for _, c := range read.Calls {
 		calls = append(calls, view.Trace.ByID[c.ID])
 	}
-	delivery, err := loadDelivery(ctx, tx, env, in)
+	items, err := loadItems(ctx, tx, env, calls, maxItemsPerCall+1)
+	if err != nil {
+		return TurnDetail{}, err
+	}
+	delivery, err := loadDelivery(ctx, tx, env, in, calls, items)
 	if err != nil {
 		return TurnDetail{}, err
 	}
@@ -120,7 +124,6 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	items := delivery.contextRows(calls)
 	views, selections, err := turnItemViews(ctx, tx, env, view, read.Calls, items, delivery)
 	if err != nil {
 		return TurnDetail{}, err
@@ -144,7 +147,7 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: nonNilTransport(read.ModelTransport),
 		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable, Selections: selections,
 	}
-	detail.RetrievedItems, detail.DeliveredItems = turnItemTotals(delivery.spans, delivery.result, delivery.inTurn)
+	detail.RetrievedItems, detail.DeliveredItems = turnItemTotals(delivery.spans, delivery.result)
 	return detail, nil
 }
 

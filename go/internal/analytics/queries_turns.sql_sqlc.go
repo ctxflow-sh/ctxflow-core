@@ -1177,6 +1177,130 @@ func (q *Queries) IssueCountStale(ctx context.Context, arg IssueCountStaleParams
 	return n, err
 }
 
+const itemKeys = `-- name: ItemKeys :many
+SELECT d.span_id, d.rank, d.item_ref, d.kind, d.text_hash, d.dropped
+FROM span_document d
+WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
+  AND d.span_id = ANY($4::bigint[])
+ORDER BY d.span_id, d.rank
+`
+
+type ItemKeysParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SpanIds       []int64
+}
+
+type ItemKeysRow struct {
+	SpanID   int64
+	Rank     int32
+	ItemRef  string
+	Kind     string
+	TextHash *string
+	Dropped  bool
+}
+
+// What the delivery rule reads of every item row of these spans (span row ids of one turn), the left-out ones included.
+func (q *Queries) ItemKeys(ctx context.Context, arg ItemKeysParams) ([]ItemKeysRow, error) {
+	rows, err := q.db.Query(ctx, itemKeys,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SpanIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ItemKeysRow
+	for rows.Next() {
+		var i ItemKeysRow
+		if err := rows.Scan(
+			&i.SpanID,
+			&i.Rank,
+			&i.ItemRef,
+			&i.Kind,
+			&i.TextHash,
+			&i.Dropped,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const itemsAt = `-- name: ItemsAt :many
+SELECT d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash, d.declared, d.verifiable, d.identified
+FROM span_document d
+WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
+  AND d.span_id = ANY($4::bigint[])
+  AND (d.span_id, d.rank) IN (SELECT unnest($4::bigint[]), unnest($5::int[]))
+`
+
+type ItemsAtParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SpanIds       []int64
+	Ranks         []int32
+}
+
+type ItemsAtRow struct {
+	SpanID      int64
+	Rank        int32
+	ItemRef     string
+	Score       *float64
+	Kind        string
+	ContentHash *string
+	TextHash    *string
+	Declared    []byte
+	Verifiable  bool
+	Identified  bool
+}
+
+// The item rows at these positions (a span row id and a rank each): the ones a page shows and CallItems does not read.
+func (q *Queries) ItemsAt(ctx context.Context, arg ItemsAtParams) ([]ItemsAtRow, error) {
+	rows, err := q.db.Query(ctx, itemsAt,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SpanIds,
+		arg.Ranks,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ItemsAtRow
+	for rows.Next() {
+		var i ItemsAtRow
+		if err := rows.Scan(
+			&i.SpanID,
+			&i.Rank,
+			&i.ItemRef,
+			&i.Score,
+			&i.Kind,
+			&i.ContentHash,
+			&i.TextHash,
+			&i.Declared,
+			&i.Verifiable,
+			&i.Identified,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pipelineRunName = `-- name: PipelineRunName :one
 SELECT s.pipeline_name::text AS name
 FROM span s
@@ -1310,73 +1434,6 @@ func (q *Queries) ResolveConversationRef(ctx context.Context, arg ResolveConvers
 	var conversation_key string
 	err := row.Scan(&conversation_key)
 	return conversation_key, err
-}
-
-const spanItems = `-- name: SpanItems :many
-SELECT d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash, d.declared, d.verifiable, d.identified, d.dropped
-FROM span_document d
-WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
-  AND d.span_id = ANY($4::bigint[])
-ORDER BY d.span_id, d.rank
-`
-
-type SpanItemsParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	SpanIds       []int64
-}
-
-type SpanItemsRow struct {
-	SpanID      int64
-	Rank        int32
-	ItemRef     string
-	Score       *float64
-	Kind        string
-	ContentHash *string
-	TextHash    *string
-	Declared    []byte
-	Verifiable  bool
-	Identified  bool
-	Dropped     bool
-}
-
-// Every item row of these spans (span row ids of one trace), the ones a selection step left out included, by rank.
-func (q *Queries) SpanItems(ctx context.Context, arg SpanItemsParams) ([]SpanItemsRow, error) {
-	rows, err := q.db.Query(ctx, spanItems,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.SpanIds,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []SpanItemsRow
-	for rows.Next() {
-		var i SpanItemsRow
-		if err := rows.Scan(
-			&i.SpanID,
-			&i.Rank,
-			&i.ItemRef,
-			&i.Score,
-			&i.Kind,
-			&i.ContentHash,
-			&i.TextHash,
-			&i.Declared,
-			&i.Verifiable,
-			&i.Identified,
-			&i.Dropped,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const textFallbackRows = `-- name: TextFallbackRows :many

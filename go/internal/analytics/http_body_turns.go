@@ -143,8 +143,8 @@ type ItemLineageBody struct {
 
 // DeliveryBody says whether an item came out at the end of the trace.
 type DeliveryBody struct {
-	State string `json:"state" enum:"delivered,discarded" doc:"delivered: at least one output that holds the item was not received by a later selection step. discarded: a selection step left it out. It does not say what the model did with the item, or whether it is in the prompt."`
-	By    string `json:"by,omitempty" doc:"Span id of the last selection step that received a discarded item."`
+	State string `json:"state" enum:"delivered,discarded" doc:"delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt."`
+	By    string `json:"by,omitempty" doc:"Span id of the last selection step that received a discarded item; it is one of selections."`
 	Basis string `json:"basis,omitempty" enum:"declared,inferred" doc:"Whether that step declared what it received, or it was inferred from what it kept."`
 }
 
@@ -174,7 +174,7 @@ type SelectionBody struct {
 	Basis              string            `json:"basis" enum:"declared,inferred,unknown" doc:"How what the step received is known. declared: it said it. inferred: worked out from what it kept, for at least one earlier output. unknown: it failed, did not say what it kept, or did not say what it received and no earlier output shares an item with what it kept; it leaves nothing out. An item in the discarded list of a step can still be delivered through another output."`
 	Received           *int32            `json:"received" nullable:"true" doc:"Distinct items the step said it received."`
 	Kept               int               `json:"kept" doc:"Distinct items the step passed on; they are the context items of its tool call."`
-	Discarded          []ContextItemBody `json:"discarded" doc:"Items the step left out. A discarded entry of a step can still be delivered through another output: its delivery says so."`
+	Discarded          []ContextItemBody `json:"discarded" doc:"Items the step received and did not pass on. A discarded entry of a step can still be delivered through another output: its delivery says so."`
 	DiscardedTruncated bool              `json:"discardedTruncated"`
 	UnsureOrigins      []string          `json:"unsureOrigins" doc:"Span ids of earlier outputs that share no item with what an inferred step kept, so it cannot be said whether it received them."`
 }
@@ -250,7 +250,7 @@ type TurnDetailBody struct {
 	Omissions           []OmissionBody                        `json:"omissions"`
 	UnavailableOmission []UnavailableOmissionKind             `json:"unavailableOmissions"`
 	Selections          []SelectionBody                       `json:"selections" doc:"The selection steps of the turn, in time order."`
-	RetrievedItems      int                                   `json:"retrievedItems" doc:"Distinct items returned by the retrievals and reads of the turn, plus the ones a step declared it received that none returned."`
+	RetrievedItems      int                                   `json:"retrievedItems" doc:"Distinct items returned by the retrievals and reads of the turn, plus the ones a step declared it received that none of them returned."`
 	DeliveredItems      int                                   `json:"deliveredItems" doc:"How many of retrievedItems are delivered."`
 }
 

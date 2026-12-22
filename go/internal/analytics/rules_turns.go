@@ -313,8 +313,6 @@ type ItemRow struct {
 	Declared    map[string]string
 	Verifiable  bool
 	Identified  bool
-	// Dropped is an item a selection step received and did not pass on.
-	Dropped bool
 }
 
 const declaredSourceID = "ctxflow.source_id"

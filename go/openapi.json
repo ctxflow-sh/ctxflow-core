@@ -1838,11 +1838,11 @@
             "type": "string"
           },
           "by": {
-            "description": "Span id of the last selection step that received a discarded item.",
+            "description": "Span id of the last selection step that received a discarded item; it is one of selections.",
             "type": "string"
           },
           "state": {
-            "description": "delivered: at least one output that holds the item was not received by a later selection step. discarded: a selection step left it out. It does not say what the model did with the item, or whether it is in the prompt.",
+            "description": "delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt.",
             "enum": [
               "delivered",
               "discarded"
@@ -7306,7 +7306,7 @@
             "type": "string"
           },
           "discarded": {
-            "description": "Items the step left out. A discarded entry of a step can still be delivered through another output: its delivery says so.",
+            "description": "Items the step received and did not pass on. A discarded entry of a step can still be delivered through another output: its delivery says so.",
             "items": {
               "$ref": "#/components/schemas/AnalyticsContextItemBody"
             },
@@ -8689,7 +8689,7 @@
             "type": "string"
           },
           "retrievedItems": {
-            "description": "Distinct items returned by the retrievals and reads of the turn, plus the ones a step declared it received that none returned.",
+            "description": "Distinct items returned by the retrievals and reads of the turn, plus the ones a step declared it received that none of them returned.",
             "type": "integer"
           },
           "selections": {

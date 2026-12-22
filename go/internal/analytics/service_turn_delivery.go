@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
@@ -27,10 +28,9 @@ type SelectionView struct {
 	UnsureOrigins      []string
 }
 
-// turnDelivery is the delivery of the trace of a turn, with the rows it was computed from.
+// turnDelivery is the delivery of a turn, with the spans it was computed from.
 type turnDelivery struct {
 	in     turnCallInput
-	rows   map[string][]ItemRow
 	spans  []deliverySpan
 	result deliveryResult
 }
@@ -39,75 +39,70 @@ func isSelectionStep(s *DetailSpan) bool {
 	return s.ToolKind != nil && (*s.ToolKind == semconv.ToolKindRerank || *s.ToolKind == semconv.ToolKindSelect)
 }
 
-// loadDelivery reads the items of the tool spans of the trace and applies the rule. Without a selection step nothing can
-// be left out, so only the spans of the turn are read.
-func loadDelivery(ctx context.Context, tx db.TenantTx, env db.Environment, in turnCallInput) (turnDelivery, error) {
-	var all, own []*DetailSpan
-	hasStep := false
-	for i := range in.trace.Spans {
-		s := &in.trace.Spans[i]
-		if s.ToolKind == nil {
-			continue
+// loadDelivery applies the rule to the tool spans of the turn (the calls). A turn without a selection step whose calls
+// all show their items whole needs no further read: items are the rows already read.
+func loadDelivery(ctx context.Context, tx db.TenantTx, env db.Environment, in turnCallInput, calls []*DetailSpan, items map[string][]ItemRow) (turnDelivery, error) {
+	needsKeys := slices.ContainsFunc(calls, func(s *DetailSpan) bool { return isSelectionStep(s) || len(items[s.SpanID]) > maxItemsPerCall })
+	var keys map[string][]deliveryRow
+	if needsKeys {
+		var err error
+		if keys, err = loadItemKeys(ctx, tx, env, calls); err != nil {
+			return turnDelivery{}, err
 		}
-		hasStep = hasStep || isSelectionStep(s)
-		all = append(all, s)
-		if in.inTurn(s) {
-			own = append(own, s)
-		}
+	} else {
+		keys = keysOfItems(items)
 	}
-	if !hasStep {
-		all = own
-	}
-	rows, err := loadSpanItems(ctx, tx, env, all)
-	if err != nil {
-		return turnDelivery{}, err
-	}
-	out := turnDelivery{in: in, rows: rows, spans: make([]deliverySpan, len(all))}
-	for i, s := range all {
-		out.spans[i] = deliverySpanOf(s, rows[s.SpanID])
+	out := turnDelivery{in: in, spans: make([]deliverySpan, len(calls))}
+	for i, s := range calls {
+		out.spans[i] = deliverySpanOf(s, keys[s.SpanID])
 	}
 	out.result = deliveryOf(out.spans)
 	return out, nil
 }
 
-func deliverySpanOf(s *DetailSpan, rows []ItemRow) deliverySpan {
-	out := deliverySpan{
-		SpanID: s.SpanID, StartedAt: s.StartedAt, EndedAt: s.EndedAt, Step: isSelectionStep(s), Failed: callFailed(s),
-		Received: s.SelectionReceived, Rows: make([]deliveryRow, len(rows)),
-	}
-	for i, r := range rows {
-		out.Rows[i] = deliveryRow{Key: itemKey{Kind: r.Kind, Ref: r.ItemRef}, Dropped: r.Dropped}
-	}
-	return out
-}
-
-func (d turnDelivery) inTurn(spanID string) bool {
-	s := d.in.trace.ByID[spanID]
-	return s != nil && d.in.inTurn(s)
-}
-
-// contextRows are the items each call passed on, one more than a call shows so that a cut list is known.
-func (d turnDelivery) contextRows(calls []*DetailSpan) map[string][]ItemRow {
-	out := map[string][]ItemRow{}
-	for _, c := range calls {
-		for _, r := range d.rows[c.SpanID] {
-			if !r.Dropped && len(out[c.SpanID]) <= maxItemsPerCall {
-				out[c.SpanID] = append(out[c.SpanID], r)
-			}
+// keysOfItems are the delivery rows of items that were all passed on.
+func keysOfItems(items map[string][]ItemRow) map[string][]deliveryRow {
+	out := make(map[string][]deliveryRow, len(items))
+	for spanID, rows := range items {
+		for _, r := range rows {
+			out[spanID] = append(out[spanID], deliveryRow{Key: itemKey{Kind: r.Kind, Ref: r.ItemRef}, Rank: r.Rank, TextHash: r.TextHash})
 		}
 	}
 	return out
 }
 
-// turnSteps are the outcomes of the selection steps of the turn, in time order.
-func (d turnDelivery) turnSteps() []stepOutcome {
-	var out []stepOutcome
-	for _, s := range d.result.Steps {
-		if d.inTurn(s.SpanID) {
-			out = append(out, s)
+func deliverySpanOf(s *DetailSpan, rows []deliveryRow) deliverySpan {
+	return deliverySpan{
+		SpanID: s.SpanID, Seq: s.Seq, StartedAt: s.StartedAt, EndedAt: s.EndedAt, Step: isSelectionStep(s), Failed: callFailed(s),
+		Received: s.SelectionReceived, Rows: rows,
+	}
+}
+
+// position is where the row a discarded item is described by is stored.
+func (d turnDelivery) position(at rowRef) itemPosition {
+	i := slices.IndexFunc(d.spans, func(s deliverySpan) bool { return s.SpanID == at.SpanID })
+	return itemPosition{SpanRowID: d.in.trace.ByID[at.SpanID].ID, Rank: d.spans[i].Rows[at.Row].Rank}
+}
+
+// discardedItems are the items the steps left out (the first maxItemsPerCall of each), step by step.
+func (d turnDelivery) discardedItems(ctx context.Context, tx db.TenantTx, env db.Environment) ([]flatItem, error) {
+	var sources []rowRef
+	var at []itemPosition
+	for _, step := range d.result.Steps {
+		for _, item := range step.Discarded[:min(len(step.Discarded), maxItemsPerCall)] {
+			sources = append(sources, item.Source)
+			at = append(at, d.position(item.Source))
 		}
 	}
-	return out
+	rows, err := loadItemsAt(ctx, tx, env, at)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]flatItem, len(at))
+	for i, p := range at {
+		out[i] = flatItem{ToolCall{ID: sources[i].SpanID}, rows[p]}
+	}
+	return out, nil
 }
 
 // turnItemViews are the items of each call (by call id) and the selection steps of the turn with what they left out. The
@@ -115,14 +110,11 @@ func (d turnDelivery) turnSteps() []stepOutcome {
 func turnItemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, calls []ToolCall, items map[string][]ItemRow, delivery turnDelivery) (map[string][]ContextItemView, []SelectionView, error) {
 	flat := shownItems(calls, items)
 	passedOn := len(flat)
-	steps := delivery.turnSteps()
-	for _, step := range steps {
-		for _, item := range step.Discarded[:min(len(step.Discarded), maxItemsPerCall)] {
-			source := item.Source
-			flat = append(flat, flatItem{ToolCall{ID: source.SpanID}, delivery.rows[source.SpanID][source.Row]})
-		}
+	left, err := delivery.discardedItems(ctx, tx, env)
+	if err != nil {
+		return nil, nil, err
 	}
-	views, err := viewsOfItems(ctx, tx, env, view, flat, delivery.result)
+	views, err := viewsOfItems(ctx, tx, env, view, append(flat, left...), delivery.result)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -130,9 +122,9 @@ func turnItemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	for i, f := range flat[:passedOn] {
 		byCall[f.call.ID] = append(byCall[f.call.ID], views[i])
 	}
-	selections := make([]SelectionView, len(steps))
+	selections := make([]SelectionView, len(delivery.result.Steps))
 	rest := views[passedOn:]
-	for i, step := range steps {
+	for i, step := range delivery.result.Steps {
 		shown := min(len(step.Discarded), maxItemsPerCall)
 		selections[i] = selectionViewOf(env.EnvironmentID, delivery.in.trace.ByID[step.SpanID], step)
 		selections[i].Discarded, rest = rest[:shown:shown], rest[shown:]

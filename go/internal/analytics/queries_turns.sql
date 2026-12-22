@@ -29,13 +29,21 @@ FROM (
 WHERE x.pos <= @per_call::int
 ORDER BY x.span_id, x.rank;
 
--- name: SpanItems :many
--- Every item row of these spans (span row ids of one trace), the ones a selection step left out included, by rank.
-SELECT d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash, d.declared, d.verifiable, d.identified, d.dropped
+-- name: ItemKeys :many
+-- What the delivery rule reads of every item row of these spans (span row ids of one turn), the left-out ones included.
+SELECT d.span_id, d.rank, d.item_ref, d.kind, d.text_hash, d.dropped
 FROM span_document d
 WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
   AND d.span_id = ANY(@span_ids::bigint[])
 ORDER BY d.span_id, d.rank;
+
+-- name: ItemsAt :many
+-- The item rows at these positions (a span row id and a rank each): the ones a page shows and CallItems does not read.
+SELECT d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash, d.declared, d.verifiable, d.identified
+FROM span_document d
+WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
+  AND d.span_id = ANY(@span_ids::bigint[])
+  AND (d.span_id, d.rank) IN (SELECT unnest(@span_ids::bigint[]), unnest(@ranks::int[]));
 
 -- name: ConversationCandidates :many
 -- The candidate conversations of the filters, newest first start first: the spans of each key group by key (index
