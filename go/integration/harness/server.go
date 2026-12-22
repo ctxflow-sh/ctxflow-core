@@ -417,14 +417,11 @@ func drain(r io.ReadCloser) { _, _ = io.Copy(io.Discard, r); _ = r.Close() }
 // returns its standard output. It fails the test when the command fails.
 func (s *Server) cli(t testing.TB, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(context.Background(), testBinary)
-	cmd.Args = append(cmd.Args, args...)
-	cmd.Env = serverEnv(newConfig(nil), s.Port)
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("ctxflow %s: %v\n%s", strings.Join(args, " "), err, out)
+	res := runCLI(t, newConfig(nil), s.Port, args...)
+	if res.ExitCode != 0 {
+		t.Fatalf("ctxflow %s: exit %d\n%s%s", strings.Join(args, " "), res.ExitCode, res.Stdout, res.Stderr)
 	}
-	return string(out)
+	return res.Stdout
 }
 
 // OAuthClient runs `ctxflow oauth-client <args>` as an operator does and returns its standard output.
@@ -450,9 +447,15 @@ type CLIResult struct {
 // does, and returns the outcome whatever the exit code. It fails the test only when the process cannot run.
 func (s *Server) CLIAsServer(t testing.TB, args ...string) CLIResult {
 	t.Helper()
+	return runCLI(t, s.cfg, s.Port, args...)
+}
+
+// runCLI is the one way to launch the binary for a command: it runs it with the environment of cfg on port.
+func runCLI(t testing.TB, cfg *serverConfig, port int, args ...string) CLIResult {
+	t.Helper()
 	cmd := exec.CommandContext(context.Background(), testBinary)
 	cmd.Args = append(cmd.Args, args...)
-	cmd.Env = serverEnv(s.cfg, s.Port)
+	cmd.Env = serverEnv(cfg, port)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
