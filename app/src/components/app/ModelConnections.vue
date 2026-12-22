@@ -45,6 +45,14 @@ async function done(message: string): Promise<void> {
 /** The add and replace-key dialog: closed, adding (`null`) or replacing the key of a connection. */
 const dialogOpen = ref(false);
 const editing = ref<Connection | null>(null);
+/** How many times the key of a connection was replaced here: each time, its last test result no longer holds. */
+const keyRevisions = ref<Record<string, number>>({});
+function saved(message: string): Promise<void> {
+  const id = editing.value?.id;
+  if (id !== undefined)
+    keyRevisions.value[id] = (keyRevisions.value[id] ?? 0) + 1;
+  return done(message);
+}
 function openDialog(connection: Connection | null): void {
   notice.value = "";
   editing.value = connection;
@@ -108,8 +116,8 @@ function restoreFocus(event: Event): void {
     </template>
 
     <p class="border-b border-border px-3.5 py-2 text-sm text-muted-foreground">
-      Judges call a model with these keys, and your provider bills you. A key is
-      encrypted and is never shown again.
+      ctxflow calls a model with these keys, and your provider bills you. A key
+      is encrypted and is never shown again.
       <span v-if="!canConfigure" data-testid="llm-connections-readonly">{{
         OWNER_OR_ADMIN_ONLY
       }}</span>
@@ -142,7 +150,7 @@ function restoreFocus(event: Event): void {
         data-testid="llm-connections-empty"
       >
         No model connection yet.<template v-if="canConfigure">
-          Add one with your API key so that a judge can call a model.</template
+          Add one with your API key so that ctxflow can call a model.</template
         >
       </p>
       <ul v-else class="divide-y divide-border border-b border-border">
@@ -151,6 +159,7 @@ function restoreFocus(event: Event): void {
           :key="connection.id"
           :project-id="projectId"
           :connection="connection"
+          :key-revision="keyRevisions[connection.id] ?? 0"
           :can-configure="canConfigure"
           :now="now"
           @replace-key="openDialog(connection)"
@@ -163,7 +172,7 @@ function restoreFocus(event: Event): void {
       v-model:open="dialogOpen"
       :project-id="projectId"
       :connection="editing"
-      @saved="done"
+      @saved="saved"
     />
 
     <ConfirmDialog

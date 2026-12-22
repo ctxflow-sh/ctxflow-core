@@ -186,7 +186,7 @@ func endpoint(cfg Config) (string, egress.Policy, error) {
 func compatibleEndpoint(cfg Config) (string, egress.Policy, error) {
 	// The URL is left out of the errors: it may hold a secret.
 	u, err := url.Parse(strings.TrimSpace(cfg.BaseURL))
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return "", nil, fmt.Errorf("the base URL must be an absolute URL without credentials, query or fragment: %w", ErrRejected)
 	}
 	if u.Scheme != "https" && (u.Scheme != "http" || !cfg.AllowPrivate) {

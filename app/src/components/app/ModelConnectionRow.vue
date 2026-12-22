@@ -18,6 +18,8 @@ const props = defineProps<{
   projectId: string;
   connection: Connection;
   canConfigure: boolean;
+  /** Changes when the key is replaced, also when the shown characters stay the same. */
+  keyRevision: number;
   /** The client clock; null before it is read. */
   now: number | null;
 }>();
@@ -31,7 +33,11 @@ function runTest(): void {
 }
 // A result is about the key that was tested.
 watch(
-  () => [props.connection.keyState, props.connection.keyLast4],
+  () => [
+    props.keyRevision,
+    props.connection.keyState,
+    props.connection.keyLast4,
+  ],
   () => test.reset(),
 );
 
