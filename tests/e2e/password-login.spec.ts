@@ -50,8 +50,6 @@ test("login: a wrong password shows one banner, the right one signs in", async (
   page,
 }) => {
   await page.goto(`${server.baseUrl}/login`);
-  await expect(page.getByTestId("login-terms-checkbox")).toBeEnabled();
-  await page.getByTestId("login-terms-checkbox").click();
   await expect(page.getByTestId("login-magic-link-instead")).toBeVisible();
 
   const emailField = page.getByTestId("login-email");
