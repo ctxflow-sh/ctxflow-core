@@ -109,7 +109,8 @@ type itemDelivery struct {
 	Basis string
 }
 
-// deliveryResult is the outcome of the rule over one turn: the steps in time order and the state of every item that was
+// deliveryResult is the outcome of the rule over one turn: the steps in the order in which they were applied (a step
+// after those that precede it) and the state of every item that was
 // left out. An item that is absent is delivered.
 type deliveryResult struct {
 	Steps []stepOutcome
@@ -191,15 +192,9 @@ func precedes(p, s *deliverySpan) bool {
 // deliveryOf applies the rule to the spans of one turn (latest versions).
 func deliveryOf(spans []deliverySpan) deliveryResult {
 	run := newDeliveryRun(spans)
-	outcomes := map[string]stepOutcome{}
 	for _, s := range stepsInOrder(run.spans) {
-		outcomes[s.SpanID] = run.apply(s)
+		run.result.Steps = append(run.result.Steps, run.apply(s))
 		run.applied[s] = true
-	}
-	for _, s := range run.spans {
-		if s.Step {
-			run.result.Steps = append(run.result.Steps, outcomes[s.SpanID])
-		}
 	}
 	run.settle()
 	return run.result

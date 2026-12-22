@@ -249,7 +249,7 @@ type TurnDetailBody struct {
 	ModelTransport      []ModelTransport                      `json:"modelTransport"`
 	Omissions           []OmissionBody                        `json:"omissions"`
 	UnavailableOmission []UnavailableOmissionKind             `json:"unavailableOmissions"`
-	Selections          []SelectionBody                       `json:"selections" doc:"The selection steps of the turn, in time order."`
+	Selections          []SelectionBody                       `json:"selections" doc:"The selection steps of the turn, in the order in which they are applied: a step comes after the ones whose output it could receive, so of two nested steps the inner one is first. Start times alone do not give this order."`
 	RetrievedItems      int                                   `json:"retrievedItems" doc:"Distinct items returned by the retrievals and reads of the turn, plus the ones a step declared it received that none of them returned."`
 	DeliveredItems      int                                   `json:"deliveredItems" doc:"How many of retrievedItems are delivered."`
 }
