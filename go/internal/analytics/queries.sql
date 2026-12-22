@@ -38,19 +38,6 @@ SELECT
     AND EXISTS (SELECT 1 FROM span_artifact_ref r WHERE r.span_id = s.id
       AND r.artifact_kind = 'record' AND r.direction = 'output') LIMIT 1) AS source_reads_write;
 
--- name: PipelineWins :one
--- True when the environment has events of the pipeline (a chunk write or delete, or a source read): they win over
--- the observer's events.
-SELECT (
-  EXISTS (SELECT 1 FROM span_chunk c
-    CROSS JOIN LATERAL (SELECT 1 FROM span sp WHERE sp.id = c.span_id AND sp.received_at >= @received_floor AND sp.step_kind IN ('upsert', 'delete') LIMIT 1) x
-    WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id)
-  OR EXISTS (SELECT 1 FROM span_artifact_ref r
-    CROSS JOIN LATERAL (SELECT 1 FROM span sp WHERE sp.id = r.span_id AND sp.received_at >= @received_floor AND sp.step_kind = 'parse' LIMIT 1) x
-    WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id
-      AND r.artifact_kind = 'document' AND r.direction = 'output')
-)::boolean AS wins;
-
 -- name: DocumentEventKinds :one
 -- Whether the environment has document events (a source read or a document delete of an ingestion) and record events.
 SELECT

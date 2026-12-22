@@ -486,7 +486,7 @@ export const zAnalyticsFigureBodyFreshnessTrendUnavailable = z.object({
     value: z.null()
 });
 
-export const zAnalyticsFigureBodyIndexLagSummaryUnavailable = z.object({
+export const zAnalyticsFigureBodyIndexLagBodyUnavailable = z.object({
     docsPath: z.string().nullable(),
     reason: z.string(),
     status: z.literal('unavailable'),
@@ -642,33 +642,6 @@ export const zAnalyticsIgnoredAttributesSummary = z.object({
     total: z.int()
 });
 
-export const zAnalyticsIndexLagSummary = z.object({
-    medianSeconds: z.number().nullable(),
-    p95Seconds: z.number().nullable()
-});
-
-export const zAnalyticsFigureBodyIndexLagSummaryAvailable = z.object({
-    docsPath: z.null(),
-    reason: z.null(),
-    status: z.literal('available'),
-    unlockedBy: z.null(),
-    value: zAnalyticsIndexLagSummary
-});
-
-export const zAnalyticsFigureBodyIndexLagSummaryPartial = z.object({
-    docsPath: z.string().nullable(),
-    reason: z.string(),
-    status: z.literal('partial'),
-    unlockedBy: z.string().nullable(),
-    value: zAnalyticsIndexLagSummary
-});
-
-export const zAnalyticsFigureBodyIndexLagSummary = z.union([
-    zAnalyticsFigureBodyIndexLagSummaryAvailable,
-    zAnalyticsFigureBodyIndexLagSummaryPartial,
-    zAnalyticsFigureBodyIndexLagSummaryUnavailable
-]);
-
 export const zAnalyticsKeyLastRejection = z.object({
     at: z.iso.datetime(),
     keyId: z.string(),
@@ -707,9 +680,7 @@ export const zAnalyticsLagStats = z.object({
     maxS: z.number().nullable(),
     measured: z.int(),
     medianSeconds: z.number().nullable(),
-    p95Seconds: z.number().nullable(),
-    pending: zAnalyticsLagPending,
-    uncertaintyS: z.number()
+    p95Seconds: z.number().nullable()
 });
 
 export const zAnalyticsFigureBodyLagStatsAvailable = z.object({
@@ -732,6 +703,35 @@ export const zAnalyticsFigureBodyLagStats = z.union([
     zAnalyticsFigureBodyLagStatsAvailable,
     zAnalyticsFigureBodyLagStatsPartial,
     zAnalyticsFigureBodyLagStatsUnavailable
+]);
+
+export const zAnalyticsIndexLagBody = z.object({
+    fromChange: zAnalyticsFigureBodyLagStats,
+    fromRead: zAnalyticsFigureBodyLagStats,
+    initialLoad: z.int(),
+    pending: zAnalyticsLagPending
+});
+
+export const zAnalyticsFigureBodyIndexLagBodyAvailable = z.object({
+    docsPath: z.null(),
+    reason: z.null(),
+    status: z.literal('available'),
+    unlockedBy: z.null(),
+    value: zAnalyticsIndexLagBody
+});
+
+export const zAnalyticsFigureBodyIndexLagBodyPartial = z.object({
+    docsPath: z.string().nullable(),
+    reason: z.string(),
+    status: z.literal('partial'),
+    unlockedBy: z.string().nullable(),
+    value: zAnalyticsIndexLagBody
+});
+
+export const zAnalyticsFigureBodyIndexLagBody = z.union([
+    zAnalyticsFigureBodyIndexLagBodyAvailable,
+    zAnalyticsFigureBodyIndexLagBodyPartial,
+    zAnalyticsFigureBodyIndexLagBodyUnavailable
 ]);
 
 export const zAnalyticsLastReceivedBody = z.object({
@@ -1126,7 +1126,7 @@ export const zAnalyticsIndexHealthBody = z.object({
     daily: zAnalyticsFigureBodyDailyChanges,
     environmentId: z.string(),
     idStability: zAnalyticsFigureBodyListIdStabilityRowBody,
-    lag: zAnalyticsFigureBodyLagStats,
+    lag: zAnalyticsFigureBodyIndexLagBody,
     range: zAnalyticsAppliedRange
 });
 
@@ -1733,7 +1733,7 @@ export const zAnalyticsHealthBody = z.object({
     dataReceived: zAnalyticsDataReceived,
     environmentId: z.string(),
     failedRetrievals: zAnalyticsFigureBodyRatio,
-    indexLag: zAnalyticsFigureBodyIndexLagSummary,
+    indexLag: zAnalyticsFigureBodyIndexLagBody,
     lastTurnAt: z.string().nullable(),
     moreAttention: z.int(),
     notMeasured: z.array(zAnalyticsNotMeasured),

@@ -610,25 +610,25 @@ export type AnalyticsFigureBodyFreshnessTrendUnavailable = {
     value: null;
 };
 
-export type AnalyticsFigureBodyIndexLagSummary = AnalyticsFigureBodyIndexLagSummaryAvailable | AnalyticsFigureBodyIndexLagSummaryPartial | AnalyticsFigureBodyIndexLagSummaryUnavailable;
+export type AnalyticsFigureBodyIndexLagBody = AnalyticsFigureBodyIndexLagBodyAvailable | AnalyticsFigureBodyIndexLagBodyPartial | AnalyticsFigureBodyIndexLagBodyUnavailable;
 
-export type AnalyticsFigureBodyIndexLagSummaryAvailable = {
+export type AnalyticsFigureBodyIndexLagBodyAvailable = {
     docsPath: null;
     reason: null;
     status: 'available';
     unlockedBy: null;
-    value: AnalyticsIndexLagSummary;
+    value: AnalyticsIndexLagBody;
 };
 
-export type AnalyticsFigureBodyIndexLagSummaryPartial = {
+export type AnalyticsFigureBodyIndexLagBodyPartial = {
     docsPath: string | null;
     reason: string;
     status: 'partial';
     unlockedBy: string | null;
-    value: AnalyticsIndexLagSummary;
+    value: AnalyticsIndexLagBody;
 };
 
-export type AnalyticsFigureBodyIndexLagSummaryUnavailable = {
+export type AnalyticsFigureBodyIndexLagBodyUnavailable = {
     docsPath: string | null;
     reason: string;
     status: 'unavailable';
@@ -933,7 +933,7 @@ export type AnalyticsHealthBody = {
     dataReceived: AnalyticsDataReceived;
     environmentId: string;
     failedRetrievals: AnalyticsFigureBodyRatio;
-    indexLag: AnalyticsFigureBodyIndexLagSummary;
+    indexLag: AnalyticsFigureBodyIndexLagBody;
     lastTurnAt: string | null;
     moreAttention: number;
     notMeasured: Array<AnalyticsNotMeasured>;
@@ -1012,13 +1012,15 @@ export type AnalyticsIndexHealthBody = {
     daily: AnalyticsFigureBodyDailyChanges;
     environmentId: string;
     idStability: AnalyticsFigureBodyListIdStabilityRowBody;
-    lag: AnalyticsFigureBodyLagStats;
+    lag: AnalyticsFigureBodyIndexLagBody;
     range: AnalyticsAppliedRange;
 };
 
-export type AnalyticsIndexLagSummary = {
-    medianSeconds: number | null;
-    p95Seconds: number | null;
+export type AnalyticsIndexLagBody = {
+    fromChange: AnalyticsFigureBodyLagStats;
+    fromRead: AnalyticsFigureBodyLagStats;
+    initialLoad: number;
+    pending: AnalyticsLagPending;
 };
 
 export type AnalyticsIngestReceived = {
@@ -1078,8 +1080,6 @@ export type AnalyticsLagStats = {
     measured: number;
     medianSeconds: number | null;
     p95Seconds: number | null;
-    pending: AnalyticsLagPending;
-    uncertaintyS: number;
 };
 
 export type AnalyticsLastReceivedBody = {

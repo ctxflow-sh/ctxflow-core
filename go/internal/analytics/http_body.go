@@ -46,6 +46,25 @@ type IDStabilityRowBody struct {
 	Stability FigureBody[Ratio] `json:"stability"`
 }
 
+// IndexLagBody is the index lag: the two measures, never mixed.
+type IndexLagBody struct {
+	FromChange  FigureBody[LagStats] `json:"fromChange" doc:"From when the source changed (ctxflow.source_modified_at on its parse) to the first index write of the version."`
+	FromRead    FigureBody[LagStats] `json:"fromRead" doc:"Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. It does not say how long the source was out of date."`
+	InitialLoad int                  `json:"initialLoad" doc:"Changes made before the first write of their index; not in fromChange."`
+	Pending     LagPending           `json:"pending"`
+}
+
+func indexLagBody(f Figure[IndexLag]) FigureBody[IndexLagBody] {
+	out := FigureBody[IndexLagBody]{Status: f.Status, Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
+	if f.Value != nil {
+		v := *f.Value
+		out.Value = nullableOf(&IndexLagBody{
+			FromChange: figureBody(v.FromChange), FromRead: figureBody(v.FromRead), InitialLoad: v.InitialLoad, Pending: v.Pending,
+		})
+	}
+	return out
+}
+
 // IndexHealthBody is the response of the index health view.
 type IndexHealthBody struct {
 	EnvironmentID string                           `json:"environmentId"`
@@ -54,7 +73,7 @@ type IndexHealthBody struct {
 	Coverage      CoverageSectionBody              `json:"coverage"`
 	IDStability   FigureBody[[]IDStabilityRowBody] `json:"idStability"`
 	Daily         FigureBody[DailyChanges]         `json:"daily"`
-	Lag           FigureBody[LagStats]             `json:"lag"`
+	Lag           FigureBody[IndexLagBody]         `json:"lag"`
 }
 
 func indexHealthBody(h IndexHealth) IndexHealthBody {
@@ -65,7 +84,7 @@ func indexHealthBody(h IndexHealth) IndexHealthBody {
 	return IndexHealthBody{
 		EnvironmentID: h.EnvironmentID, AsOf: h.AsOf, Range: h.Range,
 		Coverage:    CoverageSectionBody{Indexes: idx, Total: figureBody(h.Coverage.Total)},
-		IDStability: idStabilityBody(h.IDStability), Daily: figureBody(h.Daily), Lag: figureBody(h.Lag),
+		IDStability: idStabilityBody(h.IDStability), Daily: figureBody(h.Daily), Lag: indexLagBody(h.Lag),
 	}
 }
 

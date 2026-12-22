@@ -53,23 +53,23 @@ func invalidCursor() error {
 }
 
 // IndexHealth is the health of the index of the environment: declared-source coverage of the live chunks, ID stability, changes
-// per day and lag from the source, over `r`.
+// per day and the index lag, over `r`.
 func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environmentID string, r Range) (out IndexHealth, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		if err := tx.SetLocal(ctx, db.JIT(false), db.WorkMem(64)); err != nil {
 			return err
 		}
-		pipeline, err := loadPipelineWins(ctx, tx, env)
+		present, parses, err := documentSignalsOf(ctx, tx, env)
 		if err != nil {
 			return err
 		}
-		present, err := documentSignalsOf(ctx, tx, env)
+		lag, err := readIndexLag(ctx, tx, env, present, parses, r)
 		if err != nil {
 			return err
 		}
 		out = IndexHealth{
 			EnvironmentID: env.EnvironmentID, AsOf: wire.ISO(r.To), Range: windowRange(&r.From, &r.To, r.Defaulted),
-			Lag: lagFigure(present, pipeline),
+			Lag: lag,
 		}
 		if noIndex := missingWhy([]Signal{SignalIndexWrites}, present); noIndex != nil {
 			out.Coverage = CoverageSection{Indexes: []IndexCoverage{}, Total: na[Ratio](*noIndex)}
@@ -98,17 +98,30 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 	return out, err
 }
 
-// documentSignalsOf reads the signals as the document views see them.
-func documentSignalsOf(ctx context.Context, tx db.TenantTx, env db.Environment) (map[Signal]bool, error) {
-	present, err := loadSignals(ctx, tx, env)
+// readIndexLag is the index lag of the range over the snapshot of tx.
+func readIndexLag(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, parses bool, r Range) (Figure[IndexLag], error) {
+	if why := lagBlocked(present, parses); why != nil {
+		return na[IndexLag](*why), nil
+	}
+	in, err := loadIndexLag(ctx, tx, env, r.From, r.To)
 	if err != nil {
-		return nil, err
+		return Figure[IndexLag]{}, err
+	}
+	return indexLagFigure(in), nil
+}
+
+// documentSignalsOf reads the signals as the document views see them; parses says whether a parse names a source and
+// a version.
+func documentSignalsOf(ctx context.Context, tx db.TenantTx, env db.Environment) (present map[Signal]bool, parses bool, err error) {
+	arms, err := loadSignalArms(ctx, tx, env)
+	if err != nil {
+		return nil, false, err
 	}
 	hasDocument, hasRecord, err := loadEventKinds(ctx, tx, env)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return documentSignals(present, hasDocument, hasRecord), nil
+	return documentSignals(arms.present(), hasDocument, hasRecord), arms.SourceReadsParse, nil
 }
 
 // SourceFreshness is the freshness of the sources: the totals over every source and one page of rows. The cursor
@@ -134,7 +147,7 @@ func (s *Service) SourceFreshness(ctx context.Context, c tenant.Context, environ
 
 // readSources is the totals and the page of source rows over the snapshot of tx.
 func readSources(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, p Page, cursor *offsetCursor) (SourceFreshness, error) {
-	present, err := documentSignalsOf(ctx, tx, env)
+	present, _, err := documentSignalsOf(ctx, tx, env)
 	if err != nil {
 		return SourceFreshness{}, err
 	}

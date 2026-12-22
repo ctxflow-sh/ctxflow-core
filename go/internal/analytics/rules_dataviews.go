@@ -47,28 +47,6 @@ func documentSignals(present map[Signal]bool, hasDocument, hasRecord bool) map[S
 	return out
 }
 
-const (
-	observerNotRead = "Computed from the polls of an observer, which no instrumentation sends today: the figure is not read from the spans."
-	pipelineLag     = "Not measured from the pipeline: it reads a source when it runs, not when the source changed, so a lag would only show the run time. Never approximated."
-)
-
-// lagFigure is the lag figure of the signals present: it needs index writes and source reads and is never measured from spans.
-func lagFigure(present map[Signal]bool, pipeline bool) Figure[LagStats] {
-	if noIndex := missingWhy([]Signal{SignalIndexWrites}, present); noIndex != nil {
-		if both := missingWhy([]Signal{SignalIndexWrites, SignalSourceReads}, present); both != nil {
-			return na[LagStats](*both)
-		}
-		return na[LagStats](*noIndex)
-	}
-	if noSource := missingWhy([]Signal{SignalSourceReads}, present); noSource != nil {
-		return na[LagStats](*noSource)
-	}
-	if pipeline {
-		return unavailable[LagStats](pipelineLag, nil, nil)
-	}
-	return unavailable[LagStats](observerNotRead, &contentHashUnlock, signalGuidePath(SignalSourceReads))
-}
-
 // coverageSection is the declared-source coverage per index and in total.
 func coverageSection(rows []coverageRow) CoverageSection {
 	indexes := make([]IndexCoverage, len(rows))
