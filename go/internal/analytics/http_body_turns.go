@@ -143,7 +143,7 @@ type ItemLineageBody struct {
 
 // DeliveryBody says whether an item came out at the end of the turn.
 type DeliveryBody struct {
-	State string `json:"state" enum:"delivered,discarded" doc:"delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt. Known limit: when a step that merges two branches receives nothing that only one of them supplies, that branch keeps its items as delivered."`
+	State string `json:"state" enum:"delivered,discarded" doc:"delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt. Known limits: a branch keeps its items as delivered when the step that merges it receives nothing only that branch supplies; two reranks run one after the other on searches that had both ended are read as a series; and a load by id of the same items between a rerank and a later step leaves the rerank output of them delivered."`
 	By    string `json:"by,omitempty" doc:"Span id of the last selection step that received a discarded item; it is one of selections."`
 	Basis string `json:"basis,omitempty" enum:"declared,inferred" doc:"Whether that step declared what it received, or it was inferred from what it kept."`
 }

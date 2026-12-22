@@ -17,21 +17,31 @@ import (
 // consumed it, or, when none of its occurrences is in the turn, by the last step that received it. Delivered says
 // nothing of what the model did with the item, or of whether it is in the prompt.
 //
-// Precedes. A span precedes another when it is its descendant in the parent chain. Else, when only one of the two ended
-// by the start of the other, that one does. Else, when they overlap by no more than a millisecond, the earlier start
-// does; with the same start a search precedes a step, and between two steps or two searches the lower ledger position
-// does. The end does not break a tie: a client may take a start in whole milliseconds and add a finer duration to it, so
-// the later of two short spans can show the earlier end. A known limit of this: two steps with the same start that were
-// stored in the reverse order are read in that order, as no other fact tells which one was first. Else they ran in
-// parallel: neither precedes and neither consumes the other. So a step that contains another consumes what the inner one
-// produced, never the reverse, and a retrieval that contains a step keeps its own output, which is what the application
-// got. Spans are applied in an order in which each comes after those that precede it.
+// Precedes. A span precedes another when it is its descendant in the parent chain, unless the ancestor ended more than a
+// millisecond before the descendant started. Else, when only one of the two ended by the start of the other, that one
+// does. Else one of the two is taken as the first: the earlier start; with the same start a search before a step, and
+// between two steps or two searches the lower ledger position. It precedes the other when it ran past the start of the
+// other by no more than a millisecond. Both tolerances are for the clock of a client: it may take a start in whole
+// milliseconds and add a finer duration to it, so a child can seem to start after its parent ended, and the later of two
+// short spans can show the earlier end; for that reason the end does not break a tie either. A known limit of this: two
+// steps with the same start that were stored in the reverse order are read in that order, as no other fact tells which
+// one was first. Else they ran in parallel: neither precedes and neither consumes the other. So a step that contains
+// another consumes what the inner one produced, never the reverse, and a retrieval that contains a step keeps its own
+// output, which is what the application got. Spans are applied in an order in which each comes after those that precede
+// it.
 //
 // Sources. Every search (a span that is not a selection step) that precedes a step is consumed for the items the step
 // received. The output of an earlier step is a source only when it supplies, unconsumed, a received item that no
-// producer applied later supplies: an item found again by another search was not taken from the earlier step. A known
-// limit of this: when a step that merges two branches receives nothing that only one of them supplies, that branch keeps
-// its items as delivered.
+// producer applied later explains: an item found again by another search was not taken from the earlier step. A
+// producer that is an ancestor of the earlier step does not explain its items: it is the same output passed up.
+//
+// Known limits of this, as neither the clocks nor the items tell these apart:
+//   - when a step that merges two branches receives nothing that only one of them supplies, that branch keeps its items as
+//     delivered;
+//   - two reranks that run one after the other, each on its own search, after both searches ended, are read as a series:
+//     what the first kept and the second also received is taken as passed from the first to the second;
+//   - a load by id of the same items between a rerank and a later step is taken as where that step got them, so the
+//     rerank's output of them stays delivered.
 //
 // What a step received is declared when it kept its input rows (kept and left out). A step that did not declare it but
 // says what it kept is inferred, when at least one origin can be decided: the sources are chosen in the same way with the
@@ -41,7 +51,8 @@ import (
 //
 // A failed step, and a step that did not say what it kept, consume nothing. Pure.
 
-// clockOverlap is the most two spans may overlap and still be taken as one after the other.
+// clockOverlap is the clock error that is tolerated: how far a span may run past the start of a later one, or an ancestor
+// may seem to have ended before a descendant started.
 const clockOverlap = time.Millisecond
 
 // hashRefPrefix starts the ref of an item that has a text hash and no id.
@@ -88,6 +99,8 @@ type deliverySpan struct {
 	// Received is how many distinct items the step said it received; nil when it did not say.
 	Received *int32
 	Rows     []deliveryRow
+	// applied is set while the rule runs, once the span has had its turn.
+	applied bool
 }
 
 // rowRef points at one row of one span of the input.
@@ -121,8 +134,7 @@ type itemDelivery struct {
 }
 
 // deliveryResult is the outcome of the rule over one turn: the steps in the order in which they were applied (a step
-// after those that precede it) and the state of every item that was
-// left out. An item that is absent is delivered.
+// after those that precede it) and the state of every item that was left out. An item that is absent is delivered.
 type deliveryResult struct {
 	Steps []stepOutcome
 	items map[itemKey]itemDelivery
@@ -190,40 +202,38 @@ func endedBy(p, s *deliverySpan) bool {
 	return p.EndedAt != nil && s.StartedAt != nil && !p.EndedAt.After(*s.StartedAt)
 }
 
-// overlapsBriefly is whether two spans with known times overlap by no more than clockOverlap.
-func overlapsBriefly(a, b *deliverySpan) bool {
-	if a.StartedAt == nil || a.EndedAt == nil || b.StartedAt == nil || b.EndedAt == nil {
-		return false
+// ranBrieflyPast is whether first, with known times, ran past the start of second by no more than clockOverlap.
+func ranBrieflyPast(first, second *deliverySpan) bool {
+	return first.EndedAt != nil && second.StartedAt != nil && first.EndedAt.Sub(*second.StartedAt) <= clockOverlap
+}
+
+// kindRank orders a search before a step.
+func kindRank(s *deliverySpan) int {
+	if s.Step {
+		return 1
 	}
-	start, end := a.StartedAt, a.EndedAt
-	if b.StartedAt.After(*start) {
-		start = b.StartedAt
-	}
-	if b.EndedAt.Before(*end) {
-		end = b.EndedAt
-	}
-	return end.Sub(*start) <= clockOverlap
+	return 0
+}
+
+// endedLongBefore is whether p ended more than clockOverlap before the start of s.
+func endedLongBefore(p, s *deliverySpan) bool {
+	return p.EndedAt != nil && s.StartedAt != nil && s.StartedAt.Sub(*p.EndedAt) > clockOverlap
 }
 
 // precedes is whether p precedes s.
 func precedes(p, s *deliverySpan) bool {
 	switch {
-	case p == s || p.Ancestors[s.SpanID]:
-		return p != s
-	case s.Ancestors[p.SpanID]:
+	case p == s:
+		return false
+	case p.Ancestors[s.SpanID] && !endedLongBefore(s, p):
+		return true
+	case s.Ancestors[p.SpanID] && !endedLongBefore(p, s):
 		return false
 	case endedBy(p, s) != endedBy(s, p):
 		return endedBy(p, s)
-	case !overlapsBriefly(p, s):
-		return false
 	}
-	if byStart := compareTimes(p.StartedAt, s.StartedAt); byStart != 0 {
-		return byStart < 0
-	}
-	if p.Step != s.Step {
-		return s.Step
-	}
-	return p.Seq < s.Seq
+	first := cmp.Or(compareTimes(p.StartedAt, s.StartedAt), cmp.Compare(kindRank(p), kindRank(s)), cmp.Compare(p.Seq, s.Seq))
+	return first < 0 && ranBrieflyPast(p, s)
 }
 
 // deliveryOf applies the rule to the spans of one turn (latest versions).
@@ -234,6 +244,7 @@ func deliveryOf(spans []deliverySpan) deliveryResult {
 			run.result.Steps = append(run.result.Steps, run.apply(s))
 		}
 		run.applied = append(run.applied, s)
+		s.applied = true
 	}
 	run.settle()
 	return run.result
@@ -347,7 +358,7 @@ func (r *deliveryRun) idsByHash() map[hashed]itemKey {
 
 // consumable is whether a step may consume what a span produced: the span precedes it and was applied before it.
 func (r *deliveryRun) consumable(producer, step *deliverySpan) bool {
-	return slices.Contains(r.applied, producer) && precedes(producer, step)
+	return producer.applied && precedes(producer, step)
 }
 
 // unconsumed are the occurrences of a span that no step has consumed.
@@ -364,7 +375,7 @@ func (r *deliveryRun) unconsumed(s *deliverySpan) []*occurrence {
 // sourcesOf are the spans a step took the wanted items from, going from the last applied producer to the first: a
 // search that supplies one of them, and an earlier step that supplies one that no later producer supplies.
 func (r *deliveryRun) sourcesOf(step *deliverySpan, wanted map[itemKey]bool) map[*deliverySpan]bool {
-	sources, explained := map[*deliverySpan]bool{}, map[itemKey]bool{}
+	sources, explainers := map[*deliverySpan]bool{}, map[itemKey][]*deliverySpan{}
 	for _, p := range slices.Backward(r.applied) {
 		if !precedes(p, step) {
 			continue
@@ -375,14 +386,20 @@ func (r *deliveryRun) sourcesOf(step *deliverySpan, wanted map[itemKey]bool) map
 				supplies = append(supplies, key)
 			}
 		}
-		if p.Step && !slices.ContainsFunc(supplies, func(k itemKey) bool { return !explained[k] }) {
+		if p.Step && !slices.ContainsFunc(supplies, func(k itemKey) bool { return !explains(explainers[k], p) }) {
 			continue
 		}
 		for _, key := range supplies {
-			explained[key], sources[p] = true, true
+			explainers[key], sources[p] = append(explainers[key], p), true
 		}
 	}
 	return sources
+}
+
+// explains is whether a later producer of an item accounts for it instead of an earlier step: one that is not an
+// ancestor of the step, as an ancestor only passes up the output of the step.
+func explains(later []*deliverySpan, step *deliverySpan) bool {
+	return slices.ContainsFunc(later, func(p *deliverySpan) bool { return !step.Ancestors[p.SpanID] })
 }
 
 // keyOf is the canonical key of the item of an occurrence.
