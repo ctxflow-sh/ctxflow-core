@@ -69,11 +69,6 @@ func lagFigure(present map[Signal]bool, pipeline bool) Figure[LagStats] {
 	return unavailable[LagStats](observerNotRead, &contentHashUnlock, signalGuidePath(SignalSourceReads))
 }
 
-// idStabilityFigure is the ID stability: it needs the history of each chunk of an observer, which is not read from the spans.
-func idStabilityFigure() Figure[[]IDStabilityRow] {
-	return unavailable[[]IDStabilityRow](observerNotRead, &contentHashUnlock, signalGuidePath(SignalIndexWrites))
-}
-
 // coverageSection is the declared-source coverage per index and in total.
 func coverageSection(rows []coverageRow) CoverageSection {
 	indexes := make([]IndexCoverage, len(rows))

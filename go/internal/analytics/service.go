@@ -56,7 +56,7 @@ func invalidCursor() error {
 // per day and lag from the source, over `r`.
 func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environmentID string, r Range) (out IndexHealth, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
+		if err := tx.SetLocal(ctx, db.JIT(false), db.WorkMem(64)); err != nil {
 			return err
 		}
 		pipeline, err := loadPipelineWins(ctx, tx, env)
@@ -69,7 +69,7 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 		}
 		out = IndexHealth{
 			EnvironmentID: env.EnvironmentID, AsOf: wire.ISO(r.To), Range: windowRange(&r.From, &r.To, r.Defaulted),
-			IDStability: idStabilityFigure(), Lag: lagFigure(present, pipeline),
+			Lag: lagFigure(present, pipeline),
 		}
 		if noIndex := missingWhy([]Signal{SignalIndexWrites}, present); noIndex != nil {
 			out.Coverage = CoverageSection{Indexes: []IndexCoverage{}, Total: na[Ratio](*noIndex)}
@@ -88,6 +88,11 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 			return err
 		}
 		out.Daily = dailyFigure(daily, from, to, capped)
+		comparisons, err := loadIDComparisons(ctx, tx, env, r.From, r.To)
+		if err != nil {
+			return err
+		}
+		out.IDStability = idStabilityFigure(comparisons)
 		return nil
 	})
 	return out, err
