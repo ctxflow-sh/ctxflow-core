@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	platformmail "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 )
 
@@ -65,25 +63,18 @@ type resetPasswordOut struct {
 
 // issueResetLink opens the database and issues the link. Its error is coded and holds no database URL.
 func issueResetLink(ctx context.Context, email, base string, getenv func(string) string) (auth.OperatorReset, error) {
-	dbURL := strings.TrimSpace(getenv(databaseURLVar))
-	if dbURL == "" {
-		return auth.OperatorReset{}, coded(codeInvalidConfig, errors.New(databaseURLVar+" is not set (Postgres URL of the ctxflow_app role)"))
-	}
-	methods, err := auth.ParseMethods(getenv("CTXFLOW_AUTH_METHODS"), false)
+	dbURL, err := appDatabaseURL(getenv)
 	if err != nil {
-		return auth.OperatorReset{}, coded(codeInvalidConfig, err)
+		return auth.OperatorReset{}, err
 	}
-	if !methods.Has(auth.MethodPassword) {
-		return auth.OperatorReset{}, coded(codePasswordDisabled, errors.New("CTXFLOW_AUTH_METHODS does not include password: the new password could not sign in"))
+	if err := checkPasswordEnabled(getenv, "the new password could not sign in"); err != nil {
+		return auth.OperatorReset{}, err
 	}
-	pool, err := db.Open(ctx, db.Config{URL: dbURL})
+	pool, err := openAppDatabase(ctx, dbURL)
 	if err != nil {
-		return auth.OperatorReset{}, redactedError(coded(codeConnectionFailed, err), dbURL)
+		return auth.OperatorReset{}, err
 	}
 	defer pool.Close()
-	if err := pool.Ping(ctx); err != nil {
-		return auth.OperatorReset{}, redactedError(coded(codeConnectionFailed, err), dbURL)
-	}
 	logger := slog.New(slog.DiscardHandler)
 	mailer, err := platformmail.New(platformmail.Config{}, logger)
 	if err != nil {
@@ -142,21 +133,11 @@ func failResetPassword(a resetPasswordArgs, err error, out, errOut io.Writer) in
 	}
 	msg := errorLine(err)
 	if a.json {
-		printJSON(out, setupFailureOut{Error: msg, Code: code})
+		printJSON(out, failureOut{Error: msg, Code: code})
 	}
 	say(errOut, "reset-password: %s\n", msg)
 	if code == codeInvalidInput && !a.json {
 		say(errOut, "%s\n", resetUsage)
 	}
 	return exitFailed
-}
-
-// printJSON writes v as one indented JSON object.
-func printJSON(out io.Writer, v any) {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		say(out, "{\"error\":%q,\"code\":%q}\n", err.Error(), codeStepFailed)
-		return
-	}
-	say(out, "%s\n", b)
 }
