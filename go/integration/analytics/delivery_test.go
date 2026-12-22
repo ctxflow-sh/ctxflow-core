@@ -107,7 +107,7 @@ func selectionStep(o harness.SpanOptions, kind, name string, input []string, kep
 func openinferenceAlone() deliveryCase {
 	doc := func(id string) harness.RerankedDocument { return harness.RerankedDocument{ID: id, Score: 0.5} }
 	return deliveryCase{
-		name: "R1 R2 a reranker alone (OpenInference) discards what it left out of the search",
+		name: "a reranker alone (OpenInference) discards what it left out of the search",
 		calls: func(at deliveryAt) []harness.OTLPSpan {
 			return []harness.OTLPSpan{
 				search(at(2, 100, 200), "a", "b", "c"),
@@ -131,7 +131,7 @@ func openinferenceAlone() deliveryCase {
 func stepsInSeries() deliveryCase {
 	b, c, d := leftOut("b", 4, "declared"), leftOut("c", 4, "declared"), leftOut("d", 3, "declared")
 	return deliveryCase{
-		name: "R1 R2 two steps in series: each item is discarded by the last step that received it",
+		name: "two steps in series: each item is discarded by the last step that received it",
 		calls: func(at deliveryAt) []harness.OTLPSpan {
 			return []harness.OTLPSpan{
 				search(at(2, 100, 200), "a", "b", "c", "d"),
@@ -163,7 +163,7 @@ func withReason(s deliverySelection, reason string) deliverySelection {
 
 func parallelSearches() deliveryCase {
 	return deliveryCase{
-		name: "R1 parallel searches: a step does not consume the output of a search that had not ended when it started",
+		name: "parallel searches: a step does not consume the output of a search that had not ended when it started",
 		calls: func(at deliveryAt) []harness.OTLPSpan {
 			return []harness.OTLPSpan{
 				search(at(2, 100, 150), "a", "b"),
@@ -185,7 +185,7 @@ func parallelSearches() deliveryCase {
 
 func failedStep() deliveryCase {
 	return deliveryCase{
-		name: "R3 a step with status error consumes nothing",
+		name: "a step with status error consumes nothing",
 		calls: func(at deliveryAt) []harness.OTLPSpan {
 			o := at(3, 300, 400)
 			o.Failed = true
@@ -212,7 +212,7 @@ func failedStep() deliveryCase {
 
 func retrievedAgain() deliveryCase {
 	return deliveryCase{
-		name: "R2 an item retrieved again after being left out is delivered",
+		name: "an item retrieved again after being left out is delivered",
 		calls: func(at deliveryAt) []harness.OTLPSpan {
 			return []harness.OTLPSpan{
 				search(at(2, 100, 200), "a", "b"),
@@ -235,7 +235,7 @@ func retrievedAgain() deliveryCase {
 func inferred() deliveryCase {
 	b, c := leftOut("b", 3, "inferred"), leftOut("c", 3, "inferred")
 	return deliveryCase{
-		name: "R5 a step that did not declare what it received is compared with the search before it",
+		name: "a step that did not declare what it received is compared with the search before it",
 		calls: func(at deliveryAt) []harness.OTLPSpan {
 			return []harness.OTLPSpan{
 				search(at(2, 100, 200), "a", "b", "c"),
@@ -256,7 +256,7 @@ func inferred() deliveryCase {
 func inferredUnsure() deliveryCase {
 	b := leftOut("b", 4, "inferred")
 	return deliveryCase{
-		name: "R5 a search that shares no item stays delivered and is an unsure origin",
+		name: "a search that shares no item stays delivered and is an unsure origin",
 		calls: func(at deliveryAt) []harness.OTLPSpan {
 			return []harness.OTLPSpan{
 				search(at(2, 100, 200), "a", "b"),
@@ -279,7 +279,7 @@ func inferredUnsure() deliveryCase {
 func noSearch() deliveryCase {
 	b, c := leftOut("b", 2, "declared"), leftOut("c", 2, "declared")
 	return deliveryCase{
-		name: "R4 no search instrumented: what a step declared and left out is discarded and listed",
+		name: "no search instrumented: what a step declared and left out is discarded and listed",
 		calls: func(at deliveryAt) []harness.OTLPSpan {
 			return []harness.OTLPSpan{selectionStep(at(2, 100, 200), "select", "pick", []string{"a", "b", "c"}, "a")}
 		},
@@ -294,7 +294,7 @@ func noSearch() deliveryCase {
 func sourceRecords() deliveryCase {
 	left := leftOut("crm/r-2", 3, "declared")
 	return deliveryCase{
-		name: "R1 R2 records of a source: a data read and a step on the same source",
+		name: "records of a source: a data read and a step on the same source",
 		calls: func(at deliveryAt) []harness.OTLPSpan {
 			read := at(2, 100, 200)
 			read.Attributes = []harness.KeyValue{
