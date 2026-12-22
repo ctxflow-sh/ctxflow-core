@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="Row extends ChunkRow">
 /**
  * One row per chunk delivered to the model: `# · document · chunk N · version · score · source mark`.
  * A record a tool read is a row of the same shape named `<source> · <id>`, with no chunk number
@@ -28,26 +28,32 @@ import { declaredVersion } from "#shared/version-key";
 import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
 
 const props = defineProps<{
-  rows: ChunkRow[];
+  rows: Row[];
   /** Ref of a row open on load (deep link from an issue). */
   defaultOpen?: string | null;
-  /** Text of each chunk by rank, shown in the detail; absent where text is not shown. */
-  texts?: TextsOf<Map<number, TextValue>>;
-  /** The call this list belongs to can be walked back: rows offer "Show chain". */
-  chainable?: boolean;
+  /** Texts by rank of the call of a row, shown in the detail; absent where text is not shown. */
+  textsOf: (row: Row) => TextsOf<Map<number, TextValue>> | undefined;
+  /** Whether the call of a row can be walked back: the row offers "Show chain". */
+  chainable: (row: Row) => boolean;
   /** The rows of this list were left out by a step. */
   discarded?: boolean;
 }>();
-const emit = defineEmits<{ chain: [rank: number] }>();
+const emit = defineEmits<{ chain: [row: Row] }>();
 
 /** An item with no id of its own and no text hash, or a resource (no artifact), is not in the chain (I2). */
 function chainless(r: ChunkRow): boolean {
   return isUnidentified(r.item) || r.item.kind === "resource";
 }
 
+/** The texts of the call of a chunk row, as a list of none or one; a record shows no text. */
+function chunkTextsOf(r: Row): TextsOf<Map<number, TextValue>>[] {
+  const texts = r.kind === "chunk" ? props.textsOf(r) : undefined;
+  return texts ? [texts] : [];
+}
+
 /** Text of a chunk: undefined while loading, null when it failed, else its value (or "not received"). */
-function textOf(r: ChunkRow): TextValue | null | undefined {
-  const values = props.texts?.values;
+function textOf(r: Row): TextValue | null | undefined {
+  const values = props.textsOf(r)?.values;
   if (values === undefined || values === null) return values;
   return values.get(r.item.rank) ?? NOT_RECEIVED;
 }
@@ -207,7 +213,8 @@ watch(
         data-testid="chunk-detail"
       >
         <TextBlock
-          v-if="texts && r.kind === 'chunk'"
+          v-for="(texts, i) in chunkTextsOf(r)"
+          :key="i"
           label="Chunk text"
           :value="textOf(r)"
           :store-text="texts.settings.storeText"
@@ -363,7 +370,7 @@ watch(
             </dd>
           </div>
         </dl>
-        <p v-if="chainable" class="text-xs" data-testid="chunk-chain">
+        <p v-if="chainable(r)" class="text-xs" data-testid="chunk-chain">
           <span class="mr-1.5 text-muted-foreground">Chain</span>
           <span
             v-if="chainless(r)"
@@ -380,7 +387,7 @@ watch(
             type="button"
             class="rounded-sm text-sm text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
             data-testid="chunk-chain-open"
-            @click="emit('chain', r.item.rank)"
+            @click="emit('chain', r)"
           >
             Show chain →
           </button>

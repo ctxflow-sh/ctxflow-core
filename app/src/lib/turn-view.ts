@@ -338,17 +338,17 @@ interface Measured {
   noRetrievalLow: boolean;
 }
 
-/** The items of a turn with selection steps: the figures and the delivered list are the server's. */
-function selectionParts(turn: TurnDetail): SummaryPart[] {
+/**
+ * The items of a turn with selection steps: the figures and the delivered list are the server's.
+ * `searched`: a search is recorded, so an incomplete number retrieved is still a lower bound.
+ */
+function selectionParts(turn: TurnDetail, searched: boolean): SummaryPart[] {
   const delivered = `${turn.deliveredItems} delivered`;
-  const parts: SummaryPart[] = [
-    {
-      text: turn.retrievedComplete
-        ? `${turn.retrievedItems} retrieved, ${delivered}`
-        : `${delivered}, number retrieved not known`,
-      tone: "neutral",
-    },
-  ];
+  const retrieved = `${turn.retrievedItems} retrieved, ${delivered}`;
+  let text = `${delivered}, number retrieved not known`;
+  if (turn.retrievedComplete) text = retrieved;
+  else if (searched && turn.retrievedItems > 0) text = `at least ${retrieved}`;
+  const parts: SummaryPart[] = [{ text, tone: "neutral" }];
   // Only what was delivered: a stale chunk that a step left out never reached the answer.
   const stale = turn.delivered.filter(
     (i) => i.lineage.sourceState === "stale",
@@ -413,10 +413,16 @@ function contextParts(
       measured,
     );
   }
-  // Steps that held nothing and no search: the turn reads as one with no retrieval.
   const searches = searchCalls(turn, calls);
+  // Only items that nothing can count: no figure to give, and not "no retrieval" either.
+  const uncounted = uncountedItems(turn, calls);
+  if (turn.retrievedItems === 0 && uncounted.length > 0) {
+    const noun = capitalized(nounOf(uncounted, 2));
+    return [{ text: `${noun} not counted`, tone: "neutral" }];
+  }
+  // Steps that held nothing and no search: the turn reads as one with no retrieval.
   return turn.retrievedItems > 0 || searches.length > 0
-    ? selectionParts(turn)
+    ? selectionParts(turn, searches.length > 0)
     : retrievalParts(searches, measured);
 }
 
@@ -639,16 +645,13 @@ function itemKeyOf(r: ChunkRow): string {
   return `${r.item.kind}:${r.item.ref}`;
 }
 
-/** Rows of one call, so their texts and chain are those of that call; no call: only a step named them. */
-interface RowGroup {
-  call: CallRow | null;
-  rows: ChunkRow[];
-}
+/** A row and the call that holds its item; no call: only a step named it and no text is held. */
+export type PlacedRow = ChunkRow & { call: CallRow | null };
 
 /** One stop of the trail: a search, a selection step or what was delivered. */
 interface TrailStop {
   id: string;
-  /** "8", "−5", "Failed" or "Not known". */
+  /** "8", "−5", "More", "Failed", "Not known" or "Not counted". */
   figure: string;
   label: string;
   /** The figure in words, for screen readers. */
@@ -672,7 +675,7 @@ export interface SelectionGroup {
   /** "5 chunks": the words of the button that opens the list. */
   countText: string;
   truncated: boolean;
-  parts: RowGroup[];
+  rows: PlacedRow[];
 }
 
 /** The retrieval of a turn with selection steps. */
@@ -685,10 +688,10 @@ export interface SelectionTrail {
   steps: TrailStop[];
   delivered: TrailStop;
   /** What was delivered, in the order of the server. */
-  kept: RowGroup[];
+  kept: PlacedRow[];
   /** Nothing was delivered at all; a list that is only empty here says nothing. */
   nothingDelivered: boolean;
-  /** Why a search shows more items than are counted; null when every item can be identified. */
+  /** Why the figures leave items out; null when every item can be identified. */
   uncounted: string | null;
   /** "Only the first 200 delivered chunks are listed."; null when the list is whole. */
   keptTruncated: string | null;
@@ -713,17 +716,6 @@ function listed(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 }
 
-/** Neighbour rows of one call put together, keeping the order. */
-function groupByCall(rows: readonly [CallRow | null, ChunkRow][]): RowGroup[] {
-  const groups: RowGroup[] = [];
-  for (const [call, row] of rows) {
-    const last = groups.at(-1);
-    if (last?.call === call) last.rows.push(row);
-    else groups.push({ call, rows: [row] });
-  }
-  return groups;
-}
-
 /** The calls that are no selection step and returned or searched for items. */
 function searchCalls(turn: TurnDetail, calls: CallRow[]): CallRow[] {
   const stepIds = new Set(turn.selections.map((s) => s.id));
@@ -739,6 +731,8 @@ interface TrailContext {
   /** The call of each span, to name an earlier result and to know what a step kept. */
   bySpan: Map<string, CallRow>;
   names: Map<string, string>;
+  /** `kind:ref` of the delivered items the server lists. */
+  delivered: Set<string>;
 }
 
 function trailContext(turn: TurnDetail, searches: CallRow[], all: CallRow[]) {
@@ -753,25 +747,23 @@ function trailContext(turn: TurnDetail, searches: CallRow[], all: CallRow[]) {
       .map(([id, c]) => [id, c.name] as const),
     ...turn.selections.map((s) => [s.id, s.name] as const),
   ]);
-  return { calls, bySpan, names } satisfies TrailContext;
+  const delivered = new Set(turn.delivered.map((i) => `${i.kind}:${i.ref}`));
+  return { calls, bySpan, names, delivered } satisfies TrailContext;
 }
 
 /**
  * The row of an item the server lists, placed on a call that holds it, so that its text and chain
  * open: the call with it at the same rank, else any call with it (at the rank it has there).
  */
-function placed(
-  item: ContextItemView,
-  context: TrailContext,
-): [CallRow | null, ChunkRow] {
+function placed(item: ContextItemView, context: TrailContext): PlacedRow {
   const held = context.calls.flatMap((call) =>
     call.chunks
       .filter((r) => r.item.kind === item.kind && r.item.ref === item.ref)
       .map((r) => ({ call, rank: r.item.rank })),
   );
   const hit = held.find((h) => h.rank === item.rank) ?? held[0];
-  if (hit === undefined) return [null, chunkRowOf(item)];
-  return [hit.call, chunkRowOf({ ...item, rank: hit.rank })];
+  if (hit === undefined) return { ...chunkRowOf(item), call: null };
+  return { ...chunkRowOf({ ...item, rank: hit.rank }), call: hit.call };
 }
 
 /**
@@ -782,9 +774,10 @@ function unsureNote(step: Selection, context: TrailContext): string | null {
   if (step.unsureOrigins.length === 0) return null;
   const names = [
     ...new Set(
-      step.unsureOrigins.map(
-        (id) => context.names.get(id) ?? "an earlier result",
-      ),
+      step.unsureOrigins.map((id) => {
+        const name = context.names.get(id) ?? "an earlier result";
+        return name === step.name ? `an earlier ${name}` : name;
+      }),
     ),
   ];
   if (step.unsureOriginsTruncated) names.push("other results");
@@ -792,14 +785,18 @@ function unsureNote(step: Selection, context: TrailContext): string | null {
     (id) => context.bySpan.get(id)?.chunks ?? [],
   );
   const items = origins.map((r) => r.item);
-  const kept = new Set(
-    context.bySpan.get(step.id)?.chunks.map(itemKeyOf) ?? [],
+  const output = context.bySpan.get(step.id)?.chunks ?? [];
+  const kept = new Set(output.map(itemKeyOf));
+  // An unidentified item matches nothing, so "kept none of them" cannot be told.
+  const unknowable = [...items, ...output.map((r) => r.item)].some(
+    isUnidentified,
   );
-  const first = origins.some((r) => kept.has(itemKeyOf(r)))
-    ? `${step.name} did not say what it received, so it is not known whether the ${nounOf(items, 2)} of ${listed(names)} reached it.`
-    : `${step.name} kept no ${nounOf(items, 1)} from ${listed(names)} and did not say what it received.`;
-  const allDelivered = origins.every(
-    (r) => r.item.delivery.state === "delivered",
+  const first =
+    unknowable || origins.some((r) => kept.has(itemKeyOf(r)))
+      ? `${step.name} did not say what it received, so it is not known whether the ${nounOf(items, 2)} of ${listed(names)} reached it.`
+      : `${step.name} kept no ${nounOf(items, 1)} from ${listed(names)} and did not say what it received.`;
+  const allDelivered = origins.every((r) =>
+    context.delivered.has(itemKeyOf(r)),
   );
   return allDelivered ? `${first} They are listed as delivered.` : first;
 }
@@ -841,7 +838,7 @@ function selectionGroup(
     count,
     countText,
     truncated: step.discardedTruncated,
-    parts: groupByCall(rows),
+    rows,
   };
 }
 
@@ -863,12 +860,19 @@ function stepStop(group: SelectionGroup, name: string): TrailStop {
   };
 }
 
-/** The stop of the items that no search of the turn accounts for; none when there are none. */
+/**
+ * The stop of the items that no search of the turn accounts for; none when there are none. With
+ * no search recorded its figure is the server's; next to searches no number can be told (the same
+ * text can be under an id and under its hash), so it only says there are more.
+ */
 function otherStop(turn: TurnDetail, searches: CallRow[]): TrailStop[] {
+  if (turn.retrievedItems === 0) return [];
   const stop = { id: "unrecorded", failed: false };
-  if (!turn.retrievedComplete) {
-    return searches.length > 0 || turn.retrievedItems === 0
-      ? []
+  const label = "Retrieved, no search recorded";
+  if (searches.length === 0) {
+    const figure = String(turn.retrievedItems);
+    return turn.retrievedComplete
+      ? [{ ...stop, figure, label, spoken: `${figure} retrieved` }]
       : [
           {
             ...stop,
@@ -878,21 +882,15 @@ function otherStop(turn: TurnDetail, searches: CallRow[]): TrailStop[] {
           },
         ];
   }
-  const seen = new Set(
-    searches.flatMap((c) =>
-      c.chunks.filter((r) => !isUnidentified(r.item)).map(itemKeyOf),
-    ),
-  );
-  const others = turn.retrievedItems - seen.size;
-  if (others <= 0 || searches.some((c) => c.truncated)) return [];
-  return [
-    {
-      ...stop,
-      figure: String(others),
-      label: "Retrieved, no search recorded",
-      spoken: `${others} retrieved`,
-    },
-  ];
+  if (searches.some((c) => c.truncated)) return [];
+  const seen = new Set(searches.flatMap((c) => c.chunks.map(itemKeyOf)));
+  const more = [
+    ...turn.delivered,
+    ...turn.selections.flatMap((s) => s.discarded),
+  ].some((i) => !isUnidentified(i) && !seen.has(`${i.kind}:${i.ref}`));
+  return more
+    ? [{ ...stop, figure: "More", label, spoken: "more retrieved" }]
+    : [];
 }
 
 /** The searches of the trail; items that only a step held get a stop of their own. */
@@ -930,7 +928,9 @@ export function chipCalls(turn: TurnDetail, calls: CallRow[]): CallRow[] {
   return calls.map((c) => {
     if (!isStep(c)) return c;
     const chunks = c.chunks.filter(
-      (r) => listed.has(itemKeyOf(r)) && !named.has(itemKeyOf(r)),
+      (r) =>
+        (isUnidentified(r.item) || listed.has(itemKeyOf(r))) &&
+        !named.has(itemKeyOf(r)),
     );
     for (const r of chunks) named.add(itemKeyOf(r));
     return { ...c, chunks };
@@ -941,10 +941,14 @@ export function chipCalls(turn: TurnDetail, calls: CallRow[]): CallRow[] {
 function trailHeading(
   turn: TurnDetail,
   items: readonly { kind: string }[],
+  searched: boolean,
 ): string | null {
   const { retrievedItems: retrieved, deliveredItems: delivered } = turn;
   if (retrieved === 0) return null;
   if (!turn.retrievedComplete) {
+    if (searched) {
+      return `${delivered} of at least ${retrieved} retrieved ${nounOf(items, retrieved)}`;
+    }
     return `${delivered} ${nounOf(items, delivered)} delivered, number retrieved not known`;
   }
   return retrieved === delivered
@@ -952,15 +956,20 @@ function trailHeading(
     : `${delivered} of ${retrieved} retrieved ${nounOf(items, retrieved)}`;
 }
 
-/** "1 chunk has no id and no text, so it is not counted." */
-function uncountedNote(searches: CallRow[]): string | null {
-  const items = searches
-    .flatMap((c) => c.chunks.map((r) => r.item))
-    .filter(isUnidentified);
-  if (items.length === 0) return null;
-  const has = items.length === 1 ? "has" : "have";
-  const is = items.length === 1 ? "it is" : "they are";
-  return `${items.length} ${nounOf(items, items.length)} ${has} no id and no text, so ${is} not counted.`;
+/** The unidentified items of the searches and steps that did not fail; the same one can be in several. */
+function uncountedItems(turn: TurnDetail, calls: CallRow[]) {
+  return [
+    ...calls
+      .filter((c) => c.retrieval && c.status !== "failed")
+      .flatMap((c) => c.chunks.map((r) => r.item)),
+    ...turn.selections
+      .filter((s) => s.status !== "error")
+      .flatMap((s) => s.discarded),
+  ].filter(isUnidentified);
+}
+
+function capitalized(word: string): string {
+  return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 }
 
 /** The trail of a turn with selection steps; null for a turn without them, which reads as before. */
@@ -977,11 +986,14 @@ export function selectionTrail(
     ...turn.selections.flatMap((s) => s.discarded),
   ];
   const delivered = turn.deliveredItems;
+  const uncounted = uncountedItems(turn, calls);
+  // Nothing countable was held: "0 delivered" would say something about items nobody counted.
+  const countless = turn.retrievedItems === 0 && uncounted.length > 0;
   const unsure = turn.selections.filter(
     (s) => s.status !== "error" && s.unsureOrigins.length > 0,
   );
   return {
-    heading: trailHeading(turn, items),
+    heading: trailHeading(turn, items, searches.length > 0),
     warnings: [
       ...new Set(
         unsure.map(
@@ -996,14 +1008,17 @@ export function selectionTrail(
     }),
     delivered: {
       id: "delivered",
-      figure: String(delivered),
+      figure: countless ? "Not counted" : String(delivered),
       label: "Delivered",
-      spoken: `${delivered} delivered`,
+      spoken: countless ? "not counted" : `${delivered} delivered`,
       failed: false,
     },
-    kept: groupByCall(turn.delivered.map((i) => placed(i, context))),
-    nothingDelivered: delivered === 0,
-    uncounted: uncountedNote(searches),
+    kept: turn.delivered.map((i) => placed(i, context)),
+    nothingDelivered: delivered === 0 && uncounted.length === 0,
+    uncounted:
+      uncounted.length === 0
+        ? null
+        : `${capitalized(nounOf(uncounted, 2))} with no id and no text are not counted.`,
     keptTruncated: turn.deliveredTruncated
       ? `Only the first ${turn.delivered.length} delivered ${nounOf(turn.delivered, turn.delivered.length)} are listed.`
       : null,

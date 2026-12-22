@@ -7,7 +7,12 @@ import { computed, ref, useId } from "vue";
 import { Badge } from "@/components/ui/badge";
 import ChunkRows from "@/components/views/ChunkRows.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
-import type { CallRow, SelectionGroup, SelectionTrail } from "@/lib/turn-view";
+import type {
+  CallRow,
+  PlacedRow,
+  SelectionGroup,
+  SelectionTrail,
+} from "@/lib/turn-view";
 import type { TextsOf } from "@/lib/turn-text";
 import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
 
@@ -20,7 +25,13 @@ const props = defineProps<{
   /** Ref of a row open on load (deep link): its list opens too. */
   openChunk?: string | null;
 }>();
-defineEmits<{ chain: [call: CallRow, rank: number] }>();
+const emit = defineEmits<{ chain: [call: CallRow, rank: number] }>();
+
+const rowTexts = (r: PlacedRow) => props.textsOf(r.call);
+const chainable = (r: PlacedRow) => r.call !== null;
+function chain(r: PlacedRow): void {
+  if (r.call !== null) emit("chain", r.call, r.item.rank);
+}
 
 /** A short list is open from the start; a longer one waits for the reader. */
 const OPEN_UP_TO = 3;
@@ -30,9 +41,7 @@ function isOpen(group: SelectionGroup): boolean {
   return (
     toggled.value.get(group.id) ??
     (group.count <= OPEN_UP_TO ||
-      group.parts.some((p) =>
-        p.rows.some((r) => r.item.ref === props.openChunk),
-      ))
+      group.rows.some((r) => r.item.ref === props.openChunk))
   );
 }
 function toggle(group: SelectionGroup): void {
@@ -86,20 +95,22 @@ const stops = computed(() => [
         <span class="sr-only">: {{ s.spoken }}</span>
       </li>
     </ol>
-
-    <div
-      id="context-list"
-      class="[&>ol+ol]:-mt-px"
-      data-testid="delivered-list"
+    <p
+      v-if="trail.uncounted"
+      class="px-3.5 pb-2 text-xs text-muted-foreground"
+      data-testid="uncounted-items"
     >
+      {{ trail.uncounted }}
+    </p>
+
+    <div id="context-list" data-testid="delivered-list">
       <ChunkRows
-        v-for="(g, i) in trail.kept"
-        :key="i"
-        :rows="g.rows"
+        v-if="trail.kept.length > 0"
+        :rows="trail.kept"
         :default-open="openChunk ?? null"
-        :texts="textsOf(g.call)"
-        :chainable="g.call !== null"
-        @chain="(rank) => g.call && $emit('chain', g.call, rank)"
+        :texts-of="rowTexts"
+        :chainable="chainable"
+        @chain="chain"
       />
       <p
         v-if="trail.keptTruncated"
@@ -107,13 +118,6 @@ const stops = computed(() => [
         data-testid="delivered-truncated"
       >
         {{ trail.keptTruncated }}
-      </p>
-      <p
-        v-if="trail.uncounted"
-        class="border-b border-border px-3.5 py-2 text-xs text-muted-foreground"
-        data-testid="uncounted-items"
-      >
-        {{ trail.uncounted }}
       </p>
       <p
         v-if="trail.nothingDelivered"
@@ -187,14 +191,12 @@ const stops = computed(() => [
       <div v-if="g.count > 0" :id="listId(g.id)">
         <div v-if="isOpen(g)" data-testid="discarded-list">
           <ChunkRows
-            v-for="(p, i) in g.parts"
-            :key="i"
             discarded
-            :rows="p.rows"
+            :rows="g.rows"
             :default-open="openChunk ?? null"
-            :texts="textsOf(p.call)"
-            :chainable="p.call !== null"
-            @chain="(rank) => p.call && $emit('chain', p.call, rank)"
+            :texts-of="rowTexts"
+            :chainable="chainable"
+            @chain="chain"
           />
           <p
             v-if="g.truncated"

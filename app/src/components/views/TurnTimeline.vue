@@ -108,18 +108,22 @@ const trail = computed(() => selectionTrail(props.turn, props.calls));
 const headingCalls = computed(() =>
   trail.value === null ? [...retrievals.value, ...failedOthers.value] : [],
 );
-/** No item was held and nothing searched: the turn also says it did not retrieve. */
+/** No item was held, counted or not, and nothing searched: the turn also says it did not retrieve. */
 const noSearch = computed(() =>
   trail.value === null
     ? retrievals.value.length === 0
-    : trail.value.heading === null && trail.value.searches.length === 0,
+    : trail.value.heading === null &&
+      trail.value.searches.length === 0 &&
+      trail.value.uncounted === null,
 );
-/** "chunks", or "records" when the calls only read records. */
+/** With steps, "records" when the calls only read records. */
 const truncatedNoun = computed(() =>
-  nounOf(
-    retrievals.value.flatMap((r) => r.chunks),
-    2,
-  ),
+  trail.value === null
+    ? "chunks"
+    : nounOf(
+        retrievals.value.flatMap((r) => r.chunks),
+        2,
+      ),
 );
 const hasChunks = computed(() =>
   retrievals.value.some((r) => r.chunks.length > 0),
@@ -193,9 +197,9 @@ const highEvidenceIds = computed(
             :key="r.id"
             :rows="r.chunks"
             :default-open="openChunk ?? null"
-            :texts="chunkTexts(r)"
-            chainable
-            @chain="(rank) => showChain(r, rank)"
+            :texts-of="() => chunkTexts(r)"
+            :chainable="() => true"
+            @chain="(row) => showChain(r, row.item.rank)"
           />
           <p
             v-if="retrievals.some((r) => r.truncated)"
