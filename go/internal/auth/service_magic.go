@@ -107,10 +107,16 @@ func (s *Accounts) RequestMagicLink(ctx context.Context, in MagicLinkInput) erro
 
 // sendInBackground sends msg after the answer; a failure is logged (what names the mail in the log).
 func (s *Accounts) sendInBackground(ctx context.Context, what string, msg mail.Message) {
+	s.inBackground(ctx, what, func(ctx context.Context) error { return s.mailer.Send(ctx, msg) })
+}
+
+// inBackground runs task after the answer, on a context that outlives the request; a failure is logged (what names
+// the task in the log).
+func (s *Accounts) inBackground(ctx context.Context, what string, task func(context.Context) error) {
 	s.bg.Go(func() {
-		sendCtx, cancel := s.bg.Detached(ctx, resetMailTimeout)
+		taskCtx, cancel := s.bg.Detached(ctx, resetMailTimeout)
 		defer cancel()
-		if err := s.mailer.Send(sendCtx, msg); err != nil {
+		if err := task(taskCtx); err != nil {
 			s.log.Error("auth: could not send the "+what, "error", err.Error())
 		}
 	})

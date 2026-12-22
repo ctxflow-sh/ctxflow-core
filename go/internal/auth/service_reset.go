@@ -81,15 +81,9 @@ func (s *Accounts) storeToken(ctx context.Context, prefix, value string, lifetim
 	return token, expires, err
 }
 
-// IssuePasswordReset stores a single-use reset token for a user that has a password and returns the link that opens
-// the screen to set a new one. It does not send anything: the caller hands the link over through channel. It works
-// without a mail transport. A user with no password is refused (errNoCredential).
-func (s *Accounts) IssuePasswordReset(ctx context.Context, userID string, channel ResetChannel) (string, error) {
-	link, _, err := s.issuePasswordReset(ctx, userID, channel)
-	return link, err
-}
-
-// issuePasswordReset is IssuePasswordReset that also returns when the link expires.
+// issuePasswordReset stores a single-use reset token for a user that has a password and returns the link that opens
+// the screen to set a new one, and when it expires. It does not send anything: the caller hands the link over through
+// channel. It works without a mail transport. A user with no password is refused (errNoCredential).
 func (s *Accounts) issuePasswordReset(ctx context.Context, userID string, channel ResetChannel) (string, time.Time, error) {
 	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		_, err := credentialOf(ctx, tx, userID)
@@ -161,15 +155,14 @@ func (s *Accounts) IssueOperatorReset(ctx context.Context, email string) (Operat
 	if err != nil {
 		return OperatorReset{}, err
 	}
-	issuedAt := s.now()
-	link, err := s.IssuePasswordReset(ctx, user.ID, ResetChannelOperator)
+	link, expires, err := s.issuePasswordReset(ctx, user.ID, ResetChannelOperator)
 	if errors.Is(err, errNoCredential) {
 		return OperatorReset{}, ErrNoPassword
 	}
 	if err != nil {
 		return OperatorReset{}, err
 	}
-	return OperatorReset{Email: user.Email, Link: link, ExpiresAt: issuedAt.Add(resetTokenLifetime).UTC()}, nil
+	return OperatorReset{Email: user.Email, Link: link, ExpiresAt: expires.UTC()}, nil
 }
 
 // RequestPasswordReset mails a reset link when the email belongs to a user that has a password. It answers the
@@ -193,7 +186,7 @@ func (s *Accounts) RequestPasswordReset(ctx context.Context, email string) error
 	if err != nil {
 		return err
 	}
-	link, err := s.IssuePasswordReset(ctx, user.ID, ResetChannelEmail)
+	link, _, err := s.issuePasswordReset(ctx, user.ID, ResetChannelEmail)
 	if err != nil {
 		return err
 	}
@@ -203,13 +196,7 @@ func (s *Accounts) RequestPasswordReset(ctx context.Context, email string) error
 		Subject: "Reset your ctxflow password",
 		Text:    fmt.Sprintf("Reset your ctxflow password: %s\n\nThe link expires in 30 minutes and works once. If you did not ask for it, ignore this email.", link),
 	}
-	s.bg.Go(func() {
-		sendCtx, cancel := s.bg.Detached(ctx, resetMailTimeout)
-		defer cancel()
-		if err := s.mailer.Send(sendCtx, msg); err != nil {
-			s.log.Error("auth: could not send the password reset link", "error", err.Error())
-		}
-	})
+	s.sendInBackground(ctx, "password reset link", msg)
 	return nil
 }
 

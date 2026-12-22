@@ -233,14 +233,11 @@ func (s *Accounts) Register(ctx context.Context, in RegisterInput) error {
 	if err != nil && !taken {
 		return err
 	}
-	s.bg.Go(func() {
-		sendCtx, cancel := s.bg.Detached(ctx, resetMailTimeout)
-		defer cancel()
+	s.inBackground(ctx, "confirmation after sign-up", func(ctx context.Context) error {
 		if taken {
-			s.mailAlreadyRegistered(sendCtx, email)
-		} else if err := s.sendVerificationMail(sendCtx, created); err != nil {
-			s.log.Error("auth: could not send the confirmation after sign-up", "error", err.Error())
+			return s.mailer.Send(ctx, s.alreadyRegisteredMessage(email))
 		}
+		return s.sendVerificationMail(ctx, created)
 	})
 	return nil
 }
@@ -265,15 +262,12 @@ func (s *Accounts) insertPasswordUser(ctx context.Context, name, email, hash str
 	return created, err
 }
 
-// mailAlreadyRegistered tells an email that tried to sign up that it has an account, and where to sign in.
-func (s *Accounts) mailAlreadyRegistered(ctx context.Context, email string) {
-	err := s.mailer.Send(ctx, mail.Message{
+// alreadyRegisteredMessage is the mail that tells an email that tried to sign up that it has an account, and where to sign in.
+func (s *Accounts) alreadyRegisteredMessage(email string) mail.Message {
+	return mail.Message{
 		To:      email,
 		Subject: "You already have a ctxflow account",
 		Text:    fmt.Sprintf("Someone asked to create a ctxflow account with this email, but it has one already. Sign in: %s/login\n\nIf it was not you, ignore this email.", s.cfg.BaseURL),
-	})
-	if err != nil {
-		s.log.Error("auth: could not send the already-registered notice", "error", err.Error())
 	}
 }
 
