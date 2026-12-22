@@ -199,10 +199,32 @@ func assertStatusOK(t *testing.T, res harness.Resp) {
 	}
 }
 
+// assertRuleCode checks a refusal that carries a rule code of the auth or organizations flows (not a code the API
+// declares, so AssertEnvelope does not apply): the HTTP status, the envelope keys defined, code, status and message, the
+// status of the body equal to the HTTP status, and the code.
+func assertRuleCode(t *testing.T, res harness.Resp, status int, code string) {
+	t.Helper()
+	if res.Status != status {
+		t.Fatalf("status %d, want %d: %s", res.Status, status, res.Body)
+	}
+	body := harness.Decode[map[string]any](t, res)
+	for _, key := range []string{"defined", "code", "status", "message"} {
+		if _, ok := body[key]; !ok {
+			t.Errorf("error body %s lacks %q", res.Body, key)
+		}
+	}
+	if got, ok := body["status"].(float64); !ok || int(got) != status {
+		t.Errorf("body status %v, want %d", body["status"], status)
+	}
+	if body["code"] != code {
+		t.Errorf("code %v, want %s: %s", body["code"], code, res.Body)
+	}
+}
+
 // assertInvalidToken checks the refusal of a token that is unknown, used or expired.
 func assertInvalidToken(t *testing.T, res harness.Resp) {
 	t.Helper()
-	assertErrorCode(t, res, http.StatusBadRequest, "INVALID_TOKEN")
+	assertRuleCode(t, res, http.StatusBadRequest, "INVALID_TOKEN")
 }
 
 // TestPasswordReset checks the password reset by email (AC1, AC2) on a server with password sign-in and mail.
@@ -497,7 +519,7 @@ func (f *resetSuite) joinVerifyAccept(t *testing.T) {
 
 	// Unverified: the invitation cannot be accepted.
 	refused := f.acceptStatus(t, user)
-	assertErrorCode(t, refused, http.StatusForbidden, "EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION")
+	assertRuleCode(t, refused, http.StatusForbidden, "EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION")
 
 	// Resend: a new mail with a new link.
 	assertStatusOK(t, f.call(t, user.cookie, sendVerify, nil))
