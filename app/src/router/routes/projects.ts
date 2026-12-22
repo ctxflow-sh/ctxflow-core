@@ -17,4 +17,9 @@ export const projectRoutes: RouteRecordRaw[] = [
     component: () => import("@/pages/ProjectEndUsersPage.vue"),
     meta: { layout: "default" },
   },
+  {
+    path: "/projects/:id/settings/evals",
+    component: () => import("@/pages/ProjectEvalsSettingsPage.vue"),
+    meta: { layout: "default" },
+  },
 ];

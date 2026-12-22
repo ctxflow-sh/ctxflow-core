@@ -2770,6 +2770,53 @@ export const zLimitExceededError = z.object({
     status: z.literal(409)
 });
 
+export const zLlmconnectionsConnectionBody = z.object({
+    baseUrl: z.string(),
+    createdAt: z.iso.datetime(),
+    id: z.string(),
+    keyLast4: z.string(),
+    keyState: z.enum([
+        'set',
+        'none',
+        'needs_new_key'
+    ]),
+    lastUsedAt: z.iso.datetime().nullable(),
+    name: z.string(),
+    provider: z.enum([
+        'openai',
+        'anthropic',
+        'openai_compatible'
+    ])
+});
+
+export const zLlmconnectionsConnectionPatchBody = z.object({
+    baseUrl: z.string().max(2048).optional(),
+    name: z.string().optional()
+});
+
+export const zLlmconnectionsNewConnectionBody = z.object({
+    baseUrl: z.string().max(2048).optional(),
+    name: z.string(),
+    provider: z.enum([
+        'openai',
+        'anthropic',
+        'openai_compatible'
+    ])
+});
+
+export const zLlmconnectionsTestBody = z.object({
+    failure: z.enum([
+        'needs_new_key',
+        'key_rejected',
+        'rate_limited',
+        'timeout',
+        'refused_address',
+        'unavailable',
+        'rejected'
+    ]).nullable(),
+    ok: z.boolean()
+});
+
 export const zNoActiveOrganizationError = z.object({
     code: z.literal('NO_ACTIVE_ORGANIZATION'),
     defined: z.literal(true),
@@ -3723,6 +3770,23 @@ export const zValidationError = z.object({
     defined: z.literal(true),
     message: z.string().default('Input validation failed'),
     status: z.literal(400)
+});
+
+export const zLlmconnectionsConnectionPatchBodyWritable = z.object({
+    apiKey: z.string().max(2048).optional(),
+    baseUrl: z.string().max(2048).optional(),
+    name: z.string().optional()
+});
+
+export const zLlmconnectionsNewConnectionBodyWritable = z.object({
+    apiKey: z.string().max(2048).optional(),
+    baseUrl: z.string().max(2048).optional(),
+    name: z.string(),
+    provider: z.enum([
+        'openai',
+        'anthropic',
+        'openai_compatible'
+    ])
 });
 
 export const zGetAccountDeleteImpactResponse = zOrganizationsAccountDeleteImpactBody;
@@ -4752,6 +4816,43 @@ export const zUpdateEnvironmentSettingsPath = z.object({
 });
 
 export const zUpdateEnvironmentSettingsResponse = zEnvironmentsSettingsBody;
+
+export const zListLlmConnectionsPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListLlmConnectionsResponse = z.array(zLlmconnectionsConnectionBody);
+
+export const zCreateLlmConnectionBody = zLlmconnectionsNewConnectionBodyWritable;
+
+export const zCreateLlmConnectionPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zCreateLlmConnectionResponse = zLlmconnectionsConnectionBody;
+
+export const zDeleteLlmConnectionPath = z.object({
+    projectId: z.string().min(1),
+    connectionId: z.string().min(1)
+});
+
+export const zDeleteLlmConnectionResponse = z.void();
+
+export const zUpdateLlmConnectionBody = zLlmconnectionsConnectionPatchBodyWritable;
+
+export const zUpdateLlmConnectionPath = z.object({
+    projectId: z.string().min(1),
+    connectionId: z.string().min(1)
+});
+
+export const zUpdateLlmConnectionResponse = zLlmconnectionsConnectionBody;
+
+export const zTestLlmConnectionPath = z.object({
+    projectId: z.string().min(1),
+    connectionId: z.string().min(1)
+});
+
+export const zTestLlmConnectionResponse = zLlmconnectionsTestBody;
 
 export const zGetProjectPendingImpactPath = z.object({
     projectId: z.string().min(1)

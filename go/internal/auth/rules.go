@@ -44,15 +44,18 @@ var (
 		"environment":  {"read"},
 		"apiKey":       {"read"},
 		"score":        {"read"},
+		// A connection is read without its key.
+		"llmConnection": {"read"},
 	}
 	adminStatements = statements{
-		"organization": {"update"},
-		"member":       {"create", "update", "delete"},
-		"invitation":   {"create", "cancel"},
-		"project":      {"create", "read", "update", "delete", "export", "erase"},
-		"environment":  {"create", "read", "update", "delete"},
-		"apiKey":       {"create", "read", "revoke"},
-		"score":        {"read", "annotate", "configure"},
+		"organization":  {"update"},
+		"member":        {"create", "update", "delete"},
+		"invitation":    {"create", "cancel"},
+		"project":       {"create", "read", "update", "delete", "export", "erase"},
+		"environment":   {"create", "read", "update", "delete"},
+		"apiKey":        {"create", "read", "revoke"},
+		"score":         {"read", "annotate", "configure"},
+		"llmConnection": {"read", "configure"},
 	}
 	ownerStatements = withResource(adminStatements, "organization", "update", "delete")
 	// A member reads everything, creates environments, manages API keys and annotates.

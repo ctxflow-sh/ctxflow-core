@@ -9,6 +9,7 @@ import {
   Activity,
   ArrowLeftRight,
   BookOpen,
+  ClipboardCheck,
   Database,
   FileText,
   FolderKanban,
@@ -30,6 +31,7 @@ import {
   Workflow,
   Wrench,
 } from "@lucide/vue";
+import type { Permissions } from "#shared/access";
 import { DOCS } from "#shared/docs";
 
 interface EnvironmentNavItem {
@@ -127,15 +129,25 @@ interface ProjectNavItem {
   segment: string;
   label: string;
   icon: Component;
+  /** Listed only for a role that allows this. */
+  permission: Permissions;
 }
 
-/** Pages of a project that are not an environment view (owner and admin only). */
+/** Pages of a project that are not an environment view. */
 export const PROJECT_NAV: readonly ProjectNavItem[] = [
   {
     id: "end-users",
     segment: "end-users",
     label: "End-user data",
     icon: UserX,
+    permission: { project: ["erase"] },
+  },
+  {
+    id: "evals-settings",
+    segment: "settings/evals",
+    label: "Evals settings",
+    icon: ClipboardCheck,
+    permission: { llmConnection: ["read"] },
   },
 ];
 
@@ -233,7 +245,7 @@ export function activeNavId(
     if (segment === "turns") return override ?? "conversations";
     return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
   }
-  const projectPage = /^\/projects\/[^/]+\/([^/]+)/.exec(path);
+  const projectPage = /^\/projects\/[^/]+\/(.+?)\/?$/.exec(path);
   const projectItem = PROJECT_NAV.find((i) => i.segment === projectPage?.[1]);
   if (projectItem !== undefined) return projectItem.id;
   if (path === "/organization") return "organization";

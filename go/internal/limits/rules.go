@@ -35,6 +35,8 @@ const (
 	RetentionMaxDays Name = "retention.max_days"
 	// ScoreFieldsMax is the active score fields a project may hold.
 	ScoreFieldsMax Name = "score_fields.max"
+	// ModelTestsPerDay is the model connection tests an organization may run per UTC day.
+	ModelTestsPerDay Name = "model_tests.per_day"
 )
 
 // spec says where a limit is configured and which values it accepts.
@@ -58,6 +60,10 @@ const defaultVerifyPerDay = 20
 // defaultScoreFieldsMax is score_fields.max when it is not configured: every field of a project is offered at once.
 const defaultScoreFieldsMax = 50
 
+// defaultModelTestsPerDay is model_tests.per_day when it is not configured: a test calls another server, so it is never
+// unlimited by default.
+const defaultModelTestsPerDay = 100
+
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
 	name Name
@@ -71,6 +77,7 @@ var specs = []struct {
 	{ProjectsMax, spec{"CTXFLOW_LIMITS_PROJECTS_MAX", true, 1, positiveInteger, 0}},
 	{RetentionMaxDays, spec{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, 1, positiveInteger, 0}},
 	{ScoreFieldsMax, spec{"CTXFLOW_LIMITS_SCORE_FIELDS_MAX", true, 1, positiveInteger, defaultScoreFieldsMax}},
+	{ModelTestsPerDay, spec{"CTXFLOW_LIMITS_MODEL_TESTS_PER_DAY", true, 1, positiveInteger, defaultModelTestsPerDay}},
 }
 
 // Names lists the limit names.

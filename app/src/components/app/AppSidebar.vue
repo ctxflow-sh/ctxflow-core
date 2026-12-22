@@ -89,6 +89,10 @@ watch(
 
 const { isDark, toggle: toggleTheme } = useThemeToggle();
 const { can } = useOrgRole();
+/** The project pages the role may open. */
+const projectItems = computed(() =>
+  PROJECT_NAV.filter((item) => can(item.permission)),
+);
 const demoStatus = useDemoAgentStatus();
 const environmentId = computed(() => props.shell.environmentId.value);
 const projectId = computed(() => props.shell.projectId.value);
@@ -313,7 +317,7 @@ async function signOut(): Promise<void> {
         </SidebarGroup>
       </template>
       <SidebarGroup
-        v-if="projectId !== null && can({ project: ['erase'] })"
+        v-if="projectId !== null && projectItems.length > 0"
         class="py-0"
       >
         <SidebarGroupLabel
@@ -322,7 +326,7 @@ async function signOut(): Promise<void> {
         >
         <SidebarGroupContent>
           <SidebarMenu class="gap-0.5">
-            <SidebarMenuItem v-for="item in PROJECT_NAV" :key="item.id">
+            <SidebarMenuItem v-for="item in projectItems" :key="item.id">
               <SidebarMenuButton
                 as-child
                 :is-active="item.id === shell.activeId.value"
