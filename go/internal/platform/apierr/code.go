@@ -34,6 +34,7 @@ const (
 	SignupClosed             Code = "SIGNUP_CLOSED"
 	NotInstanceAdmin         Code = "NOT_INSTANCE_ADMIN"
 	AlreadySetUp             Code = "ALREADY_SET_UP"
+	NoLocalAccount           Code = "CREDENTIAL_ACCOUNT_NOT_FOUND"
 	RateLimited              Code = "RATE_LIMITED"
 	PayloadTooLarge          Code = "PAYLOAD_TOO_LARGE"
 	Degraded                 Code = "DEGRADED"
@@ -77,6 +78,7 @@ var catalogue = map[Code]spec{
 	SignupClosed:             {http.StatusForbidden, "Sign-up is closed on this instance.", typeOf[SignupClosedData]()},
 	NotInstanceAdmin:         {http.StatusForbidden, "This email is not listed as an instance administrator.", typeOf[NotInstanceAdminData]()},
 	AlreadySetUp:             {http.StatusConflict, "This instance is already set up.", typeOf[AlreadySetUpData]()},
+	NoLocalAccount:           {http.StatusConflict, "This user has no password.", nil},
 	RateLimited:              {http.StatusTooManyRequests, "Too many requests", nil},
 	PayloadTooLarge:          {http.StatusRequestEntityTooLarge, "Payload too large", nil},
 	Degraded:                 {http.StatusServiceUnavailable, "Database unreachable", typeOf[DegradedData]()},

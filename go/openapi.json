@@ -9220,6 +9220,22 @@
         ],
         "type": "object"
       },
+      "AuthResetLinkBody": {
+        "properties": {
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "AuthResetPasswordBody": {
         "properties": {
           "newPassword": {
@@ -9564,6 +9580,33 @@
         "required": [
           "name",
           "role"
+        ],
+        "type": "object"
+      },
+      "CredentialAccountNotFoundError": {
+        "properties": {
+          "code": {
+            "const": "CREDENTIAL_ACCOUNT_NOT_FOUND",
+            "type": "string"
+          },
+          "defined": {
+            "const": true,
+            "type": "boolean"
+          },
+          "message": {
+            "default": "This user has no password.",
+            "type": "string"
+          },
+          "status": {
+            "const": 409,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "defined",
+          "code",
+          "status",
+          "message"
         ],
         "type": "object"
       },
@@ -36868,6 +36911,134 @@
           ]
         },
         "x-scope": "organization",
+        "x-status": "done"
+      }
+    },
+    "/users/{userId}/password-reset-link": {
+      "post": {
+        "description": "Instance admins only. The same single-use token as the reset by email: it lasts 30 minutes, works once, and using it signs the user in and ends their other sessions. It does not mark the email verified and works without mail. Issuing it does not end the sessions of the user. 404 when password sign-in is off or the user does not exist; 409 `CREDENTIAL_ACCOUNT_NOT_FOUND` when the user has no password.",
+        "operationId": "createPasswordResetLink",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResetLinkBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CredentialAccountNotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          }
+        },
+        "summary": "Create a password reset link for a user",
+        "tags": [
+          "Auth"
+        ],
+        "x-audience": "internal",
+        "x-errors": [
+          "CREDENTIAL_ACCOUNT_NOT_FOUND",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "UNAUTHORIZED",
+          "VALIDATION"
+        ],
+        "x-guard": "instance-admin",
         "x-status": "done"
       }
     }

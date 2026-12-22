@@ -9,6 +9,7 @@ import {
   MoreHorizontalIcon,
   UserMinusIcon,
   KeyRoundIcon,
+  LinkIcon,
 } from "@lucide/vue";
 import { computed, nextTick, ref, watch } from "vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
@@ -57,12 +58,15 @@ const props = defineProps<{
   busyId?: string | null;
   /** Name of the organization, for the leave dialog. */
   organizationName?: string;
+  /** Instance admin on an instance with password sign-in: may create a password reset link for another member. */
+  canResetPassword?: boolean;
 }>();
 const emit = defineEmits<{
   "change-role": [member: MemberRow, role: OrgRole];
   remove: [member: MemberRow];
   transfer: [member: MemberRow];
   leave: [];
+  "reset-link": [member: MemberRow];
 }>();
 
 const ASSIGNABLE: OrgRole[] = ["admin", "member", "viewer"];
@@ -79,6 +83,9 @@ const isSelf = (m: MemberRow): boolean => m.userId === props.currentUserId;
 /** The role select lists the roles to pick, plus the current one so the value always shows. */
 const roleOptions = (m: MemberRow): OrgRole[] =>
   props.isOwner || m.role === "owner" ? ["owner", ...ASSIGNABLE] : ASSIGNABLE;
+/** The reset link is for another member: the own password is changed in the account page. */
+const canReset = (m: MemberRow): boolean =>
+  props.canResetPassword === true && !isSelf(m);
 /** An admin cannot touch an owner: no role select, no remove. */
 const canTouch = (m: MemberRow): boolean =>
   props.canManage && (props.isOwner || m.role !== "owner");
@@ -291,7 +298,7 @@ function confirm(): void {
           </TableCell>
 
           <TableCell :class="CARD_CELL" class="text-right">
-            <DropdownMenu v-if="canTouch(m) || isSelf(m)">
+            <DropdownMenu v-if="canTouch(m) || isSelf(m) || canReset(m)">
               <DropdownMenuTrigger as-child>
                 <Button
                   variant="ghost"
@@ -316,6 +323,14 @@ function confirm(): void {
                   v-if="isOwner && !isSelf(m) && m.role !== 'owner'"
                 />
                 <DropdownMenuItem
+                  v-if="canReset(m)"
+                  data-testid="member-reset-link"
+                  @select="emit('reset-link', m)"
+                >
+                  <LinkIcon />
+                  Create password reset link
+                </DropdownMenuItem>
+                <DropdownMenuItem
                   v-if="isSelf(m)"
                   variant="destructive"
                   :disabled="isLastOwner(m)"
@@ -326,7 +341,7 @@ function confirm(): void {
                   Leave organization…
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  v-else
+                  v-else-if="canTouch(m)"
                   variant="destructive"
                   :disabled="isLastOwner(m)"
                   :data-testid="`member-remove-${m.email}`"

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
@@ -47,46 +48,86 @@ func (s *Accounts) ResetAvailable() bool {
 	return s.cfg.Methods.Has(MethodPassword) && s.mailer.Configured()
 }
 
-// storeToken stores a single-use token as its hash under prefix and returns the token.
-func (s *Accounts) storeToken(ctx context.Context, prefix, value string, lifetime time.Duration) (string, error) {
+// storeToken stores a single-use token as its hash under prefix and returns the token and when it expires.
+func (s *Accounts) storeToken(ctx context.Context, prefix, value string, lifetime time.Duration) (string, time.Time, error) {
 	token, err := randx.String(32, alphaToken)
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	id, err := NewID()
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	now := s.now()
+	expires := now.Add(lifetime)
 	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		return storeVerification(ctx, tx, id, prefix+secretbox.SHA256Base64(token), value, now.Add(lifetime), now)
+		return storeVerification(ctx, tx, id, prefix+secretbox.SHA256Base64(token), value, expires, now)
 	})
-	return token, err
+	return token, expires, err
 }
 
 // IssuePasswordReset stores a single-use reset token for a user that has a password and returns the link that opens
 // the screen to set a new one. It does not send anything: the caller hands the link over through channel. It works
 // without a mail transport. A user with no password is refused (errNoCredential).
 func (s *Accounts) IssuePasswordReset(ctx context.Context, userID string, channel ResetChannel) (string, error) {
+	link, _, err := s.issuePasswordReset(ctx, userID, channel)
+	return link, err
+}
+
+// issuePasswordReset is IssuePasswordReset that also returns when the link expires.
+func (s *Accounts) issuePasswordReset(ctx context.Context, userID string, channel ResetChannel) (string, time.Time, error) {
 	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		_, err := credentialOf(ctx, tx, userID)
 		return err
 	})
 	if errors.Is(err, errGone) {
-		return "", errNoCredential
+		return "", time.Time{}, errNoCredential
 	}
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	value, err := json.Marshal(resetRecord{UserID: userID, Channel: channel})
 	if err != nil {
-		return "", fmt.Errorf("encode reset: %w", err)
+		return "", time.Time{}, fmt.Errorf("encode reset: %w", err)
 	}
-	token, err := s.storeToken(ctx, resetIdentifier, string(value), resetTokenLifetime)
+	token, expires, err := s.storeToken(ctx, resetIdentifier, string(value), resetTokenLifetime)
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
-	return s.cfg.BaseURL + "/reset-password?token=" + token, nil
+	return s.cfg.BaseURL + "/reset-password?token=" + token, expires, nil
+}
+
+// ResetLink is a reset link an operator hands over and when it expires.
+type ResetLink struct {
+	URL       string
+	ExpiresAt time.Time
+}
+
+// CreateResetLink issues a reset link for a user on behalf of an instance admin. Password sign-in off or an unknown
+// user is a 404; a user with no password is a 409 (CREDENTIAL_ACCOUNT_NOT_FOUND). It does not end the sessions of the
+// user and does not mark the email verified.
+func (s *Accounts) CreateResetLink(ctx context.Context, userID string) (ResetLink, error) {
+	if !s.cfg.Methods.Has(MethodPassword) {
+		return ResetLink{}, apierr.NewNotFound("")
+	}
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		_, err := userByID(ctx, tx, userID)
+		return err
+	})
+	if errors.Is(err, errGone) {
+		return ResetLink{}, apierr.NewNotFound("User not found")
+	}
+	if err != nil {
+		return ResetLink{}, err
+	}
+	url, expires, err := s.issuePasswordReset(ctx, userID, ResetChannelOperator)
+	if errors.Is(err, errNoCredential) {
+		return ResetLink{}, apierr.New(apierr.NoLocalAccount, "")
+	}
+	if err != nil {
+		return ResetLink{}, err
+	}
+	return ResetLink{URL: url, ExpiresAt: expires.UTC()}, nil
 }
 
 // RequestPasswordReset mails a reset link when the email belongs to a user that has a password. It answers the
@@ -161,7 +202,7 @@ func (s *Accounts) ResetPassword(ctx context.Context, in ResetPasswordInput) (Ne
 
 // sendVerificationMail stores a 24 h token for user and mails the link that confirms the email.
 func (s *Accounts) sendVerificationMail(ctx context.Context, user User) error {
-	token, err := s.storeToken(ctx, verifyIdentifier, user.ID, verifyTokenLifetime)
+	token, _, err := s.storeToken(ctx, verifyIdentifier, user.ID, verifyTokenLifetime)
 	if err != nil {
 		return err
 	}

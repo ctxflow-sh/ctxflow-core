@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
@@ -63,6 +64,19 @@ type PasswordStatusBody struct {
 
 type passwordStatusOutput struct{ Body PasswordStatusBody }
 
+// ResetLinkBody is the 200 body of createPasswordResetLink.
+type ResetLinkBody struct {
+	URL       string `json:"url"`
+	ExpiresAt string `json:"expiresAt" format:"date-time"`
+}
+
+type (
+	resetLinkInput struct {
+		UserID string `path:"userId" minLength:"1"`
+	}
+	resetLinkOutput struct{ Body ResetLinkBody }
+)
+
 // registerAccountOperations declares the operations of the contract that belong to the account flows.
 func registerAccountOperations(a *api.API, svc *Accounts, rt *routes) {
 	api.Register(a, api.Operation{
@@ -113,6 +127,22 @@ func registerAccountOperations(a *api.API, svc *Accounts, rt *routes) {
 			return nil, err
 		}
 		return &passwordStatusOutput{Body: PasswordStatusBody{Enabled: enabled, Set: set}}, nil
+	})
+
+	api.Register(a, api.Operation{
+		ID: "createPasswordResetLink", Method: http.MethodPost, Path: "/users/{userId}/password-reset-link", Tags: []string{"Auth"},
+		Summary: "Create a password reset link for a user",
+		Description: "Instance admins only. The same single-use token as the reset by email: it lasts 30 minutes, works once, and using it signs the user in " +
+			"and ends their other sessions. It does not mark the email verified and works without mail. Issuing it does not end the sessions of the user. " +
+			"404 when password sign-in is off or the user does not exist; 409 `CREDENTIAL_ACCOUNT_NOT_FOUND` when the user has no password.",
+		Audience: api.AudienceInternal, Status: api.StatusDone,
+		Errors: []apierr.Code{apierr.NotFound, apierr.NoLocalAccount},
+	}, guard.InstanceAdmin(), func(ctx context.Context, _ guard.SessionUser, in *resetLinkInput) (*resetLinkOutput, error) {
+		link, err := svc.CreateResetLink(ctx, in.UserID)
+		if err != nil {
+			return nil, err
+		}
+		return &resetLinkOutput{Body: ResetLinkBody{URL: link.URL, ExpiresAt: link.ExpiresAt.Format(time.RFC3339)}}, nil
 	})
 }
 

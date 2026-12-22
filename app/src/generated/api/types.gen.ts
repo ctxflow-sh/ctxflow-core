@@ -1968,6 +1968,11 @@ export type AuthRequestPasswordResetBody = {
     email: string | null;
 };
 
+export type AuthResetLinkBody = {
+    expiresAt: string;
+    url: string;
+};
+
 export type AuthResetPasswordBody = {
     newPassword: string | null;
     token: string | null;
@@ -2061,6 +2066,13 @@ export type CreateServiceKeyInputBody = {
     name: string;
     projectId?: string;
     role: 'viewer' | 'member' | 'admin';
+};
+
+export type CredentialAccountNotFoundError = {
+    code: 'CREDENTIAL_ACCOUNT_NOT_FOUND';
+    defined: true;
+    message: string;
+    status: 409;
 };
 
 export type CredentialsCreatedPersonalToken = {
@@ -7050,3 +7062,28 @@ export type GetUsageResponses = {
 };
 
 export type GetUsageResponse = GetUsageResponses[keyof GetUsageResponses];
+
+export type CreatePasswordResetLinkData = {
+    body?: never;
+    path: {
+        userId: string;
+    };
+    query?: never;
+    url: '/users/{userId}/password-reset-link';
+};
+
+export type CreatePasswordResetLinkErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: CredentialAccountNotFoundError | UndefinedError;
+};
+
+export type CreatePasswordResetLinkError = CreatePasswordResetLinkErrors[keyof CreatePasswordResetLinkErrors];
+
+export type CreatePasswordResetLinkResponses = {
+    200: AuthResetLinkBody;
+};
+
+export type CreatePasswordResetLinkResponse = CreatePasswordResetLinkResponses[keyof CreatePasswordResetLinkResponses];

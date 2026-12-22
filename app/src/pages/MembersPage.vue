@@ -6,6 +6,7 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import MembersTable from "@/components/app/MembersTable.vue";
+import ResetLinkDialog from "@/components/app/ResetLinkDialog.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,18 +21,20 @@ import {
 } from "@/components/ui/select";
 import {
   cancelInvitation,
+  createPasswordResetLink,
   inviteMember,
   leaveOrganization,
   removeMember as removeMemberRequest,
   transferOrganizationOwnership,
   updateMemberRole,
 } from "@/generated/api/sdk.gen";
+import { useCanManageLicense } from "@/composables/useLicenseStatus";
 import { useFullOrganization } from "@/composables/useFullOrganization";
 import { useOrganizationChange } from "@/composables/useOrganizationChange";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
 import { copyText } from "@/lib/clipboard";
-import { errorMessage, errorStatus } from "@/lib/errors";
+import { errorEnvelopeCode, errorMessage, errorStatus } from "@/lib/errors";
 import { invitationLink } from "@/lib/invitation-link";
 import { authProvidersQueryOptions } from "@/lib/query-client";
 import { emailError } from "@/lib/validation";
@@ -75,6 +78,42 @@ const refresh = () =>
 const { data: providers } = useQuery(authProvidersQueryOptions());
 /** The invitation just created, when the instance cannot mail it: its link is shown to be sent by hand. */
 const createdLink = ref<{ email: string; url: string } | null>(null);
+
+/** An instance admin may create a reset link for another member when password sign-in is on. */
+const isInstanceAdmin = useCanManageLicense();
+const canResetPassword = computed(
+  () => isInstanceAdmin.value && providers.value?.password === true,
+);
+const resetLink = ref({
+  open: false,
+  email: "",
+  url: null as string | null,
+  error: null as string | null,
+  loading: false,
+});
+
+async function createResetLink(member: MemberRow): Promise<void> {
+  resetLink.value = {
+    open: true,
+    email: member.email,
+    url: null,
+    error: null,
+    loading: true,
+  };
+  const { data, error } = await createPasswordResetLink({
+    path: { userId: member.userId },
+  });
+  const link = resetLink.value;
+  link.loading = false;
+  if (error) {
+    link.error =
+      errorEnvelopeCode(error) === "CREDENTIAL_ACCOUNT_NOT_FOUND"
+        ? "This member signs in without a password."
+        : "Could not create the link. Please try again.";
+    return;
+  }
+  link.url = data.url;
+}
 
 const email = ref("");
 const role = ref<OrgRole>("viewer");
@@ -334,12 +373,22 @@ async function cancel(invitationId: string): Promise<void> {
         :is-owner="myRole === 'owner'"
         :busy-id="busyId"
         :organization-name="organization?.name"
+        :can-reset-password="canResetPassword"
         @change-role="changeRole"
         @remove="removeMember"
         @transfer="transferOwnership"
         @leave="leave"
+        @reset-link="createResetLink"
       />
     </Panel>
+
+    <ResetLinkDialog
+      v-model:open="resetLink.open"
+      :email="resetLink.email"
+      :url="resetLink.url"
+      :error="resetLink.error"
+      :loading="resetLink.loading"
+    />
 
     <Panel v-if="pendingInvitations.length" :border="['b']">
       <template #header>
