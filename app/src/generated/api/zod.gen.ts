@@ -2181,6 +2181,10 @@ export const zDegradedError = z.object({
     status: z.literal(503)
 });
 
+export const zDeletedOutputBody = z.object({
+    deleted: z.int()
+});
+
 export const zDemoAgentOutputBody = z.object({
     chat: z.boolean(),
     enabled: z.boolean()
@@ -2400,6 +2404,98 @@ export const zEvalsNewFieldBody = z.object({
         'like',
         'text'
     ])
+});
+
+export const zEvalsNewScore = z.object({
+    comment: z.string().optional(),
+    field: z.string().optional(),
+    fieldId: z.string().optional(),
+    like: z.boolean().optional(),
+    number: z.number().optional(),
+    text: z.string().optional()
+});
+
+export const zEvalsNewScoresBody = z.object({
+    author: z.string().max(256).optional(),
+    itemRef: z.string().max(256).optional(),
+    scores: z.array(zEvalsNewScore).min(1).max(100),
+    spanId: z.string().regex(/^[0-9a-f]{16}$/).optional(),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/)
+});
+
+export const zEvalsScoreBody = z.object({
+    author: z.string(),
+    comment: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    field: z.string(),
+    fieldId: z.string(),
+    id: z.string(),
+    itemRef: z.string().nullable(),
+    like: z.boolean().nullable(),
+    number: z.number().nullable(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]),
+    spanId: z.string().nullable(),
+    supersededAt: z.iso.datetime().nullable(),
+    text: z.string().nullable(),
+    textExpired: z.boolean(),
+    traceId: z.string(),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
+export const zEvalsScoreDayBody = z.object({
+    average: z.number().nullable(),
+    count: z.int(),
+    day: z.iso.date()
+});
+
+export const zEvalsScoreFieldSummaryBody = z.object({
+    archived: z.boolean(),
+    average: z.number().nullable(),
+    count: z.int(),
+    days: z.array(zEvalsScoreDayBody),
+    field: z.string(),
+    fieldId: z.string(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
+export const zEvalsScoreWindowBody = z.object({
+    from: z.iso.datetime().nullable(),
+    to: z.iso.datetime()
+});
+
+export const zEvalsScorePageBody = z.object({
+    items: z.array(zEvalsScoreBody),
+    nextCursor: z.string().nullable(),
+    window: zEvalsScoreWindowBody
+});
+
+export const zEvalsScoreSummaryBody = z.object({
+    items: z.array(zEvalsScoreFieldSummaryBody),
+    window: zEvalsScoreWindowBody
+});
+
+export const zEvalsWrittenScoresBody = z.object({
+    commentDropped: z.boolean(),
+    scores: z.array(zEvalsScoreBody)
 });
 
 export const zForbiddenError = z.object({
@@ -4800,6 +4896,61 @@ export const zRestoreEnvironmentPath = z.object({
 });
 
 export const zRestoreEnvironmentResponse = zPurgeRestoreResultBody;
+
+export const zListScoresPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zListScoresQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+    fieldId: z.string().min(1).optional(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]).optional(),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+    author: z.string().min(1).max(256).optional(),
+    minValue: z.number().gte(0).lte(1).optional(),
+    maxValue: z.number().gte(0).lte(1).optional(),
+    includeHistory: z.boolean().optional(),
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListScoresResponse = zEvalsScorePageBody;
+
+export const zCreateScoreBody = zEvalsNewScoresBody;
+
+export const zCreateScorePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zCreateScoreResponse = zEvalsWrittenScoresBody;
+
+export const zGetScoreSummaryPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zGetScoreSummaryQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zGetScoreSummaryResponse = zEvalsScoreSummaryBody;
+
+export const zDeleteScorePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    scoreId: z.string().min(1)
+});
+
+export const zDeleteScoreResponse = zDeletedOutputBody;
 
 export const zGetEnvironmentSettingsPath = z.object({
     projectId: z.string().min(1),

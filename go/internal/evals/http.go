@@ -89,6 +89,7 @@ func Register(a *api.API, s *Service) {
 	registerList(a, s)
 	registerChanges(a, s)
 	registerArchive(a, s)
+	registerScores(a, s)
 }
 
 func registerList(a *api.API, s *Service) {

@@ -1,0 +1,298 @@
+package evals
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
+)
+
+const (
+	// maxSummaryWindow is the longest window of the summary, as the other aggregates.
+	maxSummaryWindow = 30 * 24 * time.Hour
+	day              = 24 * time.Hour
+)
+
+// ScoreWindow is the creation window of a read: from inclusive, to exclusive. A zero bound takes its default.
+type ScoreWindow struct{ From, To time.Time }
+
+// ScoreQuery is the filters and the page of a list of scores. An empty text and a nil bound filter nothing.
+type ScoreQuery struct {
+	ScoreWindow
+	FieldID, TraceID, Source, Author string
+	MinValue, MaxValue               *float64
+	IncludeHistory                   bool
+	Cursor                           string
+	Limit                            int
+}
+
+// ScorePage is a page of scores, newest first, with the window it was read over (From is zero when it had none).
+type ScorePage struct {
+	Items      []ScoreView
+	NextCursor *string
+	ScoreWindow
+}
+
+// pageRead is the resolved window and position of a list read.
+type pageRead struct {
+	ScoreWindow
+	beforeAt time.Time
+	beforeID string
+}
+
+// filters identifies what a cursor was read with: the environment and every filter, but not the window.
+func (q ScoreQuery) filters(environmentID string) string {
+	bound := func(v *float64) string {
+		if v == nil {
+			return ""
+		}
+		return strconv.FormatFloat(*v, 'g', -1, 64)
+	}
+	return wire.StableRef("score-cursor", environmentID, q.TraceID, q.FieldID, q.Source, q.Author,
+		bound(q.MinValue), bound(q.MaxValue), strconv.FormatBool(q.IncludeHistory))
+}
+
+// resolve applies the defaults and the cursor. The window of one trace is not bounded.
+func (q ScoreQuery) resolve(environmentID string, now time.Time) (pageRead, error) {
+	var issues issueSet
+	if q.IncludeHistory && q.TraceID == "" {
+		issues.add("the history is read for one trace: give traceId", "includeHistory")
+	}
+	checkRef(&issues, q.FieldID, "fieldId")
+	checkRef(&issues, q.Author, "author")
+	if err := issues.err(); err != nil {
+		return pageRead{}, err
+	}
+	if q.Cursor != "" {
+		return q.resume(environmentID)
+	}
+	return q.firstPage(now)
+}
+
+// firstPage is the read of the newest page of the window.
+func (q ScoreQuery) firstPage(now time.Time) (pageRead, error) {
+	out := pageRead{ScoreWindow: q.ScoreWindow, beforeID: uuid.Nil.String()}
+	if out.To.IsZero() {
+		out.To = now
+	}
+	if out.From.IsZero() && q.TraceID == "" {
+		out.From = out.To.Add(-trace.DefaultWindow)
+	}
+	out.beforeAt = out.To
+	return out, q.checkWindow(out.ScoreWindow)
+}
+
+// checkWindow refuses an empty window, and one of over 366 days for a read that is not of one trace.
+func (q ScoreQuery) checkWindow(w ScoreWindow) error {
+	var issues issueSet
+	if !w.From.Before(w.To) {
+		issues.add("`from` must be before `to`", "from")
+	} else if q.TraceID == "" && w.To.Sub(w.From) > trace.MaxWindow {
+		issues.add("the window is at most 366 days", "to")
+	}
+	return issues.err()
+}
+
+// resume is the read of the page after the cursor, over the window of the cursor. A bound may be given again, as the
+// answer wrote it (to the millisecond).
+func (q ScoreQuery) resume(environmentID string) (pageRead, error) {
+	c, err := decodePageCursor(q.Cursor)
+	if err != nil {
+		return pageRead{}, err
+	}
+	differs := func(given, carried time.Time) bool { return !given.IsZero() && wire.ISO(given) != wire.ISO(carried) }
+	if c.Filters != q.filters(environmentID) || differs(q.From, c.From) || differs(q.To, c.To) {
+		var issues issueSet
+		issues.add("the cursor is of another query", "cursor")
+		return pageRead{}, issues.err()
+	}
+	window := ScoreWindow{From: c.From, To: c.To}
+	return pageRead{ScoreWindow: window, beforeAt: c.At, beforeID: c.ID}, q.checkWindow(window)
+}
+
+// environmentRead is a read of the scores of one environment: its transaction, the text rules of its project and its
+// score fields.
+type environmentRead struct {
+	tx       db.TenantTx
+	env      db.Environment
+	settings ScoringSettingsRow
+	fields   fieldIndex
+}
+
+// read runs fn in a read of one environment.
+func (s *Service) read(ctx context.Context, c tenant.Context, projectID, environmentID string,
+	fn func(context.Context, environmentRead) error,
+) error {
+	return s.inEnvironment(ctx, c, projectID, environmentID, true, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		settings, err := loadSettings(ctx, tx, env.TenantID, env.ProjectID)
+		if err != nil {
+			return err
+		}
+		fields, err := loadFields(ctx, tx, env.TenantID, env.ProjectID)
+		if err != nil {
+			return err
+		}
+		return fn(ctx, environmentRead{tx: tx, env: env, settings: settings, fields: fields})
+	})
+}
+
+// ListScores returns a page of the scores of an environment. A page ends early when its texts are large.
+func (s *Service) ListScores(ctx context.Context, c tenant.Context, projectID, environmentID string, q ScoreQuery) (out ScorePage, err error) {
+	err = s.read(ctx, c, projectID, environmentID, func(ctx context.Context, r environmentRead) error {
+		page, err := q.resolve(r.env.EnvironmentID, r.settings.Now)
+		if err != nil {
+			return err
+		}
+		keys, err := readKeys(ctx, r, q, page)
+		if err != nil {
+			return err
+		}
+		n := pageSize(keys, q.Limit)
+		rows, err := pageScores(ctx, r.tx, r.env, slicesx.Map(keys[:n], func(k pageKey) string { return k.ID }))
+		if err != nil {
+			return err
+		}
+		out = ScorePage{ScoreWindow: page.ScoreWindow, Items: slicesx.Map(rows, func(row Score) ScoreView {
+			return viewOf(row, r.fields.byID[row.ConfigID], r.settings.TextAfter)
+		})}
+		if n < len(keys) {
+			out.NextCursor = new(encodePageCursor(pageCursor{
+				From: page.From, To: page.To, At: keys[n-1].CreatedAt, ID: keys[n-1].ID, Filters: q.filters(r.env.EnvironmentID),
+			}))
+		}
+		return nil
+	})
+	return out, err
+}
+
+// readKeys reads the keys of one row more than the page, newest first.
+func readKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRead) ([]pageKey, error) {
+	if q.TraceID == "" {
+		return currentScoreKeys(ctx, r.tx, ListCurrentScoreKeysParams{
+			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: page.From,
+			BeforeAt: page.beforeAt, BeforeID: page.beforeID, ConfigID: ptrx.NilIfZero(q.FieldID),
+			Source: ptrx.NilIfZero(q.Source), Author: ptrx.NilIfZero(q.Author), MinValue: q.MinValue, MaxValue: q.MaxValue,
+			PageLimit: wire.Int32(q.Limit + 1),
+		})
+	}
+	hidden, err := hiddenTraces(ctx, r.tx, r.env, []string{q.TraceID})
+	if err != nil || len(hidden) > 0 {
+		return nil, err
+	}
+	p := ListTraceScoreKeysParams{TraceID: q.TraceID, History: q.IncludeHistory, PageLimit: wire.Int32(q.Limit + 1)}
+	p.TenantID, p.ProjectID, p.EnvironmentID = r.env.TenantID, r.env.ProjectID, r.env.EnvironmentID
+	p.FromTime, p.BeforeAt, p.BeforeID = page.From, page.beforeAt, page.beforeID
+	p.ConfigID, p.Source, p.Author = ptrx.NilIfZero(q.FieldID), ptrx.NilIfZero(q.Source), ptrx.NilIfZero(q.Author)
+	p.MinValue, p.MaxValue = q.MinValue, q.MaxValue
+	return traceScoreKeys(ctx, r.tx, p)
+}
+
+// DaySummary is the scores of one UTC day. Average is nil for a text field and a day with no score.
+type DaySummary struct {
+	Day     string
+	Count   int64
+	Average *float64
+}
+
+// FieldSummary is the current scores of one field and source in the window.
+type FieldSummary struct {
+	Field   ScoreConfig
+	Source  string
+	Count   int64
+	Average *float64
+	Days    []DaySummary
+}
+
+// ScoreSummary is the figures of the window.
+type ScoreSummary struct {
+	Items []FieldSummary
+	ScoreWindow
+}
+
+// ScoreSummary counts and averages the current scores per field and source, with a daily series.
+func (s *Service) ScoreSummary(ctx context.Context, c tenant.Context, projectID, environmentID string, w ScoreWindow) (out ScoreSummary, err error) {
+	err = s.read(ctx, c, projectID, environmentID, func(ctx context.Context, r environmentRead) error {
+		window, err := w.resolveSummary(r.settings.Now)
+		if err != nil {
+			return err
+		}
+		rows, err := readDays(ctx, r.tx, ScoreDaysParams{
+			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID,
+			FromTime: window.From, ToTime: window.To,
+		})
+		if err != nil {
+			return err
+		}
+		out = ScoreSummary{ScoreWindow: window, Items: summarize(rows, r.fields, window)}
+		return nil
+	})
+	return out, err
+}
+
+func (w ScoreWindow) resolveSummary(now time.Time) (ScoreWindow, error) {
+	if w.To.IsZero() {
+		w.To = now
+	}
+	if w.From.IsZero() {
+		w.From = w.To.Add(-trace.DefaultWindow)
+	}
+	var issues issueSet
+	if !w.From.Before(w.To) {
+		issues.add("`from` must be before `to`", "from")
+	} else if w.To.Sub(w.From) > maxSummaryWindow {
+		issues.add("the window is at most 30 days", "to")
+	}
+	return w, issues.err()
+}
+
+// summarize turns the rows per day (ordered by field, source and day) into one entry per field and source, with every
+// day of the window.
+func summarize(rows []ScoreDaysRow, fields fieldIndex, w ScoreWindow) []FieldSummary {
+	var days []string
+	for d := w.From.UTC().Truncate(day); d.Before(w.To); d = d.Add(day) {
+		days = append(days, d.Format(time.DateOnly))
+	}
+	out := []FieldSummary{}
+	for len(rows) > 0 {
+		first := rows[0]
+		n := slices.IndexFunc(rows, func(r ScoreDaysRow) bool { return r.ConfigID != first.ConfigID || r.Source != first.Source })
+		if n < 0 {
+			n = len(rows)
+		}
+		out = append(out, fieldSummary(fields.byID[first.ConfigID], first.Source, rows[:n], days))
+		rows = rows[n:]
+	}
+	return out
+}
+
+func fieldSummary(f ScoreConfig, source string, rows []ScoreDaysRow, days []string) FieldSummary {
+	out := FieldSummary{Field: f, Source: source, Days: make([]DaySummary, len(days))}
+	byDay := make(map[string]ScoreDaysRow, len(rows))
+	valued, total := int64(0), 0.0
+	for _, r := range rows {
+		byDay[r.Day] = r
+		out.Count, valued, total = out.Count+r.Scores, valued+r.Valued, total+r.Total
+	}
+	out.Average = average(total, valued)
+	for i, d := range days {
+		r := byDay[d]
+		out.Days[i] = DaySummary{Day: d, Count: r.Scores, Average: average(r.Total, r.Valued)}
+	}
+	return out
+}
+
+func average(total float64, n int64) *float64 {
+	if n == 0 {
+		return nil
+	}
+	return new(total / float64(n))
+}

@@ -2,6 +2,7 @@ package evals
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/google/uuid"
@@ -50,6 +51,9 @@ func (s *Service) CreateDefaultFields(ctx context.Context, tx db.TenantTx, tenan
 
 // inProject runs fn in a transaction on a live project of the caller; NOT_FOUND for any other project.
 func (s *Service) inProject(ctx context.Context, c tenant.Context, projectID string, o db.Options, fn func(context.Context, db.TenantTx) error) error {
+	if !storable(projectID) {
+		return apierr.NewNotFound(projectNotFoundMessage)
+	}
 	o.ProjectID, o.LimitProjectID = projectID, c.ProjectID
 	return db.WithTenant(ctx, s.pool, c.TenantID, o, func(ctx context.Context, tx db.TenantTx) error {
 		if err := requireProject(ctx, tx, c.TenantID, projectID); err != nil {
@@ -57,6 +61,14 @@ func (s *Service) inProject(ctx context.Context, c tenant.Context, projectID str
 		}
 		return fn(ctx, tx)
 	})
+}
+
+// onField is inProject for a use case on one field: an id the database cannot hold is a field that does not exist.
+func (s *Service) onField(ctx context.Context, c tenant.Context, projectID, configID string, fn func(context.Context, db.TenantTx) error) error {
+	if !storable(configID) {
+		return apierr.NewNotFound(fieldNotFoundMessage)
+	}
+	return s.inProject(ctx, c, projectID, db.Options{}, fn)
 }
 
 // ListFields returns the fields of a project in their order; the archived ones only on request.
@@ -78,6 +90,9 @@ type NewField struct {
 func (s *Service) CreateField(ctx context.Context, c tenant.Context, projectID string, f NewField) (out ScoreConfig, err error) {
 	name, err := names.Trim(f.Name, maxNameLength)
 	if err != nil {
+		return ScoreConfig{}, err
+	}
+	if err := errors.Join(checkStorable("name", name), checkStorable("description", f.Description)); err != nil {
 		return ScoreConfig{}, err
 	}
 	ent, err := s.ent.Entitlements(ctx, c.TenantID)
@@ -126,10 +141,13 @@ func (s *Service) UpdateField(ctx context.Context, c tenant.Context, projectID, 
 		return ScoreConfig{}, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{}, Message: nothingToChange}})
 	}
 	if patch.Description != nil {
+		if err := checkStorable("description", *patch.Description); err != nil {
+			return ScoreConfig{}, err
+		}
 		trimmed := strings.TrimSpace(*patch.Description)
 		patch.Description = &trimmed
 	}
-	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
 		out, err = update(ctx, tx, UpdateScoreConfigParams{
 			TenantID: c.TenantID, ProjectID: projectID, ID: configID,
 			Description: patch.Description, Position: wire.Int32Ptr(patch.Position), Annotatable: patch.Annotatable,
@@ -141,7 +159,7 @@ func (s *Service) UpdateField(ctx context.Context, c tenant.Context, projectID, 
 
 // ArchiveField removes a field from the project; its scores and its name stay.
 func (s *Service) ArchiveField(ctx context.Context, c tenant.Context, projectID, configID string) (out ScoreConfig, err error) {
-	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
 		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID, Archived: true})
 		return err
 	})
@@ -154,7 +172,7 @@ func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID,
 	if err != nil {
 		return ScoreConfig{}, err
 	}
-	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
 		// The lock comes first: the field read below cannot be restored by another request before the count.
 		if err := lockActive(ctx, tx, projectID); err != nil {
 			return err

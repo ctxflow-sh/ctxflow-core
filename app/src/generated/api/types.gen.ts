@@ -2117,6 +2117,10 @@ export type DegradedError = {
     status: 503;
 };
 
+export type DeletedOutputBody = {
+    deleted: number;
+};
+
 export type DemoAgentOutputBody = {
     chat: boolean;
     enabled: boolean;
@@ -2309,6 +2313,80 @@ export type EvalsNewFieldBody = {
     description?: string;
     name: string;
     valueType: 'number' | 'like' | 'text';
+};
+
+export type EvalsNewScore = {
+    comment?: string;
+    field?: string;
+    fieldId?: string;
+    like?: boolean;
+    number?: number;
+    text?: string;
+};
+
+export type EvalsNewScoresBody = {
+    author?: string;
+    itemRef?: string;
+    scores: Array<EvalsNewScore>;
+    spanId?: string;
+    traceId: string;
+};
+
+export type EvalsScoreBody = {
+    author: string;
+    comment: string | null;
+    createdAt: string;
+    field: string;
+    fieldId: string;
+    id: string;
+    itemRef: string | null;
+    like: boolean | null;
+    number: number | null;
+    source: 'api' | 'judge' | 'human' | 'end_user';
+    spanId: string | null;
+    supersededAt: string | null;
+    text: string | null;
+    textExpired: boolean;
+    traceId: string;
+    valueType: 'number' | 'like' | 'text';
+};
+
+export type EvalsScoreDayBody = {
+    average: number | null;
+    count: number;
+    day: string;
+};
+
+export type EvalsScoreFieldSummaryBody = {
+    archived: boolean;
+    average: number | null;
+    count: number;
+    days: Array<EvalsScoreDayBody>;
+    field: string;
+    fieldId: string;
+    source: 'api' | 'judge' | 'human' | 'end_user';
+    valueType: 'number' | 'like' | 'text';
+};
+
+export type EvalsScorePageBody = {
+    items: Array<EvalsScoreBody>;
+    nextCursor: string | null;
+    window: EvalsScoreWindowBody;
+};
+
+export type EvalsScoreSummaryBody = {
+    items: Array<EvalsScoreFieldSummaryBody>;
+    window: EvalsScoreWindowBody;
+};
+
+export type EvalsScoreWindowBody = {
+    from: string | null;
+    to: string;
+};
+
+export type EvalsWrittenScoresBody = {
+    commentDropped: boolean;
+    scores: Array<EvalsScoreBody>;
 };
 
 export type ForbiddenError = {
@@ -6816,6 +6894,134 @@ export type RestoreEnvironmentResponses = {
 };
 
 export type RestoreEnvironmentResponse = RestoreEnvironmentResponses[keyof RestoreEnvironmentResponses];
+
+export type ListScoresData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+        fieldId?: string;
+        source?: 'api' | 'judge' | 'human' | 'end_user';
+        traceId?: string;
+        author?: string;
+        minValue?: number;
+        maxValue?: number;
+        includeHistory?: boolean;
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/scores';
+};
+
+export type ListScoresErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListScoresError = ListScoresErrors[keyof ListScoresErrors];
+
+export type ListScoresResponses = {
+    200: EvalsScorePageBody;
+};
+
+export type ListScoresResponse = ListScoresResponses[keyof ListScoresResponses];
+
+export type CreateScoreData = {
+    body: EvalsNewScoresBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/scores';
+};
+
+export type CreateScoreErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateScoreError = CreateScoreErrors[keyof CreateScoreErrors];
+
+export type CreateScoreResponses = {
+    200: EvalsWrittenScoresBody;
+};
+
+export type CreateScoreResponse = CreateScoreResponses[keyof CreateScoreResponses];
+
+export type GetScoreSummaryData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/scores/summary';
+};
+
+export type GetScoreSummaryErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetScoreSummaryError = GetScoreSummaryErrors[keyof GetScoreSummaryErrors];
+
+export type GetScoreSummaryResponses = {
+    200: EvalsScoreSummaryBody;
+};
+
+export type GetScoreSummaryResponse = GetScoreSummaryResponses[keyof GetScoreSummaryResponses];
+
+export type DeleteScoreData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        scoreId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/scores/{scoreId}';
+};
+
+export type DeleteScoreErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteScoreError = DeleteScoreErrors[keyof DeleteScoreErrors];
+
+export type DeleteScoreResponses = {
+    200: DeletedOutputBody;
+};
+
+export type DeleteScoreResponse = DeleteScoreResponses[keyof DeleteScoreResponses];
 
 export type GetEnvironmentSettingsData = {
     body?: never;
