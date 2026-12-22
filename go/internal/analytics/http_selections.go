@@ -19,10 +19,10 @@ type selectionStepsOutput struct{ Body SelectionStepsBody }
 func registerSelections(a *api.API, svc *Service) {
 	registerRead(a, dataTag, "getSelectionSteps", "data/selections", "What the selection steps of a range left out",
 		"One row per selection step (a rerank or a select) and reason: calls, items received, items discarded and the discard rate, highest rate first, then most received. "+
-			"Only what the calls declared, nothing is inferred. A step without a name is listed by its kind. A call sent again counts once. "+
-			"Failed calls are counted apart in `failedCalls` and nowhere else. Calls that did not report what they received (`callsWithoutInput`) or what they kept "+
+			"Only what the calls declared, nothing is inferred. A step is named as the turn view names it. A call sent again counts once. "+
+			"Failed calls are counted apart in `failedCalls` and nowhere else. Calls that did not report what they received, or an incomplete list of it (`callsWithoutInput`), or what they kept "+
 			"(`callsWithoutOutput`) count in `calls` but not in received, discarded or rate. Paginated with a cursor. Without steps in the range the figure is `unavailable`. "+
-			"Without `from` and `to` the window is the last 24 hours; at most 30 days apart.", true,
+			"The range uses the time each call was received. Without `from` and `to` the window is the last 24 hours; at most 30 days apart.", true,
 		func(ctx context.Context, t guard.Tenant, in *sourcesInput) (*selectionStepsOutput, error) {
 			if err := svc.cappedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err

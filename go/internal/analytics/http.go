@@ -257,8 +257,8 @@ func registerDataViews(a *api.API, svc *Service) {
 			return &recordVersionsOutput{Body: out}, err
 		})
 	registerRead(a, dataTag, "getDeliveredContext", "data/delivered", "Chunks given to the model in a range",
-		"Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. A chunk a selection step left out, and the turn did not get again after it, is not counted. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. "+
-			"Ids and counts only, never content. Without `from` and `to` the window is the last 24 hours.", false,
+		"Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. A chunk that a selection step left out is not counted, unless the turn got it again after that step. A chunk counts once per turn, with the document that any call of the turn declares for it. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. "+
+			"Ids and counts only, never content. The range uses the time each call was received. Without `from` and `to` the window is the last 24 hours.", false,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*deliveredOutput, error) {
 			if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {
 				return nil, err

@@ -5,11 +5,11 @@ const noteNoSelectionSteps = "No selection steps in this range"
 
 // SelectionStepRow is what the calls of one selection step with one reason received and left out, as they declared it.
 type SelectionStepRow struct {
-	Step               string   `json:"step" doc:"The name of the step; its kind (rerank or select) when it has none."`
+	Step               string   `json:"step" doc:"The name of the step as the turn view shows it: its selection name, else its tool name, else the span name."`
 	Reason             *string  `json:"reason" nullable:"true"`
 	Calls              int      `json:"calls" doc:"Calls that did not fail."`
 	FailedCalls        int      `json:"failedCalls" doc:"Failed calls. They count in no other field."`
-	CallsWithoutInput  int      `json:"callsWithoutInput" doc:"Calls that did not report what they received. Not in received, discarded or rate."`
+	CallsWithoutInput  int      `json:"callsWithoutInput" doc:"Calls that did not report what they received, or reported an incomplete list of it. Not in received, discarded or rate."`
 	CallsWithoutOutput int      `json:"callsWithoutOutput" doc:"Calls that reported what they received but not all of what they kept. Not in received, discarded or rate."`
 	Received           int      `json:"received" doc:"Items the other calls received."`
 	Discarded          int      `json:"discarded" doc:"Items the other calls left out."`

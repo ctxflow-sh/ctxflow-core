@@ -12,14 +12,14 @@ import (
 
 const selectionSteps = `-- name: SelectionSteps :many
 WITH steps AS MATERIALIZED (
-  SELECT s.id, coalesce(nullif(s.selection_name, ''), s.tool_kind) AS step, s.selection_reason AS reason,
+  SELECT s.id, coalesce(nullif(s.selection_name, ''), nullif(s.tool_name, ''), s.name) AS step, s.selection_reason AS reason,
     s.selection_received AS received, coalesce(s.tool_status, s.status) IS NOT DISTINCT FROM 'error' AS failed
   FROM span s
   WHERE s.tenant_id = $3 AND s.project_id = $4 AND s.environment_id = $5 AND s.received_at >= $6
     AND s.received_at >= $7::timestamptz AND s.received_at < $8::timestamptz AND s.received_at <= $9::timestamptz
     AND s.tool_kind IN ('rerank', 'select')
     AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5
-      AND l.received_at >= $6 AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)),
+      AND l.received_at >= $6 AND l.received_at <= $9::timestamptz AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)),
 items AS (
   SELECT d.span_id, count(DISTINCT (d.kind, d.item_ref)) AS listed, count(*) FILTER (WHERE d.dropped) AS discarded
   FROM steps st JOIN span_document d ON d.span_id = st.id
@@ -73,9 +73,10 @@ type SelectionStepsRow struct {
 
 // What the selection steps (rerank and select) of a window received and left out, one row per step name and reason, from
 // what each call declared: nothing is inferred. The calls are narrowed first (index span_selection_received_idx), a span
-// sent again counts once, and span_document is read for those calls only. A step without a name is listed by its kind.
+// sent again counts once, and span_document is read for those calls only. A step is named as the turn view names it.
 // A failed call counts in failed_calls only. A call that did not say what it received, or has fewer item rows than it
 // said it received (it did not say what it kept), counts in calls and is left out of received, discarded and the rate.
+// A span sent again after as_of does not hide the version the pages are read at.
 func (q *Queries) SelectionSteps(ctx context.Context, arg SelectionStepsParams) ([]SelectionStepsRow, error) {
 	rows, err := q.db.Query(ctx, selectionSteps,
 		arg.RowOffset,

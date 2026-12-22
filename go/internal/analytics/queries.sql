@@ -911,7 +911,9 @@ select to_jsonb(x) as body from (
 -- Items delivered by the tool and retrieval spans of the window, counted once per turn: the totals (part 'totals') and the
 -- top documents (part 'doc'). An item is not delivered in a turn when a selection step left it out (a dropped row) and no
 -- span gave it again after that step: the range form of the rule in rules_delivery.go. It adds no join, so that the plan
--- of the rows stays as it is, and its windows run only when the range holds a dropped row.
+-- of the rows stays as it is, and its windows run only when the range holds a dropped row or an item known only by the
+-- hash of its text. An item counts once per turn, with the document that any row of the turn declares for it. A failed
+-- step adds no item, and neither does an item with no id and no text hash.
 with recursive 
 act as materialized (
   select distinct on (s.trace_id, s.span_id)
@@ -957,15 +959,16 @@ turns as materialized (
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 retrieved_documents as materialized (
   select span.trace_id, span.span_id, span.parent_span_id, span.seq, span.started_at, span.ended_at, span.tool_kind,
-    d.item_ref, d.kind, d.text_hash, d.dropped,
+    d.item_ref, d.kind, d.text_hash, d.dropped, d.rank,
     nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
     nullif(d.declared ->> 'ctxflow.source_title', '') as title
   from span
-  join span_document d on d.span_id = span.id
+  join span_document d on d.span_id = span.id and d.item_ref not like 'unverifiable:%'
   where span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @received_floor
           and span.received_at >= @range_from::timestamptz and span.received_at < @range_to::timestamptz and (span.tool_name is not null or span.tool_kind is not null)
     and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @received_floor
-      AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)),
+      AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
+    and not (coalesce(span.tool_kind, '') in ('rerank', 'select') and coalesce(span.tool_status, span.status) is not distinct from 'error')),
 sm as materialized (
   select distinct on (a.trace_id, a.span_id) a.trace_id, a.span_id, t.turn_span
   from act a join turns t on t.trace_id = a.trace_id
@@ -973,16 +976,16 @@ sm as materialized (
   order by a.trace_id, a.span_id,
     (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
 placed as materialized (
-  select r.trace_id, sm.turn_span, r.span_id, r.parent_span_id, r.seq, r.started_at, r.item_ref, r.kind, r.text_hash, r.dropped,
+  select r.trace_id, sm.turn_span, r.span_id, r.parent_span_id, r.seq, r.started_at, r.item_ref, r.kind, r.text_hash, r.dropped, r.rank,
     r.source_id, r.title, coalesce(r.started_at, r.ended_at) as first_at, coalesce(r.ended_at, r.started_at) as last_at,
     coalesce(r.tool_kind in ('rerank', 'select'), false) as is_step
   from retrieved_documents r join sm on sm.trace_id = r.trace_id and sm.span_id = r.span_id),
-any_dropped as materialized (select exists (select 1 from placed where dropped) as yes),
+to_judge as materialized (select exists (select 1 from placed where dropped or item_ref = 'hash:' || text_hash) as yes),
 -- An item known only by the hash of its text is the item of the turn with that hash and an id.
 named as (
-  select p.*, min(p.item_ref) filter (where p.item_ref <> 'hash:' || p.text_hash)
-    over (partition by p.trace_id, p.turn_span, p.kind, p.text_hash) as id_of_hash
-  from placed p where (select yes from any_dropped)),
+  select p.*, first_value(p.item_ref) over (partition by p.trace_id, p.turn_span, p.kind, p.text_hash
+    order by (p.item_ref = 'hash:' || p.text_hash), p.first_at, p.span_id, p.rank) as id_of_hash
+  from placed p where (select yes from to_judge)),
 keyed as (
   select n.*, case when n.item_ref = 'hash:' || n.text_hash then coalesce(n.id_of_hash, n.item_ref) else n.item_ref end as item_key
   from named n),
@@ -999,26 +1002,26 @@ last_drop as (
 judged as (
   select l.*, bool_or(not l.dropped and not case
       when l.span_id = l.step_span then false
-      when l.parent_span_id = l.step_span then true
-      when l.step_parent = l.span_id then false
+      when l.parent_span_id = l.step_span and not coalesce(l.first_at - l.step_last > interval '1 millisecond', false) then true
+      when l.step_parent = l.span_id and not coalesce(l.step_first - l.last_at > interval '1 millisecond', false) then false
       when l.first_at is null or l.step_first is null then false
       when (l.last_at <= l.step_first) <> (l.step_last <= l.first_at) then l.last_at <= l.step_first
-      when least(l.last_at, l.step_last) - greatest(l.first_at, l.step_first) > interval '1 millisecond' then false
-      when l.first_at <> l.step_first then l.first_at < l.step_first
-      else not l.is_step or l.seq < l.step_seq end)
+      else (l.first_at, l.is_step::int, l.seq) < (l.step_first, 1, l.step_seq)
+        and l.last_at - l.step_first <= interval '1 millisecond' end)
     over (partition by l.trace_id, l.turn_span, l.kind, l.item_key) as given_again
   from last_drop l),
+-- Every row of a delivered item, the dropped ones too: any of them can declare its document.
 delivered as (
-  select j.trace_id, j.turn_span, j.item_ref, j.kind, j.source_id, j.title, j.started_at
-  from judged j where not j.dropped and (not j.was_dropped or j.given_again)
+  select j.trace_id, j.turn_span, j.item_key as item_ref, j.kind, j.source_id, j.title, j.started_at
+  from judged j where not j.was_dropped or j.given_again
   union all
   select p.trace_id, p.turn_span, p.item_ref, p.kind, p.source_id, p.title, p.started_at
-  from placed p where not (select yes from any_dropped)),
+  from placed p where not (select yes from to_judge)),
 d as materialized (
-  select distinct on (x.trace_id, x.turn_span, x.item_ref, x.source_id)
+  select distinct on (x.trace_id, x.turn_span, x.kind, x.item_ref)
     x.trace_id, x.turn_span, x.item_ref, x.kind, x.source_id, x.title
   from delivered x
-  order by x.trace_id, x.turn_span, x.item_ref, x.source_id, x.started_at desc nulls last),
+  order by x.trace_id, x.turn_span, x.kind, x.item_ref, (x.source_id is null), (x.title is null), x.started_at desc nulls last, x.source_id),
 n_turns as (select count(*)::int as n from turns),
 per_trace as (select trace_id, turn_span, count(*)::int as n from d group by trace_id, turn_span),
 per_turn as (

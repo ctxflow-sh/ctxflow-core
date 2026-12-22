@@ -7537,7 +7537,7 @@
             "type": "integer"
           },
           "callsWithoutInput": {
-            "description": "Calls that did not report what they received. Not in received, discarded or rate.",
+            "description": "Calls that did not report what they received, or reported an incomplete list of it. Not in received, discarded or rate.",
             "type": "integer"
           },
           "callsWithoutOutput": {
@@ -7571,7 +7571,7 @@
             "type": "integer"
           },
           "step": {
-            "description": "The name of the step; its kind (rerank or select) when it has none.",
+            "description": "The name of the step as the turn view shows it: its selection name, else its tool name, else the span name.",
             "type": "string"
           }
         },
@@ -21892,7 +21892,7 @@
     },
     "/environments/{environmentId}/data/delivered": {
       "get": {
-        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. A chunk a selection step left out, and the turn did not get again after it, is not counted. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content. Without `from` and `to` the window is the last 24 hours.",
+        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. A chunk that a selection step left out is not counted, unless the turn got it again after that step. A chunk counts once per turn, with the document that any call of the turn declares for it. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content. The range uses the time each call was received. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getDeliveredContext",
         "parameters": [
           {
@@ -23136,7 +23136,7 @@
     },
     "/environments/{environmentId}/data/selections": {
       "get": {
-        "description": "One row per selection step (a rerank or a select) and reason: calls, items received, items discarded and the discard rate, highest rate first, then most received. Only what the calls declared, nothing is inferred. A step without a name is listed by its kind. A call sent again counts once. Failed calls are counted apart in `failedCalls` and nowhere else. Calls that did not report what they received (`callsWithoutInput`) or what they kept (`callsWithoutOutput`) count in `calls` but not in received, discarded or rate. Paginated with a cursor. Without steps in the range the figure is `unavailable`. Without `from` and `to` the window is the last 24 hours; at most 30 days apart.",
+        "description": "One row per selection step (a rerank or a select) and reason: calls, items received, items discarded and the discard rate, highest rate first, then most received. Only what the calls declared, nothing is inferred. A step is named as the turn view names it. A call sent again counts once. Failed calls are counted apart in `failedCalls` and nowhere else. Calls that did not report what they received, or an incomplete list of it (`callsWithoutInput`), or what they kept (`callsWithoutOutput`) count in `calls` but not in received, discarded or rate. Paginated with a cursor. Without steps in the range the figure is `unavailable`. The range uses the time each call was received. Without `from` and `to` the window is the last 24 hours; at most 30 days apart.",
         "operationId": "getSelectionSteps",
         "parameters": [
           {
