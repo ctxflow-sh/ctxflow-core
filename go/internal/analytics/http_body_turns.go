@@ -171,10 +171,10 @@ type SelectionBody struct {
 	Kind               string            `json:"kind" enum:"rerank,select"`
 	Reason             *string           `json:"reason" nullable:"true"`
 	Status             *string           `json:"status" nullable:"true"`
-	Basis              string            `json:"basis" enum:"declared,inferred,unknown" doc:"How what the step received is known. unknown: it failed, or did not say what it kept, so it leaves nothing out."`
+	Basis              string            `json:"basis" enum:"declared,inferred,unknown" doc:"How what the step received is known. declared: it said it. inferred: worked out from what it kept, for at least one earlier output. unknown: it failed, did not say what it kept, or did not say what it received and no earlier output shares an item with what it kept; it leaves nothing out. An item in the discarded list of a step can still be delivered through another output."`
 	Received           *int32            `json:"received" nullable:"true" doc:"Distinct items the step said it received."`
 	Kept               int               `json:"kept" doc:"Distinct items the step passed on; they are the context items of its tool call."`
-	Discarded          []ContextItemBody `json:"discarded" doc:"Items the step left out. Their delivery can still be delivered when another output holds them."`
+	Discarded          []ContextItemBody `json:"discarded" doc:"Items the step left out. A discarded entry of a step can still be delivered through another output: its delivery says so."`
 	DiscardedTruncated bool              `json:"discardedTruncated"`
 	UnsureOrigins      []string          `json:"unsureOrigins" doc:"Span ids of earlier outputs that share no item with what an inferred step kept, so it cannot be said whether it received them."`
 }

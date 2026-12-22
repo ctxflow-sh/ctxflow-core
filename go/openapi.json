@@ -7297,7 +7297,7 @@
       "AnalyticsSelectionBody": {
         "properties": {
           "basis": {
-            "description": "How what the step received is known. unknown: it failed, or did not say what it kept, so it leaves nothing out.",
+            "description": "How what the step received is known. declared: it said it. inferred: worked out from what it kept, for at least one earlier output. unknown: it failed, did not say what it kept, or did not say what it received and no earlier output shares an item with what it kept; it leaves nothing out. An item in the discarded list of a step can still be delivered through another output.",
             "enum": [
               "declared",
               "inferred",
@@ -7306,7 +7306,7 @@
             "type": "string"
           },
           "discarded": {
-            "description": "Items the step left out. Their delivery can still be delivered when another output holds them.",
+            "description": "Items the step left out. A discarded entry of a step can still be delivered through another output: its delivery says so.",
             "items": {
               "$ref": "#/components/schemas/AnalyticsContextItemBody"
             },

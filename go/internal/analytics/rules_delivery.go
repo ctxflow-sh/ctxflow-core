@@ -15,7 +15,7 @@ import (
 // with the item, or of whether it is in the prompt.
 //
 // What a step received is declared when it kept its input rows (kept and left out). A step that did not declare it but
-// says what it kept is inferred: among the spans with unconsumed occurrences that ended before it started, those that
+// says what it kept is inferred, when at least one span can be decided: among the spans with unconsumed occurrences that ended before it started, those that
 // share an item with its output were its input, and their items missing from the output were left out. A span that
 // shares none stays as it was, and the step is unsure about it. Inference is computed here, at read, and never stored.
 //
@@ -221,9 +221,8 @@ func (r *deliveryRun) declared(s *deliverySpan, kept map[itemKey]bool, out *step
 	}
 }
 
-// inferred applies a step that only says what it kept.
+// inferred applies a step that only says what it kept. It stays unknown when no span shares an item with its output.
 func (r *deliveryRun) inferred(s *deliverySpan, kept map[itemKey]bool, out *stepOutcome) {
-	out.Basis = basisInferred
 	listed := map[itemKey]bool{}
 	var input []*occurrence
 	for _, origin := range r.spans {
@@ -240,6 +239,7 @@ func (r *deliveryRun) inferred(s *deliverySpan, kept map[itemKey]bool, out *step
 		}
 		switch {
 		case shares:
+			out.Basis = basisInferred
 			input = append(input, open...)
 		case len(open) > 0:
 			out.UnsureOrigins = append(out.UnsureOrigins, origin.SpanID)
