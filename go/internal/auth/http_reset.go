@@ -2,6 +2,7 @@ package auth
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 )
@@ -129,4 +130,38 @@ func (rt *routes) sessionUser(w http.ResponseWriter, r *http.Request) (User, boo
 func (rt *routes) answerNewSession(w http.ResponseWriter, ns NewSession) {
 	rt.setCookies(w, rt.names.SessionCookies(rt.cfg.Secret, ns.Token, false))
 	httpserver.WriteJSON(w, http.StatusOK, tokenBody{ns.Token, userOf(ns.User)})
+}
+
+// signUp creates an account with a password; the answer is the same for an email that has an account.
+func (rt *routes) signUp(w http.ResponseWriter, r *http.Request) {
+	if !rt.svc.PasswordSignupAvailable() {
+		notFound(w, r)
+		return
+	}
+	var body signUpBody
+	if !readBody(w, r, &body) {
+		return
+	}
+	var f *FailureError
+	switch {
+	case body.Name == nil:
+		f = missing("name")
+	case body.Email == nil:
+		f = missing("email")
+	case body.Password == nil:
+		f = missing("password")
+	case !ValidEmail(*body.Email):
+		f = failure(http.StatusBadRequest, "VALIDATION_ERROR", "[body.email] Invalid email address")
+	case strings.TrimSpace(*body.Name) == "":
+		f = failure(http.StatusBadRequest, "VALIDATION_ERROR", "[body.name] Too small: expected string to have >=1 characters")
+	}
+	if f != nil {
+		writeFailure(w, f)
+		return
+	}
+	if err := rt.svc.Register(r.Context(), RegisterInput{Name: strings.TrimSpace(*body.Name), Email: *body.Email, Password: *body.Password}); err != nil {
+		rt.fail(w, r, err)
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, statusBody{Status: true})
 }

@@ -9096,6 +9096,13 @@
           "errorCallbackURL": {
             "type": "string"
           },
+          "intent": {
+            "enum": [
+              "signin",
+              "signup"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -9186,10 +9193,16 @@
           "passwordReset": {
             "type": "boolean"
           },
+          "passwordSignup": {
+            "type": "boolean"
+          },
           "setupAdminConfigured": {
             "type": "boolean"
           },
           "setupOpen": {
+            "type": "boolean"
+          },
+          "signupOpen": {
             "type": "boolean"
           }
         },
@@ -9202,6 +9215,8 @@
           "google",
           "github",
           "passwordReset",
+          "signupOpen",
+          "passwordSignup",
           "baseUrl"
         ],
         "type": "object"
@@ -9371,6 +9386,13 @@
           "errorCallbackURL": {
             "type": "string"
           },
+          "intent": {
+            "enum": [
+              "signin",
+              "signup"
+            ],
+            "type": "string"
+          },
           "newUserCallbackURL": {
             "type": "string"
           },
@@ -9383,6 +9405,34 @@
         },
         "required": [
           "provider"
+        ],
+        "type": "object"
+      },
+      "AuthSignUpBody": {
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "password"
         ],
         "type": "object"
       },
@@ -18926,6 +18976,140 @@
         ],
         "x-audience": "internal",
         "x-errors": [],
+        "x-guard": "none",
+        "x-status": "done"
+      }
+    },
+    "/auth/sign-up": {
+      "post": {
+        "operationId": "signUp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthSignUpBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthStatusBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Create an account with a password and mail the link that confirms the email",
+        "tags": [
+          "Account"
+        ],
+        "x-audience": "internal",
+        "x-errors": [
+          "VALIDATION"
+        ],
         "x-guard": "none",
         "x-status": "done"
       }

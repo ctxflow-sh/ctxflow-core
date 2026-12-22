@@ -9,7 +9,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import AuthAlert from "@/components/auth/AuthAlert.vue";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import PasswordField from "@/components/auth/PasswordField.vue";
-import TermsCheckbox from "@/components/auth/TermsCheckbox.vue";
+import SocialButtons from "@/components/auth/SocialButtons.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +26,7 @@ type LoginErrorCode =
   | "expired"
   | "unverified_email"
   | "signup_closed"
+  | "no_account"
   | "invalid_credentials"
   | "load_failed";
 
@@ -45,10 +46,10 @@ const props = withDefaults(
     error?: string;
     /** The magic link was sent. */
     sent?: boolean;
-    /** Terms of Service URL. Empty: no acceptance checkbox. */
-    termsUrl?: string;
-    /** Privacy Policy URL. Empty: the label links only the terms. */
-    privacyUrl?: string;
+    /** Anyone may create an account on this instance: the card links to /register. */
+    signupOpen?: boolean;
+    /** The query the link to /register carries (the `next` of the page). */
+    registerQuery?: Record<string, string>;
     /** Organization of the invitation that led here: the page says the user signs in to join it. */
     joinOrganization?: string;
     /** The email the form is for (an invitation's): shown read-only, never typed. */
@@ -65,16 +66,13 @@ const props = withDefaults(
     pending: false,
     error: undefined,
     sent: false,
-    termsUrl: "",
-    privacyUrl: "",
+    signupOpen: false,
+    registerQuery: () => ({}),
     joinOrganization: undefined,
     fixedEmail: undefined,
     showLead: true,
   },
 );
-
-/** The terms are accepted. Only meaningful (and required) when `termsUrl` is set. */
-const accepted = defineModel<boolean>("accepted", { default: false });
 
 const emit = defineEmits<{
   google: [];
@@ -99,12 +97,13 @@ const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
     "Your email at that provider is not verified. Verify it there, or sign in with an email link.",
   signup_closed:
     "Sign-up is closed on this instance. Ask an administrator to invite you.",
+  no_account: "No account for that email.",
   invalid_credentials: "Email or password is not correct.",
 };
 
 const email = ref(props.fixedEmail ?? "");
 const hasSocial = computed(() => props.googleEnabled || props.githubEnabled);
-/** Whether the page has anything to sign in with; the terms checkbox serves every method. */
+/** Whether the page has anything to sign in with. */
 const hasMethod = computed(
   () => hasSocial.value || props.magicLinkEnabled || props.passwordEnabled,
 );
@@ -121,9 +120,6 @@ const errorMessage = computed(() => {
 const EMAIL_ID = "magic-link-email";
 const PASSWORD_ID = "login-password";
 const PASSWORD_ERROR_ID = "login-password-error";
-const TERMS_ID = "login-terms";
-const termsRequired = computed(() => props.termsUrl !== "");
-const termsOk = computed(() => !termsRequired.value || accepted.value);
 const canSend = computed(() => email.value.trim() !== "" && !props.pending);
 /** Shown after a submit with an invalid email; cleared when the user types again. */
 const emailInvalid = ref(false);
@@ -158,20 +154,6 @@ function useAnotherEmail(): void {
   void nextTick(() => document.getElementById(EMAIL_ID)?.focus());
 }
 
-/** The user tried to continue without the terms: show the inline warning. */
-const termsWarning = ref(false);
-watch(accepted, (value) => {
-  if (value) termsWarning.value = false;
-});
-
-/** True when the terms are accepted; otherwise shows the warning and focuses the checkbox. */
-function ensureTerms(): boolean {
-  if (termsOk.value) return true;
-  termsWarning.value = true;
-  document.getElementById(TERMS_ID)?.focus();
-  return false;
-}
-
 /** True when the email is valid; otherwise shows the inline error and focuses the field. */
 function ensureEmail(): boolean {
   if (emailError(email.value.trim()) === null) return true;
@@ -183,7 +165,7 @@ function ensureEmail(): boolean {
 /** Sends the sign-in link to the email typed (the password is ignored). */
 function sendLink(): void {
   if (!canSend.value) return;
-  if (ensureEmail() && ensureTerms()) emit("magicLink", email.value.trim());
+  if (ensureEmail()) emit("magicLink", email.value.trim());
 }
 
 function submit(): void {
@@ -197,15 +179,8 @@ function submit(): void {
     document.getElementById(PASSWORD_ID)?.focus();
     return;
   }
-  if (!ensureTerms()) return;
   signingIn.value = true;
   emit("password", email.value.trim(), password.value);
-}
-
-function social(provider: "google" | "github"): void {
-  if (!ensureTerms()) return;
-  if (provider === "google") emit("google");
-  else emit("github");
 }
 </script>
 
@@ -234,56 +209,15 @@ function social(provider: "google" | "github"): void {
     </AuthAlert>
 
     <template v-if="hasSocial">
-      <div class="mb-6 space-y-3">
-        <Button
-          v-if="googleEnabled"
-          variant="outline"
-          class="w-full bg-secondary"
-          data-testid="login-google"
-          :disabled="pending"
-          @click="social('google')"
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" class="size-4">
-            <path
-              fill="#4285F4"
-              d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-            />
-          </svg>
-          Continue with Google
-        </Button>
-        <Button
-          v-if="githubEnabled"
-          variant="outline"
-          class="w-full bg-secondary"
-          data-testid="login-github"
-          :disabled="pending"
-          @click="social('github')"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            class="size-4"
-          >
-            <path
-              d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
-            />
-          </svg>
-          Continue with GitHub
-        </Button>
-      </div>
+      <SocialButtons
+        prefix="login"
+        verb="Continue"
+        :google-enabled="googleEnabled"
+        :github-enabled="githubEnabled"
+        :disabled="pending"
+        @google="emit('google')"
+        @github="emit('github')"
+      />
       <div v-if="hasEmailForm" class="mb-6 flex items-center gap-3">
         <Separator class="flex-1" />
         <span class="text-xs text-muted-foreground">or</span>
@@ -381,15 +315,6 @@ function social(provider: "google" | "github"): void {
             </RouterLink>
           </div>
         </template>
-        <TermsCheckbox
-          v-if="termsRequired"
-          v-model="accepted"
-          prefix="login"
-          :terms-url="termsUrl"
-          :privacy-url="privacyUrl"
-          :warning="termsWarning"
-          :disabled="pending"
-        />
         <Button
           v-if="passwordEnabled"
           type="submit"
@@ -421,6 +346,17 @@ function social(provider: "google" | "github"): void {
         </Button>
       </form>
     </div>
+
+    <p v-if="signupOpen" class="mt-6 text-center text-xs text-muted-foreground">
+      Don't have an account?
+      <RouterLink
+        :to="{ path: '/register', query: registerQuery }"
+        class="text-foreground underline underline-offset-4"
+        data-testid="login-to-register"
+      >
+        Sign up
+      </RouterLink>
+    </p>
 
     <p
       v-if="magicLinkEnabled && !passwordEnabled"
