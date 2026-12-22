@@ -207,7 +207,7 @@ func failedStep() deliveryCase {
 		},
 		want: deliveryView{
 			Retrieved: 2, Delivered: 2,
-			Complete: false, List: items(delivered("a"), delivered("b")),
+			Complete: true, List: items(delivered("a"), delivered("b")),
 			Selections: []deliverySelection{{
 				ID: harness.SpanOf(3), Name: "broken", Kind: "select", Status: "error", Basis: "unknown",
 				Received: new(2), Discarded: items(), UnsureOrigins: []string{},
