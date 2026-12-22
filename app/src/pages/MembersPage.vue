@@ -100,10 +100,12 @@ async function createResetLink(member: MemberRow): Promise<void> {
     error: null,
     loading: true,
   };
+  const link = resetLink.value;
   const { data, error } = await createPasswordResetLink({
     path: { userId: member.userId },
   });
-  const link = resetLink.value;
+  // Another member was opened meanwhile: this answer is not for the dialog on screen.
+  if (resetLink.value !== link) return;
   link.loading = false;
   if (error) {
     link.error =

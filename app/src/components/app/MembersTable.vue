@@ -330,6 +330,7 @@ function confirm(): void {
                   <LinkIcon />
                   Create password reset link
                 </DropdownMenuItem>
+                <DropdownMenuSeparator v-if="canReset(m) && canTouch(m)" />
                 <DropdownMenuItem
                   v-if="isSelf(m)"
                   variant="destructive"
@@ -351,7 +352,7 @@ function confirm(): void {
                   Remove from organization…
                 </DropdownMenuItem>
                 <p
-                  v-if="isLastOwner(m)"
+                  v-if="isLastOwner(m) && (canTouch(m) || isSelf(m))"
                   class="px-2 pt-1 pb-1.5 text-xs text-muted-foreground"
                 >
                   Disabled: this is the last owner.

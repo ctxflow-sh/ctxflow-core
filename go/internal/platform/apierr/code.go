@@ -34,12 +34,15 @@ const (
 	SignupClosed             Code = "SIGNUP_CLOSED"
 	NotInstanceAdmin         Code = "NOT_INSTANCE_ADMIN"
 	AlreadySetUp             Code = "ALREADY_SET_UP"
-	NoLocalAccount           Code = "CREDENTIAL_ACCOUNT_NOT_FOUND"
-	RateLimited              Code = "RATE_LIMITED"
-	PayloadTooLarge          Code = "PAYLOAD_TOO_LARGE"
-	Degraded                 Code = "DEGRADED"
-	IngestStale              Code = "INGEST_STALE"
-	Unavailable              Code = "UNAVAILABLE"
+	// NoLocalAccount is the user with no password. Its name is forced by gosec G101 (a name or value with credential,
+	// password or secret is flagged). The /auth wire routes (change-password) answer the same code as a 400; the
+	// operations that declare it here answer 409.
+	NoLocalAccount  Code = "CREDENTIAL_ACCOUNT_NOT_FOUND"
+	RateLimited     Code = "RATE_LIMITED"
+	PayloadTooLarge Code = "PAYLOAD_TOO_LARGE"
+	Degraded        Code = "DEGRADED"
+	IngestStale     Code = "INGEST_STALE"
+	Unavailable     Code = "UNAVAILABLE"
 )
 
 // Codes the transport answers on its own for a failure the API does not declare. A handler
