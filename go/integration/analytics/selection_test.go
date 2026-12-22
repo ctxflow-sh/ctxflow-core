@@ -32,8 +32,13 @@ const (
 	selectionMonth = "from=2026-12-01T00:00:00Z&to=2026-12-30T00:00:00Z"
 )
 
-// selectionAt is a time of the day of the traffic as an RFC 3339 text.
-func selectionAt(clock string) string { return selectionDay + "T" + clock + "Z" }
+// selectionAt is a time of the day of the traffic as an RFC 3339 text; a text that holds its day stays as it is.
+func selectionAt(clock string) string {
+	if strings.Contains(clock, "T") {
+		return clock
+	}
+	return selectionDay + "T" + clock + "Z"
+}
 
 // corpusBody is the ingestion of the three documents into the index (parse, chunk, upsert), the writes of two records and
 // the delete of doc-old.
@@ -329,6 +334,9 @@ func TestDroppedItemsChangeNoFigure(t *testing.T) {
 			traffic: onlyDroppedTraffic, turns: []int{4}, droppedRanks: []itemAt{{4, 41, 0}}, droppedRows: 2,
 		})
 	})
+	for _, d := range discardScenarios() {
+		t.Run(d.name, func(t *testing.T) { assertDiscardAlone(t, s, d) })
+	}
 }
 
 // assertNoFigureChanges sends the traffic of the scenario to two environments, one with what the steps received, compares
@@ -398,6 +406,13 @@ func (v selectionView) absoluteFigures(t *testing.T) {
 	harness.AssertJSONEqual(t, "retrievalIdCoverage",
 		harness.JSONAt(t, never.Body, "result", "value", "guard", "retrievalIdCoverage"), ratioText(4, 5))
 
+	// A select over records is not another read: the load read one record of the two that were written.
+	records := v.read(t, "{env}/data/records?"+selectionMonth)
+	harness.AssertJSONEqual(t, "records read", harness.JSONAt(t, records.Body, "items"),
+		`[{"dataSource":"crm","records":1,"written":2}]`)
+	harness.Equal(t, "lastSeen of record_reads", v.capability(t, "derived", "id", "record_reads", "lastSeen"),
+		any("2026-12-15T09:20:00.100Z"))
+
 	// r-1 was loaded once and then selected: one read, by the load.
 	detail := v.read(t, "{env}/data/record?source=crm&id=r-1")
 	harness.Equal(t, "status of r-1", detail.Status, 200)
@@ -416,4 +431,135 @@ func (v selectionView) absoluteFigures(t *testing.T) {
 	harness.Equal(t, "status of r-9", v.read(t, "{env}/data/record?source=crm&id=r-9").Status, 404)
 	harness.Equal(t, "r-9 in record versions", harness.Select(versions.Items, func(r recordVersion) bool { return r.ID == "r-9" }),
 		[]recordVersion(nil))
+}
+
+// capability is the field of the entry of the capabilities list whose key is value.
+func (v selectionView) capability(t *testing.T, list, key, value, field string) any {
+	t.Helper()
+	entries := harness.JSONAt(t, v.read(t, "{env}/capabilities").Body, list).([]any)
+	entry := harness.Find(t, entries, list+" "+value, func(e any) bool { return harness.JSONAt(t, e, key) == value })
+	return harness.JSONAt(t, entry, field)
+}
+
+// discardScenario is a small traffic where counting the one dropped item as evidence would change the reads in paths.
+type discardScenario struct {
+	name    string
+	traffic func(declared bool) []map[string]any
+	paths   []string
+	// premise fails unless the plain environment is in the state that the dropped item must leave as it is.
+	premise func(t *testing.T, plain selectionView)
+}
+
+// discards is a select that keeps nothing and, with declared, says that it received the chunk of the document.
+func discards(declared bool, chunk, doc string) spanMaker {
+	return stepThatChose(declared, harness.Selection{
+		Kind: "select", Kept: []string{}, Input: []string{chunk},
+		InputHashes: []string{harness.HexHash("b")}, InputMetadata: []string{sourceOf(doc)},
+	})
+}
+
+// retrieves is a retrieval of the chunk of the document, with its hash.
+func retrieves(chunk, doc string) spanMaker {
+	return func(o harness.SpanOptions) harness.OTLPSpan {
+		o.Attributes = []harness.KeyValue{harness.StringList("ctxflow.retrieval.item_metadata", []string{sourceOf(doc)})}
+		return harness.RetrievalSpan("search", o, []string{chunk}, []string{harness.HexHash("a")})
+	}
+}
+
+// writtenDocs is the parse of each document and the upsert of its chunk {chunk, document}, then the delete of the sources.
+func writtenDocs(chunks [][2]string, deleted ...string) map[string]any {
+	var spans []harness.PipelineSpan
+	add := func(name, service, at string, p harness.PipelineSpan) {
+		p.Name, p.Service, p.At, p.Trace, p.Span = name, service, selectionAt(at), 201+len(spans), 201+len(spans)
+		spans = append(spans, p)
+	}
+	for _, c := range chunks {
+		add("ingest.parse", "corpus", "08:00:00", harness.PipelineSpan{SourceID: c[1], SourceVersion: "v1"})
+		add("ingest.upsert", "kb", "08:00:02", harness.PipelineSpan{
+			IDs: []string{c[0]}, Hashes: []string{harness.HexHash("b")}, SourceID: c[1], SourceVersion: "v1",
+		})
+	}
+	for _, doc := range deleted {
+		add("ingest.delete", "corpus", "08:40:00", harness.PipelineSpan{SourceID: doc})
+	}
+	return harness.PipelineBody(spans...)
+}
+
+func discardScenarios() []discardScenario {
+	window := "?" + harness.Window
+	return []discardScenario{
+		{
+			name: "a signal that stopped stays stopped",
+			traffic: func(declared bool) []map[string]any {
+				return []map[string]any{
+					turnBody(1, "2026-12-02T09:00:00Z", retrieves("s1", "doc-s")),
+					turnBody(2, "09:00:00", discards(declared, "s2", "doc-s")),
+				}
+			},
+			paths: []string{"{env}/status", "{env}/capabilities", "{env}/health" + window},
+			premise: func(t *testing.T, plain selectionView) {
+				for _, signal := range []string{"retrieval-ids", "item-metadata", "item-hash"} {
+					harness.Equal(t, "state of "+signal, plain.capability(t, "signals", "signal", signal, "state"), any("stopped"))
+				}
+				stopped := harness.JSONAt(t, plain.read(t, "{env}/status").Body, "stopped").([]any)
+				signals := harness.Pluck(stopped, func(e any) any { return harness.JSONAt(t, e, "signal") })
+				harness.Equal(t, "status lists retrieval-ids as stopped", slices.Contains(signals, any("retrieval-ids")), true)
+			},
+		},
+		{
+			name: "a dropped chunk does not make the stale turn count for its document",
+			traffic: func(declared bool) []map[string]any {
+				return []map[string]any{
+					writtenDocs([][2]string{{"g1", "doc-gone"}, {"o1", "doc-other"}}, "doc-gone"),
+					turnBody(1, "09:00:00", retrieves("g1", "doc-gone"), discards(declared, "o1", "doc-other")),
+				}
+			},
+			paths: []string{"{env}/conversations/issue-counts" + window + "&document=doc-other"},
+			premise: func(t *testing.T, plain selectionView) {
+				all := plain.read(t, "{env}/conversations/issue-counts?"+harness.Window)
+				harness.Equal(t, "stale conversations", harness.JSONAt(t, all.Body, "byKind", "stale_context"), any(float64(1)))
+			},
+		},
+		{
+			name: "the source state of a dropped chunk is not known to the environment",
+			traffic: func(declared bool) []map[string]any {
+				return []map[string]any{
+					writtenDocs([][2]string{{"k1", "doc-written"}}),
+					turnBody(1, "09:00:00", retrieves("x1", "doc-unwritten"), discards(declared, "k1", "doc-written")),
+				}
+			},
+			paths: []string{"{env}/omissions" + window, "{env}/omissions/summary" + window},
+			premise: func(t *testing.T, plain selectionView) {
+				summary := plain.read(t, "{env}/omissions/summary?"+harness.Window)
+				kinds := harness.JSONAt(t, summary.Body, "kinds").([]any)
+				stale := harness.Find(t, kinds, "stale_context", func(k any) bool { return harness.JSONAt(t, k, "kind") == "stale_context" })
+				// No delivered item has a known source state, so there is no stale figure.
+				harness.Equal(t, "stale_context count", harness.JSONAt(t, stale, "count"), nil)
+			},
+		},
+	}
+}
+
+// assertDiscardAlone sends the traffic of the scenario to two environments, one with what the select received, and
+// compares the reads of the scenario.
+func assertDiscardAlone(t *testing.T, s *harness.Server, d discardScenario) {
+	t.Helper()
+	views := [2]selectionView{{s, account(t, "discard-plain")}, {s, account(t, "discard-declared")}}
+	for i, v := range views {
+		harness.IngestAll(t, s, v.a.tenant.Secret, d.traffic(i == 1)...)
+	}
+	plain, declared := views[0], views[1]
+	dropped := func(v selectionView) int {
+		return harness.One[int](t, `select count(*)::int from span_document d
+			where d.environment_id = $1 and d.dropped and strpos(d::text, $2) > 0`, v.a.tenant.EnvironmentID, harness.HexHash("b"))
+	}
+	harness.Equal(t, "dropped rows with their hash", [2]int{dropped(plain), dropped(declared)}, [2]int{0, 1})
+	d.premise(t, plain)
+	for _, path := range d.paths {
+		t.Run(path, func(t *testing.T) {
+			want, got := plain.read(t, path), declared.read(t, path)
+			harness.Equal(t, "status of the plain read", want.Status, 200)
+			harness.Equal(t, "answer", got, want)
+		})
+	}
 }
