@@ -330,8 +330,9 @@ func TestDroppedItemsChangeNoFigure(t *testing.T) {
 			delivered:    []itemAt{{1, 11, 0}, {1, 12, 0}, {1, 12, 1}, {2, 21, 0}, {3, 32, 0}},
 			droppedRanks: []itemAt{{1, 12, 2}, {2, 21, 1}, {3, 32, 2}, {4, 41, 0}, {5, 51, 1}, {6, 61, 0}},
 			droppedRows:  12,
-			// Turn 3 holds a step that received an item with no id and no text, which no count can hold.
-			complete: map[int]bool{1: true, 2: true, 3: false, 4: true, 5: true, 6: true},
+			// Turn 3 holds a step that received an item with no id and no text: it cannot be identified, so no figure counts it
+			// and it does not make the count incomplete.
+			complete: map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true, 6: true},
 		})
 		t.Run("a dropped item and a record a select names are not retrievals or reads", declared.absoluteFigures)
 	})
