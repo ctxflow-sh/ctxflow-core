@@ -440,7 +440,7 @@ from (
   from span s
   where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
   order by s.received_at desc limit 5000) w
-where (w.tool_name is not null or w.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = w.id and d.kind = 'record' and not d.dropped)
+where (w.tool_name is not null or w.tool_kind is not null) and w.tool_kind is distinct from 'select' and exists (select 1 from span_document d where d.span_id = w.id and d.kind = 'record' and not d.dropped)
 order by coalesce(w.started_at, w.ended_at, w.received_at) desc, w.id desc limit 1
 `
 
@@ -451,7 +451,8 @@ type DerivedRecordReadsParams struct {
 	ReceivedFloor time.Time
 }
 
-// Newest tool span that returned a record item, among the newest 5000 activity spans.
+// Newest tool span that read a record item (a select step only passes on what was read), among the newest 5000 activity
+// spans.
 func (q *Queries) DerivedRecordReads(ctx context.Context, arg DerivedRecordReadsParams) ([]time.Time, error) {
 	rows, err := q.db.Query(ctx, derivedRecordReads,
 		arg.TenantID,
@@ -1098,7 +1099,7 @@ with reads as (
   where span.tenant_id = $3 AND span.project_id = $4 AND span.environment_id = $5 AND span.received_at >= $6
           and span.received_at >= $7::timestamptz and span.received_at < $8::timestamptz
     and span.received_at <= $9::timestamptz
-    and (span.tool_name is not null or span.tool_kind is not null)
+    and (span.tool_name is not null or span.tool_kind is not null) and span.tool_kind is distinct from 'select'
     and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5 AND l.received_at >= $6
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
     and d.kind = 'record' and not d.dropped
@@ -1198,7 +1199,7 @@ with reads as (
   where span.tenant_id = $3 AND span.project_id = $4 AND span.environment_id = $5 AND span.received_at >= $6
           and span.received_at >= $7::timestamptz and span.received_at < $8::timestamptz
     and span.received_at <= $9::timestamptz
-    and (span.tool_name is not null or span.tool_kind is not null)
+    and (span.tool_name is not null or span.tool_kind is not null) and span.tool_kind is distinct from 'select'
     and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5 AND l.received_at >= $6
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
     and d.kind = 'record' and not d.dropped
@@ -1287,7 +1288,7 @@ const retrievalIDCoverage = `-- name: RetrievalIDCoverage :one
 with recent as (
   select s.id, coalesce(s.pair_id, s.trace_id || '/' || s.span_id) as call_key
   from span s
-  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.tool_kind in ('retrieval', 'rerank', 'select')
+  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.tool_kind in ('retrieval', 'rerank')
   order by s.received_at desc limit 1000),
 calls as (
   select r.call_key, bool_or(exists (
@@ -1309,7 +1310,7 @@ type RetrievalIDCoverageRow struct {
 	Den int64
 }
 
-// Coverage of retrieval ids over the newest 1000 retrieval, rerank or select calls of the environment: calls with an identified item over calls.
+// Coverage of retrieval ids over the newest 1000 retrieval or rerank calls of the environment: calls with an identified item over calls.
 func (q *Queries) RetrievalIDCoverage(ctx context.Context, arg RetrievalIDCoverageParams) (RetrievalIDCoverageRow, error) {
 	row := q.db.QueryRow(ctx, retrievalIDCoverage,
 		arg.TenantID,

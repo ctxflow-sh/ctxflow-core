@@ -17,6 +17,7 @@ FROM span_document d JOIN span s ON s.id = d.span_id
 WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
   AND d.kind = 'record' AND NOT d.dropped AND d.item_ref = $4::text
   AND nullif(d.declared ->> 'ctxflow.data.source', '') IS NOT DISTINCT FROM $5::text
+  AND s.tool_kind IS DISTINCT FROM 'select'
   AND s.received_at >= $6
   AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2
                     AND l.environment_id = $3 AND l.trace_id = s.trace_id AND l.span_id = s.span_id
@@ -45,7 +46,8 @@ type RecordReadsRow struct {
 	HasVersion bool
 }
 
-// The latest tool reads of the record, newest first, with the count of all of them.
+// The latest tool reads of the record, newest first, with the count of all of them. A select step only passes on what
+// another call read: it is no read.
 func (q *Queries) RecordReads(ctx context.Context, arg RecordReadsParams) ([]RecordReadsRow, error) {
 	rows, err := q.db.Query(ctx, recordReads,
 		arg.TenantID,
