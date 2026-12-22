@@ -402,15 +402,15 @@ func assertSameAnswer(
 }
 
 // takeFiltering removes filteredOut and filteredMostlyBy from the chunks of a catalog body and returns, by item ref,
-// those that say the chunk was filtered out or name a step.
+// those that say the chunk was filtered out or give a step name that is not null.
 func takeFiltering(t *testing.T, body any) map[string]filtering {
 	t.Helper()
 	found := map[string]filtering{}
 	for _, item := range harness.JSONAt(t, body, "items").([]any) {
-		by, _ := harness.JSONAt(t, item, "filteredMostlyBy").(string)
+		by := harness.JSONAt(t, item, "filteredMostlyBy")
 		out, _ := harness.JSONAt(t, item, "filteredOut").(float64)
-		if out != 0 || by != "" {
-			found[fmt.Sprint(harness.JSONAt(t, item, "itemRef"))] = filtering{int(out), by}
+		if out != 0 || by != nil {
+			found[fmt.Sprint(harness.JSONAt(t, item, "itemRef"))] = filtering{int(out), fmt.Sprint(by)}
 		}
 		chunk, _ := item.(map[string]any)
 		delete(chunk, "filteredOut")

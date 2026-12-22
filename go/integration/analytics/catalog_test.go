@@ -191,21 +191,27 @@ type filteredRow struct {
 	FilteredMostlyBy *string `json:"filteredMostlyBy"`
 }
 
-// chunkFigures are the figures of a chunk; by is empty when no step is named.
+// chunkFigures are the figures of a chunk; by is "null" when no step is named.
 type chunkFigures struct {
 	retrieved, filteredOut int
 	by                     string
 }
 
-// searches is a retrieval of the chunks, each declaring the document doc://f.
-func searches(ids ...string) spanMaker {
+// searchesIn is a retrieval of the chunks, each declaring the document (none when empty). The text hash of a chunk
+// repeats its id without the first letter.
+func searchesIn(document string, ids ...string) spanMaker {
 	return func(o harness.SpanOptions) harness.OTLPSpan {
-		metadata := harness.Pluck(ids, func(string) string { return sourceOf("doc://f") })
+		if document != "" {
+			metadata := harness.Pluck(ids, func(string) string { return sourceOf(document) })
+			o.Attributes = []harness.KeyValue{harness.StringList("ctxflow.retrieval.item_metadata", metadata)}
+		}
 		hashes := harness.Pluck(ids, func(id string) string { return harness.HexHash(id[1:]) })
-		o.Attributes = []harness.KeyValue{harness.StringList("ctxflow.retrieval.item_metadata", metadata)}
 		return harness.RetrievalSpan("search", o, ids, hashes)
 	}
 }
+
+// searches is a retrieval of the chunks of doc://f.
+func searches(ids ...string) spanMaker { return searchesIn("doc://f", ids...) }
 
 // chooses is a step of the name that declares it received input and passed on kept (none when empty).
 func chooses(name string, input []string, kept ...string) spanMaker {
@@ -234,7 +240,8 @@ func turnAt(n int, at time.Time, calls ...spanMaker) map[string]any {
 }
 
 // filteredTraffic is the turns of the environment, from the instant on. The second turn is sent twice; in its newest version the step "gamma"
-// keeps f5 and leaves out f6, the other way round than in the first.
+// keeps f5 and leaves out f6, the other way round than in the first. No search of the third turn returns f7, and the
+// seventh turn has no search.
 func filteredTraffic(from time.Time) []map[string]any {
 	gamma := func(kept string) spanMaker { return chooses("gamma", []string{"f5", "f6"}, kept) }
 	second := func(kept string) map[string]any {
@@ -243,7 +250,7 @@ func filteredTraffic(from time.Time) []map[string]any {
 	reranker := func(o harness.SpanOptions) harness.OTLPSpan {
 		doc := func(id string) harness.RerankedDocument { return harness.RerankedDocument{ID: id, Score: 0.5} }
 		return harness.RerankerSpan(o, "model-oi",
-			[]harness.RerankedDocument{doc("f7"), doc("f3")}, []harness.RerankedDocument{doc("f3")})
+			[]harness.RerankedDocument{doc("f8"), doc("f9")}, []harness.RerankedDocument{doc("f9")})
 	}
 	// T1: "zeta" runs three times; "beta", then "alpha", leave out f2.
 	first := append([]spanMaker{
@@ -255,19 +262,46 @@ func filteredTraffic(from time.Time) []map[string]any {
 		turnAt(1, from, first...),
 		second("f6"),
 		second("f5"),
-		// T3: no retrieval returns f1 or f7; the steps received them all the same.
-		turnAt(3, from.Add(2*time.Millisecond), chooses("yak", []string{"f1"}), reranker),
+		turnAt(3, from.Add(2*time.Millisecond), searches("f1", "f8", "f9"), chooses("yak", []string{"f1", "f7"}), reranker),
+		turnAt(7, from.Add(3*time.Millisecond), chooses("unsearched", []string{"f2", "f7"})),
 	}
 }
 
-// figures reads the chunks of doc://f of the project with the extra query, by item ref.
-func (c *catalogSuite) figures(t *testing.T, project harness.Tenant, cred harness.Credential, query string) map[string]chunkFigures {
+// documentTraffic is the chunk m1 in two documents, each turn dropping it with no metadata or not at all; a chunk of no
+// source that the step places in a document; and a chunk that the step knows only by its text hash.
+func documentTraffic(from time.Time) []map[string]any {
+	placed := stepThatChose(true, harness.Selection{
+		Kind: "select", Name: "placed", Input: []string{"u1"}, InputMetadata: []string{sourceOf("doc://f")}, Kept: []string{},
+	})
+	byHash := stepThatChose(true, harness.Selection{
+		Kind: "select", Name: "by-hash", Input: []string{""}, InputHashes: []string{harness.HexHash("c")}, Kept: []string{},
+	})
+	return []map[string]any{
+		turnAt(8, from, searches("m1"), chooses("in-f", []string{"m1"})),
+		turnAt(9, from, searchesIn("doc://g", "m1"), chooses("in-g", []string{"m1"})),
+		turnAt(10, from, searchesIn("doc://g", "m1")),
+		turnAt(11, from, searchesIn("", "u1"), placed),
+		turnAt(12, from, searches("hc"), byHash),
+	}
+}
+
+// The sources the chunks are listed by.
+const (
+	inDocF    = "source=doc%3A%2F%2Ff"
+	inDocG    = "source=doc%3A%2F%2Fg"
+	inUnknown = "unknownSource=true"
+)
+
+// figures reads the chunks of a source of the project with the extra query, by item ref.
+func (c *catalogSuite) figures(
+	t *testing.T, project harness.Tenant, cred harness.Credential, source, query string,
+) map[string]chunkFigures {
 	t.Helper()
-	path := "/api/v1/projects/" + project.ProjectID + "/catalog/chunks?source=doc%3A%2F%2Ff" + query
+	path := "/api/v1/projects/" + project.ProjectID + "/catalog/chunks?" + source + query
 	page := harness.OK[harness.Page[filteredRow]](t, harness.Get(t, c.s, cred, path))
 	out := map[string]chunkFigures{}
 	for _, r := range page.Items {
-		out[r.ItemRef] = chunkFigures{r.Retrieved, r.FilteredOut, harness.TextOr(r.FilteredMostlyBy, "")}
+		out[r.ItemRef] = chunkFigures{r.Retrieved, r.FilteredOut, harness.TextOr(r.FilteredMostlyBy, "null")}
 	}
 	return out
 }
@@ -285,6 +319,7 @@ func (c *catalogSuite) filteredChunks(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	now := time.Now()
 	harness.IngestAll(t, c.s, tenant.Secret, filteredTraffic(now)...)
+	harness.IngestAll(t, c.s, tenant.Secret, documentTraffic(now)...)
 	// Nor in another environment or another organization.
 	second := harness.SeedEnvironment(t, tenant, "second")
 	harness.IngestOK(t, c.s, second.Secret, outside(5, now))
@@ -295,18 +330,29 @@ func (c *catalogSuite) filteredChunks(t *testing.T) {
 	inRange := "&from=" + harness.ISOText(start) + "&to=2100-01-01T00:00:00Z"
 	want := map[string]chunkFigures{
 		// T1, T2, T3; "yak" in two turns beats "zeta" in one, however many calls.
-		"f1": {2, 3, "yak"},
-		// Two steps in one turn: one turn, and the tie goes to the first name.
+		"f1": {3, 3, "yak"},
+		// Two steps in one turn: one turn, and the tie goes to the first name. The turn with no search adds nothing.
 		"f2": {1, 1, "alpha"},
-		"f3": {1, 0, ""},
-		"f4": {1, 0, ""},
-		"f5": {1, 0, ""},
+		"f3": {1, 0, "null"},
+		"f4": {1, 0, "null"},
+		"f5": {1, 0, "null"},
 		"f6": {1, 1, "gamma"},
-		"f7": {1, 1, "model-oi"},
+		// Declared in turns where no search returned it: neither column counts them.
+		"f7": {1, 0, "null"},
+		"f8": {1, 1, "model-oi"},
+		"f9": {1, 0, "null"},
+		// Its own document only: the drop of the other document's turn does not count here.
+		"m1": {1, 1, "in-f"},
+		// Known by the step only by its text hash.
+		"hc": {1, 1, "by-hash"},
 	}
-	harness.Equal(t, "chunks of the environment in the range", c.figures(t, tenant, cred, own+inRange), want)
+	harness.Equal(t, "chunks of doc://f in the range", c.figures(t, tenant, cred, inDocF, own+inRange), want)
+	harness.Equal(t, "chunks of doc://g in the range", c.figures(t, tenant, cred, inDocG, own+inRange),
+		map[string]chunkFigures{"m1": {2, 1, "in-g"}})
+	// The search declared no source: the discard counts there, whatever document the step declares.
+	harness.Equal(t, "u1 with no source", c.figures(t, tenant, cred, inUnknown, own+inRange)["u1"], chunkFigures{1, 1, "placed"})
 	// The drops left out above do exist where they belong.
-	harness.Equal(t, "f3 without a range", c.figures(t, tenant, cred, own)["f3"], chunkFigures{2, 1, "outside"})
+	harness.Equal(t, "f3 without a range", c.figures(t, tenant, cred, inDocF, own)["f3"], chunkFigures{2, 1, "outside"})
 	harness.Equal(t, "f3 in the other environment",
-		c.figures(t, tenant, cred, "&environment="+second.EnvironmentID+inRange)["f3"], chunkFigures{1, 1, "outside"})
+		c.figures(t, tenant, cred, inDocF, "&environment="+second.EnvironmentID+inRange)["f3"], chunkFigures{1, 1, "outside"})
 }
