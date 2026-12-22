@@ -185,9 +185,10 @@ func (u *upgrade) serverEnv() map[string]string {
 
 func (u *upgrade) ownerURL() string { return u.stack.url(ownerRole) }
 
-// previousReleaseEnv is the environment of the previous release, which names its two auth variables differently. The
-// image says which variables it misses when it starts (some images say all of them at once, some only the first): each
-// probe adds what the last one reported, until a probe reports nothing or the bound is reached.
+// previousReleaseEnv is the environment of the previous release, which may name its environment variables differently
+// from this one: the probe tolerates that. The image says which variables it misses when it starts (some images say all
+// of them at once, some only the first): each probe adds what the last one reported, until a probe reports nothing or
+// the bound is reached.
 func (u *upgrade) previousReleaseEnv(t *testing.T) map[string]string {
 	t.Helper()
 	found := map[string]string{}
@@ -409,7 +410,7 @@ func (u *upgrade) keepsRows(t *testing.T) {
 }
 
 func (u *upgrade) rebuilds(t *testing.T) {
-	// The session cookie of the old release is not read by this one: the user signs in again and finds the same data.
+	// The server of this commit does not take the session of the old one: the user signs in again and finds the same data.
 	u.cookie = u.signUp(t, u.current, u.email, signInLinkPath)
 	env := map[string]string{"CTXFLOW_DATABASE_URL": u.stack.url(appRole)}
 	// Exit 2: another run (for example the server's own) holds the chains: wait and run again.
