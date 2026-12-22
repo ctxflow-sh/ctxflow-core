@@ -330,7 +330,7 @@ curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId
 #     "initialLoad":0,"pending":{"count":1,"oldestAgeS":3600}},...}}
 ```
 
-The lag is the time until a new version of a source is first written to an index: a source hash (else a version label) not written before for that source and index. Ingesting the same version again is not a change. The first write is the end of the first `ingest.upsert` that did not fail. The two measures are never mixed:
+The lag is the time until a new version of a source is first written to an index: a source hash (else a version label) not written before for that source and index. Ingesting the same version again is not a change. The first write is the end of the first `ingest.upsert` that did not fail. An upsert counts when it names its source (with or without chunk ids), or when its chunk ids lead to the `ingest.chunk` span that declared them. A hash not written before is a change even when its version label was already written without a hash. The two measures are never mixed:
 
 - `fromChange`: from `ctxflow.source_modified_at` on the `ingest.parse` span (when the source changed) to the first write. It is the only measure of how long the index was out of date.
 - `fromRead`: from the start of the first `ingest.parse` of the version to the first write, only for changes without `ctxflow.source_modified_at`. It is pipeline time.

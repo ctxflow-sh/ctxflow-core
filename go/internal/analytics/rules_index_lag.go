@@ -94,7 +94,9 @@ func changedSources(parsed []string, writes []versionWrite, from, to time.Time) 
 	return slices.Compact(out)
 }
 
-// changes is the writes of [from, to) that bring a version the index did not have, one per change.
+// changes is the writes of [from, to) that bring a version the index did not have, one per change. A hash not written
+// before is a change even when its label was already written without a hash (by another run): the hash says the
+// content, and nothing says the earlier write had the same.
 func changes(writes []versionWrite, from, to time.Time) []versionWrite {
 	ordered := slices.Clone(writes)
 	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].at.Before(ordered[j].at) })

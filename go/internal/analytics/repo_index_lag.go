@@ -14,6 +14,13 @@ const (
 	historySource = "source"
 )
 
+// loadHasNamedUpsert is whether an upsert that names its source was received.
+func loadHasNamedUpsert(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
+	return db.Queried(ctx, "named upsert", New(db.Q(tx)).HasNamedUpsert, HasNamedUpsertParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
+	})
+}
+
 // loadIndexLag is the writes and reads the index lag of [from, to) is computed from: the history of the writes, then
 // the parses of the sources written or parsed in the range.
 func loadIndexLag(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (indexLagInput, error) {

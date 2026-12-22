@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -100,6 +101,15 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 
 // readIndexLag is the index lag of the range over the snapshot of tx.
 func readIndexLag(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, parses bool, r Range) (Figure[IndexLag], error) {
+	if !present[SignalIndexWrites] {
+		// The signal needs chunk ids; an upsert that names its source is a write without them.
+		named, err := loadHasNamedUpsert(ctx, tx, env)
+		if err != nil {
+			return Figure[IndexLag]{}, err
+		}
+		present = maps.Clone(present)
+		present[SignalIndexWrites] = named
+	}
 	if why := lagBlocked(present, parses); why != nil {
 		return na[IndexLag](*why), nil
 	}
