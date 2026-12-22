@@ -35,12 +35,6 @@ type written struct {
 	CommentDropped bool    `json:"commentDropped"`
 }
 
-type scorePage struct {
-	Items      []score `json:"items"`
-	NextCursor *string `json:"nextCursor"`
-	Window     window  `json:"window"`
-}
-
 type window struct {
 	From *string `json:"from"`
 	To   string  `json:"to"`
@@ -147,9 +141,11 @@ func (f *scoreSuite) one(t *testing.T, cred harness.Credential, g target, b map[
 
 func (f *scoreSuite) scores(t *testing.T, cred harness.Credential, g target, query string) []score {
 	t.Helper()
-	page := harness.OKExact[scorePage](t, harness.API(t, f.s, cred, http.MethodGet, g.route()+query, nil))
-	harness.Equal(t, "next cursor", page.NextCursor, nil)
-	return page.Items
+	if query == "" {
+		query = "?limit=100"
+	}
+	// a page can hold fewer items than the limit: the list ends at a null cursor
+	return append([]score{}, harness.Paged[score](t, f.s, cred, g.route()+query)...)
 }
 
 func (f *scoreSuite) summary(t *testing.T, cred harness.Credential, g target) []fieldSummary {
@@ -383,6 +379,7 @@ func (f *scoreSuite) deletes(t *testing.T) {
 	f.one(t, member, g, body(7, like(true)))
 	own := f.one(t, member, g, body(7, like(false)))
 
+	t.Run("a key with the member role deletes none, one with the admin role any", func(t *testing.T) { f.keyDeletes(t, g, ofOwner.ID) })
 	t.Run("a member cannot delete the score of another", func(t *testing.T) {
 		before := harness.SnapshotTenant(t, f.w.A.Tenant.TenantID)
 		for _, id := range []string{ofOwner.ID, ofKey.ID} {
@@ -405,6 +402,21 @@ func (f *scoreSuite) deletes(t *testing.T) {
 	})
 	harness.Equal(t, "rows left", harness.Pluck(scoreRows(t, g.env), rowID), []string{ofKey.ID})
 	harness.Equal(t, "listed", f.scores(t, f.owner(), g, ""), []score{ofKey})
+}
+
+// keyDeletes writes and corrects an api score with a member key, which it cannot delete then, nor the human score.
+func (f *scoreSuite) keyDeletes(t *testing.T, g target, human string) {
+	t.Helper()
+	memberKey := f.cred(t, "service-key:member")
+	f.write(t, memberKey, g, body(9, number("correctness", 0.1)))
+	own := f.one(t, memberKey, g, body(9, number("correctness", 0.2)))
+	rows, before := scoreRows(t, g.env), harness.SnapshotTenant(t, f.w.A.Tenant.TenantID)
+	for _, id := range []string{own.ID, human} {
+		harness.AssertCode(t, f.remove(t, memberKey, g, id), http.StatusForbidden, "FORBIDDEN")
+	}
+	harness.Equal(t, "rows and history", scoreRows(t, g.env), rows)
+	harness.AssertUnchanged(t, f.w.A.Tenant.TenantID, before)
+	f.assertDeleted(t, f.cred(t, "service-key:admin"), g, own.ID, 2)
 }
 
 func (f *scoreSuite) assertDeleted(t *testing.T, cred harness.Credential, g target, id string, rows int) {
@@ -529,6 +541,33 @@ func assertNear(t *testing.T, what string, got *float64, want float64) {
 	}
 }
 
+// assertDays moves the human scores of trace 2 two days back and checks the count and average of each UTC day. SQL: the
+// server dates a score when it is written, so the API cannot write one on an earlier day.
+func (f *scoreSuite) assertDays(t *testing.T, g target) {
+	t.Helper()
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	earlier := today.Add(-48 * time.Hour)
+	// every score at noon of its day, so that the run cannot cross midnight between two of them
+	harness.Exec(t, `update score set created_at = case when trace_id = $2 and source = 'human' then $3::timestamptz
+		else $4::timestamptz end where environment_id = $1 and superseded_at is null`,
+		g.env, harness.TraceOf(2), earlier.Add(12*time.Hour), today.Add(-12*time.Hour))
+	query := "/summary?from=" + earlier.Format(time.RFC3339) + "&to=" + today.Add(24*time.Hour).Format(time.RFC3339)
+	items := harness.OKExact[summary](t, harness.API(t, f.s, f.owner(), http.MethodGet, g.route()+query, nil)).Items
+	got := harness.Only(t, harness.Select(items, func(s fieldSummary) bool { return s.Field == "correctness" && s.Source == "human" }),
+		"summary of correctness by human")
+	// the series may hold days with no score: they count nothing
+	scored := harness.Select(got.Days, func(d scoreDay) bool { return d.Count > 0 })
+	days := map[string]int{}
+	for _, d := range scored {
+		days[d.Day] = d.Count
+	}
+	yesterday := today.Add(-24 * time.Hour).Format(time.DateOnly)
+	harness.Equal(t, "count of each day", days, map[string]int{earlier.Format(time.DateOnly): 1, yesterday: 2})
+	for _, d := range scored {
+		assertNear(t, "average of "+d.Day, d.Average, map[int]float64{1: 0.5, 2: 0.65}[d.Count])
+	}
+}
+
 // AC9
 func (f *scoreSuite) summaries(t *testing.T) {
 	g := f.newTarget(t, "Summary")
@@ -560,4 +599,5 @@ func (f *scoreSuite) summaries(t *testing.T) {
 		harness.Equal(t, "current scores of "+query, len(f.scores(t, f.owner(), g, query)), want)
 	}
 	harness.Equal(t, "current rows", len(current(scoreRows(t, g.env))), 8)
+	f.assertDays(t, g)
 }
