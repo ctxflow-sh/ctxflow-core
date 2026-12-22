@@ -18,6 +18,19 @@ type errorBody struct {
 	} `json:"usage"`
 }
 
+// parseErrorBody reads the body of a failed response: one object, or an array that holds one. Anything else is empty.
+func parseErrorBody(body []byte) errorBody {
+	var doc errorBody
+	if json.Unmarshal(body, &doc) == nil {
+		return doc
+	}
+	var list []errorBody
+	if json.Unmarshal(body, &list) == nil && len(list) == 1 {
+		return list[0]
+	}
+	return errorBody{}
+}
+
 type errorObject struct {
 	Code    any    `json:"code"`
 	Message string `json:"message"`

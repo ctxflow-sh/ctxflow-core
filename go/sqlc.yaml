@@ -239,3 +239,10 @@ sql:
         <<: *gogen
         package: evals
         out: internal/evals
+  - <<: *module
+    queries: internal/llmconnections/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: llmconnections
+        out: internal/llmconnections
