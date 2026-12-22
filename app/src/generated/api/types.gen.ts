@@ -1932,6 +1932,7 @@ export type AuthMagicLinkBody = {
     callbackURL?: string;
     email: string | null;
     errorCallbackURL?: string;
+    intent?: 'signin' | 'signup';
     name?: string;
     newUserCallbackURL?: string;
 };
@@ -1960,8 +1961,10 @@ export type AuthProvidersBody = {
     mail: boolean;
     password: boolean;
     passwordReset: boolean;
+    passwordSignup: boolean;
     setupAdminConfigured: boolean;
     setupOpen: boolean;
+    signupOpen: boolean;
 };
 
 export type AuthRequestPasswordResetBody = {
@@ -2013,8 +2016,15 @@ export type AuthSignInSocialBody = {
     callbackURL?: string;
     disableRedirect?: boolean;
     errorCallbackURL?: string;
+    intent?: 'signin' | 'signup';
     newUserCallbackURL?: string;
     provider: string | null;
+};
+
+export type AuthSignUpBody = {
+    email: string | null;
+    name: string | null;
+    password: string | null;
 };
 
 export type AuthSocialStartBody = {
@@ -4215,6 +4225,33 @@ export type SignOutResponses = {
 };
 
 export type SignOutResponse = SignOutResponses[keyof SignOutResponses];
+
+export type SignUpData = {
+    body: AuthSignUpBody;
+    path?: never;
+    query?: never;
+    url: '/auth/sign-up';
+};
+
+export type SignUpErrors = {
+    400: ValidationError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type SignUpError = SignUpErrors[keyof SignUpErrors];
+
+export type SignUpResponses = {
+    200: AuthStatusBody;
+};
+
+export type SignUpResponse = SignUpResponses[keyof SignUpResponses];
 
 export type GetDemoAgentStatusData = {
     body?: never;

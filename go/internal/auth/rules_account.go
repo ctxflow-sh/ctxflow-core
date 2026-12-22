@@ -225,6 +225,7 @@ var (
 	errNoCredential       = failure(400, "CREDENTIAL_ACCOUNT_NOT_FOUND", "Credential account not found")
 	errInvalidToken       = failure(404, "INVALID_TOKEN", "Invalid token")
 	errInvalidEmail       = failure(400, "INVALID_EMAIL", "Invalid email")
+	errInvalidIntent      = failure(400, "VALIDATION_ERROR", "[body.intent] Invalid option: expected one of \"signin\"|\"signup\"")
 	errUnauthorized       = failure(401, "UNAUTHORIZED", "Unauthorized")
 )
 

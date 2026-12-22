@@ -1984,6 +1984,7 @@ export const zAuthMagicLinkBody = z.object({
     callbackURL: z.string().optional(),
     email: z.string().nullable(),
     errorCallbackURL: z.string().optional(),
+    intent: z.enum(['signin', 'signup']).optional(),
     name: z.string().optional(),
     newUserCallbackURL: z.string().optional()
 });
@@ -2012,8 +2013,10 @@ export const zAuthProvidersBody = z.object({
     mail: z.boolean(),
     password: z.boolean(),
     passwordReset: z.boolean(),
+    passwordSignup: z.boolean(),
     setupAdminConfigured: z.boolean(),
-    setupOpen: z.boolean()
+    setupOpen: z.boolean(),
+    signupOpen: z.boolean()
 });
 
 export const zAuthRequestPasswordResetBody = z.object({
@@ -2053,8 +2056,15 @@ export const zAuthSignInSocialBody = z.object({
     callbackURL: z.string().optional(),
     disableRedirect: z.boolean().optional(),
     errorCallbackURL: z.string().optional(),
+    intent: z.enum(['signin', 'signup']).optional(),
     newUserCallbackURL: z.string().optional(),
     provider: z.string().nullable()
+});
+
+export const zAuthSignUpBody = z.object({
+    email: z.string().nullable(),
+    name: z.string().nullable(),
+    password: z.string().nullable()
 });
 
 export const zAuthSocialStartBody = z.object({
@@ -3876,6 +3886,10 @@ export const zSignInWithProviderBody = zAuthSignInSocialBody;
 export const zSignInWithProviderResponse = zAuthSocialStartBody;
 
 export const zSignOutResponse = zAuthSuccessBody;
+
+export const zSignUpBody = zAuthSignUpBody;
+
+export const zSignUpResponse = zAuthStatusBody;
 
 export const zGetDemoAgentStatusResponse = zDemoAgentOutputBody;
 

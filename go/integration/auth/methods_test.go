@@ -32,12 +32,18 @@ type authProviders struct {
 // providersOf reads the sign-in methods of a server and checks the body against the contract.
 func providersOf(t *testing.T, s *harness.Server) authProviders {
 	t.Helper()
+	return providersAs[authProviders](t, s)
+}
+
+// providersAs reads auth-providers, checks the body against the contract and decodes the fields of T.
+func providersAs[T any](t *testing.T, s *harness.Server) T {
+	t.Helper()
 	res := harness.API(t, s, harness.Anonymous, http.MethodGet, "/api/v1/auth-providers", nil)
 	if res.Status != http.StatusOK {
 		t.Fatalf("auth-providers -> %d: %s", res.Status, res.Body)
 	}
 	res.ValidateContract(t)
-	return harness.Decode[authProviders](t, res)
+	return harness.Decode[T](t, res)
 }
 
 const deleteUser = "/api/v1/auth/delete-user"

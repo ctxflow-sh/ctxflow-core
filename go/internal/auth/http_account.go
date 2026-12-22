@@ -26,6 +26,10 @@ type ProvidersBody struct {
 	GitHub               bool `json:"github"`
 	// PasswordReset is true when a forgotten password can be reset by email: password sign-in on and a mail transport set.
 	PasswordReset bool `json:"passwordReset"`
+	// SignupOpen is true when CTXFLOW_SIGNUP is open: anyone may create an account.
+	SignupOpen bool `json:"signupOpen"`
+	// PasswordSignup is true when an account can be created with a password at /register: password sign-in on, sign-up open and a mail transport set.
+	PasswordSignup bool `json:"passwordSignup"`
 	// BaseURL is the public URL of the app (CTXFLOW_BASE_URL), the origin that links to this instance are built on.
 	BaseURL string `json:"baseUrl"`
 }

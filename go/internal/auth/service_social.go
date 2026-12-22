@@ -18,12 +18,15 @@ type oauthState struct {
 	CodeVerifier string `json:"codeVerifier"`
 	ErrorURL     string `json:"errorURL,omitempty"`
 	NewUserURL   string `json:"newUserURL,omitempty"`
+	// Intent is what the sign-in is for; IntentSignIn never creates an account.
+	Intent Intent `json:"intent,omitempty"`
 }
 
 // SocialStartInput is the body of POST /sign-in/social.
 type SocialStartInput struct {
 	Provider                          string
 	CallbackURL, ErrorURL, NewUserURL string
+	Intent                            Intent
 }
 
 // SocialStart stores the state of a sign-in with a provider and returns the address to send the
@@ -41,7 +44,7 @@ func (s *Accounts) SocialStart(ctx context.Context, in SocialStartInput) (authUR
 	if callback == "" {
 		callback = s.cfg.BaseURL
 	}
-	value, err := json.Marshal(oauthState{CallbackURL: callback, CodeVerifier: verifier, ErrorURL: in.ErrorURL, NewUserURL: in.NewUserURL})
+	value, err := json.Marshal(oauthState{CallbackURL: callback, CodeVerifier: verifier, ErrorURL: in.ErrorURL, NewUserURL: in.NewUserURL, Intent: in.Intent})
 	if err != nil {
 		return "", "", err
 	}
@@ -74,6 +77,8 @@ type SocialResult struct {
 	RedirectTo string
 	// Error is set when the sign-in failed; RedirectTo is then the error page.
 	Error, Description string
+	// Email is the email of the provider's profile when Error is no_account, so that the sign-up can start from it.
+	Email string
 }
 
 // SocialCallbackInput is the query of GET /callback/:provider.
@@ -133,12 +138,14 @@ func (s *Accounts) SocialCallback(ctx context.Context, in SocialCallbackInput) (
 	if prof.Email == "" || prof.ID == "" {
 		return failed("email_not_found", ""), nil
 	}
-	res, isNew, err := s.signInWithProfile(ctx, in.Provider, tok, prof, in.Client)
+	res, isNew, err := s.signInWithProfile(ctx, in.Provider, tok, prof, st.Intent, in.Client)
 	if err != nil {
 		return SocialResult{}, err
 	}
 	if res.Error != "" {
-		return failed(res.Error, res.Description), nil
+		out := failed(res.Error, res.Description)
+		out.Email = res.Email
+		return out, nil
 	}
 	res.RedirectTo = st.CallbackURL
 	if isNew && st.NewUserURL != "" {
@@ -167,20 +174,24 @@ func (s *Accounts) takeState(ctx context.Context, state string) (oauthState, err
 
 // signInWithProfile signs in the person a provider vouches for. A known account of the provider
 // signs in; an email that already has an account is linked when the provider says it is verified;
-// otherwise a new account is created, which needs a verified email and what sign-up allows.
-func (s *Accounts) signInWithProfile(ctx context.Context, provider string, tok *oauth2.Token, prof socialProfile, client ClientInfo) (SocialResult, bool, error) {
+// otherwise, for a sign-up (not a sign-in: that is refused as no_account), a new account is created, which needs a
+// verified email and what sign-up allows.
+func (s *Accounts) signInWithProfile(ctx context.Context, provider string, tok *oauth2.Token, prof socialProfile, intent Intent, client ClientInfo) (SocialResult, bool, error) {
 	email := strings.ToLower(prof.Email)
 	var res SocialResult
 	var isNew bool
 	err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		user, refusal, created, err := s.profileUser(ctx, tx, provider, tok, prof, email)
+		user, refusal, created, err := s.profileUser(ctx, tx, provider, tok, prof, intent, email)
 		if err != nil {
 			return err
 		}
 		if refusal != "" {
 			res.Error = refusal
-			if refusal == "signup_closed" {
+			switch refusal {
+			case "signup_closed":
 				res.Description = signupClosedMessage
+			case "no_account":
+				res.Description, res.Email = noAccountMessage, email
 			}
 			return nil
 		}
@@ -192,7 +203,7 @@ func (s *Accounts) signInWithProfile(ctx context.Context, provider string, tok *
 }
 
 // profileUser finds or creates the user of a provider profile; refusal is the error code when it may not sign in.
-func (s *Accounts) profileUser(ctx context.Context, tx db.Unscoped, provider string, tok *oauth2.Token, prof socialProfile, email string) (user User, refusal string, created bool, err error) {
+func (s *Accounts) profileUser(ctx context.Context, tx db.Unscoped, provider string, tok *oauth2.Token, prof socialProfile, intent Intent, email string) (user User, refusal string, created bool, err error) {
 	acc, err := providerAccount(ctx, tx, provider, prof.ID)
 	if err == nil {
 		user, err = userByID(ctx, tx, acc.UserID)
@@ -208,6 +219,9 @@ func (s *Accounts) profileUser(ctx context.Context, tx db.Unscoped, provider str
 			return User{}, "account_not_linked", false, nil
 		}
 	case errors.Is(err, errGone):
+		if intent != IntentSignUp {
+			return User{}, "no_account", false, nil
+		}
 		if !prof.EmailVerified {
 			return User{}, "unable_to_create_user", false, nil
 		}

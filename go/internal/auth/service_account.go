@@ -244,8 +244,8 @@ func (s *Accounts) SignOut(ctx context.Context, token string) error {
 
 // Providers is what the login page needs to know about the sign-in methods.
 type Providers struct {
-	Password, SetupOpen, SetupAdminConfigured, MagicLink, Mail, Google, GitHub, PasswordReset bool
-	BaseURL                                                                                   string
+	Password, SetupOpen, SetupAdminConfigured, MagicLink, Mail, Google, GitHub, PasswordReset, SignupOpen, PasswordSignup bool
+	BaseURL                                                                                                               string
 }
 
 // Providers reports the enabled sign-in methods and whether the instance waits for its first admin.
@@ -255,6 +255,8 @@ func (s *Accounts) Providers(ctx context.Context) (Providers, error) {
 		MagicLink:            s.cfg.Methods.Has(MethodMagicLink),
 		Mail:                 s.mailer.Configured(),
 		PasswordReset:        s.ResetAvailable(),
+		SignupOpen:           s.cfg.Signup == SignupOpen,
+		PasswordSignup:       s.PasswordSignupAvailable(),
 		SetupAdminConfigured: len(s.cfg.Admins) > 0,
 		BaseURL:              s.cfg.BaseURL,
 	}
@@ -269,6 +271,8 @@ func (s *Accounts) Providers(ctx context.Context) (Providers, error) {
 		if err != nil {
 			return Providers{}, err
 		}
+		// While the instance has no user, the first account is made at /setup.
+		p.PasswordSignup = p.PasswordSignup && !p.SetupOpen
 	}
 	return p, nil
 }
