@@ -72,7 +72,7 @@ func messagesOf(v any, speaker string) []chatMessage {
 		if msgs, ok := messageList(t); ok {
 			return msgs
 		}
-		if text, ok := contentText(t); ok {
+		if text, ok := contentText(t, blocksFormat); ok {
 			return []chatMessage{{role: speaker, text: text}}
 		}
 	case map[string]any:
@@ -93,14 +93,16 @@ func messageList(list []any) ([]chatMessage, bool) {
 		if !ok {
 			return nil, false
 		}
-		content, has := m["parts"]
+		format, key := partsFormat, "parts"
+		content, has := m[key]
 		if !has {
-			content, has = m["content"]
+			format, key = chatFormat, "content"
+			content, has = m[key]
 		}
 		if !has {
 			return nil, false
 		}
-		text, ok := contentText(content)
+		text, ok := contentText(content, format)
 		if !ok {
 			return nil, false
 		}
@@ -120,8 +122,14 @@ func hasResultPart(content any) bool {
 	})
 }
 
-// promptMessages reads the Vercel AI SDK prompt object: `{prompt}` or `{messages}`, with an optional `system`.
+// promptMessages reads the Vercel AI SDK prompt object: `{prompt}` or `{messages}`, with an optional `system` and no
+// other key.
 func promptMessages(m map[string]any) []chatMessage {
+	for k := range m {
+		if k != "system" && k != "prompt" && k != "messages" {
+			return nil
+		}
+	}
 	var out []chatMessage
 	if system, ok := m["system"].(string); ok {
 		out = append(out, chatMessage{role: "system", text: system})
@@ -138,59 +146,75 @@ func promptMessages(m map[string]any) []chatMessage {
 		}
 		out = append(out, msgs...)
 	}
-	if hasPrompt && (len(out) > 0 || len(m) == 1) {
+	if hasPrompt {
 		out = append(out, chatMessage{role: "user", text: prompt})
 	}
 	return out
 }
 
-// contentText is the text of the content of a message: a string, or a list of parts of which the text ones are joined
-// with a newline. Parts of another kind (tool calls) have no text.
-func contentText(v any) (string, bool) {
-	switch t := v.(type) {
-	case nil:
+// contentFormat is the documented structure of the content of a message.
+type contentFormat int
+
+const (
+	partsFormat  contentFormat = iota // OTel GenAI `parts`: a list of `{type: "text", content}`
+	chatFormat                        // chat `content`: a string, or a list of `{type: "text", text}`
+	blocksFormat                      // Strands content blocks: a list of `{text}`
+)
+
+// contentText is the text of the content of a message in a format: the text parts of its list joined with a newline.
+// Parts that are not text (tool calls, images) have no text. A content of another structure is not read.
+func contentText(v any, format contentFormat) (string, bool) {
+	if v == nil && format == chatFormat {
 		return "", true
-	case string:
-		return t, true
-	case map[string]any:
-		return partText(t)
-	case []any:
-		var texts []string
-		for _, e := range t {
-			if s, ok := e.(string); ok {
-				texts = append(texts, s)
-				continue
-			}
-			part, ok := e.(map[string]any)
-			if !ok {
-				return "", false
-			}
-			if s, ok := partText(part); ok && s != "" {
-				texts = append(texts, s)
-			}
-		}
-		return strings.Join(texts, "\n"), true
 	}
-	return "", false
+	if s, ok := v.(string); ok && format == chatFormat {
+		return s, true
+	}
+	list, ok := v.([]any)
+	if !ok {
+		return "", false
+	}
+	var texts []string
+	for _, e := range list {
+		part, ok := e.(map[string]any)
+		if !ok {
+			return "", false
+		}
+		text, ok := partText(part, format)
+		if !ok {
+			return "", false
+		}
+		if text != "" {
+			texts = append(texts, text)
+		}
+	}
+	return strings.Join(texts, "\n"), true
 }
 
-// partText is the text of one part of a content, ok when it is a part: `{type: "text", content}` (OTel GenAI),
-// `{type: "text", text}` (chat) or the untyped block `{text}` (Strands).
-func partText(p map[string]any) (string, bool) {
-	if _, ok := p["toolResult"]; ok {
-		return "", true
-	}
+// partText is the text of one part: `{type: "text", content}` (parts), `{type: "text", text}` (chat) or `{text}` (blocks).
+// A part of another type, or a Strands tool block, has no text; a part that is none of these is not read.
+func partText(p map[string]any, format contentFormat) (string, bool) {
 	typ, _ := p["type"].(string)
-	if typ != "" && typ != "text" {
+	if format == blocksFormat {
+		if text, ok := p["text"].(string); ok && typ == "" {
+			return text, true
+		}
+		_, toolUse := p["toolUse"]
+		_, toolResult := p["toolResult"]
+		return "", toolUse || toolResult
+	}
+	if typ == "" {
+		return "", false
+	}
+	if typ != "text" {
 		return "", true
 	}
-	for _, k := range []string{"text", "content"} {
-		if s, ok := p[k].(string); ok {
-			return s, true
-		}
+	key := "content"
+	if format == chatFormat {
+		key = "text"
 	}
-	_, isTool := p["toolUse"]
-	return "", isTool || typ != ""
+	text, ok := p[key].(string)
+	return text, ok
 }
 
 // lastText is the trimmed text of the last message that match accepts and that has text.
