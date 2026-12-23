@@ -14,7 +14,7 @@ import {
   pageFailure,
   useEnvironmentView,
 } from "@/composables/useEnvironmentView";
-import { conversationsTo, type ChatAbout } from "@/lib/chat-links";
+import { chatAbout } from "@/lib/chat-about";
 
 const props = defineProps<{
   source: ChatSource;
@@ -51,45 +51,11 @@ watch(
   { immediate: true },
 );
 const title = computed(() => head.value?.title ?? "Conversation");
-/** Who the conversation is with: the names lead to their conversations where the list can filter by them. */
-const about = computed<ChatAbout[]>(() => {
-  const h = head.value;
-  if (h === undefined) return [];
-  const at = chat.turns.value[0]?.startedAt ?? null;
-  // A lone turn is in no conversation: a filtered list would not hold it.
-  const listed = h.conversationRef !== null;
-  const parts: ChatAbout[] = [];
-  const user = h.principalRef;
-  if (user !== null)
-    parts.push({
-      id: "user",
-      text: user,
-      ...(listed && view.has(["identity"])
-        ? {
-            to: conversationsTo(view, { user }, at),
-            name: `Conversations of end user ${user}`,
-          }
-        : {}),
-    });
-  if (h.agent !== null) {
-    const agent = h.agent.name ?? h.agent.serviceName;
-    parts.push({
-      id: "agent",
-      text: agent,
-      ...(!listed || h.agent.id === ""
-        ? {}
-        : {
-            to: conversationsTo(view, { agent: h.agent.id }, at),
-            name: `Conversations with agent ${agent}`,
-          }),
-    });
-  }
-  parts.push({
-    id: "turns",
-    text: `${h.turnCount} ${h.turnCount === 1 ? "turn" : "turns"}`,
-  });
-  return parts;
-});
+const about = computed(() =>
+  head.value === undefined
+    ? []
+    : chatAbout(view, head.value, chat.turns.value[0]?.startedAt ?? null),
+);
 const selection = computed(() => {
   const h = head.value;
   if (h === undefined) return null;
@@ -134,6 +100,7 @@ const selection = computed(() => {
           :environment-id="view.environmentId"
           :chat="chat"
           conversation-open
+          reader-button
           :blind="false"
           :has="view.has"
           :start-turn="startTurn"

@@ -356,6 +356,15 @@ export type AnalyticsContextItemBody = {
     version: AnalyticsVersionFacts | null;
 };
 
+export type AnalyticsConversationAnswer = {
+    question: string;
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
+    seq: number;
+    traceId: string;
+    turnRef: string;
+};
+
 export type AnalyticsConversationContextBody = {
     endedAt: string | null;
     firstSeen: string;
@@ -373,6 +382,39 @@ export type AnalyticsConversationPageBody = {
     items: Array<AnalyticsConversationSummaryBody>;
     nextCursor: string | null;
     omissionKindsUnavailable: Array<AnalyticsUnavailableOmissionKind>;
+};
+
+export type AnalyticsConversationScoreField = {
+    differing: number;
+    field: string;
+    fieldId: string;
+    sources: Array<AnalyticsConversationScoreSource>;
+    valueType: 'number' | 'like' | 'text';
+};
+
+export type AnalyticsConversationScoreSource = {
+    answers: number;
+    average: number | null;
+    dislikes: number;
+    judges: number;
+    likes: number;
+    scores: number;
+    source: 'api' | 'judge' | 'human' | 'end_user';
+};
+
+export type AnalyticsConversationScoresBody = {
+    agent: AnalyticsAgentRef | null;
+    conversationRef: string | null;
+    fields: Array<AnalyticsConversationScoreField>;
+    items: Array<AnalyticsConversationAnswer>;
+    nextCursor: string | null;
+    principalRef: string | null;
+    scoredCount: number;
+    startedAt: string | null;
+    stepScoreCount: number;
+    stepScoreTurnRef: string | null;
+    title: string | null;
+    turnCount: number;
 };
 
 export type AnalyticsConversationSummaryBody = {
@@ -5110,6 +5152,39 @@ export type GetChatResponses = {
 };
 
 export type GetChatResponse = GetChatResponses[keyof GetChatResponses];
+
+export type GetConversationScoresData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        conversationRef?: string;
+        turnRef?: string;
+        scoredOnly?: boolean;
+        limit?: number;
+        cursor?: string;
+    };
+    url: '/environments/{environmentId}/chat/scores';
+};
+
+export type GetConversationScoresErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetConversationScoresError = GetConversationScoresErrors[keyof GetConversationScoresErrors];
+
+export type GetConversationScoresResponses = {
+    200: AnalyticsConversationScoresBody;
+};
+
+export type GetConversationScoresResponse = GetConversationScoresResponses[keyof GetConversationScoresResponses];
 
 export type ListConversationsData = {
     body?: never;

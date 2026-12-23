@@ -12,6 +12,7 @@ CROSS JOIN LATERAL (
         WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
           AND sc.trace_id = w.trace_id AND sc.superseded_at IS NULL AND sc.created_at >= @created_floor
           AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[]))
+          AND (NOT @answers_only::boolean OR (sc.span_id = '' AND sc.item_ref = ''))
           AND (sqlc.narg(by_person)::text IS NULL OR (sc.source = 'human' AND sc.author_key = sqlc.narg(by_person)::text))
         ORDER BY sc.created_at DESC, sc.id DESC
         LIMIT @max_rows::int
@@ -20,6 +21,24 @@ CROSS JOIN LATERAL (
 JOIN score ON score.id = sized.id
 WHERE sized.bytes_before < @max_text_bytes::bigint
 ORDER BY score.trace_id, score.created_at DESC, score.id DESC;
+
+-- name: AnswerScoreValues :many
+-- The current scores of each of some traces (score_current_uq narrows to them), without their texts: those of the
+-- whole answer and those of its steps and items (of_step). judge names the evaluator of a judge score. The caller
+-- names and orders them by field, so the fields are not joined here.
+SELECT w.trace_id::text AS trace_id, sc.config_id, sc.source, sc.value_num, sc.judge, sc.of_step
+FROM unnest(@trace_ids::text[]) AS w(trace_id)
+CROSS JOIN LATERAL (
+    SELECT s.config_id, s.source, s.value_num,
+           (CASE WHEN s.source = 'judge' THEN s.author_key ELSE '' END)::text AS judge,
+           (s.span_id <> '' OR s.item_ref <> '')::boolean AS of_step
+    FROM score s
+    WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+      AND s.trace_id = w.trace_id AND s.superseded_at IS NULL
+      AND s.created_at >= @created_floor
+      AND NOT (s.source IN ('end_user', 'api') AND s.author_key = ANY (@hidden_authors::text[]))
+    OFFSET 0
+) AS sc;
 
 -- name: MatchingScoreTraces :many
 -- The trace id of each current score of a field that passes the filter, among the traces given or all of them, at most

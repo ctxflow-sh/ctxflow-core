@@ -2,13 +2,14 @@ import type { LocationQuery, LocationQueryRaw } from "vue-router";
 
 /**
  * Which tab a conversation address shows, and the query it should be rewritten to (null when it already says
- * it). A link to a turn opens Detail; a link to the scores of a turn opens Chat on its answer.
+ * it). `view=scores` is the Scores tab. A link to a turn opens Detail; a link to the scores of a turn opens Chat on its answer.
  */
 export function conversationView(query: LocationQuery): {
-  tab: "chat" | "detail";
+  tab: "chat" | "detail" | "scores";
   query: LocationQueryRaw | null;
 } {
   const { view, turn, panel, ...rest } = query;
+  if (view === "scores") return { tab: "scores", query: null };
   if (view === "detail") return { tab: "detail", query: null };
   if (panel === "scores")
     return {

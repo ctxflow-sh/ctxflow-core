@@ -250,6 +250,33 @@ export const zAnalyticsChunkWrites = z.object({
     written: z.int()
 });
 
+export const zAnalyticsConversationScoreSource = z.object({
+    answers: z.int(),
+    average: z.number().nullable(),
+    dislikes: z.int(),
+    judges: z.int(),
+    likes: z.int(),
+    scores: z.int(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ])
+});
+
+export const zAnalyticsConversationScoreField = z.object({
+    differing: z.int(),
+    field: z.string(),
+    fieldId: z.string(),
+    sources: z.array(zAnalyticsConversationScoreSource),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
 export const zAnalyticsConversationTopics = z.object({
     documentCount: z.int(),
     documents: z.array(z.string()),
@@ -3769,6 +3796,30 @@ export const zAnalyticsChatBody = z.object({
     turns: z.array(zAnalyticsChatTurn)
 });
 
+export const zAnalyticsConversationAnswer = z.object({
+    question: z.string(),
+    scores: z.array(zScoreBody),
+    scoresTruncated: z.boolean(),
+    seq: z.int(),
+    traceId: z.string(),
+    turnRef: z.string()
+});
+
+export const zAnalyticsConversationScoresBody = z.object({
+    agent: zAnalyticsAgentRef.nullable(),
+    conversationRef: z.string().nullable(),
+    fields: z.array(zAnalyticsConversationScoreField),
+    items: z.array(zAnalyticsConversationAnswer),
+    nextCursor: z.string().min(1).nullable(),
+    principalRef: z.string().nullable(),
+    scoredCount: z.int(),
+    startedAt: z.iso.datetime().nullable(),
+    stepScoreCount: z.int(),
+    stepScoreTurnRef: z.string().nullable(),
+    title: z.string().nullable(),
+    turnCount: z.int()
+});
+
 export const zCompletedOutputBody = z.object({
     commentDropped: z.boolean(),
     item: zEvalsQueueItemBody,
@@ -4635,6 +4686,20 @@ export const zGetChatQuery = z.object({
 });
 
 export const zGetChatResponse = zAnalyticsChatBody;
+
+export const zGetConversationScoresPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetConversationScoresQuery = z.object({
+    conversationRef: z.string().min(1).max(128).optional(),
+    turnRef: z.string().min(1).max(128).optional(),
+    scoredOnly: z.boolean().optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50),
+    cursor: z.string().min(1).max(232).optional()
+});
+
+export const zGetConversationScoresResponse = zAnalyticsConversationScoresBody;
 
 export const zListConversationsPath = z.object({
     environmentId: z.string().min(1)

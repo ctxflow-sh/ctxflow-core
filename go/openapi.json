@@ -1734,6 +1734,40 @@
         ],
         "type": "object"
       },
+      "AnalyticsConversationAnswer": {
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreBody"
+            },
+            "type": "array"
+          },
+          "scoresTruncated": {
+            "type": "boolean"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "turnRef": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "turnRef",
+          "traceId",
+          "seq",
+          "question",
+          "scores",
+          "scoresTruncated"
+        ],
+        "type": "object"
+      },
       "AnalyticsConversationContextBody": {
         "properties": {
           "endedAt": {
@@ -1825,6 +1859,174 @@
           "items",
           "nextCursor",
           "omissionKindsUnavailable"
+        ],
+        "type": "object"
+      },
+      "AnalyticsConversationScoreField": {
+        "properties": {
+          "differing": {
+            "type": "integer"
+          },
+          "field": {
+            "type": "string"
+          },
+          "fieldId": {
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsConversationScoreSource"
+            },
+            "type": "array"
+          },
+          "valueType": {
+            "enum": [
+              "number",
+              "like",
+              "text"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldId",
+          "field",
+          "valueType",
+          "differing",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "AnalyticsConversationScoreSource": {
+        "properties": {
+          "answers": {
+            "type": "integer"
+          },
+          "average": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "dislikes": {
+            "type": "integer"
+          },
+          "judges": {
+            "type": "integer"
+          },
+          "likes": {
+            "type": "integer"
+          },
+          "scores": {
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "api",
+              "judge",
+              "human",
+              "end_user"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "answers",
+          "scores",
+          "average",
+          "likes",
+          "dislikes",
+          "judges"
+        ],
+        "type": "object"
+      },
+      "AnalyticsConversationScoresBody": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsAgentRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conversationRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsConversationScoreField"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsConversationAnswer"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "principalRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scoredCount": {
+            "type": "integer"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stepScoreCount": {
+            "type": "integer"
+          },
+          "stepScoreTurnRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent",
+          "conversationRef",
+          "title",
+          "principalRef",
+          "startedAt",
+          "turnCount",
+          "scoredCount",
+          "stepScoreCount",
+          "stepScoreTurnRef",
+          "fields",
+          "items",
+          "nextCursor"
         ],
         "type": "object"
       },
@@ -23484,6 +23686,232 @@
         ],
         "x-guard": "permission",
         "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/chat/scores": {
+      "get": {
+        "description": "Over every answer of the conversation: how many have a current score and, per field and source, the figures. Then one page of the answers, oldest first, each with the start of its question and its current scores; the texts are untrusted content. Only scores of a whole answer count, none of a span or an item; the scores of the conversation itself are in `listScores`. Give exactly one of `conversationRef` or `turnRef`.",
+        "operationId": "getConversationScores",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "conversationRef",
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A turn: its conversation, or the turn alone when it has none.",
+            "explode": false,
+            "in": "query",
+            "name": "turnRef",
+            "schema": {
+              "description": "A turn: its conversation, or the turn alone when it has none.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "List only the answers with a score. Accepts true or false.",
+            "explode": false,
+            "in": "query",
+            "name": "scoredOnly",
+            "schema": {
+              "description": "List only the answers with a score. Accepts true or false.",
+              "type": "boolean"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The nextCursor of the previous page.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The nextCursor of the previous page.",
+              "maxLength": 232,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsConversationScoresBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "The scores of the answers of a conversation",
+        "tags": [
+          "Conversations"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
         "x-permission": {
           "environment": [
             "read"

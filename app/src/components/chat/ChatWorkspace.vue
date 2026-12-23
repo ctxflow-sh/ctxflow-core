@@ -54,6 +54,8 @@ const props = defineProps<{
   has: (needs: readonly SignalId[]) => boolean;
   /** The links of the panel open in a new tab, so that the place here is kept. */
   newTab?: boolean;
+  /** A person who cannot annotate can open the panel of an answer where it is a sheet. */
+  readerButton?: boolean;
 }>();
 
 const { can } = useOrgRole();
@@ -126,7 +128,7 @@ function returnFocus(event: Event): void {
   event.preventDefault();
   const fallback = selected.value
     ? turnElement(selected.value.traceId)?.querySelector<HTMLElement>(
-        '[data-testid="chat-select"]',
+        '[data-testid="chat-select"], [data-testid="chat-about-answer"]',
       )
     : null;
   (asker?.isConnected ? asker : fallback)?.focus({ preventScroll: true });
@@ -310,7 +312,10 @@ watch(
     if (shownStart || start === undefined) return;
     shownStart = true;
     await nextTick();
-    turnElement(start.traceId)?.scrollIntoView({ block: "start" });
+    // By its turn: two turns can share a trace.
+    root.value
+      ?.querySelector(`[data-turn="${CSS.escape(start.turnRef)}"]`)
+      ?.scrollIntoView({ block: "start" });
   },
   { immediate: true },
 );
@@ -433,6 +438,7 @@ defineExpose({ like, save });
             :frozen="blocked !== undefined"
             :sheet="small"
             :annotate="annotate"
+            :reader-button="readerButton === true"
             :own="ownOf(t)"
             @select="select(t)"
             @like="(v) => setLike(t, v)"

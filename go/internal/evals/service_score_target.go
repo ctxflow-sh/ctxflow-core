@@ -30,19 +30,74 @@ func (s *Service) TraceScores(ctx context.Context, tx db.TenantTx, env db.Enviro
 // TracesScores is TraceScores of each of these traces, by trace id. Every trace given has a list. With byPerson, only
 // the scores that user gave.
 func (s *Service) TracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string) (map[string]scoring.List, error) {
+	return tracesScores(ctx, tx, env, traceIDs, byPerson, false)
+}
+
+// AnswerScores is TracesScores with only the scores of the whole answer, none of a span or an item.
+func (s *Service) AnswerScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]scoring.List, error) {
+	return tracesScores(ctx, tx, env, traceIDs, nil, true)
+}
+
+// AnswerValues is the current scores of these traces without their texts, in the order of the fields. A trace with a
+// pending erasure has none.
+func (s *Service) AnswerValues(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]scoring.AnswerValue, error) {
+	visibleIDs, err := unhidden(ctx, tx, env, traceIDs)
+	if err != nil || len(visibleIDs) == 0 {
+		return nil, err
+	}
+	rows, err := readAnswerValues(ctx, tx, env, visibleIDs)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := list(ctx, tx, env.TenantID, env.ProjectID, true)
+	if err != nil {
+		return nil, err
+	}
+	return namedValues(rows, fields), nil
+}
+
+// namedValues names each value by its field and puts them in the order of the fields.
+func namedValues(rows []AnswerScoreValuesRow, fields []ScoreConfig) []scoring.AnswerValue {
+	byField := make(map[string][]AnswerScoreValuesRow, len(fields))
+	for _, r := range rows {
+		byField[r.ConfigID] = append(byField[r.ConfigID], r)
+	}
+	out := make([]scoring.AnswerValue, 0, len(rows))
+	for _, f := range fields {
+		for _, r := range byField[f.ID] {
+			out = append(out, scoring.AnswerValue{
+				TraceID: r.TraceID, FieldID: f.ID, Field: f.Name, ValueType: f.ValueType, Source: r.Source, Value: r.ValueNum,
+				Judge: r.Judge, OfStep: r.OfStep,
+			})
+		}
+	}
+	return out
+}
+
+// unhidden is the traces that no pending erasure hides, each once: turns that share a trace name it again, and a
+// trace read twice would give its scores twice.
+func unhidden(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]string, error) {
+	hidden, err := hiddenTraces(ctx, tx, env, traceIDs)
+	if err != nil {
+		return nil, err
+	}
+	visible := slices.DeleteFunc(slices.Clone(traceIDs), func(id string) bool { return slices.Contains(hidden, id) })
+	slices.Sort(visible)
+	return slices.Compact(visible), nil
+}
+
+func tracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string,
+	answersOnly bool,
+) (map[string]scoring.List, error) {
 	out := make(map[string]scoring.List, len(traceIDs))
 	for _, id := range traceIDs {
 		out[id] = scoring.List{Items: []scoring.ScoreBody{}}
 	}
-	hidden, err := hiddenTraces(ctx, tx, env, traceIDs)
-	if err != nil {
+	visibleIDs, err := unhidden(ctx, tx, env, traceIDs)
+	if err != nil || len(visibleIDs) == 0 {
 		return out, err
 	}
-	visibleIDs := slices.DeleteFunc(slices.Clone(traceIDs), func(id string) bool { return slices.Contains(hidden, id) })
-	if len(visibleIDs) == 0 {
-		return out, nil
-	}
-	found, err := newestTraceScores(ctx, tx, env, visibleIDs, byPerson, maxTraceScores, maxTraceScoreText)
+	found, err := newestTraceScores(ctx, tx, env, visibleIDs, byPerson, answersOnly, maxTraceScores, maxTraceScoreText)
 	if err != nil || len(found) == 0 {
 		return out, err
 	}

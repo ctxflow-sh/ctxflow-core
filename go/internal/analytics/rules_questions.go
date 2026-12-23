@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -41,6 +42,11 @@ type questionRow struct {
 	Truncated   bool
 	OmittedKeys []string
 	Value       string
+}
+
+// rowsOfSpans is the rows of these spans among the rows of a trace.
+func rowsOfSpans(rows []questionRow, spanIDs []string) []questionRow {
+	return slices.DeleteFunc(slices.Clone(rows), func(r questionRow) bool { return !slices.Contains(spanIDs, r.SpanID) })
 }
 
 // pickQuestion is the question of the input row read for a turn. found is false when it has none; the question is empty

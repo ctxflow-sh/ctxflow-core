@@ -14,6 +14,7 @@ export function useRereadScores(path: {
         [{ _id: "getTurn" }],
         [{ _id: "getTrace" }],
         [{ _id: "getChat" }],
+        [{ _id: "getConversationScores" }],
       ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
   };
