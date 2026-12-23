@@ -7,6 +7,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
@@ -71,6 +72,7 @@ type TurnDetail struct {
 	RetrievedItems    int
 	DeliveredItems    int
 	RetrievedComplete bool
+	Scores            scoring.List
 }
 
 // ReadTurn is one turn with its tool calls and the items they returned; NOT_FOUND when the environment has no such turn.
@@ -83,7 +85,10 @@ func (s *Service) ReadTurn(ctx context.Context, c tenant.Context, environmentID,
 		if view == nil {
 			return apierr.New(apierr.NotFound, "Turn not found")
 		}
-		out, err = readTurnDetail(ctx, tx, env, *view)
+		if out, err = readTurnDetail(ctx, tx, env, *view); err != nil {
+			return err
+		}
+		out.Scores, err = s.scores.TraceScores(ctx, tx, env, view.TraceID)
 		return err
 	})
 	return out, err

@@ -72,6 +72,8 @@ type ConversationPage struct {
 	Items                    []ConversationSummary
 	NextCursor               *string
 	OmissionKindsUnavailable []UnavailableOmissionKind
+	// after is positionsAfter of Items.
+	after []string
 }
 
 // TurnPage is one page of the turns of a conversation.

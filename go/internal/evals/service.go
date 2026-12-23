@@ -1,0 +1,205 @@
+package evals
+
+import (
+	"cmp"
+	"context"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+)
+
+// Entitler gives the entitlements (the limits) of a tenant.
+type Entitler interface {
+	Entitlements(ctx context.Context, tenantID string) (license.Entitlements, error)
+}
+
+// Service holds the use cases of the evals module.
+type Service struct {
+	pool  *db.Pool
+	ent   Entitler
+	turns TraceTurns
+}
+
+// TraceTurns reads the turns of traces, in the transaction of the caller. A trace with no span is absent.
+type TraceTurns interface {
+	TraceTurns(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]scoring.TraceTurn, error)
+}
+
+// WithTraceTurns sets who reads the turns of the listed scores; without it they are listed with their trace ids only.
+func (s *Service) WithTraceTurns(turns TraceTurns) { s.turns = turns }
+
+// NewService returns a Service that works on pool.
+func NewService(pool *db.Pool, ent Entitler) *Service {
+	return &Service{pool: pool, ent: ent}
+}
+
+// CreateDefaultFields gives a new project its default fields and the built-in evaluators, in the transaction that
+// creates the project.
+func (s *Service) CreateDefaultFields(ctx context.Context, tx db.TenantTx, tenantID, projectID string) error {
+	if err := tx.InProject(ctx, projectID); err != nil {
+		return err
+	}
+	fields := make(map[string]string, len(defaultFields))
+	for i, f := range defaultFields {
+		row, err := insert(ctx, tx, InsertScoreConfigParams{
+			ID: uuid.NewString(), TenantID: tenantID, ProjectID: projectID, Name: f.name, ValueType: f.valueType,
+			AppliesTo: f.appliesTo, Description: f.description, Position: wire.Int32(i), Annotatable: true,
+		})
+		if err != nil {
+			return err
+		}
+		fields[f.name] = row.ID
+	}
+	return createBuiltInEvaluators(ctx, tx, tenantID, projectID, fields)
+}
+
+// inProject runs fn in a transaction on a live project of the caller; NOT_FOUND for any other project.
+func (s *Service) inProject(ctx context.Context, c tenant.Context, projectID string, o db.Options, fn func(context.Context, db.TenantTx) error) error {
+	if !storable(projectID) {
+		return apierr.NewNotFound(projectNotFoundMessage)
+	}
+	o.ProjectID, o.LimitProjectID = projectID, c.ProjectID
+	return db.WithTenant(ctx, s.pool, c.TenantID, o, func(ctx context.Context, tx db.TenantTx) error {
+		if err := requireProject(ctx, tx, c.TenantID, projectID); err != nil {
+			return err
+		}
+		return fn(ctx, tx)
+	})
+}
+
+// onField is inProject for a use case on one field: an id the database cannot hold is a field that does not exist.
+func (s *Service) onField(ctx context.Context, c tenant.Context, projectID, configID string, fn func(context.Context, db.TenantTx) error) error {
+	if !storable(configID) {
+		return apierr.NewNotFound(fieldNotFoundMessage)
+	}
+	return s.inProject(ctx, c, projectID, db.Options{}, fn)
+}
+
+// ListFields returns the fields of a project in their order; the archived ones only on request.
+func (s *Service) ListFields(ctx context.Context, c tenant.Context, projectID string, includeArchived bool) (out []ScoreConfig, err error) {
+	err = s.inProject(ctx, c, projectID, db.Options{Snapshot: true}, func(ctx context.Context, tx db.TenantTx) error {
+		out, err = list(ctx, tx, c.TenantID, projectID, includeArchived)
+		return err
+	})
+	return out, err
+}
+
+// NewField is a field to add to a project.
+type NewField struct {
+	Name, ValueType, Description string
+	// AppliesTo is what the field scores; an answer when empty.
+	AppliesTo   string
+	Annotatable bool
+}
+
+// CreateField adds a field at the end of the list. A name the project has, archived or not, is a CONFLICT.
+func (s *Service) CreateField(ctx context.Context, c tenant.Context, projectID string, f NewField) (out ScoreConfig, err error) {
+	name, err := trimName(f.Name)
+	if err != nil {
+		return ScoreConfig{}, err
+	}
+	if err := checkStorable("description", f.Description); err != nil {
+		return ScoreConfig{}, err
+	}
+	ent, err := s.ent.Entitlements(ctx, c.TenantID)
+	if err != nil {
+		return ScoreConfig{}, err
+	}
+	createdBy := c.AuditRef()
+	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		position, err := checkRoom(ctx, tx, limits.Effective(ent.Limits), c.TenantID, projectID)
+		if err != nil {
+			return err
+		}
+		out, err = insert(ctx, tx, InsertScoreConfigParams{
+			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, ValueType: f.ValueType,
+			AppliesTo: cmp.Or(f.AppliesTo, AppliesAnswer), Description: strings.TrimSpace(f.Description), Position: position, Annotatable: f.Annotatable, CreatedBy: &createdBy,
+		})
+		return err
+	})
+	return out, err
+}
+
+// checkRoom is LIMIT_EXCEEDED when the project cannot take one more active field; else it gives the position of a new
+// one. It holds the lock of the project's fields until the transaction ends, so concurrent writers cannot pass the
+// limit together.
+func checkRoom(ctx context.Context, tx db.TenantTx, effective limits.Effective, tenantID, projectID string) (int32, error) {
+	if err := lockActive(ctx, tx, projectID); err != nil {
+		return 0, err
+	}
+	now, err := totals(ctx, tx, tenantID, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return now.NextPosition, effective.Check(limits.ScoreFieldsMax, now.Active)
+}
+
+// FieldPatch is what to change in a field; a nil value stays as it is. The value type cannot change.
+type FieldPatch struct {
+	Description *string
+	Position    *int
+	Annotatable *bool
+}
+
+// UpdateField changes the description, the position or the annotatable flag of a field.
+func (s *Service) UpdateField(ctx context.Context, c tenant.Context, projectID, configID string, patch FieldPatch) (out ScoreConfig, err error) {
+	if patch.Description == nil && patch.Position == nil && patch.Annotatable == nil {
+		return ScoreConfig{}, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{}, Message: nothingToChange}})
+	}
+	if patch.Description != nil {
+		if err := checkStorable("description", *patch.Description); err != nil {
+			return ScoreConfig{}, err
+		}
+		trimmed := strings.TrimSpace(*patch.Description)
+		patch.Description = &trimmed
+	}
+	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
+		out, err = update(ctx, tx, UpdateScoreConfigParams{
+			TenantID: c.TenantID, ProjectID: projectID, ID: configID,
+			Description: patch.Description, Position: wire.Int32Ptr(patch.Position), Annotatable: patch.Annotatable,
+		})
+		return err
+	})
+	return out, err
+}
+
+// ArchiveField removes a field from the project; its scores and its name stay.
+func (s *Service) ArchiveField(ctx context.Context, c tenant.Context, projectID, configID string) (out ScoreConfig, err error) {
+	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
+		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID, Archived: true})
+		return err
+	})
+	return out, err
+}
+
+// RestoreField brings an archived field back; it counts against the limit again. An active field stays as it is.
+func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID, configID string) (out ScoreConfig, err error) {
+	ent, err := s.ent.Entitlements(ctx, c.TenantID)
+	if err != nil {
+		return ScoreConfig{}, err
+	}
+	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
+		// The lock comes first: the field read below cannot be restored by another request before the count.
+		if err := lockActive(ctx, tx, projectID); err != nil {
+			return err
+		}
+		out, err = find(ctx, tx, c.TenantID, projectID, configID)
+		if err != nil || out.ArchivedAt == nil {
+			return err
+		}
+		if _, err := checkRoom(ctx, tx, limits.Effective(ent.Limits), c.TenantID, projectID); err != nil {
+			return err
+		}
+		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID})
+		return err
+	})
+	return out, err
+}

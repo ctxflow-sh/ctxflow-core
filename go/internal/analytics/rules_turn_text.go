@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -25,10 +26,14 @@ const (
 	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans: the rows of one
 	// copy of a span, which holds at most 256 rows.
 	fallbackRows = 257
+	// thinkingRowLimit is the rows read to find the reasoning of a turn.
+	thinkingRowLimit = 50
 	// maxResponseTextBytes is the text a response holds; values past it are not shown.
 	maxResponseTextBytes = 2 * 1024 * 1024
 	// maxValueBytes is the largest value one row holds (the per-attribute cap of ingestion).
 	maxValueBytes = 64 * 1024
+	// reasoningKey is the attribute that holds the reasoning alone, as plain text.
+	reasoningKey = "ai.response.reasoning"
 )
 
 // itemContentKeys are the keys that hold the text of the item of rank rank, first match wins.
@@ -41,11 +46,15 @@ func itemContentKeys(rank int) []string {
 
 // TextValue is one text of a turn with its state.
 type TextValue struct {
-	State      string  `json:"state" enum:"stored,truncated,expired,over_cap,not_received,not_shown"`
+	State      string  `json:"state" enum:"stored,truncated,expired,over_cap,not_received,not_shown,no_text"`
 	Text       *string `json:"text" nullable:"true"`
 	Key        *string `json:"key" nullable:"true"`
 	Bytes      *int32  `json:"bytes" nullable:"true"`
 	ReceivedAt *string `json:"receivedAt" nullable:"true" format:"date-time"`
+	// KeptBytes is the size of the stored value of a truncated text that Text was taken out of.
+	KeptBytes *int32 `json:"keptBytes,omitempty"`
+	// cleaned is true when Text was taken out of a longer stored value.
+	cleaned bool
 }
 
 // ItemText is the text of a retrieved item, by rank.
@@ -69,6 +78,7 @@ type TurnText struct {
 	RetentionDays      int            `json:"retentionDays"`
 	Prompt             TextValue      `json:"prompt"`
 	Answer             TextValue      `json:"answer"`
+	Thinking           TextValue      `json:"thinking"`
 	ToolCalls          []ToolCallText `json:"toolCalls"`
 	ToolCallsTruncated bool           `json:"toolCallsTruncated"`
 }
@@ -77,6 +87,7 @@ type TurnText struct {
 type textRow struct {
 	ID          int64
 	Seq         int64
+	TraceID     string
 	SpanID      string
 	Location    string
 	Position    int32
@@ -116,9 +127,10 @@ type found struct {
 	unread bool
 	// incomplete is an assembled text that lacks parts the row caps left out.
 	incomplete bool
-	// plain is the text of the stored value that is shown (see plainKind); the stored value when plainNone.
-	plain plainKind
 }
+
+// empty is a text with nothing to show: no row, no part, and nothing left unread.
+func (f found) empty() bool { return f.row == nil && len(f.parts) == 0 }
 
 // rows is every row the text needs a value of.
 func (f found) rows() []*textRow {
@@ -405,11 +417,10 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 	at := wire.ISO(r.ReceivedAt)
 	base := TextValue{Key: &r.Key, Bytes: &r.Bytes, ReceivedAt: &at}
 	if text, ok := values[r.ID]; ok {
-		text = plainText(f.plain, text)
 		base.Text = &text
 		base.State = "stored"
 		if r.Truncated {
-			base.State = "truncated"
+			base.State = stateTruncated
 		}
 		return base
 	}
@@ -453,7 +464,6 @@ func assembledView(f found, values map[int64]string, fetched map[int64]bool) Tex
 		blocks = append(blocks, content)
 	}
 	text := strings.Join(blocks, "\n\n")
-	text = plainAssembledText(f, values, text)
 	base.Text, base.State = &text, "stored"
 	if truncated || f.incomplete {
 		base.State = "truncated"
@@ -461,21 +471,225 @@ func assembledView(f found, values map[int64]string, fetched map[int64]bool) Tex
 	return base
 }
 
-// plainAssembledText is the text an assembled text shows: the plain text of its kind, else joined as stored (trimmed for
-// a question or an answer).
-func plainAssembledText(f found, values map[int64]string, joined string) string {
-	if f.plain == plainNone {
-		return joined
+// shownTexts is the values read for a response, by row id, and the rows they were asked for.
+type shownTexts struct {
+	values  map[int64]string
+	fetched map[int64]bool
+	// original keeps the texts of a turn as they are stored.
+	original bool
+}
+
+func (s shownTexts) text(f found) TextValue { return textView(f, s.values, s.fetched) }
+
+// question is the text of a question, read out of the messages that hold it.
+func (s shownTexts) question(f found) TextValue { return s.plain(f, messageValue.question) }
+
+// answer is the text of an answer, read out of the messages that hold it.
+func (s shownTexts) answer(f found) TextValue { return s.plain(f, messageValue.answer) }
+
+func (s shownTexts) plain(f found, role func(messageValue) (string, bool)) TextValue {
+	if s.original {
+		return s.text(f)
 	}
-	var speakers, contents []string
+	if len(f.parts) > 0 {
+		return s.assembledPlain(f, role)
+	}
+	return plainText(s.text(f), role)
+}
+
+// tool is the input or the result of a tool call as plain text (see toolText).
+func (s shownTexts) tool(f found) TextValue {
+	v := s.text(f)
+	if s.original || v.Text == nil {
+		return v
+	}
+	text := toolText(*v.Text)
+	if len(f.parts) > 0 {
+		texts := make([]string, len(f.parts))
+		for i, p := range f.parts {
+			texts[i] = toolText(s.values[p.row.ID])
+		}
+		text = strings.Join(texts, "\n\n")
+	}
+	v.cleaned = text != *v.Text
+	v.Text = &text
+	return v
+}
+
+// assembledPlain is the question or the answer of a text of many parts (an event or an indexed message each): the
+// parts are read as the messages of the speaker they are stored under, and the role is read out of them. With no part
+// that says what it is, the parts are shown as they were joined.
+func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, bool)) TextValue {
+	v := s.text(f)
+	if v.Text == nil {
+		return v
+	}
+	joined := *v.Text
+	text := strings.TrimSpace(joined)
+	if messages, said := s.partMessages(f); said {
+		if picked, ok := pickMessage(messages, role); ok && picked != "" {
+			text = picked
+		}
+	}
+	v.cleaned = text != joined
+	v.Text = &text
+	return v
+}
+
+// partMessages is the parts of an assembled text as messages, in order; said is false when no part says what it is: a
+// recognised structure, or a speaker.
+func (s shownTexts) partMessages(f found) (messages []message, said bool) {
 	for _, p := range f.parts {
-		speakers, contents = append(speakers, p.speakerName(values)), append(contents, values[p.row.ID])
+		speaker := strings.ToLower(strings.TrimSpace(p.speakerName(s.values)))
+		value := s.values[p.row.ID]
+		parsed, ok := readMessageValue(p.row.Key, value, p.row.Truncated)
+		said = said || speaker != "" || (ok && len(parsed.messages) > 0)
+		m := message{role: speaker}
+		switch {
+		case ok && len(parsed.messages) > 0 && (speaker == "" || carriesRoles(value)):
+			messages = append(messages, parsed.messages...)
+			continue
+		case ok && len(parsed.messages) > 0:
+			// Content blocks stored under the speaker of their event or message: the speaker wrote all of them.
+			for _, b := range parsed.messages {
+				m.text = append(m.text, b.text...)
+			}
+		default:
+			add(&m.text, value)
+		}
+		messages = append(messages, m)
 	}
-	if plain, ok := assembledPlain(f.plain, speakers, contents); ok {
-		return plain
+	return messages, said
+}
+
+// pickMessage is the text of a role among messages: read out of them when one says who wrote it, else the last text.
+func pickMessage(messages []message, role func(messageValue) (string, bool)) (string, bool) {
+	if slices.ContainsFunc(messages, func(m message) bool { return m.role != "" }) {
+		return role(messageValue{messages: messages})
 	}
-	if f.plain == plainTool {
-		return joined
+	for _, m := range slices.Backward(messages) {
+		if len(m.text) > 0 {
+			return strings.Join(m.text, "\n"), true
+		}
 	}
-	return strings.TrimSpace(joined)
+	return "", false
+}
+
+// plainText is the text of a role. Messages with no text for it are an empty one that says so.
+func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
+	if v.Text == nil {
+		return v
+	}
+	text := readRole(*v.Key, *v.Text, v.State == stateTruncated, role)
+	if text == "" && v.State == "stored" {
+		v.State = stateNoText
+	}
+	v.cleaned = text != *v.Text
+	if v.cleaned && v.State == stateTruncated {
+		kept := wire.Int32(len(*v.Text))
+		v.KeptBytes = &kept
+	}
+	v.Text = &text
+	return v
+}
+
+// thinking is the reasoning the messages of these rows hold, each part once: not_received when they hold none, and
+// not_shown when a row that can hold some was left unread.
+func (s shownTexts) thinking(rows []*textRow) TextValue {
+	out := reasoning{value: TextValue{State: "not_received"}, seen: map[string]bool{}}
+	for _, r := range rows {
+		out.addFrom(s.text(found{row: r}))
+	}
+	if len(out.parts) == 0 {
+		return out.value
+	}
+	text := strings.Join(out.parts, "\n\n")
+	if s.original {
+		text = joinStored(out.sources)
+	}
+	out.value.cleaned = !s.original && out.extracted
+	out.value.Text = &text
+	// A truncated thinking keeps the size that was sent, and says how much of its value was kept.
+	if out.value.State != stateTruncated {
+		size := wire.Int32(len(text))
+		out.value.Bytes = &size
+	}
+	return out.value
+}
+
+// reasoning gathers the thinking of a turn from the texts that can hold it; value is that of the first that does.
+type reasoning struct {
+	value TextValue
+	parts []string
+	seen  map[string]bool
+	// sources is the stored values the parts come from, and extracted is true when one of them holds more than reasoning.
+	sources   []string
+	extracted bool
+}
+
+// addFrom is add, keeping the value of a text that held reasoning not met before.
+func (r *reasoning) addFrom(v TextValue) {
+	held := len(r.parts)
+	r.add(v)
+	if len(r.parts) > held {
+		r.sources = append(r.sources, *v.Text)
+		r.extracted = r.extracted || *v.Key != reasoningKey
+	}
+}
+
+func (r *reasoning) add(v TextValue) {
+	if v.Text == nil {
+		if v.State == "not_shown" && len(r.parts) == 0 {
+			r.value.State = v.State
+		}
+		return
+	}
+	var parts []string
+	if *v.Key == reasoningKey {
+		add(&parts, *v.Text)
+	} else if messages, ok := readMessageValue(*v.Key, *v.Text, v.State == stateTruncated); ok {
+		parts = messages.thinking()
+	}
+	for _, part := range parts {
+		if r.seen[part] {
+			continue
+		}
+		r.seen[part] = true
+		if len(r.parts) == 0 {
+			r.value = v
+		}
+		if v.State == stateTruncated {
+			kept := wire.Int32(len(*v.Text))
+			r.value.State, r.value.Bytes, r.value.KeptBytes = v.State, v.Bytes, &kept
+		}
+		r.parts = append(r.parts, part)
+	}
+}
+
+// joinStored is several stored values as one: a JSON list when each of them is JSON, else one after the other.
+func joinStored(values []string) string {
+	if len(values) == 1 {
+		return values[0]
+	}
+	if list := "[" + strings.Join(values, ",") + "]"; json.Valid([]byte(list)) {
+		return list
+	}
+	return strings.Join(values, "\n\n")
+}
+
+// carriesRoles is whether a stored value says itself who wrote each of its messages: a list of items with a role, or a
+// request that holds them.
+func carriesRoles(value string) bool {
+	v, ok := decodeJSON(value, true)
+	if !ok {
+		return false
+	}
+	if o, isObject := v.(map[string]any); isObject {
+		return o["role"] != nil || o["messages"] != nil || o["contents"] != nil
+	}
+	list, _ := v.([]any)
+	return slices.ContainsFunc(list, func(item any) bool {
+		o, _ := item.(map[string]any)
+		return o["role"] != nil
+	})
 }

@@ -49,6 +49,7 @@ const COUNT_COLUMNS = [
   { key: "spans", label: "Spans" },
   { key: "conversations", label: "Conversations" },
   { key: "turns", label: "Turns" },
+  { key: "scores", label: "Scores given" },
 ] as const;
 
 const props = defineProps<{
@@ -89,16 +90,20 @@ const confirmOpen = ref(false);
 
 const totals = computed(() => {
   const rows = props.result?.rows ?? [];
-  const sum = (key: "traces" | "spans" | "conversations" | "turns"): number =>
+  const sum = (key: (typeof COUNT_COLUMNS)[number]["key"]): number =>
     rows.reduce((a, r) => a + r[key], 0);
   return {
     traces: sum("traces"),
     spans: sum("spans"),
     conversations: sum("conversations"),
     turns: sum("turns"),
+    scores: sum("scores"),
   };
 });
-const found = computed(() => totals.value.traces > 0);
+/** Scores can be all there is: the trace they are on may never have arrived, or name no user. */
+const found = computed(
+  () => totals.value.traces > 0 || totals.value.scores > 0,
+);
 /** True when the traces hold more than this user's own turns (it is erased with them). */
 const hasShared = computed(() => {
   const sh = props.result?.shared;
@@ -315,6 +320,7 @@ const hasShared = computed(() => {
                 <TableHead class="text-right">Spans</TableHead>
                 <TableHead class="text-right">Conversations</TableHead>
                 <TableHead class="text-right">Turns</TableHead>
+                <TableHead class="text-right">Scores given</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody :class="CARD_BODY">
@@ -356,6 +362,14 @@ const hasShared = computed(() => {
             </TableFooter>
           </Table>
           <p
+            class="px-3.5 pt-2 text-sm text-muted-foreground"
+            data-testid="end-user-counts-scores"
+          >
+            "Scores given" are only the scores this user gave. An erasure also
+            deletes every score on the erased traces, also those of your team
+            and of judges.
+          </p>
+          <p
             v-if="result.shared.partial"
             class="px-3.5 py-2 text-sm text-muted-foreground"
             data-testid="end-user-counts-partial"
@@ -393,6 +407,15 @@ const hasShared = computed(() => {
                 {{ plural(totals.traces, "trace") }}, including spans of other
                 parties in the same traces. The counts above are this user's own
                 turns and spans{{ result.shared.partial ? " (at least)" : "" }}.
+              </li>
+              <li data-testid="end-user-erase-scores">
+                Every score on these traces is deleted, also those of your team
+                and of judges. The scores this user gave on any other trace are
+                deleted too. This user gave
+                {{ plural(totals.scores, "score") }}; the total that is deleted
+                can be much higher. The scores of conversations shared with
+                other people are hidden at once and deleted when the erasure
+                closes.
               </li>
               <li>
                 The evidence ledger keeps a tombstone per row, so the chain

@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -256,6 +257,10 @@ type TurnDetailBody struct {
 	RetrievedItems      int                                   `json:"retrievedItems" doc:"Distinct items that any retrieval, read or selection step of the turn held: returned, received or passed on. A failed step adds none. An item with no id and no text hash cannot be identified and is not counted."`
 	DeliveredItems      int                                   `json:"deliveredItems" doc:"How many of retrievedItems are delivered: an output of the turn passed them on and they were not left out afterwards. With selection steps, the length of delivered when it is not truncated."`
 	RetrievedComplete   bool                                  `json:"retrievedComplete" doc:"False when there may have been more items than retrievedItems counts: a selection step of the turn does not say what it kept, or nothing says all it received (its basis is unknown), or an inferred step passed on an item that no earlier output returned. A failed step does not make it false, and neither does an item that cannot be identified."`
+	// Scores are the current scores of the trace of the turn, newest first.
+	Scores []scoring.ScoreBody `json:"scores" nullable:"false"`
+	// ScoresTruncated is true when the trace has more scores than the ones listed.
+	ScoresTruncated bool `json:"scoresTruncated"`
 }
 
 func stepBodyOf(s StepSummary) StepSummaryBody {
@@ -331,6 +336,7 @@ func turnDetailBody(d TurnDetail) TurnDetailBody {
 		ModelTransport: d.ModelTransport, Omissions: make([]OmissionBody, len(d.Omissions)), UnavailableOmission: d.Unavailable,
 		Selections: make([]SelectionBody, len(d.Selections)), RetrievedItems: d.RetrievedItems, DeliveredItems: d.DeliveredItems,
 		Delivered: contextItemBodies(d.Delivered.Shown), DeliveredTruncated: d.Delivered.Truncated, RetrievedComplete: d.RetrievedComplete,
+		Scores: d.Scores.Items, ScoresTruncated: d.Scores.Truncated,
 	}
 	for i, s := range d.Selections {
 		out.Selections[i] = SelectionBody{

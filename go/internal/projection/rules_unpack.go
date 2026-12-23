@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
@@ -247,7 +249,7 @@ func (l itemLists) itemRow(spanID string, j int) documentRow {
 		declared = recordItemSource(declared, l.recordSource, *id)
 	}
 	row := documentRow{
-		Rank: j, ItemRef: boundKey(itemRefOf(id, textHash, spanID, j)), Kind: kind, TextHash: textHash,
+		Rank: j, ItemRef: wire.BoundKey(itemRefOf(id, textHash, spanID, j)), Kind: kind, TextHash: textHash,
 		Score: numberAt(l.scores, j), Declared: declared, Identified: id != nil,
 		Verifiable: id != nil || textHash != nil,
 	}
@@ -331,7 +333,7 @@ func recordDocument(records *declared, r declaredRecord) documentRow {
 		declared[semconv.DataKind] = *records.kind
 	}
 	return documentRow{
-		Rank: r.position, ItemRef: boundKey(ref), Kind: "record", Declared: jsonObject(declared), Verifiable: true,
+		Rank: r.position, ItemRef: wire.BoundKey(ref), Kind: "record", Declared: jsonObject(declared), Verifiable: true,
 		Identified: true,
 	}
 }
@@ -347,7 +349,7 @@ func chunksOf(a *Attributes) []chunkRow {
 		if !ok || id == "" {
 			continue
 		}
-		rows = append(rows, chunkRow{Position: position, ChunkID: boundKey(id), TextHash: textAt(hashes, position)})
+		rows = append(rows, chunkRow{Position: position, ChunkID: wire.BoundKey(id), TextHash: textAt(hashes, position)})
 	}
 	return rows
 }
@@ -380,7 +382,7 @@ func agentKeyOf(a *Attributes, isInvocation bool) *string {
 	if name == nil {
 		return nil
 	}
-	return new(boundKey(*name))
+	return new(wire.BoundKey(*name))
 }
 
 // boundNameOf is a name attribute, bounded like a mark; nil when it is absent or empty.

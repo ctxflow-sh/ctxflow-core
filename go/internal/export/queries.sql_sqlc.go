@@ -12,6 +12,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const databaseNow = `-- name: DatabaseNow :one
+SELECT now()::timestamptz AS now
+`
+
+// The clock of the database: the cut of the scores of the export.
+func (q *Queries) DatabaseNow(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, databaseNow)
+	var now pgtype.Timestamptz
+	err := row.Scan(&now)
+	return now, err
+}
+
 const eventsAfter = `-- name: EventsAfter :many
 SELECT environment_id, seq, kind, received_at, event_time, trace_id, span_id, payload, hash, prev_hash, content_hash, redacted_at
 FROM evidence_event
@@ -194,6 +206,63 @@ func (q *Queries) ListEnvironments(ctx context.Context, arg ListEnvironmentsPara
 	return items, nil
 }
 
+const listScoreFields = `-- name: ListScoreFields :many
+SELECT id, name, value_type, applies_to, description, position, annotatable, created_by, created_at, archived_at
+FROM score_config
+WHERE tenant_id = $1 AND project_id = $2
+ORDER BY position, created_at, id
+`
+
+type ListScoreFieldsParams struct {
+	TenantID  string
+	ProjectID string
+}
+
+type ListScoreFieldsRow struct {
+	ID          string
+	Name        string
+	ValueType   string
+	AppliesTo   string
+	Description string
+	Position    int32
+	Annotatable bool
+	CreatedBy   *string
+	CreatedAt   time.Time
+	ArchivedAt  *time.Time
+}
+
+// The score fields of a project, the archived ones too, in their order.
+func (q *Queries) ListScoreFields(ctx context.Context, arg ListScoreFieldsParams) ([]ListScoreFieldsRow, error) {
+	rows, err := q.db.Query(ctx, listScoreFields, arg.TenantID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListScoreFieldsRow
+	for rows.Next() {
+		var i ListScoreFieldsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ValueType,
+			&i.AppliesTo,
+			&i.Description,
+			&i.Position,
+			&i.Annotatable,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const maxSeq = `-- name: MaxSeq :one
 SELECT COALESCE(max(seq), 0)::bigint AS seq FROM evidence_event
 WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
@@ -211,6 +280,129 @@ func (q *Queries) MaxSeq(ctx context.Context, arg MaxSeqParams) (int64, error) {
 	var seq int64
 	err := row.Scan(&seq)
 	return seq, err
+}
+
+const scoresAfter = `-- name: ScoresAfter :many
+WITH retention AS (
+  SELECT p.text_retention_days FROM project p WHERE p.tenant_id = $1 AND p.id = $2
+), page AS (
+  (SELECT t.id FROM score t
+   WHERE NOT $3::boolean
+     AND t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $4
+     AND t.trace_id >= $5::text
+     AND (t.trace_id > $5::text OR t.created_at > $6
+          OR (t.created_at = $6 AND t.id > ($7::text)::uuid))
+     AND t.created_at >= $8 AND t.created_at <= $9
+   ORDER BY t.trace_id, t.created_at, t.id
+   LIMIT $10)
+  UNION ALL
+  (SELECT c.id FROM score c
+   WHERE $3::boolean
+     AND c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $4
+     AND c.conversation_ref >= $5::text
+     AND (c.conversation_ref > $5::text OR c.created_at > $6
+          OR (c.created_at = $6 AND c.id > ($7::text)::uuid))
+     AND c.created_at <= $9
+   ORDER BY c.conversation_ref, c.created_at, c.id
+   LIMIT $10)
+)
+SELECT s.id::text AS id, s.environment_id, s.config_id, s.trace_id, s.conversation_ref, s.span_id, s.item_ref,
+       s.value_num, s.value_text, s.comment, s.source, s.author_key, s.evaluator_run_id, s.created_at, s.superseded_at,
+       s.text_expired_at,
+       coalesce((s.value_text IS NOT NULL OR s.comment IS NOT NULL)
+                AND s.created_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
+       now()::timestamptz AS read_at
+FROM page JOIN score s ON s.id = page.id
+ORDER BY s.trace_id, s.conversation_ref, s.created_at, s.id
+`
+
+type ScoresAfterParams struct {
+	TenantID      string
+	ProjectID     string
+	Conversations bool
+	EnvironmentID string
+	AfterRef      string
+	AfterAt       time.Time
+	AfterID       string
+	ReceivedFrom  time.Time
+	Cut           time.Time
+	RowLimit      int32
+}
+
+type ScoresAfterRow struct {
+	ID              string
+	EnvironmentID   string
+	ConfigID        string
+	TraceID         *string
+	ConversationRef *string
+	SpanID          string
+	ItemRef         string
+	ValueNum        *float64
+	ValueText       *string
+	Comment         *string
+	Source          string
+	AuthorKey       string
+	EvaluatorRunID  *string
+	CreatedAt       time.Time
+	SupersededAt    *time.Time
+	TextExpiredAt   *time.Time
+	Expiring        bool
+	ReadAt          pgtype.Timestamptz
+}
+
+// The next scores of an environment after a position (ref, time, id), the replaced versions too, created up to the cut.
+// ref is the trace id, or with @conversations the conversation: those of traces are read first, from the retention floor,
+// and those of conversations, which stay while they have a turn, follow. The branch not asked for is not scanned, and
+// each one reads one page from its own index. expiring marks a text past the text retention of its project, which the
+// sweep has not removed yet: the caller shows it as expired at read_at.
+func (q *Queries) ScoresAfter(ctx context.Context, arg ScoresAfterParams) ([]ScoresAfterRow, error) {
+	rows, err := q.db.Query(ctx, scoresAfter,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.Conversations,
+		arg.EnvironmentID,
+		arg.AfterRef,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.ReceivedFrom,
+		arg.Cut,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScoresAfterRow
+	for rows.Next() {
+		var i ScoresAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnvironmentID,
+			&i.ConfigID,
+			&i.TraceID,
+			&i.ConversationRef,
+			&i.SpanID,
+			&i.ItemRef,
+			&i.ValueNum,
+			&i.ValueText,
+			&i.Comment,
+			&i.Source,
+			&i.AuthorKey,
+			&i.EvaluatorRunID,
+			&i.CreatedAt,
+			&i.SupersededAt,
+			&i.TextExpiredAt,
+			&i.Expiring,
+			&i.ReadAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const textAfter = `-- name: TextAfter :many

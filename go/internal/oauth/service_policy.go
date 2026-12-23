@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/egress"
 )
 
 // Signed query: the authorization parameters, an expiry, the time it was signed and a mark that the post-login step
@@ -247,33 +248,6 @@ type NewClient struct {
 	Jwks, JwksURI *string
 }
 
-// PublicAddr reports whether addr is a public, routable address: none of the loopback, private, link-local,
-// shared, documentation, benchmarking, multicast or reserved ranges.
-func PublicAddr(addr netip.Addr) bool {
-	addr = addr.Unmap()
-	if !addr.IsValid() || addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
-		addr.IsInterfaceLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
-		return false
-	}
-	for _, p := range nonPublic {
-		if p.Contains(addr) {
-			return false
-		}
-	}
-	return true
-}
-
-var nonPublic = func() []netip.Prefix {
-	var out []netip.Prefix
-	for _, s := range []string{
-		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24",
-		"203.0.113.0/24", "240.0.0.0/4", "255.255.255.255/32", "64:ff9b::/96", "100::/64", "2001:db8::/32", "2001::/23", "2002::/16", "fec0::/10",
-	} {
-		out = append(out, netip.MustParsePrefix(s))
-	}
-	return out
-}()
-
 var dotSegment = regexp.MustCompile(`(?i)/(?:\.|%2e)(?:\.|%2e)?(?:/|$|#|\?)`)
 
 // ValidateClientIDURL checks the client id of a metadata document client (CIMD): an https address with an explicit
@@ -331,7 +305,7 @@ func publicHostName(host string) bool {
 		return false
 	}
 	if addr, err := netip.ParseAddr(h); err == nil {
-		return PublicAddr(addr)
+		return egress.PublicAddr(addr)
 	}
 	return true
 }

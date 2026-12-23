@@ -9,6 +9,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -68,15 +69,17 @@ func readPendingList(ctx context.Context, tx db.TenantTx, scope Scope) ([]Pendin
 	return out, nil
 }
 
-// foundEnvironment is the traces found of one environment.
+// foundEnvironment is what was found of the user in one environment.
 type foundEnvironment struct {
 	id       string
 	name     string
 	traceIDs []string
+	// scores is the scores the user gave as an end user; not counted while an erasure is pending.
+	scores int
 }
 
-// readFoundTraces is the traces of the user per environment: the ones the pending erasure hides when there is one, else
-// the ones the lookup finds.
+// readFoundTraces is what exists of the user per environment: the traces the pending erasure hides when there is one,
+// else the traces the lookup finds and the scores the user gave. An environment with neither is left out.
 func readFoundTraces(ctx context.Context, tx db.TenantTx, scope Scope, userID string, pending bool) ([]foundEnvironment, error) {
 	q := New(db.Q(tx))
 	var out []foundEnvironment
@@ -95,7 +98,10 @@ func readFoundTraces(ctx context.Context, tx db.TenantTx, scope Scope, userID st
 		return nil, fmt.Errorf("find the traces of the user: %w", err)
 	}
 	for _, r := range rows {
-		out = append(out, foundEnvironment{id: r.EnvID, name: r.Environment, traceIDs: r.TraceIds})
+		if len(r.TraceIds) == 0 && r.Scores == 0 {
+			continue
+		}
+		out = append(out, foundEnvironment{id: r.EnvID, name: r.Environment, traceIDs: r.TraceIds, scores: int(r.Scores)})
 	}
 	return out, nil
 }
@@ -125,11 +131,13 @@ func callRequest(ctx context.Context, tx db.TenantTx, scope Scope, userID, reque
 	if err != nil {
 		return nil, time.Time{}, translate(err, "Nothing found for this user.id")
 	}
-	requestedAt = time.Now()
-	if len(rows) > 0 {
-		if requestedAt, err = q.RequestedAt(ctx, rows[0].ErasureID); err != nil {
-			return nil, time.Time{}, fmt.Errorf("read the request time: %w", err)
-		}
+	// No row for a user that only scores name, so the time is read from the request itself.
+	pending, err := readPending(ctx, tx, scope, userID)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if pending != nil {
+		requestedAt = pending.requestedAt
 	}
 	for _, r := range rows {
 		environments = append(environments, r.EnvironmentID)
@@ -137,17 +145,14 @@ func callRequest(ctx context.Context, tx db.TenantTx, scope Scope, userID, reque
 	return environments, requestedAt, nil
 }
 
-// readErasureTraces is the traces of an erasure, per environment.
-func readErasureTraces(ctx context.Context, tx db.TenantTx, erasureID string) (map[string][]string, error) {
-	rows, err := New(db.Q(tx)).ListErasureTraces(ctx, erasureID)
+// readErasureTraces returns, by environment, the traces of a request; withArrivals adds those of its user that the next
+// step will list.
+func readErasureTraces(ctx context.Context, tx db.TenantTx, id string, withArrivals bool) (map[string][]string, error) {
+	rows, err := New(db.Q(tx)).ListErasureTraces(ctx, ListErasureTracesParams{ErasureID: id, WithArrivals: withArrivals})
 	if err != nil {
 		return nil, fmt.Errorf("list the traces of the erasure: %w", err)
 	}
-	out := map[string][]string{}
-	for _, r := range rows {
-		out[r.EnvironmentID] = append(out[r.EnvironmentID], r.TraceID)
-	}
-	return out, nil
+	return slicesx.Group(rows, func(r ListErasureTracesRow) (string, string) { return r.EnvironmentID, r.TraceID }), nil
 }
 
 // callCancel calls ctxflow_erasure_cancel and returns the environments it covered. 404 without a pending request,
@@ -160,6 +165,81 @@ func callCancel(ctx context.Context, tx db.TenantTx, scope Scope, userID, cancel
 		return nil, translate(err, "No pending erasure for this user.id")
 	}
 	return ids, nil
+}
+
+// lockErasures serializes the requests, cancellations and closings of a project until the transaction ends.
+func lockErasures(ctx context.Context, tx db.TenantTx, projectID string) error {
+	if err := New(db.Q(tx)).LockProjectErasures(ctx, projectID); err != nil {
+		return fmt.Errorf("lock the erasures of the project: %w", err)
+	}
+	return nil
+}
+
+// readScoredConversations returns, by environment, the conversations that have a score; onlyEnded keeps those with no
+// span left.
+func readScoredConversations(ctx context.Context, tx db.TenantTx, scope Scope, environments []string, onlyEnded bool) (map[string][]string, error) {
+	rows, err := New(db.Q(tx)).ListScoredConversations(ctx, ListScoredConversationsParams{
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentIds: environments, OnlyEnded: onlyEnded,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the scored conversations: %w", err)
+	}
+	return slicesx.Group(rows, func(r ListScoredConversationsRow) (string, string) { return r.EnvironmentID, r.ConversationRef }), nil
+}
+
+// readPendingTraces returns the traces of the environment that the pending requests other than closingID hide.
+func readPendingTraces(ctx context.Context, tx db.TenantTx, scope Scope, environmentID, closingID string) ([]string, error) {
+	ids, err := New(db.Q(tx)).ListPendingTraces(ctx, ListPendingTracesParams{
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID, ClosingID: closingID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the pending traces: %w", err)
+	}
+	return ids, nil
+}
+
+// deleteUserConversationScores deletes every score of the conversations, by environment, and returns how many.
+func deleteUserConversationScores(ctx context.Context, tx db.TenantTx, scope Scope, conversations map[string][]string) (int64, error) {
+	var deleted int64
+	for environmentID, refs := range conversations {
+		n, err := New(db.Q(tx)).DeleteScoresOfUserConversations(ctx, DeleteScoresOfUserConversationsParams{
+			TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID, ConversationRefs: refs,
+		})
+		if err != nil {
+			return 0, fmt.Errorf("delete the scores of the user's conversations: %w", err)
+		}
+		deleted += n
+	}
+	return deleted, nil
+}
+
+// addScores adds scores to the counts of the pending request.
+func addScores(ctx context.Context, tx db.TenantTx, id string, scores int64) error {
+	if err := New(db.Q(tx)).AddErasureScores(ctx, AddErasureScoresParams{ID: id, Scores: scores}); err != nil {
+		return fmt.Errorf("count the deleted scores: %w", err)
+	}
+	return nil
+}
+
+// readTraceConversations returns the conversations that the spans of the traces name, read from the ledger.
+func readTraceConversations(ctx context.Context, tx db.TenantTx, scope Scope, environmentID string, traceIDs []string) ([]string, error) {
+	env := db.Environment{TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID}
+	refs, err := db.TraceConversations(ctx, tx, env, traceIDs)
+	if err != nil {
+		return nil, fmt.Errorf("read the conversations of the traces: %w", err)
+	}
+	return refs, nil
+}
+
+// deleteScoresOf deletes the scores of the conversations and returns how many.
+func deleteScoresOf(ctx context.Context, tx db.TenantTx, scope Scope, environmentID string, refs []string) (int64, error) {
+	n, err := New(db.Q(tx)).DeleteConversationScores(ctx, DeleteConversationScoresParams{
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID, ConversationRefs: refs,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete conversation scores: %w", err)
+	}
+	return n, nil
 }
 
 // due is a request past its grace period.
@@ -182,7 +262,7 @@ func readDue(ctx context.Context, tx db.Unscoped, limit int32) ([]due, error) {
 }
 
 // runStep does one bounded step of an erasure: complete once nothing is left.
-func runStep(ctx context.Context, tx db.Unscoped, id string, batch int32) (rows int64, complete bool, err error) {
+func runStep(ctx context.Context, tx db.Handle, id string, batch int32) (rows int64, complete bool, err error) {
 	row, err := New(db.Q(tx)).ErasureStep(ctx, ErasureStepParams{ID: id, Batch: batch, Keys: semconv.EndUserKeys()})
 	if err != nil {
 		return 0, false, fmt.Errorf("erasure step: %w", err)
@@ -191,8 +271,8 @@ func runStep(ctx context.Context, tx db.Unscoped, id string, batch int32) (rows 
 }
 
 // finish closes the request; false when a span arrived since the last step.
-func finish(ctx context.Context, tx db.Unscoped, id string) (bool, error) {
-	done, err := New(db.Q(tx)).FinishErasure(ctx, id)
+func finish(ctx context.Context, tx db.TenantTx, id string, conversationScores int64) (bool, error) {
+	done, err := New(db.Q(tx)).FinishErasure(ctx, FinishErasureParams{ID: id, ConversationScores: conversationScores})
 	if err != nil {
 		return false, fmt.Errorf("finish erasure: %w", err)
 	}

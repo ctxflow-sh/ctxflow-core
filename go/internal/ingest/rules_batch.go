@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
@@ -18,7 +19,9 @@ type Result struct {
 	Batch ledger.Batch
 	// Texts is the texts per span; empty without text storage.
 	Texts []spantext.SpanTexts
-	// Ignored are the attributes left out (unknown `ctxflow.*` keys, over a limit).
+	// Evaluations are the scores of the evaluation events, one per span and name.
+	Evaluations []evals.Entry
+	// Ignored is what was left out (unknown `ctxflow.*` keys, over a limit, unusable evaluation results).
 	Ignored *Tally
 }
 
@@ -335,6 +338,8 @@ type batchBuilder struct {
 	tally     *Tally
 	rows      int
 	out       Result
+	// scored is the position in out.Evaluations of each span and evaluation name.
+	scored map[evaluationKey]int
 }
 
 // ToLedgerBatch checks the whole request and returns what to append, or a RejectionError (400) or TooLargeError (413). The
@@ -348,7 +353,7 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 	if err := assertCounts(request, limits); err != nil {
 		return Result{}, err
 	}
-	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), rows: maxTextRowsPerRequest}
+	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), rows: maxTextRowsPerRequest, scored: map[evaluationKey]int{}}
 	b.out.Ignored = b.tally
 	for _, resource := range request.ResourceSpans {
 		if err := b.resource(resource); err != nil {
@@ -428,6 +433,7 @@ func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 		return err
 	}
 	b.out.Batch.Spans = append(b.out.Batch.Spans, ledger.BatchSpan{Resource: resourceRef, Scope: scopeRef, Span: body})
+	b.evaluations(span)
 	if b.storeText && len(content) > 0 {
 		drafts, err := storableDrafts(content, &b.rows)
 		if err != nil {

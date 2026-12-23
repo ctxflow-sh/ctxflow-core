@@ -138,7 +138,12 @@ BEGIN
     traces := v_n;
     RETURN NEXT;
   END LOOP;
-  IF v_total = 0 THEN
+  IF v_total = 0 AND NOT EXISTS (
+       SELECT 1 FROM public.score s
+       JOIN public.environment e
+         ON e.tenant_id = s.tenant_id AND e.project_id = s.project_id AND e.id = s.environment_id AND e.deleted_at IS NULL
+       WHERE s.tenant_id = p_tenant AND s.project_id = p_project
+         AND s.source IN ('end_user', 'api') AND s.author_key = p_user) THEN
     RAISE EXCEPTION 'nothing found for this user' USING ERRCODE = 'no_data_found';
   END IF;
   UPDATE public.end_user_erasure x
@@ -164,6 +169,10 @@ DECLARE
   v_spans bigint;
   v_text bigint := 0;
   v_proj bigint := 0;
+  v_scores bigint := 0;
+  v_authored bigint := 0;
+  v_queued bigint := 0;
+  v_items bigint := 0;
   v_done bigint;
   v_tbl text;
   v_left bigint;
@@ -219,12 +228,70 @@ BEGIN
     IF v_tbl = 'span_text' THEN v_text := v_done; ELSE v_proj := v_done; END IF;
     v_left := v_left - v_done;
   END LOOP;
+  IF v_left > 0 THEN
+    -- The turns of the traces that wait in an annotation queue, by environment and trace. The queues are locked first,
+    -- in id order, then the turns, then the scores below: the lock order of a save on a turn (go/ARCHITECTURE.md).
+    PERFORM 1 FROM public.annotation_queue q
+      WHERE q.tenant_id = v_x.tenant_id AND q.project_id = v_x.project_id ORDER BY q.id FOR KEY SHARE;
+    WITH picked AS (
+      SELECT i.id FROM public.end_user_erasure_trace t
+      JOIN public.annotation_queue_item i
+        ON i.tenant_id = t.tenant_id AND i.project_id = t.project_id
+       AND i.environment_id = t.environment_id AND i.trace_id = t.trace_id
+      WHERE t.erasure_id = p_id
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.annotation_queue_item i WHERE i.id IN (SELECT id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_queued FROM done;
+    v_left := v_left - v_queued;
+  END IF;
+  IF v_left > 0 THEN
+    -- Every version of every score of the traces, the replaced ones too.
+    WITH picked AS (
+      SELECT s.id FROM public.end_user_erasure_trace t
+      JOIN public.score s
+        ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+       AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+      WHERE t.erasure_id = p_id
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.score s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_scores FROM done;
+    v_left := v_left - v_scores;
+  END IF;
+  IF v_left > 0 THEN
+    -- The scores the user gave, on any trace: one that never arrived has no span that names the user.
+    WITH picked AS (
+      SELECT s.id FROM public.score s
+      WHERE s.tenant_id = v_x.tenant_id AND s.project_id = v_x.project_id
+        AND s.source IN ('end_user', 'api') AND s.author_key = v_x.user_ref
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.score s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_authored FROM done;
+    v_left := v_left - v_authored;
+  END IF;
+  IF v_left > 0 THEN
+    -- The turns of the traces in the judge runs.
+    WITH picked AS (
+      SELECT s.run_id, s.trace_id FROM public.end_user_erasure_trace t
+      JOIN public.evaluator_run_item s
+        ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+       AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+      WHERE t.erasure_id = p_id
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.evaluator_run_item s WHERE (s.run_id, s.trace_id) IN (SELECT run_id, trace_id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_items FROM done;
+    v_left := v_left - v_items;
+  END IF;
   UPDATE public.end_user_erasure x
     SET counts = x.counts
       || jsonb_build_object('tombstoned', coalesce((x.counts ->> 'tombstoned')::bigint, 0) + v_spans)
       || jsonb_build_object('text', coalesce((x.counts ->> 'text')::bigint, 0) + v_text)
+      || jsonb_build_object('scores', coalesce((x.counts ->> 'scores')::bigint, 0) + v_scores + v_authored)
     WHERE x.id = p_id;
-  rows_done := v_spans + v_text + v_proj;
+  rows_done := v_spans + v_text + v_proj + v_scores + v_authored + v_queued + v_items;
   complete := v_left > 0;
   environment_ids := CASE WHEN complete THEN
     (SELECT coalesce(array_agg(DISTINCT t.environment_id), ARRAY[]::text[])

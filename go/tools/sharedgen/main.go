@@ -144,16 +144,46 @@ func accessTS() ([]byte, error) {
 	b.WriteString(header)
 	b.WriteString("\n/** Roles in descending privilege order. */\n")
 	b.WriteString("export const ORG_ROLES = " + tsStrings(roles, 0, "export const ORG_ROLES = ", " as const;") + " as const;\n")
+	writeRoleStatements(&b, matrix, resources)
+	return []byte(b.String()), nil
+}
+
+// writeRoleStatements writes what each role allows. The owner is written as the admin plus what differs, so that the two
+// long and almost equal lists are not repeated.
+func writeRoleStatements(b *strings.Builder, matrix map[auth.Role]map[string][]string, resources []string) {
+	entry := func(r auth.Role, resource string) string {
+		return "    " + resource + ": " + tsStrings(matrix[r][resource], 4, resource+": ", ",") + ",\n"
+	}
+	owner, admin := auth.Roles()[0], auth.Roles()[1]
+	const base = "ADMIN_STATEMENTS"
+	b.WriteString("\nconst " + base + " = {\n")
+	for _, resource := range resources {
+		// One level less of indentation than inside ROLE_STATEMENTS.
+		b.WriteString("  " + resource + ": " + tsStrings(matrix[admin][resource], 2, resource+": ", ",") + ",\n")
+	}
+	b.WriteString("} as const;\n")
 	b.WriteString("\n/** What each role allows: the actions per resource. */\nexport const ROLE_STATEMENTS = {\n")
 	for _, r := range auth.Roles() {
-		b.WriteString("  " + string(r) + ": {\n")
-		for _, resource := range resources {
-			b.WriteString("    " + resource + ": " + tsStrings(matrix[r][resource], 4, resource+": ", ",") + ",\n")
+		switch r {
+		case admin:
+			b.WriteString("  " + string(r) + ": " + base + ",\n")
+			continue
+		case owner:
+			b.WriteString("  " + string(r) + ": {\n    ..." + base + ",\n")
+			for _, resource := range resources {
+				if !slices.Equal(matrix[r][resource], matrix[admin][resource]) {
+					b.WriteString(entry(r, resource))
+				}
+			}
+		default:
+			b.WriteString("  " + string(r) + ": {\n")
+			for _, resource := range resources {
+				b.WriteString(entry(r, resource))
+			}
 		}
 		b.WriteString("  },\n")
 	}
 	b.WriteString("} as const;\n")
-	return []byte(b.String()), nil
 }
 
 // errorCodesTS is the typed `data` payload of each error code that carries one.
