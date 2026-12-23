@@ -97,7 +97,7 @@ func fixtureCases() []fixtureCase {
 		},
 		{
 			name: "F7 Vercel AI SDK 7 modern: no conversation", file: "vercel-ai-sdk__ai-7.1.18__generate-text-tool-modern",
-			llm: 2, turns: 1, noConversation: true, tool: "get_capital", callID: "call_fake_1", toolAdapter: "otel-genai",
+			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"4dbd92641ec08417"}, agent: "qa-fn", noConversation: true, tool: "get_capital", callID: "call_fake_1", toolAdapter: "otel-genai",
 			contentKeys: append(slices.Clone(genaiContent), toolContent...),
 		},
 		{
