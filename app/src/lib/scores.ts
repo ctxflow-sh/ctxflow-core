@@ -1,4 +1,6 @@
 import type { LocationQueryRaw } from "vue-router";
+import { z } from "zod";
+import { ApiError, errorMessage } from "@/lib/errors";
 import type { ScoreBody } from "@/generated/api/types.gen";
 
 /** Who can give a score, in the order the legend shows them. */
@@ -111,4 +113,49 @@ export function scoreFilterQuery(
   return Object.fromEntries(
     Object.entries(scoreFilterParams(filter)).map(([k, v]) => [k, String(v)]),
   );
+}
+
+const zFieldLimit = z.object({
+  code: z.literal("limit_reached"),
+  max: z.number(),
+});
+
+/** The message of a failed change of the fields of a project: a limit says what it limits. */
+export function fieldErrorMessage(error: unknown, fallback: string): string {
+  const limit = zFieldLimit.safeParse(
+    error instanceof ApiError ? error.data : undefined,
+  );
+  return limit.success
+    ? `This project has its maximum of ${limit.data.max} active annotation fields. Remove one to add another.`
+    : errorMessage(error, fallback);
+}
+
+const zIssues = z.object({
+  issues: z.array(
+    z.object({
+      path: z.array(z.union([z.string(), z.number()])),
+      message: z.string(),
+    }),
+  ),
+});
+
+/** The message of a failed save of scores: an issue of one score names its field, not its place in the batch. */
+export function scoreErrorMessage(
+  error: unknown,
+  /** The name of the field of each score sent, in order. */
+  sent: readonly string[],
+  fallback: string,
+): string {
+  const parsed = zIssues.safeParse(
+    error instanceof ApiError ? error.data : undefined,
+  );
+  const named = (parsed.data?.issues ?? []).flatMap(({ path, message }) => {
+    const name = typeof path[1] === "number" ? sent[path[1]] : undefined;
+    return path[0] === "scores" && name !== undefined
+      ? [`${name}: ${message}`]
+      : [];
+  });
+  return named.length > 0
+    ? named.slice(0, 3).join("; ")
+    : errorMessage(error, fallback);
 }

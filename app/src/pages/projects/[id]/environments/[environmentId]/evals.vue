@@ -12,7 +12,7 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import FieldScoreList from "@/components/scores/FieldScoreList.vue";
 import ScoreLegend from "@/components/scores/ScoreLegend.vue";
 import ScoreOverviewTable from "@/components/scores/ScoreOverviewTable.vue";
-import ScoresEmpty from "@/components/scores/ScoresEmpty.vue";
+import ScoresElsewhere from "@/components/scores/ScoresElsewhere.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -106,6 +106,7 @@ watch(
         :preset="env.rangePreset.value"
         :range="env.range.value"
         v-bind="loading.picker.value"
+        scored
         @select="env.setRange"
         @apply="env.setCustomRange"
       />
@@ -156,11 +157,11 @@ watch(
           <Skeleton class="h-10 w-full" />
         </div>
         <BusyRegion v-else v-bind="loading.region.value" class="flex flex-col">
-          <ScoresEmpty
+          <ScoresElsewhere
             v-if="rows.length === 0 && selected === null"
-            :project-id="env.projectId"
-            :environment-id="env.environmentId"
+            v-bind="path"
             :range="rangeName"
+            @show="env.setCustomRange"
           />
           <template v-else>
             <ScoreOverviewTable

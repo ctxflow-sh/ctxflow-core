@@ -106,24 +106,28 @@ function marks(field: FieldOverview) {
               <span class="w-20 shrink-0">{{ SOURCE_LABELS[s.source] }}</span>
               <span
                 v-if="s.average !== null"
-                class="w-20 shrink-0 tabular-nums"
+                class="w-20 shrink-0 tabular-nums max-md:w-16"
                 data-testid="evals-score-average"
                 >{{ averageText(s.valueType, s.average) }}</span
               >
               <span
-                class="w-20 shrink-0 text-xs text-muted-foreground tabular-nums"
+                class="w-20 shrink-0 text-xs text-muted-foreground tabular-nums max-md:w-16"
                 data-testid="evals-score-count"
                 >{{ countOf(s.count, "score") }}</span
               >
               <span
                 v-if="s.average !== null"
                 role="img"
-                class="flex shrink-0"
+                class="flex min-w-0 [&>svg]:max-w-full"
                 :aria-label="`${SOURCE_LABELS[s.source]}. ${seriesText(s)}`"
                 :title="seriesText(s)"
                 data-testid="evals-score-series"
               >
-                <Sparkline :values="s.days.map((d) => d.average)" :max="1" />
+                <Sparkline
+                  :values="s.days.map((d) => d.average)"
+                  :max="1"
+                  :width="110"
+                />
               </span>
             </li>
           </ul>

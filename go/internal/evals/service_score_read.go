@@ -179,9 +179,29 @@ func (s *Service) ListScores(ctx context.Context, c tenant.Context, projectID, e
 				From: page.From, To: page.To, At: keys[n-1].CreatedAt, ID: keys[n-1].ID, Filters: q.filters(r.env.EnvironmentID),
 			}))
 		}
-		return nameAuthors(ctx, r.tx, r.env.TenantID, out.Items)
+		if err := nameAuthors(ctx, r.tx, r.env.TenantID, out.Items); err != nil {
+			return err
+		}
+		return s.describeTraces(ctx, r, out.Items)
 	})
 	return out, err
+}
+
+// describeTraces gives each score of a page what its trace says, in one read for all of them.
+func (s *Service) describeTraces(ctx context.Context, r environmentRead, scores []ScoreView) error {
+	if s.turns == nil || len(scores) == 0 {
+		return nil
+	}
+	ids := slicesx.Map(scores, func(v ScoreView) string { return v.Score.TraceID })
+	slices.Sort(ids)
+	turns, err := s.turns.TraceTurns(ctx, r.tx, r.env, slices.Compact(ids))
+	if err != nil {
+		return err
+	}
+	for i := range scores {
+		scores[i].Turn = turns[scores[i].Score.TraceID]
+	}
+	return nil
 }
 
 // readKeys reads the keys of one row more than the page, newest first. Scores created before the ledger retention of

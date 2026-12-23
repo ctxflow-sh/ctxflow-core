@@ -1240,6 +1240,78 @@ func (q *Queries) ProjectTextSettings(ctx context.Context, arg ProjectTextSettin
 	return i, err
 }
 
+const questionRows = `-- name: QuestionRows :many
+SELECT t.trace_id, t.span_id, t.key, t.seq, t.omitted_keys, t.started_at,
+       coalesce(left(CASE WHEN t.received_at >= $1 THEN t.value END, $2::int), '')::text AS value
+FROM span_text t
+WHERE t.tenant_id = $3 AND t.project_id = $4 AND t.environment_id = $5
+  AND t.trace_id = ANY($6::text[]) AND t.span_id = ANY($7::text[]) AND t.received_at >= $8
+  AND t.location = 'span' AND t.key = ANY($9::text[])
+ORDER BY t.trace_id, t.started_at ASC NULLS LAST, t.seq, t.id
+`
+
+type QuestionRowsParams struct {
+	LiveFrom      time.Time
+	MaxChars      int32
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceIds      []string
+	SpanIds       []string
+	Floor         time.Time
+	Keys          []string
+}
+
+type QuestionRowsRow struct {
+	TraceID     string
+	SpanID      string
+	Key         string
+	Seq         int64
+	OmittedKeys []string
+	StartedAt   *time.Time
+	Value       string
+}
+
+// The input rows of some spans (the turn span of each trace of a page of scores and its own LLM spans), with their
+// omitted markers and, for a live one, the start of its value. Narrowed by trace and span (span_text_span_idx).
+func (q *Queries) QuestionRows(ctx context.Context, arg QuestionRowsParams) ([]QuestionRowsRow, error) {
+	rows, err := q.db.Query(ctx, questionRows,
+		arg.LiveFrom,
+		arg.MaxChars,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceIds,
+		arg.SpanIds,
+		arg.Floor,
+		arg.Keys,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QuestionRowsRow
+	for rows.Next() {
+		var i QuestionRowsRow
+		if err := rows.Scan(
+			&i.TraceID,
+			&i.SpanID,
+			&i.Key,
+			&i.Seq,
+			&i.OmittedKeys,
+			&i.StartedAt,
+			&i.Value,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordArtifacts = `-- name: RecordArtifacts :many
 SELECT r.span_id, r.artifact_ref, r.version_label
 FROM span_artifact_ref r

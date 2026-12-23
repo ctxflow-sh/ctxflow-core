@@ -45,7 +45,10 @@ import {
   CARD_TABLE,
 } from "@/lib/table-cards";
 import { listScoresOptions } from "@/generated/api/@tanstack/vue-query.gen";
-import type { EvalsFieldBody } from "@/generated/api/types.gen";
+import type {
+  EvalsFieldBody,
+  EvalsListedScoreBody as ListedScore,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   projectId: string;
@@ -176,9 +179,22 @@ const conversations = computed(() => {
   };
 });
 
-/** The turn of a trace: the server sends a trace id URL on to the turn (a full page load). */
-const turnHref = (traceId: string): string =>
-  `${pathOf("turns")}/${encodeURIComponent(traceId)}?panel=scores`;
+/** A page of the app a score leads to. */
+interface Target {
+  path: string;
+  query: Record<string, string>;
+}
+
+/** Where a score leads: its turn, else its trace in the explorer; null while its trace has not arrived. */
+function target(s: ListedScore): Target | null {
+  if (s.turnRef !== undefined)
+    return {
+      path: pathOf(`turns/${encodeURIComponent(s.turnRef)}`),
+      query: { panel: "scores" },
+    };
+  if (s.traceRef === undefined) return null;
+  return { path: pathOf("traces"), query: { trace: s.traceRef } };
+}
 
 const heading = ref<HTMLElement | null>(null);
 defineExpose({ focus: () => heading.value?.focus() });
@@ -248,12 +264,17 @@ defineExpose({ focus: () => heading.value?.focus() });
       <p v-if="invalid" role="alert" class="text-xs text-destructive">
         Give numbers from 0 to 1, the first not above the second.
       </p>
-      <RouterLink
-        :to="conversations"
-        class="ml-auto text-sm text-primary underline-offset-4 hover:underline"
-        data-testid="evals-open-conversations"
-        >Open in Conversations</RouterLink
-      >
+      <p class="ml-auto flex flex-wrap items-baseline gap-x-2 text-sm">
+        <RouterLink
+          :to="conversations"
+          class="text-primary underline-offset-4 hover:underline"
+          data-testid="evals-open-conversations"
+          >Open in Conversations</RouterLink
+        >
+        <span class="text-xs text-muted-foreground"
+          >It filters by start time, so it can show fewer turns.</span
+        >
+      </p>
     </div>
 
     <ViewError
@@ -293,13 +314,27 @@ defineExpose({ focus: () => heading.value?.focus() });
             :data-source="s.source"
           >
             <TableCell :class="CARD_CELL">
-              <a
-                :href="turnHref(s.traceId)"
-                class="rounded-sm font-mono text-[13px] text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                :aria-label="`Open the turn of trace ${s.traceId}`"
-                data-testid="evals-turn-link"
-                >{{ s.traceId.slice(0, 12) }}</a
+              <RouterLink
+                v-if="target(s) !== null"
+                :to="target(s) ?? ''"
+                class="line-clamp-2 max-w-[60ch] rounded-sm [overflow-wrap:anywhere] whitespace-normal text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                :class="s.question === undefined && 'font-mono text-[13px]'"
+                :aria-label="`Open the ${s.turnRef === undefined ? 'trace' : 'turn'}: ${s.question ?? s.traceId}`"
+                :data-testid="
+                  s.turnRef === undefined
+                    ? 'evals-trace-link'
+                    : 'evals-turn-link'
+                "
+                >{{ s.question ?? s.traceId.slice(0, 12) }}</RouterLink
               >
+              <span v-else data-testid="evals-trace-missing">
+                <span class="font-mono text-[13px]">{{
+                  s.traceId.slice(0, 12)
+                }}</span>
+                <span class="block text-xs text-muted-foreground"
+                  >This trace has not arrived.</span
+                >
+              </span>
               <span
                 v-if="s.itemRef !== null || s.spanId !== null"
                 class="block text-xs text-muted-foreground"
