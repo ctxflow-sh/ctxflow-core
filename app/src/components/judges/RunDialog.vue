@@ -79,6 +79,8 @@ const connectionId = ref("");
 const model = ref("");
 /** The judge whose default model was applied in this opening. */
 let appliedFor = "";
+/** The person chose or typed since the judge was chosen: no default replaces that. */
+let touched = false;
 /** The end of the window, fixed while the dialog is open so that the run takes what was estimated. */
 const anchor = ref(0);
 const failure = ref("");
@@ -219,6 +221,7 @@ watch(
     limitText.value = "";
     model.value = "";
     appliedFor = "";
+    touched = false;
     failure.value = "";
     changes.value = [];
     unread.value = null;
@@ -245,6 +248,19 @@ watch(
   },
   { immediate: true },
 );
+function chooseJudge(id: string): void {
+  judge.value = id;
+  touched = false;
+}
+function chooseConnection(id: string): void {
+  touched = true;
+  choose(id);
+}
+function writeModel(name: string): void {
+  if (name === model.value) return;
+  touched = true;
+  model.value = name;
+}
 /** A judge comes with its default model, once per choice of the judge and only from data that was just read. */
 watch(
   [
@@ -257,6 +273,7 @@ watch(
       return;
     if (judgeNow.id === appliedFor) return;
     appliedFor = judgeNow.id;
+    if (touched) return;
     const { use } = defaultModelOf(judgeNow, list);
     if (use === null) model.value = "";
     else choose(use.connectionId, use.model);
@@ -450,11 +467,12 @@ const settings = computed(() =>
 
         <div class="grid min-w-0 gap-3 sm:grid-cols-2">
           <SelectField
-            v-model="judge"
+            :model-value="judge"
             :options="judgeOptions"
             label="Judge"
             testid="judge-run-evaluator"
             stacked
+            @update:model-value="chooseJudge($event ?? '')"
           />
           <SelectField
             v-model="days"
@@ -563,12 +581,13 @@ const settings = computed(() =>
         </div>
         <div v-else class="grid min-w-0 gap-3 sm:grid-cols-2">
           <ConnectionModelFields
-            v-model="model"
+            :model-value="model"
             :project-id="projectId"
             :connections="usable"
             :connection-id="connectionId"
             testid="judge-run-connection"
-            @choose="choose"
+            @update:model-value="writeModel"
+            @choose="chooseConnection"
           />
         </div>
 

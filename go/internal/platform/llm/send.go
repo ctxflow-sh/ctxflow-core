@@ -96,7 +96,9 @@ func statusError(res *http.Response, body []byte, now time.Time) *Error {
 		e.Kind = ErrUnavailable
 	default:
 		e.Kind = ErrRejected
-		e.aboutFormat = (res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusUnprocessableEntity) && doc.aboutFormat()
+		badRequest := res.StatusCode == http.StatusBadRequest
+		e.aboutFormat = (badRequest || res.StatusCode == http.StatusUnprocessableEntity) && doc.aboutFormat() ||
+			badRequest && doc.refusesUnnamed()
 	}
 	return e
 }

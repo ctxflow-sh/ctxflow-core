@@ -42,11 +42,17 @@ const failure = ref("");
 const connection = computed(
   () => usable.value.find((c) => c.id === connectionId.value) ?? null,
 );
+/** A new saved default shows, unless it would replace a choice that was not saved. */
 watch(
-  () => [saved.value.use?.connectionId, saved.value.use?.model],
-  ([id, name]) => {
-    connectionId.value = id ?? "";
-    model.value = name ?? "";
+  [
+    () => saved.value.use?.connectionId ?? "",
+    () => saved.value.use?.model ?? "",
+  ],
+  ([id, name], [oldId, oldName]) => {
+    if (connectionId.value !== (oldId ?? "")) return;
+    if (model.value.trim() !== (oldName ?? "")) return;
+    connectionId.value = id;
+    model.value = name;
   },
   { immediate: true },
 );

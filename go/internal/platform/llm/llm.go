@@ -230,7 +230,7 @@ func CheckEndpoint(ctx context.Context, cfg Config) error {
 
 // Complete sends the prompt to the model and returns its answer, checked against the schema. The deadline is the one of
 // ctx, or five minutes when it has none. A compatible server whose 400 or 422 is about the structured response
-// format is asked once more without it, with the schema in the prompt only; the answer is checked in the same way.
+// format, or whose 400 refuses a field without naming it, is asked once more without it, with the schema in the prompt only; the answer is checked in the same way.
 func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if req.Model == "" || req.Prompt == "" {
 		return Response{}, &Error{Kind: ErrRejected}
@@ -255,6 +255,9 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 		return Response{}, err
 	}
 	object, ok := checkAnswer(schema, text)
+	if !ok && c.provider.Compatible() {
+		object, ok = findAnswer(schema, text)
+	}
 	if !ok {
 		return Response{}, &Error{Kind: ErrInvalidAnswer, Status: http.StatusOK, Usage: usage}
 	}

@@ -174,6 +174,16 @@ func failUnansweredRun(ctx context.Context, tx db.TenantTx, runID string) error 
 	return db.Wrap(judgeQueries(tx).FailUnanswered(ctx, runID), "fail unanswered run")
 }
 
+// holdConnection is requireConnection for a row that will point at the connection: it cannot be deleted until the
+// transaction ends.
+func holdConnection(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) error {
+	_, err := judgeQueries(tx).ShareConnectionURL(ctx, ShareConnectionURLParams{TenantID: tenantID, ProjectID: projectID, ID: id})
+	if errors.Is(err, db.ErrNoRows) {
+		return apierr.NewNotFound(connectionNotFoundMessage)
+	}
+	return db.Wrap(err, "hold connection")
+}
+
 // lockedBaseURL is the address of a connection, which cannot change until the transaction ends.
 func lockedBaseURL(ctx context.Context, tx db.TenantTx, env db.Environment, connectionID string) (string, error) {
 	url, err := judgeQueries(tx).ShareConnectionURL(ctx, ShareConnectionURLParams{

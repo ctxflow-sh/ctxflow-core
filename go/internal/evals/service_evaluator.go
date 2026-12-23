@@ -199,7 +199,7 @@ func (s *Service) EditPrompt(ctx context.Context, c tenant.Context, projectID, e
 		}
 	}
 	createdBy := c.AuditRef()
-	return s.changeEvaluator(ctx, c, projectID, evaluatorID, func(ctx context.Context, tx db.TenantTx, row Evaluator) error {
+	return s.changeEvaluator(ctx, c, projectID, evaluatorID, nil, func(ctx context.Context, tx db.TenantTx, row Evaluator) error {
 		current, err := readEvaluator(ctx, tx, c.TenantID, projectID, row.ID)
 		if err != nil {
 			return err
@@ -216,11 +216,17 @@ func (s *Service) EditPrompt(ctx context.Context, c tenant.Context, projectID, e
 	})
 }
 
-// changeEvaluator runs fn on an evaluator it holds the lock of, and returns the evaluator as fn left it.
+// changeEvaluator runs fn on an evaluator it holds the lock of, and returns the evaluator as fn left it. first, when
+// there is one, takes the locks that come before it.
 func (s *Service) changeEvaluator(ctx context.Context, c tenant.Context, projectID, evaluatorID string,
-	fn func(context.Context, db.TenantTx, Evaluator) error,
+	first func(context.Context, db.TenantTx) error, fn func(context.Context, db.TenantTx, Evaluator) error,
 ) (out EvaluatorView, err error) {
 	err = s.onEvaluator(ctx, c, projectID, evaluatorID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		if first != nil {
+			if err := first(ctx, tx); err != nil {
+				return err
+			}
+		}
 		row, err := lockEvaluatorRow(ctx, tx, c.TenantID, projectID, evaluatorID)
 		if err != nil {
 			return err
@@ -249,12 +255,14 @@ func (s *Service) SetDefaultModel(ctx context.Context, c tenant.Context, project
 	case !storable(connectionID):
 		return out, apierr.NewNotFound(connectionNotFoundMessage)
 	}
-	return s.changeEvaluator(ctx, c, projectID, evaluatorID, func(ctx context.Context, tx db.TenantTx, row Evaluator) error {
-		if !clearing {
-			if err := requireConnection(ctx, tx, c.TenantID, projectID, connectionID); err != nil {
-				return err
-			}
+	// The connection is held before the evaluator: its deletion takes the two in this order.
+	hold := func(ctx context.Context, tx db.TenantTx) error {
+		if clearing {
+			return nil
 		}
+		return holdConnection(ctx, tx, c.TenantID, projectID, connectionID)
+	}
+	return s.changeEvaluator(ctx, c, projectID, evaluatorID, hold, func(ctx context.Context, tx db.TenantTx, row Evaluator) error {
 		return setDefaultModel(ctx, tx, row, DefaultModel{ConnectionID: ptrx.NilIfZero(connectionID), Model: ptrx.NilIfZero(model)})
 	})
 }

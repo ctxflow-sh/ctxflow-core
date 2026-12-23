@@ -114,8 +114,9 @@ const STOPS: Record<
   },
   model_not_found: {
     tab: "model-connections",
-    reason: "The provider has no model with this name",
-    action: "Check the model name and run again.",
+    reason: "The provider did not find the model or the address",
+    action:
+      "Check the model name. For a compatible server, check also that the base URL of the connection has its version path, such as /v1. Then run again.",
   },
   address_refused: {
     tab: "model-connections",
