@@ -4,7 +4,13 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
+
+// NormalizeKey is the NFKC-normalized, lower-cased key: the form the content patterns and the text readers match on.
+func NormalizeKey(key string) string { return strings.ToLower(norm.NFKC.String(key)) }
 
 // Which stored texts are the input and the output of a span. Every reader and the ingest priority of the text store
 // use these tables, so a dialect is added in one place. Keys are matched as the text store holds them: as the client
@@ -37,17 +43,23 @@ var (
 	}
 )
 
-// TextKeys is the keys that hold the whole input (or output) of a span, in priority order.
+// TextKeys is the keys that hold the whole input (or output) of a span, in priority order, in normalized form (see
+// NormalizeKey): match them against NormalizeKey of a stored key.
 func TextKeys(role TextRole) []string {
+	list := outputTextKeys
 	if role == TextInput {
-		return slices.Clone(inputTextKeys)
+		list = inputTextKeys
 	}
-	return slices.Clone(outputTextKeys)
+	out := make([]string, len(list))
+	for i, k := range list {
+		out[i] = NormalizeKey(k)
+	}
+	return out
 }
 
 // IsTextKey reports whether key is one of TextKeys of any role.
 func IsTextKey(key string) bool {
-	return slices.Contains(inputTextKeys, key) || slices.Contains(outputTextKeys, key)
+	return slices.Contains(TextKeys(TextInput), NormalizeKey(key)) || slices.Contains(TextKeys(TextOutput), NormalizeKey(key))
 }
 
 // Field of an indexed message.
@@ -71,7 +83,7 @@ var indexedMessageRe = regexp.MustCompile(`^(?:llm\.(input|output)_messages\.([0
 // ParseIndexedMessageKey splits the key of an indexed message into the role of the text, the message index and the
 // field (MessageContent or MessageRole).
 func ParseIndexedMessageKey(key string) (role TextRole, index int, field string, ok bool) {
-	m := indexedMessageRe.FindStringSubmatch(key)
+	m := indexedMessageRe.FindStringSubmatch(NormalizeKey(key))
 	if m == nil {
 		return "", 0, "", false
 	}
@@ -117,6 +129,9 @@ var eventTexts = []EventText{
 	{"gen_ai.content.completion", "gen_ai.completion", "gen_ai.completion", TextOutput, ""},
 	{"gen_ai.choice", "message", "gen_ai.choice.message", TextOutput, ""},
 	{"gen_ai.assistant.message", "content", "gen_ai.assistant.message.content", TextOutput, "assistant"},
+	// Tool calls of a message carry function arguments: gated like a content, shown as no role.
+	{"gen_ai.assistant.message", "tool_calls", "gen_ai.assistant.message.tool_calls", "", ""},
+	{"gen_ai.choice", "tool_calls", "gen_ai.choice.tool_calls", "", ""},
 	{"gen_ai.client.inference.operation.details", "gen_ai.output.messages", "gen_ai.output.messages", TextOutput, ""},
 }
 
@@ -144,7 +159,7 @@ func EventTextsOf(role TextRole) []EventText {
 
 // IsEventTextKey reports whether key is the stored key of an event text of the role.
 func IsEventTextKey(role TextRole, key string) bool {
-	return slices.ContainsFunc(eventTexts, func(e EventText) bool { return e.Role == role && e.Key == key })
+	return slices.ContainsFunc(eventTexts, func(e EventText) bool { return e.Role == role && e.Key == NormalizeKey(key) })
 }
 
 // EventTextKeys is the stored keys of the event texts of a role, without repeats.
@@ -158,10 +173,10 @@ func EventTextKeys(role TextRole) []string {
 	return keys
 }
 
-// IsTurnTextKey reports whether a text with this key (at this location of the span) can be the input or the output of
-// a span: the ingest keeps such texts first when the caps leave some out.
-func IsTurnTextKey(location, key string) bool {
-	if location == "event" {
+// IsTurnTextKey reports whether a text with this key (of a span event or of the span itself) can be the input or the
+// output of a span: the ingest keeps such texts first when the caps leave some out.
+func IsTurnTextKey(event bool, key string) bool {
+	if event {
 		return IsEventTextKey(TextInput, key) || IsEventTextKey(TextOutput, key)
 	}
 	if _, _, _, ok := ParseIndexedMessageKey(key); ok {

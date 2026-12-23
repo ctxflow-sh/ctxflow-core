@@ -4,6 +4,7 @@ import (
 	"math/big"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
@@ -92,12 +93,7 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 			}
 		}
 		split = append(split, parts.content...)
-		// The role of an indexed message stays on the span and is stored too: it labels the content in a turn's text.
-		for _, attribute := range parts.kept {
-			if semconv.IsTextCopyKey(attribute.Key) {
-				*content = append(*content, rawText{location: location, position: position, attribute: attribute})
-			}
-		}
+		*content = append(*content, roleCopies(parts, location, position)...)
 		return redactURLAttributes(parts.kept, tally), nil
 	}, nil)
 	if err != nil {
@@ -110,6 +106,25 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 		result.kept = append(append(result.kept, hashes...), parts...)
 	}
 	return result, nil
+}
+
+// roleCopies is the roles of the indexed messages that stay on the span and are stored as texts too: they label the
+// content in a turn's text. Only a message with a content stored has one.
+func roleCopies(parts contentSplit, location string, position int) []rawText {
+	contents := map[string]bool{}
+	for _, attribute := range parts.content {
+		if role, index, field, ok := semconv.ParseIndexedMessageKey(attribute.Key); ok && field == semconv.MessageContent {
+			contents[string(role)+strconv.Itoa(index)] = true
+		}
+	}
+	var out []rawText
+	for _, attribute := range parts.kept {
+		role, index, _, _ := semconv.ParseIndexedMessageKey(attribute.Key)
+		if semconv.IsTextCopyKey(attribute.Key) && contents[string(role)+strconv.Itoa(index)] {
+			out = append(out, rawText{location: location, position: position, attribute: attribute})
+		}
+	}
+	return out
 }
 
 // eventAttributes is the attributes of a span event, with the text of a known event (`content` of a user message) under

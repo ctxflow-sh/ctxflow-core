@@ -22,9 +22,9 @@ const (
 	maxTextCalls = 100
 	// maxItemRows is the item text rows read for one turn; items past it are not shown.
 	maxItemRows = maxTextCalls * maxItemsPerCall
-	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans (the rows of one
-	// span, which holds at most 256 per copy).
-	fallbackRows = 1024
+	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans: the rows of one
+	// copy of a span, which holds at most 256 (and one more tells a cut).
+	fallbackRows = 257
 	// maxResponseTextBytes is the text a response holds; values past it are not shown.
 	maxResponseTextBytes = 2 * 1024 * 1024
 	// maxValueBytes is the largest value one row holds (the per-attribute cap of ingestion).
@@ -114,6 +114,8 @@ type found struct {
 	parts  []textPart
 	label  string
 	unread bool
+	// incomplete is an assembled text that lacks parts the row caps left out.
+	incomplete bool
 }
 
 // rows is every row the text needs a value of.
@@ -152,7 +154,7 @@ func bySpan(rows []textRow) map[string]*spanRows {
 		if _, _, _, indexed := semconv.ParseIndexedMessageKey(r.Key); indexed || r.Location == ingest.LocationEvent {
 			sr.multi = append(sr.multi, r)
 		} else {
-			sr.keyed[r.Key] = r
+			sr.keyed[semconv.NormalizeKey(r.Key)] = r
 		}
 	}
 	return out
@@ -214,20 +216,19 @@ func pickRole(sr *spanRows, role semconv.TextRole) found {
 			return found{row: r}
 		}
 	}
-	if f := indexedMessages(sr.multi, role); len(f.parts) > 0 {
-		return f
-	}
-	if f := eventTexts(sr.multi, role); len(f.parts) > 0 {
-		return f
-	}
 	marker := sr.keyed[ingest.OmittedTextKey]
-	if marker == nil {
-		return found{}
-	}
-	for _, mk := range marker.OmittedKeys {
-		if slices.Contains(semconv.TextKeys(role), mk) || semconv.IsEventTextKey(role, mk) || indexedOf(mk) == role {
-			return found{row: marker}
+	omitted := marker != nil && slices.ContainsFunc(marker.OmittedKeys, func(mk string) bool {
+		return slices.Contains(semconv.TextKeys(role), semconv.NormalizeKey(mk)) || semconv.IsEventTextKey(role, mk) || indexedOf(mk) == role
+	})
+	for _, f := range []found{indexedMessages(sr.multi, role), eventTexts(sr.multi, role)} {
+		if len(f.parts) > 0 {
+			// Texts the caps left out may be some of its messages: it is not shown as complete.
+			f.incomplete = omitted
+			return f
 		}
+	}
+	if omitted {
+		return found{row: marker}
 	}
 	return found{}
 }
@@ -299,7 +300,7 @@ func eventTexts(rows []*textRow, role semconv.TextRole) found {
 	}
 	var mine []*textRow
 	for _, r := range rows {
-		if _, ok := speakers[r.Key]; ok && r.Location == ingest.LocationEvent {
+		if _, ok := speakers[semconv.NormalizeKey(r.Key)]; ok && r.Location == ingest.LocationEvent {
 			mine = append(mine, r)
 		}
 	}
@@ -307,7 +308,7 @@ func eventTexts(rows []*textRow, role semconv.TextRole) found {
 	sort.SliceStable(mine, func(i, j int) bool { return mine[i].Position < mine[j].Position })
 	f := found{}
 	for _, r := range mine {
-		f.parts = append(f.parts, textPart{speaker: speakers[r.Key], row: r})
+		f.parts = append(f.parts, textPart{speaker: speakers[semconv.NormalizeKey(r.Key)], row: r})
 	}
 	if len(mine) > 0 {
 		f.label = mine[0].Key
@@ -445,7 +446,7 @@ func assembledView(f found, values map[int64]string, fetched map[int64]bool) Tex
 	}
 	text := strings.Join(blocks, "\n\n")
 	base.Text, base.State = &text, "stored"
-	if truncated {
+	if truncated || f.incomplete {
 		base.State = "truncated"
 	}
 	return base
