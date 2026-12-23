@@ -52,6 +52,7 @@ func TestDialects(t *testing.T) {
 	t.Run("OTel GenAI usage names: maps cache_creation and cache_write input tokens to the cache write column", f.cacheWriteNames)
 	t.Run("Vercel AI SDK telemetry: gives the model, the tokens once and the tool call of a generateText with a tool", f.vercelGenerateText)
 	t.Run("Vercel AI SDK telemetry: drops the prompt, the answer and the tool arguments of an ai.* span before the ledger", f.vercelContent)
+	t.Run("Vercel AI SDK telemetry: reads the conversation and the end user from sessionId/userId, ctxflow_* and langfuse_* metadata, and from no other key", f.vercelIdentifiers)
 	t.Run("Langfuse observations: names a tool and an agent by the span name, only for those observation types", f.langfuseNames)
 	t.Run("OTel GenAI workflow invocation: the turn is the invoke_agent child, named by its agent name, never by the workflow name", f.workflowName)
 	t.Run("OTel GenAI workflow invocation without an agent span: no agent turn", f.workflowOnly)
@@ -343,4 +344,65 @@ func (f *dialectSuite) parentCycle(t *testing.T) {
 	}, "svc")
 	f.readTurn(t, read)
 	harness.Equal(t, "agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{})
+}
+
+// conversationRow is a conversation of the list (AnalyticsConversationSummaryBody).
+type conversationRow struct {
+	Key          *string
+	PrincipalRef *string
+}
+
+// vercelIdentifiers ingests a generateText trace per identifier key pair. The pairs of the compat table give the
+// conversation and the end user (listed conversation, end-user search); the keys that were removed give neither.
+func (f *dialectSuite) vercelIdentifiers(t *testing.T) {
+	const prefix = "ai.telemetry.metadata."
+	cases := []struct {
+		name          string
+		session, user string
+		conversation  bool
+	}{
+		{"sessionId and userId (AC-3)", prefix + "sessionId", prefix + "userId", true},
+		{"ctxflow_conversation_id and ctxflow_end_user_id (AC-1)", prefix + "ctxflow_conversation_id", prefix + "ctxflow_end_user_id", true},
+		{"langfuse_session_id and langfuse_user_id (AC-2)", prefix + "langfuse_session_id", prefix + "langfuse_user_id", true},
+		{"threadId and the context settings (AC-4)", prefix + "threadId", "ai.settings.context.userId", false},
+		{"the context settings session (AC-4)", "ai.settings.context.sessionId", prefix + "threadId", false},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			const conv, user = "vercel-conv-1", "vercel-user-1"
+			read := harness.IngestTrace(t, f.s, fmt.Sprintf("dialect-vercel-ids-%d", i), "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5", []harness.SpanSpec{
+				{ID: root, Name: "ai.generateText", Scope: "ai", From: 0, To: 3000, Attrs: map[string]any{
+					"ai.operationId": "ai.generateText", "ai.model.provider": "openai.chat", "ai.model.id": "gpt-4o",
+					c.session: conv, c.user: user,
+				}},
+				{ID: span(1), Parent: root, Name: "ai.generateText.doGenerate", Scope: "ai", From: 100, To: 900, Attrs: map[string]any{
+					"ai.operationId": "ai.generateText.doGenerate", "ai.model.provider": "openai.chat", "ai.model.id": "gpt-4o",
+				}},
+			}, "ai-app")
+			cred := harness.Credential{Cookie: read.Cookie}
+			conversations := harness.OK[harness.Page[conversationRow]](t,
+				harness.Get(t, f.s, cred, read.Tenant.API()+"/conversations?"+harness.Window+"&limit=100")).Items
+			search := harness.OK[struct{ Rows []struct{ Traces, Spans int } }](t, harness.API(t, f.s, cred, http.MethodPost,
+				harness.ProjectsPath+"/"+read.Tenant.ProjectID+"/end-users/search", map[string]any{"userId": user})).Rows
+			type mapped struct {
+				EndUser *string `db:"end_user_ref"`
+				Key     *string `db:"conversation_key"`
+			}
+			spans := harness.Rows[mapped](t, `select end_user_ref, conversation_key from span where environment_id = $1 order by span_id`,
+				read.Tenant.EnvironmentID)
+			if !c.conversation {
+				harness.Equal(t, "span end user and conversation", spans, []mapped{{}, {}})
+				harness.Equal(t, "end-user search rows", len(search), 0)
+				for _, row := range conversations {
+					if row.Key != nil && *row.Key == conv {
+						t.Errorf("a conversation is listed under %q, which no key gives", conv)
+					}
+				}
+				return
+			}
+			harness.Equal(t, "span end user and conversation", spans[0], mapped{EndUser: new(user), Key: new(conv)})
+			harness.Equal(t, "conversations", conversations, []conversationRow{{Key: new(conv), PrincipalRef: new(user)}})
+			harness.Equal(t, "end-user search rows", search, []struct{ Traces, Spans int }{{Traces: 1, Spans: 2}})
+		})
+	}
 }
