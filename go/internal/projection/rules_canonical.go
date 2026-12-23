@@ -14,8 +14,8 @@ import (
 )
 
 // The compatibility step of the projection: a span in its own words (OTel GenAI, OpenInference, OpenLLMetry,
-// Langfuse, Vercel AI, MLflow, LiveKit, Google ADK, pydantic-ai, AgentCore, OTel core) becomes a span in ours (`ctxflow.*`). Pure and per span: no other span, no state, no arrival
-// order. For one `ctxflow.*` attribute of one span, in order: ours always wins (when the span carries the attribute
+// Langfuse, Vercel AI, MLflow, LiveKit, Google ADK, pydantic-ai, AgentCore, OTel core) becomes a span in ours
+// (`ctxflow.*`). Pure and per span: no other span, no state, no arrival order. For one `ctxflow.*` attribute of one span, in order: ours always wins (when the span carries the attribute
 // with a value no row runs), then the dialect order, then the row order inside a dialect; the first row that gives a
 // value wins.
 
