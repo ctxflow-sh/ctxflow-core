@@ -246,6 +246,7 @@ func queueOperation(id, method, path, summary, description string, errs ...apier
 // RegisterQueues declares the operations of the annotation queues on a.
 func RegisterQueues(a *api.API, s *QueueService) {
 	registerQueueChanges(a, s)
+	registerQueueDelete(a, s)
 	registerQueueItems(a, s)
 	registerQueueWork(a, s)
 }
@@ -277,6 +278,19 @@ func registerQueueChanges(a *api.API, s *QueueService) {
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *QueuePath) (*queueOutput, error) {
 			return queueAnswer(s.Archive(ctx, tenant.From(t), in.ref()))
 		})
+}
+
+// registerQueueDelete declares the removal of a queue, which needs the permission that configures the evaluations.
+func registerQueueDelete(a *api.API, s *QueueService) {
+	remove := queueOperation("deleteAnnotationQueue", http.MethodDelete, queueRoute, "Delete an annotation queue",
+		"Active or archived. Its items go with it; the scores given in it stay. It no longer counts for the limits. Owner and admin.")
+	remove.SuccessStatus = http.StatusNoContent
+	api.Register(a, remove, guard.Can("score", "configure"), func(ctx context.Context, t guard.Tenant, in *QueuePath) (*struct{}, error) {
+		if err := s.Delete(ctx, tenant.From(t), in.ref()); err != nil {
+			return nil, err
+		}
+		return &struct{}{}, nil
+	})
 }
 
 func queueAnswer(v QueueView, err error) (*queueOutput, error) {
