@@ -102,6 +102,12 @@ func ContentKindFrom(keys []string, from int) Kind {
 	return kind
 }
 
+// IsContentException reports whether the whole key path (normalized by the caller) is an exception to the content
+// patterns: the attribute carries no content, whatever pattern its path or a suffix of it would match.
+func IsContentException(keys []string) bool {
+	return slices.Contains(contentExceptions, strings.Join(keys, "."))
+}
+
 // FilterAllowedKey reports whether a member of a filter value may be kept.
 func FilterAllowedKey(key string) bool {
 	return slices.Contains(filterAllowedKeys, key)
