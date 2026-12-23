@@ -168,7 +168,7 @@ func (f *dialectSuite) reasoningNeverShowsWithText(t *testing.T) {
 	harness.Equal(t, "E-8 original in Detail", textOf(r.detail(t, true).Answer), stored)
 	harness.Equal(t, "E-8 thinking in Detail", textOf(detail.Thinking), thought)
 	harness.Equal(t, "E-8 thinking in the chat", chat.Thinking.text(), thought)
-	if sent := r.judged(t); strings.Contains(sent, thought) || !strings.Contains(sent, "\nA\n") {
+	if sent := r.judged(t); strings.Contains(sent, thought) || !strings.Contains(sent, `\nA\n`) {
 		t.Errorf("E-8 the judge must get the answer A and no reasoning:\n%s", sent)
 	}
 }
@@ -215,6 +215,21 @@ func (f *dialectSuite) longToolResultSameText(t *testing.T) {
 	}
 	if !chat.Output.Cut {
 		t.Errorf("E-5 the result (%d bytes) must be over the chat tool limit, and it is not cut: the case proves nothing", len(text))
+	}
+}
+
+// assertCleanedAnswer stores the value as the answer of the mlflow fixture and checks, for every turn, the answer in Detail and
+// in the chat, the cleaned mark of the chat answer and the stored value that original=true gives in Detail.
+func (f *dialectSuite) assertCleanedAnswer(t *testing.T, stored, want string) {
+	t.Helper()
+	run, turns := f.editedRun(t, mlflowFixture, attrEdit{"mlflow.spanOutputs", `"` + replied + `"`, stored})
+	for _, u := range turns {
+		r := ruleTurn{f: f, tenant: run.tenant, cred: run.cred(), traceID: run.traceID, ref: u.Ref}
+		chat := r.chat(t).Answer
+		harness.Equal(t, "E-8 answer in Detail", textOf(r.detail(t, false).Answer), want)
+		harness.Equal(t, "E-8 answer in the chat", chat.text(), want)
+		harness.Equal(t, "E-8 cleaned mark in the chat", chat.Cleaned, true)
+		harness.Equal(t, "E-8 original in Detail", textOf(r.detail(t, true).Answer), stored)
 	}
 }
 
