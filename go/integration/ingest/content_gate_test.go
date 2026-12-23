@@ -33,10 +33,15 @@ var contentKeys = []string{
 var genericKeys = []string{"prompt", "input", "output", "result"}
 
 // userMetadataKeys are the keys under ai.telemetry.metadata. that are identifiers, not content.
-var userMetadataKeys = []string{"ai.telemetry.metadata.userId", "ai.telemetry.metadata.sessionId", "ai.telemetry.metadata.threadId"}
+var userMetadataKeys = []string{
+	"ai.telemetry.metadata.userId", "ai.telemetry.metadata.sessionId",
+	"ai.telemetry.metadata.ctxflow_conversation_id", "ai.telemetry.metadata.ctxflow_end_user_id",
+	"ai.telemetry.metadata.langfuse_session_id", "ai.telemetry.metadata.langfuse_user_id",
+}
 
-// otherMetadataKey is under ai.telemetry.metadata. and is not an identifier: it stays content.
-const otherMetadataKey = "ai.telemetry.metadata.customerNote"
+// otherMetadataKeys are under ai.telemetry.metadata. and are not identifiers: they stay content. threadId is free
+// metadata since the Vercel identifier rows no longer map it.
+var otherMetadataKeys = []string{"ai.telemetry.metadata.customerNote", "ai.telemetry.metadata.threadId"}
 
 // valueOf is the distinct value the tests send for a key.
 func valueOf(key string) string { return "value of " + key }
@@ -188,12 +193,12 @@ func (f *ingestSuite) contentGate(t *testing.T) {
 	}
 }
 
-// userMetadata sends the three identifier keys of ai.telemetry.metadata. and one other key under it, and the
+// userMetadata sends the identifier keys of ai.telemetry.metadata. (AC-4, AC-5) and two other keys under it (customerNote, threadId), and the
 // identifier key as a list with a member, to a project without and with stored text.
 func (f *ingestSuite) userMetadata(t *testing.T) {
 	const scalarID, listID = "eeeeeeeeeeeeee02", "eeeeeeeeeeeeee03"
 	body := harness.ExportRequest(harness.ExportOptions{Spans: []harness.OTLPSpan{
-		ingSpan(scalarID, "work", attrsFor(userMetadataKeys, []string{otherMetadataKey})...),
+		ingSpan(scalarID, "work", attrsFor(userMetadataKeys, otherMetadataKeys)...),
 		ingSpan(listID, "work", kvlist(userMetadataKeys[0], str("note", memberValue))),
 	}})
 	for _, storeText := range []bool{false, true} {
@@ -201,9 +206,11 @@ func (f *ingestSuite) userMetadata(t *testing.T) {
 			tenant, cookie := f.tenantWithText(t, fmt.Sprintf("gate-metadata-%t", storeText), storeText)
 			harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
 
-			f.assertSpanAttrs(t, cookie, tenant, scalarID, valuesOf(userMetadataKeys), []string{otherMetadataKey}, []string{valueOf(otherMetadataKey)})
+			f.assertSpanAttrs(t, cookie, tenant, scalarID, valuesOf(userMetadataKeys), otherMetadataKeys, valuesOfKeys(otherMetadataKeys))
 			f.assertSpanAttrs(t, cookie, tenant, listID, nil, []string{userMetadataKeys[0]}, []string{memberValue})
-			assertText(t, tenant, storeText, map[string]string{otherMetadataKey: valueOf(otherMetadataKey), userMetadataKeys[0]: memberValue}, userMetadataKeys[1:])
+			content := valuesOf(otherMetadataKeys)
+			content[userMetadataKeys[0]] = memberValue
+			assertText(t, tenant, storeText, content, userMetadataKeys[1:])
 			harness.Equal(t, "spans in the projection", spanIDs(f.spans(t, cookie, tenant)), []string{scalarID, listID})
 		})
 	}
@@ -280,7 +287,12 @@ func (f *ingestSuite) caseVariants(t *testing.T) {
 }
 
 // identifierKeys are the two exact identifier keys of the exception.
-var identifierKeys = []string{"ai.telemetry.metadata.userId", traceloopUserKey}
+var identifierKeys = []string{"ai.telemetry.metadata.userId", "ai.telemetry.metadata.ctxflow_end_user_id", "ai.telemetry.metadata.langfuse_user_id", traceloopUserKey}
+
+// metadataRejection is the rejection of an ai.telemetry.metadata.<name> attribute in a resource.
+func metadataRejection(name string) *regexp.Regexp {
+	return regexp.MustCompile(`^attribute ai\.telemetry\.metadata\.` + regexp.QuoteMeta(name) + ` carries content and is not accepted$`)
+}
 
 // resourceIdentifiers sends each identifier key in a resource. The exception is for the span's own attributes only, so
 // the resource is rejected with the rejection of the namespace of the key (400 invalid argument, naming the attribute), and nothing
@@ -289,8 +301,10 @@ func (f *ingestSuite) resourceIdentifiers(t *testing.T) {
 	// The rejection is the one of the namespace of the key: ai.telemetry.metadata.* is dropped (content), and
 	// traceloop.association.properties.* is a filtered namespace (a JSON object of allowed keys).
 	patterns := map[string]*regexp.Regexp{
-		"ai.telemetry.metadata.userId": regexp.MustCompile(`^attribute ai\.telemetry\.metadata\.userId carries content and is not accepted$`),
-		traceloopUserKey:               regexp.MustCompile(`^attribute ` + regexp.QuoteMeta(traceloopUserKey) + ` must be a JSON object of allowed keys$`),
+		"ai.telemetry.metadata.userId":              metadataRejection("userId"),
+		"ai.telemetry.metadata.ctxflow_end_user_id": metadataRejection("ctxflow_end_user_id"),
+		"ai.telemetry.metadata.langfuse_user_id":    metadataRejection("langfuse_user_id"),
+		traceloopUserKey:                            regexp.MustCompile(`^attribute ` + regexp.QuoteMeta(traceloopUserKey) + ` must be a JSON object of allowed keys$`),
 	}
 	for _, key := range identifierKeys {
 		pattern := patterns[key]

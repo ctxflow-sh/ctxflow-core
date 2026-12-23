@@ -190,10 +190,18 @@ func compatEndUserKeys(t *testing.T) []string {
 func TestEndUserKeys(t *testing.T) {
 	f := startEraseSuite(t)
 	keys := compatEndUserKeys(t)
-	for _, want := range []string{"ai.telemetry.metadata.userId", "ai.settings.context.userId", "user.id", "enduser.id"} {
+	// Vercel AI SDK keys: userId (AC-3), our own documented key (AC-1) and the Langfuse convention (AC-2).
+	for _, want := range []string{
+		"ai.telemetry.metadata.userId", "ai.telemetry.metadata.ctxflow_end_user_id", "ai.telemetry.metadata.langfuse_user_id",
+		"user.id", "enduser.id",
+	} {
 		if !slices.Contains(keys, want) {
 			t.Fatalf("compat.json yields no end-user key %q: %v", want, keys)
 		}
+	}
+	// AC-4: the context settings key is no end-user key any more.
+	if slices.Contains(keys, "ai.settings.context.userId") {
+		t.Fatalf("compat.json still yields the end-user key ai.settings.context.userId: %v", keys)
 	}
 	t.Run("finds and erases a trace that names the user under every key of the compatibility table", func(t *testing.T) {
 		tenant, cookie := harness.SeedOwnedTenant(t, "erase-compat-keys")
