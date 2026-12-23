@@ -135,7 +135,7 @@ func registerStatus(a *api.API, svc *Service) {
 		Description: "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an " +
 			"instance admin). An admin also gets `purchaseUrl`, the account page of the license server for this instance and the active organization. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
-	}, guard.SessionWithOrganization(), func(ctx context.Context, s guard.SessionTenant, _ *struct{}) (*statusResponse, error) {
+	}, guard.SessionWithAdminOrganization(), func(ctx context.Context, s guard.SessionTenant, _ *struct{}) (*statusResponse, error) {
 		u := s.User
 		status, err := svc.LicenseStatus(ctx)
 		if err != nil {

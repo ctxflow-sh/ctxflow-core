@@ -22,7 +22,6 @@ export function useUsage() {
   });
   return {
     usage: query.data,
-    isError: query.isError,
     isFetching: query.isFetching,
     orgId,
     refresh: () => query.refetch(),

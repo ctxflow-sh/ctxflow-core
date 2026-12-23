@@ -426,7 +426,7 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, bg *background.Group, activity func()) (*ingest.Service, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
-		err = ingest.ValidateLimits(os.Getenv)
+		_, err = limits.Parse(os.Getenv)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
