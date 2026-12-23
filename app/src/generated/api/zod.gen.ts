@@ -2617,6 +2617,8 @@ export const zEvalsEstimateRequestBody = z.object({
 export const zEvalsNewRunBody = z.object({
     connectionId: z.string().min(1),
     evaluatorId: z.string().min(1),
+    expectedBaseUrl: z.string().max(2048).optional(),
+    expectedEvaluatorVersion: z.int().nullish(),
     filter: zEvalsRunFilterBody,
     model: z.string().min(1).max(200)
 });

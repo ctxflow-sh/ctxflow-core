@@ -57,6 +57,10 @@ ORDER BY version DESC;
 -- name: ConnectionExists :one
 SELECT EXISTS (SELECT 1 FROM llm_connection WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id);
 
+-- name: ShareConnectionURL :one
+-- The address of a connection, locked against changes.
+SELECT base_url FROM llm_connection WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id FOR SHARE;
+
 -- name: TurnCandidates :many
 -- One batch of the spans with agent, model or tool activity that started in the window, newest first, after a position.
 -- The caller keeps the first distinct traces and stops when it has enough (index span_activity_started_idx).
@@ -186,6 +190,15 @@ UPDATE evaluator_run_item
 SET status = @status, reason = sqlc.narg('reason'), claimed_until = NULL, attempts = attempts - @untried,
     input_tokens = input_tokens + @input_tokens, output_tokens = output_tokens + @output_tokens
 WHERE run_id = @run_id AND trace_id = @trace_id;
+
+-- name: FailUnanswered :exec
+-- A run with nothing left to try in which no turn was answered and some timed out: its timeouts take the reason that
+-- makes the run a failed one.
+UPDATE evaluator_run_item i SET reason = 'model_timeout'
+WHERE i.run_id = @run_id AND i.status = 'failed' AND i.reason = 'timeout' AND NOT EXISTS (
+  SELECT 1 FROM evaluator_run_item o
+  WHERE o.run_id = i.run_id AND (o.status IN ('pending', 'claimed', 'scored')
+    OR o.reason IN ('invalid_answer', 'model_refused', 'score_refused')));
 
 -- name: FinishRunIfDone :exec
 UPDATE evaluator_run r SET finished_at = now()

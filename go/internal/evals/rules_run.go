@@ -48,7 +48,7 @@ const (
 	StopConnectionDeleted = "connection_deleted"
 	StopTextStorageOff    = "text_storage_off"
 	StopFieldArchived     = "field_archived"
-	// StopModelTimeout ends a run whose model answers no turn of a step in time, for the second time.
+	// StopModelTimeout ends a run whose model does not answer in time: see maxTimeoutSteps and FailUnanswered.
 	StopModelTimeout = "model_timeout"
 	// StopPreparationFailed ends a run whose next turns cannot be read, so that it does not hold back the runs after it.
 	StopPreparationFailed = "preparation_failed"
@@ -65,6 +65,8 @@ const (
 	// maxTimeoutAttempt is the last attempt after which a call that timed out is not sent again: every such call may
 	// be billed.
 	maxTimeoutAttempt = 2
+	// maxTimeoutSteps is how many steps in a row may have calls time out and none answered before the run ends.
+	maxTimeoutSteps = 3
 	// maxPrepareAttempts is the attempts of a turn after which a preparation that fails ends the run.
 	maxPrepareAttempts = 3
 	// maxModelLength is the longest model name.

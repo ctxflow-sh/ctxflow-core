@@ -146,7 +146,20 @@ func isRunOpen(ctx context.Context, tx db.TenantTx, env db.Environment, runID st
 func countTurns(ctx context.Context, tx db.TenantTx, env db.Environment, f RunFilter) (CountTurnTracesRow, error) {
 	row, err := judgeQueries(tx).CountTurnTraces(ctx, CountTurnTracesParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		FromAt: &f.From, ToAt: &f.To, Floor: env.ReceivedFrom(), SpanCap: maxScannedSpans,
+		FromAt: &f.From, ToAt: &f.To, Floor: env.ReceivedFrom(), SpanCap: maxScannedSpans + 1,
 	})
 	return row, db.Wrap(err, "count turns")
+}
+
+// failUnansweredRun gives the timeouts of a run that ends with no turn answered the reason that fails it.
+func failUnansweredRun(ctx context.Context, tx db.TenantTx, runID string) error {
+	return db.Wrap(judgeQueries(tx).FailUnanswered(ctx, runID), "fail unanswered run")
+}
+
+// lockedBaseURL is the address of a connection, which cannot change until the transaction ends.
+func lockedBaseURL(ctx context.Context, tx db.TenantTx, env db.Environment, connectionID string) (string, error) {
+	url, err := judgeQueries(tx).ShareConnectionURL(ctx, ShareConnectionURLParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, ID: connectionID,
+	})
+	return url, db.Wrap(err, "read connection address")
 }

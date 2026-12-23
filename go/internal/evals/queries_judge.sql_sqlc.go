@@ -136,6 +136,21 @@ func (q *Queries) CountTurnTraces(ctx context.Context, arg CountTurnTracesParams
 	return i, err
 }
 
+const failUnanswered = `-- name: FailUnanswered :exec
+UPDATE evaluator_run_item i SET reason = 'model_timeout'
+WHERE i.run_id = $1 AND i.status = 'failed' AND i.reason = 'timeout' AND NOT EXISTS (
+  SELECT 1 FROM evaluator_run_item o
+  WHERE o.run_id = i.run_id AND (o.status IN ('pending', 'claimed', 'scored')
+    OR o.reason IN ('invalid_answer', 'model_refused', 'score_refused')))
+`
+
+// A run with nothing left to try in which no turn was answered and some timed out: its timeouts take the reason that
+// makes the run a failed one.
+func (q *Queries) FailUnanswered(ctx context.Context, runID string) error {
+	_, err := q.db.Exec(ctx, failUnanswered, runID)
+	return err
+}
+
 const filterTurnTraces = `-- name: FilterTurnTraces :many
 SELECT t.trace_id::text AS trace_id
 FROM unnest($1::text[]) AS t(trace_id)
@@ -904,6 +919,24 @@ func (q *Queries) SetEvaluatorVersion(ctx context.Context, arg SetEvaluatorVersi
 		arg.ID,
 	)
 	return err
+}
+
+const shareConnectionURL = `-- name: ShareConnectionURL :one
+SELECT base_url FROM llm_connection WHERE tenant_id = $1 AND project_id = $2 AND id = $3 FOR SHARE
+`
+
+type ShareConnectionURLParams struct {
+	TenantID  string
+	ProjectID string
+	ID        string
+}
+
+// The address of a connection, locked against changes.
+func (q *Queries) ShareConnectionURL(ctx context.Context, arg ShareConnectionURLParams) (string, error) {
+	row := q.db.QueryRow(ctx, shareConnectionURL, arg.TenantID, arg.ProjectID, arg.ID)
+	var base_url string
+	err := row.Scan(&base_url)
+	return base_url, err
 }
 
 const storeItem = `-- name: StoreItem :exec

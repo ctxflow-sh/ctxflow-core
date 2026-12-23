@@ -11128,6 +11128,20 @@
             "minLength": 1,
             "type": "string"
           },
+          "expectedBaseUrl": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "expectedEvaluatorVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "filter": {
             "$ref": "#/components/schemas/EvalsRunFilterBody"
           },
@@ -39151,7 +39165,7 @@
         "x-status": "done"
       },
       "post": {
-        "description": "Judges the newest turns of the filter with the key of the connection, in the background. The turns are fixed now. Runs of an environment go one after another. 409 `CONFLICT` when the project stores no text; 409 `LIMIT_EXCEEDED` for a `limit` above `eval_run_turns.max`.",
+        "description": "Judges the newest turns of the filter with the key of the connection, in the background. The turns are fixed now. Runs of an environment go one after another. 409 `CONFLICT` when the project stores no text; 409 `LIMIT_EXCEEDED` for a `limit` above `eval_run_turns.max`; 409 `CONFLICT` when the prompt version or the address of the connection is not the expected one. A run keeps its prompt version. It does not keep the address: the turns not yet sent go to the address the connection has when they are sent.",
         "operationId": "createEvaluatorRun",
         "parameters": [
           {

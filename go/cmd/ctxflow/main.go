@@ -354,7 +354,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
 	credentials.Register(contract, credentialService)
-	views, err := registerReads(contract, pool, tenancy.evals, models, executions)
+	views, err := registerReads(contract, pool, tenancy.evals, models, executions, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -552,7 +552,7 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 	}, nil)
 	// The steps of a run read no limit, so the services need no entitlements here.
 	scores := evals.NewService(pool, nil)
-	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores), models, executions)
+	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores), models, executions, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -655,10 +655,10 @@ func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, log
 
 // registerReads declares the analytics reads on the contract, and the evaluator runs, which read the turns they judge
 // through them, with their background kind on the runner.
-func registerReads(contract *api.API, pool *db.Pool, scores *evals.Service, models evals.Models, executions *runs.Runner) (*analytics.Service, error) {
+func registerReads(contract *api.API, pool *db.Pool, scores *evals.Service, models evals.Models, executions *runs.Runner, logger *slog.Logger) (*analytics.Service, error) {
 	reads := analytics.NewService(pool, scores)
 	analytics.Register(contract, reads)
-	judge, err := evals.NewJudge(scores, reads, models, executions)
+	judge, err := evals.NewJudge(scores, reads, models, executions, logger)
 	if err != nil {
 		return nil, err
 	}

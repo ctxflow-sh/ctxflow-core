@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -30,6 +31,8 @@ const (
 	noStoredTextMessage       = "This project does not store text, so a judge cannot run"
 	fieldTakenMessage         = "A field with the name of this evaluator exists with another value type"
 	noTurnMessage             = "no turn matches the filter"
+	promptChangedMessage      = "The prompt of the evaluator changed: review it and launch again"
+	addressChangedMessage     = "The address of the model connection changed: review it and launch again"
 )
 
 const (
@@ -62,7 +65,8 @@ type Judge struct {
 	turns  TurnReader
 	models Models
 	runner *runs.Runner
-	kind   *runs.Registered[struct{}, struct{}, struct{}]
+	log    *slog.Logger
+	kind   *runs.Registered[struct{}, judgeCursor, struct{}]
 	now    func() time.Time
 	// fromCommand is set by FromCommand.
 	fromCommand bool
@@ -76,8 +80,8 @@ func (j *Judge) FromCommand() { j.fromCommand = true }
 const commandStepGap = time.Minute
 
 // NewJudge returns a Judge and registers its background kind on runner.
-func NewJudge(s *Service, turns TurnReader, models Models, runner *runs.Runner) (*Judge, error) {
-	j := &Judge{svc: s, turns: turns, models: models, runner: runner, now: time.Now}
+func NewJudge(s *Service, turns TurnReader, models Models, runner *runs.Runner, logger *slog.Logger) (*Judge, error) {
+	j := &Judge{svc: s, turns: turns, models: models, runner: runner, log: logger, now: time.Now}
 	kind, err := runs.Register(runner, j.kindDef())
 	if err != nil {
 		return nil, err
@@ -277,7 +281,7 @@ func (j *Judge) Estimate(ctx context.Context, c tenant.Context, projectID, envir
 		if err != nil {
 			return err
 		}
-		out.Matching, out.Partial = counted.Traces, counted.Spans >= maxScannedSpans
+		out.Matching, out.Partial = counted.Traces, counted.Spans > maxScannedSpans
 		unscored, err := unscoredOf(ctx, tx, env, filter, v)
 		if err != nil {
 			return err
@@ -307,15 +311,14 @@ func (j *Judge) weigh(ctx context.Context, tx db.TenantTx, env db.Environment, v
 			return err
 		}
 		for _, key := range keys {
-			prompt, skip, err := promptOf(v.Instructions, v.field(), materials, key)
+			size, skip, err := weighTurn(v, materials, key)
 			if err != nil {
 				return err
 			}
 			if skip != "" {
 				skipped[skip]++
-				continue
 			}
-			tokens += tokensOf(prompt)
+			tokens += size
 		}
 	}
 	out.InputTokens = scaled(tokens, out.Examined, out.Turns)
@@ -325,6 +328,16 @@ func (j *Judge) weigh(ctx context.Context, tx db.TenantTx, env db.Environment, v
 	}
 	slices.SortFunc(out.Skipped, func(a, b ReasonCount) int { return strings.Compare(a.Reason, b.Reason) })
 	return nil
+}
+
+// weighTurn is the input tokens of the request of one turn, or why it is skipped.
+func weighTurn(v EvaluatorView, materials map[TurnKey]TurnMaterial, key TurnKey) (tokens int64, skip string, err error) {
+	prompt, skip, err := promptOf(v.Instructions, v.field(), materials, key)
+	if err != nil || skip != "" {
+		return 0, skip, err
+	}
+	tokens, err = tokensOf(prompt, v.FieldType)
+	return tokens, "", err
 }
 
 // promptOf is the prompt of one turn, or why it is skipped.
@@ -371,7 +384,10 @@ func (j *Judge) PreviewPrompt(ctx context.Context, c tenant.Context, projectID, 
 			return apierr.NewNotFound(turnNotFoundMessage)
 		}
 		out.Prompt, out.SkipReason, err = promptOf(previewText(v, instructions), v.field(), materials, key)
-		out.InputTokens = tokensOf(out.Prompt)
+		if err != nil {
+			return err
+		}
+		out.InputTokens, err = tokensOf(out.Prompt, v.FieldType)
 		return err
 	})
 	return out, err
@@ -394,6 +410,16 @@ func previewText(v EvaluatorView, instructions *string) string {
 type NewRun struct {
 	EvaluatorID, ConnectionID, Model string
 	Filter                           RunFilter
+	// Expected is what the person saw; a run that would use something else is not created.
+	Expected Expected
+}
+
+// Expected is what a launch expects the run to use. A nil field is not checked.
+type Expected struct {
+	// Version is the number of the prompt of the evaluator; a pointer to nil is the built-in prompt.
+	Version **int
+	// BaseURL is the address of the connection.
+	BaseURL *string
 }
 
 // Launch fixes the turns of the filter and queues their judging with the prompt in use.
@@ -499,6 +525,9 @@ func create(ctx context.Context, tx db.TenantTx, env db.Environment, c tenant.Co
 	if err != nil {
 		return err
 	}
+	if err := checkExpected(ctx, tx, env, n, v); err != nil {
+		return err
+	}
 	versionID, err := runVersion(ctx, tx, row, v)
 	if err != nil {
 		return err
@@ -507,6 +536,30 @@ func create(ctx context.Context, tx db.TenantTx, env db.Environment, c tenant.Co
 		return err
 	}
 	return addRun(ctx, tx, env, c, id, versionID, n, traces)
+}
+
+// checkExpected is a CONFLICT when the run would not use what the launch expects.
+func checkExpected(ctx context.Context, tx db.TenantTx, env db.Environment, n NewRun, v EvaluatorView) error {
+	if want := n.Expected.Version; want != nil {
+		var used *int
+		if v.Version != nil {
+			used = &v.Version.Version
+		}
+		if (used == nil) != (*want == nil) || used != nil && *used != **want {
+			return apierr.NewConflict(promptChangedMessage)
+		}
+	}
+	if n.Expected.BaseURL == nil {
+		return nil
+	}
+	used, err := lockedBaseURL(ctx, tx, env, n.ConnectionID)
+	if err != nil {
+		return err
+	}
+	if used != *n.Expected.BaseURL {
+		return apierr.NewConflict(addressChangedMessage)
+	}
+	return nil
 }
 
 func addRun(ctx context.Context, tx db.TenantTx, env db.Environment, c tenant.Context, id, versionID string, n NewRun,

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/llm"
 )
 
 // The built-in evaluators. Each one has a prompt in the server, used while the project wrote none.
@@ -270,8 +272,15 @@ func buildPrompt(instructions string, field fieldOf, m TurnMaterial, mark string
 	}), ""
 }
 
-// tokensOf is a rough count of the tokens of a text: four bytes each.
-func tokensOf(text string) int64 { return int64((len(text) + 3) / 4) }
+// tokensOf is a rough count of the input tokens of the request that sends a prompt: a quarter of the bytes of the
+// whole request, the schema of the answer included. No prompt is no request.
+func tokensOf(prompt, valueType string) (int64, error) {
+	if prompt == "" {
+		return 0, nil
+	}
+	size, err := llm.RequestSize(llm.Request{Prompt: prompt, Schema: answerSchema(valueType)})
+	return int64((size + 3) / 4), err
+}
 
 // keptReason is the reason of a model as it can be stored: valid text, no longer than maxReasonBytes.
 func keptReason(reason string) string {
