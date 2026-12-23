@@ -26,6 +26,8 @@ import {
   zListSpansQuery,
   zListTracesQuery,
 } from "@/generated/api/zod.gen";
+import SendToQueue from "@/components/queues/SendToQueue.vue";
+import type { TurnSelection } from "@/lib/queues";
 import ScoreFilter from "@/components/scores/ScoreFilter.vue";
 import SearchingOlder from "@/components/scores/SearchingOlder.vue";
 import { useContinuedPage } from "@/composables/useContinuedPage";
@@ -561,6 +563,18 @@ function selectSpan(spanRef: string) {
 function closeTrace() {
   void router.push({ query: withoutOpen() });
 }
+/** The filters of the list as the queues take them: they have no score filter. */
+function queueSelection(): TurnSelection {
+  const { q, service, status } = traceInput.value.data ?? {};
+  return {
+    traces: {
+      ...requestWindow.value,
+      ...(q === undefined ? {} : { q }),
+      ...(service === undefined ? {} : { service }),
+      ...(status === undefined ? {} : { status }),
+    },
+  };
+}
 const filterCount = computed(
   () => filterKeys.value.filter((k) => Boolean(validQuery.value[k])).length,
 );
@@ -576,7 +590,17 @@ const filterCount = computed(
         @select="view.setRange"
         @apply="view.setCustomRange"
       />
-      <ViewHeader title="Traces" />
+      <ViewHeader title="Traces">
+        <SendToQueue
+          v-if="tab === 'traces' && !windowTooLong"
+          :project-id="view.projectId"
+          :environment-id="view.environmentId"
+          :selection="queueSelection"
+          what="the traces that match the range and the filters"
+          :blocked="scoreFilter !== null"
+          describedby="queue-add-blocked"
+        />
+      </ViewHeader>
       <EnvironmentGate
         :state="view.state.value"
         :loading="loading"
@@ -652,6 +676,15 @@ const filterCount = computed(
             >
           </template>
         </Toolbar>
+        <p
+          v-if="tab === 'traces' && scoreFilter !== null"
+          id="queue-add-blocked"
+          class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
+          data-testid="queue-add-blocked"
+        >
+          "Send to queue" cannot take the score filter. Remove that filter to
+          send these traces to a queue.
+        </p>
         <SplitView
           :open="openTrace !== undefined"
           orientation="vertical"

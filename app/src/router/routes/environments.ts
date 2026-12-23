@@ -36,6 +36,22 @@ export const environmentRoutes: RouteRecordRaw[] = [
     meta: { layout: "default" },
   },
   {
+    path: `${BASE}/evals`,
+    redirect: (to) => ({ path: `${to.path}/queues`, query: to.query }),
+  },
+  {
+    path: `${BASE}/evals/queues`,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/evals/queues/index.vue"),
+    meta: { layout: "default" },
+  },
+  {
+    path: `${BASE}/evals/queues/:queueId`,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/evals/queues/[queueId].vue"),
+    meta: { layout: "default" },
+  },
+  {
     // Old Keys view: the keys are a section of the environment settings.
     path: `${BASE}/keys`,
     redirect: (to) => ({
