@@ -24,7 +24,7 @@ func (o *oauthSuite) endpoint(t *testing.T) {
 		harness.Equal(t, "X-Frame-Options", r.Header.Get("X-Frame-Options"), "DENY")
 		harness.Equal(t, "Content-Security-Policy", r.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'")
 	})
-	t.Run("serves the 44 tools of the server to a token, and the REST API refuses that token", o.toolsAndRest)
+	t.Run("serves the 46 tools of the server to a token, and the REST API refuses that token", o.toolsAndRest)
 	t.Run("completes the flow of a client that sends no resource: the token is for the MCP server", o.noResource)
 	t.Run("stops a token and its refresh token when the consent is revoked (test seam route)", o.seamRevoke)
 	t.Run("answers 403 once the user is no longer a member of the organization", o.removedMember)

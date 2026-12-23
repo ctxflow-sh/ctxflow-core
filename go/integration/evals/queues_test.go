@@ -36,6 +36,8 @@ func TestAnnotationQueues(t *testing.T) {
 	f := &queueSuite{&suite{s: s, w: harness.SeedWorld(t, s)}}
 	t.Run("two people and then twenty callers at once never take the same item", f.parallelNext)
 	t.Run("an abandoned reservation is available after its end and completing closes the item", f.abandoned)
+	t.Run("deleting a queue keeps its scores, and a member gets 403", f.deleteKeepsScores)
+	t.Run("two people never take the same conversation; to finish closes the scored turns and skips the rest", f.conversations)
 }
 
 func (f *queueSuite) people(t *testing.T, count int) []person {
@@ -217,4 +219,143 @@ func (f *queueSuite) assertCompleted(t *testing.T, q queue, by person, itemID st
 	harness.Equal(t, "counts", [3]int{only.Counts.Pending, only.Counts.Done, only.Counts.Skipped}, [3]int{0, 1, 0})
 	stored := harness.ListScores(t, f.s, by.cred, q.tenant)
 	harness.Equal(t, "scores read back", len(harness.Select(stored, func(s harness.Score) bool { return s.Author == by.id })), 3)
+}
+
+// a queue goes with its items, never with the scores given from it; only who configures scores may delete it
+func (f *queueSuite) deleteKeepsScores(t *testing.T) {
+	q := f.newQueue(t, "deleted", 1)
+	member := f.people(t, 1)[0]
+	held := harness.Deref(t, harness.NextItem(t, f.s, member.cred, q.tenant, q.id), "item")
+	f.assertCompleted(t, q, member, held.ID)
+	rows, listed := scoreRows(t, q.tenant.EnvironmentID), harness.ListScores(t, f.s, f.owner(), q.tenant)
+
+	before := harness.SnapshotTenant(t, f.w.A.Tenant.TenantID)
+	harness.AssertCode(t, harness.API(t, f.s, member.cred, http.MethodDelete, q.route(), nil), http.StatusForbidden, "FORBIDDEN")
+	harness.AssertUnchanged(t, f.w.A.Tenant.TenantID, before)
+
+	r := harness.API(t, f.s, f.owner(), http.MethodDelete, q.route(), nil)
+	if r.Status/100 != 2 {
+		t.Fatalf("delete the queue: status %d: %s", r.Status, r.Body)
+	}
+	harness.Equal(t, "queue rows", harness.One[int](t, `select count(*)::int from annotation_queue where id = $1`, q.id), 0)
+	harness.Equal(t, "item rows", len(harness.QueuedTraces(t, q.id)), 0)
+	harness.Equal(t, "score rows", scoreRows(t, q.tenant.EnvironmentID), rows)
+	harness.Equal(t, "queues read back", len(harness.OK[[]struct{ ID string }](t,
+		harness.Get(t, f.s, f.owner(), harness.QueuesRoute(q.tenant)))), 0)
+	harness.AssertCode(t, harness.Get(t, f.s, f.owner(), q.route()+"/items"), http.StatusNotFound, "NOT_FOUND")
+	harness.Equal(t, "scores read back", harness.ListScores(t, f.s, f.owner(), q.tenant), listed)
+}
+
+// queueConversation is a conversation of a queue as the API returns it.
+type queueConversation struct {
+	ID              string              `json:"id"`
+	ConversationRef *string             `json:"conversationRef"`
+	HeldBy          *string             `json:"heldBy"`
+	Pending         int                 `json:"pending"`
+	Done            int                 `json:"done"`
+	Skipped         int                 `json:"skipped"`
+	Turns           []harness.QueueItem `json:"turns"`
+}
+
+type taken struct {
+	Conversation queueConversation `json:"conversation"`
+	Reserved     bool              `json:"reserved"`
+}
+
+// conversationItem is what the database holds of one turn of a queue.
+type conversationItem struct {
+	TraceID     string  `db:"trace_id"`
+	Status      string  `db:"status"`
+	ClaimedBy   *string `db:"claimed_by"`
+	CompletedBy *string `db:"completed_by"`
+}
+
+func conversationItems(t *testing.T, queueID string) []conversationItem {
+	t.Helper()
+	return harness.Rows[conversationItem](t, `select trace_id, status, claimed_by, completed_by from annotation_queue_item
+		where queue_id = $1 order by trace_id`, queueID)
+}
+
+// newConversationQueue queues one conversation of three turns and returns it with its ref.
+func (f *queueSuite) newConversationQueue(t *testing.T) (queue, string) {
+	t.Helper()
+	q := queue{tenant: harness.SeedProject(t, f.w.A.Tenant, "conversation-queue")}
+	q.rating = f.create(t, f.owner(), q.tenant.ProjectID, map[string]any{"name": "rating", "valueType": "like"}).ID
+	f.create(t, f.owner(), q.tenant.ProjectID, map[string]any{"name": "resolved", "valueType": "like", "appliesTo": "conversation"})
+	for n := 1; n <= 3; n++ {
+		harness.IngestOK(t, f.s, q.tenant.Secret, harness.ConversationTurn(n, "queued-session", "carol"))
+	}
+	ref := harness.ConversationRefOf(t, f.s, f.owner(), q.tenant, "queued-session", 3)
+	q.id = harness.CreateQueue(t, f.s, f.owner(), q.tenant, "conversations", q.rating)
+	harness.AddToQueue(t, f.s, f.owner(), q.tenant, q.id, harness.TraceOf(1), harness.TraceOf(2), harness.TraceOf(3))
+	return q, ref
+}
+
+func (f *queueSuite) listConversations(t *testing.T, cred harness.Credential, q queue) []queueConversation {
+	t.Helper()
+	return harness.OK[harness.Page[queueConversation]](t, harness.Get(t, f.s, cred, q.route()+"/conversations")).Items
+}
+
+func (f *queueSuite) conversations(t *testing.T) {
+	q, ref := f.newConversationQueue(t)
+	people := f.people(t, 8)
+	listed := harness.Only(t, f.listConversations(t, people[0].cred, q), "conversations of the queue")
+	harness.Equal(t, "conversation and turns", [2]any{harness.Deref(t, listed.ConversationRef, "conversationRef"), listed.Pending},
+		[2]any{ref, 3})
+	route := q.route() + "/conversations/" + listed.ID
+
+	holder := f.takeAtOnce(t, q, route, people)
+	f.scoreAsHolder(t, q, ref, holder)
+	f.assertFinished(t, q, route, holder)
+}
+
+// takeAtOnce takes the conversation as each person at the same time: one of them holds all its turns, and returns.
+func (f *queueSuite) takeAtOnce(t *testing.T, q queue, route string, people []person) person {
+	t.Helper()
+	creds := harness.Pluck(people, func(p person) harness.Credential { return p.cred })
+	var holders []person
+	for i, r := range harness.APIAsEach(t, f.s, creds, http.MethodPost, route+"/take") {
+		if harness.OK[taken](t, r).Reserved {
+			holders = append(holders, people[i])
+		}
+	}
+	holder := harness.Only(t, holders, "people who reserved the conversation")
+	for _, item := range conversationItems(t, q.id) {
+		harness.Equal(t, "claimed_by of "+item.TraceID, harness.Deref(t, item.ClaimedBy, "claimed_by"), holder.id)
+	}
+	other := harness.Find(t, people, "another person", func(p person) bool { return p.id != holder.id })
+	before := harness.SnapshotTenant(t, f.w.A.Tenant.TenantID)
+	got := harness.OK[taken](t, harness.API(t, f.s, other.cred, http.MethodPost, route+"/take", nil))
+	harness.Equal(t, "reserved for another person", got.Reserved, false)
+	harness.Equal(t, "heldBy", harness.Deref(t, got.Conversation.HeldBy, "heldBy"), holder.id)
+	harness.AssertCode(t, harness.API(t, f.s, other.cred, http.MethodPost, route+"/complete", nil), http.StatusConflict, "CONFLICT")
+	harness.AssertUnchanged(t, f.w.A.Tenant.TenantID, before)
+	return holder
+}
+
+// scoreAsHolder scores the first turn and the whole conversation, which does not make a turn done.
+func (f *queueSuite) scoreAsHolder(t *testing.T, q queue, ref string, holder person) {
+	t.Helper()
+	scores := harness.ProjectsPath + "/" + q.tenant.ProjectID + "/environments/" + q.tenant.EnvironmentID + "/scores"
+	for _, body := range []map[string]any{
+		{"traceId": harness.TraceOf(1), "scores": []any{map[string]any{"field": "rating", "like": true}}},
+		{"conversationRef": ref, "scores": []any{map[string]any{"field": "resolved", "like": true}}},
+	} {
+		harness.API(t, f.s, holder.cred, http.MethodPost, scores, body).RequireStatus(t, http.StatusOK)
+	}
+}
+
+func (f *queueSuite) assertFinished(t *testing.T, q queue, route string, holder person) {
+	t.Helper()
+	got := harness.OK[queueConversation](t, harness.API(t, f.s, holder.cred, http.MethodPost, route+"/complete", nil))
+	harness.Equal(t, "pending, done and skipped", [3]int{got.Pending, got.Done, got.Skipped}, [3]int{0, 1, 2})
+
+	rows := conversationItems(t, q.id)
+	harness.Equal(t, "turns", harness.Pluck(rows, func(r conversationItem) [2]string { return [2]string{r.TraceID, r.Status} }),
+		[][2]string{{harness.TraceOf(1), "done"}, {harness.TraceOf(2), "skipped"}, {harness.TraceOf(3), "skipped"}})
+	harness.Equal(t, "completed_by of the scored turn", harness.Deref(t, rows[0].CompletedBy, "completed_by"), holder.id)
+	harness.Equal(t, "score rows", len(scoreRows(t, q.tenant.EnvironmentID)), 2)
+
+	read := harness.Only(t, f.listConversations(t, holder.cred, q), "conversations read back")
+	harness.Equal(t, "read back", [3]int{read.Pending, read.Done, read.Skipped}, [3]int{0, 1, 2})
 }

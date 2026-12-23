@@ -13,23 +13,25 @@ import (
 
 // score is a score as the API returns it.
 type score struct {
-	ID           string   `json:"id"`
-	TraceID      string   `json:"traceId"`
-	SpanID       *string  `json:"spanId"`
-	ItemRef      *string  `json:"itemRef"`
-	FieldID      string   `json:"fieldId"`
-	Field        string   `json:"field"`
-	ValueType    string   `json:"valueType"`
-	Number       *float64 `json:"number"`
-	Like         *bool    `json:"like"`
-	Text         *string  `json:"text"`
-	Comment      *string  `json:"comment"`
-	TextExpired  bool     `json:"textExpired"`
-	Source       string   `json:"source"`
-	Author       string   `json:"author"`
-	AuthorName   *string  `json:"authorName"`
-	CreatedAt    string   `json:"createdAt"`
-	SupersededAt *string  `json:"supersededAt"`
+	ID      string `json:"id"`
+	TraceID string `json:"traceId"`
+	// ConversationRef is set, and TraceID empty, for a score of a whole conversation.
+	ConversationRef *string  `json:"conversationRef"`
+	SpanID          *string  `json:"spanId"`
+	ItemRef         *string  `json:"itemRef"`
+	FieldID         string   `json:"fieldId"`
+	Field           string   `json:"field"`
+	ValueType       string   `json:"valueType"`
+	Number          *float64 `json:"number"`
+	Like            *bool    `json:"like"`
+	Text            *string  `json:"text"`
+	Comment         *string  `json:"comment"`
+	TextExpired     bool     `json:"textExpired"`
+	Source          string   `json:"source"`
+	Author          string   `json:"author"`
+	AuthorName      *string  `json:"authorName"`
+	CreatedAt       string   `json:"createdAt"`
+	SupersededAt    *string  `json:"supersededAt"`
 }
 
 type written struct {
@@ -51,6 +53,7 @@ type fieldSummary struct {
 	FieldID   string     `json:"fieldId"`
 	Field     string     `json:"field"`
 	ValueType string     `json:"valueType"`
+	AppliesTo string     `json:"appliesTo"`
 	Archived  bool       `json:"archived"`
 	Source    string     `json:"source"`
 	Count     int        `json:"count"`
@@ -66,20 +69,22 @@ type scoreDay struct {
 
 // scoreRow is a row of the score table.
 type scoreRow struct {
-	ID           string     `db:"id"`
-	TenantID     string     `db:"tenant_id"`
-	ProjectID    string     `db:"project_id"`
-	ConfigID     string     `db:"config_id"`
-	TraceID      string     `db:"trace_id"`
-	SpanID       string     `db:"span_id"`
-	ItemRef      string     `db:"item_ref"`
-	ValueNum     *float64   `db:"value_num"`
-	ValueText    *string    `db:"value_text"`
-	Source       string     `db:"source"`
-	AuthorKey    string     `db:"author_key"`
-	Comment      *string    `db:"comment"`
-	CreatedAt    time.Time  `db:"created_at"`
-	SupersededAt *time.Time `db:"superseded_at"`
+	ID        string `db:"id"`
+	TenantID  string `db:"tenant_id"`
+	ProjectID string `db:"project_id"`
+	ConfigID  string `db:"config_id"`
+	TraceID   string `db:"trace_id"`
+	// ConversationRef is set, and TraceID empty, for a score of a whole conversation.
+	ConversationRef string     `db:"conversation_ref"`
+	SpanID          string     `db:"span_id"`
+	ItemRef         string     `db:"item_ref"`
+	ValueNum        *float64   `db:"value_num"`
+	ValueText       *string    `db:"value_text"`
+	Source          string     `db:"source"`
+	AuthorKey       string     `db:"author_key"`
+	Comment         *string    `db:"comment"`
+	CreatedAt       time.Time  `db:"created_at"`
+	SupersededAt    *time.Time `db:"superseded_at"`
 }
 
 // target is the environment a case writes its scores in.
@@ -104,6 +109,7 @@ func TestScores(t *testing.T) {
 	t.Run("another organization, project or environment never sees or changes a score", f.scoreIsolation)
 	t.Run("a trace with a pending erasure is not listed or counted until cancelled", f.pendingErasure)
 	t.Run("averages and counts are those of the current scores", f.summaries)
+	t.Run("the score of a whole conversation is written, corrected and read with its history", f.conversationScore)
 }
 
 // newTarget creates a project through the API, so it has the default fields, and returns its environment.
@@ -162,7 +168,8 @@ func (f *scoreSuite) remove(t *testing.T, cred harness.Credential, g target, id 
 
 func scoreRows(t *testing.T, env string) []scoreRow {
 	t.Helper()
-	return harness.Rows[scoreRow](t, `select id, tenant_id, project_id, config_id, trace_id, span_id, item_ref, value_num,
+	return harness.Rows[scoreRow](t, `select id, tenant_id, project_id, config_id, coalesce(trace_id, '') as trace_id,
+		coalesce(conversation_ref, '') as conversation_ref, span_id, item_ref, value_num,
 		value_text, source, author_key, comment, created_at, superseded_at from score
 		where environment_id = $1 order by created_at, id`, env)
 }
@@ -201,6 +208,7 @@ func (f *scoreSuite) twoAuthors(t *testing.T) {
 		author := f.w.A.UserIDs[c.role]
 		harness.Equal(t, "source and author", [2]string{c.got.Source, c.got.Author}, [2]string{"human", author})
 		harness.Equal(t, "like", c.got.Like, &c.like)
+		harness.Equal(t, "conversationRef of a score of an answer", c.got.ConversationRef, nil)
 		harness.Equal(t, "span", harness.Deref(t, c.got.SpanID, "spanId"), harness.SpanOf(1))
 		harness.Equal(t, "supersededAt", c.got.SupersededAt, nil)
 		r := harness.Find(t, scoreRows(t, g.env), "row", func(r scoreRow) bool { return r.ID == c.got.ID })
@@ -609,4 +617,71 @@ func (f *scoreSuite) summaries(t *testing.T) {
 	}
 	harness.Equal(t, "current rows", len(current(scoreRows(t, g.env))), 8)
 	f.assertDays(t, g)
+}
+
+// conversationTarget is a project with the default fields and one conversation of one turn in its own environment.
+func (f *scoreSuite) conversationTarget(t *testing.T) (target, string) {
+	t.Helper()
+	p := f.newProject(t, "Conversation scores")
+	tenant := harness.SeedEnvironment(t, harness.Tenant{TenantID: f.w.A.Tenant.TenantID, ProjectID: p}, "conversation")
+	harness.IngestOK(t, f.s, tenant.Secret, harness.ConversationTurn(1, "scored-session", "dave"))
+	return target{p, tenant.EnvironmentID}, harness.ConversationRefOf(t, f.s, f.owner(), tenant, "scored-session", 1)
+}
+
+// conversationBody is a write on the whole conversation ref.
+func conversationBody(ref string, scores ...map[string]any) map[string]any {
+	return map[string]any{"conversationRef": ref, "scores": scores}
+}
+
+// CHAT decisions on the score of a conversation: a score points to a trace or to a conversation, never to both or none;
+// history and roles are those of a score of an answer; a field is for one of the two kinds.
+func (f *scoreSuite) conversationScore(t *testing.T) {
+	g, ref := f.conversationTarget(t)
+	f.refusedKinds(t, g, ref)
+	byRef := "?conversationRef=" + ref
+
+	first := f.one(t, f.owner(), g, conversationBody(ref, map[string]any{"field": "resolved", "like": true, "comment": "solved"}))
+	harness.Equal(t, "conversationRef", harness.Deref(t, first.ConversationRef, "conversationRef"), ref)
+	harness.Equal(t, "trace, source and author", [3]string{first.TraceID, first.Source, first.Author},
+		[3]string{"", "human", f.w.A.UserIDs[harness.RoleOwner]})
+	row := harness.Only(t, scoreRows(t, g.env), "score rows")
+	harness.Equal(t, "row target", [4]string{row.TraceID, row.ConversationRef, row.SpanID, row.ItemRef}, [4]string{"", ref, "", ""})
+	harness.Equal(t, "row value", harness.Deref(t, row.ValueNum, "value_num"), 1.0)
+	harness.Equal(t, "read back", f.scores(t, f.owner(), g, byRef), []score{first})
+
+	fixed := f.one(t, f.owner(), g, conversationBody(ref, map[string]any{"field": "resolved", "like": false}))
+	rows := scoreRows(t, g.env)
+	harness.Equal(t, "rows after the correction", len(rows), 2)
+	harness.Equal(t, "current row", harness.Only(t, current(rows), "current rows").ID, fixed.ID)
+	harness.Equal(t, "current list", f.scores(t, f.owner(), g, byRef), []score{fixed})
+	history := indexed(f.scores(t, f.owner(), g, byRef+"&includeHistory=true"))
+	harness.Equal(t, "history size", len(history), 2)
+	harness.Equal(t, "replaced value", history[first.ID].Like, first.Like)
+	harness.ParseTime(t, harness.Deref(t, history[first.ID].SupersededAt, "supersededAt"))
+}
+
+func (f *scoreSuite) refusedKinds(t *testing.T, g target, ref string) {
+	t.Helper()
+	resolved := map[string]any{"field": "resolved", "like": true}
+	both := conversationBody(ref, resolved)
+	both["traceId"] = harness.TraceOf(1)
+	for _, c := range []struct {
+		name   string
+		body   map[string]any
+		status int
+	}{
+		{"field of an answer on a conversation", conversationBody(ref, like(true)), 400},
+		{"one field of each kind on a conversation", conversationBody(ref, resolved, like(true)), 400},
+		{"field of a conversation on a trace", body(1, resolved), 400},
+		{"trace and conversation", both, 400},
+		{"no target", map[string]any{"scores": []any{resolved}}, 400},
+		{"unknown conversation", conversationBody("AAAAAAAAAAAAAAAAAAAAAA", resolved), 404},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			before := harness.SnapshotTenant(t, f.w.A.Tenant.TenantID)
+			harness.AssertEnvelope(t, harness.API(t, f.s, f.owner(), http.MethodPost, g.route(), c.body), c.status)
+			harness.AssertUnchanged(t, f.w.A.Tenant.TenantID, before)
+		})
+	}
+	harness.Equal(t, "score rows", len(scoreRows(t, g.env)), 0)
 }

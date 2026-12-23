@@ -12,18 +12,20 @@ import (
 
 // Score is a score as the API returns it, with what the lifecycle cases (erase, expire, purge, export) read.
 type Score struct {
-	ID           string   `json:"id"`
-	TraceID      string   `json:"traceId"`
-	Field        string   `json:"field"`
-	Number       *float64 `json:"number"`
-	Like         *bool    `json:"like"`
-	Text         *string  `json:"text"`
-	Comment      *string  `json:"comment"`
-	TextExpired  bool     `json:"textExpired"`
-	Source       string   `json:"source"`
-	Author       string   `json:"author"`
-	CreatedAt    string   `json:"createdAt"`
-	SupersededAt *string  `json:"supersededAt"`
+	ID      string `json:"id"`
+	TraceID string `json:"traceId"`
+	// ConversationRef is set, and TraceID empty, for a score of a whole conversation.
+	ConversationRef *string  `json:"conversationRef"`
+	Field           string   `json:"field"`
+	Number          *float64 `json:"number"`
+	Like            *bool    `json:"like"`
+	Text            *string  `json:"text"`
+	Comment         *string  `json:"comment"`
+	TextExpired     bool     `json:"textExpired"`
+	Source          string   `json:"source"`
+	Author          string   `json:"author"`
+	CreatedAt       string   `json:"createdAt"`
+	SupersededAt    *string  `json:"supersededAt"`
 }
 
 // ScoreCount is the count of the current scores of a field and source in the summary.
@@ -35,15 +37,17 @@ type ScoreCount struct {
 
 // ScoreRow is a row of the score table, without its time columns but for the two marks.
 type ScoreRow struct {
-	ID            string   `db:"id"`
-	TraceID       string   `db:"trace_id"`
-	ValueNum      *float64 `db:"value_num"`
-	ValueText     *string  `db:"value_text"`
-	Comment       *string  `db:"comment"`
-	Source        string   `db:"source"`
-	AuthorKey     string   `db:"author_key"`
-	TextExpiredAt *string  `db:"text_expired_at"`
-	SupersededAt  *string  `db:"superseded_at"`
+	ID string `db:"id"`
+	// TraceID is empty, and ConversationRef set, for a score of a whole conversation.
+	TraceID         string   `db:"trace_id"`
+	ConversationRef string   `db:"conversation_ref"`
+	ValueNum        *float64 `db:"value_num"`
+	ValueText       *string  `db:"value_text"`
+	Comment         *string  `db:"comment"`
+	Source          string   `db:"source"`
+	AuthorKey       string   `db:"author_key"`
+	TextExpiredAt   *string  `db:"text_expired_at"`
+	SupersededAt    *string  `db:"superseded_at"`
 }
 
 // ScoreEntry is an entry of POST /v1/scores for the field on the trace; more adds its value and other members.
@@ -100,7 +104,7 @@ func ScoreSummary(t testing.TB, s *Server, cred Credential, tenant Tenant) []Sco
 // ScoreRows reads every score row, current and replaced, of the environment of tenant.
 func ScoreRows(t testing.TB, tenant Tenant) []ScoreRow {
 	t.Helper()
-	return Rows[ScoreRow](t, `select id, trace_id, value_num, value_text, comment, source, author_key,
+	return Rows[ScoreRow](t, `select id, coalesce(trace_id, '') as trace_id, coalesce(conversation_ref, '') as conversation_ref, value_num, value_text, comment, source, author_key,
 		text_expired_at::text as text_expired_at, superseded_at::text as superseded_at
 		from score where environment_id = $1 order by id`, tenant.EnvironmentID)
 }

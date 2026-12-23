@@ -21,6 +21,7 @@ func TestScoreRetention(t *testing.T) {
 	t.Run("expired score text and comments are hidden at once and null after the text sweep", f.text)
 	t.Run("turning the ledger retention off while a sweep runs loses no score and no event", f.ledgerOff)
 	t.Run("the scores of trimmed traces and old scores without a trace go with the ledger sweep", f.ledger)
+	t.Run("the score of a conversation goes with its last turn, not before", f.conversation)
 }
 
 // textScores writes, on one trace, a text, a number and a like score with a comment, each written twice (current and
@@ -266,4 +267,74 @@ func (f *scoreRetentionSuite) ledger(t *testing.T) {
 	f.assertAged(t, cred, tenant, live, lostOld, lostNew, 0)
 	harness.Equal(t, "other environment and organization",
 		[][]harness.ScoreRow{harness.ScoreRows(t, staging), harness.ScoreRows(t, foreign)}, untouched)
+}
+
+// oldTurn ingests a turn of the conversation and dates what the environment holds ten days back.
+func (f *scoreRetentionSuite) oldTurn(t *testing.T, tenant harness.Tenant, n int) {
+	t.Helper()
+	harness.IngestOK(t, f.s, tenant.Secret, harness.ConversationTurn(n, "kept-session", "erin"))
+	f.moveBack(t, tenant)
+}
+
+func (f *scoreRetentionSuite) moveBack(t *testing.T, tenant harness.Tenant) {
+	t.Helper()
+	ledgerRetentionMoveBack(t, tenant.EnvironmentID)
+	for _, table := range []string{"span_text", "span"} {
+		harness.Exec(t, `update `+table+` set received_at = `+ledgerRetentionDaysAgo+` where environment_id = $1`, tenant.EnvironmentID)
+	}
+}
+
+// sweepUntilTrimmed runs the ledger sweep until the events of the trace are gone, and then once more.
+func (f *scoreRetentionSuite) sweepUntilTrimmed(t *testing.T, tenant harness.Tenant, trace string) {
+	t.Helper()
+	harness.RunTaskUntil(t, f.s, harness.TaskLedgerSweep, func() bool {
+		return ledgerRetentionCount(t, tenant.EnvironmentID, "evidence_event", `and trace_id = '`+trace+`'`) == 0
+	}, 0)
+	harness.RunTask[ledgerSweepResult](t, f.s, harness.TaskLedgerSweep)
+}
+
+// conversationRows are the score rows of the whole conversation.
+func conversationRows(t *testing.T, tenant harness.Tenant) []harness.ScoreRow {
+	t.Helper()
+	return harness.Select(harness.ScoreRows(t, tenant), func(r harness.ScoreRow) bool { return r.ConversationRef != "" })
+}
+
+// CHAT: the scores of a conversation go when it has no turn left.
+func (f *scoreRetentionSuite) conversation(t *testing.T) {
+	tenant, cookie := harness.SeedOwnedTenant(t, "score-conversation")
+	cred := harness.Credential{Cookie: cookie}
+	base := harness.ProjectsPath + "/" + tenant.ProjectID
+	scores := base + "/environments/" + tenant.EnvironmentID + "/scores"
+	harness.API(t, f.s, cred, http.MethodPost, base+"/score-configs",
+		map[string]any{"name": "solved", "valueType": "like", "appliesTo": "conversation"}).RequireStatus(t, http.StatusOK)
+	f.oldTurn(t, tenant, 1)
+	harness.IngestOK(t, f.s, tenant.Secret, harness.ConversationTurn(2, "kept-session", "erin"))
+	ref := harness.ConversationRefOf(t, f.s, cred, tenant, "kept-session", 2)
+	for _, like := range []bool{true, false} {
+		harness.API(t, f.s, cred, http.MethodPost, scores, map[string]any{
+			"conversationRef": ref, "scores": []any{map[string]any{"field": "solved", "like": like}},
+		}).RequireStatus(t, http.StatusOK)
+	}
+	f.numberScores(t, tenant, harness.TraceOf(1))
+	stored := conversationRows(t, tenant)
+	harness.Equal(t, "versions of the conversation score", len(stored), 2)
+
+	f.ledgerRetention(t, cred, tenant, 3)
+	f.sweepUntilTrimmed(t, tenant, harness.TraceOf(1))
+	harness.Equal(t, "rows while a turn is left", conversationRows(t, tenant), stored)
+	listed := harness.ListScores(t, f.s, cred, tenant)
+	harness.Equal(t, "listed while a turn is left", harness.Pluck(listed, func(s harness.Score) string {
+		return harness.Deref(t, s.ConversationRef, "conversationRef")
+	}), []string{ref})
+
+	// the age of the score itself does not remove it either: as old as the first turn
+	harness.Exec(t, `update score set created_at = created_at - interval '10 days' where environment_id = $1`, tenant.EnvironmentID)
+	harness.RunTask[ledgerSweepResult](t, f.s, harness.TaskLedgerSweep)
+	harness.Equal(t, "old rows while a turn is left", len(conversationRows(t, tenant)), 2)
+
+	f.moveBack(t, tenant)
+	f.sweepUntilTrimmed(t, tenant, harness.TraceOf(2))
+	harness.RunTaskUntil(t, f.s, harness.TaskLedgerSweep, func() bool { return len(conversationRows(t, tenant)) == 0 }, 0)
+	harness.Equal(t, "rows", len(harness.ScoreRows(t, tenant)), 0)
+	harness.Equal(t, "listed", len(harness.ListScores(t, f.s, cred, tenant)), 0)
 }

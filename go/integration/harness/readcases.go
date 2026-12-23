@@ -23,6 +23,8 @@ type ReadIDs struct {
 	VerificationID string
 	// QueueID is an annotation queue of Env that holds one item.
 	QueueID string
+	// ConnectionID is a model connection of the project.
+	ConnectionID string
 	// EvaluatorID is an evaluator of the project, and EvalRunID a run of it over Env that has ended.
 	EvaluatorID, EvalRunID string
 }
@@ -155,6 +157,7 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("getConversationIssueCounts", env+"/conversations/issue-counts", false, ranged(readArgs(ids.Env))),
 		get("listConversationTurns", env+"/conversations/{conversationRef}/turns", true,
 			readArgs(ids.Env, "conversationRef", ids.ConversationRef)),
+		get("getChat", env+"/chat", true, readArgs(ids.Env, "conversationRef", ids.ConversationRef)),
 		get("listPipelineRuns", env+"/pipelines", true, ranged(readArgs(ids.Env))),
 		get("getPipelineFacets", env+"/pipelines/facets", false, readArgs(ids.Env)),
 		get("getPipelineRun", env+"/pipelines/{runRef}", true, readArgs(ids.Env, "runRef", ids.RunRef)),
@@ -177,6 +180,8 @@ func ReadCases(ids ReadIDs) []ReadCase {
 			map[string]string{"projectId": ids.ProjectID, "source": "doc://a"}),
 		get("listScoreConfigs", "/projects/{projectId}/score-configs", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listLlmConnections", "/projects/{projectId}/llm-connections", false, map[string]string{"projectId": ids.ProjectID}),
+		noViewer(get("listLlmConnectionModels", "/projects/{projectId}/llm-connections/{connectionId}/models", false,
+			map[string]string{"projectId": ids.ProjectID, "connectionId": ids.ConnectionID})),
 		get("listEvaluators", "/projects/{projectId}/evaluators", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listEvaluatorVersions", "/projects/{projectId}/evaluators/{evaluatorId}/versions", true,
 			map[string]string{"projectId": ids.ProjectID, "evaluatorId": ids.EvaluatorID}),
@@ -193,6 +198,9 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listAnnotationQueues", "/projects/{projectId}/environments/{environmentId}/annotation-queues", true,
 			readArgs(ids.Env, "projectId", ids.ProjectID)),
 		get("listAnnotationQueueItems", "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items", false,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "queueId", ids.QueueID)),
+		get("listAnnotationQueueConversations",
+			"/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/conversations", false,
 			readArgs(ids.Env, "projectId", ids.ProjectID, "queueId", ids.QueueID)),
 		adminOnly(get("listEndUserErasures", "/projects/{projectId}/end-users/erasures", false, map[string]string{"projectId": ids.ProjectID})),
 		{
@@ -256,7 +264,7 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	run := judge.Launch(t, map[string]any{"from": rangeFrom, "to": rangeTo}, 1)
 	judge.Wait(t, run.ID, 2*time.Minute)
 	return ReadIDs{
-		EvaluatorID: judge.EvaluatorID, EvalRunID: run.ID,
+		ConnectionID: judge.ConnectionID, EvaluatorID: judge.EvaluatorID, EvalRunID: run.ID,
 		ProjectID: chunkEnv.ProjectID, Env: chunkEnv.EnvironmentID, RecordEnv: recordEnv.EnvironmentID,
 		ActionEnv: actionEnv.EnvironmentID, ConversationRef: alice.Ref, TurnRef: ScenarioTraceID(chunkT2.n) + "-" + ScenarioSpanID(chunkT2.n, 1),
 		TraceRef: trace.TraceRef, RunRef: nightly.Ref,

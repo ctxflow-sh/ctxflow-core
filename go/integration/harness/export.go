@@ -63,6 +63,9 @@ type ExportLine struct {
 	SupersededAt  *string  `json:"superseded_at"`
 	TextExpiredAt *string  `json:"text_expired_at"`
 
+	// ConversationRef is set, and TraceID null, on the score line of a whole conversation.
+	ConversationRef *string `json:"conversation_ref"`
+
 	// end
 	Counts ExportCounts `json:"counts"`
 }
@@ -116,7 +119,7 @@ var exportLineSpecs = map[string]string{
 	"text": "environment_id:s seq:i trace_id:s span_id:s location:s position:i key:s value:s? bytes:i truncated:b received_at:t " +
 		"expired_at:t?",
 	"score_field": "id:s name:s value_type:s description:s position:i annotatable:b created_by:s? created_at:t archived_at:t?",
-	"score": "environment_id:s id:s field_id:s trace_id:s span_id:s? item_ref:s? value_num:a? value_text:s? comment:s? source:s " +
+	"score": "environment_id:s id:s field_id:s trace_id:s? span_id:s? item_ref:s? value_num:a? value_text:s? comment:s? source:s " +
 		"author:s? created_at:t superseded_at:t? text_expired_at:t?",
 	"end": "counts:a",
 }

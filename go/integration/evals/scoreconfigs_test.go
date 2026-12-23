@@ -16,6 +16,7 @@ type field struct {
 	ID          string  `json:"id"`
 	Name        string  `json:"name"`
 	ValueType   string  `json:"valueType"`
+	AppliesTo   string  `json:"appliesTo"`
 	Description string  `json:"description"`
 	Position    int     `json:"position"`
 	Annotatable bool    `json:"annotatable"`
@@ -30,6 +31,7 @@ type fieldRow struct {
 	ProjectID   string     `db:"project_id"`
 	Name        string     `db:"name"`
 	ValueType   string     `db:"value_type"`
+	AppliesTo   string     `db:"applies_to"`
 	Description string     `db:"description"`
 	Position    int        `db:"position"`
 	Annotatable bool       `db:"annotatable"`
@@ -37,12 +39,13 @@ type fieldRow struct {
 	ArchivedAt  *time.Time `db:"archived_at"`
 }
 
-// defaultFields are the fields every project has, in their order: name, value type, description.
-var defaultFields = [][3]string{
-	{"rating", "like", "Was the answer good?"},
-	{"correctness", "number", "Is the answer true?"},
-	{"groundedness", "number", "Does the context support the answer?"},
-	{"notes", "text", "Anything the team should know"},
+// defaultFields are the fields every project has, in their order: name, value type, what it applies to, description.
+var defaultFields = [][4]string{
+	{"rating", "like", "answer", "Was the answer good?"},
+	{"correctness", "number", "answer", "Is the answer true?"},
+	{"groundedness", "number", "answer", "Does the context support the answer?"},
+	{"notes", "text", "answer", "Anything the team should know"},
+	{"resolved", "like", "conversation", "Did the conversation solve what the user asked for?"},
 }
 
 // maxFields is the default of the limit score_fields.max.
@@ -56,7 +59,7 @@ type suite struct {
 func TestScoreConfigs(t *testing.T) {
 	s := harness.StartServer(t)
 	f := &suite{s: s, w: harness.SeedWorld(t, s)}
-	t.Run("a new project has the four default fields", f.defaults)
+	t.Run("a new project has the five default fields", f.defaults)
 	t.Run("a field is added, described, reordered, archived and restored", f.lifecycle)
 	t.Run("no request changes the value type", f.valueType)
 	t.Run("member and viewer list and get 403 on every configuration", f.refusedRoles)
@@ -102,7 +105,7 @@ func (f *suite) act(t *testing.T, cred harness.Credential, projectID, id, action
 
 func rows(t *testing.T, projectID string) []fieldRow {
 	t.Helper()
-	return harness.Rows[fieldRow](t, `select id, tenant_id, project_id, name, value_type, description, position, annotatable,
+	return harness.Rows[fieldRow](t, `select id, tenant_id, project_id, name, value_type, applies_to, description, position, annotatable,
 		created_by, archived_at from score_config where project_id = $1 order by position, name`, projectID)
 }
 
@@ -117,6 +120,7 @@ func (f *suite) assertStored(t *testing.T, projectID string, want field) {
 	r := row(t, projectID, want.ID)
 	harness.Equal(t, "row tenant", r.TenantID, f.w.A.Tenant.TenantID)
 	harness.Equal(t, "row values", [3]string{r.Name, r.ValueType, r.Description}, [3]string{want.Name, want.ValueType, want.Description})
+	harness.Equal(t, "row applies_to", r.AppliesTo, want.AppliesTo)
 	harness.Equal(t, "row position", r.Position, want.Position)
 	harness.Equal(t, "row annotatable", r.Annotatable, want.Annotatable)
 	harness.Equal(t, "row archived", r.ArchivedAt != nil, want.ArchivedAt != nil)
@@ -130,15 +134,15 @@ func byName(t *testing.T, fields []field, name string) field {
 }
 
 func defaultNames() []string {
-	return harness.Pluck(defaultFields, func(d [3]string) string { return d[0] })
+	return harness.Pluck(defaultFields, func(d [4]string) string { return d[0] })
 }
 
 // AC1
 func (f *suite) defaults(t *testing.T) {
 	p := f.newProject(t, "Defaults")
 	listed := f.list(t, p, "")
-	harness.Equal(t, "default fields", harness.Pluck(listed, func(x field) [3]string {
-		return [3]string{x.Name, x.ValueType, x.Description}
+	harness.Equal(t, "default fields", harness.Pluck(listed, func(x field) [4]string {
+		return [4]string{x.Name, x.ValueType, x.AppliesTo, x.Description}
 	}), defaultFields)
 	harness.Equal(t, "rows", len(rows(t, p)), len(defaultFields))
 	for _, x := range listed {
@@ -155,6 +159,16 @@ func (f *suite) lifecycle(t *testing.T) {
 	f.describeField(t, p, added)
 	f.reorder(t, p)
 	f.archiveAndRestore(t, p, added.ID)
+	f.addConversationField(t, p)
+}
+
+// addConversationField adds a field of a whole conversation; without appliesTo a field is of an answer.
+func (f *suite) addConversationField(t *testing.T, p string) {
+	t.Helper()
+	added := f.create(t, f.owner(), p, map[string]any{"name": "handover", "valueType": "like", "appliesTo": "conversation"})
+	harness.Equal(t, "appliesTo", added.AppliesTo, "conversation")
+	f.assertStored(t, p, added)
+	harness.Equal(t, "read back", byName(t, f.list(t, p, ""), "handover"), added)
 }
 
 func (f *suite) addField(t *testing.T, p string) field {
@@ -162,6 +176,7 @@ func (f *suite) addField(t *testing.T, p string) field {
 	added := f.create(t, f.owner(), p, map[string]any{"name": "tone", "valueType": "number", "description": "Is the tone right?", "annotatable": true})
 	harness.Equal(t, "created", [3]string{added.Name, added.ValueType, added.Description}, [3]string{"tone", "number", "Is the tone right?"})
 	harness.Equal(t, "created annotatable", added.Annotatable, true)
+	harness.Equal(t, "created appliesTo", added.AppliesTo, "answer")
 	harness.Equal(t, "created archivedAt", added.ArchivedAt, nil)
 	f.assertStored(t, p, added)
 	if row(t, p, added.ID).CreatedBy == nil {
@@ -184,7 +199,7 @@ func (f *suite) describeField(t *testing.T, p string, added field) {
 // reorder gives every field the position of the reverse order.
 func (f *suite) reorder(t *testing.T, p string) {
 	t.Helper()
-	order := []string{"tone", "notes", "groundedness", "correctness", "rating"}
+	order := []string{"tone", "resolved", "notes", "groundedness", "correctness", "rating"}
 	before := f.list(t, p, "")
 	for i, name := range order {
 		got := f.patch(t, p, byName(t, before, name).ID, map[string]any{"position": i + 1})
@@ -228,7 +243,7 @@ func (f *suite) assertNameTaken(t *testing.T, p, name string) {
 	harness.AssertUnchanged(t, f.w.A.Tenant.TenantID, before)
 }
 
-// AC3: whatever the answer to a request that names a value type, the stored type stays.
+// AC3: whatever the answer to a request that names a value type or what a field applies to, both stay as stored.
 func (f *suite) valueType(t *testing.T) {
 	p := f.newProject(t, "Value type")
 	rating := byName(t, f.list(t, p, ""), "rating")
@@ -240,6 +255,7 @@ func (f *suite) valueType(t *testing.T) {
 	}{
 		{"patch of the type alone", http.MethodPatch, route, other},
 		{"patch of the type and the description", http.MethodPatch, route, map[string]any{"valueType": "number", "description": "Changed"}},
+		{"patch of what it applies to", http.MethodPatch, route, map[string]any{"appliesTo": "conversation"}},
 		{"create of the same name", http.MethodPost, configs(p), map[string]any{"name": "rating", "valueType": "text"}},
 		{"archive with a type", http.MethodPost, route + "/archive", other},
 		{"restore with a type", http.MethodPost, route + "/restore", other},
@@ -250,6 +266,7 @@ func (f *suite) valueType(t *testing.T) {
 				t.Errorf("status %d: %s", r.Status, r.Body)
 			}
 			harness.Equal(t, "row value_type", row(t, p, rating.ID).ValueType, "like")
+			harness.Equal(t, "row applies_to", row(t, p, rating.ID).AppliesTo, "answer")
 			harness.Equal(t, "listed value type", byName(t, f.list(t, p, "?includeArchived=true"), "rating").ValueType, "like")
 		})
 	}
@@ -294,7 +311,7 @@ func (f *suite) refusedRoles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cred := harness.CredentialNamed(t, f.w.A, name)
 			listed := harness.OK[[]field](t, harness.API(t, f.s, cred, http.MethodGet, configs(p), nil))
-			harness.Equal(t, "listed", harness.Pluck(listed, nameOf), defaultNames()[:3])
+			harness.Equal(t, "listed", harness.Pluck(listed, nameOf), []string{"rating", "correctness", "groundedness", "resolved"})
 			f.refused(t, cred, p, active.ID, http.StatusForbidden, "FORBIDDEN")
 			f.refused(t, cred, p, archived.ID, http.StatusForbidden, "FORBIDDEN")
 		})
