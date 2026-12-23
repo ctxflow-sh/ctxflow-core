@@ -156,14 +156,24 @@ function sheetEscape(event: Event): void {
   if (openedWhat.value !== null) event.preventDefault();
 }
 
-/** After a save: the next answer to annotate, in view. */
+/** The next answer to annotate, among those loaded. */
+const answerAfter = (from: AnalyticsChatTurn): AnalyticsChatTurn | undefined =>
+  turns.value
+    .slice(turns.value.findIndex((t) => t.traceId === from.traceId) + 1)
+    .find(isAnswerable);
+
+function reveal(turn: AnalyticsChatTurn): void {
+  turnElement(turn.traceId)?.scrollIntoView({
+    block: "start",
+    behavior: "smooth",
+  });
+}
+
+/** Moves to the next answer to annotate, in view; after the last one, stays. */
 async function next(): Promise<void> {
   const from = selected.value;
   if (from === undefined) return;
-  const after = (): AnalyticsChatTurn | undefined =>
-    turns.value
-      .slice(turns.value.findIndex((t) => t.traceId === from.traceId) + 1)
-      .find(isAnswerable);
+  const after = (): AnalyticsChatTurn | undefined => answerAfter(from);
   const { query } = props.chat;
   let failed = false;
   while (after() === undefined && query.hasNextPage.value && !failed)
@@ -172,11 +182,12 @@ async function next(): Promise<void> {
   if (found === undefined) return;
   picked.value = found.traceId;
   await nextTick();
-  turnElement(found.traceId)?.scrollIntoView({
-    block: "start",
-    behavior: "smooth",
-  });
+  reveal(found);
   await focusPanel();
+}
+let moving = Promise.resolve();
+function moveOn(): void {
+  moving = next();
 }
 
 /** Reads the turns before the first one, and leaves what is on screen where it was. */
@@ -215,7 +226,11 @@ const likeField = computed(() => {
     ? all.find((f) => f.annotatable)
     : all.find((f) => asked.includes(f.id));
 });
-const { states: quick, set: quickSave } = useQuickLike(
+const {
+  states: quick,
+  unsent,
+  set: quickSave,
+} = useQuickLike(
   { projectId: props.projectId, environmentId: props.environmentId },
   () => userId.value,
   () => props.blocked === undefined,
@@ -341,6 +356,8 @@ const panel = computed(() => {
     opened: openedWhat.value,
     annotate: annotate.value,
     answerOpen: isAnswerable(turn),
+    last:
+      answerAfter(turn) === undefined && !props.chat.query.hasNextPage.value,
     conversationOpen: props.conversationOpen,
     context:
       annotate.value && !isAnswerable(turn)
@@ -354,17 +371,65 @@ const panel = computed(() => {
   };
 });
 
+/** Keys typed while the save of an answer is on its way: they are for what comes after it. */
+const typed: (() => void)[] = [];
+/** Keeps a key for later when the selected answer is being saved; false when it can act now. */
+function keptForLater(action: () => void): boolean {
+  const turn = selected.value;
+  if (turn === undefined) return false;
+  const draft = drafts.of(turn.traceId);
+  if (!draft.saving) return false;
+  typed.push(action);
+  if (typed.length > 1) return true;
+  const stop = watch(
+    () => draft.saving,
+    async (saving) => {
+      if (saving) return;
+      stop();
+      await moving;
+      const keys = typed.splice(0);
+      // A save that did not move on failed or has to be looked at: the keys were not meant for this answer.
+      if (selected.value?.traceId !== turn.traceId)
+        for (const key of keys) key();
+    },
+  );
+  return true;
+}
 /** For the keys of a page: like or dislike of the selected answer. */
 function like(value: boolean): void {
+  if (keptForLater(() => like(value))) return;
   if (selected.value !== undefined) setLike(selected.value, value);
 }
-/** Saves the form of the selected answer and moves on, as its button does. */
+/**
+ * As the button of the form of the selected answer: saves what is pending and moves on. With nothing pending
+ * it moves at once, also before the form is read.
+ */
 function save(): void {
+  const turn = selected.value;
+  if (turn === undefined || !annotate.value || !isAnswerable(turn)) return;
+  if (props.blocked !== undefined || keptForLater(save)) return;
+  if (!drafts.touched().includes(turn.traceId)) return moveOn();
   document
     .querySelector<HTMLElement>(
       '[data-testid="chat-answer-scores"] [data-testid="annotation-save"]',
     )
     ?.click();
+}
+
+/** Thumbs that were not saved: said wherever the person is by then. */
+const notSaved = computed(() =>
+  turns.value.filter(
+    (t) =>
+      unsent.has(t.traceId) &&
+      quick.get(t.traceId)?.failed === true &&
+      unsaved.value.has(t.traceId),
+  ),
+);
+function goTo(turn: AnalyticsChatTurn): void {
+  opened.value = null;
+  picked.value = turn.traceId;
+  reveal(turn);
+  void focusPanel();
 }
 defineExpose({ like, save });
 </script>
@@ -470,7 +535,26 @@ defineExpose({ like, save });
           >
         </div>
       </div>
-      <slot name="footer" />
+      <div class="sticky bottom-0 z-10">
+        <p
+          v-for="t in notSaved"
+          :key="t.traceId"
+          role="alert"
+          class="flex flex-wrap items-center gap-x-2 border-t border-border bg-background px-4 py-2 text-sm text-destructive"
+          data-testid="chat-save-failed"
+        >
+          Your rating of answer {{ t.seq }} was not saved:
+          {{ quick.get(t.traceId)?.message }}
+          <Button
+            variant="link"
+            size="sm"
+            class="h-auto min-h-6 p-0"
+            @click="goTo(t)"
+            >Show answer {{ t.seq }}</Button
+          >
+        </p>
+        <slot name="footer" />
+      </div>
     </div>
 
     <aside
@@ -479,7 +563,7 @@ defineExpose({ like, save });
       class="min-w-0 border-l border-border bg-card p-4 lg:overflow-y-auto"
       aria-label="Annotation"
     >
-      <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="next" />
+      <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="moveOn" />
     </aside>
     <Sheet v-else v-model:open="sheet">
       <SheetContent
@@ -494,7 +578,7 @@ defineExpose({ like, save });
           >The annotation of the selected answer.</SheetDescription
         >
         <div ref="panelElement">
-          <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="next" />
+          <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="moveOn" />
         </div>
       </SheetContent>
     </Sheet>

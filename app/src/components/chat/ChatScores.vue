@@ -13,6 +13,8 @@ defineProps<{
   traceRef?: string;
   title: string;
   submitLabel: string;
+  nextLabel?: string;
+  last?: boolean;
   /** The person can annotate this target here. */
   form: boolean;
   /** Why nothing can be saved now. */
@@ -40,6 +42,8 @@ function toggled(event: Event): void {
       :target="target"
       :title="title"
       :submit-label="submitLabel"
+      :next-label="nextLabel"
+      :last="last"
       :blocked="blocked"
       :field-ids="fieldIds"
       @saved="$emit('saved')"

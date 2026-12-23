@@ -25,6 +25,8 @@ const props = defineProps<{
   annotate: boolean;
   /** The selected answer and the whole conversation can be annotated here. */
   answerOpen: boolean;
+  /** No answer to annotate comes after the selected one. */
+  last: boolean;
   conversationOpen: boolean;
   /** Why the answer cannot be annotated here. */
   context: string | null;
@@ -89,6 +91,8 @@ const related = computed(() => answerLinks(props.links, props.turn));
           :trace-ref="turn.traceRef"
           title="This answer"
           submit-label="Save and next answer"
+          next-label="Next answer"
+          :last="last"
           :form="annotate && answerOpen"
           :field-ids="fieldIds"
           :blocked="blocked"

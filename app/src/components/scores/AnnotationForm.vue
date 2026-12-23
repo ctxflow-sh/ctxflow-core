@@ -4,7 +4,8 @@
  * order, filled with what the signed-in person already gave. Saving sends only what changed, in one request; a
  * saved value can be removed. Every field is optional. `Ctrl` or `⌘` + `Enter` saves from any control. What is
  * not saved yet is kept by the page (see `useAnnotationDrafts`). Give it a `key` of the target; `saved` fires
- * after a save that leaves nothing unsaved, for a page that moves on to the next answer.
+ * when the form is left with nothing unsaved, after a save or without one (see `nextLabel`), for a page that
+ * moves on to the next answer.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, nextTick, ref, useId, watchEffect } from "vue";
@@ -51,6 +52,12 @@ const props = defineProps<{
   /** Only these fields, in this order; by default every annotatable field of the project. */
   fieldIds?: readonly string[];
   submitLabel: string;
+  /**
+   * For a form a person moves on from: what the button says with nothing to save, when it only moves on.
+   */
+  nextLabel?: string;
+  /** There is nothing to move on to. */
+  last?: boolean;
   /** Why nothing can be saved now; said next to the button, which does nothing. */
   blocked?: string;
 }>();
@@ -156,9 +163,14 @@ watchEffect(() => {
 const changes = computed(() =>
   changesOver(draft, saved.value, offered.value, noText.value),
 );
-const canSave = computed(
+const nothingPending = computed(
+  () => props.nextLabel !== undefined && unsavedCount.value === 0,
+);
+const canSubmit = computed(
   () =>
-    !draft.saving && props.blocked === undefined && changes.value.length > 0,
+    !draft.saving &&
+    props.blocked === undefined &&
+    (changes.value.length > 0 || (nothingPending.value && props.last !== true)),
 );
 
 const form = ref<HTMLFormElement | null>(null);
@@ -244,9 +256,13 @@ async function explain(
 }
 
 async function save(): Promise<void> {
-  if (!canSave.value) return;
+  if (!canSubmit.value) return;
   notice.value = "";
   failure.value = "";
+  if (nothingPending.value) {
+    emit("saved");
+    return;
+  }
   draft.saving = true;
   let sent: Change[] = [];
   try {
@@ -568,9 +584,9 @@ async function removeValue(): Promise<void> {
         <Button
           type="submit"
           class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          :aria-disabled="!canSave"
+          :aria-disabled="!canSubmit"
           data-testid="annotation-save"
-          >{{ submitLabel }}</Button
+          >{{ nothingPending ? nextLabel : submitLabel }}</Button
         >
         <span class="text-xs text-muted-foreground">Ctrl or ⌘ + Enter</span>
       </div>

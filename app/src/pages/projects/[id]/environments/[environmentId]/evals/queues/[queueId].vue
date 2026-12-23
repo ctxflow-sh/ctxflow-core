@@ -796,7 +796,9 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
                   >
                     <li><Kbd>1</Kbd> like, <Kbd>2</Kbd> dislike</li>
                     <li>
-                      <Kbd>Enter</Kbd> save and next answer (<Kbd>Ctrl</Kbd>
+                      <Kbd>Enter</Kbd> next answer, saving what is pending (<Kbd
+                        >Ctrl</Kbd
+                      >
                       <Kbd>Enter</Kbd> from a text box)
                     </li>
                     <li><Kbd>s</Kbd> skip, <Kbd>r</Kbd> release</li>

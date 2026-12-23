@@ -45,7 +45,10 @@ export function isUnsaved(
   const value = draft.values[id];
   const comment = draft.comments[id];
   return (
-    (value !== undefined && value !== valueIn(scores, id)) ||
+    // A text typed and erased again, over no saved value, leaves nothing to save.
+    (value !== undefined &&
+      value !== valueIn(scores, id) &&
+      !(value === "" && !scores.has(id))) ||
     (comment !== undefined &&
       comment.trim() !== (scores.get(id)?.comment ?? ""))
   );
