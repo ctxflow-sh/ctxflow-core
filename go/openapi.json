@@ -23030,6 +23030,16 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "description": "Send only the scores the person who asks gave: none for a service key. Accepts true/false, on/off.",
+            "explode": false,
+            "in": "query",
+            "name": "ownScores",
+            "schema": {
+              "description": "Send only the scores the person who asks gave: none for a service key. Accepts true/false, on/off.",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

@@ -12,6 +12,7 @@ CROSS JOIN LATERAL (
         WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
           AND sc.trace_id = w.trace_id AND sc.superseded_at IS NULL AND sc.created_at >= @created_floor
           AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[]))
+          AND (sqlc.narg(by_person)::text IS NULL OR (sc.source = 'human' AND sc.author_key = sqlc.narg(by_person)::text))
         ORDER BY sc.created_at DESC, sc.id DESC
         LIMIT @max_rows::int
     ) AS n

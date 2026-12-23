@@ -77,4 +77,6 @@ type ChatQuery struct {
 	TraceID         string
 	Limit           int
 	Cursor          string
+	// OwnScores leaves out every score but those of the person who asks.
+	OwnScores bool
 }

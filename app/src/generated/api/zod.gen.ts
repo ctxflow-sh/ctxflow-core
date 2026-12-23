@@ -4558,7 +4558,8 @@ export const zGetChatQuery = z.object({
     turnRef: z.string().min(1).max(128).optional(),
     traceId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
     limit: z.int().gte(1).lte(50).optional().default(20),
-    cursor: z.string().min(1).max(232).optional()
+    cursor: z.string().min(1).max(232).optional(),
+    ownScores: z.boolean().optional()
 });
 
 export const zGetChatResponse = zAnalyticsChatBody;

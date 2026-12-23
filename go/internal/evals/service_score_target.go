@@ -20,12 +20,13 @@ const (
 // TraceScores is the current scores of one trace, newest first, as a reader of the environment may see them, in the
 // transaction of the caller. A trace with a pending erasure has none.
 func (s *Service) TraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string) (scoring.List, error) {
-	lists, err := s.TracesScores(ctx, tx, env, []string{traceID})
+	lists, err := s.TracesScores(ctx, tx, env, []string{traceID}, nil)
 	return lists[traceID], err
 }
 
-// TracesScores is TraceScores of each of these traces, by trace id. Every trace given has a list.
-func (s *Service) TracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]scoring.List, error) {
+// TracesScores is TraceScores of each of these traces, by trace id. Every trace given has a list. With byPerson, only
+// the scores that user gave.
+func (s *Service) TracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string) (map[string]scoring.List, error) {
 	out := make(map[string]scoring.List, len(traceIDs))
 	for _, id := range traceIDs {
 		out[id] = scoring.List{Items: []scoring.ScoreBody{}}
@@ -38,7 +39,7 @@ func (s *Service) TracesScores(ctx context.Context, tx db.TenantTx, env db.Envir
 	if len(visibleIDs) == 0 {
 		return out, nil
 	}
-	found, err := newestTraceScores(ctx, tx, env, visibleIDs, maxTraceScores, maxTraceScoreText)
+	found, err := newestTraceScores(ctx, tx, env, visibleIDs, byPerson, maxTraceScores, maxTraceScoreText)
 	if err != nil || len(found) == 0 {
 		return out, err
 	}

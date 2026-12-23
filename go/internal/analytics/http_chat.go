@@ -14,6 +14,7 @@ type chatInput struct {
 	TraceID         string `query:"traceId" pattern:"^[0-9a-f]{32}$" doc:"Opens the chat of the first turn of the trace at that turn."`
 	Limit           int    `query:"limit" minimum:"1" maximum:"50" default:"20"`
 	Cursor          string `query:"cursor" minLength:"1" maxLength:"232" doc:"A prevCursor or nextCursor of the same chat."`
+	OwnScores       bool   `query:"ownScores" doc:"Send only the scores the person who asks gave: none for a service key. Accepts true/false, on/off."`
 }
 
 // ChatBody is a chat page on the wire.
@@ -34,6 +35,7 @@ func registerChat(a *api.API, svc *Service) {
 		func(ctx context.Context, t guard.Tenant, in *chatInput) (*chatOutput, error) {
 			out, err := svc.ReadChat(ctx, ctxOf(t), in.EnvironmentID, ChatQuery{
 				ConversationRef: in.ConversationRef, TurnRef: in.TurnRef, TraceID: in.TraceID, Limit: in.Limit, Cursor: in.Cursor,
+				OwnScores: in.OwnScores,
 			})
 			return &chatOutput{Body: ChatBody{Chat: out, Agent: nullableOf(out.Agent)}}, err
 		})

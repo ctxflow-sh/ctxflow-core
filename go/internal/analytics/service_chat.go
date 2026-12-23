@@ -25,12 +25,17 @@ func (s *Service) ReadChat(ctx context.Context, c tenant.Context, environmentID 
 			Path: []any{"conversationRef"}, Message: "Give exactly one of conversationRef, turnRef or traceId",
 		}})
 	}
+	// A service key has no scores of its own: its empty user id matches none.
+	var byPerson *string
+	if q.OwnScores {
+		byPerson = &c.UserID
+	}
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		thread, err := loadChatThread(ctx, tx, env, q)
 		if err != nil {
 			return err
 		}
-		out, err = s.readChatPage(ctx, tx, env, thread, q)
+		out, err = s.readChatPage(ctx, tx, env, thread, q, byPerson)
 		return err
 	})
 	return out, err
@@ -119,7 +124,7 @@ type chatPage struct {
 }
 
 // readChatPage reads the texts of the turns of one page, and only of those.
-func (s *Service) readChatPage(ctx context.Context, tx db.TenantTx, env db.Environment, thread chatThread, q ChatQuery) (Chat, error) {
+func (s *Service) readChatPage(ctx context.Context, tx db.TenantTx, env db.Environment, thread chatThread, q ChatQuery, byPerson *string) (Chat, error) {
 	refs := make([]string, len(thread.turns))
 	for i, t := range thread.turns {
 		refs[i] = t.Ref
@@ -161,7 +166,7 @@ func (s *Service) readChatPage(ctx context.Context, tx db.TenantTx, env db.Envir
 		}
 	}
 	out.PrevCursor, out.NextCursor = chatCursors(refs, from, to)
-	if out.Turns, err = s.chatTurns(ctx, tx, scope, page, from); err != nil {
+	if out.Turns, err = s.chatTurns(ctx, tx, scope, page, from, byPerson); err != nil {
 		return Chat{}, err
 	}
 	return out, nil
@@ -197,7 +202,7 @@ func shownOfTurn(retrievals []*DetailSpan, items map[string][]ItemRow) map[strin
 }
 
 // chatTurns reads the values of the page and draws its turns; from is the place of the first in the conversation.
-func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope, page chatPage, from int) ([]ChatTurn, error) {
+func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope, page chatPage, from int, byPerson *string) ([]ChatTurn, error) {
 	fetched := map[int64]bool{}
 	for _, f := range page.found {
 		rows, _ := turnBudget(f)
@@ -216,7 +221,7 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 	for i, w := range page.wants {
 		traceIDs[i] = w.view.TraceID
 	}
-	scores, err := s.scores.TracesScores(ctx, tx, scope.env, traceIDs)
+	scores, err := s.scores.TracesScores(ctx, tx, scope.env, traceIDs, byPerson)
 	if err != nil {
 		return nil, err
 	}
