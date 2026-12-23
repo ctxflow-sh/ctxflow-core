@@ -4,10 +4,11 @@
  * worker (`service.name`), each with its executions, failures and retries and opening to those executions,
  * or every step flat by start time. A row of a step is `PipelineStepRow`. Never content: names, counts and states.
  */
-import { ref, computed, useId } from "vue";
+import { computed, useId } from "vue";
 import { ChevronRight } from "@lucide/vue";
 import { displayName } from "#shared/display-name";
 import PipelineStepRow from "@/components/views/PipelineStepRow.vue";
+import { useToggleSet } from "@/composables/useToggleSet";
 import { plural } from "@/lib/format";
 import { groupSteps, type StepsView } from "@/lib/pipeline-steps";
 import type { AnalyticsStepView as StepView } from "@/generated/api/types.gen";
@@ -22,13 +23,7 @@ const props = defineProps<{
 const groups = computed(() =>
   props.view === "time" ? [] : groupSteps(props.steps, props.view),
 );
-const open = ref(new Set<string>());
-function toggle(key: string): void {
-  const next = new Set(open.value);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
-  open.value = next;
-}
+const { open, toggle } = useToggleSet();
 const uid = useId();
 const bodyId = (key: string): string => `step-group-${uid}-${key}`;
 function labelOf(key: string): string {
