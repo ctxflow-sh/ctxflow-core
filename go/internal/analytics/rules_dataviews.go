@@ -135,11 +135,13 @@ func versionKey(version, hash *string) *string {
 	return nil
 }
 
-// deliveredBuckets are the buckets of chunks per turn, in display order, with their inclusive bounds (max < 0: open).
-var deliveredBuckets = []struct {
+type deliveredBucket struct {
 	label    string
 	min, max int
-}{{"0", 0, 0}, {"1", 1, 1}, {"2-3", 2, 3}, {"4-6", 4, 6}, {"7+", 7, -1}}
+}
+
+// deliveredBuckets are the buckets of chunks per turn, in display order, with their inclusive bounds (max < 0: open).
+var deliveredBuckets = []deliveredBucket{{"0", 0, 0}, {"1", 1, 1}, {"2-3", 2, 3}, {"4-6", 4, 6}, {"7+", 7, -1}}
 
 // deliveredContent is the figure of the context delivered view.
 func deliveredContent(t deliveredTotals, docs []deliveredDoc) DeliveredContent {

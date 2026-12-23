@@ -11,8 +11,8 @@ type SelectionStepRow struct {
 	FailedCalls        int      `json:"failedCalls" doc:"Failed calls. They count in no other field."`
 	CallsWithoutInput  int      `json:"callsWithoutInput" doc:"Calls that did not report what they received, or reported an incomplete list of it. Not in received, discarded or rate."`
 	CallsWithoutOutput int      `json:"callsWithoutOutput" doc:"Calls that reported what they received but not all of what they kept. Not in received, discarded or rate."`
-	Received           int      `json:"received" doc:"Items the other calls received."`
-	Discarded          int      `json:"discarded" doc:"Items the other calls left out."`
+	Received           int      `json:"received" doc:"Items with an id or a text hash that the other calls received."`
+	Discarded          int      `json:"discarded" doc:"Items with an id or a text hash that the other calls left out."`
 	Rate               *float64 `json:"rate" nullable:"true" doc:"discarded / received; null when received is 0."`
 }
 

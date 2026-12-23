@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -40,9 +39,7 @@ type turnDelivery struct {
 	result deliveryResult
 }
 
-func isSelectionStep(s *DetailSpan) bool {
-	return s.ToolKind != nil && (*s.ToolKind == semconv.ToolKindRerank || *s.ToolKind == semconv.ToolKindSelect)
-}
+func isSelectionStep(s *DetailSpan) bool { return isSelectionKind(s.ToolKind) }
 
 // loadDelivery applies the rule to the tool spans of the turn (the calls). A turn without a selection step whose calls
 // all show their items whole needs no further read: items are the rows already read.
@@ -68,16 +65,12 @@ func loadDelivery(ctx context.Context, tx db.TenantTx, env db.Environment, in tu
 
 // ancestorsOf are the span ids above a span in its parent chain.
 func ancestorsOf(t *DetailTrace, s *DetailSpan) map[string]bool {
-	out := map[string]bool{}
-	for s.ParentSpanID != nil && *s.ParentSpanID != s.SpanID && !out[*s.ParentSpanID] {
-		parent := t.ByID[*s.ParentSpanID]
-		if parent == nil {
-			break
+	return parentChain(s.SpanID, s.ParentSpanID, func(spanID string) (*string, bool) {
+		if parent := t.ByID[spanID]; parent != nil {
+			return parent.ParentSpanID, true
 		}
-		out[parent.SpanID] = true
-		s = parent
-	}
-	return out
+		return nil, false
+	})
 }
 
 // keysOfItems are the delivery rows of items that were all passed on.

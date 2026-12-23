@@ -4,6 +4,7 @@
 -- sent again counts once, and span_document is read for those calls only. A step is named as the turn view names it.
 -- A failed call counts in failed_calls only. A call that did not say what it received, or has fewer item rows than it
 -- said it received (it did not say what it kept), counts in calls and is left out of received, discarded and the rate.
+-- An item with neither an id nor a text hash counts in neither received nor discarded, as in every other figure.
 -- A span sent again after as_of does not hide the version the pages are read at.
 WITH steps AS MATERIALIZED (
   SELECT s.id, coalesce(nullif(s.selection_name, ''), nullif(s.tool_name, ''), s.name) AS step, s.selection_reason AS reason,
@@ -15,14 +16,16 @@ WITH steps AS MATERIALIZED (
     AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id
       AND l.received_at >= @received_floor AND l.received_at <= @as_of::timestamptz AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)),
 items AS (
-  SELECT d.span_id, count(DISTINCT (d.kind, d.item_ref)) AS listed, count(*) FILTER (WHERE d.dropped) AS discarded
+  SELECT d.span_id, count(DISTINCT (d.kind, d.item_ref)) AS listed, count(DISTINCT (d.kind, d.item_ref)) FILTER (WHERE d.item_ref LIKE 'unverifiable:%') AS unnamed,
+    count(*) FILTER (WHERE d.dropped AND d.item_ref NOT LIKE 'unverifiable:%') AS discarded
   FROM steps st JOIN span_document d ON d.span_id = st.id
   WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
     AND NOT st.failed AND st.received IS NOT NULL
   GROUP BY d.span_id),
 calls AS (
   SELECT st.step, st.reason, st.failed, st.received IS NULL AS no_input,
-    coalesce(coalesce(i.listed, 0) >= st.received, false) AS counted, st.received, coalesce(i.discarded, 0) AS discarded
+    coalesce(coalesce(i.listed, 0) >= st.received, false) AS counted,
+    greatest(st.received - coalesce(i.unnamed, 0), 0) AS received, coalesce(i.discarded, 0) AS discarded
   FROM steps st LEFT JOIN items i ON i.span_id = st.id),
 grouped AS (
   SELECT c.step, c.reason,
