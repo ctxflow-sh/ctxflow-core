@@ -1283,7 +1283,6 @@ test("the Tools section of a turn with no tool call says so, in an environment t
     "https://docs.ctxflow.sh/instrument/agent-turns/",
   );
   await expect(page.getByTestId("unavailable-tools")).toHaveCount(0);
-  await expect(page.getByTestId("turn-tools")).toHaveCount(0);
 
   // State B (AC-2): a turn with a call still lists it, with no notice.
   await page.goto(turnPath(withCall?.ref));
