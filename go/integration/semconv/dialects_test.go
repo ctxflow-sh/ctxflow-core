@@ -36,7 +36,10 @@ type turnTool struct {
 
 // turn is a turn as the turn detail shows it (AnalyticsTurnDetailBody).
 type turn struct {
-	Agent     *struct{ Name *string }
+	Agent *struct {
+		ID   string
+		Name *string
+	}
 	TokensIn  *int
 	TokensOut *int
 	Model     *string
@@ -60,6 +63,9 @@ func TestDialects(t *testing.T) {
 	t.Run("agent nodes below a chain span of an agent turn: is one turn, an agent span another agent contains in time is no turn of its own", f.agentNodes)
 	t.Run("a child agent span whose interval contains its parent agent: is a sub-agent, one turn on the root agent, for the labels and the SQL readers", f.lateChild)
 	t.Run("conversation counts by agent: count only the conversations where the agent is a turn, not a sub-agent", f.mixedAgentCounts)
+	t.Run("an agent span with only a service name: the turn has no agent and the agent list does not show the service", f.serviceNameIsNoAgent)
+	t.Run("an agent span with a declared agent id and no name: the agent is that id", f.declaredAgentID)
+	t.Run("an agent span with gen_ai.agent.name: the agent is that name, whatever the service name", f.declaredAgentName)
 	t.Run("a parent cycle between agent spans: ends the walk, no agent turn in SQL, one fallback turn in the labels", f.parentCycle)
 }
 
@@ -446,4 +452,41 @@ func identifierAttrs(base map[string]any, session, user string) map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+// serviceNameIsNoAgent: AC-1. service.name is the process, not a declared agent.
+func (f *dialectSuite) serviceNameIsNoAgent(t *testing.T) {
+	read := harness.IngestTrace(t, f.s, "dialect-service-no-agent", "c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c1", []harness.SpanSpec{
+		{ID: root, Name: "invoke_agent", Scope: "genai", From: 0, To: 1000, Attrs: map[string]any{
+			"gen_ai.operation.name": "invoke_agent",
+		}},
+	}, "api")
+	if got := f.readTurn(t, read); got.Agent != nil {
+		t.Errorf("AC-1: the turn has agent %+v, want none", got.Agent)
+	}
+	harness.Equal(t, "AC-1 agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{})
+}
+
+// declaredAgentID: AC-2. ctxflow.agent.id alone names the agent by its id.
+func (f *dialectSuite) declaredAgentID(t *testing.T) {
+	read := harness.IngestTrace(t, f.s, "dialect-declared-agent-id", "c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c2", []harness.SpanSpec{
+		{ID: root, Name: "invoke_agent", Scope: "genai", From: 0, To: 1000, Attrs: map[string]any{
+			"gen_ai.operation.name": "invoke_agent", "ctxflow.agent.id": "agent-7",
+		}},
+	}, "api")
+	got := f.readTurn(t, read)
+	if got.Agent == nil {
+		t.Fatal("AC-2: the turn has no agent")
+	}
+	harness.Equal(t, "AC-2 agent id", got.Agent.ID, "agent-7")
+	harness.Equal(t, "AC-2 agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{"agent-7"})
+}
+
+// declaredAgentName: AC-3. A declared agent name is unchanged by the service name.
+func (f *dialectSuite) declaredAgentName(t *testing.T) {
+	read := harness.IngestTrace(t, f.s, "dialect-declared-agent-name", "c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c3", []harness.SpanSpec{
+		agentSpec(root, "", "weather_agent", 0, 1000, nil),
+	}, "api")
+	harness.Equal(t, "AC-3 agent", agentName(t, f.readTurn(t, read)), "weather_agent")
+	harness.Equal(t, "AC-3 agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{"weather_agent"})
 }

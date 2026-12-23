@@ -1302,11 +1302,15 @@ test("the turn header of a turn with no agent shows Unknown agent", async ({
   const traceId = "5b".repeat(16);
   const spanId = "5b00000000000001";
   const now = BigInt(Date.now());
-  // No agent name and no service name: the turn names no agent.
+  // No agent id or name, but a service name: the service is never the agent.
   const sent = await postTraces({ baseUrl: baseURL! }, tenant.secret, {
     resourceSpans: [
       {
-        resource: { attributes: [] },
+        resource: {
+          attributes: [
+            { key: "service.name", value: { stringValue: "billing-api" } },
+          ],
+        },
         scopeSpans: [
           {
             spans: [
@@ -1340,8 +1344,23 @@ test("the turn header of a turn with no agent shows Unknown agent", async ({
   await page.goto(
     `/projects/${tenant.projectId}/environments/${tenant.environmentId}/turns/${traceId}-${spanId}`,
   );
-  // AC-4
-  await expect(page.getByTestId("conversation-meta")).toContainText(
+  // AC-4: turn header
+  const meta = page.getByTestId("conversation-meta");
+  await expect(meta).toContainText("Unknown agent");
+  await expect(meta).not.toContainText("billing-api");
+  // AC-4: Conversations list row
+  await page.goto(
+    `/projects/${tenant.projectId}/environments/${tenant.environmentId}/conversations`,
+  );
+  const row = page.getByTestId("conversation-row").first();
+  await expect(row).toBeVisible();
+  await expect(row.getByTestId("conversation-secondary")).toContainText(
     "Unknown agent",
   );
+  await expect(row).not.toContainText("billing-api");
+  // AC-4: agent filter lists no agent (only "All agents"), never the service
+  await page.getByTestId("filter-agent").click();
+  await expect(page.getByTestId("filter-agent-all")).toBeVisible();
+  await expect(page.locator('[data-testid^="filter-agent-"]')).toHaveCount(1);
+  await expect(page.getByText("billing-api")).toHaveCount(0);
 });
