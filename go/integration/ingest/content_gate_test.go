@@ -4,6 +4,7 @@ package ingest
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -203,6 +204,76 @@ func (f *ingestSuite) userMetadata(t *testing.T) {
 			f.assertSpanAttrs(t, cookie, tenant, listID, nil, []string{userMetadataKeys[0]}, []string{memberValue})
 			assertText(t, tenant, storeText, map[string]string{otherMetadataKey: valueOf(otherMetadataKey), userMetadataKeys[0]: memberValue}, userMetadataKeys[1:])
 			harness.Equal(t, "spans in the projection", spanIDs(f.spans(t, cookie, tenant)), []string{scalarID, listID})
+		})
+	}
+}
+
+// Traceloop association properties are a gated namespace; only the two identifier keys are exempt, spelled exactly.
+const (
+	traceloopUserKey    = "traceloop.association.properties.user_id"
+	traceloopSessionKey = "traceloop.association.properties.session_id"
+	traceloopNoteKey    = "traceloop.association.properties.note"
+)
+
+// gateSearchRow is a row of the end-user search answer.
+type gateSearchRow struct{ Traces, Spans int }
+
+// searchUser runs the end-user search of the project for the user.
+func (f *ingestSuite) searchUser(t *testing.T, cookie string, tenant harness.Tenant, user string) []gateSearchRow {
+	t.Helper()
+	r := harness.API(t, f.s, harness.Credential{Cookie: cookie}, http.MethodPost,
+		harness.ProjectsPath+"/"+tenant.ProjectID+"/end-users/search", map[string]any{"userId": user})
+	return harness.OK[struct{ Rows []gateSearchRow }](t, r).Rows
+}
+
+// identifierException sends the Traceloop user_id and session_id with a sibling free-text property. The identifiers stay
+// in the ledger and are mapped (span end user, conversation, end-user search); the sibling is content.
+func (f *ingestSuite) identifierException(t *testing.T) {
+	const spanID, user, session = "eeeeeeeeeeeeee05", "traceloop-user-1", "traceloop-session-1"
+	body := harness.ExportRequest(harness.ExportOptions{Spans: []harness.OTLPSpan{ingSpan(spanID, "work", str("openinference.span.kind", "AGENT"),
+		str(traceloopUserKey, user), str(traceloopSessionKey, session), str(traceloopNoteKey, valueOf(traceloopNoteKey)))}})
+	for _, storeText := range []bool{false, true} {
+		t.Run(fmt.Sprintf("store text %t", storeText), func(t *testing.T) {
+			tenant, cookie := f.tenantWithText(t, fmt.Sprintf("gate-traceloop-%t", storeText), storeText)
+			harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
+
+			f.assertSpanAttrs(t, cookie, tenant, spanID, map[string]string{traceloopUserKey: user, traceloopSessionKey: session},
+				[]string{traceloopNoteKey}, []string{valueOf(traceloopNoteKey)})
+			assertText(t, tenant, storeText, map[string]string{traceloopNoteKey: valueOf(traceloopNoteKey)}, []string{traceloopUserKey, traceloopSessionKey})
+			type mapped struct {
+				EndUser *string `db:"end_user_ref"`
+				Key     *string `db:"conversation_key"`
+			}
+			harness.Equal(t, "span end user and conversation", harness.Rows[mapped](t,
+				`select end_user_ref, conversation_key from span where environment_id = $1`, tenant.EnvironmentID),
+				[]mapped{{EndUser: new(user), Key: new(session)}})
+			harness.Equal(t, "end-user search rows", f.searchUser(t, cookie, tenant, user), []gateSearchRow{{Traces: 1, Spans: 1}})
+		})
+	}
+}
+
+// caseVariants sends case variants of the identifier keys and the nested form of ai.telemetry.metadata.userId. The
+// exception is for the exact key at the top level only: all of these stay gated like the rest of their namespace.
+func (f *ingestSuite) caseVariants(t *testing.T) {
+	const flatID, nestedID = "eeeeeeeeeeeeee06", "eeeeeeeeeeeeee07"
+	variants := []string{"traceloop.association.properties.USER_ID", "ai.telemetry.metadata.USERID"}
+	const nestedTop, nestedValue = "ai", "value of the nested user id"
+	nested := kvlist(nestedTop, kvlist("telemetry", kvlist("metadata", str("userId", nestedValue))))
+	body := harness.ExportRequest(harness.ExportOptions{Spans: []harness.OTLPSpan{
+		ingSpan(flatID, "work", attrsFor(variants)...), ingSpan(nestedID, "work", nested),
+	}})
+	for _, storeText := range []bool{false, true} {
+		t.Run(fmt.Sprintf("store text %t", storeText), func(t *testing.T) {
+			tenant, cookie := f.tenantWithText(t, fmt.Sprintf("gate-variants-%t", storeText), storeText)
+			harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
+
+			f.assertSpanAttrs(t, cookie, tenant, flatID, nil, variants, valuesOfKeys(variants))
+			f.assertSpanAttrs(t, cookie, tenant, nestedID, nil, []string{nestedTop}, []string{nestedValue})
+			content := valuesOf(variants)
+			content[nestedTop] = nestedValue
+			assertText(t, tenant, storeText, content, nil)
+			harness.Equal(t, "spans with an end user", harness.One[int](t,
+				`select count(*)::int from span where environment_id = $1 and end_user_ref is not null`, tenant.EnvironmentID), 0)
 		})
 	}
 }
