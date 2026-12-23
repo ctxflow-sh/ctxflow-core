@@ -26,6 +26,7 @@ type accessSuite struct {
 var placeholderIDs = harness.ReadIDs{
 	ProjectID: "p", Env: "e", RecordEnv: "e", ActionEnv: "e", ConversationRef: "c", TurnRef: "t",
 	TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v",
+	EvaluatorID: "ev", EvalRunID: "er",
 }
 
 // notRead are the GET operations of the API that the read cases leave to the blocks that own them.
@@ -51,6 +52,9 @@ var adminCredentials = []string{"cookie:owner", "cookie:admin", "service-key:adm
 
 // mayCall reports whether the credential may call the case.
 func mayCall(name string, c harness.ReadCase) bool {
+	if c.NoViewer && strings.HasSuffix(name, ":viewer") {
+		return false
+	}
 	return !c.AdminOnly || slices.Contains(adminCredentials, name)
 }
 
@@ -96,13 +100,14 @@ func (a *accessSuite) call(t *testing.T, cred harness.Credential, c harness.Read
 
 func newAccessSuite(t *testing.T) *accessSuite {
 	t.Helper()
-	a := &accessSuite{s: harness.StartServer(t)}
+	a := &accessSuite{s: harness.StartServer(t, harness.PrivateModels())}
 	a.w = harness.SeedWorld(t, a.s)
 	a.ids = harness.SeedReadWorld(t, a.s, a.w)
 	b := a.w.B.Tenant
 	a.other = harness.ReadIDs{
 		ProjectID: b.ProjectID, Env: b.EnvironmentID, RecordEnv: b.EnvironmentID, ActionEnv: b.EnvironmentID,
 		ConversationRef: "unknown-conversation", TurnRef: "unknown-turn", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "unknown-run", VerificationID: "unknown-verification",
+		EvaluatorID: "unknown-evaluator", EvalRunID: "unknown-run",
 	}
 	a.owner = a.w.A.As(harness.RoleOwner)
 	return a

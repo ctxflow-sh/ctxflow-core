@@ -21,6 +21,8 @@ type ReadIDs struct {
 	LedgerHash string
 	// VerificationID is a verification of the chain of Env that has ended.
 	VerificationID string
+	// EvaluatorID is an evaluator of the project, and EvalRunID a run of it over Env that has ended.
+	EvaluatorID, EvalRunID string
 }
 
 // ReadCase is one read procedure of the API with a request that answers 200 over the scenarios.
@@ -36,6 +38,8 @@ type ReadCase struct {
 	MCP bool
 	// AdminOnly is true when only an owner or an admin may call it (the others get 403).
 	AdminOnly bool
+	// NoViewer is true when a viewer may not call it (403).
+	NoViewer bool
 	// Scoped is true when the case names an environment or a project of the organization (a foreign id answers 404).
 	Scoped bool
 }
@@ -71,6 +75,12 @@ func (c ReadCase) Request() (path string, body any) {
 // adminOnly marks a case as one that only an owner or an admin may call.
 func adminOnly(c ReadCase) ReadCase {
 	c.AdminOnly = true
+	return c
+}
+
+// noViewer marks a case as one that a viewer may not call.
+func noViewer(c ReadCase) ReadCase {
+	c.NoViewer = true
 	return c
 }
 
@@ -165,6 +175,15 @@ func ReadCases(ids ReadIDs) []ReadCase {
 			map[string]string{"projectId": ids.ProjectID, "source": "doc://a"}),
 		get("listScoreConfigs", "/projects/{projectId}/score-configs", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listLlmConnections", "/projects/{projectId}/llm-connections", false, map[string]string{"projectId": ids.ProjectID}),
+		get("listEvaluators", "/projects/{projectId}/evaluators", true, map[string]string{"projectId": ids.ProjectID}),
+		get("listEvaluatorVersions", "/projects/{projectId}/evaluators/{evaluatorId}/versions", true,
+			map[string]string{"projectId": ids.ProjectID, "evaluatorId": ids.EvaluatorID}),
+		noViewer(get("listEvaluatorRuns", "/projects/{projectId}/environments/{environmentId}/evaluator-runs", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID))),
+		noViewer(get("getEvaluatorRun", "/projects/{projectId}/environments/{environmentId}/evaluator-runs/{runId}", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "runId", ids.EvalRunID))),
+		noViewer(get("listEvaluatorRunItems", "/projects/{projectId}/environments/{environmentId}/evaluator-runs/{runId}/items", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "runId", ids.EvalRunID))),
 		get("listScores", "/projects/{projectId}/environments/{environmentId}/scores", true,
 			readArgs(ids.Env, "projectId", ids.ProjectID, "from", scoreFrom, "to", scoreTo)),
 		get("getScoreSummary", "/projects/{projectId}/environments/{environmentId}/scores/summary", true,
@@ -222,7 +241,12 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	// a verification that ended, for the reads of verifications: it ends before any test takes a snapshot
 	started := DecodeVerification(t, StartVerification(t, s, owner, chunkEnv.EnvironmentID), http.StatusAccepted)
 	verification, _ := WaitVerification(t, s, owner, chunkEnv.EnvironmentID, started.ID)
+	// a run that ended, and its evaluator, so that the evaluator and run reads answer rows
+	judge := NewJudge(t, s, owner, chunkEnv, NewFakeModel(t, nil))
+	run := judge.Launch(t, map[string]any{"from": rangeFrom, "to": rangeTo}, 1)
+	judge.Wait(t, run.ID, 2*time.Minute)
 	return ReadIDs{
+		EvaluatorID: judge.EvaluatorID, EvalRunID: run.ID,
 		ProjectID: chunkEnv.ProjectID, Env: chunkEnv.EnvironmentID, RecordEnv: recordEnv.EnvironmentID,
 		ActionEnv: actionEnv.EnvironmentID, ConversationRef: alice.Ref, TurnRef: ScenarioTraceID(chunkT2.n) + "-" + ScenarioSpanID(chunkT2.n, 1),
 		TraceRef: trace.TraceRef, RunRef: nightly.Ref,

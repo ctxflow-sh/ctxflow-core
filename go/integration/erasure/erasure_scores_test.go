@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
@@ -40,13 +41,18 @@ type scoreErasure struct {
 
 // TestEndUserErasureScores checks what the erasure of an end user does with scores.
 func TestEndUserErasureScores(t *testing.T) {
-	f := startEraseSuite(t)
+	f := startEraseSuite(t, harness.PrivateModels())
 	t.Run("hides the scores while pending, brings them back on cancel and deletes them after the grace period", f.scoreErasure)
 	t.Run("accepts a user known only as the author of a score, and no user that nothing names", f.authorOnly)
 }
 
 func endUserScore(trace int, field, author string, number float64) map[string]any {
 	return harness.ScoreEntry(harness.TraceOf(trace), field, map[string]any{"number": number, "author": author})
+}
+
+// answered are the attributes of an agent turn of user that also has an answer.
+func answered(user, conv string) []harness.KeyValue {
+	return append(agentAttributes(user, conv), harness.Attribute("output.value", "answer to "+user))
 }
 
 func apiScore(trace int, field, author string, number float64) map[string]any {
@@ -73,8 +79,8 @@ func (c *scoreErasure) seed(t *testing.T) {
 	t.Helper()
 	for _, tenant := range append([]harness.Tenant{c.prod}, c.neighbours...) {
 		harness.IngestAll(t, c.s, tenant.Secret,
-			c.traceBody("erase-scores", "it.erasure.scores", scoredUserTrace, traceSpan{n: 1, attrs: agentAttributes(c.user, "sc-conv")}),
-			c.traceBody("erase-scores", "it.erasure.scores", scoredOtherTrace, traceSpan{n: 1, attrs: agentAttributes(c.other, "sc-conv-other")}))
+			c.traceBody("erase-scores", "it.erasure.scores", scoredUserTrace, traceSpan{n: 1, attrs: answered(c.user, "sc-conv")}),
+			c.traceBody("erase-scores", "it.erasure.scores", scoredOtherTrace, traceSpan{n: 1, attrs: answered(c.other, "sc-conv-other")}))
 	}
 	for _, tenant := range append([]harness.Tenant{c.prod}, c.neighbours...) {
 		for _, value := range []float64{0.1, 0.9} { // the second write replaces the first
@@ -101,13 +107,27 @@ func (c *scoreErasure) seed(t *testing.T) {
 		endUserScore(scoredSharedTrace, "rating", c.user, 0.1),
 		apiScore(scoredSharedTrace, "quality", c.user, 0.1),
 		endUserScore(scoredSharedTrace, "rating", c.other, 0.1))
+	c.judge(t)
 	// Scores of a team member and of a judge on the trace of another user stay.
 	harness.API(t, c.s, c.owner, http.MethodPost, harness.ProjectsPath+"/"+c.prod.ProjectID+"/environments/"+c.prod.EnvironmentID+"/scores",
 		map[string]any{"traceId": harness.TraceOf(scoredOtherTrace), "scores": []any{map[string]any{"field": "quality", "number": 0.6}}}).
 		RequireStatus(t, http.StatusOK)
-	// SQL on purpose: no route writes a score of source judge.
+	// SQL on purpose: a run scores one field with one author; this adds a judge score beside every human score.
 	harness.Exec(t, `insert into score select (jsonb_populate_record(s, jsonb_build_object('id', gen_random_uuid(), 'source', 'judge',
 		'author_key', 'judge-' || $2))).* from score s where s.environment_id = $1 and s.source = 'human'`, c.prod.EnvironmentID, c.suffix)
+}
+
+// judge runs the judge over the turns of prod, so that the trace of the user has a run item and a judge score.
+func (c *scoreErasure) judge(t *testing.T) {
+	t.Helper()
+	judge := harness.NewJudge(t, c.s, c.owner, c.prod, harness.NewFakeModel(t, nil))
+	run := judge.Launch(t, map[string]any{}, 2)
+	harness.Equal(t, "scored turns of the run", judge.Wait(t, run.ID, 2*time.Minute).Scored, 2)
+	harness.Find(t, harness.ScoreRows(t, c.prod), "judge score of the trace of the user", func(r harness.ScoreRow) bool {
+		return r.Source == "judge" && r.TraceID == harness.TraceOf(scoredUserTrace)
+	})
+	harness.Equal(t, "run items of the trace of the user",
+		traceRows(t, "evaluator_run_item", c.prod.EnvironmentID, harness.TraceOf(scoredUserTrace)), 1)
 }
 
 // goes says whether the erasure of the user takes a row of the project.
@@ -342,7 +362,7 @@ func (c *scoreErasure) eraseForGood(t *testing.T) {
 	// a late arrival: a score on a trace that only then arrives and names the user
 	harness.SendScores(t, c.s, c.prod.Secret, apiScore(scoredLateTrace, "late", "", 0.5))
 	harness.IngestAll(t, c.s, c.prod.Secret,
-		c.traceBody("erase-scores", "it.erasure.scores", scoredLateTrace, traceSpan{n: 1, attrs: agentAttributes(c.user, "sc-conv")}))
+		c.traceBody("erase-scores", "it.erasure.scores", scoredLateTrace, traceSpan{n: 1, attrs: answered(c.user, "sc-conv")}))
 	c.assertHidden(t)
 
 	going, staying := 0, map[string][]harness.ScoreRow{}
