@@ -1,5 +1,5 @@
-ref: feature/0.8-retrieval-indice
-sha: 1f514dd529d1a8df97242cd80620282b822f6fa5
+ref: HEAD
+sha: 7f6783f3cc40e87c725d9a332359f10a89c0004c
 semconv: 0.7.1a0
-content: sha256:0569d7510c11d21472db09c9319f5aa5c0b58964fdbc36387d1768488e6122df
+content: sha256:5f8576557028438567806b29da7780e776eb27cb2f4c3955b1f41cffbf1f639b
 repo: ctxflow-sh/ctxflow-edge
