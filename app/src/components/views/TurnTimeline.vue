@@ -278,6 +278,7 @@ const highEvidenceIds = computed(
       <h2 id="turn-tools" class="mb-2 px-3.5 text-sm font-medium">Tools</h2>
       <PlainUnavailable
         v-if="missing.tools.length > 0"
+        class="mx-3.5"
         text="Tool calls are not measured here. It needs the tool spans of the agent."
         label="tool calls"
         testid="unavailable-tools"
@@ -289,12 +290,12 @@ const highEvidenceIds = computed(
         :default-open="openCall ?? null"
         :texts="callRowTexts()"
       />
-      <PlainUnavailable v-else testid="turn-tools-none">
+      <PlainUnavailable v-else class="mx-3.5" testid="turn-tools-none">
         No tool spans in this turn.
         <br />
         If the agent called a tool, its library did not send a span for it.
         <a
-          :href="DOCS.agentTurns"
+          :href="DOCS.agentTurnsTools"
           target="_blank"
           rel="noopener noreferrer"
           class="text-primary underline underline-offset-2"

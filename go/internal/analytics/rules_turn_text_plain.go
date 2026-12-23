@@ -27,6 +27,61 @@ type chatMessage struct {
 	text string
 	// result is set when the message carries the result of a tool.
 	result bool
+	// calls is one line per tool call the message requests, in the documented shapes: an OTel GenAI `tool_call` part, or a
+	// chat `tool_calls` entry.
+	calls []string
+}
+
+// answer is the text of a message, or, when it has none, its tool calls one per line.
+func (m chatMessage) answer() string {
+	if text := strings.TrimSpace(m.text); text != "" {
+		return text
+	}
+	return strings.Join(m.calls, "\n")
+}
+
+// callLine is the line of one requested tool call. The arguments are compact JSON; a JSON-encoded string is decoded first.
+func callLine(name string, args any) string {
+	if s, ok := args.(string); ok {
+		var decoded any
+		if json.Unmarshal([]byte(s), &decoded) == nil {
+			args = decoded
+		}
+	}
+	var buf strings.Builder
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(args) != nil {
+		return ""
+	}
+	return "Tool call requested: " + name + " " + strings.TrimSpace(buf.String())
+}
+
+// toolCalls reads the tool calls of a message: `tool_call` parts (OTel GenAI) and `tool_calls` (chat). Entries of any
+// other shape are not calls.
+func toolCalls(m map[string]any, content any) []string {
+	var out []string
+	if list, ok := content.([]any); ok {
+		for _, e := range list {
+			p, _ := e.(map[string]any)
+			name, hasName := p["name"].(string)
+			args, hasArgs := p["arguments"]
+			if p["type"] == "tool_call" && hasName && hasArgs {
+				out = append(out, callLine(name, args))
+			}
+		}
+	}
+	list, _ := m["tool_calls"].([]any)
+	for _, e := range list {
+		c, _ := e.(map[string]any)
+		fn, _ := c["function"].(map[string]any)
+		name, hasName := fn["name"].(string)
+		args, hasArgs := fn["arguments"]
+		if hasName && hasArgs {
+			out = append(out, callLine(name, args))
+		}
+	}
+	return out
 }
 
 // normalizeRole is a role in lower case. No aliases: the roles are user, assistant, system and tool.
@@ -106,7 +161,7 @@ func messageList(list []any) ([]chatMessage, bool) {
 		if !ok {
 			return nil, false
 		}
-		out = append(out, chatMessage{role: normalizeRole(role), text: text, result: hasResultPart(content)})
+		out = append(out, chatMessage{role: normalizeRole(role), text: text, result: hasResultPart(content), calls: toolCalls(m, content)})
 	}
 	return out, len(out) > 0
 }
@@ -219,7 +274,7 @@ func partText(p map[string]any, format contentFormat) (string, bool) {
 // lastText is the trimmed text of the last message that match accepts and that has text.
 func lastText(msgs []chatMessage, match func(role string) bool) (string, bool) {
 	for _, m := range slices.Backward(msgs) {
-		if text := strings.TrimSpace(m.text); text != "" && match(m.role) {
+		if text := m.answer(); text != "" && match(m.role) {
 			return text, true
 		}
 	}
