@@ -21,6 +21,7 @@ import { useTurnDetail } from "@/composables/useTurnDetail";
 import { useTurnSelection } from "@/composables/useTurnSelection";
 import { isAbort } from "@/lib/errors";
 import QueryState from "@/components/app/QueryState.vue";
+import SendToQueue from "@/components/queues/SendToQueue.vue";
 import TurnConversationHeader from "@/components/views/TurnConversationHeader.vue";
 import ResizableDock from "@/components/views/ResizableDock.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
@@ -226,6 +227,15 @@ const itemName = computed(() => {
         >
           <ChevronLeft class="size-4" /> Conversations
         </RouterLink>
+        <span class="ml-auto">
+          <SendToQueue
+            :key="turn.traceId"
+            :project-id="view.projectId"
+            :environment-id="view.environmentId"
+            :selection="() => ({ traceIds: [turn?.traceId ?? ''] })"
+            what="this turn"
+          />
+        </span>
       </div>
       <TurnConversationHeader :turn="turn" />
       <slot name="after-header" />

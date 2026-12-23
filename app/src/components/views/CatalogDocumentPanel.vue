@@ -17,7 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import PanelHeader from "@/components/views/PanelHeader.vue";
-import type { CatalogDoc } from "@/lib/catalog-doc";
+import { documentConversationsTo, type CatalogDoc } from "@/lib/catalog-doc";
 import {
   CARD_BODY,
   CARD_CELL,
@@ -39,6 +39,8 @@ const props = defineProps<{
   error?: string | null;
   /** Conversations list of the environment: the count opens it as `?document=`. */
   conversationsPath: string;
+  /** The range params of the URL: the list opens on the same range. */
+  range: Record<string, string>;
 }>();
 defineEmits<{ moreChunks: []; retry: [] }>();
 
@@ -46,10 +48,11 @@ defineEmits<{ moreChunks: []; retry: [] }>();
 const conversations = (): RouteLocationRaw | null =>
   props.doc.sourceId === null
     ? null
-    : {
-        path: props.conversationsPath,
-        query: { document: props.doc.sourceId },
-      };
+    : documentConversationsTo(
+        props.conversationsPath,
+        props.doc.sourceId,
+        props.range,
+      );
 </script>
 
 <template>

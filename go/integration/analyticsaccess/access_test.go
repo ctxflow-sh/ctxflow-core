@@ -25,7 +25,8 @@ type accessSuite struct {
 // placeholderIDs are ids for the tables of cases that are built before the world exists and only use names and flags.
 var placeholderIDs = harness.ReadIDs{
 	ProjectID: "p", Env: "e", RecordEnv: "e", ActionEnv: "e", ConversationRef: "c", TurnRef: "t",
-	TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v",
+	TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v", QueueID: "q",
+	ConnectionID: "cn", EvaluatorID: "ev", EvalRunID: "er",
 }
 
 // notRead are the GET operations of the API that the read cases leave to the blocks that own them.
@@ -51,6 +52,9 @@ var adminCredentials = []string{"cookie:owner", "cookie:admin", "service-key:adm
 
 // mayCall reports whether the credential may call the case.
 func mayCall(name string, c harness.ReadCase) bool {
+	if c.NoViewer && strings.HasSuffix(name, ":viewer") {
+		return false
+	}
 	return !c.AdminOnly || slices.Contains(adminCredentials, name)
 }
 
@@ -96,13 +100,14 @@ func (a *accessSuite) call(t *testing.T, cred harness.Credential, c harness.Read
 
 func newAccessSuite(t *testing.T) *accessSuite {
 	t.Helper()
-	a := &accessSuite{s: harness.StartServer(t)}
+	a := &accessSuite{s: harness.StartServer(t, harness.PrivateModels())}
 	a.w = harness.SeedWorld(t, a.s)
 	a.ids = harness.SeedReadWorld(t, a.s, a.w)
 	b := a.w.B.Tenant
 	a.other = harness.ReadIDs{
 		ProjectID: b.ProjectID, Env: b.EnvironmentID, RecordEnv: b.EnvironmentID, ActionEnv: b.EnvironmentID,
-		ConversationRef: "unknown-conversation", TurnRef: "unknown-turn", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "unknown-run", VerificationID: "unknown-verification",
+		ConversationRef: "unknown-conversation", TurnRef: "unknown-turn", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "unknown-run", VerificationID: "unknown-verification", QueueID: "unknown-queue",
+		ConnectionID: "unknown-connection", EvaluatorID: "unknown-evaluator", EvalRunID: "unknown-run",
 	}
 	a.owner = a.w.A.As(harness.RoleOwner)
 	return a
@@ -122,7 +127,7 @@ func TestReadAccess(t *testing.T) {
 			t.Parallel()
 			eachOperation(t, operations(allOperations), a.answers401)
 		})
-		t.Run("changes no row of either organization (but the verify usage counter) when every read is called by every credential", a.readsChangeNothing)
+		t.Run("changes no row of either organization (but the verify and model list usage counters) when every read is called by every credential", a.readsChangeNothing)
 	})
 	t.Run("read procedures: another organization's ids", func(t *testing.T) {
 		scoped := operations(func(c harness.ReadCase) bool { return c.Scoped })
@@ -199,8 +204,8 @@ func (a *accessSuite) readsChangeNothing(t *testing.T) {
 	beforeA := harness.SnapshotTenant(t, a.w.A.Tenant.TenantID)
 	beforeB := harness.SnapshotTenant(t, a.w.B.Tenant.TenantID)
 	otherCounters := a.otherCounters(t)
-	verifiesBefore := a.verifiesToday(t)
-	ran := 0
+	verifiesBefore, listsBefore := a.usedToday(t, verifyLimit), a.usedToday(t, modelListLimit)
+	ran, listed := 0, 0
 	for _, op := range operations(allOperations) {
 		c := caseOf(t, op, a.ids)
 		for _, nc := range harness.APICredentials(a.w.A) {
@@ -208,37 +213,51 @@ func (a *accessSuite) readsChangeNothing(t *testing.T) {
 			if op == verifyOperation && (r.Status == http.StatusOK || r.Status == http.StatusServiceUnavailable) {
 				ran++
 			}
+			if op == modelListOperation && r.Status == http.StatusOK {
+				listed++
+			}
 		}
 	}
 	// A verification that runs uses one unit of verify.per_day: that counter is the only row that may change, and only
 	// when a verify ran (other tests of the suite may verify too, so the count is a lower bound).
+	// A read of the models of a connection asks the provider, and uses one unit of model_lists.per_day.
 	allowed := []string{}
-	if ran > 0 {
+	if ran+listed > 0 {
 		allowed = []string{"limit_counter"}
-		if got := a.verifiesToday(t); got < verifiesBefore+ran {
-			t.Errorf("verify.per_day went from %d to %d after %d verifications", verifiesBefore, got, ran)
-		}
+	}
+	if got := a.usedToday(t, verifyLimit); got < verifiesBefore+ran {
+		t.Errorf("verify.per_day went from %d to %d after %d verifications", verifiesBefore, got, ran)
+	}
+	// other cases of the suite list the models too, so each count is a lower bound
+	if got := a.usedToday(t, modelListLimit); got < listsBefore+listed {
+		t.Errorf("model_lists.per_day went from %d to %d after %d model lists", listsBefore, got, listed)
 	}
 	harness.Equal(t, "tables of organization A changed by the reads", harness.ChangedTables(beforeA, harness.SnapshotTenant(t, a.w.A.Tenant.TenantID)), allowed)
 	harness.Equal(t, "other counters of organization A", a.otherCounters(t), otherCounters)
 	harness.AssertUnchanged(t, a.w.B.Tenant.TenantID, beforeB)
 }
 
-// verifyOperation is the read that runs a chain verification, which uses a unit of the daily verify limit.
-const verifyOperation = "verifyEvidenceChain"
+// verifyOperation is the read that runs a chain verification, and modelListOperation the one that asks a provider for
+// its models: each one uses a unit of a daily limit.
+const (
+	verifyOperation    = "verifyEvidenceChain"
+	verifyLimit        = "verify.per_day"
+	modelListOperation = "listLlmConnectionModels"
+	modelListLimit     = "model_lists.per_day"
+)
 
-// verifiesToday is the verify.per_day count of organization A for today (UTC).
-func (a *accessSuite) verifiesToday(t *testing.T) int {
+// usedToday is the count of a daily limit of organization A for today (UTC).
+func (a *accessSuite) usedToday(t *testing.T, limit string) int {
 	t.Helper()
 	return harness.Rows[int](t, `select coalesce(sum(used), 0)::int from limit_counter
-		where tenant_id = $1 and name = 'verify.per_day' and period = (now() at time zone 'utc')::date`, a.w.A.Tenant.TenantID)[0]
+		where tenant_id = $1 and name = $2 and period = (now() at time zone 'utc')::date`, a.w.A.Tenant.TenantID, limit)[0]
 }
 
-// otherCounters are the limit counters of organization A that are not verify.per_day, as name, period and used.
+// otherCounters are the limit counters of organization A that no read uses, as name, period and used.
 func (a *accessSuite) otherCounters(t *testing.T) []string {
 	t.Helper()
 	return harness.Rows[string](t, `select name || '/' || period::text || '/' || used::text from limit_counter
-		where tenant_id = $1 and name <> 'verify.per_day' order by 1`, a.w.A.Tenant.TenantID)
+		where tenant_id = $1 and name <> all($2) order by 1`, a.w.A.Tenant.TenantID, []string{verifyLimit, modelListLimit})
 }
 
 func (a *accessSuite) foreignIDs(t *testing.T, op string) {

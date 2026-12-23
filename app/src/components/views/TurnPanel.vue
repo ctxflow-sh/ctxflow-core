@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * What the multifunction panel under a turn shows for the selected tab: the timeline of the turn's
- * spans, the lineage (provenance chain) of the selected item, or the detail of the selected span.
+ * spans, the lineage (provenance chain) of the selected item or the detail of the selected span.
  * The spans come from the turn's trace and are read only for the tabs that need them.
  */
 import { useQuery } from "@tanstack/vue-query";
@@ -42,7 +42,9 @@ const emit = defineEmits<{
 }>();
 
 const pathOf = useEnvPathOf();
-const needsSpans = computed(() => props.panel !== "lineage");
+const needsSpans = computed(
+  () => props.panel === "timeline" || props.panel === "detail",
+);
 const trace = useQuery(
   computed(() => ({
     ...getTraceOptions({

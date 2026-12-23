@@ -109,7 +109,7 @@ export const IGNORED_ATTRIBUTES_DAYS = 7;
 export function noIgnoredAttributes() {
   return {
     total: 0,
-    byReason: { unknown_key: 0, over_limit: 0 },
+    byReason: { unknown_key: 0, over_limit: 0, unusable_evaluation: 0 },
     topKeys: [],
     lastSeen: null,
   };

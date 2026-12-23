@@ -16,6 +16,9 @@ const (
 	// maxEvents and maxLinks are the most span events, and links, in one request.
 	maxEvents = 200_000
 	maxLinks  = 200_000
+	// maxScores is the most scores one request gives by its evaluation events: they are written in the append
+	// transaction, so more would hold up the other requests of the environment.
+	maxScores = 1_000
 	// maxAttributes is the most attribute entries (all levels, all lists) in one request.
 	maxAttributes = 200_000
 	// maxResourceScopes is the most resourceSpans plus scopeSpans (and resource and scope headers) in one request.
@@ -40,17 +43,19 @@ type Limits struct {
 	// MaxEvents and MaxLinks are the most span events, and links, in one request.
 	MaxEvents int
 	MaxLinks  int
+	// MaxScores is the most scores the evaluation events of a request give; the ones over it are counted as ignored.
+	MaxScores int
 	// MaxElements is the most raw elements (messages and containers) in one request.
 	MaxElements int
 }
 
 // DefaultLimits are the limits with nothing configured.
 func DefaultLimits() Limits {
-	return Limits{MaxBodyBytes: defaultMaxBodyBytes, MaxEvents: maxEvents, MaxLinks: maxLinks, MaxElements: maxRawElements}
+	return Limits{MaxBodyBytes: defaultMaxBodyBytes, MaxEvents: maxEvents, MaxLinks: maxLinks, MaxScores: maxScores, MaxElements: maxRawElements}
 }
 
-// ParseLimits reads CTXFLOW_INGEST_MAX_BODY_BYTES, _MAX_EVENTS, _MAX_LINKS and _MAX_ELEMENTS. An unset or empty one
-// keeps the default; the events, links and elements may only be lowered. A value that is not a whole number in range
+// ParseLimits reads CTXFLOW_INGEST_MAX_BODY_BYTES, _MAX_EVENTS, _MAX_LINKS, _MAX_SCORES and _MAX_ELEMENTS. An unset or empty one
+// keeps the default; the events, links, scores and elements may only be lowered. A value that is not a whole number in range
 // is an error that names it, so a mistyped limit never becomes another.
 func ParseLimits(getenv func(string) string) (Limits, error) {
 	l := DefaultLimits()
@@ -71,6 +76,7 @@ func ParseLimits(getenv func(string) string) (Limits, error) {
 	l.MaxBodyBytes = read("CTXFLOW_INGEST_MAX_BODY_BYTES", defaultMaxBodyBytes, math.MaxInt64)
 	l.MaxEvents = int(read("CTXFLOW_INGEST_MAX_EVENTS", maxEvents, maxEvents))
 	l.MaxLinks = int(read("CTXFLOW_INGEST_MAX_LINKS", maxLinks, maxLinks))
+	l.MaxScores = int(read("CTXFLOW_INGEST_MAX_SCORES", maxScores, maxScores))
 	l.MaxElements = int(read("CTXFLOW_INGEST_MAX_ELEMENTS", maxRawElements, maxRawElements))
 	if len(errs) > 0 {
 		return Limits{}, fmt.Errorf("%s", strings.Join(errs, "\n"))

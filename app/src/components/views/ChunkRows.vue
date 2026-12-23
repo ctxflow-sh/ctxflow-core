@@ -16,7 +16,7 @@ import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
 import {
-  isUnidentified,
+  inChain,
   itemKeyOf,
   sourceMoved,
   type ChunkRow,
@@ -45,11 +45,6 @@ const props = defineProps<{
   discarded?: boolean;
 }>();
 const emit = defineEmits<{ chain: [row: Row] }>();
-
-/** An item with no id of its own and no text hash, or a resource (no artifact), is not in the chain (I2). */
-function chainless(r: ChunkRow): boolean {
-  return isUnidentified(r.item) || r.item.kind === "resource";
-}
 
 /** The texts of the call of a chunk row, as a list of none or one; a record shows no text. */
 function chunkTextsOf(r: Row): TextsOf<Map<number, TextValue>>[] {
@@ -379,7 +374,7 @@ watch(
         <p v-if="chainable(r)" class="text-xs" data-testid="chunk-chain">
           <span class="mr-1.5 text-muted-foreground">Chain</span>
           <span
-            v-if="chainless(r)"
+            v-if="!inChain(r.item)"
             class="text-muted-foreground"
             data-testid="chunk-chain-none"
             >{{

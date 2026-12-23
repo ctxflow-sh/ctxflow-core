@@ -179,6 +179,17 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   All in the same transaction, so a process that dies loses nothing and repeats nothing. `platform/db` makes that possible:
   `Pool.SQL` is a `database/sql` view of the pool for gue, and `Capture` gives the tenant handles on the transaction gue
   began (`db/queue.go`).
+- **A step that waits on an external service** declares `External` (prepare, work, save) in place of `Step`, so that no
+  transaction or connection is held while it waits: gue's own transaction would otherwise stay idle for the whole call.
+  `prepare` commits with a _claim_: the current queue row is replaced by one due at the step timeout plus ten seconds,
+  and `heartbeat_at` identifies the claim. `work` runs after that commit and renews `heartbeat_at` while it runs. `save`
+  is one transaction that deletes the claim row, locks the execution and writes only when both are still the claim's
+  (`heartbeat_at` as this process wrote it, a commit that reported an error included); otherwise it rolls back. A process
+  that stops in between leaves the row, and the step runs again from the same cursor (an orderly shutdown makes it due at
+  once). While a claim row is pending, a process that looked at the queue keeps a timer for its expiry, so the step needs
+  no activity to come back. The claim row counts one failure outside the step, so work that never reaches its save
+  stops after eight tries. What `prepare` wrote stays committed, and external calls may be repeated. One worker takes the
+  steps of every kind, so a step stays short, external work included.
 - **Work runs on demand, never in the background by itself.** `Start` queues and kicks; `Runner.Boot` (server start)
   queues the first execution of each periodic kind and works the queue once; `Runner.Activity` is called with
   `trigger.Kick` on request activity and makes no query: it looks at an in-memory "a step may be due at T" mark that
@@ -247,6 +258,22 @@ project.text_retention_days)`. A reader shows a row past it as expired (the stat
   again.
 - **Deleted environments, projects and organizations** are hidden by the row policies (RLS hides the `environment` row,
   not the rows under it: a read that spans a whole project joins `environment` with `deleted_at IS NULL`).
+
+## Lock order
+
+Saving on an annotation queue locks the items first and then writes the scores of their traces. Everything that changes
+or deletes them in one transaction locks in that order: **annotation queues (by id), then queue items (by id when more
+than one is locked), then scores, then the turns of the evaluator runs** (a judge step writes its scores before it
+stores its turns).
+
+- A deletion that reaches several queues (ledger retention, erasure, purge) locks the queues first (`FOR KEY SHARE`, or
+  `FOR UPDATE` in a purge), then deletes the items, then the scores, in separate statements: two data-modifying
+  statements in one `WITH` have no defined order.
+- A change of several items of a queue (a whole conversation) locks the queue `FOR UPDATE`, then its items by id. It
+  waits for a deletion, a deletion waits for it, and two people never reserve the same turn.
+- A change of one item locks only that item: it takes nothing that comes before it in the order.
+- The requests, cancellations and closings of the end-user erasures of one project take an advisory lock of the project
+  before any row lock, so they go one after the other. It blocks neither the ingest nor the writers of scores.
 
 ## Account flows (`internal/auth`, `/api/v1/auth/*` and `/api/auth/*`)
 

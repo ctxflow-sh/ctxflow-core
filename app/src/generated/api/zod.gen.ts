@@ -202,9 +202,81 @@ export const zAnalyticsChainFreshness = z.object({
     unjudged: z.int()
 });
 
+export const zAnalyticsChatText = z.object({
+    bytes: z.int().nullable(),
+    cleaned: z.boolean(),
+    cut: z.boolean(),
+    keptBytes: z.int().optional(),
+    key: z.string().nullable(),
+    receivedAt: z.iso.datetime().nullable(),
+    state: z.enum([
+        'stored',
+        'truncated',
+        'expired',
+        'over_cap',
+        'not_received',
+        'not_shown',
+        'no_text'
+    ]),
+    text: z.string().nullable()
+});
+
+export const zAnalyticsChatChunk = z.object({
+    dataSource: z.string().nullable(),
+    itemRef: z.string(),
+    kind: z.string(),
+    rank: z.int(),
+    receivedAt: z.iso.datetime(),
+    score: z.number().nullable(),
+    sourceId: z.string().nullable(),
+    sourceName: z.string(),
+    spanRef: z.string(),
+    text: zAnalyticsChatText,
+    toolCallId: z.string()
+});
+
+export const zAnalyticsChatToolCall = z.object({
+    error: zAnalyticsChatText,
+    inTools: z.boolean(),
+    input: zAnalyticsChatText,
+    name: z.string(),
+    output: zAnalyticsChatText,
+    receivedAt: z.iso.datetime(),
+    spanRef: z.string(),
+    status: z.string().nullable(),
+    toolCallId: z.string()
+});
+
 export const zAnalyticsChunkWrites = z.object({
     deleted: z.int(),
     written: z.int()
+});
+
+export const zAnalyticsConversationScoreSource = z.object({
+    answers: z.int(),
+    average: z.number().nullable(),
+    dislikes: z.int(),
+    judges: z.int(),
+    likes: z.int(),
+    scores: z.int(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ])
+});
+
+export const zAnalyticsConversationScoreField = z.object({
+    differing: z.int(),
+    field: z.string(),
+    fieldId: z.string(),
+    sources: z.array(zAnalyticsConversationScoreSource),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
 });
 
 export const zAnalyticsConversationTopics = z.object({
@@ -643,12 +715,17 @@ export const zAnalyticsHealthRangeBody = z.object({
 export const zAnalyticsIgnoredAttributeKey = z.object({
     count: z.int(),
     key: z.string(),
-    reason: z.enum(['unknown_key', 'over_limit'])
+    reason: z.enum([
+        'unknown_key',
+        'over_limit',
+        'unusable_evaluation'
+    ])
 });
 
 export const zAnalyticsIgnoredByReason = z.object({
     over_limit: z.int(),
-    unknown_key: z.int()
+    unknown_key: z.int(),
+    unusable_evaluation: z.int()
 });
 
 export const zAnalyticsIgnoredAttributesSummary = z.object({
@@ -1627,6 +1704,7 @@ export const zAnalyticsStoppedSignalItem = z.object({
 
 export const zAnalyticsTextValue = z.object({
     bytes: z.int().nullable(),
+    keptBytes: z.int().optional(),
     key: z.string().nullable(),
     receivedAt: z.iso.datetime().nullable(),
     state: z.enum([
@@ -1635,7 +1713,8 @@ export const zAnalyticsTextValue = z.object({
         'expired',
         'over_cap',
         'not_received',
-        'not_shown'
+        'not_shown',
+        'no_text'
     ]),
     text: z.string().nullable()
 });
@@ -1769,6 +1848,7 @@ export const zAnalyticsTurnText = z.object({
     prompt: zAnalyticsTextValue,
     retentionDays: z.int(),
     storeText: z.boolean(),
+    thinking: zAnalyticsTextValue,
     toolCalls: z.array(zAnalyticsToolCallText),
     toolCallsTruncated: z.boolean()
 });
@@ -2275,6 +2355,10 @@ export const zDegradedError = z.object({
     status: z.literal(503)
 });
 
+export const zDeletedOutputBody = z.object({
+    deleted: z.int()
+});
+
 export const zDemoAgentOutputBody = z.object({
     chat: z.boolean(),
     enabled: z.boolean()
@@ -2411,6 +2495,7 @@ export const zEnvkeysNameBody = z.object({
 export const zErasureCountsBody = z.object({
     conversations: z.int().gte(0),
     environment: z.string(),
+    scores: z.int().gte(0),
     spans: z.int().gte(0),
     traces: z.int().gte(0),
     turns: z.int().gte(0)
@@ -2462,6 +2547,400 @@ export const zErasureSearchBody = z.object({
 
 export const zErasureUserBody = z.object({
     userId: z.string().min(1).max(1024)
+});
+
+export const zEvalsAddedTurnsBody = z.object({
+    added: z.int(),
+    alreadyThere: z.int(),
+    leftOut: z.int(),
+    more: z.boolean(),
+    nextCursor: z.string().nullable(),
+    queueFull: z.boolean()
+});
+
+export const zEvalsConversationFilterBody = z.object({
+    agent: z.string().max(1024).optional(),
+    dateMode: z.enum(['started', 'active']).optional(),
+    document: z.string().max(4096).optional(),
+    from: z.iso.datetime().optional(),
+    kind: z.enum([
+        'no_retrieval',
+        'tool_failed',
+        'retrieval_failed',
+        'stale_context'
+    ]).optional(),
+    to: z.iso.datetime().optional(),
+    user: z.string().max(256).optional()
+});
+
+export const zEvalsDefaultModelBody = z.object({
+    connectionId: z.string(),
+    model: z.string().max(200)
+});
+
+export const zEvalsFieldBody = z.object({
+    annotatable: z.boolean(),
+    appliesTo: z.enum(['answer', 'conversation']),
+    archivedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    description: z.string(),
+    id: z.string(),
+    name: z.string(),
+    position: z.int(),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
+export const zEvalsFieldPatchBody = z.object({
+    annotatable: z.boolean().optional(),
+    description: z.string().max(500).optional(),
+    position: z.int().gte(0).lte(1000000).optional()
+});
+
+export const zEvalsListedScoreBody = z.object({
+    author: z.string(),
+    authorName: z.string().nullable(),
+    comment: z.string().nullable(),
+    conversationRef: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    evaluatorRunId: z.string().optional(),
+    field: z.string(),
+    fieldId: z.string(),
+    id: z.string(),
+    itemRef: z.string().nullable(),
+    like: z.boolean().nullable(),
+    number: z.number().nullable(),
+    question: z.string().optional(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]),
+    spanId: z.string().nullable(),
+    supersededAt: z.iso.datetime().nullable(),
+    text: z.string().nullable(),
+    textExpired: z.boolean(),
+    traceId: z.string().nullable(),
+    traceRef: z.string().optional(),
+    turnRef: z.string().optional(),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
+export const zEvalsNewEvaluatorBody = z.object({
+    fieldId: z.string().min(1),
+    instructions: z.string().max(32768),
+    name: z.string()
+});
+
+export const zEvalsNewFieldBody = z.object({
+    annotatable: z.boolean().optional(),
+    appliesTo: z.enum(['answer', 'conversation']).optional(),
+    description: z.string().max(500).optional(),
+    name: z.string(),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
+export const zEvalsNewQueueBody = z.object({
+    fieldIds: z.array(z.string()).min(1).max(50),
+    name: z.string()
+});
+
+export const zEvalsNewScore = z.object({
+    comment: z.string().optional(),
+    field: z.string().optional(),
+    fieldId: z.string().optional(),
+    like: z.boolean().optional(),
+    number: z.number().optional(),
+    text: z.string().optional()
+});
+
+export const zCompleteInputBody = z.object({
+    scores: z.array(zEvalsNewScore).min(1).max(50)
+});
+
+export const zEvalsNewScoresBody = z.object({
+    author: z.string().max(256).optional(),
+    conversationRef: z.string().regex(/^[A-Za-z0-9_-]{22}$/).optional(),
+    itemRef: z.string().max(256).optional(),
+    scores: z.array(zEvalsNewScore).min(1).max(100),
+    spanId: z.string().regex(/^[0-9a-f]{16}$/).optional(),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/).optional()
+});
+
+export const zEvalsPreviewBody = z.object({
+    inputTokens: z.int(),
+    prompt: z.string().nullable(),
+    skipReason: z.string().nullable()
+});
+
+export const zEvalsPreviewRequestBody = z.object({
+    evaluatorId: z.string().min(1),
+    instructions: z.string().max(32768).optional(),
+    turnRef: z.string().min(1).max(128)
+});
+
+export const zEvalsPromptBody = z.object({
+    instructions: z.string().max(32768)
+});
+
+export const zEvalsPromptVersionBody = z.object({
+    createdAt: z.iso.datetime(),
+    createdBy: z.string().nullable(),
+    id: z.string(),
+    instructions: z.string(),
+    source: z.enum(['ctxflow', 'project']),
+    version: z.int()
+});
+
+export const zEvalsEvaluatorBody = z.object({
+    builtIn: z.boolean(),
+    defaultConnectionId: z.string().nullable(),
+    defaultModel: z.string().nullable(),
+    field: z.string(),
+    fieldArchived: z.boolean(),
+    fieldId: z.string().nullable(),
+    id: z.string(),
+    instructions: z.string(),
+    name: z.string(),
+    promptSource: z.enum(['ctxflow', 'project']),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ]),
+    version: zEvalsPromptVersionBody.optional()
+});
+
+export const zEvalsQueueCountsBody = z.object({
+    done: z.int(),
+    pending: z.int(),
+    skipped: z.int()
+});
+
+export const zEvalsQueueBody = z.object({
+    archivedAt: z.iso.datetime().nullable(),
+    counts: zEvalsQueueCountsBody,
+    createdAt: z.iso.datetime(),
+    fields: z.array(zEvalsFieldBody),
+    id: z.string(),
+    name: z.string()
+});
+
+export const zEvalsQueueItemBody = z.object({
+    claimedBy: z.string().nullable(),
+    claimedUntil: z.iso.datetime().nullable(),
+    completedAt: z.iso.datetime().nullable(),
+    completedBy: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    id: z.string(),
+    otherSources: z.array(z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ])).nullable(),
+    status: z.enum([
+        'pending',
+        'done',
+        'skipped'
+    ]),
+    traceId: z.string(),
+    traceRef: z.string()
+});
+
+export const zEvalsQueueConversationBody = z.object({
+    conversationRef: z.string().nullable(),
+    done: z.int(),
+    heldBy: z.string().nullable(),
+    id: z.string(),
+    pending: z.int(),
+    question: z.string().nullable(),
+    skipped: z.int(),
+    turns: z.array(zEvalsQueueItemBody)
+});
+
+export const zConversationsOutputBody = z.object({
+    done: z.int(),
+    items: z.array(zEvalsQueueConversationBody),
+    nextCursor: z.string().nullable(),
+    total: z.int()
+});
+
+export const zEvalsReasonCountBody = z.object({
+    count: z.int(),
+    reason: z.string(),
+    status: z.enum(['skipped', 'failed'])
+});
+
+export const zEvalsEstimateBody = z.object({
+    examined: z.int(),
+    inputTokens: z.int(),
+    matching: z.int(),
+    maxTurns: z.int(),
+    partial: z.boolean(),
+    skipped: z.array(zEvalsReasonCountBody),
+    turns: z.int()
+});
+
+export const zEvalsRunFilterBody = z.object({
+    agent: z.string().max(1024).optional(),
+    from: z.iso.datetime().optional(),
+    limit: z.int().gte(1).optional(),
+    onlyUnscored: z.boolean().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zEvalsEstimateRequestBody = z.object({
+    evaluatorId: z.string().min(1),
+    filter: zEvalsRunFilterBody
+});
+
+export const zEvalsNewRunBody = z.object({
+    connectionId: z.string().min(1),
+    evaluatorId: z.string().min(1),
+    expectedBaseUrl: z.string().max(2048).optional(),
+    expectedEvaluatorVersion: z.int().nullish(),
+    filter: zEvalsRunFilterBody,
+    model: z.string().min(1).max(200)
+});
+
+export const zEvalsRunFilterView = z.object({
+    agent: z.string().nullable(),
+    from: z.iso.datetime(),
+    limit: z.int(),
+    onlyUnscored: z.boolean(),
+    to: z.iso.datetime()
+});
+
+export const zEvalsRunBody = z.object({
+    connectionId: z.string().nullable(),
+    connectionName: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    evaluatorId: z.string(),
+    evaluatorName: z.string(),
+    failed: z.int(),
+    filter: zEvalsRunFilterView,
+    finishedAt: z.iso.datetime().nullable(),
+    id: z.string(),
+    inputTokens: z.int(),
+    model: z.string(),
+    outputTokens: z.int(),
+    pending: z.int(),
+    reasons: z.array(zEvalsReasonCountBody),
+    requestedBy: z.string().nullable(),
+    scored: z.int(),
+    skipped: z.int(),
+    status: z.enum([
+        'queued',
+        'running',
+        'completed',
+        'cancelled',
+        'failed'
+    ]),
+    stopReason: z.string().nullable(),
+    total: z.int(),
+    version: zEvalsPromptVersionBody
+});
+
+export const zEvalsRunItemBody = z.object({
+    attempts: z.int(),
+    inputTokens: z.int(),
+    outputTokens: z.int(),
+    reason: z.string().nullable(),
+    status: z.enum([
+        'pending',
+        'running',
+        'scored',
+        'skipped',
+        'failed'
+    ]),
+    traceId: z.string()
+});
+
+export const zEvalsRunItemPageBody = z.object({
+    items: z.array(zEvalsRunItemBody),
+    nextCursor: z.string().nullable()
+});
+
+export const zEvalsRunPageBody = z.object({
+    items: z.array(zEvalsRunBody),
+    nextCursor: z.string().nullable()
+});
+
+export const zEvalsScoreDayBody = z.object({
+    average: z.number().nullable(),
+    count: z.int(),
+    day: z.iso.date()
+});
+
+export const zEvalsScoreFieldSummaryBody = z.object({
+    appliesTo: z.enum(['answer', 'conversation']),
+    archived: z.boolean(),
+    average: z.number().nullable(),
+    count: z.int(),
+    days: z.array(zEvalsScoreDayBody),
+    field: z.string(),
+    fieldId: z.string(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
+export const zEvalsScoreWindowBody = z.object({
+    from: z.iso.datetime().nullable(),
+    to: z.iso.datetime()
+});
+
+export const zEvalsScorePageBody = z.object({
+    items: z.array(zEvalsListedScoreBody),
+    nextCursor: z.string().nullable(),
+    window: zEvalsScoreWindowBody
+});
+
+export const zEvalsScoreSummaryBody = z.object({
+    items: z.array(zEvalsScoreFieldSummaryBody),
+    window: zEvalsScoreWindowBody
+});
+
+export const zEvalsTraceFilterBody = z.object({
+    from: z.iso.datetime().optional(),
+    q: z.string().max(200).optional(),
+    service: z.string().max(200).optional(),
+    status: z.enum([
+        'unset',
+        'ok',
+        'error'
+    ]).optional(),
+    to: z.iso.datetime().optional(),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/).optional()
+});
+
+export const zEvalsTurnSelectionBody = z.object({
+    conversationRef: z.string().max(200).optional(),
+    conversations: zEvalsConversationFilterBody.optional(),
+    cursor: z.string().max(2048).optional(),
+    traceIds: z.array(z.string()).min(1).max(500).optional(),
+    traces: zEvalsTraceFilterBody.optional()
 });
 
 export const zForbiddenError = z.object({
@@ -2557,6 +3036,11 @@ export const zInstanceUsageBody = z.object({
     resetsAt: z.iso.datetime(),
     spans: z.int().gte(0),
     warnAt: z.int().gt(0).nullable()
+});
+
+export const zItemsOutputBody = z.object({
+    items: z.array(zEvalsQueueItemBody),
+    nextCursor: z.string().nullable()
 });
 
 export const zLedgerEventBody = z.object({
@@ -2838,6 +3322,79 @@ export const zLimitExceededError = z.object({
     defined: z.literal(true),
     message: z.string().default('Limit reached'),
     status: z.literal(409)
+});
+
+export const zLlmconnectionsConnectionBody = z.object({
+    baseUrl: z.string(),
+    createdAt: z.iso.datetime(),
+    id: z.string(),
+    keyLast4: z.string(),
+    keyState: z.enum([
+        'set',
+        'none',
+        'needs_new_key'
+    ]),
+    lastUsedAt: z.iso.datetime().nullable(),
+    name: z.string(),
+    provider: z.enum([
+        'openai',
+        'anthropic',
+        'openai_compatible',
+        'anthropic_compatible'
+    ])
+});
+
+export const zLlmconnectionsConnectionPatchBody = z.object({
+    baseUrl: z.string().max(2048).optional(),
+    name: z.string().optional()
+});
+
+export const zLlmconnectionsModelBody = z.object({
+    id: z.string(),
+    name: z.string().nullable()
+});
+
+export const zLlmconnectionsModelsBody = z.object({
+    failure: z.enum([
+        'needs_new_key',
+        'key_rejected',
+        'rate_limited',
+        'timeout',
+        'refused_address',
+        'unavailable',
+        'rejected'
+    ]).nullable(),
+    models: z.array(zLlmconnectionsModelBody),
+    truncated: z.boolean()
+});
+
+export const zLlmconnectionsNewConnectionBody = z.object({
+    baseUrl: z.string().max(2048).optional(),
+    name: z.string(),
+    provider: z.enum([
+        'openai',
+        'anthropic',
+        'openai_compatible',
+        'anthropic_compatible'
+    ])
+});
+
+export const zLlmconnectionsTestBody = z.object({
+    failure: z.enum([
+        'needs_new_key',
+        'key_rejected',
+        'rate_limited',
+        'timeout',
+        'refused_address',
+        'unavailable',
+        'rejected'
+    ]).nullable(),
+    ok: z.boolean()
+});
+
+export const zNextOutputBody = z.object({
+    conversation: zEvalsQueueConversationBody.nullable(),
+    item: zEvalsQueueItemBody.nullable()
 });
 
 export const zNoActiveOrganizationError = z.object({
@@ -3236,6 +3793,109 @@ export const zRecordsWriteTurn = z.object({
     tool: z.string().nullable()
 });
 
+export const zRenameQueueInputBody = z.object({
+    name: z.string()
+});
+
+export const zScoreBody = z.object({
+    author: z.string(),
+    authorName: z.string().nullable(),
+    comment: z.string().nullable(),
+    conversationRef: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    evaluatorRunId: z.string().optional(),
+    field: z.string(),
+    fieldId: z.string(),
+    id: z.string(),
+    itemRef: z.string().nullable(),
+    like: z.boolean().nullable(),
+    number: z.number().nullable(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]),
+    spanId: z.string().nullable(),
+    supersededAt: z.iso.datetime().nullable(),
+    text: z.string().nullable(),
+    textExpired: z.boolean(),
+    traceId: z.string().nullable(),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
+export const zAnalyticsChatTurn = z.object({
+    answer: zAnalyticsChatText,
+    chunks: z.array(zAnalyticsChatChunk),
+    chunksTruncated: z.boolean(),
+    endedAt: z.iso.datetime().nullable(),
+    model: z.string().nullable(),
+    question: zAnalyticsChatText,
+    scores: z.array(zScoreBody),
+    scoresTruncated: z.boolean(),
+    seq: z.int(),
+    startedAt: z.iso.datetime().nullable(),
+    status: z.string().nullable(),
+    thinking: zAnalyticsChatText,
+    toolCalls: z.array(zAnalyticsChatToolCall),
+    toolCallsTruncated: z.boolean(),
+    traceId: z.string(),
+    traceRef: z.string(),
+    turnRef: z.string()
+});
+
+export const zAnalyticsChatBody = z.object({
+    agent: zAnalyticsAgentRef.nullable(),
+    conversationRef: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
+    prevCursor: z.string().min(1).nullable(),
+    principalRef: z.string().nullable(),
+    retentionDays: z.int(),
+    storeText: z.boolean(),
+    title: z.string().nullable(),
+    turnCount: z.int(),
+    turns: z.array(zAnalyticsChatTurn)
+});
+
+export const zAnalyticsConversationAnswer = z.object({
+    question: z.string(),
+    scores: z.array(zScoreBody),
+    scoresTruncated: z.boolean(),
+    seq: z.int(),
+    traceId: z.string(),
+    turnRef: z.string()
+});
+
+export const zAnalyticsConversationScoresBody = z.object({
+    agent: zAnalyticsAgentRef.nullable(),
+    conversationRef: z.string().nullable(),
+    fields: z.array(zAnalyticsConversationScoreField),
+    items: z.array(zAnalyticsConversationAnswer),
+    nextCursor: z.string().min(1).nullable(),
+    principalRef: z.string().nullable(),
+    scoredCount: z.int(),
+    startedAt: z.iso.datetime().nullable(),
+    stepScoreCount: z.int(),
+    stepScoreTurnRef: z.string().nullable(),
+    title: z.string().nullable(),
+    turnCount: z.int()
+});
+
+export const zCompletedOutputBody = z.object({
+    commentDropped: z.boolean(),
+    item: zEvalsQueueItemBody,
+    scores: z.array(zScoreBody)
+});
+
+export const zEvalsWrittenScoresBody = z.object({
+    commentDropped: z.boolean(),
+    scores: z.array(zScoreBody)
+});
+
 export const zSignupClosedData = z.object({
     code: z.literal('signup_closed')
 });
@@ -3258,6 +3918,11 @@ export const zSortWindowTooLongError = z.object({
     defined: z.literal(true),
     message: z.string().default('This sort needs a window of at most 1 day'),
     status: z.literal(400)
+});
+
+export const zTakenOutputBody = z.object({
+    conversation: zEvalsQueueConversationBody,
+    reserved: z.boolean()
 });
 
 export const zTraceIndexing = z.object({
@@ -3594,6 +4259,8 @@ export const zAnalyticsTurnDetailBody = z.object({
     ref: z.string(),
     retrievedComplete: z.boolean(),
     retrievedItems: z.int(),
+    scores: z.array(zScoreBody),
+    scoresTruncated: z.boolean(),
     selections: z.array(zAnalyticsSelectionBody),
     seq: z.int().nullable(),
     span: zTraceSpanLink,
@@ -3753,6 +4420,8 @@ export const zTraceDetail = z.object({
     links: zTraceLinks,
     missingParentCount: z.int(),
     observation: z.literal('observed'),
+    scores: z.array(zScoreBody),
+    scoresTruncated: z.boolean(),
     spans: z.array(zTraceSpanSummary),
     summary: zTraceSummary,
     truncated: z.boolean()
@@ -3847,6 +4516,24 @@ export const zVersioncheckStatusBody = z.object({
     outdated: z.boolean().nullable(),
     supported: z.boolean().nullable(),
     upgradeUrl: z.string()
+});
+
+export const zLlmconnectionsConnectionPatchBodyWritable = z.object({
+    apiKey: z.string().max(2048).optional(),
+    baseUrl: z.string().max(2048).optional(),
+    name: z.string().optional()
+});
+
+export const zLlmconnectionsNewConnectionBodyWritable = z.object({
+    apiKey: z.string().max(2048).optional(),
+    baseUrl: z.string().max(2048).optional(),
+    name: z.string(),
+    provider: z.enum([
+        'openai',
+        'anthropic',
+        'openai_compatible',
+        'anthropic_compatible'
+    ])
 });
 
 export const zGetAccountDeleteImpactResponse = zOrganizationsAccountDeleteImpactBody;
@@ -4104,6 +4791,35 @@ export const zVerifyEvidenceChainPath = z.object({
 
 export const zVerifyEvidenceChainResponse = zLedgerVerifyBody;
 
+export const zGetChatPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetChatQuery = z.object({
+    conversationRef: z.string().min(1).max(128).optional(),
+    turnRef: z.string().min(1).max(128).optional(),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+    limit: z.int().gte(1).lte(50).optional().default(20),
+    cursor: z.string().min(1).max(232).optional(),
+    ownScores: z.boolean().optional()
+});
+
+export const zGetChatResponse = zAnalyticsChatBody;
+
+export const zGetConversationScoresPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetConversationScoresQuery = z.object({
+    conversationRef: z.string().min(1).max(128).optional(),
+    turnRef: z.string().min(1).max(128).optional(),
+    scoredOnly: z.boolean().optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50),
+    cursor: z.string().min(1).max(232).optional()
+});
+
+export const zGetConversationScoresResponse = zAnalyticsConversationScoresBody;
+
 export const zListConversationsPath = z.object({
     environmentId: z.string().min(1)
 });
@@ -4121,6 +4837,15 @@ export const zListConversationsQuery = z.object({
         'retrieval_failed',
         'stale_context'
     ]).optional(),
+    scoreFieldId: z.string().min(1).max(256).optional(),
+    scoreSource: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]).optional(),
+    scoreMin: z.number().gte(0).lte(1).optional(),
+    scoreMax: z.number().gte(0).lte(1).optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
     cursor: z.string().min(1).max(232).optional()
 });
@@ -4137,7 +4862,16 @@ export const zGetConversationIssueCountsQuery = z.object({
     agent: z.string().min(1).max(1024).optional(),
     user: z.string().min(1).max(256).optional(),
     dateMode: z.enum(['started', 'active']).optional().default('started'),
-    document: z.string().min(1).max(4096).optional()
+    document: z.string().min(1).max(4096).optional(),
+    scoreFieldId: z.string().min(1).max(256).optional(),
+    scoreSource: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]).optional(),
+    scoreMin: z.number().gte(0).lte(1).optional(),
+    scoreMax: z.number().gte(0).lte(1).optional()
 });
 
 export const zGetConversationIssueCountsResponse = zAnalyticsIssueCounts;
@@ -4148,6 +4882,15 @@ export const zListConversationTurnsPath = z.object({
 });
 
 export const zListConversationTurnsQuery = z.object({
+    scoreFieldId: z.string().min(1).max(256).optional(),
+    scoreSource: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]).optional(),
+    scoreMin: z.number().gte(0).lte(1).optional(),
+    scoreMax: z.number().gte(0).lte(1).optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
     cursor: z.string().min(1).max(232).optional()
 });
@@ -4570,6 +5313,15 @@ export const zListTracesQuery = z.object({
     traceId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
     cursor: z.string().min(1).max(2000).optional(),
     limit: z.int().gte(1).lte(100).optional().default(25),
+    scoreFieldId: z.string().min(1).max(256).optional(),
+    scoreSource: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]).optional(),
+    scoreMin: z.number().gte(0).lte(1).optional(),
+    scoreMax: z.number().gte(0).lte(1).optional(),
     sort: z.enum([
         'newest',
         'oldest',
@@ -4620,6 +5372,10 @@ export const zGetTurnNeighboursResponse = z.array(zAnalyticsTurnSummary);
 export const zGetTurnTextPath = z.object({
     environmentId: z.string().min(1),
     turnRef: z.string().min(1).max(128)
+});
+
+export const zGetTurnTextQuery = z.object({
+    original: z.boolean().optional()
 });
 
 export const zGetTurnTextResponse = zAnalyticsTurnText;
@@ -4749,7 +5505,8 @@ export const zListCatalogDocumentsQuery = z.object({
     from: z.iso.datetime().optional(),
     to: z.iso.datetime().optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(232).optional()
+    cursor: z.string().min(1).max(232).optional(),
+    source: z.string().min(1).max(4096).optional()
 });
 
 export const zListCatalogDocumentsResponse = zAnalyticsCatalogDocumentsBody;
@@ -4826,6 +5583,157 @@ export const zRenameEnvironmentPath = z.object({
 
 export const zRenameEnvironmentResponse = zEnvironmentsEnvironmentBody;
 
+export const zListAnnotationQueuesPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zListAnnotationQueuesQuery = z.object({
+    includeArchived: z.boolean().optional()
+});
+
+export const zListAnnotationQueuesResponse = z.array(zEvalsQueueBody);
+
+export const zCreateAnnotationQueueBody = zEvalsNewQueueBody;
+
+export const zCreateAnnotationQueuePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zCreateAnnotationQueueResponse = zEvalsQueueBody;
+
+export const zDeleteAnnotationQueuePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zDeleteAnnotationQueueResponse = z.void();
+
+export const zRenameAnnotationQueueBody = zRenameQueueInputBody;
+
+export const zRenameAnnotationQueuePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zRenameAnnotationQueueResponse = zEvalsQueueBody;
+
+export const zArchiveAnnotationQueuePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zArchiveAnnotationQueueResponse = zEvalsQueueBody;
+
+export const zListAnnotationQueueConversationsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zListAnnotationQueueConversationsQuery = z.object({
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListAnnotationQueueConversationsResponse = zConversationsOutputBody;
+
+export const zCompleteAnnotationQueueConversationPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    conversationId: z.string().min(1)
+});
+
+export const zCompleteAnnotationQueueConversationResponse = zEvalsQueueConversationBody;
+
+export const zReleaseAnnotationQueueConversationPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    conversationId: z.string().min(1)
+});
+
+export const zReleaseAnnotationQueueConversationResponse = zEvalsQueueConversationBody;
+
+export const zRenewAnnotationQueueConversationPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    conversationId: z.string().min(1)
+});
+
+export const zRenewAnnotationQueueConversationResponse = zEvalsQueueConversationBody;
+
+export const zSkipAnnotationQueueConversationPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    conversationId: z.string().min(1)
+});
+
+export const zSkipAnnotationQueueConversationResponse = zEvalsQueueConversationBody;
+
+export const zTakeAnnotationQueueConversationPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    conversationId: z.string().min(1)
+});
+
+export const zTakeAnnotationQueueConversationResponse = zTakenOutputBody;
+
+export const zListAnnotationQueueItemsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zListAnnotationQueueItemsQuery = z.object({
+    status: z.enum([
+        'pending',
+        'done',
+        'skipped'
+    ]).optional(),
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListAnnotationQueueItemsResponse = zItemsOutputBody;
+
+export const zAddAnnotationQueueItemsBody = zEvalsTurnSelectionBody;
+
+export const zAddAnnotationQueueItemsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zAddAnnotationQueueItemsResponse = zEvalsAddedTurnsBody;
+
+export const zCompleteAnnotationQueueItemBody = zCompleteInputBody;
+
+export const zCompleteAnnotationQueueItemPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    itemId: z.string().min(1)
+});
+
+export const zCompleteAnnotationQueueItemResponse = zCompletedOutputBody;
+
+export const zTakeNextAnnotationQueueItemPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zTakeNextAnnotationQueueItemResponse = zNextOutputBody;
+
 export const zListApiKeysPath = z.object({
     projectId: z.string().min(1),
     environmentId: z.string().min(1)
@@ -4867,6 +5775,80 @@ export const zGetEnvironmentDeleteImpactPath = z.object({
 
 export const zGetEnvironmentDeleteImpactResponse = zPurgeDeleteImpactBody;
 
+export const zListEvaluatorRunsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zListEvaluatorRunsQuery = z.object({
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(20)
+});
+
+export const zListEvaluatorRunsResponse = zEvalsRunPageBody;
+
+export const zCreateEvaluatorRunBody = zEvalsNewRunBody;
+
+export const zCreateEvaluatorRunPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zCreateEvaluatorRunResponse = zEvalsRunBody;
+
+export const zEstimateEvaluatorRunBody = zEvalsEstimateRequestBody;
+
+export const zEstimateEvaluatorRunPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zEstimateEvaluatorRunResponse = zEvalsEstimateBody;
+
+export const zPreviewEvaluatorPromptBody = zEvalsPreviewRequestBody;
+
+export const zPreviewEvaluatorPromptPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zPreviewEvaluatorPromptResponse = zEvalsPreviewBody;
+
+export const zGetEvaluatorRunPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    runId: z.string().min(1)
+});
+
+export const zGetEvaluatorRunResponse = zEvalsRunBody;
+
+export const zCancelEvaluatorRunPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    runId: z.string().min(1)
+});
+
+export const zCancelEvaluatorRunResponse = zEvalsRunBody;
+
+export const zListEvaluatorRunItemsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    runId: z.string().min(1)
+});
+
+export const zListEvaluatorRunItemsQuery = z.object({
+    status: z.enum([
+        'pending',
+        'scored',
+        'skipped',
+        'failed'
+    ]).optional(),
+    cursor: z.string().min(1).max(256).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListEvaluatorRunItemsResponse = zEvalsRunItemPageBody;
+
 export const zGetEnvironmentPendingImpactPath = z.object({
     projectId: z.string().min(1),
     environmentId: z.string().min(1)
@@ -4888,6 +5870,62 @@ export const zRestoreEnvironmentPath = z.object({
 
 export const zRestoreEnvironmentResponse = zPurgeRestoreResultBody;
 
+export const zListScoresPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zListScoresQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+    fieldId: z.string().min(1).optional(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]).optional(),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+    conversationRef: z.string().regex(/^[A-Za-z0-9_-]{22}$/).optional(),
+    author: z.string().min(1).max(256).optional(),
+    minValue: z.number().gte(0).lte(1).optional(),
+    maxValue: z.number().gte(0).lte(1).optional(),
+    includeHistory: z.boolean().optional(),
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListScoresResponse = zEvalsScorePageBody;
+
+export const zCreateScoreBody = zEvalsNewScoresBody;
+
+export const zCreateScorePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zCreateScoreResponse = zEvalsWrittenScoresBody;
+
+export const zGetScoreSummaryPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zGetScoreSummaryQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zGetScoreSummaryResponse = zEvalsScoreSummaryBody;
+
+export const zDeleteScorePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    scoreId: z.string().min(1)
+});
+
+export const zDeleteScoreResponse = zDeletedOutputBody;
+
 export const zGetEnvironmentSettingsPath = z.object({
     projectId: z.string().min(1),
     environmentId: z.string().min(1)
@@ -4903,6 +5941,89 @@ export const zUpdateEnvironmentSettingsPath = z.object({
 });
 
 export const zUpdateEnvironmentSettingsResponse = zEnvironmentsSettingsBody;
+
+export const zListEvaluatorsPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListEvaluatorsResponse = z.array(zEvalsEvaluatorBody);
+
+export const zCreateEvaluatorBody = zEvalsNewEvaluatorBody;
+
+export const zCreateEvaluatorPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zCreateEvaluatorResponse = zEvalsEvaluatorBody;
+
+export const zUpdateEvaluatorBody = zEvalsPromptBody;
+
+export const zUpdateEvaluatorPath = z.object({
+    projectId: z.string().min(1),
+    evaluatorId: z.string().min(1)
+});
+
+export const zUpdateEvaluatorResponse = zEvalsEvaluatorBody;
+
+export const zSetEvaluatorDefaultModelBody = zEvalsDefaultModelBody;
+
+export const zSetEvaluatorDefaultModelPath = z.object({
+    projectId: z.string().min(1),
+    evaluatorId: z.string().min(1)
+});
+
+export const zSetEvaluatorDefaultModelResponse = zEvalsEvaluatorBody;
+
+export const zListEvaluatorVersionsPath = z.object({
+    projectId: z.string().min(1),
+    evaluatorId: z.string().min(1)
+});
+
+export const zListEvaluatorVersionsResponse = z.array(zEvalsPromptVersionBody);
+
+export const zListLlmConnectionsPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListLlmConnectionsResponse = z.array(zLlmconnectionsConnectionBody);
+
+export const zCreateLlmConnectionBody = zLlmconnectionsNewConnectionBodyWritable;
+
+export const zCreateLlmConnectionPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zCreateLlmConnectionResponse = zLlmconnectionsConnectionBody;
+
+export const zDeleteLlmConnectionPath = z.object({
+    projectId: z.string().min(1),
+    connectionId: z.string().min(1)
+});
+
+export const zDeleteLlmConnectionResponse = z.void();
+
+export const zUpdateLlmConnectionBody = zLlmconnectionsConnectionPatchBodyWritable;
+
+export const zUpdateLlmConnectionPath = z.object({
+    projectId: z.string().min(1),
+    connectionId: z.string().min(1)
+});
+
+export const zUpdateLlmConnectionResponse = zLlmconnectionsConnectionBody;
+
+export const zListLlmConnectionModelsPath = z.object({
+    projectId: z.string().min(1),
+    connectionId: z.string().min(1)
+});
+
+export const zListLlmConnectionModelsResponse = zLlmconnectionsModelsBody;
+
+export const zTestLlmConnectionPath = z.object({
+    projectId: z.string().min(1),
+    connectionId: z.string().min(1)
+});
+
+export const zTestLlmConnectionResponse = zLlmconnectionsTestBody;
 
 export const zGetProjectPendingImpactPath = z.object({
     projectId: z.string().min(1)
@@ -4921,6 +6042,47 @@ export const zRestoreProjectPath = z.object({
 });
 
 export const zRestoreProjectResponse = zPurgeRestoreResultBody;
+
+export const zListScoreConfigsPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListScoreConfigsQuery = z.object({
+    includeArchived: z.boolean().optional()
+});
+
+export const zListScoreConfigsResponse = z.array(zEvalsFieldBody);
+
+export const zCreateScoreConfigBody = zEvalsNewFieldBody;
+
+export const zCreateScoreConfigPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zCreateScoreConfigResponse = zEvalsFieldBody;
+
+export const zUpdateScoreConfigBody = zEvalsFieldPatchBody;
+
+export const zUpdateScoreConfigPath = z.object({
+    projectId: z.string().min(1),
+    configId: z.string().min(1)
+});
+
+export const zUpdateScoreConfigResponse = zEvalsFieldBody;
+
+export const zArchiveScoreConfigPath = z.object({
+    projectId: z.string().min(1),
+    configId: z.string().min(1)
+});
+
+export const zArchiveScoreConfigResponse = zEvalsFieldBody;
+
+export const zRestoreScoreConfigPath = z.object({
+    projectId: z.string().min(1),
+    configId: z.string().min(1)
+});
+
+export const zRestoreScoreConfigResponse = zEvalsFieldBody;
 
 export const zUpdateProjectSettingsBody = zProjectsSettingsPatchBody;
 

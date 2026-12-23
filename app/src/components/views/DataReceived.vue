@@ -129,12 +129,13 @@ const DOT: Record<StateTone, string> = {
   failed: "bg-destructive",
   neutral: "border-2 border-muted-foreground/60",
 };
-/** Attributes the ingest left out in the period: one line, the why behind the (i). */
+/** What the ingest left out in the period: one line, the why behind the (i). */
 const ignored = computed(() => props.caps.ignoredAttributes);
 const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items, or a URL attribute (url.full and the like) whose value is not a string.`;
 const IGNORED_REASON: Record<AnalyticsIgnoredAttributeKey["reason"], string> = {
   unknown_key: "unknown key",
   over_limit: "over a limit",
+  unusable_evaluation: "no score",
 };
 const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
   metric: "metric",
@@ -290,9 +291,9 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
       :data-total="ignored.total"
     >
       {{ ignored.total.toLocaleString("en-US") }}
-      {{ ignored.total === 1 ? "attribute" : "attributes" }} ignored in the last
+      {{ ignored.total === 1 ? "item" : "items" }} ignored in the last
       {{ IGNORED_ATTRIBUTES_DAYS }} days
-      <InfoPopover label="ignored attributes" testid="ignored-attributes-info">
+      <InfoPopover label="ignored data" testid="ignored-attributes-info">
         <p
           v-if="ignored.byReason.unknown_key > 0"
           data-testid="ignored-reason"
@@ -309,6 +310,16 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
         >
           {{ ignored.byReason.over_limit.toLocaleString("en-US") }} over a
           limit: {{ LIMITS_LINE }}
+        </p>
+        <p
+          v-if="ignored.byReason.unusable_evaluation > 0"
+          data-testid="ignored-reason"
+          data-reason="unusable_evaluation"
+        >
+          {{ ignored.byReason.unusable_evaluation.toLocaleString("en-US") }}
+          evaluation results with no score: a score needs a name and a number
+          from 0 to 1 that fits its field, within the limit of one request.
+          Their events stay in the span.
         </p>
         <ul class="flex flex-col gap-0.5" data-testid="ignored-keys">
           <li
