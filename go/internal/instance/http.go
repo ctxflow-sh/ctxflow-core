@@ -88,11 +88,11 @@ type usageBody struct {
 	// Quota is spans.per_month; null when unset.
 	Quota *int64 `json:"quota" nullable:"true" exclusiveMinimum:"0"`
 	// HardCap is spans.per_month times spans.hard_cap_factor; null when either is unset or the organization is metered.
-	HardCap *int64 `json:"hardCap" nullable:"true" exclusiveMinimum:"0"`
+	HardCap *int64 `json:"hardCap" nullable:"true" exclusiveMinimum:"0" doc:"Spans per month at which ingest stops answering 429 (spans.per_month times spans.hard_cap_factor); null when either is unset, and always null when metered: a metered organization has no hard cap."`
 	// Metered is true when the organization has the spans_metered feature: usage over the quota is billed and no hard cap applies.
-	Metered bool `json:"metered"`
+	Metered bool `json:"metered" doc:"True when the organization is on a metered plan: usage over the quota is billed, ingest is never refused for volume and hardCap and warnAt are null."`
 	// WarnAt is the spans at which the early warning of the quota starts (spans.per_month times spans.warn_percent over 100, rounded up); null when there is no quota, the organization is metered or the warning is off.
-	WarnAt *int64 `json:"warnAt" nullable:"true" exclusiveMinimum:"0"`
+	WarnAt *int64 `json:"warnAt" nullable:"true" exclusiveMinimum:"0" doc:"Spans at which the early warning of the quota starts (quota times spans.warn_percent over 100, rounded up); null when there is no quota, the organization is metered or the warning is off."`
 	// ResetsAt is the start of the next UTC month: when the counter resets.
 	ResetsAt string      `json:"resetsAt" format:"date-time"`
 	Exports  exportsBody `json:"exports"`
@@ -236,7 +236,7 @@ func registerOrganization(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "getUsage", Method: http.MethodGet, Path: "/usage", Tags: []string{"Usage"},
 		Summary:     "Span usage of the active organization this month",
-		Description: "Counted against its effective limits (license first, then configuration). Any member may read it.",
+		Description: "Counted against its effective limits (license first, then configuration). Any member may read it. `metered` is true on a metered plan: usage over the quota is billed, ingest is never refused for volume, and `hardCap` and `warnAt` are null. Otherwise `hardCap` is the spans at which ingest answers 429 (null for no cap) and `warnAt` is the spans at which the early warning of the quota starts (null for no warning).",
 		Audience:    api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeOrganization, MCP: &api.MCP{Expose: true},
 	}, guard.Can("project", "read"),
 		func(ctx context.Context, t guard.Tenant, _ *struct{}) (*usageOutput, error) {

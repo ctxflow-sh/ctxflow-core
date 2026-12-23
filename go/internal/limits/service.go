@@ -13,8 +13,9 @@ import (
 type Source interface {
 	// Limits is the effective value of every named limit that has one, by name.
 	Limits(ctx context.Context, tenantID string) (map[string]float64, error)
-	// Metered is true when the organization is metered: usage over its quota is billed and no hard cap applies.
-	Metered(ctx context.Context, tenantID string) (bool, error)
+	// Metered is the effective limits and whether the organization is metered (usage over its quota is billed and no
+	// hard cap applies), read together.
+	LimitsAndMetered(ctx context.Context, tenantID string) (limits map[string]float64, metered bool, err error)
 	// OrgLimit is the effective value of one limit, and false when it has none.
 	OrgLimit(ctx context.Context, tenantID string, name Name) (float64, bool, error)
 }
@@ -43,17 +44,12 @@ func (s *Service) MonthSpans(ctx context.Context, tenantID string, at time.Time)
 // HardCap is the hard cap of an organization from its effective limits, and false for no cap (always, when it is metered). Ingest fails open: a
 // failed license read is logged and counts as no cap, because ingest must not drop data on an error.
 func (s *Service) HardCap(ctx context.Context, tenantID string) (int64, bool) {
-	metered, err := s.source.Metered(ctx, tenantID)
+	limits, metered, err := s.source.LimitsAndMetered(ctx, tenantID)
 	if err != nil {
-		s.log.Error("limits: could not read the entitlements, no hard cap", "error", err.Error())
+		s.log.Error("limits: could not read the limits, no hard cap", "error", err.Error())
 		return 0, false
 	}
 	if metered {
-		return 0, false
-	}
-	limits, err := s.source.Limits(ctx, tenantID)
-	if err != nil {
-		s.log.Error("limits: could not read the limits, no hard cap", "error", err.Error())
 		return 0, false
 	}
 	return HardCapOf(limits)
