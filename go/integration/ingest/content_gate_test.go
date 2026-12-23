@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -264,7 +265,7 @@ func (f *ingestSuite) identifierException(t *testing.T) {
 // exception is for the exact key at the top level only: all of these stay gated like the rest of their namespace.
 func (f *ingestSuite) caseVariants(t *testing.T) {
 	const flatID, nestedID = "eeeeeeeeeeeeee06", "eeeeeeeeeeeeee07"
-	variants := []string{"traceloop.association.properties.USER_ID", "ai.telemetry.metadata.USERID"}
+	variants := []string{"traceloop.association.properties.USER_ID", "ai.telemetry.metadata.USERID", "ai.telemetry.metadata.CTXFLOW_END_USER_ID"}
 	const nestedTop, nestedValue = "ai", "value of the nested user id"
 	nested := kvlist(nestedTop, kvlist("telemetry", kvlist("metadata", str("userId", nestedValue))))
 	body := harness.ExportRequest(harness.ExportOptions{Spans: []harness.OTLPSpan{
@@ -286,8 +287,9 @@ func (f *ingestSuite) caseVariants(t *testing.T) {
 	}
 }
 
-// identifierKeys are the two exact identifier keys of the exception.
-var identifierKeys = []string{"ai.telemetry.metadata.userId", "ai.telemetry.metadata.ctxflow_end_user_id", "ai.telemetry.metadata.langfuse_user_id", traceloopUserKey}
+// identifierKeys are the exact identifier keys of the exception that the tests of the resource and the span events send:
+// the Vercel metadata keys of the end user and of the conversation, and the Traceloop user key.
+var identifierKeys = append(slices.Clone(userMetadataKeys), traceloopUserKey)
 
 // metadataRejection is the rejection of an ai.telemetry.metadata.<name> attribute in a resource.
 func metadataRejection(name string) *regexp.Regexp {
@@ -301,13 +303,13 @@ func (f *ingestSuite) resourceIdentifiers(t *testing.T) {
 	// The rejection is the one of the namespace of the key: ai.telemetry.metadata.* is dropped (content), and
 	// traceloop.association.properties.* is a filtered namespace (a JSON object of allowed keys).
 	patterns := map[string]*regexp.Regexp{
-		"ai.telemetry.metadata.userId":              metadataRejection("userId"),
-		"ai.telemetry.metadata.ctxflow_end_user_id": metadataRejection("ctxflow_end_user_id"),
-		"ai.telemetry.metadata.langfuse_user_id":    metadataRejection("langfuse_user_id"),
-		traceloopUserKey:                            regexp.MustCompile(`^attribute ` + regexp.QuoteMeta(traceloopUserKey) + ` must be a JSON object of allowed keys$`),
+		traceloopUserKey: regexp.MustCompile(`^attribute ` + regexp.QuoteMeta(traceloopUserKey) + ` must be a JSON object of allowed keys$`),
 	}
 	for _, key := range identifierKeys {
-		pattern := patterns[key]
+		pattern, ok := patterns[key]
+		if !ok {
+			pattern = metadataRejection(strings.TrimPrefix(key, "ai.telemetry.metadata."))
+		}
 		t.Run(key, func(t *testing.T) {
 			tenant, _ := f.tenantWithText(t, "gate-resource-"+strings.ReplaceAll(key, ".", "-"), true)
 			before := harness.SnapshotTenant(t, tenant.TenantID)

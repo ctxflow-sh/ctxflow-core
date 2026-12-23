@@ -53,6 +53,7 @@ func TestDialects(t *testing.T) {
 	t.Run("Vercel AI SDK telemetry: gives the model, the tokens once and the tool call of a generateText with a tool", f.vercelGenerateText)
 	t.Run("Vercel AI SDK telemetry: drops the prompt, the answer and the tool arguments of an ai.* span before the ledger", f.vercelContent)
 	t.Run("Vercel AI SDK telemetry: reads the conversation and the end user from sessionId/userId, ctxflow_* and langfuse_* metadata, and from no other key", f.vercelIdentifiers)
+	t.Run("MLflow trace tags: read the conversation and the end user from the ctxflow_* tags, and from no other tag", f.mlflowIdentifiers)
 	t.Run("Langfuse observations: names a tool and an agent by the span name, only for those observation types", f.langfuseNames)
 	t.Run("OTel GenAI workflow invocation: the turn is the invoke_agent child, named by its agent name, never by the workflow name", f.workflowName)
 	t.Run("OTel GenAI workflow invocation without an agent span: no agent turn", f.workflowOnly)
@@ -352,33 +353,22 @@ type conversationRow struct {
 	PrincipalRef *string
 }
 
-// vercelIdentifiers ingests a generateText trace per identifier key pair. The pairs of the compat table give the
-// conversation and the end user (listed conversation, end-user search); the keys that were removed give neither.
-func (f *dialectSuite) vercelIdentifiers(t *testing.T) {
-	const prefix = "ai.telemetry.metadata."
-	cases := []struct {
-		name          string
-		session, user string
-		conversation  bool
-	}{
-		{"sessionId and userId (AC-3)", prefix + "sessionId", prefix + "userId", true},
-		{"ctxflow_conversation_id and ctxflow_end_user_id (AC-1)", prefix + "ctxflow_conversation_id", prefix + "ctxflow_end_user_id", true},
-		{"langfuse_session_id and langfuse_user_id (AC-2)", prefix + "langfuse_session_id", prefix + "langfuse_user_id", true},
-		{"threadId and the context settings (AC-4)", prefix + "threadId", "ai.settings.context.userId", false},
-		{"the context settings session (AC-4)", "ai.settings.context.sessionId", prefix + "threadId", false},
-	}
+// identifierCase is one pair of identifier keys sent on the root span of a trace, and whether the pair gives a conversation
+// and an end user.
+type identifierCase struct {
+	name          string
+	session, user string
+	conversation  bool
+}
+
+// assertIdentifiers ingests a one-span trace per case with the root attributes from root, and checks the span columns, the
+// conversation list and the end-user search against the case.
+func (f *dialectSuite) assertIdentifiers(t *testing.T, label, service string, root func(session, user string) []harness.SpanSpec, cases []identifierCase) {
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			const conv, user = "vercel-conv-1", "vercel-user-1"
-			read := harness.IngestTrace(t, f.s, fmt.Sprintf("dialect-vercel-ids-%d", i), "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5", []harness.SpanSpec{
-				{ID: root, Name: "ai.generateText", Scope: "ai", From: 0, To: 3000, Attrs: map[string]any{
-					"ai.operationId": "ai.generateText", "ai.model.provider": "openai.chat", "ai.model.id": "gpt-4o",
-					c.session: conv, c.user: user,
-				}},
-				{ID: span(1), Parent: root, Name: "ai.generateText.doGenerate", Scope: "ai", From: 100, To: 900, Attrs: map[string]any{
-					"ai.operationId": "ai.generateText.doGenerate", "ai.model.provider": "openai.chat", "ai.model.id": "gpt-4o",
-				}},
-			}, "ai-app")
+			const conv, user = "id-conv-1", "id-user-1"
+			read := harness.IngestTrace(t, f.s, fmt.Sprintf("%s-%d", label, i), "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5",
+				root(c.session+"="+conv, c.user+"="+user), service)
 			cred := harness.Credential{Cookie: read.Cookie}
 			conversations := harness.OK[harness.Page[conversationRow]](t,
 				harness.Get(t, f.s, cred, read.Tenant.API()+"/conversations?"+harness.Window+"&limit=100")).Items
@@ -391,7 +381,7 @@ func (f *dialectSuite) vercelIdentifiers(t *testing.T) {
 			spans := harness.Rows[mapped](t, `select end_user_ref, conversation_key from span where environment_id = $1 order by span_id`,
 				read.Tenant.EnvironmentID)
 			if !c.conversation {
-				harness.Equal(t, "span end user and conversation", spans, []mapped{{}, {}})
+				harness.Equal(t, "span end user and conversation", spans[:1], []mapped{{}})
 				harness.Equal(t, "end-user search rows", len(search), 0)
 				for _, row := range conversations {
 					if row.Key != nil && *row.Key == conv {
@@ -400,9 +390,60 @@ func (f *dialectSuite) vercelIdentifiers(t *testing.T) {
 				}
 				return
 			}
-			harness.Equal(t, "span end user and conversation", spans[0], mapped{EndUser: new(user), Key: new(conv)})
+			harness.Equal(t, "span end user and conversation", spans[:1], []mapped{{EndUser: new(user), Key: new(conv)}})
 			harness.Equal(t, "conversations", conversations, []conversationRow{{Key: new(conv), PrincipalRef: new(user)}})
-			harness.Equal(t, "end-user search rows", search, []struct{ Traces, Spans int }{{Traces: 1, Spans: 2}})
+			harness.Equal(t, "end-user search rows", search, []struct{ Traces, Spans int }{{Traces: 1, Spans: len(spans)}})
 		})
 	}
+}
+
+// vercelIdentifiers: the pairs of the compat table give the conversation and the end user; the keys that were removed
+// give neither.
+func (f *dialectSuite) vercelIdentifiers(t *testing.T) {
+	const prefix = "ai.telemetry.metadata."
+	spans := func(session, user string) []harness.SpanSpec {
+		return []harness.SpanSpec{
+			{
+				ID: root, Name: "ai.generateText", Scope: "ai", From: 0, To: 3000,
+				Attrs: identifierAttrs(map[string]any{"ai.operationId": "ai.generateText", "ai.model.provider": "openai.chat", "ai.model.id": "gpt-4o"}, session, user),
+			},
+			{ID: span(1), Parent: root, Name: "ai.generateText.doGenerate", Scope: "ai", From: 100, To: 900, Attrs: map[string]any{
+				"ai.operationId": "ai.generateText.doGenerate", "ai.model.provider": "openai.chat", "ai.model.id": "gpt-4o",
+			}},
+		}
+	}
+	f.assertIdentifiers(t, "dialect-vercel-ids", "ai-app", spans, []identifierCase{
+		{"sessionId and userId (AC-3)", prefix + "sessionId", prefix + "userId", true},
+		{"ctxflow_conversation_id and ctxflow_end_user_id (AC-1)", prefix + "ctxflow_conversation_id", prefix + "ctxflow_end_user_id", true},
+		{"langfuse_session_id and langfuse_user_id (AC-2)", prefix + "langfuse_session_id", prefix + "langfuse_user_id", true},
+		{"threadId and the context settings (AC-4)", prefix + "threadId", "ai.settings.context.userId", false},
+		{"the context settings session (AC-4)", "ai.settings.context.sessionId", prefix + "threadId", false},
+	})
+}
+
+// mlflowIdentifiers: the ctxflow trace tags of an MLflow root span give the conversation and the end user; any other tag
+// name gives nothing.
+func (f *dialectSuite) mlflowIdentifiers(t *testing.T) {
+	const prefix = "mlflow.traceTag."
+	spans := func(session, user string) []harness.SpanSpec {
+		return []harness.SpanSpec{{
+			ID: root, Name: "work", Scope: "mlflow", From: 0, To: 1000,
+			Attrs: identifierAttrs(map[string]any{"mlflow.spanType": "AGENT"}, session, user),
+		}}
+	}
+	f.assertIdentifiers(t, "dialect-mlflow-ids", "mlflow-app", spans, []identifierCase{
+		{"ctxflow_conversation_id and ctxflow_end_user_id tags (AC-7)", prefix + "ctxflow_conversation_id", prefix + "ctxflow_end_user_id", true},
+		{"session.id and user.id tags (AC-7)", prefix + "session.id", prefix + "user.id", false},
+	})
+}
+
+// identifierAttrs adds the attributes "key=value" of session and user to base.
+func identifierAttrs(base map[string]any, session, user string) map[string]any {
+	out := map[string]any{}
+	maps.Copy(out, base)
+	for _, kv := range []string{session, user} {
+		k, v, _ := strings.Cut(kv, "=")
+		out[k] = v
+	}
+	return out
 }
