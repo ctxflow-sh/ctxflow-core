@@ -339,8 +339,8 @@ func encodePageCursor(c pageCursor) string {
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-// parseScoreID accepts the canonical form of a score id only.
-func parseScoreID(id string) bool {
+// parseUUID accepts the canonical form of an id only.
+func parseUUID(id string) bool {
 	if len(id) != 36 {
 		return false
 	}
@@ -362,7 +362,7 @@ func invalidCursor() error {
 func decodePageCursor(text string) (pageCursor, error) {
 	var c pageCursor
 	raw, err := base64.RawURLEncoding.DecodeString(text)
-	if err != nil || json.Unmarshal(raw, &c) != nil || !parseScoreID(c.ID) || c.At.IsZero() {
+	if err != nil || json.Unmarshal(raw, &c) != nil || !parseUUID(c.ID) || c.At.IsZero() {
 		return pageCursor{}, invalidCursor()
 	}
 	return c, nil

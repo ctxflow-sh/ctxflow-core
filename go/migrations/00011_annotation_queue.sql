@@ -1,0 +1,427 @@
+-- +goose Up
+-- +goose StatementBegin
+-- Annotation queues: lists of turns (traces) that people score one by one.
+--
+-- A queue item has no foreign key to the span table: the span rows are rebuilt from the ledger. A reservation is
+-- claimed_by until claimed_until; after that the item is free again, with no job that has to run.
+
+CREATE TABLE public.annotation_queue (
+    id text NOT NULL,
+    tenant_id text NOT NULL,
+    project_id text NOT NULL,
+    environment_id text NOT NULL,
+    name text NOT NULL,
+    score_config_ids text[] NOT NULL,
+    created_by text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    archived_at timestamp with time zone,
+    CONSTRAINT annotation_queue_pkey PRIMARY KEY (id),
+    CONSTRAINT annotation_queue_environment_id_uq UNIQUE (tenant_id, project_id, environment_id, id),
+    CONSTRAINT annotation_queue_environment_fk FOREIGN KEY (tenant_id, project_id, environment_id) REFERENCES public.environment(tenant_id, project_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.annotation_queue_item (
+    id uuid NOT NULL,
+    tenant_id text NOT NULL,
+    project_id text NOT NULL,
+    environment_id text NOT NULL,
+    queue_id text NOT NULL,
+    trace_id text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    assigned_to text,
+    claimed_by text,
+    claimed_until timestamp with time zone,
+    completed_by text,
+    completed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT annotation_queue_item_pkey PRIMARY KEY (id),
+    CONSTRAINT annotation_queue_item_trace_uq UNIQUE (queue_id, trace_id),
+    CONSTRAINT annotation_queue_item_status_ck CHECK ((status = ANY (ARRAY['pending'::text, 'done'::text, 'skipped'::text]))),
+    CONSTRAINT annotation_queue_item_claim_ck CHECK (((claimed_by IS NULL) = (claimed_until IS NULL))),
+    CONSTRAINT annotation_queue_item_queue_fk FOREIGN KEY (tenant_id, project_id, environment_id, queue_id) REFERENCES public.annotation_queue(tenant_id, project_id, environment_id, id) ON DELETE CASCADE
+);
+
+ALTER TABLE ONLY public.annotation_queue FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.annotation_queue ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY public.annotation_queue_item FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.annotation_queue_item ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY tenant_project_isolation ON public.annotation_queue USING (((tenant_id = NULLIF(current_setting('app.tenant_id'::text, true), ''::text)) AND (project_id = NULLIF(current_setting('app.project_id'::text, true), ''::text)))) WITH CHECK (((tenant_id = NULLIF(current_setting('app.tenant_id'::text, true), ''::text)) AND (project_id = NULLIF(current_setting('app.project_id'::text, true), ''::text))));
+
+CREATE POLICY tenant_project_isolation ON public.annotation_queue_item USING (((tenant_id = NULLIF(current_setting('app.tenant_id'::text, true), ''::text)) AND (project_id = NULLIF(current_setting('app.project_id'::text, true), ''::text)))) WITH CHECK (((tenant_id = NULLIF(current_setting('app.tenant_id'::text, true), ''::text)) AND (project_id = NULLIF(current_setting('app.project_id'::text, true), ''::text))));
+
+GRANT SELECT, DELETE ON TABLE public.annotation_queue TO ctxflow_purger;
+GRANT SELECT, DELETE ON TABLE public.annotation_queue_item TO ctxflow_purger;
+
+-- The deletion functions. Each one keeps its previous text, with these changes only:
+--
+--   ctxflow_erasure_step    deletes the queue items of the traces of the request
+--   ctxflow_erasure_finish  does not close the request while one of them is left
+--   ctxflow_purge_step      has two more tables in its list: annotation_queue_item and annotation_queue
+--
+-- Replacing a function keeps its owner and its grants. The owner is the purger role, so it is replaced as that role.
+
+GRANT CREATE ON SCHEMA public TO ctxflow_purger;
+SET LOCAL ROLE ctxflow_purger;
+
+CREATE OR REPLACE FUNCTION public.ctxflow_erasure_finish(p_id text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_x public.end_user_erasure%ROWTYPE;
+  v_traces bigint;
+  v_counts jsonb;
+BEGIN
+  SELECT * INTO v_x FROM public.end_user_erasure x WHERE x.id = p_id FOR UPDATE;
+  IF NOT FOUND OR v_x.status <> 'pending' OR v_x.requested_at > clock_timestamp() - public.ctxflow_purge_grace() THEN
+    RAISE EXCEPTION 'erasure % is not pending and past its grace period', p_id;
+  END IF;
+  IF EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.evidence_event e
+         ON e.tenant_id = t.tenant_id AND e.project_id = t.project_id
+        AND e.environment_id = t.environment_id AND e.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.span_text s
+         ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+        AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.span s
+         ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+        AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.score s
+         ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+        AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.annotation_queue q
+         ON q.tenant_id = t.tenant_id AND q.project_id = t.project_id AND q.environment_id = t.environment_id
+       JOIN public.annotation_queue_item i ON i.queue_id = q.id AND i.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.score s
+       WHERE s.tenant_id = v_x.tenant_id AND s.project_id = v_x.project_id
+         AND s.source IN ('end_user', 'api') AND s.author_key = v_x.user_ref) THEN
+    RETURN false;
+  END IF;
+  SELECT count(*) INTO v_traces FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id;
+  v_counts := jsonb_build_object(
+    'traces', v_traces,
+    'spans', coalesce((v_x.counts ->> 'tombstoned')::bigint, 0),
+    'text', coalesce((v_x.counts ->> 'text')::bigint, 0),
+    'scores', coalesce((v_x.counts ->> 'scores')::bigint, 0));
+  -- The lookup rows of the user and of every user named in the erased traces go too.
+  DELETE FROM public.end_user_trace u
+    WHERE u.tenant_id = v_x.tenant_id AND u.project_id = v_x.project_id AND u.user_ref = v_x.user_ref;
+  DELETE FROM public.end_user_trace u
+    USING public.end_user_erasure_trace t
+    WHERE t.erasure_id = p_id AND u.tenant_id = t.tenant_id AND u.project_id = t.project_id
+      AND u.environment_id = t.environment_id AND u.trace_id = t.trace_id;
+  DELETE FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id;
+  UPDATE public.end_user_erasure x
+    SET status = 'done', user_ref = NULL, done_at = now(), counts = v_counts
+    WHERE x.id = p_id;
+  INSERT INTO public.purge_audit
+    (id, event, scope, tenant_id, project_id, requested_by, requested_at, purged_at, row_counts, complete)
+  VALUES
+    (gen_random_uuid()::text, 'purged', 'end_user', v_x.tenant_id, v_x.project_id,
+     v_x.requested_by, v_x.requested_at, now(), v_counts, true);
+  RETURN true;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.ctxflow_erasure_step(p_id text, p_batch integer) RETURNS TABLE(rows_done bigint, complete boolean, environment_ids text[])
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_batch bigint := least(greatest(coalesce(p_batch, 1000), 1), 10000);
+  v_x public.end_user_erasure%ROWTYPE;
+  v_spans bigint;
+  v_text bigint := 0;
+  v_proj bigint := 0;
+  v_scores bigint := 0;
+  v_authored bigint := 0;
+  v_queued bigint := 0;
+  v_left bigint;
+BEGIN
+  SELECT * INTO v_x FROM public.end_user_erasure x WHERE x.id = p_id FOR UPDATE;
+  IF NOT FOUND OR v_x.status <> 'pending' OR v_x.requested_at > clock_timestamp() - public.ctxflow_purge_grace() THEN
+    RAISE EXCEPTION 'erasure % is not pending and past its grace period', p_id;
+  END IF;
+  IF NOT (v_x.counts ? 'scanned') THEN
+    INSERT INTO public.end_user_erasure_trace (erasure_id, tenant_id, project_id, environment_id, trace_id)
+      SELECT p_id, u.tenant_id, u.project_id, u.environment_id, u.trace_id
+      FROM public.end_user_trace u
+      JOIN public.environment e
+        ON e.tenant_id = u.tenant_id AND e.project_id = u.project_id AND e.id = u.environment_id
+      WHERE u.tenant_id = v_x.tenant_id AND u.project_id = v_x.project_id
+        AND u.user_ref = v_x.user_ref AND e.deleted_at IS NULL
+        AND public.ctxflow_trace_names_user(u.tenant_id, u.project_id, u.environment_id, u.trace_id, u.user_ref)
+      ON CONFLICT DO NOTHING;
+    UPDATE public.end_user_erasure x SET counts = x.counts || '{"scanned": true}' WHERE x.id = p_id;
+  END IF;
+  WITH picked AS (
+    SELECT e.id FROM public.end_user_erasure_trace t
+    JOIN public.evidence_event e
+      ON e.tenant_id = t.tenant_id AND e.project_id = t.project_id
+     AND e.environment_id = t.environment_id AND e.trace_id = t.trace_id
+    WHERE t.erasure_id = p_id AND e.redacted_at IS NULL
+    LIMIT v_batch
+  ), done AS (
+    UPDATE public.evidence_event e
+      SET payload = '{"redacted": true}'::jsonb, redacted_at = now(),
+          trace_id = NULL, span_id = NULL, event_time = NULL
+      WHERE e.id IN (SELECT id FROM picked)
+      RETURNING 1)
+  SELECT count(*) INTO v_spans FROM done;
+  v_left := v_batch - v_spans;
+  IF v_left > 0 THEN
+    WITH picked AS (
+      SELECT s.id FROM public.end_user_erasure_trace t
+      JOIN public.span_text s
+        ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+       AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+      WHERE t.erasure_id = p_id
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.span_text s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_text FROM done;
+    v_left := v_left - v_text;
+  END IF;
+  IF v_left > 0 THEN
+    WITH picked AS (
+      SELECT s.id FROM public.end_user_erasure_trace t
+      JOIN public.span s
+        ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+       AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+      WHERE t.erasure_id = p_id
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.span s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_proj FROM done;
+    v_left := v_left - v_proj;
+  END IF;
+  IF v_left > 0 THEN
+    -- Every version of every score of the traces, the replaced ones too.
+    WITH picked AS (
+      SELECT s.id FROM public.end_user_erasure_trace t
+      JOIN public.score s
+        ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+       AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+      WHERE t.erasure_id = p_id
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.score s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_scores FROM done;
+    v_left := v_left - v_scores;
+  END IF;
+  IF v_left > 0 THEN
+    -- The scores the user gave, on any trace: one that never arrived has no span that names the user.
+    WITH picked AS (
+      SELECT s.id FROM public.score s
+      WHERE s.tenant_id = v_x.tenant_id AND s.project_id = v_x.project_id
+        AND s.source IN ('end_user', 'api') AND s.author_key = v_x.user_ref
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.score s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_authored FROM done;
+    v_left := v_left - v_authored;
+  END IF;
+  IF v_left > 0 THEN
+    -- The turns of the traces that wait in an annotation queue: one probe of (queue_id, trace_id) per queue and trace.
+    WITH picked AS (
+      SELECT i.id FROM public.end_user_erasure_trace t
+      JOIN public.annotation_queue q
+        ON q.tenant_id = t.tenant_id AND q.project_id = t.project_id AND q.environment_id = t.environment_id
+      JOIN public.annotation_queue_item i ON i.queue_id = q.id AND i.trace_id = t.trace_id
+      WHERE t.erasure_id = p_id
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.annotation_queue_item i WHERE i.id IN (SELECT id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_queued FROM done;
+    v_left := v_left - v_queued;
+  END IF;
+  UPDATE public.end_user_erasure x
+    SET counts = x.counts
+      || jsonb_build_object('tombstoned', coalesce((x.counts ->> 'tombstoned')::bigint, 0) + v_spans)
+      || jsonb_build_object('text', coalesce((x.counts ->> 'text')::bigint, 0) + v_text)
+      || jsonb_build_object('scores', coalesce((x.counts ->> 'scores')::bigint, 0) + v_scores + v_authored)
+    WHERE x.id = p_id;
+  rows_done := v_spans + v_text + v_proj + v_scores + v_authored + v_queued;
+  complete := v_left > 0;
+  environment_ids := CASE WHEN complete THEN
+    (SELECT coalesce(array_agg(DISTINCT t.environment_id), ARRAY[]::text[])
+     FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id)
+    ELSE ARRAY[]::text[] END;
+  RETURN NEXT;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.ctxflow_purge_step(p_scope text, p_tenant text, p_project text, p_environment text, p_batch integer) RETURNS TABLE(rows_deleted bigint, finished boolean)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+DECLARE
+  v_batch bigint := least(greatest(coalesce(p_batch, 1000), 1), 10000);
+  v_since timestamptz;
+  v_tables constant text[] := ARRAY[
+    'span_text', 'span_document', 'span_artifact_ref', 'span_artifact_pair', 'span_chunk', 'span_link',
+    'span_event', 'span', 'span_rebuild_cursor', 'score', 'annotation_queue_item', 'annotation_queue',
+    'evidence_event', 'evidence_chain_head', 'api_key'];
+  v_table text;
+  v_n bigint;
+  v_remaining bigint := v_batch;
+  v_total bigint := 0;
+  v_counts jsonb := '{}';
+  v_done boolean := false;
+  v_by text;
+  v_at timestamptz;
+BEGIN
+  -- A deletion that was expedited (ctxflow_expedite_deletion) counts as past its grace period.
+  -- Lock order (the same as ctxflow_cancel_deletion, 0080): the row of the target first (the
+  -- environment; the project; the organization, then its marker), then, for an environment, its chain
+  -- head and cursors. The row is locked BEFORE `deleted_at` is read, so a restore that holds the
+  -- lock commits first and this step then sees the target live and raises; and the final DELETEs
+  -- of the containers re-check the mark, so nothing restored is ever deleted.
+  IF p_scope = 'environment' THEN
+    SELECT e.deleted_at INTO v_since
+    FROM public.environment e
+    WHERE e.tenant_id = p_tenant AND e.project_id = p_project AND e.id = p_environment
+    FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+      RETURN QUERY SELECT 0::bigint, true;
+      RETURN;
+    END IF;
+    IF v_since IS NULL OR (v_since > now() - public.ctxflow_purge_grace()
+        AND NOT public.ctxflow_deletion_expedited('environment', p_tenant, p_project, p_environment, v_since)) THEN
+      RAISE EXCEPTION 'environment % is not past its grace period', p_environment;
+    END IF;
+    -- The locks of ingestion (head) and of the span rebuild (cursor).
+    PERFORM 1 FROM public.evidence_chain_head h
+      WHERE h.tenant_id = p_tenant AND h.project_id = p_project AND h.environment_id = p_environment FOR UPDATE;
+    PERFORM 1 FROM public.span_rebuild_cursor c
+      WHERE c.tenant_id = p_tenant AND c.project_id = p_project AND c.environment_id = p_environment FOR UPDATE;
+    FOREACH v_table IN ARRAY v_tables LOOP
+      EXECUTE format(
+        'WITH d AS (DELETE FROM public.%1$I WHERE ctid IN (SELECT x.ctid FROM public.%1$I x '
+        'WHERE x.tenant_id = $1 AND x.project_id = $2 AND x.environment_id = $3 LIMIT $4) RETURNING 1) '
+        'SELECT count(*) FROM d', v_table)
+        INTO v_n USING p_tenant, p_project, p_environment, v_remaining;
+      IF v_n > 0 THEN
+        v_counts := v_counts || jsonb_build_object(v_table, v_n);
+        v_total := v_total + v_n;
+        v_remaining := v_remaining - v_n;
+      END IF;
+      EXIT WHEN v_remaining <= 0;
+    END LOOP;
+    IF v_remaining > 0 THEN
+      DELETE FROM public.job_execution j
+        WHERE j.tenant_id = p_tenant AND j.project_id = p_project AND j.environment_id = p_environment;
+      GET DIAGNOSTICS v_n = ROW_COUNT;
+      IF v_n > 0 THEN
+        v_counts := v_counts || jsonb_build_object('job_execution', v_n);
+        v_total := v_total + v_n;
+      END IF;
+      DELETE FROM public.environment e
+        WHERE e.tenant_id = p_tenant AND e.project_id = p_project AND e.id = p_environment
+          AND e.deleted_at IS NOT NULL;
+      v_counts := v_counts || '{"environment": 1}';
+      v_total := v_total + 1;
+      v_done := true;
+    END IF;
+  ELSIF p_scope = 'project' THEN
+    SELECT p.deleted_at INTO v_since
+    FROM public.project p
+    WHERE p.tenant_id = p_tenant AND p.id = p_project
+    FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+      RETURN QUERY SELECT 0::bigint, true;
+      RETURN;
+    END IF;
+    IF v_since IS NULL OR (v_since > now() - public.ctxflow_purge_grace()
+        AND NOT public.ctxflow_deletion_expedited('project', p_tenant, p_project, NULL, v_since)) THEN
+      RAISE EXCEPTION 'project % is not past its grace period', p_project;
+    END IF;
+    DELETE FROM public.job_execution j
+      WHERE j.tenant_id = p_tenant AND j.project_id = p_project
+        AND NOT EXISTS (SELECT 1 FROM public.environment e WHERE e.tenant_id = p_tenant AND e.project_id = p_project);
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    DELETE FROM public.project p
+      WHERE p.tenant_id = p_tenant AND p.id = p_project AND p.deleted_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM public.environment e WHERE e.tenant_id = p.tenant_id AND e.project_id = p.id);
+    v_done := FOUND;
+    IF v_done THEN
+      v_counts := '{"project": 1}';
+      v_total := 1;
+      IF v_n > 0 THEN
+        v_counts := v_counts || jsonb_build_object('job_execution', v_n);
+        v_total := v_total + v_n;
+      END IF;
+    END IF;
+  ELSIF p_scope = 'organization' THEN
+    PERFORM 1 FROM public.organization g WHERE g.id = p_tenant FOR NO KEY UPDATE;
+    SELECT o.requested_at INTO v_since FROM public.organization_deletion o WHERE o.tenant_id = p_tenant;
+    IF NOT FOUND THEN
+      RETURN QUERY SELECT 0::bigint, true;
+      RETURN;
+    END IF;
+    IF v_since > now() - public.ctxflow_purge_grace()
+       AND NOT public.ctxflow_deletion_expedited('organization', p_tenant, NULL, NULL, v_since) THEN
+      RAISE EXCEPTION 'organization % is not past its grace period', p_tenant;
+    END IF;
+    DELETE FROM public.job_execution j
+      WHERE j.tenant_id = p_tenant
+        AND NOT EXISTS (SELECT 1 FROM public.project p WHERE p.tenant_id = p_tenant);
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    DELETE FROM public.organization g
+      WHERE g.id = p_tenant
+        AND EXISTS (SELECT 1 FROM public.organization_deletion o WHERE o.tenant_id = g.id)
+        AND NOT EXISTS (SELECT 1 FROM public.project p WHERE p.tenant_id = g.id);
+    v_done := FOUND;
+    IF v_done THEN
+      v_counts := '{"organization": 1}';
+      v_total := 1;
+      IF v_n > 0 THEN
+        v_counts := v_counts || jsonb_build_object('job_execution', v_n);
+        v_total := v_total + v_n;
+      END IF;
+    END IF;
+  ELSE
+    RAISE EXCEPTION 'unknown purge scope %', p_scope;
+  END IF;
+
+  IF v_total > 0 THEN
+    -- Who asked, and when: the earliest request that covers the target.
+    SELECT a.requested_by, a.requested_at INTO v_by, v_at
+    FROM public.purge_audit a
+    WHERE a.event = 'requested' AND a.tenant_id = p_tenant
+      AND (
+        (p_scope = 'environment' AND ((a.scope = 'environment' AND a.environment_id = p_environment)
+          OR (a.scope = 'project' AND a.project_id = p_project) OR a.scope = 'organization'))
+        OR (p_scope = 'project' AND ((a.scope = 'project' AND a.project_id = p_project) OR a.scope = 'organization'))
+        OR (p_scope = 'organization' AND a.scope = 'organization'))
+    ORDER BY a.requested_at
+    LIMIT 1;
+    INSERT INTO public.purge_audit
+      (id, event, scope, tenant_id, project_id, environment_id, requested_by, requested_at, purged_at, row_counts, complete)
+    VALUES
+      (gen_random_uuid()::text, 'purged', p_scope, p_tenant, p_project, p_environment, v_by, v_at, now(), v_counts, v_done);
+  END IF;
+  RETURN QUERY SELECT v_total, v_done;
+END
+$_$;
+
+RESET ROLE;
+
+REVOKE CREATE ON SCHEMA public FROM ctxflow_purger;
+-- +goose StatementEnd

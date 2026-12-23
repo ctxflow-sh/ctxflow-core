@@ -40,7 +40,8 @@ type scoreErasure struct {
 	neighbours []harness.Tenant
 }
 
-// TestEndUserErasureScores checks what the erasure of an end user does with scores.
+// TestEndUserErasureScores checks what the erasure of an end user does with scores and with the annotation queue items
+// of their traces.
 func TestEndUserErasureScores(t *testing.T) {
 	f := startEraseSuite(t)
 	t.Run("hides the scores while pending, brings them back on cancel and deletes them after the grace period", f.scoreErasure)
@@ -322,6 +323,7 @@ func (c *scoreErasure) traceColumns(t *testing.T, traces ...string) (all, held [
 		join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE'
 		where c.table_schema = 'public' and c.column_name like '%trace\_id%' order by 1, 2`)
 	harness.Find(t, columns, "the score table among them", func(col column) bool { return col.Table == "score" })
+	harness.Find(t, columns, "the annotation queue items among them", func(col column) bool { return col.Table == "annotation_queue_item" })
 	projects := harness.Pluck(c.neighbours, func(n harness.Tenant) string { return n.ProjectID })
 	for _, col := range columns {
 		all = append(all, col.Table+"."+col.Column)
@@ -334,9 +336,68 @@ func (c *scoreErasure) traceColumns(t *testing.T, traces ...string) (all, held [
 	return all, held
 }
 
+// erasureQueues are the annotation queues of a score erasure: one of the environment of the erasure and one of each
+// neighbour, each with the trace of the user and the trace of another user.
+type erasureQueues struct {
+	prod       string
+	neighbours []string
+}
+
+// seedQueue creates a field for people in the project, a queue of the environment that asks for it and the turns of the
+// traces.
+func (c *scoreErasure) seedQueue(t *testing.T, cred harness.Credential, tenant harness.Tenant, traces ...int) string {
+	t.Helper()
+	field := harness.OK[struct {
+		ID string `json:"id"`
+	}](t, harness.API(t, c.s, cred, http.MethodPost, harness.ProjectsPath+"/"+tenant.ProjectID+"/score-configs",
+		map[string]any{"name": "review_" + c.suffix, "valueType": "like"}))
+	id := harness.CreateQueue(t, c.s, cred, tenant, "review", field.ID)
+	for _, trace := range traces {
+		harness.AddToQueue(t, c.s, cred, tenant, id, harness.TraceOf(trace))
+	}
+	return id
+}
+
+// seedQueues makes a member hold the item of the trace of the user, the only one at that time.
+func (c *scoreErasure) seedQueues(t *testing.T) erasureQueues {
+	t.Helper()
+	q := erasureQueues{prod: c.seedQueue(t, c.owner, c.prod, scoredUserTrace)}
+	held := harness.NextItem(t, c.s, c.w.A.As(harness.RoleMember), c.prod, q.prod)
+	harness.Equal(t, "item held before the erasure", harness.Deref(t, held, "item").TraceID, harness.TraceOf(scoredUserTrace))
+	harness.AddToQueue(t, c.s, c.owner, c.prod, q.prod, harness.TraceOf(scoredOtherTrace))
+	for i, cred := range []harness.Credential{c.owner, c.w.B.As(harness.RoleOwner)} {
+		q.neighbours = append(q.neighbours, c.seedQueue(t, cred, c.neighbours[i], scoredUserTrace, scoredOtherTrace))
+	}
+	return q
+}
+
+// assertNextSkipsUser checks that next never gives the item of the trace of the user while the request is pending: not
+// to the person who holds it, and not to another one once no reservation is left.
+func (c *scoreErasure) assertNextSkipsUser(t *testing.T, queueID string) {
+	t.Helper()
+	other := harness.TraceOf(scoredOtherTrace)
+	held := harness.NextItem(t, c.s, c.w.A.As(harness.RoleMember), c.prod, queueID)
+	harness.Equal(t, "next of the holder of the item of the user", harness.Deref(t, held, "item").TraceID, other)
+	harness.EndReservations(t, queueID)
+	taken := harness.NextItem(t, c.s, c.w.A.As(harness.RoleAdmin), c.prod, queueID)
+	harness.Equal(t, "next of another person", harness.Deref(t, taken, "item").TraceID, other)
+	harness.Equal(t, "next with only the item of the user free", harness.NextItem(t, c.s, c.owner, c.prod, queueID), nil)
+}
+
+// assertQueuesAfter checks that no item of the traces of the user is left and that the neighbours keep theirs.
+func (c *scoreErasure) assertQueuesAfter(t *testing.T, q erasureQueues) {
+	t.Helper()
+	harness.Equal(t, "queued traces after the erasure", harness.QueuedTraces(t, q.prod), []string{harness.TraceOf(scoredOtherTrace)})
+	for _, id := range q.neighbours {
+		harness.Equal(t, "queued traces of a neighbour", harness.QueuedTraces(t, id),
+			[]string{harness.TraceOf(scoredUserTrace), harness.TraceOf(scoredOtherTrace)})
+	}
+}
+
 func (f *eraseSuite) scoreErasure(t *testing.T) {
 	c := f.newScoreErasure(t)
 	c.seed(t)
+	queues := c.seedQueues(t)
 	rows := c.projectRows(t)
 	views := c.projectViews(t)
 	neighbours := c.neighbourRows(t)
@@ -351,6 +412,7 @@ func (f *eraseSuite) scoreErasure(t *testing.T) {
 	c.act(t, c.owner, c.prod.ProjectID, "erase", c.user).RequireStatus(t, http.StatusOK)
 	c.assertHidden(t)
 	c.assertRefused(t)
+	c.assertNextSkipsUser(t, queues.prod)
 	harness.Equal(t, "scores of the lookup while pending", c.searchedScores(t), map[string]int{})
 	second := c.neighbours[0]
 	secondView := c.view(t, c.owner, second)
@@ -365,6 +427,7 @@ func (f *eraseSuite) scoreErasure(t *testing.T) {
 	harness.Equal(t, "rows after the cancel", c.projectRows(t), rows)
 
 	c.eraseForGood(t)
+	c.assertQueuesAfter(t, queues)
 	harness.Equal(t, "neighbours", c.neighbourRows(t), neighbours)
 	harness.Equal(t, "other organization", c.view(t, bOwner, f.w.B.Tenant), bView)
 }
