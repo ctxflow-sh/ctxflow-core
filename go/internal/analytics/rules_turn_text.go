@@ -51,6 +51,8 @@ type TextValue struct {
 	Key        *string `json:"key" nullable:"true"`
 	Bytes      *int32  `json:"bytes" nullable:"true"`
 	ReceivedAt *string `json:"receivedAt" nullable:"true" format:"date-time"`
+	// KeptBytes is the size of the stored value of a truncated text that Text was taken out of.
+	KeptBytes *int32 `json:"keptBytes,omitempty"`
 	// cleaned is true when Text was taken out of a longer stored value.
 	cleaned bool
 }
@@ -282,6 +284,10 @@ func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
 		v.State = stateNoText
 	}
 	v.cleaned = text != *v.Text
+	if v.cleaned && v.State == stateTruncated {
+		kept := wire.Int32(len(*v.Text))
+		v.KeptBytes = &kept
+	}
 	v.Text = &text
 	return v
 }
@@ -301,8 +307,12 @@ func (s shownTexts) thinking(rows []*textRow) TextValue {
 		text = joinStored(out.sources)
 	}
 	out.value.cleaned = !s.original && out.extracted
-	size := wire.Int32(len(text))
-	out.value.Text, out.value.Bytes = &text, &size
+	out.value.Text = &text
+	// A truncated thinking keeps the size that was sent, and says how much of its value was kept.
+	if out.value.State != stateTruncated {
+		size := wire.Int32(len(text))
+		out.value.Bytes = &size
+	}
 	return out.value
 }
 
@@ -348,7 +358,8 @@ func (r *reasoning) add(v TextValue) {
 			r.value = v
 		}
 		if v.State == stateTruncated {
-			r.value.State = v.State
+			kept := wire.Int32(len(*v.Text))
+			r.value.State, r.value.Bytes, r.value.KeptBytes = v.State, v.Bytes, &kept
 		}
 		r.parts = append(r.parts, part)
 	}

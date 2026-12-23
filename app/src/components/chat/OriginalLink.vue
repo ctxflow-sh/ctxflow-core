@@ -15,7 +15,7 @@ defineEmits<{ open: [] }>();
   <Button
     variant="link"
     size="sm"
-    class="h-auto w-fit self-start p-0 text-xs font-normal text-muted-foreground"
+    class="h-auto min-h-7 w-fit self-start p-0 text-xs font-normal text-muted-foreground max-md:min-h-9"
     :aria-label="`Show original: ${of}`"
     :data-chip="what"
     data-testid="chat-original"

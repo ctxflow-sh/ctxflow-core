@@ -136,7 +136,7 @@ onMounted(() => {
         {{ shown(chunkText.value) }}
       </p>
       <p
-        v-if="truncatedNote(chunkText.value)"
+        v-if="!chunkText.cut && truncatedNote(chunkText.value)"
         class="text-xs text-muted-foreground"
       >
         {{ truncatedNote(chunkText.value) }}
@@ -167,7 +167,10 @@ onMounted(() => {
           class="max-h-72 overflow-auto rounded-md border border-border bg-background p-2.5 font-mono text-xs break-words whitespace-pre-wrap"
           tabindex="0"
           >{{ shown(p.value) }}</pre>
-        <p v-if="truncatedNote(p.value)" class="text-xs text-muted-foreground">
+        <p
+          v-if="!p.cut && truncatedNote(p.value)"
+          class="text-xs text-muted-foreground"
+        >
           {{ truncatedNote(p.value) }}
         </p>
         <CutText

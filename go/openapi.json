@@ -1458,6 +1458,9 @@
           "cut": {
             "type": "boolean"
           },
+          "keptBytes": {
+            "type": "integer"
+          },
           "key": {
             "type": [
               "string",
@@ -8406,6 +8409,9 @@
               "integer",
               "null"
             ]
+          },
+          "keptBytes": {
+            "type": "integer"
           },
           "key": {
             "type": [

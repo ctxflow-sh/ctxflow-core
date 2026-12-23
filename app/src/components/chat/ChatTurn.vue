@@ -78,7 +78,7 @@ const chip = (what: string): string[] => [
 
 /** What the server cut for good: only the start of the text was kept. */
 const kept = (name: "question" | "answer" | "thinking"): string | null =>
-  truncatedNote(texts.value[name]);
+  cut(name) ? null : truncatedNote(texts.value[name]);
 
 /** The button that selects an answer to annotate; in a sheet it also opens the panel. */
 const annotatable = computed(

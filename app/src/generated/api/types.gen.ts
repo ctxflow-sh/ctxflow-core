@@ -297,6 +297,7 @@ export type AnalyticsChatText = {
     bytes: number | null;
     cleaned: boolean;
     cut: boolean;
+    keptBytes?: number;
     key: string | null;
     receivedAt: string | null;
     state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text';
@@ -1786,6 +1787,7 @@ export type AnalyticsStoppedSignalItem = {
 
 export type AnalyticsTextValue = {
     bytes: number | null;
+    keptBytes?: number;
     key: string | null;
     receivedAt: string | null;
     state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text';

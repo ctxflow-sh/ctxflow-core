@@ -204,6 +204,7 @@ export const zAnalyticsChatText = z.object({
     bytes: z.int().nullable(),
     cleaned: z.boolean(),
     cut: z.boolean(),
+    keptBytes: z.int().optional(),
     key: z.string().nullable(),
     receivedAt: z.iso.datetime().nullable(),
     state: z.enum([
@@ -1615,6 +1616,7 @@ export const zAnalyticsStoppedSignalItem = z.object({
 
 export const zAnalyticsTextValue = z.object({
     bytes: z.int().nullable(),
+    keptBytes: z.int().optional(),
     key: z.string().nullable(),
     receivedAt: z.iso.datetime().nullable(),
     state: z.enum([
