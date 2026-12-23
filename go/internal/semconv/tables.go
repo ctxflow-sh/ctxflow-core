@@ -150,6 +150,7 @@ var contentPatterns = []contentPattern{
 	{"ai.documents", Drop},
 	{"ai.ranking", Drop},
 	{"lk.pii", Drop},
+	{"lk.instructions", Drop},
 	{"lk.chat_ctx", Drop},
 	{"lk.user_transcript", Drop},
 	{"lk.user_input", Drop},
@@ -162,6 +163,7 @@ var contentPatterns = []contentPattern{
 	{"mlflow.spaninputs", Drop},
 	{"mlflow.spanoutputs", Drop},
 	{"mlflow.chat.tools", Drop},
+	{"mlflow.chat.messages", Drop},
 	{"gcp.vertex.agent.llm_request", Drop},
 	{"gcp.vertex.agent.llm_response", Drop},
 	{"gcp.vertex.agent.tool_call_args", Drop},
@@ -207,6 +209,8 @@ var contentExceptions = []string{
 
 // endUserKeyList holds the attributes that name an end user.
 var endUserKeyList = []string{
+	"ai.settings.context.userId",
+	"ai.telemetry.metadata.userId",
 	"ctxflow.end_user.id",
 	"enduser.id",
 	"langfuse.user.id",
