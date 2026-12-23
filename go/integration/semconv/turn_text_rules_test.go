@@ -129,19 +129,47 @@ func (f *dialectSuite) latestAnswerWins(t *testing.T) {
 const reasoningOnly = "Reasoning that is no answer"
 
 // reasoningIsNeverTheAnswer is E-3: an output with reasoning parts only gives Thinking and no answer, in Detail, in the
-// chat and for the judge.
+// chat and for the judge, whether the output is a span attribute or a span event.
 func (f *dialectSuite) reasoningIsNeverTheAnswer(t *testing.T) {
-	r := f.recentTurn(t, []harness.KeyValue{
-		harness.Attribute("input.value", asked),
-		harness.Attribute("gen_ai.output.messages", `[{"role":"assistant","parts":[{"type":"reasoning","content":"`+reasoningOnly+`"}],"finish_reason":"stop"}]`),
-	}, nil)
+	output := `[{"role":"assistant","parts":[{"type":"reasoning","content":"` + reasoningOnly + `"}],"finish_reason":"stop"}]`
+	for _, tc := range []struct {
+		name   string
+		attrs  []harness.KeyValue
+		events []any
+	}{
+		{"span attribute", []harness.KeyValue{harness.Attribute("gen_ai.output.messages", output)}, nil},
+		{"span event", nil, []any{eventAt("gen_ai.output.messages", 1, harness.Attribute("gen_ai.output.messages", output))}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := f.recentTurn(t, append([]harness.KeyValue{harness.Attribute("input.value", asked)}, tc.attrs...), tc.events)
+			detail, chat := r.detail(t, false), r.chat(t)
+			harness.Equal(t, "E-3 thinking in Detail", textOf(detail.Thinking), reasoningOnly)
+			harness.Equal(t, "E-3 answer in Detail", textOf(detail.Answer), "")
+			harness.Equal(t, "E-3 thinking in the chat", chat.Thinking.text(), reasoningOnly)
+			harness.Equal(t, "E-3 answer in the chat", chat.Answer.text(), "")
+			if sent := r.judged(t); strings.Contains(sent, reasoningOnly) {
+				t.Errorf("E-3 the judge got the reasoning:\n%s", sent)
+			}
+		})
+	}
+}
+
+// reasoningNeverShowsWithText is E-8: a documented value with a text part, a reasoning part and an invalid tool-call entry
+// shows the text as the answer, cleaned, with no reasoning and no call; the reasoning is in Thinking and "Show original" gives
+// the stored value.
+func (f *dialectSuite) reasoningNeverShowsWithText(t *testing.T) {
+	const thought = "Private reasoning"
+	stored := `[{"role":"assistant","parts":[{"type":"text","content":"A"},{"type":"reasoning","content":"` + thought + `"},{"type":"tool_call","name":"","arguments":{}}],"finish_reason":"stop"}]`
+	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute("gen_ai.output.messages", stored)}, nil)
 	detail, chat := r.detail(t, false), r.chat(t)
-	harness.Equal(t, "E-3 thinking in Detail", textOf(detail.Thinking), reasoningOnly)
-	harness.Equal(t, "E-3 answer in Detail", textOf(detail.Answer), "")
-	harness.Equal(t, "E-3 thinking in the chat", chat.Thinking.text(), reasoningOnly)
-	harness.Equal(t, "E-3 answer in the chat", chat.Answer.text(), "")
-	if sent := r.judged(t); strings.Contains(sent, reasoningOnly) {
-		t.Errorf("E-3 the judge got the reasoning:\n%s", sent)
+	harness.Equal(t, "E-8 answer in Detail", textOf(detail.Answer), "A")
+	harness.Equal(t, "E-8 answer in the chat", chat.Answer.text(), "A")
+	harness.Equal(t, "E-8 cleaned mark in the chat", chat.Answer.Cleaned, true)
+	harness.Equal(t, "E-8 original in Detail", textOf(r.detail(t, true).Answer), stored)
+	harness.Equal(t, "E-8 thinking in Detail", textOf(detail.Thinking), thought)
+	harness.Equal(t, "E-8 thinking in the chat", chat.Thinking.text(), thought)
+	if sent := r.judged(t); strings.Contains(sent, thought) || !strings.Contains(sent, "\nA\n") {
+		t.Errorf("E-8 the judge must get the answer A and no reasoning:\n%s", sent)
 	}
 }
 
@@ -275,6 +303,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("E-1 the role of the key wins over the role in the value", f.roleOfKeyWins)
 	t.Run("E-2 the latest answer event wins", f.latestAnswerWins)
 	t.Run("E-3 reasoning is never the answer", f.reasoningIsNeverTheAnswer)
+	t.Run("E-8 reasoning never shows as the answer when a text part and an invalid tool call are there", f.reasoningNeverShowsWithText)
 	t.Run("E-4 an output cut inside a tool_call part: no answer, reasoning in Thinking", f.cutInsideToolCall)
 	t.Run("E-5 a long tool result shows the same text in the chat and in Detail", f.longToolResultSameText)
 	t.Run("E-6 every cleaned tool text carries the cleaned mark", f.cleanedToolTexts)
