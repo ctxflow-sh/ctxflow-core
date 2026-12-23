@@ -65,7 +65,7 @@ func (s textScope) markers(ctx context.Context, tx db.TenantTx, traceIDs []strin
 	return textRowsOf(rows), nil
 }
 
-// textRowsOf is the rows a read of one span's texts returned, as text rows.
+// textRowsOf is the rows of a text read, as text rows, as text rows.
 func textRowsOf[R TextRowsBySpanRow | TextRowsByPairRow | TextOmittedMarkersRow](rows []R) []textRow {
 	out := make([]textRow, len(rows))
 	for i, r := range rows {
