@@ -9,7 +9,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/licensestub"
 )
 
-// StubRequest is one call the license stub received: its path, the names of the body fields, and the renewal token if any.
+// StubRequest is one call the license stub received: its path, the names of the body fields, the renewal token if any
+// and, for a version check, the body.
 type StubRequest = licensestub.Request
 
 // LicenseStub is the license-server stub (package licensestub, which the e2e suite also runs as a process) running in
