@@ -2436,6 +2436,11 @@ export type EvalsConversationFilterBody = {
     user?: string;
 };
 
+export type EvalsDefaultModelBody = {
+    connectionId: string;
+    model: string;
+};
+
 export type EvalsEstimateBody = {
     examined: number;
     inputTokens: number;
@@ -2453,6 +2458,8 @@ export type EvalsEstimateRequestBody = {
 
 export type EvalsEvaluatorBody = {
     builtIn: boolean;
+    defaultConnectionId: string | null;
+    defaultModel: string | null;
     field: string;
     fieldArchived: boolean;
     fieldId: string | null;
@@ -3052,7 +3059,7 @@ export type LlmconnectionsConnectionBody = {
     keyState: 'set' | 'none' | 'needs_new_key';
     lastUsedAt: string | null;
     name: string;
-    provider: 'openai' | 'anthropic' | 'openai_compatible';
+    provider: 'openai' | 'anthropic' | 'openai_compatible' | 'anthropic_compatible';
 };
 
 export type LlmconnectionsConnectionPatchBody = {
@@ -3074,7 +3081,7 @@ export type LlmconnectionsModelsBody = {
 export type LlmconnectionsNewConnectionBody = {
     baseUrl?: string;
     name: string;
-    provider: 'openai' | 'anthropic' | 'openai_compatible';
+    provider: 'openai' | 'anthropic' | 'openai_compatible' | 'anthropic_compatible';
 };
 
 export type LlmconnectionsTestBody = {
@@ -3748,7 +3755,7 @@ export type LlmconnectionsNewConnectionBodyWritable = {
     apiKey?: string;
     baseUrl?: string;
     name: string;
-    provider: 'openai' | 'anthropic' | 'openai_compatible';
+    provider: 'openai' | 'anthropic' | 'openai_compatible' | 'anthropic_compatible';
 };
 
 export type GetAccountDeleteImpactData = {
@@ -8498,6 +8505,34 @@ export type UpdateEvaluatorResponses = {
 };
 
 export type UpdateEvaluatorResponse = UpdateEvaluatorResponses[keyof UpdateEvaluatorResponses];
+
+export type SetEvaluatorDefaultModelData = {
+    body: EvalsDefaultModelBody;
+    path: {
+        projectId: string;
+        evaluatorId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators/{evaluatorId}/default-model';
+};
+
+export type SetEvaluatorDefaultModelErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type SetEvaluatorDefaultModelError = SetEvaluatorDefaultModelErrors[keyof SetEvaluatorDefaultModelErrors];
+
+export type SetEvaluatorDefaultModelResponses = {
+    200: EvalsEvaluatorBody;
+};
+
+export type SetEvaluatorDefaultModelResponse = SetEvaluatorDefaultModelResponses[keyof SetEvaluatorDefaultModelResponses];
 
 export type ListEvaluatorVersionsData = {
     body?: never;

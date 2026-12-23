@@ -2,12 +2,14 @@ package evals
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
@@ -17,6 +19,8 @@ const (
 	evaluatorNotFoundMessage  = "Evaluator not found"
 	evaluatorNameTakenMessage = "An evaluator with this name already exists"
 	judgeFieldMessage         = "an evaluator fills an active number or like field"
+	modelNameMessage          = "expected a model name of 1 to 200 characters"
+	noDefaultConnection       = "choose a connection for the model"
 )
 
 // The sources of a prompt.
@@ -49,7 +53,13 @@ type EvaluatorView struct {
 	// Instructions is the text in use; Version is nil while it is the built-in one.
 	Instructions string
 	Version      *PromptVersion
+	// Default is what a run of the evaluator is offered.
+	Default DefaultModel
 }
+
+// DefaultModel is the connection and the model of an evaluator. Both are nil when none was set; a model with a nil
+// connection is a default whose connection was deleted, and it is not used.
+type DefaultModel struct{ ConnectionID, Model *string }
 
 // builtIn gives the field and name facts of a built-in evaluator whose field does not exist yet.
 func builtIn(name string) (fieldType, description string) {
@@ -62,7 +72,10 @@ func builtIn(name string) (fieldType, description string) {
 }
 
 func evaluatorView(r ListEvaluatorsRow) EvaluatorView {
-	v := EvaluatorView{ID: r.ID, Name: r.Name, BuiltIn: internalPrompt(r.Name) != "", Instructions: internalPrompt(r.Name)}
+	v := EvaluatorView{
+		ID: r.ID, Name: r.Name, BuiltIn: internalPrompt(r.Name) != "", Instructions: internalPrompt(r.Name),
+		Default: DefaultModel{ConnectionID: r.DefaultConnectionID, Model: r.DefaultModel},
+	}
 	if r.ConfigID != nil && r.FieldName != nil && r.ValueType != nil && r.FieldDescription != nil {
 		v.FieldID, v.FieldName, v.FieldType, v.FieldDescription = *r.ConfigID, *r.FieldName, *r.ValueType, *r.FieldDescription
 		v.FieldArchived = r.FieldArchivedAt != nil
@@ -186,11 +199,7 @@ func (s *Service) EditPrompt(ctx context.Context, c tenant.Context, projectID, e
 		}
 	}
 	createdBy := c.AuditRef()
-	err = s.onEvaluator(ctx, c, projectID, evaluatorID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
-		row, err := lockEvaluatorRow(ctx, tx, c.TenantID, projectID, evaluatorID)
-		if err != nil {
-			return err
-		}
+	return s.changeEvaluator(ctx, c, projectID, evaluatorID, func(ctx context.Context, tx db.TenantTx, row Evaluator) error {
 		current, err := readEvaluator(ctx, tx, c.TenantID, projectID, row.ID)
 		if err != nil {
 			return err
@@ -199,17 +208,55 @@ func (s *Service) EditPrompt(ctx context.Context, c tenant.Context, projectID, e
 		case empty && !current.BuiltIn:
 			return invalidAt("this evaluator has no built-in prompt: write one", "instructions")
 		case empty:
-			err = useVersion(ctx, tx, row, nil)
+			return useVersion(ctx, tx, row, nil)
 		case current.Version == nil || current.Instructions != instructions:
-			err = writeVersion(ctx, tx, row, instructions, &createdBy)
+			return writeVersion(ctx, tx, row, instructions, &createdBy)
 		}
+		return nil
+	})
+}
+
+// changeEvaluator runs fn on an evaluator it holds the lock of, and returns the evaluator as fn left it.
+func (s *Service) changeEvaluator(ctx context.Context, c tenant.Context, projectID, evaluatorID string,
+	fn func(context.Context, db.TenantTx, Evaluator) error,
+) (out EvaluatorView, err error) {
+	err = s.onEvaluator(ctx, c, projectID, evaluatorID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		row, err := lockEvaluatorRow(ctx, tx, c.TenantID, projectID, evaluatorID)
 		if err != nil {
+			return err
+		}
+		if err := fn(ctx, tx, row); err != nil {
 			return err
 		}
 		out, err = readEvaluator(ctx, tx, c.TenantID, projectID, row.ID)
 		return err
 	})
 	return out, err
+}
+
+// SetDefaultModel sets the connection and the model a run of the evaluator is offered; two empty texts remove them.
+// The connection is one of the project.
+func (s *Service) SetDefaultModel(ctx context.Context, c tenant.Context, projectID, evaluatorID, connectionID, model string,
+) (out EvaluatorView, err error) {
+	model = strings.TrimSpace(model)
+	clearing := connectionID == "" && model == ""
+	switch {
+	case clearing:
+	case connectionID == "":
+		return out, invalidAt(noDefaultConnection, "connectionId")
+	case !validModel(model):
+		return out, invalidAt(modelNameMessage, "model")
+	case !storable(connectionID):
+		return out, apierr.NewNotFound(connectionNotFoundMessage)
+	}
+	return s.changeEvaluator(ctx, c, projectID, evaluatorID, func(ctx context.Context, tx db.TenantTx, row Evaluator) error {
+		if !clearing {
+			if err := requireConnection(ctx, tx, c.TenantID, projectID, connectionID); err != nil {
+				return err
+			}
+		}
+		return setDefaultModel(ctx, tx, row, DefaultModel{ConnectionID: ptrx.NilIfZero(connectionID), Model: ptrx.NilIfZero(model)})
+	})
 }
 
 // ListPromptVersions returns the stored prompts of an evaluator, newest first.

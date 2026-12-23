@@ -2485,6 +2485,11 @@ export const zEvalsConversationFilterBody = z.object({
     user: z.string().max(256).optional()
 });
 
+export const zEvalsDefaultModelBody = z.object({
+    connectionId: z.string(),
+    model: z.string().max(200)
+});
+
 export const zEvalsFieldBody = z.object({
     annotatable: z.boolean(),
     appliesTo: z.enum(['answer', 'conversation']),
@@ -2613,6 +2618,8 @@ export const zEvalsPromptVersionBody = z.object({
 
 export const zEvalsEvaluatorBody = z.object({
     builtIn: z.boolean(),
+    defaultConnectionId: z.string().nullable(),
+    defaultModel: z.string().nullable(),
     field: z.string(),
     fieldArchived: z.boolean(),
     fieldId: z.string().nullable(),
@@ -3237,7 +3244,8 @@ export const zLlmconnectionsConnectionBody = z.object({
     provider: z.enum([
         'openai',
         'anthropic',
-        'openai_compatible'
+        'openai_compatible',
+        'anthropic_compatible'
     ])
 });
 
@@ -3271,7 +3279,8 @@ export const zLlmconnectionsNewConnectionBody = z.object({
     provider: z.enum([
         'openai',
         'anthropic',
-        'openai_compatible'
+        'openai_compatible',
+        'anthropic_compatible'
     ])
 });
 
@@ -4349,7 +4358,8 @@ export const zLlmconnectionsNewConnectionBodyWritable = z.object({
     provider: z.enum([
         'openai',
         'anthropic',
-        'openai_compatible'
+        'openai_compatible',
+        'anthropic_compatible'
     ])
 });
 
@@ -5788,6 +5798,15 @@ export const zUpdateEvaluatorPath = z.object({
 });
 
 export const zUpdateEvaluatorResponse = zEvalsEvaluatorBody;
+
+export const zSetEvaluatorDefaultModelBody = zEvalsDefaultModelBody;
+
+export const zSetEvaluatorDefaultModelPath = z.object({
+    projectId: z.string().min(1),
+    evaluatorId: z.string().min(1)
+});
+
+export const zSetEvaluatorDefaultModelResponse = zEvalsEvaluatorBody;
 
 export const zListEvaluatorVersionsPath = z.object({
     projectId: z.string().min(1),

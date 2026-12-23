@@ -1,10 +1,11 @@
-// Package llm asks a language model for one answer in JSON, on OpenAI, on Anthropic or on a server with the OpenAI API.
+// Package llm asks a language model for one answer in JSON, on OpenAI, on Anthropic or on a server with the API of one
+// of them ("compatible").
 //
-// One call is one request to the provider: nothing is retried here (an openai_compatible server that refuses the
-// response format gets a second, different request; see Complete). A failed call returns an *Error. No error holds the API
+// One call is one request to the provider: nothing is retried here (a compatible server that refuses the response
+// format gets a second, different request; see Complete). A failed call returns an *Error. No error holds the API
 // key, the prompt nor the body of a response. The package logs nothing.
 //
-// The base URL of an openai_compatible server is named by a user, so every connection is checked (package egress):
+// The base URL of a compatible server is named by a user, so every connection is checked (package egress):
 // only public addresses, unless Config.AllowPrivate says otherwise. No proxy of the environment is used and no
 // redirect is followed, because either would carry the key to an address that was not checked. A connection carries one
 // request and is not read before that request, so net/http has no unexpected bytes of a server to write to the log.
@@ -32,7 +33,15 @@ const (
 	OpenAI           Provider = "openai"
 	Anthropic        Provider = "anthropic"
 	OpenAICompatible Provider = "openai_compatible"
+	// AnthropicCompatible is a server with the Messages API of Anthropic.
+	AnthropicCompatible Provider = "anthropic_compatible"
 )
+
+// Compatible reports whether the server is one that a user names: it has its own base URL and may ask for no key.
+func (p Provider) Compatible() bool { return p == OpenAICompatible || p == AnthropicCompatible }
+
+// messagesAPI reports whether the provider speaks the Messages API of Anthropic.
+func (p Provider) messagesAPI() bool { return p == Anthropic || p == AnthropicCompatible }
 
 const (
 	openAIBaseURL    = "https://api.openai.com/v1"
@@ -81,10 +90,10 @@ func (e *Error) Unwrap() error { return e.Kind }
 // Config says where the model is.
 type Config struct {
 	Provider Provider
-	// BaseURL is the URL of an openai_compatible server, with its version path (for example
-	// "http://localhost:11434/v1"); empty for the other providers.
+	// BaseURL is the URL of a compatible server, with its version path (for example "http://localhost:11434/v1");
+	// empty for the other providers.
 	BaseURL string
-	// AllowPrivate is the setting of the operator that lets an openai_compatible server be on a private or loopback
+	// AllowPrivate is the setting of the operator that lets a compatible server be on a private or loopback
 	// address, also over plain http. Link-local and cloud metadata addresses stay refused.
 	AllowPrivate bool
 }
@@ -105,9 +114,9 @@ type Request struct {
 	// common subset: every property required, additionalProperties false, enum for a closed set of values, and no
 	// numeric, length or array size constraints.
 	Schema json.RawMessage
-	// MaxOutputTokens is the most tokens the answer may take. Zero means 16000 for OpenAI and Anthropic, and no limit
-	// for a compatible server: such a server may refuse a request whose prompt and limit do not fit in the context of
-	// the model.
+	// MaxOutputTokens is the most tokens the answer may take. Zero means no limit for an openai_compatible server,
+	// which may refuse a request whose prompt and limit do not fit in the context of the model, and 16000 for the
+	// others: the Messages API asks for a limit.
 	MaxOutputTokens int
 }
 
@@ -149,14 +158,14 @@ type Client struct {
 	http *http.Client
 }
 
-// New returns a client. The key may be empty for an openai_compatible server that asks for none.
+// New returns a client. The key may be empty for a compatible server that asks for none.
 func New(cfg Config, apiKey string) (*Client, error) {
 	base, allow, err := endpoint(cfg)
 	if err != nil {
 		return nil, err
 	}
 	apiKey = strings.TrimSpace(apiKey)
-	if apiKey == "" && cfg.Provider != OpenAICompatible {
+	if apiKey == "" && !cfg.Provider.Compatible() {
 		return nil, &Error{Kind: ErrKeyRejected}
 	}
 	return &Client{
@@ -178,7 +187,7 @@ func endpoint(cfg Config) (string, egress.Policy, error) {
 			return openAIBaseURL, egress.PublicEndpointAddr, nil
 		}
 		return anthropicBaseURL, egress.PublicEndpointAddr, nil
-	case OpenAICompatible:
+	case OpenAICompatible, AnthropicCompatible:
 		return compatibleEndpoint(cfg)
 	default:
 		return "", nil, fmt.Errorf("unknown provider %q: %w", cfg.Provider, ErrRejected)
@@ -220,7 +229,7 @@ func CheckEndpoint(ctx context.Context, cfg Config) error {
 }
 
 // Complete sends the prompt to the model and returns its answer, checked against the schema. The deadline is the one of
-// ctx, or five minutes when it has none. An openai_compatible server whose 400 or 422 is about the structured response
+// ctx, or five minutes when it has none. A compatible server whose 400 or 422 is about the structured response
 // format is asked once more without it, with the schema in the prompt only; the answer is checked in the same way.
 func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if req.Model == "" || req.Prompt == "" {
@@ -237,7 +246,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	defer cancel()
 	var text string
 	var usage Usage
-	if c.provider == Anthropic {
+	if c.provider.messagesAPI() {
 		text, usage, err = c.askAnthropic(ctx, req)
 	} else {
 		text, usage, err = c.askOpenAI(ctx, req)

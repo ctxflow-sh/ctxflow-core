@@ -15,7 +15,7 @@ import {
   AutocompleteTrigger,
   AutocompleteViewport,
 } from "reka-ui";
-import { computed, useId } from "vue";
+import { computed, ref, useId } from "vue";
 import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -82,6 +82,12 @@ const matches = computed(() => {
 });
 const shown = computed(() => matches.value.slice(0, SHOWN));
 
+const open = ref(false);
+/** A list not yet arrived has nothing to dismiss it, and would open after the person left. */
+function leave(): void {
+  if (models.value.length === 0) open.value = false;
+}
+
 const failed = computed(
   () => list.isError.value || Boolean(list.data.value?.failure),
 );
@@ -118,7 +124,12 @@ const option =
 <template>
   <div class="min-w-0 space-y-1">
     <Label :for="id">Model</Label>
-    <AutocompleteRoot v-model="model" ignore-filter open-on-click>
+    <AutocompleteRoot
+      v-model="model"
+      v-model:open="open"
+      ignore-filter
+      open-on-click
+    >
       <AutocompleteAnchor class="relative block">
         <AutocompleteInput
           :id="id"
@@ -130,6 +141,7 @@ const option =
           :aria-describedby="noteId"
           data-testid="judge-run-model"
           @keydown.enter.prevent
+          @blur="leave"
         />
         <AutocompleteTrigger
           v-if="models.length > 0"

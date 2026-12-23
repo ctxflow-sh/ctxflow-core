@@ -302,7 +302,7 @@ func (q *Queries) InsertBuiltInEvaluator(ctx context.Context, arg InsertBuiltInE
 const insertEvaluator = `-- name: InsertEvaluator :one
 INSERT INTO evaluator (id, tenant_id, project_id, name, config_id)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, tenant_id, project_id, name, config_id, current_version_id, archived_at
+RETURNING id, tenant_id, project_id, name, config_id, current_version_id, archived_at, default_connection_id, default_model
 `
 
 type InsertEvaluatorParams struct {
@@ -330,6 +330,8 @@ func (q *Queries) InsertEvaluator(ctx context.Context, arg InsertEvaluatorParams
 		&i.ConfigID,
 		&i.CurrentVersionID,
 		&i.ArchivedAt,
+		&i.DefaultConnectionID,
+		&i.DefaultModel,
 	)
 	return i, err
 }
@@ -434,7 +436,7 @@ func (q *Queries) InsertVersion(ctx context.Context, arg InsertVersionParams) (E
 }
 
 const listEvaluators = `-- name: ListEvaluators :many
-SELECT e.id, e.name, e.config_id, c.value_type, c.name AS field_name, c.description AS field_description,
+SELECT e.id, e.name, e.config_id, e.default_connection_id, e.default_model, c.value_type, c.name AS field_name, c.description AS field_description,
        c.archived_at AS field_archived_at, v.id AS version_id, v.version, v.instructions, v.created_by AS version_created_by,
        v.created_at AS version_created_at
 FROM evaluator e
@@ -452,18 +454,20 @@ type ListEvaluatorsParams struct {
 }
 
 type ListEvaluatorsRow struct {
-	ID               string
-	Name             string
-	ConfigID         *string
-	ValueType        *string
-	FieldName        *string
-	FieldDescription *string
-	FieldArchivedAt  *time.Time
-	VersionID        *string
-	Version          *int32
-	Instructions     *string
-	VersionCreatedBy *string
-	VersionCreatedAt *time.Time
+	ID                  string
+	Name                string
+	ConfigID            *string
+	DefaultConnectionID *string
+	DefaultModel        *string
+	ValueType           *string
+	FieldName           *string
+	FieldDescription    *string
+	FieldArchivedAt     *time.Time
+	VersionID           *string
+	Version             *int32
+	Instructions        *string
+	VersionCreatedBy    *string
+	VersionCreatedAt    *time.Time
 }
 
 func (q *Queries) ListEvaluators(ctx context.Context, arg ListEvaluatorsParams) ([]ListEvaluatorsRow, error) {
@@ -479,6 +483,8 @@ func (q *Queries) ListEvaluators(ctx context.Context, arg ListEvaluatorsParams) 
 			&i.ID,
 			&i.Name,
 			&i.ConfigID,
+			&i.DefaultConnectionID,
+			&i.DefaultModel,
 			&i.ValueType,
 			&i.FieldName,
 			&i.FieldDescription,
@@ -699,7 +705,7 @@ func (q *Queries) ListVersions(ctx context.Context, arg ListVersionsParams) ([]E
 }
 
 const lockEvaluator = `-- name: LockEvaluator :one
-SELECT id, tenant_id, project_id, name, config_id, current_version_id, archived_at FROM evaluator
+SELECT id, tenant_id, project_id, name, config_id, current_version_id, archived_at, default_connection_id, default_model FROM evaluator
 WHERE tenant_id = $1 AND project_id = $2 AND id = $3 AND archived_at IS NULL
 FOR UPDATE
 `
@@ -721,6 +727,8 @@ func (q *Queries) LockEvaluator(ctx context.Context, arg LockEvaluatorParams) (E
 		&i.ConfigID,
 		&i.CurrentVersionID,
 		&i.ArchivedAt,
+		&i.DefaultConnectionID,
+		&i.DefaultModel,
 	)
 	return i, err
 }
@@ -891,6 +899,30 @@ type SetEvaluatorFieldParams struct {
 func (q *Queries) SetEvaluatorField(ctx context.Context, arg SetEvaluatorFieldParams) error {
 	_, err := q.db.Exec(ctx, setEvaluatorField,
 		arg.ConfigID,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.ID,
+	)
+	return err
+}
+
+const setEvaluatorModel = `-- name: SetEvaluatorModel :exec
+UPDATE evaluator SET default_connection_id = $1, default_model = $2
+WHERE tenant_id = $3 AND project_id = $4 AND id = $5
+`
+
+type SetEvaluatorModelParams struct {
+	ConnectionID *string
+	Model        *string
+	TenantID     string
+	ProjectID    string
+	ID           string
+}
+
+func (q *Queries) SetEvaluatorModel(ctx context.Context, arg SetEvaluatorModelParams) error {
+	_, err := q.db.Exec(ctx, setEvaluatorModel,
+		arg.ConnectionID,
+		arg.Model,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.ID,

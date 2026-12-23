@@ -196,7 +196,7 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 	if err != nil {
 		return Connection{}, err
 	}
-	if p.BaseURL != nil && *p.BaseURL != before.BaseUrl && *p.BaseURL != "" && before.Provider == string(llm.OpenAICompatible) {
+	if p.BaseURL != nil && *p.BaseURL != before.BaseUrl && *p.BaseURL != "" && llm.Provider(before.Provider).Compatible() {
 		if err := s.checkEndpoint(ctx, *p.BaseURL); err != nil {
 			return Connection{}, err
 		}

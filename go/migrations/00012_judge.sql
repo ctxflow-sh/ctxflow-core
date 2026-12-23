@@ -13,7 +13,8 @@
 
 -- An evaluator fills one score field. current_version_id is the prompt the project wrote; null means the prompt built in
 -- the server, which only the built-in evaluators have. config_id is null while the field of a built-in evaluator has not
--- been created yet.
+-- been created yet. default_connection_id and default_model are what a run is offered; the connection is null once it
+-- was deleted, and the judge then has no default.
 CREATE TABLE public.evaluator (
     id text NOT NULL,
     tenant_id text NOT NULL,
@@ -22,10 +23,13 @@ CREATE TABLE public.evaluator (
     config_id text,
     current_version_id text,
     archived_at timestamp with time zone,
+    default_connection_id text,
+    default_model text,
     CONSTRAINT evaluator_pkey PRIMARY KEY (id),
     CONSTRAINT evaluator_name_uq UNIQUE (tenant_id, project_id, name),
     CONSTRAINT evaluator_project_fk FOREIGN KEY (tenant_id, project_id) REFERENCES public.project(tenant_id, id) ON DELETE CASCADE,
-    CONSTRAINT evaluator_config_fk FOREIGN KEY (tenant_id, project_id, config_id) REFERENCES public.score_config(tenant_id, project_id, id) ON DELETE CASCADE
+    CONSTRAINT evaluator_config_fk FOREIGN KEY (tenant_id, project_id, config_id) REFERENCES public.score_config(tenant_id, project_id, id) ON DELETE CASCADE,
+    CONSTRAINT evaluator_default_connection_fk FOREIGN KEY (tenant_id, project_id, default_connection_id) REFERENCES public.llm_connection(tenant_id, project_id, id) ON DELETE SET NULL (default_connection_id)
 );
 
 -- One text of a prompt, never changed. created_by is null for a text built in the server.

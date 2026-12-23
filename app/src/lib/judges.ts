@@ -252,3 +252,29 @@ export function promptName(
 export function formatCount(n: number): string {
   return n.toLocaleString("en-US");
 }
+
+/**
+ * The default model of a judge: what a run is offered (`use`), or why the one that was set cannot be used (`note`).
+ */
+export function defaultModelOf(
+  judge: Pick<EvalsEvaluatorBody, "defaultConnectionId" | "defaultModel">,
+  connections: readonly Pick<
+    LlmconnectionsConnectionBody,
+    "id" | "name" | "keyState"
+  >[],
+): { use: { connectionId: string; model: string } | null; note: string } {
+  const model = judge.defaultModel;
+  if (model === null) return { use: null, note: "" };
+  const unused = `The default model of this judge (${model}) is not used:`;
+  const connection = connections.find(
+    (c) => c.id === judge.defaultConnectionId,
+  );
+  if (connection === undefined)
+    return { use: null, note: `${unused} its connection was deleted.` };
+  if (connection.keyState === "needs_new_key")
+    return {
+      use: null,
+      note: `${unused} the key of its connection "${connection.name}" has to be replaced.`,
+    };
+  return { use: { connectionId: connection.id, model }, note: "" };
+}
