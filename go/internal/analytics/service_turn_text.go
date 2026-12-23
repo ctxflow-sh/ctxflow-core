@@ -264,8 +264,8 @@ func ownRole(rows []textRow, role semconv.TextRole) found {
 	return pickRole(bySpan(mine)[span], role)
 }
 
-// latestRows keeps the rows of the latest copy of each (span, key), in the order they come. Of the event texts of a span
-// only the last event is kept: the earlier ones are history, and the reasoning of a turn is that of its answer.
+// latestRows keeps the rows of the latest copy of each (span, key), in the order they come. The event texts of a span are
+// all kept, in their order: the reasoning is read from the one that decides the answer (see shownTexts.thinking).
 func latestRows(rows []textRow) []*textRow {
 	type spanKey struct{ span, key string }
 	keyOf := func(r textRow) spanKey { return spanKey{r.SpanID, semconv.NormalizeKey(r.Key)} }
@@ -275,18 +275,10 @@ func latestRows(rows []textRow) []*textRow {
 			newest[keyOf(r)] = r.Seq
 		}
 	}
-	lastEvent := map[string]int32{}
-	for _, r := range rows {
-		if r.Location == ingest.LocationEvent && r.Seq == newest[keyOf(r)] {
-			lastEvent[r.SpanID] = max(lastEvent[r.SpanID], r.Position)
-		}
-	}
 	var out []*textRow
 	for i := range rows {
-		r := &rows[i]
-		current := r.Seq == newest[keyOf(*r)]
-		if current && (r.Location != ingest.LocationEvent || r.Position == lastEvent[r.SpanID]) {
-			out = append(out, r)
+		if rows[i].Seq == newest[keyOf(rows[i])] {
+			out = append(out, &rows[i])
 		}
 	}
 	return out

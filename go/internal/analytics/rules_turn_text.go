@@ -648,7 +648,7 @@ func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
 // not_shown when a row that can hold some was left unread.
 func (s shownTexts) thinking(rows []*textRow) TextValue {
 	out := reasoning{value: TextValue{State: "not_received"}, seen: map[string]bool{}}
-	for _, r := range rows {
+	for _, r := range s.ofAnswer(rows) {
 		out.addFrom(s.text(found{row: r}))
 	}
 	if len(out.parts) == 0 {
@@ -666,6 +666,46 @@ func (s shownTexts) thinking(rows []*textRow) TextValue {
 		out.value.Bytes = &size
 	}
 	return out.value
+}
+
+// ofAnswer is the rows that can hold the reasoning of the answer: the rows of a span or a status, and of the event texts of
+// each span only the one that decides its answer, the latest that can be read (see assembledPlain). The earlier events
+// are history.
+func (s shownTexts) ofAnswer(rows []*textRow) []*textRow {
+	var out []*textRow
+	events := map[string][]*textRow{}
+	var spans []string
+	for _, r := range rows {
+		if r.Location != ingest.LocationEvent {
+			out = append(out, r)
+			continue
+		}
+		if _, seen := events[r.SpanID]; !seen {
+			spans = append(spans, r.SpanID)
+		}
+		events[r.SpanID] = append(events[r.SpanID], r)
+	}
+	for _, span := range spans {
+		list := events[span]
+		sort.SliceStable(list, func(i, j int) bool { return list[i].Position > list[j].Position })
+		out = append(out, list[max(slices.IndexFunc(list, s.readable), 0)])
+	}
+	return out
+}
+
+// readable is whether the text of an event row says what it is: a text that is not messages does, and messages do when
+// they are read as the messages of an answer.
+func (s shownTexts) readable(r *textRow) bool {
+	v := s.text(found{row: r})
+	if v.Text == nil {
+		return true
+	}
+	messages, ok := readMessageValue(r.Key, *v.Text, v.State == stateTruncated, true)
+	if !ok {
+		return true
+	}
+	_, stands := messages.answer()
+	return stands
 }
 
 // reasoning gathers the thinking of a turn from the texts that can hold it; value is that of the first that does.

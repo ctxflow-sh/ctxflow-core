@@ -29,7 +29,7 @@ const stateNoText, stateTruncated = "no_text", "truncated"
 
 // messageKey is whether the attribute holds messages by definition.
 func messageKey(key string) bool {
-	return key == "gen_ai.input.messages" || key == "gen_ai.output.messages"
+	return key == "gen_ai.input.messages" || key == "gen_ai.output.messages" || key == "gen_ai.choice.message"
 }
 
 // messageValue is a stored value read as messages.
