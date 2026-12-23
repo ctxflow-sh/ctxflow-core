@@ -215,8 +215,10 @@ func TestActionsPerEndUser(t *testing.T) {
 		remoteTurn(2, 1, bob(), []toolRun{{"search_docs", false}}),
 		// no user: 1 remote call at hour 2
 		remoteTurn(3, 2, nobody(), []toolRun{{"search_docs", false}}))
-	// Another service name: agents are named by their service, so tenant B has an agent A lacks.
-	c.ingest(t, c.b, "act-agent-b", remoteTurn(5, 0, map[string]any{"user.id": "mallory", "session.id": "m"}, []toolRun{{"x", false}}))
+	// Tenant B declares an agent name on its turn span (a service name never names an agent), so B has an agent A lacks.
+	turnB := remoteTurn(5, 0, map[string]any{"user.id": "mallory", "session.id": "m"}, []toolRun{{"x", false}})
+	turnB.spans[0].Attrs["gen_ai.agent.name"] = "agent-b"
+	c.ingest(t, c.b, "act-agent-b", turnB)
 	// Same tenant and project, other environments: one with another user, one with no identity.
 	c.staging, c.anonymous = harness.SeedEnvironment(t, c.a, "staging"), harness.SeedEnvironment(t, c.a, "anon")
 	c.ingest(t, c.staging, "act-agent", remoteTurn(6, 0, map[string]any{"user.id": "carol", "session.id": "conv-carol"}, []toolRun{{"search_docs", false}}))
