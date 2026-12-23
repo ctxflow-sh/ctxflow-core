@@ -50,6 +50,13 @@ type NewScore struct {
 	Comment string `json:"comment,omitempty"`
 }
 
+// input is the score of the entry on the target.
+func (n NewScore) input(t Target) ScoreInput {
+	return ScoreInput{
+		Target: t, FieldID: n.FieldID, Field: n.Field, Number: n.Number, Like: n.Like, Text: n.Text, Comment: n.Comment,
+	}
+}
+
 // NewScoresBody is the scores of one target.
 type NewScoresBody struct {
 	TraceID string `json:"traceId" pattern:"^[0-9a-f]{32}$"`
@@ -200,12 +207,8 @@ func registerScoreWrites(a *api.API, s *Service) {
 		apierr.NotFound, apierr.LimitExceeded, apierr.Conflict),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *createScoreInput) (*writtenOutput, error) {
 			b := in.Body
-			inputs := slicesx.Map(b.Scores, func(n NewScore) ScoreInput {
-				return ScoreInput{
-					TraceID: b.TraceID, SpanID: b.SpanID, ItemRef: b.ItemRef,
-					FieldID: n.FieldID, Field: n.Field, Number: n.Number, Like: n.Like, Text: n.Text, Comment: n.Comment,
-				}
-			})
+			target := Target{TraceID: b.TraceID, SpanID: b.SpanID, ItemRef: b.ItemRef}
+			inputs := slicesx.Map(b.Scores, func(n NewScore) ScoreInput { return n.input(target) })
 			written, err := s.CreateScores(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, b.Author, inputs)
 			if err != nil {
 				return nil, err
