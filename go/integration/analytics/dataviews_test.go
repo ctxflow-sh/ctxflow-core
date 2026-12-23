@@ -4,6 +4,7 @@ package analytics
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -244,7 +245,7 @@ type indexHealthBody struct {
 		Total int              `json:"total"`
 		Days  []map[string]any `json:"days"`
 	}] `json:"daily"`
-	Lag figureOf[any] `json:"lag"`
+	Lag figureOf[lagFigure] `json:"lag"`
 }
 
 // indexCoverageRow is the declared-source coverage of one index.
@@ -324,12 +325,24 @@ func (d *dataViews) healthFigures(t *testing.T) {
 		{"day":"2026-10-20","inserts":13,"updates":1,"deletes":3,"total":17,"baselines":0},
 		{"day":"2026-10-21","inserts":0,"updates":1,"deletes":0,"total":1,"baselines":0}]}`)
 
-	// Lag needs the polls of an observer, which are not read from the spans: unavailable.
-	harness.Equal(t, "lag status", view.Lag.Status, "unavailable")
-	if view.Lag.Value != nil {
-		t.Errorf("lag value %v, want none", *view.Lag.Value)
+	// Lag: no source read declares when its source changed, so every change is counted from the start of its first read,
+	// one second before the time of its event. In seconds to the first write of the version: doc/a 61, doc/b 31 and 121
+	// (two versions), doc/c 11, doc/e 61, doc/g 61 and doc/h 1; doc/d was written before it was read (negative, not
+	// measured). The new hash of doc/c and the version of doc/f were never written: pending, the oldest read on
+	// 2026-10-20 at 07:59:59.
+	lag := harness.Deref(t, view.Lag.Value, "lag")
+	assertNotMeasured(t, "lag.fromChange", lag.FromChange)
+	read := harness.Deref(t, lag.FromRead.Value, "lag.fromRead")
+	harness.Equal(t, "lag.fromRead measured, median and max",
+		[3]float64{float64(read.Measured), harness.Deref(t, read.MedianSeconds, "median"), harness.Deref(t, read.MaxS, "max")},
+		[3]float64{7, 61, 121})
+	// p95 interpolates: 70 % of the way from 61 to 121.
+	if p95 := harness.Deref(t, read.P95Seconds, "p95"); math.Abs(p95-103) > 1e-6 {
+		t.Errorf("lag.fromRead p95 %v, want 103", p95)
 	}
-	harness.AssertSubstring(t, "lag reason", view.Lag.Reason, "Not measured from the pipeline")
+	harness.Equal(t, "lag.initialLoad", lag.InitialLoad, 0)
+	harness.Equal(t, "lag.pending count", lag.Pending.Count, 2)
+	harness.Equal(t, "lag.pending oldestAgeS", harness.Deref(t, lag.Pending.OldestAgeS, "oldestAgeS"), float64(40*3600+1))
 }
 
 func (d *dataViews) healthIsolation(t *testing.T) {
@@ -522,9 +535,12 @@ func (d *dataViews) sourcesWithoutIndexHash(t *testing.T) {
 	harness.Equal(t, "liveChunks", harness.Deref(t, row.LiveChunks.Value, "liveChunks"), 1)
 	assertUnavailable(t, "indexUpToDate", row.IndexUpToDate, "ctxflow.source_hash")
 	health, _ := readData[indexHealthBody](t, d.s, a, "index-health", dvRange)
-	harness.Equal(t, "lag status", health.Lag.Status, "unavailable")
-	if health.Lag.Value != nil {
-		t.Errorf("lag value %v, want none", *health.Lag.Value)
-	}
-	harness.AssertSubstring(t, "lag reason", health.Lag.Reason, "Not measured from the pipeline")
+	// The write declares a version and no hash, the read a hash and no version: the version read was not written. Nothing
+	// is measured, and it is pending since the start of its read on 2026-10-20 at 07:58:59.
+	lag := harness.Deref(t, health.Lag.Value, "lag")
+	assertNotMeasured(t, "lag.fromChange", lag.FromChange)
+	assertNotMeasured(t, "lag.fromRead", lag.FromRead)
+	harness.Equal(t, "lag.initialLoad", lag.InitialLoad, 0)
+	harness.Equal(t, "lag.pending count", lag.Pending.Count, 1)
+	harness.Equal(t, "lag.pending oldestAgeS", harness.Deref(t, lag.Pending.OldestAgeS, "oldestAgeS"), float64(40*3600+61))
 }
