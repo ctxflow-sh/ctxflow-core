@@ -6,6 +6,7 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import EdgePage from "@/components/app/EdgePage.vue";
 import RunDialog from "@/components/judges/RunDialog.vue";
+import StaleNotice from "@/components/judges/StaleNotice.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import LinkTabs from "@/components/views/LinkTabs.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
@@ -190,7 +191,7 @@ const settings = `${projectPath(env.projectId, "settings/evals")}#judge-prompts`
           Members, admins and owners see and launch runs.
         </PanelEmpty>
         <ViewError
-          v-else-if="runs.isError.value"
+          v-else-if="runs.isError.value && runs.data.value === undefined"
           class="m-4"
           what="the runs"
           @retry="runs.refetch()"
@@ -211,6 +212,11 @@ const settings = `${projectPath(env.projectId, "settings/evals")}#judge-prompts`
           No run yet. Run a judge to score past turns.
         </PanelEmpty>
         <template v-else>
+          <StaleNotice
+            v-if="runs.isError.value || runs.fetchStatus.value === 'paused'"
+            what="This list"
+            @retry="runs.refetch()"
+          />
           <Table :class="CARD_TABLE">
             <TableHeader :class="CARD_HEAD">
               <TableRow>

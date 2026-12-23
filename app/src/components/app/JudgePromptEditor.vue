@@ -4,7 +4,7 @@
  * versions and the preview with a turn. Without the permission it only reads.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import PromptEditor from "@/components/app/PromptEditor.vue";
 import PromptPreview from "@/components/app/PromptPreview.vue";
 import { Button } from "@/components/ui/button";
@@ -24,14 +24,19 @@ const props = defineProps<{
   canConfigure: boolean;
 }>();
 
+const emit = defineEmits<{ dirty: [value: boolean] }>();
+
 const queryClient = useQueryClient();
 const person = usePersonName();
 const text = ref(props.judge.instructions);
 const notice = ref("");
 const failure = ref("");
+// A new text of the server does not write over what the person is typing.
 watch(
   () => props.judge.instructions,
-  (next) => (text.value = next),
+  (next, before) => {
+    if (text.value === before) text.value = next;
+  },
 );
 watch(text, () => (failure.value = ""));
 
@@ -48,6 +53,12 @@ const written = computed(() =>
 const update = useMutation(updateEvaluatorMutation());
 const blank = computed(() => text.value.trim() === "");
 const changed = computed(() => text.value !== props.judge.instructions);
+watch(
+  () => props.canConfigure && changed.value,
+  (dirty) => emit("dirty", dirty),
+  { immediate: true },
+);
+onUnmounted(() => emit("dirty", false));
 const custom = computed(() => props.judge.promptSource === "project");
 
 /** Saves a text; an empty one means the ctxflow prompt, which the field then shows. */

@@ -4,6 +4,7 @@ import { Plus } from "@lucide/vue";
 import { useQuery } from "@tanstack/vue-query";
 import { nextTick, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import JudgeDialog from "@/components/app/JudgeDialog.vue";
 import JudgePromptEditor from "@/components/app/JudgePromptEditor.vue";
 import QueryState from "@/components/app/QueryState.vue";
@@ -11,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { useEvaluatorRights } from "@/composables/useEvaluatorRights";
+import { useUnsavedChanges } from "@/composables/useUnsavedChanges";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
 import { judgeField, promptName } from "@/lib/judges";
 import { listEvaluatorsOptions } from "@/generated/api/@tanstack/vue-query.gen";
@@ -22,6 +24,11 @@ const judges = useQuery(
   listEvaluatorsOptions({ path: { projectId: props.projectId } }),
 );
 const openId = ref("");
+const { dirty, asking, confirm, answer } = useUnsavedChanges();
+/** Opens or closes the editor of a judge; unsaved text is asked about first. */
+async function toggle(id: string): Promise<void> {
+  if (await confirm()) openId.value = openId.value === id ? "" : id;
+}
 const notice = ref("");
 const dialogOpen = ref(false);
 
@@ -119,7 +126,7 @@ watch(
                 :aria-expanded="openId === j.id"
                 :aria-label="`${openId === j.id ? 'Close' : canConfigure ? 'Edit' : 'See'} the prompt of ${j.name}`"
                 data-testid="judge-prompt-open"
-                @click="openId = openId === j.id ? '' : j.id"
+                @click="toggle(j.id)"
                 >{{
                   openId === j.id ? "Close" : canConfigure ? "Edit" : "See"
                 }}</Button
@@ -130,11 +137,21 @@ watch(
               :project-id="projectId"
               :judge="j"
               :can-configure="canConfigure"
+              @dirty="dirty = $event"
             />
           </li>
         </ul>
       </QueryState>
 
+      <ConfirmDialog
+        :open="asking"
+        title="Discard the unsaved prompt?"
+        description="The text you wrote is not saved."
+        confirm-label="Discard"
+        testid="judge-prompt-discard"
+        @update:open="$event || answer(false)"
+        @confirm="answer(true)"
+      />
       <JudgeDialog
         v-model:open="dialogOpen"
         :project-id="projectId"

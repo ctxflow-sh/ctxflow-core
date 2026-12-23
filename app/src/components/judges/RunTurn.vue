@@ -21,6 +21,11 @@ const props = defineProps<{
   projectId: string;
   environmentId: string;
   item: EvalsRunItemBody;
+  runId: string;
+  /** When the run was launched, ISO 8601. */
+  runCreatedAt: string;
+  /** The run is over: a turn it did not judge never will be. */
+  ended: boolean;
   /** Field and judge of the run; null while unknown. */
   fieldId: string | null;
   evaluatorId: string;
@@ -54,11 +59,23 @@ const own = useQuery(
       props.fieldId !== null,
   })),
 );
-const score = computed(() =>
+/** The current score of the judge on this turn, which may be of another run. */
+const current = computed(() =>
   props.item.status === "scored"
     ? (props.listed ?? own.data.value?.items[0] ?? null)
     : null,
 );
+/**
+ * A later run wrote over the score of this one. An older score of another run is one this run gave again, unchanged,
+ * so it stands for this run.
+ */
+const replaced = computed(
+  () =>
+    current.value !== null &&
+    current.value.evaluatorRunId !== props.runId &&
+    Date.parse(current.value.createdAt) >= Date.parse(props.runCreatedAt),
+);
+const score = computed(() => (replaced.value ? null : current.value));
 
 const traceRef = useQuery(
   computed(() => ({
@@ -68,7 +85,7 @@ const traceRef = useQuery(
   })),
 );
 const to = computed(() => {
-  const turn = score.value?.turnRef;
+  const turn = current.value?.turnRef;
   if (turn !== undefined)
     return {
       path: pathOf(`turns/${encodeURIComponent(turn)}`),
@@ -77,7 +94,13 @@ const to = computed(() => {
   const ref = traceRef.data.value;
   return ref === undefined ? null : traceTo(pathOf, ref);
 });
-const question = computed(() => score.value?.question);
+const question = computed(() => current.value?.question);
+
+const untried = computed(
+  () =>
+    props.ended &&
+    (props.item.status === "pending" || props.item.status === "running"),
+);
 
 const STATUS_LABELS: Record<EvalsRunItemBody["status"], string> = {
   pending: "Waiting",
@@ -106,7 +129,7 @@ const STATUS_LABELS: Record<EvalsRunItemBody["status"], string> = {
       >
       <span class="shrink-0 text-muted-foreground">
         <span :class="item.status === 'failed' && 'text-destructive'">{{
-          STATUS_LABELS[item.status]
+          untried ? "Not judged" : STATUS_LABELS[item.status]
         }}</span>
         <strong
           v-if="score !== null"
@@ -122,7 +145,16 @@ const STATUS_LABELS: Record<EvalsRunItemBody["status"], string> = {
       data-testid="judge-run-turn-reason"
     >
       {{ reasonText(item.reason)
-      }}{{ item.status === "pending" ? ". It will be tried again." : "" }}
+      }}{{
+        item.status === "pending" && !ended ? ". It will be tried again." : ""
+      }}
+    </p>
+    <p
+      v-if="replaced"
+      class="text-[13px] text-muted-foreground"
+      data-testid="judge-run-turn-replaced"
+    >
+      A later score replaced the one this run gave.
     </p>
     <p
       v-if="score !== null && score.comment !== null"

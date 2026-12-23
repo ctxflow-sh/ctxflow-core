@@ -22,11 +22,19 @@ import { Switch } from "@/components/ui/switch";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { errorMessage, errorStatus } from "@/lib/errors";
-import { formatCount, providerAddress, reasonText, sentBy } from "@/lib/judges";
+import {
+  formatCount,
+  isLive,
+  providerAddress,
+  reasonText,
+  sentBy,
+} from "@/lib/judges";
 import { MODEL_PROVIDER_LABELS } from "@/lib/model-connections";
 import { projectPath } from "@/lib/nav";
 import {
   createEvaluatorRunMutation,
+  getProjectOptions,
+  listEvaluatorRunsOptions,
   listEnvironmentAgentsOptions,
   listEvaluatorRunsQueryKey,
   listEvaluatorsOptions,
@@ -64,12 +72,19 @@ const days = ref("7");
 const agent = ref("");
 const onlyUnscored = ref(true);
 const limitText = ref("");
-const limit = ref("");
 const connectionId = ref("");
 const model = ref("");
 /** The end of the window, fixed while the dialog is open so that the run takes what was estimated. */
 const anchor = ref(0);
 const failure = ref("");
+
+const project = useQuery(
+  computed(() => ({
+    ...getProjectOptions({ path: { projectId: props.projectId } }),
+    enabled: open.value,
+  })),
+);
+const textOff = computed(() => project.data.value?.storeText === false);
 
 const evaluators = useQuery(
   computed(() => ({
@@ -92,6 +107,10 @@ const connections = useQuery(
 );
 const usable = computed(() =>
   (connections.data.value ?? []).filter((c) => c.keyState !== "needs_new_key"),
+);
+/** There are connections and none works: their keys have to be replaced. */
+const needsKey = computed(
+  () => usable.value.length === 0 && (connections.data.value?.length ?? 0) > 0,
 );
 const connection = computed(
   () => usable.value.find((c) => c.id === connectionId.value) ?? null,
@@ -119,6 +138,7 @@ const agentOptions = computed(() => [
   })),
 ]);
 
+const limit = computed(() => limitText.value.trim());
 const limitInvalid = computed(
   () => limit.value !== "" && !/^[1-9]\d*$/.test(limit.value),
 );
@@ -150,13 +170,26 @@ const estimate = useQuery(
         open.value &&
         anchor.value > 0 &&
         chosen.value !== null &&
-        !limitInvalid.value,
+        !limitInvalid.value &&
+        !textOff.value,
       gcTime: 0,
     };
   }),
 );
 const figures = computed(() =>
-  limitInvalid.value ? undefined : estimate.data.value,
+  limitInvalid.value || textOff.value ? undefined : estimate.data.value,
+);
+/** The turns that reach the model: those of the run without the ones left out. */
+const sent = computed(() => {
+  const f = figures.value;
+  if (f === undefined) return 0;
+  return Math.max(0, f.turns - f.skipped.reduce((n, s) => n + s.count, 0));
+});
+/** Said before a number that was scaled from a part of the turns. */
+const about = computed(() =>
+  figures.value !== undefined && figures.value.examined < figures.value.turns
+    ? "about "
+    : "",
 );
 
 watch(
@@ -169,10 +202,8 @@ watch(
     agent.value = "";
     onlyUnscored.value = true;
     limitText.value = "";
-    limit.value = "";
     model.value = "";
     failure.value = "";
-    create.reset();
   },
   { immediate: true },
 );
@@ -192,19 +223,31 @@ watch(
   { immediate: true },
 );
 
+const runs = useQuery(
+  computed(() => ({
+    ...listEvaluatorRunsOptions({ path: path.value, query: { limit: 20 } }),
+    enabled: open.value,
+  })),
+);
+const another = computed(() => runs.data.value?.items.find(isLive) ?? null);
+
 const create = useMutation(createEvaluatorRunMutation());
+/** From the press until the run page is open: a second press launches nothing. */
+const launching = ref(false);
 /** Everything the launch needs is chosen, and what it does is on screen. */
 const ready = computed(
   () =>
+    !textOff.value &&
     chosen.value !== null &&
     connection.value !== null &&
     model.value.trim() !== "" &&
     figures.value !== undefined &&
-    figures.value.turns > 0,
+    sent.value > 0,
 );
 
 async function launch(): Promise<void> {
-  if (!ready.value || create.isPending.value) return;
+  if (!ready.value || launching.value) return;
+  launching.value = true;
   failure.value = "";
   try {
     const run = await create.mutateAsync({
@@ -216,14 +259,28 @@ async function launch(): Promise<void> {
         filter: filter.value,
       },
     });
-    await queryClient.invalidateQueries({
+    open.value = false;
+    void queryClient.invalidateQueries({
       queryKey: listEvaluatorRunsQueryKey({ path: path.value }),
     });
-    open.value = false;
     await router.push(pathOf(`evals/runs/${encodeURIComponent(run.id)}`));
   } catch (e) {
     failure.value = errorMessage(e, "Could not launch the run.");
+  } finally {
+    launching.value = false;
   }
+}
+
+const launchLabel = computed(() => {
+  if (launching.value) return "Launching…";
+  if (estimate.isFetching.value) return "Counting turns…";
+  if (sent.value === 0) return "Run";
+  return `Run on ${about.value}${formatCount(sent.value)} ${sent.value === 1 ? "turn" : "turns"}`;
+});
+
+/** A launched dialog leaves the focus to the run page: its opener is gone. */
+function keepFocus(event: Event): void {
+  if (launching.value) event.preventDefault();
 }
 
 const judgeOptions = computed(() =>
@@ -243,6 +300,7 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
     <DialogContent
       class="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
       data-testid="judge-run-dialog"
+      @close-auto-focus="keepFocus"
     >
       <form class="flex min-w-0 flex-col gap-4" @submit.prevent="launch">
         <DialogHeader>
@@ -292,8 +350,7 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
               :placeholder="figures ? String(figures.maxTurns) : ''"
               :aria-invalid="limitInvalid"
               data-testid="judge-run-limit"
-              @change="limit = limitText.trim()"
-              @keydown.enter.prevent="limit = limitText.trim()"
+              @keydown.enter.prevent
             />
           </div>
         </div>
@@ -313,25 +370,58 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
           </span>
         </label>
 
+        <p
+          v-if="textOff"
+          role="alert"
+          class="rounded-md border border-destructive/50 p-3 text-sm"
+          data-testid="judge-run-text-off"
+        >
+          This project does not store text, so a judge has nothing to read and
+          cannot run. Turn text storage on in the project first.
+        </p>
+        <p
+          v-if="another !== null"
+          role="status"
+          class="rounded-md border border-border p-3 text-sm"
+          data-testid="judge-run-active"
+        >
+          Another run is queued or running in this environment. Turns it has not
+          judged yet can be taken by this run too, and be paid twice.
+          <RouterLink
+            :to="pathOf(`evals/runs/${encodeURIComponent(another.id)}`)"
+            class="text-primary underline-offset-4 hover:underline"
+            >See that run</RouterLink
+          >
+        </p>
+
         <div
           v-if="connections.data.value !== undefined && usable.length === 0"
           class="rounded-md border border-border p-3 text-sm"
           data-testid="judge-run-no-connection"
         >
           <p>
-            A judge calls a model with your own API key, and this project has no
-            model connection that works.
+            A judge calls a model with your own API key.
+            {{
+              needsKey
+                ? "The key of the connection of this project cannot be opened any more."
+                : "This project has no model connection."
+            }}
           </p>
           <p v-if="canConnect" class="mt-1">
             <RouterLink
               :to="settings"
               class="text-primary underline-offset-4 hover:underline"
               data-testid="judge-run-add-connection"
-              >Add a model connection in Evals settings</RouterLink
+              >{{
+                needsKey
+                  ? "Replace the key in Evals settings"
+                  : "Add a model connection in Evals settings"
+              }}</RouterLink
             >
           </p>
           <p v-else class="mt-1 text-muted-foreground">
-            Ask an owner or an admin to add one in Evals settings.
+            Ask an owner or an admin to
+            {{ needsKey ? "replace the key" : "add one" }} in Evals settings.
           </p>
         </div>
         <div v-else class="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -358,6 +448,7 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
         </div>
 
         <div
+          v-if="!textOff"
           role="status"
           class="rounded-md border border-border p-3 text-sm"
           data-testid="judge-run-estimate"
@@ -388,10 +479,10 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
           </p>
           <template v-else>
             <p data-testid="judge-run-turns">
-              <strong class="font-semibold tabular-nums">{{
-                formatCount(figures.turns)
-              }}</strong>
-              {{ figures.turns === 1 ? "turn" : "turns" }} in the run, the
+              <strong class="font-semibold tabular-nums"
+                >{{ about }}{{ formatCount(sent) }}</strong
+              >
+              {{ sent === 1 ? "turn goes" : "turns go" }} to the model, the
               newest first. {{ formatCount(figures.matching) }}
               {{ figures.matching === 1 ? "turn has" : "turns have" }} activity
               in this window.
@@ -421,10 +512,11 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
                 data-testid="judge-run-skipped"
               >
                 <p>
-                  Skipped and never sent{{
-                    figures.examined < figures.turns
-                      ? ` (estimated from ${formatCount(figures.examined)} turns)`
-                      : ""
+                  Left out of the {{ formatCount(figures.turns) }} turns of the
+                  run, with no score{{
+                    about === ""
+                      ? ""
+                      : ` (estimated from ${formatCount(figures.examined)} turns)`
                   }}:
                 </p>
                 <ul class="list-disc pl-5 text-muted-foreground">
@@ -438,7 +530,7 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
         </div>
 
         <p
-          v-if="connection !== null && chosen !== null"
+          v-if="!textOff && connection !== null && chosen !== null"
           class="rounded-md border border-primary/40 bg-accent/40 p-3 text-sm [overflow-wrap:anywhere]"
           data-testid="judge-run-disclosure"
         >
@@ -466,13 +558,9 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
           >
           <Button
             type="submit"
-            :disabled="!ready || create.isPending.value"
+            :disabled="!ready || launching"
             data-testid="judge-run-launch"
-            >{{
-              figures && figures.turns > 0
-                ? `Run on ${formatCount(figures.turns)} ${figures.turns === 1 ? "turn" : "turns"}`
-                : "Run"
-            }}</Button
+            >{{ launchLabel }}</Button
           >
         </DialogFooter>
       </form>

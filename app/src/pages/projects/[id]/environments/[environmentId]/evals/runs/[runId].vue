@@ -5,10 +5,11 @@
  */
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import EdgePage from "@/components/app/EdgePage.vue";
 import RunTurn from "@/components/judges/RunTurn.vue";
+import StaleNotice from "@/components/judges/StaleNotice.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
@@ -87,13 +88,13 @@ const fieldId = computed(
       ?.fieldId ?? null,
 );
 
-const STATUS_FILTERS = [
+const statusFilters = computed(() => [
   { value: "", label: "All" },
   { value: "scored", label: "Scored" },
   { value: "skipped", label: "Skipped" },
   { value: "failed", label: "Failed" },
-  { value: "pending", label: "Waiting" },
-];
+  { value: "pending", label: live.value ? "Waiting" : "Not judged" },
+]);
 const status = computed({
   get: () => {
     const raw = param("status");
@@ -165,6 +166,37 @@ watch(
   },
 );
 
+/** The run shown is old: reading it again fails, or waits for the network. */
+const stale = computed(
+  () =>
+    run.value !== undefined &&
+    (query.isError.value || query.fetchStatus.value === "paused"),
+);
+function reload(): void {
+  void query.refetch();
+  void items.refetch();
+}
+
+/** Said to a screen reader when the run ends while the page is open. */
+const announcement = ref("");
+const heading = ref<HTMLElement | null>(null);
+/** Puts the focus on the run when what had it left the page (the launch dialog, the stop button). */
+async function holdFocus(): Promise<void> {
+  await nextTick();
+  if (document.activeElement === document.body) heading.value?.focus();
+}
+watch(
+  () => run.value?.status,
+  (next, before) => {
+    if (before === undefined) return void holdFocus();
+    const r = run.value;
+    if (r === undefined || next === undefined || isLive(r)) return;
+    if (before !== "queued" && before !== "running") return;
+    announcement.value = `The run ended: ${RUN_STATUS_LABELS[next]}. ${r.scored} scored, ${r.skipped} skipped, ${r.failed} failed.`;
+    void holdFocus();
+  },
+);
+
 const cancel = useMutation(cancelEvaluatorRunMutation());
 /** A stop was asked for here and the run has not ended yet. */
 const stopping = ref(false);
@@ -203,6 +235,9 @@ const scoresLink = computed(() =>
         >
       </ViewHeader>
 
+      <p class="sr-only" role="status" data-testid="judge-run-announcement">
+        {{ announcement }}
+      </p>
       <PanelEmpty
         v-if="!canRun && query.isError.value"
         data-testid="judge-runs-forbidden"
@@ -210,7 +245,11 @@ const scoresLink = computed(() =>
         Members, admins and owners see runs.
       </PanelEmpty>
       <PanelEmpty
-        v-else-if="query.isError.value && isNotFound(query.error.value)"
+        v-else-if="
+          run === undefined &&
+          query.isError.value &&
+          isNotFound(query.error.value)
+        "
         data-testid="judge-run-missing"
       >
         This run does not exist in this environment.
@@ -231,12 +270,17 @@ const scoresLink = computed(() =>
         <Skeleton class="h-24 w-full" />
       </div>
       <template v-else>
+        <StaleNotice v-if="stale" what="This run" @retry="reload" />
         <section
           class="flex flex-col gap-3 border-b border-border p-4"
           aria-label="Progress"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-base font-semibold [overflow-wrap:anywhere]">
+            <h2
+              ref="heading"
+              tabindex="-1"
+              class="rounded-sm text-base font-semibold [overflow-wrap:anywhere] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
               {{ run.evaluatorName }}
               <span
                 class="ml-2 text-sm font-normal"
@@ -247,7 +291,8 @@ const scoresLink = computed(() =>
                 "
                 data-testid="judge-run-status"
                 :data-status="run.status"
-                >{{ RUN_STATUS_LABELS[run.status] }}</span
+                >{{ stale && live ? "Last seen: " : ""
+                }}{{ RUN_STATUS_LABELS[run.status] }}</span
               >
             </h2>
             <Button
@@ -333,7 +378,7 @@ const scoresLink = computed(() =>
             <dd class="text-right tabular-nums" data-testid="judge-run-scored">
               {{ formatCount(run.scored) }}
             </dd>
-            <dt>Skipped, never sent to the model</dt>
+            <dt>Skipped, with no score</dt>
             <dd class="text-right tabular-nums" data-testid="judge-run-skipped">
               {{ formatCount(run.skipped) }}
             </dd>
@@ -428,13 +473,13 @@ const scoresLink = computed(() =>
             <h2 class="text-sm font-semibold">Turns</h2>
             <SelectField
               v-model="status"
-              :options="STATUS_FILTERS"
+              :options="statusFilters"
               label="Show"
               testid="judge-run-filter"
             />
           </div>
           <ViewError
-            v-if="items.isError.value"
+            v-if="items.isError.value && items.data.value === undefined"
             class="m-4"
             what="the turns"
             @retry="items.refetch()"
@@ -460,6 +505,9 @@ const scoresLink = computed(() =>
                 :project-id="env.projectId"
                 :environment-id="env.environmentId"
                 :item="item"
+                :run-id="run.id"
+                :run-created-at="run.createdAt"
+                :ended="!live"
                 :field-id="fieldId"
                 :evaluator-id="run.evaluatorId"
                 :listed="listed.get(item.traceId) ?? null"
