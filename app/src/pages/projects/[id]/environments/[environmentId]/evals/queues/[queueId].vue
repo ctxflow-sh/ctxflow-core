@@ -10,7 +10,7 @@ import {
   useQueryClient,
 } from "@tanstack/vue-query";
 import { useEventListener, useTitle } from "@vueuse/core";
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave, RouterLink, useRoute } from "vue-router";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
@@ -28,7 +28,7 @@ import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useReservation } from "@/composables/useReservation";
 import { useSession } from "@/composables/useSession";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, errorStatus } from "@/lib/errors";
 import { isNotHeld, shortTrace } from "@/lib/queues";
 import { traceTo } from "@/lib/trace-links";
 import {
@@ -47,6 +47,7 @@ import {
 } from "@/generated/api/sdk.gen";
 import type {
   EvalsNewScore,
+  EvalsQueueBody as Queue,
   EvalsQueueItemBody as Item,
   ItemsOutputBody,
 } from "@/generated/api/types.gen";
@@ -76,7 +77,25 @@ const queues = useQuery({
   }),
   refetchOnMount: "always",
 });
-const queue = computed(() => queues.data.value?.find((q) => q.id === queueId));
+const found = computed(() => queues.data.value?.find((q) => q.id === queueId));
+/** The queue as last listed: a turn in hand stays on screen with its form when the queue is deleted. */
+const seen = shallowRef<Queue>();
+watch(
+  found,
+  (now) => {
+    if (now !== undefined) seen.value = now;
+  },
+  { immediate: true },
+);
+const deleted = computed(
+  () =>
+    queues.data.value !== undefined &&
+    found.value === undefined &&
+    seen.value !== undefined,
+);
+const queue = computed(
+  () => found.value ?? (item.value === null ? undefined : seen.value),
+);
 useTitle(() => `${queue.value?.name ?? "Queue"} · ctxflow`);
 // The server leaves out of a queue what cannot be asked: removed fields, and text fields when no text is stored.
 const fieldIds = computed(() => queue.value?.fields.map((f) => f.id) ?? []);
@@ -195,6 +214,7 @@ const nothingToAsk = computed(() => queue.value?.fields.length === 0);
 const canWork = computed(
   () =>
     canAnnotate.value &&
+    !deleted.value &&
     queue.value?.archivedAt === null &&
     !nothingToAsk.value,
 );
@@ -239,6 +259,11 @@ async function reserveAgain(): Promise<void> {
       failure.value = errorMessage(e, "Could not reserve the turn.");
   }
   await reread();
+}
+
+/** A "not found" answer may mean the queue was deleted: reads the list again to say so. */
+async function lookForQueue(error: unknown): Promise<void> {
+  if (errorStatus(error) === 404) await queues.refetch();
 }
 
 /** Says how the save of a turn the person has already left ended. */
@@ -303,6 +328,7 @@ async function handOver(scores: EvalsNewScore[]) {
       return null;
     }
     if (isNotHeld(e)) lost.value = true;
+    await lookForQueue(e);
     throw e;
   }
 }
@@ -404,6 +430,8 @@ const discard = computed(() => {
 });
 /** Why the form cannot save now. */
 const blocked = computed(() => {
+  if (deleted.value)
+    return "This queue was deleted. What you wrote is not saved: copy what you need.";
   if (!canWork.value)
     return "This queue cannot be worked any more. What you wrote is not saved: copy what you need.";
   if (busy.value) return "Wait: the turn is being given up.";
@@ -433,6 +461,7 @@ async function apply(move: Move): Promise<void> {
     if (!isCurrent(current)) return;
     if (isNotHeld(e)) lost.value = true;
     failure.value = errorMessage(e, `Could not ${move} the turn.`);
+    await lookForQueue(e);
     return;
   }
   if (!isCurrent(current)) return reread();
@@ -582,7 +611,16 @@ const emptyText = computed(() => {
       </p>
       <template v-else>
         <p
-          v-if="queue.archivedAt !== null"
+          v-if="deleted"
+          role="alert"
+          class="border-b border-border px-4 py-2 text-sm text-destructive"
+          data-testid="queue-notice-deleted"
+        >
+          This queue was deleted. Nothing more can be saved in it. What you
+          wrote stays here until you leave this page.
+        </p>
+        <p
+          v-else-if="queue.archivedAt !== null"
           class="border-b border-border px-4 py-2 text-sm text-warning"
           data-testid="queue-notice-archived"
         >
@@ -642,7 +680,7 @@ const emptyText = computed(() => {
             aria-label="Turns of the queue"
           >
             <ViewError
-              v-if="items.isError.value"
+              v-if="items.isError.value && !deleted"
               class="m-3"
               what="the turns"
               @retry="void items.refetch()"
