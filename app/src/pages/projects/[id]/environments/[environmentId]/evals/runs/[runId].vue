@@ -39,6 +39,7 @@ import {
   reasonRows,
   SETTLE_MS,
 } from "@/lib/judges";
+import { useOrgRole } from "@/composables/useOrgRole";
 import { evalsSettingsPath } from "@/lib/evals";
 import {
   cancelEvaluatorRunMutation,
@@ -83,6 +84,24 @@ const query = useQuery(
 );
 const run = computed(() => query.data.value);
 const live = computed(() => run.value !== undefined && isLive(run.value));
+const { can } = useOrgRole();
+/** Where what stopped the run can be put right; null when there is no such place, or not for this person. */
+const stopLink = computed(() => {
+  const reason = run.value?.stopReason ?? null;
+  if (reason === null) return null;
+  const { tab } = stopText(reason);
+  if (tab !== undefined)
+    return {
+      to: evalsSettingsPath(env.projectId, tab),
+      label: "Open Evals settings",
+    };
+  if (reason !== "text_storage_off" || !can({ project: ["update"] }))
+    return null;
+  return {
+    to: `/projects/${encodeURIComponent(env.projectId)}?tab=settings`,
+    label: "Open project settings",
+  };
+});
 const now = ref(Date.now());
 useIntervalFn(() => (now.value = Date.now()), RUN_POLL_MS);
 /** When this page saw the run stop: the clock of the browser can differ from the one of the server. */
@@ -424,11 +443,11 @@ const scoresLink = computed(() =>
             <p class="mt-1">
               {{ stopText(run.stopReason).action }}
               <RouterLink
-                :to="
-                  evalsSettingsPath(env.projectId, stopText(run.stopReason).tab)
-                "
+                v-if="stopLink !== null"
+                :to="stopLink.to"
                 class="text-primary underline-offset-4 hover:underline"
-                >Open Evals settings</RouterLink
+                data-testid="judge-run-stop-link"
+                >{{ stopLink.label }}</RouterLink
               >
             </p>
             <p v-if="run.pending > 0" class="mt-1">

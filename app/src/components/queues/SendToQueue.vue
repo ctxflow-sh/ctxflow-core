@@ -106,7 +106,7 @@ async function run(): Promise<void> {
     queryKey: listAnnotationQueuesQueryKey({ path: path.value }),
   });
   await queryClient.invalidateQueries({
-    queryKey: [{ _id: "listAnnotationQueueItems" }],
+    queryKey: [{ _id: "listAnnotationQueueConversations" }],
   });
 }
 

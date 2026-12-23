@@ -109,7 +109,9 @@ export function textReason(
     case "over_cap":
       return `Not stored: this step sent more text than the size cap (${formatBytes(v.bytes ?? 0)} here).`;
     case "not_shown":
-      return "Not shown: this turn has more text than one page holds.";
+      return "Not shown: the turn has more text than one page holds, or its format could not be read.";
+    case "no_text":
+      return "No text: the message held no text.";
     case "not_received":
       return storeText
         ? "No text received: the instrumentation may not record it."

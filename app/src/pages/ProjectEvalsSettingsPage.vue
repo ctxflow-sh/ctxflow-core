@@ -9,6 +9,7 @@ import JudgePrompts from "@/components/app/JudgePrompts.vue";
 import ModelConnections from "@/components/app/ModelConnections.vue";
 import LinkTabs from "@/components/views/LinkTabs.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
+import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { EVALS_SETTINGS_TABS, evalsSettingsPath } from "@/lib/evals";
@@ -17,12 +18,15 @@ const route = useRoute();
 const id = String(route.params.id);
 useTitle("Evals settings · ctxflow");
 
-const { can } = useOrgRole();
+const { can, failed, load } = useOrgRole();
+// Without the role every tab is listed, to read: the server enforces what each may do.
 const tabs = computed(() =>
-  EVALS_SETTINGS_TABS.filter((t) => can(t.permission)).map((t) => ({
-    ...t,
-    to: evalsSettingsPath(id, t.id),
-  })),
+  EVALS_SETTINGS_TABS.filter((t) => failed.value || can(t.permission)).map(
+    (t) => ({
+      ...t,
+      to: evalsSettingsPath(id, t.id),
+    }),
+  ),
 );
 /** The tab of the address; the first one the role has when it names none, or one the role does not have. */
 const current = computed(
@@ -51,6 +55,7 @@ const current = computed(
         />
       </template>
     </Toolbar>
+    <ViewError v-if="failed" class="m-4" what="your role" @retry="load" />
     <AnnotationFields v-if="current === 'fields'" :project-id="id" />
     <JudgePrompts v-else-if="current === 'judge-prompts'" :project-id="id" />
     <ModelConnections

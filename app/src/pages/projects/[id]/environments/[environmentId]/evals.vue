@@ -68,6 +68,19 @@ const configs = useQuery(
 const rows = computed(() =>
   overviewOf(summary.value?.items ?? [], configs.data.value ?? []),
 );
+/** Fields of answers and of conversations are never in one table. */
+const groups = computed(() =>
+  [
+    {
+      heading: "Answer field",
+      fields: rows.value.filter((f) => !f.ofConversations),
+    },
+    {
+      heading: "Conversation field",
+      fields: rows.value.filter((f) => f.ofConversations),
+    },
+  ].filter((g) => g.fields.length > 0),
+);
 const selected = computed(
   () => configs.data.value?.find((f) => f.id === param("scoreFieldId")) ?? null,
 );
@@ -168,8 +181,10 @@ watch(
           />
           <template v-else>
             <ScoreOverviewTable
-              v-if="rows.length > 0"
-              :fields="rows"
+              v-for="g in groups"
+              :key="g.heading"
+              :heading="g.heading"
+              :fields="g.fields"
               :selected="selected?.id ?? null"
               :link-to="linkTo"
             />

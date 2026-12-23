@@ -15,6 +15,13 @@ export const SOURCE_LABELS: Record<ScoreSource, string> = {
   api: "Your code",
 };
 
+/** What a field is filled about. */
+export const APPLIES_TO = ["answer", "conversation"] as const;
+export const APPLIES_TO_LABELS: Record<(typeof APPLIES_TO)[number], string> = {
+  answer: "Answer",
+  conversation: "Conversation",
+};
+
 /** The value types of a field, with what each is for. */
 export const VALUE_TYPES = ["like", "number", "text"] as const;
 export const VALUE_TYPE_LABELS: Record<ScoreValueType, string> = {

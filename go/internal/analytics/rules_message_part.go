@@ -14,6 +14,8 @@ type message struct {
 	text     []string
 	thinking []string
 	calls    bool
+	// unknown is true when a lenient read skipped something of it.
+	unknown bool
 }
 
 func (m message) fromPerson() bool { return (m.role == "user" || m.role == "human") && len(m.text) > 0 }
@@ -59,7 +61,7 @@ func readMessage(o map[string]any, role string, strict bool) (m message, ok bool
 	if role == "" || (strict && !strictMessage(o, role)) {
 		return message{}, false
 	}
-	m = message{role: role, calls: o["tool_calls"] != nil || o["function_call"] != nil}
+	m = message{role: role, calls: hasCalls(o)}
 	m.addReasoning(o)
 	if text, isText := o["refusal"].(string); isText {
 		add(&m.text, text)
@@ -70,6 +72,11 @@ func readMessage(o map[string]any, role string, strict bool) (m message, ok bool
 		}
 	}
 	return m, true
+}
+
+func hasCalls(o map[string]any) bool {
+	calls, _ := o["tool_calls"].([]any)
+	return len(calls) > 0 || o["function_call"] != nil
 }
 
 // addReasoning adds the reasoning a message carries beside its content: one text, or else the details of OpenRouter.
@@ -127,9 +134,12 @@ func (m *message) addContent(v any, strict bool) bool {
 				}
 			case strict:
 				return false
+			default:
+				m.unknown = true
 			}
 		}
 	default:
+		m.unknown = true
 		return !strict
 	}
 	return true
@@ -139,7 +149,7 @@ func (m *message) addContent(v any, strict bool) bool {
 var (
 	toolParts = []string{
 		"tool_call", "tool_call_response", "tool_use", "tool_result", "function_call", "function_call_output",
-		"server_tool_use", "server_tool_call", "server_tool_call_response", "web_search_tool_result", "redacted_thinking",
+		"server_tool_use", "server_tool_call", "server_tool_call_response", "web_search_tool_result",
 		"tool-call", "tool-result", "tool-approval-request", "tool-approval-response",
 	}
 	mediaParts = map[string]string{
@@ -178,6 +188,7 @@ func (m *message) addPart(part map[string]any, strict bool) bool {
 		return !strict || onlyKeys(part, thinkingPartKeys)
 	case kind == "refusal":
 		addString(&m.text, part, "refusal", "content")
+	case kind == "redacted_thinking": // Nothing to show.
 	case slices.Contains(toolParts, kind):
 		m.calls = true
 	case mediaParts[kind] != "":
@@ -187,6 +198,7 @@ func (m *message) addPart(part map[string]any, strict bool) bool {
 		}
 		m.text = append(m.text, "["+mark+"]")
 	default:
+		m.unknown = true
 		return !strict
 	}
 	return true
@@ -203,6 +215,7 @@ func (m *message) addUntypedPart(part map[string]any, strict bool) bool {
 	case slices.ContainsFunc(untypedMedia, has):
 		m.text = append(m.text, "[file]")
 	default:
+		m.unknown = true
 		return !strict
 	}
 	return true
