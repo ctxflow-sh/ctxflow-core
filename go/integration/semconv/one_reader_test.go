@@ -56,8 +56,17 @@ func (f *dialectSuite) detailText(t *testing.T, tenant harness.Tenant, cred harn
 	return harness.OK[fxText](t, harness.Get(t, f.s, cred, tenant.API()+"/turns/"+harness.Only(t, turns, "turn").Ref+"/text"))
 }
 
+// scoredQuestions are the questions of GET .../chat/scores (the questions list of the answers of a conversation, or of one
+// turn), for the query given.
+func (f *dialectSuite) scoredQuestions(t *testing.T, tenant harness.Tenant, cred harness.Credential, query string) []string {
+	t.Helper()
+	page := harness.OK[struct{ Items []struct{ Question string } }](t, harness.Get(t, f.s, cred, tenant.API()+"/chat/scores?"+query))
+	return harness.Pluck(page.Items, func(i struct{ Question string }) string { return i.Question })
+}
+
 // sameQuestionInChatAndDetail is R-b (AC-2): a turn whose question is held only as indexed messages, and one whose
-// question is held only as an event text, show the same question in the chat list as in Detail.
+// question is held only as an event text, show the same question in Detail, in the chat and in the questions list of the
+// conversation and of the turn (chat/scores).
 func (f *dialectSuite) sameQuestionInChatAndDetail(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -85,6 +94,11 @@ func (f *dialectSuite) sameQuestionInChatAndDetail(t *testing.T) {
 			tenant, cred, session := f.textTurn(t, tc.attrs, tc.events)
 			harness.Equal(t, "question in Detail", textOf(f.detailText(t, tenant, cred).Prompt), asked)
 			harness.Equal(t, "question in the chat", textOf(f.chatQuestion(t, tenant, cred, session)), asked)
+			conv := harness.ConversationRefOf(t, f.s, cred, tenant, session, 1)
+			harness.Equal(t, "question in the questions list of the conversation", f.scoredQuestions(t, tenant, cred, "conversationRef="+conv), []string{asked})
+			turns := harness.TraceTurns[fxTurn](t, f.s, cred, tenant, harness.TraceOf(1))
+			harness.Equal(t, "question in the questions list of the turn",
+				f.scoredQuestions(t, tenant, cred, "turnRef="+harness.Only(t, turns, "turn").Ref), []string{asked})
 		})
 	}
 }
@@ -100,4 +114,12 @@ func (f *dialectSuite) bareTextBlocksStayUnchanged(t *testing.T) {
 		Turns []struct{ Answer fxValue }
 	}](t, harness.Get(t, f.s, cred, tenant.API()+"/chat?conversationRef="+ref))
 	harness.Equal(t, "answer in the chat", textOf(harness.Only(t, page.Turns, "chat turn").Answer), stored)
+}
+
+// vercelObjectUnderGenericKeyStaysUnchanged is R-d: the Vercel {prompt} object is read only under ai.prompt, so under
+// input.value it is shown as stored.
+func (f *dialectSuite) vercelObjectUnderGenericKeyStaysUnchanged(t *testing.T) {
+	const stored = `{"prompt":"x"}`
+	tenant, cred, _ := f.textTurn(t, []harness.KeyValue{harness.Attribute("input.value", stored), harness.Attribute("output.value", replied)}, nil)
+	harness.Equal(t, "question in Detail", textOf(f.detailText(t, tenant, cred).Prompt), stored)
 }
