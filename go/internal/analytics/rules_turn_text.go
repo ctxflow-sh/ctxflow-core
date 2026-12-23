@@ -389,15 +389,18 @@ type itemPair struct {
 	seq    int64
 }
 
-// itemKeyPairs is exactly the (span seq, key) pairs of the items shown.
+// itemKeyPairs is exactly the (span seq, key) pairs of the items shown, and the span seqs they come from, each once.
 func itemKeyPairs(items []itemPair) (seqs []int64, pairs []string) {
-	seen := map[string]bool{}
+	seenPair, seenSeq := map[string]bool{}, map[int64]bool{}
 	for _, it := range items {
+		if !seenSeq[it.seq] {
+			seenSeq[it.seq] = true
+			seqs = append(seqs, it.seq)
+		}
 		for _, k := range itemContentKeys(it.rank) {
 			p := fmt.Sprintf("%d|%s", it.seq, k)
-			if !seen[p] {
-				seen[p] = true
-				seqs = append(seqs, it.seq)
+			if !seenPair[p] {
+				seenPair[p] = true
 				pairs = append(pairs, p)
 			}
 		}
@@ -418,7 +421,7 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 	}
 	r := f.row
 	at := wire.ISO(r.ReceivedAt)
-	base := TextValue{Key: &r.Key, Bytes: &r.Bytes, ReceivedAt: &at, event: r.Location == "event"}
+	base := TextValue{Key: &r.Key, Bytes: &r.Bytes, ReceivedAt: &at, event: r.Location == ingest.LocationEvent}
 	if text, ok := values[r.ID]; ok {
 		base.Text = &text
 		base.State = "stored"
@@ -559,7 +562,7 @@ func (s shownTexts) partMessages(f found) (messages []message, said bool) {
 	for _, p := range f.parts {
 		speaker := strings.ToLower(strings.TrimSpace(p.speakerName(s.values)))
 		value := s.values[p.row.ID]
-		parsed, ok := readMessageValue(p.row.Key, value, p.row.Truncated, p.row.Location == "event")
+		parsed, ok := readMessageValue(p.row.Key, value, p.row.Truncated, p.row.Location == ingest.LocationEvent)
 		said = said || speaker != "" || (ok && len(parsed.messages) > 0)
 		m := message{role: speaker}
 		switch {

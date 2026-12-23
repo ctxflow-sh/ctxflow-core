@@ -5,7 +5,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
@@ -78,12 +77,9 @@ type TurnDetail struct {
 // ReadTurn is one turn with its tool calls and the items they returned; NOT_FOUND when the environment has no such turn.
 func (s *Service) ReadTurn(ctx context.Context, c tenant.Context, environmentID, turnRef string) (out TurnDetail, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		view, err := loadTurn(ctx, tx, env, turnRef)
+		view, err := requireTurn(ctx, tx, env, turnRef)
 		if err != nil {
 			return err
-		}
-		if view == nil {
-			return apierr.New(apierr.NotFound, "Turn not found")
 		}
 		if out, err = readTurnDetail(ctx, tx, env, *view); err != nil {
 			return err

@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -15,12 +16,9 @@ import (
 // the answer and the thinking are the stored values.
 func (s *Service) ReadTurnText(ctx context.Context, c tenant.Context, environmentID, turnRef string, original bool) (out TurnText, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		view, err := loadTurn(ctx, tx, env, turnRef)
+		view, err := requireTurn(ctx, tx, env, turnRef)
 		if err != nil {
 			return err
-		}
-		if view == nil {
-			return apierr.New(apierr.NotFound, "Turn not found")
 		}
 		text, ok, err := readTurnTextAs(ctx, tx, env, *view, original)
 		if err != nil {
@@ -125,7 +123,7 @@ func readTurnTextAs(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	}
 	f := all[0]
 	fetched, _ := fitBudget(liveRows(f.rows()), maxResponseTextBytes)
-	values, _, err := scope.values(ctx, tx, sortedIDs(fetched), nil, false)
+	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), nil, false)
 	if err != nil {
 		return TurnText{}, false, err
 	}
@@ -183,15 +181,6 @@ func liveRows(rows []*textRow) []*textRow {
 		}
 	}
 	return live
-}
-
-func sortedIDs(set map[int64]bool) []int64 {
-	ids := make([]int64, 0, len(set))
-	for id := range set {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	return ids
 }
 
 type itemFound struct {
@@ -334,24 +323,12 @@ func (s textScope) readItemRows(ctx context.Context, tx db.TenantTx, traceIDs []
 		return out, nil
 	}
 	seqs, pairs := itemKeyPairs(shown)
-	rows, err := s.rowsByPair(ctx, tx, traceIDs, uniqueSeqs(seqs), pairs, maxItemRows+1)
+	rows, err := s.rowsByPair(ctx, tx, traceIDs, seqs, pairs, maxItemRows+1)
 	if err != nil {
 		return out, err
 	}
 	out.itemsCut = len(rows) > maxItemRows
 	out.itemRows = rows[:min(len(rows), maxItemRows)]
-	out.markers, err = s.markers(ctx, tx, traceIDs, uniqueSeqs(seqs), ingest.OmittedTextKey)
+	out.markers, err = s.markers(ctx, tx, traceIDs, seqs, ingest.OmittedTextKey)
 	return out, err
-}
-
-func uniqueSeqs(in []int64) []int64 {
-	seen := map[int64]bool{}
-	var out []int64
-	for _, s := range in {
-		if !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	return out
 }

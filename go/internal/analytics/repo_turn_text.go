@@ -40,11 +40,7 @@ func (s textScope) rowsBySpan(ctx context.Context, tx db.TenantTx, traceIDs, spa
 	if err != nil {
 		return nil, fmt.Errorf("text rows: %w", err)
 	}
-	out := make([]textRow, len(rows))
-	for i, r := range rows {
-		out[i] = textRow(r)
-	}
-	return out, nil
+	return textRowsOf(rows), nil
 }
 
 func (s textScope) rowsByPair(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, pairs []string, limit int) ([]textRow, error) {
@@ -55,11 +51,7 @@ func (s textScope) rowsByPair(ctx context.Context, tx db.TenantTx, traceIDs []st
 	if err != nil {
 		return nil, fmt.Errorf("item text rows: %w", err)
 	}
-	out := make([]textRow, len(rows))
-	for i, r := range rows {
-		out[i] = textRow(r)
-	}
-	return out, nil
+	return textRowsOf(rows), nil
 }
 
 func (s textScope) markers(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, key string) ([]textRow, error) {
@@ -70,11 +62,16 @@ func (s textScope) markers(ctx context.Context, tx db.TenantTx, traceIDs []strin
 	if err != nil {
 		return nil, fmt.Errorf("text markers: %w", err)
 	}
+	return textRowsOf(rows), nil
+}
+
+// textRowsOf is the rows a read of one span's texts returned, as text rows.
+func textRowsOf[R TextRowsBySpanRow | TextRowsByPairRow | TextOmittedMarkersRow](rows []R) []textRow {
 	out := make([]textRow, len(rows))
 	for i, r := range rows {
 		out[i] = textRow(r)
 	}
-	return out, nil
+	return out
 }
 
 // turnRows is the rows of a read made for many turns at once, by turn ref.

@@ -81,11 +81,7 @@ func loadChatThread(ctx context.Context, tx db.TenantTx, env db.Environment, q C
 // loadOpenTurn is the turn of q.TurnRef, or the first turn of q.TraceID.
 func loadOpenTurn(ctx context.Context, tx db.TenantTx, env db.Environment, q ChatQuery) (*TurnView, error) {
 	if q.TurnRef != "" {
-		view, err := loadTurn(ctx, tx, env, q.TurnRef)
-		if err == nil && view == nil {
-			err = apierr.New(apierr.NotFound, "Turn not found")
-		}
-		return view, err
+		return requireTurn(ctx, tx, env, q.TurnRef)
 	}
 	traces, err := loadDetailTraces(ctx, tx, env, []string{q.TraceID})
 	if err != nil {
@@ -212,7 +208,7 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 		rows, _ := turnBudget(f, page.sizes)
 		maps.Copy(fetched, rows)
 	}
-	values, _, err := scope.values(ctx, tx, sortedIDs(fetched), page.limits, false)
+	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), page.limits, false)
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +353,7 @@ func (s textScope) turnSizes(ctx context.Context, tx db.TenantTx, page *chatPage
 		}
 	}
 	var err error
-	if _, page.sizes, err = s.values(ctx, tx, sortedIDs(ids), page.limits, true); err != nil {
+	if _, page.sizes, err = s.values(ctx, tx, slices.Sorted(maps.Keys(ids)), page.limits, true); err != nil {
 		return nil, err
 	}
 	out := make([]int, len(page.found))
