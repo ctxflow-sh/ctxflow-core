@@ -42,7 +42,10 @@ func (m chatMessage) answer() string {
 
 // callLine is the line of one requested tool call, and false when its arguments cannot be encoded. The arguments are
 // compact JSON; a JSON-encoded string is decoded first.
-func callLine(name string, args any) (string, bool) {
+func callLine(name string, args any, hasArgs bool) (string, bool) {
+	if !hasArgs {
+		return "Tool call requested: " + name, true
+	}
 	if s, ok := args.(string); ok {
 		var decoded any
 		if json.Unmarshal([]byte(s), &decoded) == nil {
@@ -63,22 +66,19 @@ func callLine(name string, args any) (string, bool) {
 // not read, when a tool call is in the other format's place, when an entry is not valid or when a call cannot be encoded.
 func toolCalls(m map[string]any, content any, format contentFormat) ([]string, bool) {
 	list, _ := content.([]any)
-	_, hasCalls := m["tool_calls"]
+	// A missing key, null and an empty list mean no calls; any other value that is not a list is not read.
+	calls, isList := m["tool_calls"].([]any)
+	if m["tool_calls"] != nil && !isList {
+		return nil, false
+	}
 	switch format {
 	case partsFormat:
-		if hasCalls {
+		if len(calls) > 0 {
 			return nil, false
 		}
 		return partCalls(list)
 	case chatFormat:
 		if slices.ContainsFunc(list, isToolCallPart) {
-			return nil, false
-		}
-		if !hasCalls {
-			return nil, true
-		}
-		calls, isList := m["tool_calls"].([]any)
-		if !isList {
 			return nil, false
 		}
 		return chatCalls(calls)
@@ -104,8 +104,8 @@ func partCalls(list []any) ([]string, bool) {
 		p, _ := e.(map[string]any)
 		name, _ := p["name"].(string)
 		args, hasArgs := p["arguments"]
-		line, ok := callLine(name, args)
-		if name == "" || !hasArgs || !ok {
+		line, ok := callLine(name, args, hasArgs)
+		if name == "" || !ok {
 			return nil, false
 		}
 		out = append(out, line)
@@ -121,7 +121,7 @@ func chatCalls(list []any) ([]string, bool) {
 		fn, _ := c["function"].(map[string]any)
 		name, _ := fn["name"].(string)
 		args, hasArgs := fn["arguments"]
-		line, ok := callLine(name, args)
+		line, ok := callLine(name, args, true)
 		if c["type"] != "function" || name == "" || !hasArgs || !ok {
 			return nil, false
 		}
