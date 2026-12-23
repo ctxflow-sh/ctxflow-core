@@ -32,6 +32,7 @@ const (
 // Why a turn failed. The last three of the first group are retried a few times before the turn fails.
 const (
 	FailInvalidAnswer   = "invalid_answer"
+	FailModelRefused    = "model_refused"
 	FailProviderRefused = "provider_refused"
 	FailRateLimited     = "rate_limited"
 	FailTimeout         = "timeout"
@@ -47,16 +48,25 @@ const (
 	StopConnectionDeleted = "connection_deleted"
 	StopTextStorageOff    = "text_storage_off"
 	StopFieldArchived     = "field_archived"
+	// StopModelTimeout ends a run whose model answers no turn of a step in time, for the second time.
+	StopModelTimeout = "model_timeout"
+	// StopPreparationFailed ends a run whose next turns cannot be read, so that it does not hold back the runs after it.
+	StopPreparationFailed = "preparation_failed"
 )
 
 var stopReasons = []string{
 	StopKeyRejected, StopNeedsNewKey, StopModelNotFound, StopAddressRefused, StopConnectionDeleted, StopTextStorageOff,
-	StopFieldArchived,
+	StopFieldArchived, StopModelTimeout, StopPreparationFailed,
 }
 
 const (
 	// maxItemAttempts is how many times a turn is taken before it fails.
 	maxItemAttempts = 5
+	// maxTimeoutAttempt is the last attempt after which a call that timed out is not sent again: every such call may
+	// be billed.
+	maxTimeoutAttempt = 2
+	// maxPrepareAttempts is the attempts of a turn after which a preparation that fails ends the run.
+	maxPrepareAttempts = 3
 	// maxModelLength is the longest model name.
 	maxModelLength = 200
 	// defaultRunWindow is the window of a run with no `from`; maxRunWindow the longest one.
@@ -172,6 +182,8 @@ func failureOf(err error) (reason string, stop, retry bool) {
 		return FailTimeout, false, true
 	case errors.Is(err, llm.ErrUnavailable):
 		return FailUnavailable, false, true
+	case errors.Is(err, llm.ErrRefusal):
+		return FailModelRefused, false, false
 	case errors.Is(err, llm.ErrInvalidAnswer):
 		return FailInvalidAnswer, false, false
 	default:

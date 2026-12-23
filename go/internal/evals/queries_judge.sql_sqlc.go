@@ -94,11 +94,15 @@ func (q *Queries) ConnectionExists(ctx context.Context, arg ConnectionExistsPara
 }
 
 const countTurnTraces = `-- name: CountTurnTraces :one
-SELECT count(DISTINCT s.trace_id)::bigint
-FROM span s
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-  AND (s.turn_kind = 'agent' OR s.llm_operation IS NOT NULL OR s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL)
-  AND s.started_at >= $4 AND s.started_at < $5 AND s.received_at >= $6
+SELECT count(DISTINCT c.trace_id)::bigint AS traces, count(*)::bigint AS spans
+FROM (
+  SELECT s.trace_id
+  FROM span s
+  WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+    AND (s.turn_kind = 'agent' OR s.llm_operation IS NOT NULL OR s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL)
+    AND s.started_at >= $4 AND s.started_at < $5 AND s.received_at >= $6
+  ORDER BY s.started_at DESC, s.id DESC
+  LIMIT $7::int) c
 `
 
 type CountTurnTracesParams struct {
@@ -108,10 +112,16 @@ type CountTurnTracesParams struct {
 	FromAt        *time.Time
 	ToAt          *time.Time
 	Floor         time.Time
+	SpanCap       int32
 }
 
-// The traces with activity in the window.
-func (q *Queries) CountTurnTraces(ctx context.Context, arg CountTurnTracesParams) (int64, error) {
+type CountTurnTracesRow struct {
+	Traces int64
+	Spans  int64
+}
+
+// The traces among the newest activity spans of the window, at most span_cap of them, and the spans read.
+func (q *Queries) CountTurnTraces(ctx context.Context, arg CountTurnTracesParams) (CountTurnTracesRow, error) {
 	row := q.db.QueryRow(ctx, countTurnTraces,
 		arg.TenantID,
 		arg.ProjectID,
@@ -119,10 +129,11 @@ func (q *Queries) CountTurnTraces(ctx context.Context, arg CountTurnTracesParams
 		arg.FromAt,
 		arg.ToAt,
 		arg.Floor,
+		arg.SpanCap,
 	)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+	var i CountTurnTracesRow
+	err := row.Scan(&i.Traces, &i.Spans)
+	return i, err
 }
 
 const filterTurnTraces = `-- name: FilterTurnTraces :many
@@ -824,6 +835,33 @@ func (q *Queries) RunCounts(ctx context.Context, arg RunCountsParams) ([]RunCoun
 	return items, nil
 }
 
+const runOpen = `-- name: RunOpen :one
+SELECT EXISTS (
+  SELECT 1 FROM evaluator_run r
+  WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3 AND r.id = $4
+    AND r.finished_at IS NULL)
+`
+
+type RunOpenParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ID            string
+}
+
+// Whether the run exists and has not ended.
+func (q *Queries) RunOpen(ctx context.Context, arg RunOpenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, runOpen,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const setEvaluatorField = `-- name: SetEvaluatorField :exec
 UPDATE evaluator SET config_id = $1
 WHERE tenant_id = $2 AND project_id = $3 AND id = $4
@@ -870,14 +908,15 @@ func (q *Queries) SetEvaluatorVersion(ctx context.Context, arg SetEvaluatorVersi
 
 const storeItem = `-- name: StoreItem :exec
 UPDATE evaluator_run_item
-SET status = $1, reason = $2, claimed_until = NULL,
-    input_tokens = input_tokens + $3, output_tokens = output_tokens + $4
-WHERE run_id = $5 AND trace_id = $6
+SET status = $1, reason = $2, claimed_until = NULL, attempts = attempts - $3,
+    input_tokens = input_tokens + $4, output_tokens = output_tokens + $5
+WHERE run_id = $6 AND trace_id = $7
 `
 
 type StoreItemParams struct {
 	Status       string
 	Reason       *string
+	Untried      int32
 	InputTokens  int64
 	OutputTokens int64
 	RunID        string
@@ -888,6 +927,7 @@ func (q *Queries) StoreItem(ctx context.Context, arg StoreItemParams) error {
 	_, err := q.db.Exec(ctx, storeItem,
 		arg.Status,
 		arg.Reason,
+		arg.Untried,
 		arg.InputTokens,
 		arg.OutputTokens,
 		arg.RunID,

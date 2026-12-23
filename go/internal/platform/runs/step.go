@@ -79,7 +79,7 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 	// A step that waits (a retry, a kind this process does not know) is queued again as a new row, not rescheduled by
 	// gue, so that the error count of a queue row counts only the failures outside the step (see maxQueueAttempts).
 	later := func(after time.Duration) error {
-		job, err := queued(j.Type, args.ExecutionID, time.Now().Add(after))
+		job, err := queued(j.Queue, j.Type, args.ExecutionID, time.Now().Add(after))
 		if err != nil {
 			return err
 		}
@@ -274,7 +274,7 @@ func (w *stepWork) advance(ctx context.Context, h db.Handle, stored0 *int64, pha
 	if w.inline {
 		return stepResult{more: true}, nil
 	}
-	job, err := queued(w.e.name, w.id, time.Now().Add(out.wait))
+	job, err := queued(w.e.queue, w.e.name, w.id, time.Now().Add(out.wait))
 	if err != nil {
 		return stepResult{}, err
 	}

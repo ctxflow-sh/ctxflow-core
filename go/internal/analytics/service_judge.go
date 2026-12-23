@@ -3,6 +3,7 @@ package analytics
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -66,25 +67,56 @@ func partOf(v TextValue) evals.Part {
 	return evals.Part{Missing: evals.SkipTextCut}
 }
 
-// judgedCalls splits the calls of a turn into the ones whose items the model received and the tool calls. After a
-// rerank the model received what it kept, so the items of the retrievals before it are left out.
+// judgedCalls splits the calls of a turn into its retrievals and reranks, in order, and its tool calls.
 func judgedCalls(calls []*DetailSpan) (retrievals, tools []*DetailSpan) {
-	var reranks []*DetailSpan
 	for _, c := range calls {
 		switch {
-		case callKindOf(c) == "rerank":
-			reranks = append(reranks, c)
-		case callKindOf(c) == "retrieval":
+		case callKindOf(c) == "rerank" || callKindOf(c) == "retrieval":
 			retrievals = append(retrievals, c)
-		}
-		if isToolCallSpan(c) && callKindOf(c) == "tool" {
+		case isToolCallSpan(c) && callKindOf(c) == "tool":
 			tools = append(tools, c)
 		}
 	}
-	if len(reranks) > 0 {
-		retrievals = reranks
-	}
 	return retrievals, tools
+}
+
+// receivedCalls is the retrievals whose evidence the model received. A rerank replaces the retrievals before it that
+// it took items from: it returned an item they returned. A retrieval it took nothing from stays, as nothing says the
+// model did not get it. calls is in the order of the turn.
+func receivedCalls(calls []*DetailSpan, items map[string][]ItemRow) []*DetailSpan {
+	reranked := map[string]bool{}
+	replaced := map[string]bool{}
+	for _, c := range slices.Backward(calls) {
+		if callKindOf(c) == "rerank" {
+			for _, it := range items[c.SpanID] {
+				reranked[it.ItemRef] = true
+			}
+			continue
+		}
+		replaced[c.SpanID] = slices.ContainsFunc(items[c.SpanID], func(it ItemRow) bool { return reranked[it.ItemRef] })
+	}
+	return slices.DeleteFunc(slices.Clone(calls), func(c *DetailSpan) bool { return replaced[c.SpanID] })
+}
+
+// evidenceOf is what one retrieval gives the context: its items, or for a call with none, the output it recorded. A
+// retrieval that recorded neither is evidence that is missing.
+func evidenceOf(c *DetailSpan, items []ItemRow, text ToolCallText) (out []evals.Chunk, cut bool) {
+	if len(items) > 0 {
+		return chunksOf(items, text)
+	}
+	if callKindOf(c) == "rerank" && text.Output.State == "not_received" && text.Error.State == "not_received" {
+		return nil, false
+	}
+	return []evals.Chunk{{Source: quoted(callNameOf(c)), Part: toolUseOf("", text).Output}}, false
+}
+
+// quoted is a name written by the application: quoted, it cannot break out of its line.
+func quoted(name string) string {
+	out, err := json.Marshal(name)
+	if err != nil {
+		return `""`
+	}
+	return string(out)
 }
 
 // turnMaterial is the material of one turn; ok is false when its project is gone.
@@ -109,8 +141,8 @@ func turnMaterial(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 		Question: partOf(text.Prompt), Answer: partOf(text.Answer),
 		ContextCut: text.ToolCallsTruncated, ToolsCut: text.ToolCallsTruncated,
 	}
-	for _, c := range retrievals {
-		chunks, cut := chunksOf(items[c.SpanID], byCall[c.SpanID])
+	for _, c := range receivedCalls(retrievals, items) {
+		chunks, cut := evidenceOf(c, items[c.SpanID], byCall[c.SpanID])
 		out.Context = append(out.Context, chunks...)
 		out.ContextCut = out.ContextCut || cut
 	}
@@ -134,16 +166,11 @@ func chunksOf(items []ItemRow, text ToolCallText) (out []evals.Chunk, cut bool) 
 		if source == "" {
 			source = it.ItemRef
 		}
-		// A source is written by the application: quoted, it cannot break out of its line.
-		quoted, err := json.Marshal(source)
-		if err != nil {
-			quoted = []byte(`""`)
-		}
 		value, ok := content[it.Rank]
 		if !ok {
 			value = TextValue{State: "not_received"}
 		}
-		out = append(out, evals.Chunk{Source: string(quoted), Part: partOf(value)})
+		out = append(out, evals.Chunk{Source: quoted(source), Part: partOf(value)})
 	}
 	return out, false
 }

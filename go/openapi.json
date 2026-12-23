@@ -10756,6 +10756,9 @@
           "maxTurns": {
             "type": "integer"
           },
+          "partial": {
+            "type": "boolean"
+          },
           "skipped": {
             "items": {
               "$ref": "#/components/schemas/EvalsReasonCountBody"
@@ -10772,7 +10775,8 @@
           "examined",
           "maxTurns",
           "skipped",
-          "inputTokens"
+          "inputTokens",
+          "partial"
         ],
         "type": "object"
       },

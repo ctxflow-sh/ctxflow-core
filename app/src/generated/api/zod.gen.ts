@@ -2562,6 +2562,7 @@ export const zEvalsEstimateBody = z.object({
     inputTokens: z.int(),
     matching: z.int(),
     maxTurns: z.int(),
+    partial: z.boolean(),
     skipped: z.array(zEvalsReasonCountBody),
     turns: z.int()
 });

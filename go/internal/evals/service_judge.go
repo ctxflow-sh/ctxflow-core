@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -38,7 +39,7 @@ type judgeInput = runs.StepInput[struct{}, struct{}]
 
 func (j *Judge) kindDef() runs.Kind[struct{}, struct{}, struct{}] {
 	return runs.Kind[struct{}, struct{}, struct{}]{
-		Name: judgeKind, Level: runs.Environment, StepTimeout: judgeStepTimeout,
+		Name: judgeKind, Level: runs.Environment, OwnQueue: true, StepTimeout: judgeStepTimeout,
 		External: runs.External(j.prepareStep, j.work, j.save),
 	}
 }
@@ -58,14 +59,24 @@ type outcome struct {
 	comment                 string
 	input, output           int64
 	wait                    time.Duration
+	// untried gives the turn back without counting the attempt: its model was never called.
+	untried bool
+}
+
+// triesLeft reports whether a turn that failed for a passing reason may be asked again.
+func triesLeft(reason string, attempt int) bool {
+	if reason == FailTimeout {
+		return attempt < maxTimeoutAttempt
+	}
+	return attempt < maxItemAttempts
 }
 
 // stepJob is the work of a step: the run, the turns to ask about and the ones already settled. A run id of "" is a
 // step with no run to work.
 type stepJob struct {
-	tenantID, projectID, runID, connectionID, model, configID, evaluatorID, valueType string
-	calls                                                                             []judgeCall
-	done                                                                              []outcome
+	tenantID, projectID, environmentID, runID, connectionID, model, configID, evaluatorID, valueType string
+	calls                                                                                            []judgeCall
+	done                                                                                             []outcome
 	// stop is the reason that ends the run, "" while it goes on.
 	stop string
 }
@@ -81,7 +92,8 @@ func (j *Judge) prepareStep(ctx context.Context, t runs.Tx, _ judgeInput) (stepJ
 		return stepJob{}, err
 	}
 	job := stepJob{
-		tenantID: env.TenantID, projectID: env.ProjectID, runID: run.ID, model: run.Model, configID: run.ConfigID,
+		tenantID: env.TenantID, projectID: env.ProjectID, environmentID: env.EnvironmentID, runID: run.ID, model: run.Model,
+		configID:    run.ConfigID,
 		evaluatorID: run.EvaluatorID, valueType: run.ValueType,
 	}
 	stores, err := storesText(ctx, tx, env.TenantID, env.ProjectID)
@@ -103,7 +115,40 @@ func (j *Judge) prepareStep(ctx context.Context, t runs.Tx, _ judgeInput) (stepJ
 		return stepJob{}, fmt.Errorf("claim turns: %w", err)
 	}
 	field := fieldOf{name: run.FieldName, description: run.FieldDescription, valueType: run.ValueType}
-	return j.fill(ctx, tx, env, job, run.Instructions, field, claimed)
+	// The turns are read in a savepoint of their own: when that fails, the claim and its attempt stay, so that a run
+	// whose turns can never be read ends.
+	var filled stepJob
+	err = tx.Savepoint(ctx, func(ctx context.Context, in db.TenantTx) error {
+		filled, err = j.fill(ctx, in, env, job, run.Instructions, field, claimed)
+		return err
+	})
+	if err == nil {
+		return filled, nil
+	}
+	if ctx.Err() != nil {
+		return stepJob{}, err
+	}
+	slog.WarnContext(ctx, "turns of an evaluator run not read", "run", run.ID, "error", err.Error())
+	return unread(job, claimed), nil
+}
+
+// unread settles the claimed turns that could not be read: they are tried again, and the run ends once one of them has
+// no try left.
+func unread(job stepJob, claimed []ClaimItemsRow) stepJob {
+	for _, c := range claimed {
+		if int(c.Attempts) >= maxPrepareAttempts {
+			job.stop = StopPreparationFailed
+		}
+	}
+	for _, c := range claimed {
+		o := outcome{traceID: c.TraceID, status: RunItemPending, attempt: int(c.Attempts), wait: retryWait(int(c.Attempts), 0)}
+		if job.stop != "" {
+			o.status = RunItemFailed
+		}
+		o.reason = StopPreparationFailed
+		job.done = append(job.done, o)
+	}
+	return job
 }
 
 // fill settles the claimed turns that are not to be sent and builds the prompts of the others.
@@ -185,24 +230,20 @@ func (j *Judge) work(ctx context.Context, job stepJob) (stepJob, error) {
 	caller := tenant.Context{TenantID: job.tenantID, ProjectID: job.projectID}
 	client, _, err := j.models.Open(ctx, caller, job.projectID, job.connectionID)
 	if err != nil {
-		if job.stop = openStop(err); job.stop == "" {
-			return job, err
-		}
-		for _, c := range job.calls {
-			job.done = append(job.done, outcome{traceID: c.traceID, status: RunItemFailed, reason: job.stop})
-		}
-		return job, nil
+		return j.unopened(job, err)
 	}
 	answers := make([]outcome, len(job.calls))
 	var wg sync.WaitGroup
 	for i, c := range job.calls {
-		wg.Go(func() { answers[i] = ask(ctx, client, job.model, job.valueType, c) })
+		again := func(ctx context.Context) (bool, string) { return j.stillWanted(ctx, job, c.traceID) }
+		wg.Go(func() { answers[i] = ask(ctx, client, job.model, job.valueType, c, again) })
 	}
 	wg.Wait()
 	// A process that is stopping, or a step that lost its claim, saves nothing: the turns are taken again.
 	if err := ctx.Err(); err != nil {
 		return job, err
 	}
+	stopOnTimeouts(answers)
 	for _, a := range answers {
 		if a.status == RunItemFailed && job.stop == "" && slices.Contains(stopReasons, a.reason) {
 			job.stop = a.reason
@@ -212,14 +253,79 @@ func (j *Judge) work(ctx context.Context, job stepJob) (stepJob, error) {
 	return job, nil
 }
 
+// unopened settles the turns of a step whose connection cannot be opened.
+func (j *Judge) unopened(job stepJob, err error) (stepJob, error) {
+	if job.stop = openStop(err); job.stop == "" {
+		return job, err
+	}
+	// A command may have another secret than the server: it leaves the turns for the server.
+	left := j.fromCommand && job.stop == StopNeedsNewKey
+	if left {
+		job.stop = ""
+	}
+	for _, c := range job.calls {
+		o := outcome{traceID: c.traceID, status: RunItemFailed, reason: job.stop}
+		if left {
+			o.status, o.untried = RunItemPending, true
+		}
+		job.done = append(job.done, o)
+	}
+	return job, nil
+}
+
+// stopOnTimeouts fails every turn of a step with the reason that ends the run when none was answered in time and one
+// of them had already timed out or been tried: a slow model is not paid for the whole run.
+func stopOnTimeouts(answers []outcome) {
+	again := false
+	for _, a := range answers {
+		if a.reason != FailTimeout {
+			return
+		}
+		again = again || a.attempt >= maxTimeoutAttempt
+	}
+	if !again {
+		return
+	}
+	for i := range answers {
+		answers[i].status, answers[i].reason, answers[i].wait = RunItemFailed, StopModelTimeout, 0
+	}
+}
+
+// stillWanted reports, in a short read, whether the turn may be sent once more: its trace is not under an erasure and
+// its run has not ended. When it may not, it says why the turn is skipped, or "" to leave it pending. A read that fails
+// sends nothing.
+func (j *Judge) stillWanted(ctx context.Context, job stepJob, traceID string) (bool, string) {
+	caller := tenant.Context{TenantID: job.tenantID, ProjectID: job.projectID}
+	wanted, skip := false, ""
+	err := j.svc.inEnvironment(ctx, caller, job.projectID, job.environmentID, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		hidden, err := hiddenTraces(ctx, tx, env, []string{traceID})
+		if err != nil {
+			return err
+		}
+		if len(hidden) > 0 {
+			skip = SkipUnderErasure
+			return nil
+		}
+		wanted, err = isRunOpen(ctx, tx, env, job.runID)
+		return err
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "turn of an evaluator run not checked", "run", job.runID, "error", err.Error())
+		return false, ""
+	}
+	return wanted, skip
+}
+
 // modelAnswer is the answer the schema asks for.
 type modelAnswer struct {
 	Reason string `json:"reason"`
 	Value  any    `json:"value"`
 }
 
-// ask asks a model about one turn, and once more when its answer does not match the schema.
-func ask(ctx context.Context, client *llm.Client, model, valueType string, c judgeCall) outcome {
+// ask asks a model about one turn, and once more when its answer does not match the schema and again allows it.
+func ask(ctx context.Context, client *llm.Client, model, valueType string, c judgeCall,
+	again func(context.Context) (bool, string),
+) outcome {
 	out := outcome{traceID: c.traceID, attempt: c.attempt}
 	complete := func() (llm.Response, error) {
 		ctx, cancel := context.WithTimeout(ctx, callTimeout)
@@ -235,7 +341,16 @@ func ask(ctx context.Context, client *llm.Client, model, valueType string, c jud
 		return res, err
 	}
 	res, err := complete()
-	if errors.Is(err, llm.ErrInvalidAnswer) {
+	if errors.Is(err, llm.ErrInvalidAnswer) && !errors.Is(err, llm.ErrRefusal) {
+		wanted, skip := again(ctx)
+		if !wanted {
+			out.wait = 0
+			out.status = RunItemPending
+			if skip != "" {
+				out.status, out.reason = RunItemSkipped, skip
+			}
+			return out
+		}
 		res, err = complete()
 	}
 	if err == nil {
@@ -243,7 +358,7 @@ func ask(ctx context.Context, client *llm.Client, model, valueType string, c jud
 	}
 	reason, _, retry := failureOf(err)
 	out.status, out.reason = RunItemFailed, reason
-	if retry && c.attempt < maxItemAttempts {
+	if retry && triesLeft(reason, c.attempt) {
 		out.status, out.wait = RunItemPending, retryWait(c.attempt, out.wait)
 		return out
 	}
@@ -288,6 +403,9 @@ func (j *Judge) save(ctx context.Context, t runs.Tx, _ judgeInput, job stepJob) 
 		if job.stop != "" {
 			out.Wait = 0
 		}
+		if j.fromCommand {
+			out.Wait = max(out.Wait, commandStepGap)
+		}
 	}
 	more, err := unfinishedRuns(ctx, tx, env)
 	if err != nil || more {
@@ -312,6 +430,9 @@ func (j *Judge) store(ctx context.Context, tx db.TenantTx, env db.Environment, j
 		}
 		if o.reason != "" {
 			p.Reason = &o.reason
+		}
+		if o.untried {
+			p.Untried = 1
 		}
 		if err := judgeQueries(tx).StoreItem(ctx, p); err != nil {
 			return fmt.Errorf("store turn: %w", err)

@@ -133,3 +133,20 @@ func closeRunIfDone(ctx context.Context, tx db.TenantTx, runID string, stopped b
 func insertTurns(ctx context.Context, tx db.TenantTx, p InsertRunItemsParams) error {
 	return db.Wrap(judgeQueries(tx).InsertRunItems(ctx, p), "insert turns")
 }
+
+// runOpen reports whether a run of the environment has not ended.
+func isRunOpen(ctx context.Context, tx db.TenantTx, env db.Environment, runID string) (bool, error) {
+	open, err := judgeQueries(tx).RunOpen(ctx, RunOpenParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ID: runID,
+	})
+	return open, db.Wrap(err, "read run")
+}
+
+// countTurns counts the traces of the window of a filter, up to maxScannedSpans activity spans.
+func countTurns(ctx context.Context, tx db.TenantTx, env db.Environment, f RunFilter) (CountTurnTracesRow, error) {
+	row, err := judgeQueries(tx).CountTurnTraces(ctx, CountTurnTracesParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		FromAt: &f.From, ToAt: &f.To, Floor: env.ReceivedFrom(), SpanCap: maxScannedSpans,
+	})
+	return row, db.Wrap(err, "count turns")
+}

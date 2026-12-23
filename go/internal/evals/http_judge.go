@@ -131,6 +131,8 @@ type EstimateBody struct {
 	Skipped  []ReasonCountBody `json:"skipped" nullable:"false"`
 	// InputTokens is approximate: a quarter of the bytes of the prompts.
 	InputTokens int64 `json:"inputTokens"`
+	// Partial is true when the window holds more than one request reads: matching and turns count its newest turns only.
+	Partial bool `json:"partial"`
 }
 
 // PreviewRequestBody asks for the prompt of one turn.
@@ -371,7 +373,7 @@ func registerPlanning(a *api.API, j *Judge) {
 			}
 			return &estimateOutput{Body: EstimateBody{
 				Matching: e.Matching, Turns: e.Turns, Examined: e.Examined, MaxTurns: e.MaxTurns,
-				Skipped: slicesx.Map(e.Skipped, toReasonBody), InputTokens: e.InputTokens,
+				Skipped: slicesx.Map(e.Skipped, toReasonBody), InputTokens: e.InputTokens, Partial: e.Partial,
 			}}, nil
 		})
 	api.Register(a, evaluatorOperation("previewEvaluatorPrompt", http.MethodPost, runsPath+"/preview", "The prompt of one turn",

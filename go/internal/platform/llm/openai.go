@@ -73,7 +73,10 @@ func (c *Client) askOpenAI(ctx context.Context, req Request) (string, Usage, err
 		return "", Usage{}, err
 	}
 	usage := spent.plus(Usage{InputTokens: answer.Usage.PromptTokens, OutputTokens: answer.Usage.CompletionTokens})
-	if len(answer.Choices) == 0 || answer.Choices[0].Message.Refusal != "" || answer.Choices[0].FinishReason != "stop" {
+	if len(answer.Choices) > 0 && (answer.Choices[0].Message.Refusal != "" || answer.Choices[0].FinishReason == "content_filter") {
+		return "", usage, &Error{Kind: ErrRefusal, Status: http.StatusOK, Usage: usage}
+	}
+	if len(answer.Choices) == 0 || answer.Choices[0].FinishReason != "stop" {
 		return "", usage, &Error{Kind: ErrInvalidAnswer, Status: http.StatusOK, Usage: usage}
 	}
 	return answer.Choices[0].Message.Content, usage, nil

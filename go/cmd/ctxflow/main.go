@@ -551,9 +551,11 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 	}, nil)
 	// The steps of a run read no limit, so the services need no entitlements here.
 	scores := evals.NewService(pool, nil)
-	if _, err := evals.NewJudge(scores, analytics.NewService(pool, scores), models, executions); err != nil {
+	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores), models, executions)
+	if err != nil {
 		return nil, err
 	}
+	judge.FromCommand()
 	return executions, nil
 }
 

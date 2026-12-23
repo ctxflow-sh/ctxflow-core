@@ -35,6 +35,8 @@ const (
 const (
 	// candidateBatch is the activity spans one query of the turns of a run reads.
 	candidateBatch = 2000
+	// maxScannedSpans is the most activity spans of a window that are read to find the turns of a run or to count them.
+	maxScannedSpans = 50 * candidateBatch
 	// sampleTurns is the turns an estimate reads the text of.
 	sampleTurns = 200
 	// materialBatch is the turns whose text is held at once.
@@ -62,7 +64,16 @@ type Judge struct {
 	runner *runs.Runner
 	kind   *runs.Registered[struct{}, struct{}, struct{}]
 	now    func() time.Time
+	// fromCommand is set by FromCommand.
+	fromCommand bool
 }
+
+// FromCommand makes the runs suit a command that works what is due and ends: each command takes one step of a run, not
+// the whole run, and leaves the turns as they are when it cannot open the key of the connection.
+func (j *Judge) FromCommand() { j.fromCommand = true }
+
+// commandStepGap is how long after a step taken by a command the next one is due: longer than a command works.
+const commandStepGap = time.Minute
 
 // NewJudge returns a Judge and registers its background kind on runner.
 func NewJudge(s *Service, turns TurnReader, models Models, runner *runs.Runner) (*Judge, error) {
@@ -143,7 +154,7 @@ func (j *Judge) prepare(ctx context.Context, tenantID string, filter RunFilter) 
 }
 
 // selectTraces returns the newest traces of the filter, at most its limit. It reads the activity spans of the window
-// newest first and stops as soon as it has enough.
+// newest first and stops as soon as it has enough, or after maxScannedSpans.
 func selectTraces(ctx context.Context, tx db.TenantTx, env db.Environment, f RunFilter, unscoredField string) ([]string, error) {
 	p := TurnCandidatesParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
@@ -151,7 +162,7 @@ func selectTraces(ctx context.Context, tx db.TenantTx, env db.Environment, f Run
 	}
 	var out []string
 	seen := map[string]bool{}
-	for {
+	for scanned := 0; scanned < maxScannedSpans; scanned += candidateBatch {
 		rows, err := judgeQueries(tx).TurnCandidates(ctx, p)
 		if err != nil {
 			return nil, fmt.Errorf("turn candidates: %w", err)
@@ -169,6 +180,7 @@ func selectTraces(ctx context.Context, tx db.TenantTx, env db.Environment, f Run
 		}
 		p.BeforeAt, p.BeforeID = *rows[len(rows)-1].StartedAt, rows[len(rows)-1].ID
 	}
+	return out, nil
 }
 
 // unseen is the traces of the rows that no batch before held, in their order.
@@ -210,21 +222,29 @@ func keptTraces(ctx context.Context, tx db.TenantTx, env db.Environment, agent, 
 }
 
 // usable is a VALIDATION error when the field of the evaluator cannot take a judge score any more.
-func usable(v EvaluatorView, path string) error {
+func usable(v EvaluatorView) error {
 	if !v.FieldArchived && v.FieldType != TypeText {
 		return nil
 	}
 	var issues issueSet
-	issues.add("the field "+v.FieldName+" is archived", path)
+	issues.add("the field "+v.FieldName+" is archived", "evaluatorId")
 	return issues.err()
 }
 
-// unscoredOf is the field whose scored turns the filter leaves out, or "".
-func unscoredOf(f RunFilter, v EvaluatorView) string {
+// unscoredOf is the field whose scored turns the filter leaves out, or "". A built-in evaluator with no field yet takes
+// the one of its name, when the project already has it.
+func unscoredOf(ctx context.Context, tx db.TenantTx, env db.Environment, f RunFilter, v EvaluatorView) (string, error) {
 	if !f.OnlyUnscored {
-		return ""
+		return "", nil
 	}
-	return v.FieldID
+	if v.FieldID != "" {
+		return v.FieldID, nil
+	}
+	index, err := loadFields(ctx, tx, env.TenantID, env.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	return index.byName[v.Name].ID, nil
 }
 
 // Estimate is what a run of a filter would do.
@@ -235,6 +255,8 @@ type Estimate struct {
 	Turns, Examined, MaxTurns int
 	Skipped                   []ReasonCount
 	InputTokens               int64
+	// Partial is true when the window holds more than is read: only its newest turns are counted.
+	Partial bool
 }
 
 // Estimate counts the turns a run would take and, from a sample of them, how many it would skip and about how many
@@ -248,17 +270,19 @@ func (j *Judge) Estimate(ctx context.Context, c tenant.Context, projectID, envir
 		return out, err
 	}
 	err = j.withEvaluator(ctx, c, projectID, environmentID, evaluatorID, func(ctx context.Context, tx db.TenantTx, env db.Environment, v EvaluatorView) error {
-		if err := usable(v, "evaluatorId"); err != nil {
+		if err := usable(v); err != nil {
 			return err
 		}
-		out.Matching, err = judgeQueries(tx).CountTurnTraces(ctx, CountTurnTracesParams{
-			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-			FromAt: &filter.From, ToAt: &filter.To, Floor: env.ReceivedFrom(),
-		})
+		counted, err := countTurns(ctx, tx, env, filter)
 		if err != nil {
-			return fmt.Errorf("count turns: %w", err)
+			return err
 		}
-		traces, err := selectTraces(ctx, tx, env, filter, unscoredOf(filter, v))
+		out.Matching, out.Partial = counted.Traces, counted.Spans >= maxScannedSpans
+		unscored, err := unscoredOf(ctx, tx, env, filter, v)
+		if err != nil {
+			return err
+		}
+		traces, err := selectTraces(ctx, tx, env, filter, unscored)
 		if err != nil {
 			return err
 		}
@@ -393,10 +417,14 @@ func (j *Judge) Launch(ctx context.Context, c tenant.Context, projectID, environ
 		return Run{}, err
 	}
 	n.Filter, n.Model = filter, model
+	traces, err := j.choose(ctx, c, projectID, environmentID, n)
+	if err != nil {
+		return Run{}, err
+	}
 	id := uuid.NewString()
 	var out Run
 	scope, err := j.environment(ctx, c, projectID, environmentID, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := j.create(ctx, tx, env, c, effective, id, n); err != nil {
+		if err := create(ctx, tx, env, c, effective, id, n, traces); err != nil {
 			return err
 		}
 		out, err = readRun(ctx, tx, env, id)
@@ -410,14 +438,32 @@ func (j *Judge) Launch(ctx context.Context, c tenant.Context, projectID, environ
 	return out, err
 }
 
-// create writes a run and its turns.
-func (j *Judge) create(ctx context.Context, tx db.TenantTx, env db.Environment, c tenant.Context, effective limits.Effective,
-	id string, n NewRun,
-) error {
-	row, err := lockEvaluatorRow(ctx, tx, env.TenantID, env.ProjectID, n.EvaluatorID)
-	if err != nil {
-		return err
-	}
+// choose checks a launch and picks its turns in a read of its own, so that no lock is held while the window is read.
+func (j *Judge) choose(ctx context.Context, c tenant.Context, projectID, environmentID string, n NewRun) (traces []string, err error) {
+	err = j.withEvaluator(ctx, c, projectID, environmentID, n.EvaluatorID, func(ctx context.Context, tx db.TenantTx, env db.Environment, v EvaluatorView) error {
+		if err := canRun(ctx, tx, env, n.ConnectionID); err != nil {
+			return err
+		}
+		if err := usable(v); err != nil {
+			return err
+		}
+		unscored, err := unscoredOf(ctx, tx, env, n.Filter, v)
+		if err != nil {
+			return err
+		}
+		traces, err = selectTraces(ctx, tx, env, n.Filter, unscored)
+		if err != nil || len(traces) > 0 {
+			return err
+		}
+		var issues issueSet
+		issues.add(noTurnMessage, "filter")
+		return issues.err()
+	})
+	return traces, err
+}
+
+// canRun is a domain error when the project stores no text or has no such connection.
+func canRun(ctx context.Context, tx db.TenantTx, env db.Environment, connectionID string) error {
 	stores, err := storesText(ctx, tx, env.TenantID, env.ProjectID)
 	if err != nil {
 		return err
@@ -426,13 +472,28 @@ func (j *Judge) create(ctx context.Context, tx db.TenantTx, env db.Environment, 
 		return apierr.NewConflict(noStoredTextMessage)
 	}
 	exists, err := judgeQueries(tx).ConnectionExists(ctx, ConnectionExistsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, ID: n.ConnectionID,
+		TenantID: env.TenantID, ProjectID: env.ProjectID, ID: connectionID,
 	})
 	if err != nil {
 		return fmt.Errorf("find connection: %w", err)
 	}
 	if !exists {
 		return apierr.NewNotFound(connectionNotFoundMessage)
+	}
+	return nil
+}
+
+// create writes a run and its turns.
+func create(ctx context.Context, tx db.TenantTx, env db.Environment, c tenant.Context, effective limits.Effective,
+	id string, n NewRun, traces []string,
+) error {
+	row, err := lockEvaluatorRow(ctx, tx, env.TenantID, env.ProjectID, n.EvaluatorID)
+	if err != nil {
+		return err
+	}
+	// Again under the lock: the connection or the setting may have changed since the turns were chosen.
+	if err := canRun(ctx, tx, env, n.ConnectionID); err != nil {
+		return err
 	}
 	v, err := fieldOfRun(ctx, tx, env, c, effective, row)
 	if err != nil {
@@ -444,15 +505,6 @@ func (j *Judge) create(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	}
 	if err := lockQueue(ctx, tx, env.EnvironmentID); err != nil {
 		return err
-	}
-	traces, err := selectTraces(ctx, tx, env, n.Filter, unscoredOf(n.Filter, v))
-	if err != nil {
-		return err
-	}
-	if len(traces) == 0 {
-		var issues issueSet
-		issues.add(noTurnMessage, "filter")
-		return issues.err()
 	}
 	return addRun(ctx, tx, env, c, id, versionID, n, traces)
 }
@@ -487,7 +539,7 @@ func fieldOfRun(ctx context.Context, tx db.TenantTx, env db.Environment, c tenan
 		return v, err
 	}
 	if v.FieldID != "" {
-		return v, usable(v, "evaluatorId")
+		return v, usable(v)
 	}
 	if err := lockActive(ctx, tx, env.ProjectID); err != nil {
 		return v, err
@@ -521,7 +573,7 @@ func fieldOfRun(ctx context.Context, tx db.TenantTx, env db.Environment, c tenan
 		return v, fmt.Errorf("set evaluator field: %w", err)
 	}
 	v.FieldID, v.FieldName, v.FieldDescription, v.FieldArchived = f.ID, f.Name, f.Description, f.ArchivedAt != nil
-	return v, usable(v, "evaluatorId")
+	return v, usable(v)
 }
 
 // runVersion is the version a run points to: the one in use, or the stored copy of the built-in text.

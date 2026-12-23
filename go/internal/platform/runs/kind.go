@@ -108,6 +108,9 @@ type Kind[In, Cursor, Result any] struct {
 	// Phases are the codes of the phases of the execution, in order. A kind with one phase may declare none.
 	Phases []string
 	Retry  Retry
+	// OwnQueue keeps the steps of the kind apart from the others: a process where no kind asks for that queue never
+	// reads them. It is for a kind that some processes do not register, so that they leave its steps as they are.
+	OwnQueue bool
 	// StepTimeout is the longest a step may run: the statement timeout of its transaction (zero means the runner's
 	// Config.StepTimeout). A step is one short piece of work; a longer one is more steps.
 	StepTimeout time.Duration
@@ -137,6 +140,7 @@ type entry struct {
 	retry    Retry
 	interval time.Duration
 	timeout  time.Duration
+	queue    string
 	// zeroInput is the input of an execution that the process starts itself (a periodic kind): the encoded zero value.
 	zeroInput json.RawMessage
 	total     func(ctx context.Context, tx Tx, input json.RawMessage) (int64, error)
@@ -165,7 +169,10 @@ func Register[In, Cursor, Result any](r *Runner, k Kind[In, Cursor, Result]) (*R
 	if err := k.check(); err != nil {
 		return nil, err
 	}
-	e := &entry{name: k.Name, level: k.Level, phases: slices.Clone(k.Phases), retry: k.Retry, interval: k.Interval, timeout: k.StepTimeout}
+	e := &entry{name: k.Name, level: k.Level, phases: slices.Clone(k.Phases), retry: k.Retry, interval: k.Interval, timeout: k.StepTimeout, queue: queueName}
+	if k.OwnQueue {
+		e.queue = ownQueueName
+	}
 	if e.retry.Attempts <= 0 {
 		e.retry.Attempts = DefaultAttempts
 	}

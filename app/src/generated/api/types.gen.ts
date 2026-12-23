@@ -2332,6 +2332,7 @@ export type EvalsEstimateBody = {
     inputTokens: number;
     matching: number;
     maxTurns: number;
+    partial: boolean;
     skipped: Array<EvalsReasonCountBody>;
     turns: number;
 };

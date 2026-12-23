@@ -85,12 +85,16 @@ WHERE (sqlc.narg('agent')::text IS NULL OR EXISTS (
           AND s.trace_id = t.trace_id AND s.config_id = sqlc.narg('unscored_field')::text AND s.superseded_at IS NULL));
 
 -- name: CountTurnTraces :one
--- The traces with activity in the window.
-SELECT count(DISTINCT s.trace_id)::bigint
-FROM span s
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-  AND (s.turn_kind = 'agent' OR s.llm_operation IS NOT NULL OR s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL)
-  AND s.started_at >= @from_at AND s.started_at < @to_at AND s.received_at >= @floor;
+-- The traces among the newest activity spans of the window, at most span_cap of them, and the spans read.
+SELECT count(DISTINCT c.trace_id)::bigint AS traces, count(*)::bigint AS spans
+FROM (
+  SELECT s.trace_id
+  FROM span s
+  WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+    AND (s.turn_kind = 'agent' OR s.llm_operation IS NOT NULL OR s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL)
+    AND s.started_at >= @from_at AND s.started_at < @to_at AND s.received_at >= @floor
+  ORDER BY s.started_at DESC, s.id DESC
+  LIMIT @span_cap::int) c;
 
 -- name: InsertRun :exec
 INSERT INTO evaluator_run (id, tenant_id, project_id, environment_id, evaluator_version_id, llm_connection_id, model,
@@ -179,7 +183,7 @@ RETURNING i.trace_id, i.attempts, coalesce(i.reason, '')::text AS reason;
 
 -- name: StoreItem :exec
 UPDATE evaluator_run_item
-SET status = @status, reason = sqlc.narg('reason'), claimed_until = NULL,
+SET status = @status, reason = sqlc.narg('reason'), claimed_until = NULL, attempts = attempts - @untried,
     input_tokens = input_tokens + @input_tokens, output_tokens = output_tokens + @output_tokens
 WHERE run_id = @run_id AND trace_id = @trace_id;
 
@@ -187,3 +191,10 @@ WHERE run_id = @run_id AND trace_id = @trace_id;
 UPDATE evaluator_run r SET finished_at = now()
 WHERE r.id = @id AND r.finished_at IS NULL AND (@stopped::boolean OR NOT EXISTS (
   SELECT 1 FROM evaluator_run_item i WHERE i.run_id = r.id AND i.status IN ('pending', 'claimed')));
+
+-- name: RunOpen :one
+-- Whether the run exists and has not ended.
+SELECT EXISTS (
+  SELECT 1 FROM evaluator_run r
+  WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id AND r.id = @id
+    AND r.finished_at IS NULL);
