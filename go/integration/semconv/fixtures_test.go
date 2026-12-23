@@ -884,11 +884,33 @@ var notReadShapes = []struct{ name, stored string }{
 	{"R3 query and result object", `{"query":"q","result":"r"}`},
 	{"R3 choices object", `{"choices":[{"message":{"role":"assistant","content":"r"}}]}`},
 	{"R3 LangChain constructor form", `{"lc":1,"type":"constructor","id":["langchain","schema","messages","HumanMessage"],"kwargs":{"content":"hi"}}`},
-	{"R2 human and ai roles", `[{"role":"human","content":"hi"},{"role":"ai","content":"yo"}]`},
 	{"R2 human and model roles", `[{"role":"human","content":"hi"},{"role":"model","content":"yo"}]`},
 	{"R1 list of bare strings", `["a","b"]`},
 	{"R1 content as a single object", `[{"role":"user","content":{"text":"x"}},{"role":"assistant","content":{"text":"y"}}]`},
-	{"R1 object with extra keys", `{"model":"m","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}],"tools":[]}`},
+}
+
+// nowReadShapes are the values of groups B and C that the one turn-text reader reads (AC-3): the question is the text of
+// the last user message, the answer the text of the last assistant message.
+var nowReadShapes = []struct{ name, stored, question, answer string }{
+	{"group B LangChain human and ai roles", `[{"role":"human","content":"hi"},{"role":"ai","content":"yo"}]`, "hi", "yo"},
+	{"group C request object with extra keys", `{"model":"m","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}],"tools":[]}`, "hi", "yo"},
+}
+
+// nowReadShapesShowPlainText shows each value of nowReadShapes as the question and as the answer of a turn.
+func (f *dialectSuite) nowReadShapesShowPlainText(t *testing.T) {
+	for _, tc := range nowReadShapes {
+		t.Run(tc.name+" as question", func(t *testing.T) {
+			run, turns := f.editedRun(t, vercel6,
+				attrEdit{"ai.prompt", `{"prompt":"` + asked + `"}`, tc.stored},
+				attrEdit{"ai.prompt.messages", `[{"role":"user","content":[{"type":"text","text":"` + asked + `"}]}]`, tc.stored})
+			for _, u := range turns {
+				harness.Equal(t, "question of turn "+u.Ref, textOf(f.turnText(t, run, u).Prompt), tc.question)
+			}
+		})
+		t.Run(tc.name+" as answer", func(t *testing.T) {
+			f.assertStoredAnswer(t, tc.stored, tc.answer)
+		})
+	}
 }
 
 // notReadShapesStayUnchanged shows each value of notReadShapes as the question and as the answer of a turn.
@@ -1078,6 +1100,7 @@ func TestDialectFixtures(t *testing.T) {
 	t.Run("C7 a question object that is no known shape: shown unchanged", f.unknownShapeQuestionStaysUnchanged)
 	t.Run("R3 named-input and input-output objects: shown as stored", f.namedObjectsStayUnchanged)
 	t.Run("R1-R3 values that no documented format reads: shown as stored", f.notReadShapesStayUnchanged)
+	t.Run("AC-3 groups B and C that the one reader now reads: plain text", f.nowReadShapesShowPlainText)
 	t.Run("R4 a turn span with no stored text: the text of its model calls", f.noStoredTextFallsBackToModelCalls)
 	t.Run("C6 a tool result: text only for the parts shape, any other value unchanged", f.toolResultShapes)
 	t.Run("RR-01 an Answer that holds only tool calls: one line per call", f.toolCallOnlyAnswers)
