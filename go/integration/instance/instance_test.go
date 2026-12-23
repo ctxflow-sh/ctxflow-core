@@ -45,6 +45,8 @@ type usageBody struct {
 	Spans   int    `json:"spans"`
 	Quota   *int   `json:"quota"`
 	HardCap *int   `json:"hardCap"`
+	Metered bool   `json:"metered"`
+	WarnAt  *int   `json:"warnAt"`
 	// ResetsAt is when the monthly counter resets.
 	ResetsAt string `json:"resetsAt"`
 	Exports  struct {
@@ -264,6 +266,8 @@ func (f *suite) usageLifecycle(t *testing.T) {
 	beforeA, beforeB := f.readUsage(t, a), f.readUsage(t, b)
 	harness.Equal(t, "month", beforeA.Month, utcMonth())
 	harness.Equal(t, "limits", [3]any{beforeA.Quota, beforeA.HardCap, beforeA.Exports.Limit}, [3]any{(*int)(nil), (*int)(nil), (*int)(nil)})
+	// No license, no quota: not metered and nothing to warn about.
+	harness.Equal(t, "signal", [2]any{beforeA.Metered, beforeA.WarnAt}, [2]any{false, (*int)(nil)})
 	harness.Equal(t, "exports used", beforeA.Exports.Used, 0)
 	resets := harness.ParseTime(t, beforeA.ResetsAt)
 	exportsReset := harness.ParseTime(t, beforeA.Exports.ResetsAt)

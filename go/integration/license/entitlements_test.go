@@ -59,8 +59,8 @@ func (e entitlementsBody) withoutDates(t *testing.T) entitlementsBody {
 }
 
 // freeNoLimits is what an instance with no named limit configured and no cert answers: only the limits that have a
-// default (verify.per_day) appear, with their effective value.
-var freeNoLimits = entitlementsBody{Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"verify.per_day": 20}}
+// default (verify.per_day, spans.warn_percent) appear, with their effective value.
+var freeNoLimits = entitlementsBody{Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"verify.per_day": 20, "spans.warn_percent": 80}}
 
 // entSuite is what the cases of TestEntitlements share.
 type entSuite struct {
@@ -86,7 +86,11 @@ func TestEntitlements(t *testing.T) {
 	t.Run("license limits replace the configured ones, name by name", es.licenseLimits)
 	t.Run("named limits at boot", func(t *testing.T) {
 		t.Run("Node does not boot with an invalid named-limit value", es.invalidLimitAtBoot)
+		t.Run("Node does not boot with a spans.warn_percent outside 1..100", es.warnPercentAtBoot)
+		t.Run("spans.warn_percent from the environment sets warnAt", es.warnPercentFromEnv)
 	})
+	t.Run("metered-plan signal on GET /usage", es.meteredSignal)
+	t.Run("MCP getUsage returns metered and warnAt", es.mcpGetUsage)
 	t.Run("entitlements read by role (contract getEntitlements)", es.byRole)
 }
 
@@ -150,7 +154,7 @@ func (es *entSuite) overHTTP(t *testing.T) {
 	t.Run("free plan: limits come from the named-limit env vars, a limit with a default always, the others only when set", func(t *testing.T) {
 		harness.Equal(t, "plain", entitlements(t, es.plain, es.plainCookie), freeNoLimits)
 		limited := freeNoLimits
-		limited.Limits = map[string]float64{"spans.per_month": 1000, "spans.hard_cap_factor": 1.5, "export.per_day": 3, "verify.per_day": 20}
+		limited.Limits = map[string]float64{"spans.per_month": 1000, "spans.hard_cap_factor": 1.5, "export.per_day": 3, "verify.per_day": 20, "spans.warn_percent": 80}
 		harness.Equal(t, "limited", entitlements(t, es.limited, es.limitedCookie), limited)
 	})
 	t.Run("requireFeature fails closed: 403 feature_not_licensed on the free plan", func(t *testing.T) {
