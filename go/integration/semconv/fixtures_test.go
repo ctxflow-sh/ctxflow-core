@@ -1040,6 +1040,28 @@ func (f *dialectSuite) toolCallOnlyAnswers(t *testing.T) {
 	}
 }
 
+// invalidToolCallsStayUnchanged is RR-01 (round 3): when any tool-call entry of the message is not valid, or the shape is
+// not the one of its format, the whole stored value shows as stored, even when other entries are valid.
+func (f *dialectSuite) invalidToolCallsStayUnchanged(t *testing.T) {
+	for _, tc := range []struct{ name, stored string }{
+		{"AC-3c tool_calls key on an OTel parts message", `[{"role":"assistant","parts":[],"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]}]`},
+		{"chat entry without type function", `[{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","function":{"name":"get_weather","arguments":"{}"}}]}]`},
+		{"chat entry with an empty function name", `[{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"","arguments":"{}"}}]}]`},
+		{"chat entry without arguments", `[{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather"}}]}]`},
+		{"OTel tool_call part with an empty name", `[{"role":"assistant","parts":[{"type":"tool_call","name":"","arguments":{"city":"Paris"}}]}]`},
+		{
+			"one valid and one invalid chat call",
+			`[{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{}"}},{"id":"call_2","type":"function","function":{"name":"","arguments":"{}"}}]}]`,
+		},
+		{
+			"one valid and one invalid OTel call",
+			`[{"role":"assistant","parts":[{"type":"tool_call","name":"get_weather","arguments":{"city":"Paris"}},{"type":"tool_call","name":"","arguments":{}}]}]`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) { f.assertStoredAnswer(t, tc.stored, tc.stored) })
+	}
+}
+
 func TestDialectFixtures(t *testing.T) {
 	f := &dialectSuite{s: harness.StartServer(t)}
 	f.fixtureCases(t)
@@ -1049,6 +1071,7 @@ func TestDialectFixtures(t *testing.T) {
 	t.Run("R4 a turn span with no stored text: the text of its model calls", f.noStoredTextFallsBackToModelCalls)
 	t.Run("C6 a tool result: text only for the parts shape, any other value unchanged", f.toolResultShapes)
 	t.Run("RR-01 an Answer that holds only tool calls: one line per call", f.toolCallOnlyAnswers)
+	t.Run("RR-01 an invalid tool-call entry: the whole value shown as stored", f.invalidToolCallsStayUnchanged)
 	t.Run("AC-4 Vercel AI SDK 6 with a prompt that has no message structure: shown unchanged", f.plainPromptStaysUnchanged)
 	t.Run("F15 LiveKit session with two turns: the same two turns whether the root span arrives last or not", f.liveKitRootLast)
 }
