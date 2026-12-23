@@ -20,6 +20,7 @@ const (
 	scoredSharedTrace = 13 // never arrives: scored by the user and by another author
 	scoredOnlyTrace   = 14 // never arrives: scored by the user alone
 	scoredLateTrace   = 15 // arrives while the request is pending and names the user, scored before
+	scoredLinkedTrace = 16 // arrives and names the user: a span link of the first trace points at it
 )
 
 // scoreView is what the reads show of the scores of one environment.
@@ -76,9 +77,10 @@ func (c *scoreErasure) seed(t *testing.T) {
 		harness.IngestAll(t, c.s, tenant.Secret,
 			c.traceBody("erase-scores", "it.erasure.scores", scoredUserTrace, traceSpan{n: 1, attrs: agentAttributes(c.user, "sc-conv")}),
 			c.traceBody("erase-scores", "it.erasure.scores", scoredOtherTrace, traceSpan{n: 1, attrs: agentAttributes(c.other, "sc-conv-other")}))
-		// span links both ways: from the trace of the user, and to it from the trace of the other user
+		// a span link from a trace of the user to another trace of the same user
 		harness.IngestAll(t, c.s, tenant.Secret,
-			c.linked(scoredUserTrace, scoredOtherTrace), c.linked(scoredOtherTrace, scoredUserTrace))
+			c.traceBody("erase-scores", "it.erasure.scores", scoredLinkedTrace, traceSpan{n: 1, attrs: agentAttributes(c.user, "sc-conv")}),
+			c.linked(scoredUserTrace, scoredLinkedTrace))
 	}
 	for _, tenant := range append([]harness.Tenant{c.prod}, c.neighbours...) {
 		for _, value := range []float64{0.1, 0.9} { // the second write replaces the first
@@ -344,7 +346,7 @@ func (f *eraseSuite) scoreErasure(t *testing.T) {
 	harness.Equal(t, "shown before", len(views[0].shown())+len(views[1].shown())+len(views[2].shown()),
 		len(rows[0])+len(rows[1])+len(rows[2]))
 	c.assertSearch(t)
-	c.assertSeeded(t, harness.TraceOf(scoredUserTrace), harness.TraceOf(scoredOnlyTrace))
+	c.assertSeeded(t, harness.TraceOf(scoredUserTrace), harness.TraceOf(scoredOnlyTrace), harness.TraceOf(scoredLinkedTrace))
 
 	c.act(t, c.owner, c.prod.ProjectID, "erase", c.user).RequireStatus(t, http.StatusOK)
 	c.assertHidden(t)
@@ -395,7 +397,8 @@ func (c *scoreErasure) eraseForGood(t *testing.T) {
 		harness.Equal(t, "rows left", harness.ScoreRows(t, tenant), staying[tenant.EnvironmentID])
 	}
 	harness.Equal(t, "tables that still hold a trace of the user",
-		c.tracesLeft(t, harness.TraceOf(scoredUserTrace), harness.TraceOf(scoredOnlyTrace), harness.TraceOf(scoredLateTrace)), []string(nil))
+		c.tracesLeft(t, harness.TraceOf(scoredUserTrace), harness.TraceOf(scoredOnlyTrace), harness.TraceOf(scoredLateTrace),
+			harness.TraceOf(scoredLinkedTrace)), []string(nil))
 	c.assertAcceptedAgain(t, c.prod, c.user)
 	harness.Equal(t, "scores in the counts of the request", harness.One[int](t,
 		`select coalesce((counts ->> 'scores')::int, -1) from end_user_erasure where tenant_id = $1 and status = 'done'`, c.prod.TenantID), going)
