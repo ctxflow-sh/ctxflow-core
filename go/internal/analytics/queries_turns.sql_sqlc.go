@@ -1182,6 +1182,85 @@ func (q *Queries) IssueCountStale(ctx context.Context, arg IssueCountStaleParams
 	return n, err
 }
 
+const ownQuestionRows = `-- name: OwnQuestionRows :many
+SELECT v.trace_id, v.span_id, v.key, v.seq, v.omitted_keys, v.started_at,
+       coalesce(left(CASE WHEN v.received_at >= $1 THEN v.value END, $2::int), '')::text AS value
+FROM jsonb_to_recordset($3::jsonb) AS w(trace_id text, span_ids text[])
+JOIN LATERAL (
+  SELECT t.id
+  FROM span_text t
+  WHERE t.tenant_id = $4 AND t.project_id = $5 AND t.environment_id = $6
+    AND t.trace_id = w.trace_id AND t.span_id = ANY(w.span_ids) AND t.received_at >= $7
+    AND t.location = 'span' AND t.key = ANY($8::text[])
+  ORDER BY t.started_at ASC NULLS LAST, t.seq, t.id
+  LIMIT $9) AS r ON true
+JOIN span_text v ON v.tenant_id = $4 AND v.project_id = $5 AND v.environment_id = $6
+  AND v.id = r.id
+ORDER BY v.trace_id, v.started_at ASC NULLS LAST, v.seq, v.id
+`
+
+type OwnQuestionRowsParams struct {
+	LiveFrom      time.Time
+	MaxChars      int32
+	Wanted        []byte
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Floor         time.Time
+	Keys          []string
+	RowLimit      int32
+}
+
+type OwnQuestionRowsRow struct {
+	TraceID     string
+	SpanID      string
+	Key         string
+	Seq         int64
+	OmittedKeys []string
+	StartedAt   *time.Time
+	Value       string
+}
+
+// For each of some traces, the first input rows of the turn's own LLM spans (at most row_limit, in the order of
+// TextFallbackRows) with the start of each live value. wanted is [{"trace_id", "span_ids"}].
+func (q *Queries) OwnQuestionRows(ctx context.Context, arg OwnQuestionRowsParams) ([]OwnQuestionRowsRow, error) {
+	rows, err := q.db.Query(ctx, ownQuestionRows,
+		arg.LiveFrom,
+		arg.MaxChars,
+		arg.Wanted,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Floor,
+		arg.Keys,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OwnQuestionRowsRow
+	for rows.Next() {
+		var i OwnQuestionRowsRow
+		if err := rows.Scan(
+			&i.TraceID,
+			&i.SpanID,
+			&i.Key,
+			&i.Seq,
+			&i.OmittedKeys,
+			&i.StartedAt,
+			&i.Value,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pipelineRunName = `-- name: PipelineRunName :one
 SELECT s.pipeline_name::text AS name
 FROM span s
@@ -1238,6 +1317,78 @@ func (q *Queries) ProjectTextSettings(ctx context.Context, arg ProjectTextSettin
 	var i ProjectTextSettingsRow
 	err := row.Scan(&i.StoreText, &i.RetentionDays, &i.LiveFrom)
 	return i, err
+}
+
+const questionRows = `-- name: QuestionRows :many
+SELECT t.trace_id, t.span_id, t.key, t.seq, t.omitted_keys, t.started_at,
+       coalesce(left(CASE WHEN t.received_at >= $1 THEN t.value END, $2::int), '')::text AS value
+FROM span_text t
+WHERE t.tenant_id = $3 AND t.project_id = $4 AND t.environment_id = $5
+  AND t.trace_id = ANY($6::text[]) AND t.span_id = ANY($7::text[]) AND t.received_at >= $8
+  AND t.location = 'span' AND t.key = ANY($9::text[])
+ORDER BY t.trace_id, t.started_at ASC NULLS LAST, t.seq, t.id
+`
+
+type QuestionRowsParams struct {
+	LiveFrom      time.Time
+	MaxChars      int32
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceIds      []string
+	SpanIds       []string
+	Floor         time.Time
+	Keys          []string
+}
+
+type QuestionRowsRow struct {
+	TraceID     string
+	SpanID      string
+	Key         string
+	Seq         int64
+	OmittedKeys []string
+	StartedAt   *time.Time
+	Value       string
+}
+
+// The input rows of the turn spans of a page of traces, with their omitted markers and, for a live one, the start of
+// its value. Narrowed by trace and span (span_text_span_idx).
+func (q *Queries) QuestionRows(ctx context.Context, arg QuestionRowsParams) ([]QuestionRowsRow, error) {
+	rows, err := q.db.Query(ctx, questionRows,
+		arg.LiveFrom,
+		arg.MaxChars,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceIds,
+		arg.SpanIds,
+		arg.Floor,
+		arg.Keys,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QuestionRowsRow
+	for rows.Next() {
+		var i QuestionRowsRow
+		if err := rows.Scan(
+			&i.TraceID,
+			&i.SpanID,
+			&i.Key,
+			&i.Seq,
+			&i.OmittedKeys,
+			&i.StartedAt,
+			&i.Value,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordArtifacts = `-- name: RecordArtifacts :many

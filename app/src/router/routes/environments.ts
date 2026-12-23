@@ -37,7 +37,9 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/evals`,
-    redirect: (to) => ({ path: `${to.path}/queues`, query: to.query }),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/evals.vue"),
+    meta: { layout: "default" },
   },
   {
     path: `${BASE}/evals/queues`,

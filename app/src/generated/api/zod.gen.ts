@@ -2428,6 +2428,38 @@ export const zEvalsFieldPatchBody = z.object({
     position: z.int().gte(0).lte(1000000).optional()
 });
 
+export const zEvalsListedScoreBody = z.object({
+    author: z.string(),
+    authorName: z.string().nullable(),
+    comment: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    field: z.string(),
+    fieldId: z.string(),
+    id: z.string(),
+    itemRef: z.string().nullable(),
+    like: z.boolean().nullable(),
+    number: z.number().nullable(),
+    question: z.string().optional(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]),
+    spanId: z.string().nullable(),
+    supersededAt: z.iso.datetime().nullable(),
+    text: z.string().nullable(),
+    textExpired: z.boolean(),
+    traceId: z.string(),
+    traceRef: z.string().optional(),
+    turnRef: z.string().optional(),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
 export const zEvalsNewFieldBody = z.object({
     annotatable: z.boolean().optional(),
     description: z.string().max(500).optional(),
@@ -2532,6 +2564,12 @@ export const zEvalsScoreFieldSummaryBody = z.object({
 export const zEvalsScoreWindowBody = z.object({
     from: z.iso.datetime().nullable(),
     to: z.iso.datetime()
+});
+
+export const zEvalsScorePageBody = z.object({
+    items: z.array(zEvalsListedScoreBody),
+    nextCursor: z.string().nullable(),
+    window: zEvalsScoreWindowBody
 });
 
 export const zEvalsScoreSummaryBody = z.object({
@@ -3416,12 +3454,6 @@ export const zCompletedOutputBody = z.object({
     commentDropped: z.boolean(),
     item: zEvalsQueueItemBody,
     scores: z.array(zScoreBody)
-});
-
-export const zEvalsScorePageBody = z.object({
-    items: z.array(zScoreBody),
-    nextCursor: z.string().nullable(),
-    window: zEvalsScoreWindowBody
 });
 
 export const zEvalsWrittenScoresBody = z.object({

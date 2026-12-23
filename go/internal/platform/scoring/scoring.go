@@ -68,6 +68,14 @@ type Reader interface {
 	MatchingTraces(ctx context.Context, tx db.TenantTx, env db.Environment, f Filter, among []string, limit int) (ids []string, complete bool, err error)
 }
 
+// TraceTurn is what a list of scores says of the trace of a score.
+type TraceTurn struct {
+	// TraceRef is the ref of the trace in its URLs; TurnRef that of its first turn, empty when it has none.
+	TraceRef, TurnRef string
+	// Question is the start of the question of that turn; empty when there is no text to show.
+	Question string
+}
+
 // ScoreBody is one score.
 type ScoreBody struct {
 	ID      string `json:"id"`

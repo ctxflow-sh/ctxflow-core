@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
@@ -23,9 +24,18 @@ type Entitler interface {
 
 // Service holds the use cases of the evals module.
 type Service struct {
-	pool *db.Pool
-	ent  Entitler
+	pool  *db.Pool
+	ent   Entitler
+	turns TraceTurns
 }
+
+// TraceTurns reads the turns of traces, in the transaction of the caller. A trace with no span is absent.
+type TraceTurns interface {
+	TraceTurns(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]scoring.TraceTurn, error)
+}
+
+// WithTraceTurns sets who reads the turns of the listed scores; without it they are listed with their trace ids only.
+func (s *Service) WithTraceTurns(turns TraceTurns) { s.turns = turns }
 
 // NewService returns a Service that works on pool.
 func NewService(pool *db.Pool, ent Entitler) *Service {

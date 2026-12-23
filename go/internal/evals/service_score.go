@@ -9,6 +9,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -34,6 +35,8 @@ type ScoreView struct {
 	AuthorName *string
 	// TextExpired is true when the score had a text or comment that is past the retention of the project.
 	TextExpired bool
+	// Turn is set in a list of scores whose trace has arrived.
+	Turn scoring.TraceTurn
 }
 
 // Written is the outcome of a write: the current score of each input, in order.

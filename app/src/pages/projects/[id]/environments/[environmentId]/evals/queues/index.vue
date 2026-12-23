@@ -91,7 +91,10 @@ async function confirmArchive(): Promise<void> {
       <Toolbar>
         <template #leading>
           <LinkTabs
-            :tabs="[{ id: 'queues', label: 'Queues', to: route.path }]"
+            :tabs="[
+              { id: 'scores', label: 'Scores', to: env.pathOf('evals') },
+              { id: 'queues', label: 'Queues', to: route.path },
+            ]"
             current="queues"
             label="Evals"
             testid="evals-tabs"
