@@ -1,6 +1,7 @@
 package semconv
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -102,10 +103,24 @@ func ContentKindFrom(keys []string, from int) Kind {
 	return kind
 }
 
+// contentExceptions are the exact attribute paths (normalized, dot-joined) that a broader content pattern would catch
+// but that carry no content: the span-attribute sources of the compat rows whose target is an identifier
+// (`ctxflow.end_user.id`, `ctxflow.conversation.id`). They come from the compatibility table, so a dialect that names
+// its identifier under a path the content patterns match needs no second list. A sub-key of an exception is not one.
+var contentExceptions = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	for _, target := range []string{EndUserID, ConversationID} {
+		for _, source := range identifierSources(target) {
+			out[NormalizeKey(source)] = true
+		}
+	}
+	return out
+})
+
 // IsContentException reports whether the whole key path (normalized by the caller) is an exception to the content
 // patterns: the attribute carries no content, whatever pattern its path or a suffix of it would match.
 func IsContentException(keys []string) bool {
-	return slices.Contains(contentExceptions, strings.Join(keys, "."))
+	return contentExceptions()[strings.Join(keys, ".")]
 }
 
 // FilterAllowedKey reports whether a member of a filter value may be kept.
@@ -121,22 +136,35 @@ func IsGatedKey(key string) bool {
 // EndUserKeys is the set of span attributes that name the end user: `ctxflow.end_user.id` and the source of every
 // compat row that gives it from a span attribute. It is derived from the compatibility table, the only place that
 // knows a dialect, and sorted. The result is a copy.
+//
+// A key is only ever added, never removed: the sealed ledger keeps the old traces under the key the client sent, and
+// the search and the erasure need it to find them.
 func EndUserKeys() []string {
 	return slices.Clone(endUserKeys())
 }
 
 var endUserKeys = sync.OnceValue(func() []string {
-	keys := []string{EndUserID}
-	for _, t := range CompatTargets() {
-		if t.Target != EndUserID {
-			continue
-		}
-		for _, row := range t.Rows {
-			if row.From == "" {
-				keys = append(keys, row.Source)
-			}
-		}
-	}
+	keys := append([]string{EndUserID}, identifierSources(EndUserID)...)
 	slices.Sort(keys)
 	return slices.Compact(keys)
 })
+
+// identifierSources are the span attributes that the compat rows of an identifier target read. The lookup of the end
+// user and the content exceptions use the raw key, so a row must give the value as it is: a row with a condition, a
+// transform other than copy or a source outside the span attributes would make the raw key disagree with the value the
+// API shows. Such a row is a table error, found at start.
+func identifierSources(target string) []string {
+	var out []string
+	for _, t := range CompatTargets() {
+		if t.Target != target {
+			continue
+		}
+		for _, row := range t.Rows {
+			if len(row.When) > 0 || row.From != "" || (row.Transform != nil && row.Transform.Kind != "copy") {
+				panic(fmt.Sprintf("semconv: compat row %q (%s) to %s must be a plain copy of a span attribute", row.Source, row.Dialect, target))
+			}
+			out = append(out, row.Source)
+		}
+	}
+	return out
+}

@@ -199,14 +199,6 @@ var contentPatterns = []contentPattern{
 	{"graphql.document", Drop},
 }
 
-// contentExceptions are exact attribute paths (normalized, dot-joined) that a broader content pattern would catch
-// but that carry no content: they stay on the span. A sub-key of an exception is not an exception.
-var contentExceptions = []string{
-	"ai.telemetry.metadata.userid",
-	"ai.telemetry.metadata.sessionid",
-	"ai.telemetry.metadata.threadid",
-}
-
 // filterAllowedKeys are the members a filter value (document metadata) may carry.
 var filterAllowedKeys = []string{
 	"ctxflow.action.params_hash",

@@ -36,13 +36,9 @@ $$;
 
 -- The trigger has no parameters: the ingest transaction sets app.end_user_keys (a JSON array of text) before it
 -- inserts into end_user_trace. A pending erasure to follow with no keys set is an error, never a silent skip.
--- The owner of the function is ctxflow_purger, which cannot create in the schema, so the function is dropped as its
--- owner and created again, with the trigger that fires it.
-DROP TRIGGER end_user_trace_follow ON public.end_user_trace;
+-- The function keeps its signature, owner and grants: it is replaced as its owner (the 00005 pattern).
 SET LOCAL ROLE ctxflow_purger;
-DROP FUNCTION public.ctxflow_end_user_trace_follow();
-RESET ROLE;
-CREATE FUNCTION public.ctxflow_end_user_trace_follow() RETURNS trigger
+CREATE OR REPLACE FUNCTION public.ctxflow_end_user_trace_follow() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $fn$
@@ -74,10 +70,6 @@ BEGIN
   RETURN NULL;
 END
 $fn$;
-ALTER FUNCTION public.ctxflow_end_user_trace_follow() OWNER TO ctxflow_purger;
-CREATE TRIGGER end_user_trace_follow AFTER INSERT ON public.end_user_trace REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.ctxflow_end_user_trace_follow();
-SET LOCAL ROLE ctxflow_purger;
-REVOKE ALL ON FUNCTION public.ctxflow_end_user_trace_follow() FROM PUBLIC;
 RESET ROLE;
 
 CREATE FUNCTION public.ctxflow_erasure_request(p_tenant text, p_project text, p_user text, p_by text, p_keys text[]) RETURNS TABLE(erasure_id text, environment_id text, traces bigint, spans bigint)
@@ -96,6 +88,9 @@ BEGIN
      OR p_project IS DISTINCT FROM nullif(current_setting('app.project_id', true), '') THEN
     RAISE EXCEPTION 'ctxflow_erasure_request: not the tenant or project of the transaction'
       USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF p_keys IS NULL OR cardinality(p_keys) = 0 THEN
+    RAISE EXCEPTION '%: no end-user keys', 'ctxflow_erasure_request' USING ERRCODE = 'invalid_parameter_value';
   END IF;
   IF p_user IS NULL OR p_user = '' THEN
     RAISE EXCEPTION 'ctxflow_erasure_request: empty user' USING ERRCODE = 'invalid_parameter_value';
@@ -171,6 +166,9 @@ DECLARE
   v_proj bigint := 0;
   v_left bigint;
 BEGIN
+  IF p_keys IS NULL OR cardinality(p_keys) = 0 THEN
+    RAISE EXCEPTION '%: no end-user keys', 'ctxflow_erasure_step' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
   SELECT * INTO v_x FROM public.end_user_erasure x WHERE x.id = p_id FOR UPDATE;
   IF NOT FOUND OR v_x.status <> 'pending' OR v_x.requested_at > clock_timestamp() - public.ctxflow_purge_grace() THEN
     RAISE EXCEPTION 'erasure % is not pending and past its grace period', p_id;
