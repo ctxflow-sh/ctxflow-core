@@ -306,6 +306,23 @@ BEGIN
     v_left := v_left - v_proj;
   END IF;
   IF v_left > 0 THEN
+    -- The turns of the traces that wait in an annotation queue, by environment and trace. The queues are locked first,
+    -- in id order, then the turns, then the scores below: the lock order of a save on a turn (go/ARCHITECTURE.md).
+    PERFORM 1 FROM public.annotation_queue q
+      WHERE q.tenant_id = v_x.tenant_id AND q.project_id = v_x.project_id ORDER BY q.id FOR KEY SHARE;
+    WITH picked AS (
+      SELECT i.id FROM public.end_user_erasure_trace t
+      JOIN public.annotation_queue_item i
+        ON i.tenant_id = t.tenant_id AND i.project_id = t.project_id
+       AND i.environment_id = t.environment_id AND i.trace_id = t.trace_id
+      WHERE t.erasure_id = p_id
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.annotation_queue_item i WHERE i.id IN (SELECT id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_queued FROM done;
+    v_left := v_left - v_queued;
+  END IF;
+  IF v_left > 0 THEN
     -- Every version of every score of the traces, the replaced ones too.
     WITH picked AS (
       SELECT s.id FROM public.end_user_erasure_trace t
@@ -330,24 +347,6 @@ BEGIN
       DELETE FROM public.score s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)
     SELECT count(*) INTO v_authored FROM done;
     v_left := v_left - v_authored;
-  END IF;
-  IF v_left > 0 THEN
-    -- The turns of the traces that wait in an annotation queue, by environment and trace. The queues are locked first,
-    -- in id order, as everything that deletes turns of several queues does: a queue being deleted is waited for before
-    -- any of its turns is locked.
-    PERFORM 1 FROM public.annotation_queue q
-      WHERE q.tenant_id = v_x.tenant_id AND q.project_id = v_x.project_id ORDER BY q.id FOR KEY SHARE;
-    WITH picked AS (
-      SELECT i.id FROM public.end_user_erasure_trace t
-      JOIN public.annotation_queue_item i
-        ON i.tenant_id = t.tenant_id AND i.project_id = t.project_id
-       AND i.environment_id = t.environment_id AND i.trace_id = t.trace_id
-      WHERE t.erasure_id = p_id
-      LIMIT v_left
-    ), done AS (
-      DELETE FROM public.annotation_queue_item i WHERE i.id IN (SELECT id FROM picked) RETURNING 1)
-    SELECT count(*) INTO v_queued FROM done;
-    v_left := v_left - v_queued;
   END IF;
   IF v_left > 0 THEN
     -- The turns of the traces in the judge runs.
@@ -388,7 +387,7 @@ DECLARE
   v_since timestamptz;
   v_tables constant text[] := ARRAY[
     'span_text', 'span_document', 'span_artifact_ref', 'span_artifact_pair', 'span_chunk', 'span_link',
-    'span_event', 'span', 'span_rebuild_cursor', 'score', 'annotation_queue_item', 'annotation_queue',
+    'span_event', 'span', 'span_rebuild_cursor', 'annotation_queue_item', 'annotation_queue', 'score',
     'evaluator_run_item', 'evaluator_run',
     'evidence_event', 'evidence_chain_head', 'api_key'];
   v_table text;

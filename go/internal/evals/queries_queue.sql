@@ -30,11 +30,12 @@ FROM annotation_queue
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND id = @id;
 
 -- name: GetQueueForUpdate :one
--- A queue held until the transaction ends: the writers that add items to it take their turn.
+-- A queue held until the transaction ends by the writers that add items to it and by the changes of several of its
+-- items. It conflicts with the key share of the deletions, which lock the queue before its items.
 SELECT *
 FROM annotation_queue
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND id = @id
-FOR NO KEY UPDATE;
+FOR UPDATE;
 
 -- name: SetQueueName :one
 UPDATE annotation_queue SET name = @name
@@ -158,18 +159,10 @@ SELECT EXISTS (
     WHERE organization_id = @organization_id AND user_id = @user_id AND string_to_array(role, ',') && @annotator_roles::text[]
 ) AS found;
 
--- name: LockQueueForWork :one
--- A queue held until the transaction ends by what changes several of its turns. It is the order of the deletions too,
--- which lock the queue before its items.
-SELECT *
-FROM annotation_queue
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND id = @id
-FOR UPDATE;
-
 -- name: ListQueueConversations :many
 -- A keyset page of the conversations of the turns of a queue, in the order their first turn was added, with the totals of
 -- the queue. A conversation is named by its ref, a turn without one by its trace. It narrows to the items of the queue
--- (of one conversation when asked), probes span_identity_idx once for each, and only then groups.
+-- (of the traces of one conversation when asked), probes span_identity_idx once for each, and only then groups.
 WITH turn AS (
     SELECT i.id, i.status, i.created_at, coalesce(c.conversation_ref, i.trace_id) AS conversation_id,
            c.conversation_ref, c.started_at
@@ -182,10 +175,7 @@ WITH turn AS (
         LIMIT 1) c ON true
     WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_id = @environment_id
       AND i.queue_id = @queue_id
-      AND (sqlc.narg('only')::text IS NULL OR i.trace_id = sqlc.narg('only')::text OR i.trace_id IN (
-          SELECT s.trace_id FROM span s
-          WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-            AND s.conversation_ref = sqlc.narg('only')::text))
+      AND (sqlc.narg('trace_ids')::text[] IS NULL OR i.trace_id = ANY(sqlc.narg('trace_ids')::text[]))
       AND NOT EXISTS (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
@@ -209,43 +199,43 @@ WHERE (c.first_added, c.first_id) > (@after_at::timestamptz, @after_id::uuid)
 ORDER BY c.first_added, c.first_id
 LIMIT @page_limit::int;
 
--- name: PickQueueConversation :one
--- The conversation of the turn to work next: one the user holds, else one with a free turn for them where nobody else
--- holds a turn, in the order of ClaimNextQueueItem. Narrows to the pending items of the queue.
-WITH turn AS (
-    SELECT i.id, i.trace_id, i.created_at, i.assigned_to, i.claimed_by,
-           coalesce(i.claimed_until > clock_timestamp(), false) AS claimed,
-           coalesce(c.conversation_ref, i.trace_id) AS conversation_id
-    FROM annotation_queue_item i
-    LEFT JOIN LATERAL (
-        SELECT s.conversation_ref FROM span s
-        WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-          AND s.trace_id = i.trace_id AND s.received_at >= @received_from AND s.conversation_ref IS NOT NULL
-        ORDER BY s.started_at, s.span_id
-        LIMIT 1) c ON true
-    WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_id = @environment_id
-      AND i.queue_id = @queue_id AND i.status = 'pending'
-      AND NOT EXISTS (
-          SELECT 1 FROM end_user_erasure_trace e
-          WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
-            AND e.trace_id = i.trace_id)
-), busy AS (
-    SELECT DISTINCT conversation_id FROM turn WHERE claimed AND claimed_by <> @user_id::text
+-- name: PickQueueTurn :one
+-- The trace of the turn whose conversation the user works next: one they hold, else a free one for them of a
+-- conversation where nobody else holds a turn, in the order they were added. It reads the held turns first (few) and
+-- then walks the pending ones until one fits.
+WITH busy AS MATERIALIZED (
+    SELECT DISTINCT s.conversation_ref
+    FROM annotation_queue_item h
+    JOIN span s ON s.tenant_id = h.tenant_id AND s.project_id = h.project_id AND s.environment_id = h.environment_id
+        AND s.trace_id = h.trace_id
+    WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id
+      AND h.queue_id = @queue_id AND h.claimed_by <> @user_id::text AND h.claimed_until > clock_timestamp()
+      AND s.received_at >= @received_from AND s.conversation_ref IS NOT NULL
 )
-SELECT t.conversation_id::text AS conversation_id
-FROM turn t
-WHERE (t.claimed AND t.claimed_by = @user_id::text) OR (
-      NOT t.claimed
-      AND NOT EXISTS (SELECT 1 FROM busy b WHERE b.conversation_id = t.conversation_id)
-      AND (t.assigned_to IS NULL OR t.assigned_to = @user_id::text OR NOT EXISTS (
+SELECT i.trace_id
+FROM annotation_queue_item i
+WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_id = @environment_id
+  AND i.queue_id = @queue_id AND i.status = 'pending'
+  AND NOT EXISTS (
+      SELECT 1 FROM end_user_erasure_trace e
+      WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
+        AND e.trace_id = i.trace_id)
+  AND (coalesce(i.claimed_by = @user_id::text AND i.claimed_until > clock_timestamp(), false) OR (
+      coalesce(i.claimed_until <= clock_timestamp(), true)
+      AND (i.assigned_to IS NULL OR i.assigned_to = @user_id::text OR NOT EXISTS (
           SELECT 1 FROM member m
-          WHERE m.organization_id = @tenant_id AND m.user_id = t.assigned_to
+          WHERE m.organization_id = @tenant_id AND m.user_id = i.assigned_to
             AND string_to_array(m.role, ',') && @annotator_roles::text[]))
       AND EXISTS (
           SELECT 1 FROM span s
           WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-            AND s.trace_id = t.trace_id AND s.received_at >= @received_from))
-ORDER BY t.claimed DESC, (t.assigned_to IS DISTINCT FROM @user_id::text), t.created_at, t.id
+            AND s.trace_id = i.trace_id AND s.received_at >= @received_from)
+      AND NOT EXISTS (
+          SELECT 1 FROM span s
+          WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+            AND s.trace_id = i.trace_id AND s.conversation_ref IN (SELECT b.conversation_ref FROM busy b))))
+ORDER BY coalesce(i.claimed_by = @user_id::text AND i.claimed_until > clock_timestamp(), false) DESC,
+    (i.assigned_to IS DISTINCT FROM @user_id::text), i.created_at, i.id
 LIMIT 1;
 
 -- name: ListItemsByIDs :many
