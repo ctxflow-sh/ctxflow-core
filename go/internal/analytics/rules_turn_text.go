@@ -633,7 +633,7 @@ func (r *reasoning) addFrom(v TextValue) {
 	r.add(v)
 	if len(r.parts) > held {
 		r.sources = append(r.sources, *v.Text)
-		r.extracted = r.extracted || *v.Key != reasoningKey
+		r.extracted = r.extracted || semconv.NormalizeKey(*v.Key) != reasoningKey
 	}
 }
 
@@ -645,7 +645,7 @@ func (r *reasoning) add(v TextValue) {
 		return
 	}
 	var parts []string
-	if *v.Key == reasoningKey {
+	if semconv.NormalizeKey(*v.Key) == reasoningKey {
 		add(&parts, *v.Text)
 	} else if messages, ok := readMessageValue(*v.Key, *v.Text, v.State == stateTruncated); ok {
 		parts = messages.thinking()

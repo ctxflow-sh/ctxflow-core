@@ -33,16 +33,11 @@ func ownQuestionSpansOf(view TurnView) ownQuestionSpans {
 	return ownQuestionSpans{TraceID: view.TraceID, SpanIDs: ownLlmSpans(view.Trace, view.SpanID, calls)}
 }
 
-// questionRow is the input row a question comes from, with the start of its value: empty when the value is not live (past the text
-// retention, or never stored).
+// questionRow is an input row a question comes from, with the start of its value: empty when the value is not live (past
+// the text retention, or never stored).
 type questionRow struct {
-	TraceID     string
-	SpanID      string
-	Key         string
-	Seq         int64
-	Truncated   bool
-	OmittedKeys []string
-	Value       string
+	textRow
+	Value string
 }
 
 // rowsOfSpans is the rows of these spans among the rows of a trace.
@@ -50,21 +45,31 @@ func rowsOfSpans(rows []questionRow, spanIDs []string) []questionRow {
 	return slices.DeleteFunc(slices.Clone(rows), func(r questionRow) bool { return !slices.Contains(spanIDs, r.SpanID) })
 }
 
-// pickQuestion is the question of the input row read for a turn. found is false when it has none; the question is empty
-// when its value is not to show.
+// pickQuestion is the question of the input rows read for a turn: the first span's, read as the question of the turn
+// text is. found is false when they hold none; the question is empty when its value is not to show.
 func pickQuestion(rows []questionRow) (question string, found bool) {
 	if len(rows) == 0 {
 		return "", false
 	}
-	r := rows[0]
-	text := textRow{Seq: r.Seq, SpanID: r.SpanID, Key: r.Key, OmittedKeys: r.OmittedKeys}
-	switch picked := pickText(keyedRows{semconv.NormalizeKey(r.Key): &text}, semconv.TextKeys(semconv.TextInput)); {
-	case picked == nil:
+	texts := make([]textRow, len(rows))
+	shown := shownTexts{values: map[int64]string{}, fetched: map[int64]bool{}}
+	for i, r := range rows {
+		texts[i] = r.textRow
+		if r.Live {
+			shown.values[r.ID], shown.fetched[r.ID] = r.Value, true
+		}
+	}
+	picked := pickRole(bySpan(texts)[rows[0].SpanID], semconv.TextInput)
+	switch {
+	case picked.empty():
 		return "", false
-	case picked.Key == ingest.OmittedTextKey:
+	case picked.row != nil && semconv.NormalizeKey(picked.row.Key) == ingest.OmittedTextKey:
 		return "", true
 	}
-	return readRole(r.Key, r.Value, r.Truncated, messageValue.question), true
+	if text := shown.question(picked).Text; text != nil {
+		return *text, true
+	}
+	return "", true
 }
 
 // shortQuestion is text on one line, at most maxQuestionRunes long, with an ellipsis when it was cut.
