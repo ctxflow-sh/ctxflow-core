@@ -153,19 +153,26 @@ test("annotation follows the fields of the project and keeps the history of a co
   const like = input("rating").getByTestId("annotation-like");
   const slider = input("completeness").getByTestId("annotation-number");
   const notes = input("notes").getByTestId("annotation-text");
-  /** Saves the form and waits for the server to take it. */
-  const save = async () => {
+  /** Saves the form, with `completeness` as written under the answer, once the server takes it. */
+  const save = async (completeness: string) => {
     const saved = page.waitForResponse(
       (res) =>
         res.request().method() === "POST" && res.url().endsWith("/scores"),
     );
     await page.getByTestId("annotation-save").click();
     expect((await saved).ok()).toBe(true);
+    // The person sees what was saved, under the answer it was given to.
+    await expect(
+      page
+        .getByTestId("chat-turn")
+        .and(page.locator(`[data-trace="${turn.traceId}"]`))
+        .getByTestId("chat-own-scores"),
+    ).toContainText(`completeness ${completeness}`);
   };
   await like.click();
   await slider.fill("0.8");
   await notes.fill("Misses the exceptions");
-  await save();
+  await save("0.80");
   // Saving moves on to the next answer of the conversation.
   await expect(panel).not.toHaveAttribute("data-trace", turn.traceId);
 
@@ -198,7 +205,7 @@ test("annotation follows the fields of the project and keeps the history of a co
 
   // Correcting one value keeps the earlier one in its history.
   await slider.fill("0.3");
-  await save();
+  await save("0.30");
   await expectSaved("0.3");
   const history = scores.getByTestId("score-history-toggle");
   await expect(history).toHaveCount(1);

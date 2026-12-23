@@ -24,6 +24,9 @@ const TURNS = [
 /** The turn whose verdict is outside the schema. */
 const BAD_QUESTION = TURNS[1].question;
 
+/** The second of the two models the provider offers, so that a default cannot pass for a pick. */
+const PICKED_MODEL = "picked-model";
+
 /**
  * A model server that speaks the OpenAI chat completions format. It keeps every request, answers
  * those of the first group of turns of a run (a run judges them in groups of four) and holds the
@@ -43,7 +46,10 @@ async function startFakeModel() {
         res.writeHead(200, { "content-type": "application/json" }).end(
           JSON.stringify({
             object: "list",
-            data: [{ id: "fake-model", object: "model" }],
+            data: ["first-model", PICKED_MODEL].map((id) => ({
+              id,
+              object: "model",
+            })),
           }),
         );
         return;
@@ -64,7 +70,7 @@ async function startFakeModel() {
             id: "chatcmpl-fake",
             object: "chat.completion",
             created: 1,
-            model: "fake-model",
+            model: PICKED_MODEL,
             choices: [
               {
                 index: 0,
@@ -223,7 +229,7 @@ test("a person launches a judge, sees the run end and reads the score of a turn"
     await dialog.getByTestId("judge-run-model").click();
     await page
       .getByTestId("judge-run-model-option")
-      .filter({ hasText: "fake-model" })
+      .filter({ hasText: PICKED_MODEL })
       .click();
 
     // Before the launch: how many turns, where they go and what leaves; nothing has left yet.
@@ -253,6 +259,12 @@ test("a person launches a judge, sees the run end and reads the score of a turn"
     const reasons = page.getByTestId("judge-run-reasons");
     await expect(reasons).toContainText(/answer/i);
     await expect(reasons).not.toContainText("invalid_answer");
+
+    // Every request asked for the picked model.
+    const asked = model.requests.map(
+      (body) => (JSON.parse(body) as { model: string }).model,
+    );
+    expect(new Set(asked)).toEqual(new Set([PICKED_MODEL]));
 
     // Every turn's question reached the model in the prompt.
     for (const turn of TURNS) {

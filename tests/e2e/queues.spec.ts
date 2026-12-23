@@ -171,6 +171,8 @@ test("a person completes the conversations of a queue with the keyboard and does
       await page.keyboard.press("Enter");
     }
     expect((await saved).ok()).toBe(true);
+    // The person is told that the annotation was saved.
+    await expect(page.getByTestId("annotation-notice")).not.toBeEmpty();
 
     // Saving does not close the turn: after a reload the conversation is still the open one, with
     // its values, and still without those of others.
@@ -188,6 +190,9 @@ test("a person completes the conversations of a queue with the keyboard and does
   }
 
   await expect(progress).toContainText("2 of 2 conversations done");
+  // The queue is at its end: it says so, and no panel is left open.
+  await expect(page.getByTestId("queue-empty")).toBeVisible();
+  await expect(panel).toHaveCount(0);
 
   // Each turn shows the values, with this person as their author.
   for (const turn of [first, second]) {
