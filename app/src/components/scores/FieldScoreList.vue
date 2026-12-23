@@ -28,7 +28,6 @@ import { formatDateTime } from "@/lib/format";
 import {
   SCORE_FILTER_KEYS,
   SCORE_SOURCES,
-  SOURCE_LABELS,
   parseScoreFilter,
   scoreAuthor,
   scoreFilterParams,
@@ -37,6 +36,7 @@ import {
   type ScoreFilterValue,
   LIKE_OPTIONS,
   parseBound,
+  SOURCE_OPTIONS,
 } from "@/lib/scores";
 import {
   CARD_BODY,
@@ -110,10 +110,6 @@ function apply(next: Partial<ScoreFilterValue>): void {
   });
 }
 
-const sourceOptions = [
-  { value: "", label: "Any" },
-  ...SCORE_SOURCES.map((s) => ({ value: s, label: SOURCE_LABELS[s] })),
-];
 const source = computed({
   get: () => filter.value.source ?? "",
   set: (v: string) =>
@@ -209,7 +205,7 @@ defineExpose({ focus: () => heading.value?.focus() });
       </h2>
       <SelectField
         v-model="source"
-        :options="sourceOptions"
+        :options="SOURCE_OPTIONS"
         label="Source"
         testid="evals-filter-source"
       />

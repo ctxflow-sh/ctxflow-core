@@ -7,10 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   SCORE_SOURCES,
-  SOURCE_LABELS,
   type ScoreFilterValue,
   LIKE_OPTIONS,
   parseBound,
+  SOURCE_OPTIONS,
 } from "@/lib/scores";
 import type { EvalsFieldBody } from "@/generated/api/types.gen";
 
@@ -53,10 +53,6 @@ const fieldOptions = computed(() => [
     label: f.archivedAt === null ? f.name : `${f.name} (removed)`,
   })),
 ]);
-const sourceOptions = [
-  { value: "", label: "Any" },
-  ...SCORE_SOURCES.map((s) => ({ value: s, label: SOURCE_LABELS[s] })),
-];
 
 const invalid = computed(() => {
   if (type.value !== "number") return false;
@@ -121,7 +117,7 @@ function onEnter(event: KeyboardEvent): void {
     <template v-if="draft.fieldId !== ''">
       <SelectField
         v-model="draft.source"
-        :options="sourceOptions"
+        :options="SOURCE_OPTIONS"
         label="Given by"
         stacked
         testid="score-filter-source"

@@ -37,6 +37,12 @@ export function scorePosition(score: ScoreBody): number | null {
   return score.number;
 }
 
+/** The choices of a "Given by" select. */
+export const SOURCE_OPTIONS = [
+  { value: "", label: "Any" },
+  ...SCORE_SOURCES.map((s) => ({ value: s, label: SOURCE_LABELS[s] })),
+];
+
 /** The value of a score as text. */
 export function scoreValueText(score: ScoreBody): string {
   if (score.textExpired && score.valueType === "text") return "Text expired";

@@ -15,7 +15,7 @@ const MAX_TRIES = 25;
 const MAX_FURTHER_TRIES = 25;
 
 /** A turn of a trace with its texts: the only one, or one of several. */
-export interface TraceTurn {
+interface TraceTurn {
   text: AnalyticsTurnText | null;
   /** Ref of the turn found. */
   ref: string | null;

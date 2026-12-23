@@ -6,7 +6,7 @@ import type {
   LlmconnectionsConnectionBody,
 } from "@/generated/api/types.gen";
 
-export type RunStatus = EvalsRunBody["status"];
+type RunStatus = EvalsRunBody["status"];
 
 export const RUN_STATUS_LABELS: Record<RunStatus, string> = {
   queued: "Queued",
