@@ -1530,7 +1530,13 @@
             "$ref": "#/components/schemas/AnalyticsChatText"
           },
           "scores": {
-            "$ref": "#/components/schemas/List"
+            "items": {
+              "$ref": "#/components/schemas/ScoreBody"
+            },
+            "type": "array"
+          },
+          "scoresTruncated": {
+            "type": "boolean"
           },
           "seq": {
             "type": "integer"
@@ -1586,7 +1592,8 @@
           "toolCallsTruncated",
           "chunks",
           "chunksTruncated",
-          "scores"
+          "scores",
+          "scoresTruncated"
         ],
         "type": "object"
       },
@@ -13865,24 +13872,6 @@
           "status",
           "message",
           "data"
-        ],
-        "type": "object"
-      },
-      "List": {
-        "properties": {
-          "Items": {
-            "items": {
-              "$ref": "#/components/schemas/ScoreBody"
-            },
-            "type": "array"
-          },
-          "Truncated": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "Items",
-          "Truncated"
         ],
         "type": "object"
       },

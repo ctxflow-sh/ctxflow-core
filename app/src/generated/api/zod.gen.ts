@@ -3668,22 +3668,6 @@ export const zScoreBody = z.object({
     ])
 });
 
-export const zCompletedOutputBody = z.object({
-    commentDropped: z.boolean(),
-    item: zEvalsQueueItemBody,
-    scores: z.array(zScoreBody)
-});
-
-export const zEvalsWrittenScoresBody = z.object({
-    commentDropped: z.boolean(),
-    scores: z.array(zScoreBody)
-});
-
-export const zList = z.object({
-    Items: z.array(zScoreBody),
-    Truncated: z.boolean()
-});
-
 export const zAnalyticsChatTurn = z.object({
     answer: zAnalyticsChatText,
     chunks: z.array(zAnalyticsChatChunk),
@@ -3691,7 +3675,8 @@ export const zAnalyticsChatTurn = z.object({
     endedAt: z.iso.datetime().nullable(),
     model: z.string().nullable(),
     question: zAnalyticsChatText,
-    scores: zList,
+    scores: z.array(zScoreBody),
+    scoresTruncated: z.boolean(),
     seq: z.int(),
     startedAt: z.iso.datetime().nullable(),
     status: z.string().nullable(),
@@ -3714,6 +3699,17 @@ export const zAnalyticsChatBody = z.object({
     title: z.string().nullable(),
     turnCount: z.int(),
     turns: z.array(zAnalyticsChatTurn)
+});
+
+export const zCompletedOutputBody = z.object({
+    commentDropped: z.boolean(),
+    item: zEvalsQueueItemBody,
+    scores: z.array(zScoreBody)
+});
+
+export const zEvalsWrittenScoresBody = z.object({
+    commentDropped: z.boolean(),
+    scores: z.array(zScoreBody)
 });
 
 export const zSignupClosedData = z.object({

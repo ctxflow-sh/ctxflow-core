@@ -312,7 +312,8 @@ export type AnalyticsChatTurn = {
     endedAt: string | null;
     model: string | null;
     question: AnalyticsChatText;
-    scores: List;
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
     seq: number;
     startedAt: string | null;
     status: string | null;
@@ -3008,11 +3009,6 @@ export type LimitExceededError = {
     defined: true;
     message: string;
     status: 409;
-};
-
-export type List = {
-    Items: Array<ScoreBody>;
-    Truncated: boolean;
 };
 
 export type LlmconnectionsConnectionBody = {

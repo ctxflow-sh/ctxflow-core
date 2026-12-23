@@ -13,7 +13,7 @@ import (
 const (
 	// maxQuestionRunes is the length of a question in a list.
 	maxQuestionRunes = 200
-	// questionReadChars is the start of a value read for it: more than shown, as runs of spaces collapse.
+	// questionReadChars is the start of a plain value read for it: more than shown, as runs of spaces collapse.
 	questionReadChars = 2 * maxQuestionRunes
 )
 
@@ -64,7 +64,7 @@ func pickQuestion(rows []questionRow) (question string, found bool) {
 	case r.Key == ingest.OmittedTextKey:
 		return "", true
 	}
-	return rows[r.ID].Value, true
+	return questionText(rows[r.ID].Value), true
 }
 
 // shortQuestion is text on one line, at most maxQuestionRunes long, with an ellipsis when it was cut.

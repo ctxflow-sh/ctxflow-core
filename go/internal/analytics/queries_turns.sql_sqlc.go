@@ -1184,7 +1184,8 @@ func (q *Queries) IssueCountStale(ctx context.Context, arg IssueCountStaleParams
 
 const ownQuestionRows = `-- name: OwnQuestionRows :many
 SELECT v.trace_id, v.span_id, v.key, v.seq, v.omitted_keys, v.started_at,
-       coalesce(left(CASE WHEN v.received_at >= $1 THEN v.value END, $2::int), '')::text AS value
+       coalesce(CASE WHEN v.received_at >= $1 THEN
+         CASE WHEN v.value ~ '^\s*[\[{]' THEN v.value ELSE left(v.value, $2::int) END END, '')::text AS value
 FROM jsonb_to_recordset($3::jsonb) AS w(trace_id text, span_ids text[])
 JOIN LATERAL (
   SELECT t.id
@@ -1321,7 +1322,8 @@ func (q *Queries) ProjectTextSettings(ctx context.Context, arg ProjectTextSettin
 
 const questionRows = `-- name: QuestionRows :many
 SELECT t.trace_id, t.span_id, t.key, t.seq, t.omitted_keys, t.started_at,
-       coalesce(left(CASE WHEN t.received_at >= $1 THEN t.value END, $2::int), '')::text AS value
+       coalesce(CASE WHEN t.received_at >= $1 THEN
+           CASE WHEN t.value ~ '^\s*[\[{]' THEN t.value ELSE left(t.value, $2::int) END END, '')::text AS value
 FROM span_text t
 WHERE t.tenant_id = $3 AND t.project_id = $4 AND t.environment_id = $5
   AND t.trace_id = ANY($6::text[]) AND t.span_id = ANY($7::text[]) AND t.received_at >= $8
@@ -1352,7 +1354,7 @@ type QuestionRowsRow struct {
 }
 
 // The input rows of the turn spans of a page of traces, with their omitted markers and, for a live one, the start of
-// its value. Narrowed by trace and span (span_text_span_idx).
+// its value: whole when it can be messages in JSON, which are read to the end. Narrowed by trace and span (span_text_span_idx).
 func (q *Queries) QuestionRows(ctx context.Context, arg QuestionRowsParams) ([]QuestionRowsRow, error) {
 	rows, err := q.db.Query(ctx, questionRows,
 		arg.LiveFrom,
@@ -1469,37 +1471,52 @@ func (q *Queries) ResolveConversationRef(ctx context.Context, arg ResolveConvers
 }
 
 const textFallbackRows = `-- name: TextFallbackRows :many
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
-       (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
-       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
-FROM span_text t
-WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
-  AND t.trace_id = $5::text AND t.span_id = ANY($6::text[]) AND t.received_at >= $7
-  AND t.location = 'span' AND t.key = ANY($8::text[])
-ORDER BY CASE WHEN $9::bool THEN t.started_at END ASC NULLS LAST,
-         CASE WHEN NOT $9::bool THEN t.started_at END DESC NULLS LAST,
-         CASE WHEN $9::bool THEN t.seq END ASC,
-         CASE WHEN NOT $9::bool THEN t.seq END DESC,
-         t.id
-LIMIT $10
+SELECT w.turn::text AS turn, v.id, v.seq, v.trace_id, v.span_id, v.key, v.bytes, v.truncated, v.received_at, v.omitted_keys,
+       (v.value IS NOT NULL AND v.received_at >= $1)::bool AS live,
+       (v.expired_at IS NOT NULL OR (v.value IS NOT NULL AND v.received_at < $1))::bool AS expired
+FROM jsonb_to_recordset($2::jsonb) AS w(turn text, trace_id text, span_ids text[])
+JOIN LATERAL (
+  SELECT t.id
+  FROM span_text t
+  WHERE t.tenant_id = $3 AND t.project_id = $4 AND t.environment_id = $5
+    AND t.trace_id = w.trace_id AND t.span_id = ANY(w.span_ids) AND t.received_at >= $6
+    AND t.location = 'span' AND t.key = ANY($7::text[])
+    AND (NOT $8::bool
+         OR (t.received_at >= $1 AND (t.value ILIKE '%reasoning%' OR t.value ILIKE '%thinking%')))
+  ORDER BY CASE WHEN $9::bool THEN t.started_at END ASC NULLS LAST,
+           CASE WHEN NOT $9::bool THEN t.started_at END DESC NULLS LAST,
+           CASE WHEN $9::bool THEN t.seq END ASC,
+           CASE WHEN NOT $9::bool THEN t.seq END DESC,
+           t.id
+  LIMIT $10) AS r ON true
+JOIN span_text v ON v.tenant_id = $3 AND v.project_id = $4 AND v.environment_id = $5
+  AND v.id = r.id
+ORDER BY w.turn,
+         CASE WHEN $9::bool THEN v.started_at END ASC NULLS LAST,
+         CASE WHEN NOT $9::bool THEN v.started_at END DESC NULLS LAST,
+         CASE WHEN $9::bool THEN v.seq END ASC,
+         CASE WHEN NOT $9::bool THEN v.seq END DESC,
+         v.id
 `
 
 type TextFallbackRowsParams struct {
 	LiveFrom      time.Time
+	Wanted        []byte
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	TraceID       string
-	SpanIds       []string
 	Floor         time.Time
 	Keys          []string
+	Thinking      bool
 	First         bool
 	RowLimit      int32
 }
 
 type TextFallbackRowsRow struct {
+	Turn        string
 	ID          int64
 	Seq         int64
+	TraceID     string
 	SpanID      string
 	Key         string
 	Bytes       int32
@@ -1510,17 +1527,18 @@ type TextFallbackRowsRow struct {
 	Expired     bool
 }
 
-// The text rows of one role of the turn's own spans, first start (or last) first; at most row_limit.
+// For each of some turns, the text rows of one role of its own spans, first start (or last) first, at most row_limit.
+// With thinking, only the rows whose live value names reasoning. wanted is [{"turn", "trace_id", "span_ids"}].
 func (q *Queries) TextFallbackRows(ctx context.Context, arg TextFallbackRowsParams) ([]TextFallbackRowsRow, error) {
 	rows, err := q.db.Query(ctx, textFallbackRows,
 		arg.LiveFrom,
+		arg.Wanted,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.TraceID,
-		arg.SpanIds,
 		arg.Floor,
 		arg.Keys,
+		arg.Thinking,
 		arg.First,
 		arg.RowLimit,
 	)
@@ -1532,8 +1550,10 @@ func (q *Queries) TextFallbackRows(ctx context.Context, arg TextFallbackRowsPara
 	for rows.Next() {
 		var i TextFallbackRowsRow
 		if err := rows.Scan(
+			&i.Turn,
 			&i.ID,
 			&i.Seq,
+			&i.TraceID,
 			&i.SpanID,
 			&i.Key,
 			&i.Bytes,
@@ -1554,12 +1574,12 @@ func (q *Queries) TextFallbackRows(ctx context.Context, arg TextFallbackRowsPara
 }
 
 const textOmittedMarkers = `-- name: TextOmittedMarkers :many
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+SELECT t.id, t.seq, t.trace_id, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
        (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
 FROM span_text t
 WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
-  AND t.trace_id = $5::text AND t.seq = ANY($6::bigint[]) AND t.key = $7::text AND t.received_at >= $8
+  AND t.trace_id = ANY($5::text[]) AND t.seq = ANY($6::bigint[]) AND t.key = $7::text AND t.received_at >= $8
   AND t.location IN ('span', 'status')
 `
 
@@ -1568,7 +1588,7 @@ type TextOmittedMarkersParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	TraceID       string
+	TraceIds      []string
 	Seqs          []int64
 	OmittedKey    string
 	Floor         time.Time
@@ -1577,6 +1597,7 @@ type TextOmittedMarkersParams struct {
 type TextOmittedMarkersRow struct {
 	ID          int64
 	Seq         int64
+	TraceID     string
 	SpanID      string
 	Key         string
 	Bytes       int32
@@ -1594,7 +1615,7 @@ func (q *Queries) TextOmittedMarkers(ctx context.Context, arg TextOmittedMarkers
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.TraceID,
+		arg.TraceIds,
 		arg.Seqs,
 		arg.OmittedKey,
 		arg.Floor,
@@ -1609,6 +1630,7 @@ func (q *Queries) TextOmittedMarkers(ctx context.Context, arg TextOmittedMarkers
 		if err := rows.Scan(
 			&i.ID,
 			&i.Seq,
+			&i.TraceID,
 			&i.SpanID,
 			&i.Key,
 			&i.Bytes,
@@ -1629,12 +1651,12 @@ func (q *Queries) TextOmittedMarkers(ctx context.Context, arg TextOmittedMarkers
 }
 
 const textRowsByPair = `-- name: TextRowsByPair :many
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+SELECT t.id, t.seq, t.trace_id, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
        (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
 FROM span_text t
 WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
-  AND t.trace_id = $5::text AND t.location = 'span' AND t.received_at >= $6
+  AND t.trace_id = ANY($5::text[]) AND t.location = 'span' AND t.received_at >= $6
   AND t.seq = ANY($7::bigint[]) AND (t.seq::text || '|' || t.key) = ANY($8::text[])
 ORDER BY t.seq, t.id
 LIMIT $9
@@ -1645,7 +1667,7 @@ type TextRowsByPairParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	TraceID       string
+	TraceIds      []string
 	Floor         time.Time
 	Seqs          []int64
 	Pairs         []string
@@ -1655,6 +1677,7 @@ type TextRowsByPairParams struct {
 type TextRowsByPairRow struct {
 	ID          int64
 	Seq         int64
+	TraceID     string
 	SpanID      string
 	Key         string
 	Bytes       int32
@@ -1672,7 +1695,7 @@ func (q *Queries) TextRowsByPair(ctx context.Context, arg TextRowsByPairParams) 
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.TraceID,
+		arg.TraceIds,
 		arg.Floor,
 		arg.Seqs,
 		arg.Pairs,
@@ -1688,6 +1711,7 @@ func (q *Queries) TextRowsByPair(ctx context.Context, arg TextRowsByPairParams) 
 		if err := rows.Scan(
 			&i.ID,
 			&i.Seq,
+			&i.TraceID,
 			&i.SpanID,
 			&i.Key,
 			&i.Bytes,
@@ -1708,12 +1732,12 @@ func (q *Queries) TextRowsByPair(ctx context.Context, arg TextRowsByPairParams) 
 }
 
 const textRowsBySpan = `-- name: TextRowsBySpan :many
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+SELECT t.id, t.seq, t.trace_id, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
        (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
 FROM span_text t
 WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
-  AND t.trace_id = $5::text AND t.span_id = ANY($6::text[]) AND t.received_at >= $7
+  AND t.trace_id = ANY($5::text[]) AND t.span_id = ANY($6::text[]) AND t.received_at >= $7
   AND t.location IN ('span', 'status') AND t.key = ANY($8::text[])
 ORDER BY t.seq, t.id
 `
@@ -1723,7 +1747,7 @@ type TextRowsBySpanParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	TraceID       string
+	TraceIds      []string
 	SpanIds       []string
 	Floor         time.Time
 	Keys          []string
@@ -1732,6 +1756,7 @@ type TextRowsBySpanParams struct {
 type TextRowsBySpanRow struct {
 	ID          int64
 	Seq         int64
+	TraceID     string
 	SpanID      string
 	Key         string
 	Bytes       int32
@@ -1742,7 +1767,7 @@ type TextRowsBySpanRow struct {
 	Expired     bool
 }
 
-// The own text rows (span and status locations) of some spans of one trace, by key, with their omitted markers. A row
+// The own text rows (span and status locations) of some spans of some traces, by key, with their omitted markers. A row
 // is live when it holds a value received inside the text retention (live_from); a row past it, or already swept, is
 // expired.
 func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) ([]TextRowsBySpanRow, error) {
@@ -1751,7 +1776,7 @@ func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) 
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.TraceID,
+		arg.TraceIds,
 		arg.SpanIds,
 		arg.Floor,
 		arg.Keys,
@@ -1766,6 +1791,7 @@ func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) 
 		if err := rows.Scan(
 			&i.ID,
 			&i.Seq,
+			&i.TraceID,
 			&i.SpanID,
 			&i.Key,
 			&i.Bytes,
