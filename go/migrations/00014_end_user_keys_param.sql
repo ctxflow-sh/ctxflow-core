@@ -164,6 +164,8 @@ DECLARE
   v_spans bigint;
   v_text bigint := 0;
   v_proj bigint := 0;
+  v_done bigint;
+  v_tbl text;
   v_left bigint;
 BEGIN
   IF p_keys IS NULL OR cardinality(p_keys) = 0 THEN
@@ -200,32 +202,23 @@ BEGIN
       RETURNING 1)
   SELECT count(*) INTO v_spans FROM done;
   v_left := v_batch - v_spans;
-  IF v_left > 0 THEN
-    WITH picked AS (
-      SELECT s.id FROM public.end_user_erasure_trace t
-      JOIN public.span_text s
-        ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
-       AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
-      WHERE t.erasure_id = p_id
-      LIMIT v_left
-    ), done AS (
-      DELETE FROM public.span_text s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)
-    SELECT count(*) INTO v_text FROM done;
-    v_left := v_left - v_text;
-  END IF;
-  IF v_left > 0 THEN
-    WITH picked AS (
-      SELECT s.id FROM public.end_user_erasure_trace t
-      JOIN public.span s
-        ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
-       AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
-      WHERE t.erasure_id = p_id
-      LIMIT v_left
-    ), done AS (
-      DELETE FROM public.span s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)
-    SELECT count(*) INTO v_proj FROM done;
-    v_left := v_left - v_proj;
-  END IF;
+  -- Delete the text rows first, then the projection rows, within what is left of the batch.
+  FOREACH v_tbl IN ARRAY ARRAY['span_text', 'span'] LOOP
+    EXIT WHEN v_left <= 0;
+    EXECUTE format($q$
+      WITH picked AS (
+        SELECT s.id FROM public.end_user_erasure_trace t
+        JOIN public.%1$I s
+          ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+         AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+        WHERE t.erasure_id = $1
+        LIMIT $2
+      ), done AS (
+        DELETE FROM public.%1$I s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)
+      SELECT count(*) FROM done$q$, v_tbl) INTO v_done USING p_id, v_left;
+    IF v_tbl = 'span_text' THEN v_text := v_done; ELSE v_proj := v_done; END IF;
+    v_left := v_left - v_done;
+  END LOOP;
   UPDATE public.end_user_erasure x
     SET counts = x.counts
       || jsonb_build_object('tombstoned', coalesce((x.counts ->> 'tombstoned')::bigint, 0) + v_spans)

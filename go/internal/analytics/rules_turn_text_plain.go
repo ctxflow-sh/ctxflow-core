@@ -117,8 +117,7 @@ func hasResultPart(content any) bool {
 	return slices.ContainsFunc(list, func(e any) bool {
 		p, _ := e.(map[string]any)
 		typ, _ := p["type"].(string)
-		_, result := p["toolResult"]
-		return result || typ == "tool_call_response"
+		return typ == "tool_call_response"
 	})
 }
 
