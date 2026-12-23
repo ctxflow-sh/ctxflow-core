@@ -47,3 +47,52 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
   AND t.id > @after AND t.seq <= @cut AND t.received_at >= @received_from
 ORDER BY t.id
 LIMIT @row_limit;
+
+-- name: DatabaseNow :one
+-- The clock of the database: the cut of the scores of the export.
+SELECT now()::timestamptz AS now;
+
+-- name: ListScoreFields :many
+-- The score fields of a project, the archived ones too, in their order.
+SELECT id, name, value_type, applies_to, description, position, annotatable, created_by, created_at, archived_at
+FROM score_config
+WHERE tenant_id = @tenant_id AND project_id = @project_id
+ORDER BY position, created_at, id;
+
+-- name: ScoresAfter :many
+-- The next scores of an environment after a position (ref, time, id), the replaced versions too, created up to the cut.
+-- ref is the trace id, or with @conversations the conversation: those of traces are read first, from the retention floor,
+-- and those of conversations, which stay while they have a turn, follow. The branch not asked for is not scanned, and
+-- each one reads one page from its own index. expiring marks a text past the text retention of its project, which the
+-- sweep has not removed yet: the caller shows it as expired at read_at.
+WITH retention AS (
+  SELECT p.text_retention_days FROM project p WHERE p.tenant_id = @tenant_id AND p.id = @project_id
+), page AS (
+  (SELECT t.id FROM score t
+   WHERE NOT @conversations::boolean
+     AND t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+     AND t.trace_id >= @after_ref::text
+     AND (t.trace_id > @after_ref::text OR t.created_at > @after_at
+          OR (t.created_at = @after_at AND t.id > (@after_id::text)::uuid))
+     AND t.created_at >= @received_from AND t.created_at <= @cut
+   ORDER BY t.trace_id, t.created_at, t.id
+   LIMIT @row_limit)
+  UNION ALL
+  (SELECT c.id FROM score c
+   WHERE @conversations::boolean
+     AND c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+     AND c.conversation_ref >= @after_ref::text
+     AND (c.conversation_ref > @after_ref::text OR c.created_at > @after_at
+          OR (c.created_at = @after_at AND c.id > (@after_id::text)::uuid))
+     AND c.created_at <= @cut
+   ORDER BY c.conversation_ref, c.created_at, c.id
+   LIMIT @row_limit)
+)
+SELECT s.id::text AS id, s.environment_id, s.config_id, s.trace_id, s.conversation_ref, s.span_id, s.item_ref,
+       s.value_num, s.value_text, s.comment, s.source, s.author_key, s.evaluator_run_id, s.created_at, s.superseded_at,
+       s.text_expired_at,
+       coalesce((s.value_text IS NOT NULL OR s.comment IS NOT NULL)
+                AND s.created_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
+       now()::timestamptz AS read_at
+FROM page JOIN score s ON s.id = page.id
+ORDER BY s.trace_id, s.conversation_ref, s.created_at, s.id;

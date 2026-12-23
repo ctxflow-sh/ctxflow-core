@@ -186,6 +186,8 @@ type candidateFilters struct {
 	Agent    string
 	User     string
 	Document string
+	// Keys, when not nil, keeps only these conversations.
+	Keys []string
 }
 
 // timeOfValue is the time a timestamptz expression scanned into an interface holds; nil for NULL.
@@ -203,6 +205,7 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 		HasFloor: env.Floor != nil, Floor: env.ReceivedFrom(),
 		HasAgent: f.Agent != "", Agent: f.Agent, HasUser: f.User != "", EndUser: f.User, HasDocument: f.Document != "", Document: f.Document,
 		FromAt: f.From, ToAt: f.To, MaxRows: wire.Int32(limit),
+		Keys: f.Keys,
 	}
 	if after != nil {
 		p.HasAfter, p.AfterFirst, p.AfterKey = true, after.First, after.Key
@@ -216,6 +219,17 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 		out[i] = candidate{Key: r.ConversationKey, FirstSeen: timeOfValue(r.FirstSeen), LastSeen: timeOfValue(r.LastSeen)}
 	}
 	return out, nil
+}
+
+// loadKeysOfTraces is the conversation keys of the spans of the traces.
+func loadKeysOfTraces(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]string, error) {
+	keys, err := New(db.Q(tx)).TraceConversationKeys(ctx, TraceConversationKeysParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs, Floor: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("conversations of traces: %w", err)
+	}
+	return keys, nil
 }
 
 // loadTracesOfKeys is the trace ids that carry each conversation key.

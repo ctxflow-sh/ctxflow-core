@@ -235,3 +235,32 @@ sql:
         <<: *gogen
         package: runs
         out: internal/platform/runs
+  - <<: *module
+    queries:
+      - internal/evals/queries.sql
+      - internal/evals/queries_score.sql
+      - internal/evals/queries_score_target.sql
+      - internal/evals/queries_queue.sql
+      - internal/evals/queries_judge.sql
+    gen:
+      go:
+        <<: *gogen
+        package: evals
+        out: internal/evals
+        overrides:
+          - db_type: "uuid"
+            go_type: string
+          - db_type: "pg_catalog.timestamptz"
+            go_type: time.Time
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+          - db_type: "timestamptz"
+            go_type: time.Time
+  - <<: *module
+    queries: internal/llmconnections/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: llmconnections
+        out: internal/llmconnections

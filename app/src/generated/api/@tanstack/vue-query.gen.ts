@@ -3,8 +3,8 @@
 import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/vue-query';
 
 import { client } from '../client.gen';
-import { acceptInvitation, activateLicense, cancelEndUserErasure, cancelInvitation, changePassword, checkOrganizationSlug, createApiKey, createDemoAgentProject, createEnvironment, createFirstAdmin, createOrganization, createPasswordResetLink, createPersonalToken, createProject, createServiceKey, deleteEnvironment, deleteOrganization, deleteProject, eraseEndUser, findLedgerEvent, getAccountDeleteImpact, getActiveMember, getActiveMemberRole, getAuthProviders, getConversationIssueCounts, getDeliveredContext, getDemoAgentStatus, getEntitlements, getEnvironmentCapabilities, getEnvironmentDeleteImpact, getEnvironmentHealth, getEnvironmentMetrics, getEnvironmentPendingImpact, getEnvironmentSettings, getEnvironmentStatus, getFullOrganization, getHealth, getIndexHealth, getIngestHealth, getInvitation, getInvitationPreview, getLedgerEvent, getLedgerTimeline, getLedgerVerification, getLegalLinks, getLicenseStatus, getNeverRetrieved, getOAuthConsentClient, getOmissionSummary, getOrganizationDeleteImpact, getOrganizationOfSession, getPasswordStatus, getPendingOrganizationImpact, getPipelineFacets, getPipelineRun, getPipelineRunGraph, getPipelineRunItemPath, getProject, getProjectDeleteImpact, getProjectPendingImpact, getProvenance, getRebuildStatus, getRecordDetail, getRecordsRead, getSelectionSteps, getSession, getSourceFreshness, getTrace, getTurn, getTurnNeighbours, getTurnText, getUsage, inviteMember, joinWithInvitation, leaveOrganization, listActionCalls, listActionUsers, listApiKeys, listAppCallGroups, listAppCalls, listCatalogChunks, listCatalogDocuments, listConversations, listConversationTurns, listDeletedEnvironments, listDeletedOrganizations, listDeletedProjects, listEndUserErasures, listEnvironmentAgents, listEnvironments, listInvitations, listLedgerEvents, listLedgerVerifications, listMembers, listOAuthConsents, listOmissions, listOrganizations, listPersonalTokens, listPipelineRunItems, listPipelineRuns, listProjects, listRecordVersions, listServiceKeys, listSpans, listToolStats, listToolTargets, listTraces, listUserInvitations, openDemoAgentSession, type Options, pasteLicenseCert, purgeEnvironment, purgeOrganizationNow, purgeProjectNow, refreshOrgCert, rejectInvitation, removeMember, renameEnvironment, renameProject, renewLicense, requestAccountDelete, requestMagicLink, requestPasswordReset, resetPassword, restoreEnvironment, restoreOrganization, restoreProject, revokeApiKey, revokeOAuthConsent, revokePersonalToken, revokeServiceKey, rotateApiKey, searchEndUser, sendVerificationEmail, setActiveOrganization, signInWithPassword, signInWithProvider, signOut, signUp, startLedgerVerification, transferOrganizationOwnership, updateEnvironmentSettings, updateMemberRole, updateOrganization, updateProjectSettings, verifyEvidenceChain } from '../sdk.gen';
-import type { AcceptInvitationData, AcceptInvitationError, AcceptInvitationResponse, ActivateLicenseData, ActivateLicenseError, ActivateLicenseResponse, CancelEndUserErasureData, CancelEndUserErasureError, CancelEndUserErasureResponse, CancelInvitationData, CancelInvitationError, CancelInvitationResponse, ChangePasswordData, ChangePasswordError, ChangePasswordResponse, CheckOrganizationSlugData, CheckOrganizationSlugError, CheckOrganizationSlugResponse, CreateApiKeyData, CreateApiKeyError, CreateApiKeyResponse, CreateDemoAgentProjectData, CreateDemoAgentProjectError, CreateDemoAgentProjectResponse, CreateEnvironmentData, CreateEnvironmentError, CreateEnvironmentResponse, CreateFirstAdminData, CreateFirstAdminError, CreateFirstAdminResponse, CreateOrganizationData, CreateOrganizationError, CreateOrganizationResponse, CreatePasswordResetLinkData, CreatePasswordResetLinkError, CreatePasswordResetLinkResponse, CreatePersonalTokenData, CreatePersonalTokenError, CreatePersonalTokenResponse, CreateProjectData, CreateProjectError, CreateProjectResponse, CreateServiceKeyData, CreateServiceKeyError, CreateServiceKeyResponse, DeleteEnvironmentData, DeleteEnvironmentError, DeleteEnvironmentResponse, DeleteOrganizationData, DeleteOrganizationError, DeleteOrganizationResponse, DeleteProjectData, DeleteProjectError, DeleteProjectResponse, EraseEndUserData, EraseEndUserError, EraseEndUserResponse, FindLedgerEventData, FindLedgerEventError, FindLedgerEventResponse, GetAccountDeleteImpactData, GetAccountDeleteImpactError, GetAccountDeleteImpactResponse, GetActiveMemberData, GetActiveMemberError, GetActiveMemberResponse, GetActiveMemberRoleData, GetActiveMemberRoleError, GetActiveMemberRoleResponse, GetAuthProvidersData, GetAuthProvidersResponse, GetConversationIssueCountsData, GetConversationIssueCountsError, GetConversationIssueCountsResponse, GetDeliveredContextData, GetDeliveredContextError, GetDeliveredContextResponse, GetDemoAgentStatusData, GetDemoAgentStatusResponse, GetEntitlementsData, GetEntitlementsError, GetEntitlementsResponse, GetEnvironmentCapabilitiesData, GetEnvironmentCapabilitiesError, GetEnvironmentCapabilitiesResponse, GetEnvironmentDeleteImpactData, GetEnvironmentDeleteImpactError, GetEnvironmentDeleteImpactResponse, GetEnvironmentHealthData, GetEnvironmentHealthError, GetEnvironmentHealthResponse, GetEnvironmentMetricsData, GetEnvironmentMetricsError, GetEnvironmentMetricsResponse, GetEnvironmentPendingImpactData, GetEnvironmentPendingImpactError, GetEnvironmentPendingImpactResponse, GetEnvironmentSettingsData, GetEnvironmentSettingsError, GetEnvironmentSettingsResponse, GetEnvironmentStatusData, GetEnvironmentStatusError, GetEnvironmentStatusResponse, GetFullOrganizationData, GetFullOrganizationError, GetFullOrganizationResponse, GetHealthData, GetHealthError, GetHealthResponse, GetIndexHealthData, GetIndexHealthError, GetIndexHealthResponse, GetIngestHealthData, GetIngestHealthError, GetIngestHealthResponse, GetInvitationData, GetInvitationError, GetInvitationPreviewData, GetInvitationPreviewError, GetInvitationPreviewResponse, GetInvitationResponse, GetLedgerEventData, GetLedgerEventError, GetLedgerEventResponse, GetLedgerTimelineData, GetLedgerTimelineError, GetLedgerTimelineResponse, GetLedgerVerificationData, GetLedgerVerificationError, GetLedgerVerificationResponse, GetLegalLinksData, GetLegalLinksResponse, GetLicenseStatusData, GetLicenseStatusError, GetLicenseStatusResponse, GetNeverRetrievedData, GetNeverRetrievedError, GetNeverRetrievedResponse, GetOAuthConsentClientData, GetOAuthConsentClientError, GetOAuthConsentClientResponse, GetOmissionSummaryData, GetOmissionSummaryError, GetOmissionSummaryResponse, GetOrganizationDeleteImpactData, GetOrganizationDeleteImpactError, GetOrganizationDeleteImpactResponse, GetOrganizationOfSessionData, GetOrganizationOfSessionError, GetOrganizationOfSessionResponse, GetPasswordStatusData, GetPasswordStatusError, GetPasswordStatusResponse, GetPendingOrganizationImpactData, GetPendingOrganizationImpactError, GetPendingOrganizationImpactResponse, GetPipelineFacetsData, GetPipelineFacetsError, GetPipelineFacetsResponse, GetPipelineRunData, GetPipelineRunError, GetPipelineRunGraphData, GetPipelineRunGraphError, GetPipelineRunGraphResponse, GetPipelineRunItemPathData, GetPipelineRunItemPathError, GetPipelineRunItemPathResponse, GetPipelineRunResponse, GetProjectData, GetProjectDeleteImpactData, GetProjectDeleteImpactError, GetProjectDeleteImpactResponse, GetProjectError, GetProjectPendingImpactData, GetProjectPendingImpactError, GetProjectPendingImpactResponse, GetProjectResponse, GetProvenanceData, GetProvenanceError, GetProvenanceResponse, GetRebuildStatusData, GetRebuildStatusError, GetRebuildStatusResponse, GetRecordDetailData, GetRecordDetailError, GetRecordDetailResponse, GetRecordsReadData, GetRecordsReadError, GetRecordsReadResponse, GetSelectionStepsData, GetSelectionStepsError, GetSelectionStepsResponse, GetSessionData, GetSessionError, GetSessionResponse, GetSourceFreshnessData, GetSourceFreshnessError, GetSourceFreshnessResponse, GetTraceData, GetTraceError, GetTraceResponse, GetTurnData, GetTurnError, GetTurnNeighboursData, GetTurnNeighboursError, GetTurnNeighboursResponse, GetTurnResponse, GetTurnTextData, GetTurnTextError, GetTurnTextResponse, GetUsageData, GetUsageError, GetUsageResponse, InviteMemberData, InviteMemberError, InviteMemberResponse, JoinWithInvitationData, JoinWithInvitationError, JoinWithInvitationResponse, LeaveOrganizationData, LeaveOrganizationError, LeaveOrganizationResponse, ListActionCallsData, ListActionCallsError, ListActionCallsResponse, ListActionUsersData, ListActionUsersError, ListActionUsersResponse, ListApiKeysData, ListApiKeysError, ListApiKeysResponse, ListAppCallGroupsData, ListAppCallGroupsError, ListAppCallGroupsResponse, ListAppCallsData, ListAppCallsError, ListAppCallsResponse, ListCatalogChunksData, ListCatalogChunksError, ListCatalogChunksResponse, ListCatalogDocumentsData, ListCatalogDocumentsError, ListCatalogDocumentsResponse, ListConversationsData, ListConversationsError, ListConversationsResponse, ListConversationTurnsData, ListConversationTurnsError, ListConversationTurnsResponse, ListDeletedEnvironmentsData, ListDeletedEnvironmentsError, ListDeletedEnvironmentsResponse, ListDeletedOrganizationsData, ListDeletedOrganizationsError, ListDeletedOrganizationsResponse, ListDeletedProjectsData, ListDeletedProjectsError, ListDeletedProjectsResponse, ListEndUserErasuresData, ListEndUserErasuresError, ListEndUserErasuresResponse, ListEnvironmentAgentsData, ListEnvironmentAgentsError, ListEnvironmentAgentsResponse, ListEnvironmentsData, ListEnvironmentsError, ListEnvironmentsResponse, ListInvitationsData, ListInvitationsError, ListInvitationsResponse, ListLedgerEventsData, ListLedgerEventsError, ListLedgerEventsResponse, ListLedgerVerificationsData, ListLedgerVerificationsError, ListLedgerVerificationsResponse, ListMembersData, ListMembersError, ListMembersResponse, ListOAuthConsentsData, ListOAuthConsentsError, ListOAuthConsentsResponse, ListOmissionsData, ListOmissionsError, ListOmissionsResponse, ListOrganizationsData, ListOrganizationsError, ListOrganizationsResponse, ListPersonalTokensData, ListPersonalTokensError, ListPersonalTokensResponse, ListPipelineRunItemsData, ListPipelineRunItemsError, ListPipelineRunItemsResponse, ListPipelineRunsData, ListPipelineRunsError, ListPipelineRunsResponse, ListProjectsData, ListProjectsError, ListProjectsResponse, ListRecordVersionsData, ListRecordVersionsError, ListRecordVersionsResponse, ListServiceKeysData, ListServiceKeysError, ListServiceKeysResponse, ListSpansData, ListSpansError, ListSpansResponse, ListToolStatsData, ListToolStatsError, ListToolStatsResponse, ListToolTargetsData, ListToolTargetsError, ListToolTargetsResponse, ListTracesData, ListTracesError, ListTracesResponse, ListUserInvitationsData, ListUserInvitationsError, ListUserInvitationsResponse, OpenDemoAgentSessionData, OpenDemoAgentSessionError, OpenDemoAgentSessionResponse, PasteLicenseCertData, PasteLicenseCertError, PasteLicenseCertResponse, PurgeEnvironmentData, PurgeEnvironmentError, PurgeEnvironmentResponse, PurgeOrganizationNowData, PurgeOrganizationNowError, PurgeOrganizationNowResponse, PurgeProjectNowData, PurgeProjectNowError, PurgeProjectNowResponse, RefreshOrgCertData, RefreshOrgCertError, RefreshOrgCertResponse, RejectInvitationData, RejectInvitationError, RejectInvitationResponse, RemoveMemberData, RemoveMemberError, RemoveMemberResponse, RenameEnvironmentData, RenameEnvironmentError, RenameEnvironmentResponse, RenameProjectData, RenameProjectError, RenameProjectResponse, RenewLicenseData, RenewLicenseError, RenewLicenseResponse, RequestAccountDeleteData, RequestAccountDeleteError, RequestAccountDeleteResponse, RequestMagicLinkData, RequestMagicLinkError, RequestMagicLinkResponse, RequestPasswordResetData, RequestPasswordResetError, RequestPasswordResetResponse, ResetPasswordData, ResetPasswordError, ResetPasswordResponse, RestoreEnvironmentData, RestoreEnvironmentError, RestoreEnvironmentResponse, RestoreOrganizationData, RestoreOrganizationError, RestoreOrganizationResponse, RestoreProjectData, RestoreProjectError, RestoreProjectResponse, RevokeApiKeyData, RevokeApiKeyError, RevokeApiKeyResponse, RevokeOAuthConsentData, RevokeOAuthConsentError, RevokeOAuthConsentResponse, RevokePersonalTokenData, RevokePersonalTokenError, RevokePersonalTokenResponse, RevokeServiceKeyData, RevokeServiceKeyError, RevokeServiceKeyResponse, RotateApiKeyData, RotateApiKeyError, RotateApiKeyResponse, SearchEndUserData, SearchEndUserError, SearchEndUserResponse, SendVerificationEmailData, SendVerificationEmailError, SendVerificationEmailResponse, SetActiveOrganizationData, SetActiveOrganizationError, SetActiveOrganizationResponse, SignInWithPasswordData, SignInWithPasswordError, SignInWithPasswordResponse, SignInWithProviderData, SignInWithProviderError, SignInWithProviderResponse, SignOutData, SignOutError, SignOutResponse, SignUpData, SignUpError, SignUpResponse, StartLedgerVerificationData, StartLedgerVerificationError, StartLedgerVerificationResponse, TransferOrganizationOwnershipData, TransferOrganizationOwnershipError, TransferOrganizationOwnershipResponse, UpdateEnvironmentSettingsData, UpdateEnvironmentSettingsError, UpdateEnvironmentSettingsResponse, UpdateMemberRoleData, UpdateMemberRoleError, UpdateMemberRoleResponse, UpdateOrganizationData, UpdateOrganizationError, UpdateOrganizationResponse, UpdateProjectSettingsData, UpdateProjectSettingsError, UpdateProjectSettingsResponse, VerifyEvidenceChainData, VerifyEvidenceChainError, VerifyEvidenceChainResponse } from '../types.gen';
+import { acceptInvitation, activateLicense, addAnnotationQueueItems, archiveAnnotationQueue, archiveScoreConfig, cancelEndUserErasure, cancelEvaluatorRun, cancelInvitation, changePassword, checkOrganizationSlug, completeAnnotationQueueConversation, completeAnnotationQueueItem, createAnnotationQueue, createApiKey, createDemoAgentProject, createEnvironment, createEvaluator, createEvaluatorRun, createFirstAdmin, createLlmConnection, createOrganization, createPasswordResetLink, createPersonalToken, createProject, createScore, createScoreConfig, createServiceKey, deleteAnnotationQueue, deleteEnvironment, deleteLlmConnection, deleteOrganization, deleteProject, deleteScore, eraseEndUser, estimateEvaluatorRun, findLedgerEvent, getAccountDeleteImpact, getActiveMember, getActiveMemberRole, getAuthProviders, getChat, getConversationIssueCounts, getConversationScores, getDeliveredContext, getDemoAgentStatus, getEntitlements, getEnvironmentCapabilities, getEnvironmentDeleteImpact, getEnvironmentHealth, getEnvironmentMetrics, getEnvironmentPendingImpact, getEnvironmentSettings, getEnvironmentStatus, getEvaluatorRun, getFullOrganization, getHealth, getIndexHealth, getIngestHealth, getInvitation, getInvitationPreview, getLedgerEvent, getLedgerTimeline, getLedgerVerification, getLegalLinks, getLicenseStatus, getNeverRetrieved, getOAuthConsentClient, getOmissionSummary, getOrganizationDeleteImpact, getOrganizationOfSession, getPasswordStatus, getPendingOrganizationImpact, getPipelineFacets, getPipelineRun, getPipelineRunGraph, getPipelineRunItemPath, getProject, getProjectDeleteImpact, getProjectPendingImpact, getProvenance, getRebuildStatus, getRecordDetail, getRecordsRead, getScoreSummary, getSelectionSteps, getSession, getSourceFreshness, getTrace, getTurn, getTurnNeighbours, getTurnText, getUsage, inviteMember, joinWithInvitation, leaveOrganization, listActionCalls, listActionUsers, listAnnotationQueueConversations, listAnnotationQueueItems, listAnnotationQueues, listApiKeys, listAppCallGroups, listAppCalls, listCatalogChunks, listCatalogDocuments, listConversations, listConversationTurns, listDeletedEnvironments, listDeletedOrganizations, listDeletedProjects, listEndUserErasures, listEnvironmentAgents, listEnvironments, listEvaluatorRunItems, listEvaluatorRuns, listEvaluators, listEvaluatorVersions, listInvitations, listLedgerEvents, listLedgerVerifications, listLlmConnectionModels, listLlmConnections, listMembers, listOAuthConsents, listOmissions, listOrganizations, listPersonalTokens, listPipelineRunItems, listPipelineRuns, listProjects, listRecordVersions, listScoreConfigs, listScores, listServiceKeys, listSpans, listToolStats, listToolTargets, listTraces, listUserInvitations, openDemoAgentSession, type Options, pasteLicenseCert, previewEvaluatorPrompt, purgeEnvironment, purgeOrganizationNow, purgeProjectNow, refreshOrgCert, rejectInvitation, releaseAnnotationQueueConversation, removeMember, renameAnnotationQueue, renameEnvironment, renameProject, renewAnnotationQueueConversation, renewLicense, requestAccountDelete, requestMagicLink, requestPasswordReset, resetPassword, restoreEnvironment, restoreOrganization, restoreProject, restoreScoreConfig, revokeApiKey, revokeOAuthConsent, revokePersonalToken, revokeServiceKey, rotateApiKey, searchEndUser, sendVerificationEmail, setActiveOrganization, setEvaluatorDefaultModel, signInWithPassword, signInWithProvider, signOut, signUp, skipAnnotationQueueConversation, startLedgerVerification, takeAnnotationQueueConversation, takeNextAnnotationQueueItem, testLlmConnection, transferOrganizationOwnership, updateEnvironmentSettings, updateEvaluator, updateLlmConnection, updateMemberRole, updateOrganization, updateProjectSettings, updateScoreConfig, verifyEvidenceChain } from '../sdk.gen';
+import type { AcceptInvitationData, AcceptInvitationError, AcceptInvitationResponse, ActivateLicenseData, ActivateLicenseError, ActivateLicenseResponse, AddAnnotationQueueItemsData, AddAnnotationQueueItemsError, AddAnnotationQueueItemsResponse, ArchiveAnnotationQueueData, ArchiveAnnotationQueueError, ArchiveAnnotationQueueResponse, ArchiveScoreConfigData, ArchiveScoreConfigError, ArchiveScoreConfigResponse, CancelEndUserErasureData, CancelEndUserErasureError, CancelEndUserErasureResponse, CancelEvaluatorRunData, CancelEvaluatorRunError, CancelEvaluatorRunResponse, CancelInvitationData, CancelInvitationError, CancelInvitationResponse, ChangePasswordData, ChangePasswordError, ChangePasswordResponse, CheckOrganizationSlugData, CheckOrganizationSlugError, CheckOrganizationSlugResponse, CompleteAnnotationQueueConversationData, CompleteAnnotationQueueConversationError, CompleteAnnotationQueueConversationResponse, CompleteAnnotationQueueItemData, CompleteAnnotationQueueItemError, CompleteAnnotationQueueItemResponse, CreateAnnotationQueueData, CreateAnnotationQueueError, CreateAnnotationQueueResponse, CreateApiKeyData, CreateApiKeyError, CreateApiKeyResponse, CreateDemoAgentProjectData, CreateDemoAgentProjectError, CreateDemoAgentProjectResponse, CreateEnvironmentData, CreateEnvironmentError, CreateEnvironmentResponse, CreateEvaluatorData, CreateEvaluatorError, CreateEvaluatorResponse, CreateEvaluatorRunData, CreateEvaluatorRunError, CreateEvaluatorRunResponse, CreateFirstAdminData, CreateFirstAdminError, CreateFirstAdminResponse, CreateLlmConnectionData, CreateLlmConnectionError, CreateLlmConnectionResponse, CreateOrganizationData, CreateOrganizationError, CreateOrganizationResponse, CreatePasswordResetLinkData, CreatePasswordResetLinkError, CreatePasswordResetLinkResponse, CreatePersonalTokenData, CreatePersonalTokenError, CreatePersonalTokenResponse, CreateProjectData, CreateProjectError, CreateProjectResponse, CreateScoreConfigData, CreateScoreConfigError, CreateScoreConfigResponse, CreateScoreData, CreateScoreError, CreateScoreResponse, CreateServiceKeyData, CreateServiceKeyError, CreateServiceKeyResponse, DeleteAnnotationQueueData, DeleteAnnotationQueueError, DeleteAnnotationQueueResponse, DeleteEnvironmentData, DeleteEnvironmentError, DeleteEnvironmentResponse, DeleteLlmConnectionData, DeleteLlmConnectionError, DeleteLlmConnectionResponse, DeleteOrganizationData, DeleteOrganizationError, DeleteOrganizationResponse, DeleteProjectData, DeleteProjectError, DeleteProjectResponse, DeleteScoreData, DeleteScoreError, DeleteScoreResponse, EraseEndUserData, EraseEndUserError, EraseEndUserResponse, EstimateEvaluatorRunData, EstimateEvaluatorRunError, EstimateEvaluatorRunResponse, FindLedgerEventData, FindLedgerEventError, FindLedgerEventResponse, GetAccountDeleteImpactData, GetAccountDeleteImpactError, GetAccountDeleteImpactResponse, GetActiveMemberData, GetActiveMemberError, GetActiveMemberResponse, GetActiveMemberRoleData, GetActiveMemberRoleError, GetActiveMemberRoleResponse, GetAuthProvidersData, GetAuthProvidersResponse, GetChatData, GetChatError, GetChatResponse, GetConversationIssueCountsData, GetConversationIssueCountsError, GetConversationIssueCountsResponse, GetConversationScoresData, GetConversationScoresError, GetConversationScoresResponse, GetDeliveredContextData, GetDeliveredContextError, GetDeliveredContextResponse, GetDemoAgentStatusData, GetDemoAgentStatusResponse, GetEntitlementsData, GetEntitlementsError, GetEntitlementsResponse, GetEnvironmentCapabilitiesData, GetEnvironmentCapabilitiesError, GetEnvironmentCapabilitiesResponse, GetEnvironmentDeleteImpactData, GetEnvironmentDeleteImpactError, GetEnvironmentDeleteImpactResponse, GetEnvironmentHealthData, GetEnvironmentHealthError, GetEnvironmentHealthResponse, GetEnvironmentMetricsData, GetEnvironmentMetricsError, GetEnvironmentMetricsResponse, GetEnvironmentPendingImpactData, GetEnvironmentPendingImpactError, GetEnvironmentPendingImpactResponse, GetEnvironmentSettingsData, GetEnvironmentSettingsError, GetEnvironmentSettingsResponse, GetEnvironmentStatusData, GetEnvironmentStatusError, GetEnvironmentStatusResponse, GetEvaluatorRunData, GetEvaluatorRunError, GetEvaluatorRunResponse, GetFullOrganizationData, GetFullOrganizationError, GetFullOrganizationResponse, GetHealthData, GetHealthError, GetHealthResponse, GetIndexHealthData, GetIndexHealthError, GetIndexHealthResponse, GetIngestHealthData, GetIngestHealthError, GetIngestHealthResponse, GetInvitationData, GetInvitationError, GetInvitationPreviewData, GetInvitationPreviewError, GetInvitationPreviewResponse, GetInvitationResponse, GetLedgerEventData, GetLedgerEventError, GetLedgerEventResponse, GetLedgerTimelineData, GetLedgerTimelineError, GetLedgerTimelineResponse, GetLedgerVerificationData, GetLedgerVerificationError, GetLedgerVerificationResponse, GetLegalLinksData, GetLegalLinksResponse, GetLicenseStatusData, GetLicenseStatusError, GetLicenseStatusResponse, GetNeverRetrievedData, GetNeverRetrievedError, GetNeverRetrievedResponse, GetOAuthConsentClientData, GetOAuthConsentClientError, GetOAuthConsentClientResponse, GetOmissionSummaryData, GetOmissionSummaryError, GetOmissionSummaryResponse, GetOrganizationDeleteImpactData, GetOrganizationDeleteImpactError, GetOrganizationDeleteImpactResponse, GetOrganizationOfSessionData, GetOrganizationOfSessionError, GetOrganizationOfSessionResponse, GetPasswordStatusData, GetPasswordStatusError, GetPasswordStatusResponse, GetPendingOrganizationImpactData, GetPendingOrganizationImpactError, GetPendingOrganizationImpactResponse, GetPipelineFacetsData, GetPipelineFacetsError, GetPipelineFacetsResponse, GetPipelineRunData, GetPipelineRunError, GetPipelineRunGraphData, GetPipelineRunGraphError, GetPipelineRunGraphResponse, GetPipelineRunItemPathData, GetPipelineRunItemPathError, GetPipelineRunItemPathResponse, GetPipelineRunResponse, GetProjectData, GetProjectDeleteImpactData, GetProjectDeleteImpactError, GetProjectDeleteImpactResponse, GetProjectError, GetProjectPendingImpactData, GetProjectPendingImpactError, GetProjectPendingImpactResponse, GetProjectResponse, GetProvenanceData, GetProvenanceError, GetProvenanceResponse, GetRebuildStatusData, GetRebuildStatusError, GetRebuildStatusResponse, GetRecordDetailData, GetRecordDetailError, GetRecordDetailResponse, GetRecordsReadData, GetRecordsReadError, GetRecordsReadResponse, GetScoreSummaryData, GetScoreSummaryError, GetScoreSummaryResponse, GetSelectionStepsData, GetSelectionStepsError, GetSelectionStepsResponse, GetSessionData, GetSessionError, GetSessionResponse, GetSourceFreshnessData, GetSourceFreshnessError, GetSourceFreshnessResponse, GetTraceData, GetTraceError, GetTraceResponse, GetTurnData, GetTurnError, GetTurnNeighboursData, GetTurnNeighboursError, GetTurnNeighboursResponse, GetTurnResponse, GetTurnTextData, GetTurnTextError, GetTurnTextResponse, GetUsageData, GetUsageError, GetUsageResponse, InviteMemberData, InviteMemberError, InviteMemberResponse, JoinWithInvitationData, JoinWithInvitationError, JoinWithInvitationResponse, LeaveOrganizationData, LeaveOrganizationError, LeaveOrganizationResponse, ListActionCallsData, ListActionCallsError, ListActionCallsResponse, ListActionUsersData, ListActionUsersError, ListActionUsersResponse, ListAnnotationQueueConversationsData, ListAnnotationQueueConversationsError, ListAnnotationQueueConversationsResponse, ListAnnotationQueueItemsData, ListAnnotationQueueItemsError, ListAnnotationQueueItemsResponse, ListAnnotationQueuesData, ListAnnotationQueuesError, ListAnnotationQueuesResponse, ListApiKeysData, ListApiKeysError, ListApiKeysResponse, ListAppCallGroupsData, ListAppCallGroupsError, ListAppCallGroupsResponse, ListAppCallsData, ListAppCallsError, ListAppCallsResponse, ListCatalogChunksData, ListCatalogChunksError, ListCatalogChunksResponse, ListCatalogDocumentsData, ListCatalogDocumentsError, ListCatalogDocumentsResponse, ListConversationsData, ListConversationsError, ListConversationsResponse, ListConversationTurnsData, ListConversationTurnsError, ListConversationTurnsResponse, ListDeletedEnvironmentsData, ListDeletedEnvironmentsError, ListDeletedEnvironmentsResponse, ListDeletedOrganizationsData, ListDeletedOrganizationsError, ListDeletedOrganizationsResponse, ListDeletedProjectsData, ListDeletedProjectsError, ListDeletedProjectsResponse, ListEndUserErasuresData, ListEndUserErasuresError, ListEndUserErasuresResponse, ListEnvironmentAgentsData, ListEnvironmentAgentsError, ListEnvironmentAgentsResponse, ListEnvironmentsData, ListEnvironmentsError, ListEnvironmentsResponse, ListEvaluatorRunItemsData, ListEvaluatorRunItemsError, ListEvaluatorRunItemsResponse, ListEvaluatorRunsData, ListEvaluatorRunsError, ListEvaluatorRunsResponse, ListEvaluatorsData, ListEvaluatorsError, ListEvaluatorsResponse, ListEvaluatorVersionsData, ListEvaluatorVersionsError, ListEvaluatorVersionsResponse, ListInvitationsData, ListInvitationsError, ListInvitationsResponse, ListLedgerEventsData, ListLedgerEventsError, ListLedgerEventsResponse, ListLedgerVerificationsData, ListLedgerVerificationsError, ListLedgerVerificationsResponse, ListLlmConnectionModelsData, ListLlmConnectionModelsError, ListLlmConnectionModelsResponse, ListLlmConnectionsData, ListLlmConnectionsError, ListLlmConnectionsResponse, ListMembersData, ListMembersError, ListMembersResponse, ListOAuthConsentsData, ListOAuthConsentsError, ListOAuthConsentsResponse, ListOmissionsData, ListOmissionsError, ListOmissionsResponse, ListOrganizationsData, ListOrganizationsError, ListOrganizationsResponse, ListPersonalTokensData, ListPersonalTokensError, ListPersonalTokensResponse, ListPipelineRunItemsData, ListPipelineRunItemsError, ListPipelineRunItemsResponse, ListPipelineRunsData, ListPipelineRunsError, ListPipelineRunsResponse, ListProjectsData, ListProjectsError, ListProjectsResponse, ListRecordVersionsData, ListRecordVersionsError, ListRecordVersionsResponse, ListScoreConfigsData, ListScoreConfigsError, ListScoreConfigsResponse, ListScoresData, ListScoresError, ListScoresResponse, ListServiceKeysData, ListServiceKeysError, ListServiceKeysResponse, ListSpansData, ListSpansError, ListSpansResponse, ListToolStatsData, ListToolStatsError, ListToolStatsResponse, ListToolTargetsData, ListToolTargetsError, ListToolTargetsResponse, ListTracesData, ListTracesError, ListTracesResponse, ListUserInvitationsData, ListUserInvitationsError, ListUserInvitationsResponse, OpenDemoAgentSessionData, OpenDemoAgentSessionError, OpenDemoAgentSessionResponse, PasteLicenseCertData, PasteLicenseCertError, PasteLicenseCertResponse, PreviewEvaluatorPromptData, PreviewEvaluatorPromptError, PreviewEvaluatorPromptResponse, PurgeEnvironmentData, PurgeEnvironmentError, PurgeEnvironmentResponse, PurgeOrganizationNowData, PurgeOrganizationNowError, PurgeOrganizationNowResponse, PurgeProjectNowData, PurgeProjectNowError, PurgeProjectNowResponse, RefreshOrgCertData, RefreshOrgCertError, RefreshOrgCertResponse, RejectInvitationData, RejectInvitationError, RejectInvitationResponse, ReleaseAnnotationQueueConversationData, ReleaseAnnotationQueueConversationError, ReleaseAnnotationQueueConversationResponse, RemoveMemberData, RemoveMemberError, RemoveMemberResponse, RenameAnnotationQueueData, RenameAnnotationQueueError, RenameAnnotationQueueResponse, RenameEnvironmentData, RenameEnvironmentError, RenameEnvironmentResponse, RenameProjectData, RenameProjectError, RenameProjectResponse, RenewAnnotationQueueConversationData, RenewAnnotationQueueConversationError, RenewAnnotationQueueConversationResponse, RenewLicenseData, RenewLicenseError, RenewLicenseResponse, RequestAccountDeleteData, RequestAccountDeleteError, RequestAccountDeleteResponse, RequestMagicLinkData, RequestMagicLinkError, RequestMagicLinkResponse, RequestPasswordResetData, RequestPasswordResetError, RequestPasswordResetResponse, ResetPasswordData, ResetPasswordError, ResetPasswordResponse, RestoreEnvironmentData, RestoreEnvironmentError, RestoreEnvironmentResponse, RestoreOrganizationData, RestoreOrganizationError, RestoreOrganizationResponse, RestoreProjectData, RestoreProjectError, RestoreProjectResponse, RestoreScoreConfigData, RestoreScoreConfigError, RestoreScoreConfigResponse, RevokeApiKeyData, RevokeApiKeyError, RevokeApiKeyResponse, RevokeOAuthConsentData, RevokeOAuthConsentError, RevokeOAuthConsentResponse, RevokePersonalTokenData, RevokePersonalTokenError, RevokePersonalTokenResponse, RevokeServiceKeyData, RevokeServiceKeyError, RevokeServiceKeyResponse, RotateApiKeyData, RotateApiKeyError, RotateApiKeyResponse, SearchEndUserData, SearchEndUserError, SearchEndUserResponse, SendVerificationEmailData, SendVerificationEmailError, SendVerificationEmailResponse, SetActiveOrganizationData, SetActiveOrganizationError, SetActiveOrganizationResponse, SetEvaluatorDefaultModelData, SetEvaluatorDefaultModelError, SetEvaluatorDefaultModelResponse, SignInWithPasswordData, SignInWithPasswordError, SignInWithPasswordResponse, SignInWithProviderData, SignInWithProviderError, SignInWithProviderResponse, SignOutData, SignOutError, SignOutResponse, SignUpData, SignUpError, SignUpResponse, SkipAnnotationQueueConversationData, SkipAnnotationQueueConversationError, SkipAnnotationQueueConversationResponse, StartLedgerVerificationData, StartLedgerVerificationError, StartLedgerVerificationResponse, TakeAnnotationQueueConversationData, TakeAnnotationQueueConversationError, TakeAnnotationQueueConversationResponse, TakeNextAnnotationQueueItemData, TakeNextAnnotationQueueItemError, TakeNextAnnotationQueueItemResponse, TestLlmConnectionData, TestLlmConnectionError, TestLlmConnectionResponse, TransferOrganizationOwnershipData, TransferOrganizationOwnershipError, TransferOrganizationOwnershipResponse, UpdateEnvironmentSettingsData, UpdateEnvironmentSettingsError, UpdateEnvironmentSettingsResponse, UpdateEvaluatorData, UpdateEvaluatorError, UpdateEvaluatorResponse, UpdateLlmConnectionData, UpdateLlmConnectionError, UpdateLlmConnectionResponse, UpdateMemberRoleData, UpdateMemberRoleError, UpdateMemberRoleResponse, UpdateOrganizationData, UpdateOrganizationError, UpdateOrganizationResponse, UpdateProjectSettingsData, UpdateProjectSettingsError, UpdateProjectSettingsResponse, UpdateScoreConfigData, UpdateScoreConfigError, UpdateScoreConfigResponse, VerifyEvidenceChainData, VerifyEvidenceChainError, VerifyEvidenceChainResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -954,6 +954,90 @@ export const verifyEvidenceChainOptions = (options: Options<VerifyEvidenceChainD
     },
     queryKey: verifyEvidenceChainQueryKey(options)
 });
+
+export const getChatQueryKey = (options: Options<GetChatData>) => createQueryKey('getChat', options);
+
+export const getChatOptions = (options: Options<GetChatData>) => queryOptions<GetChatResponse, GetChatError, GetChatResponse, ReturnType<typeof getChatQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getChat({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getChatQueryKey(options)
+});
+
+export const getChatInfiniteQueryKey = (options: Options<GetChatData>): QueryKey<Options<GetChatData>> => createQueryKey('getChat', options, true);
+
+export const getChatInfiniteOptions = (options: Options<GetChatData>) => {
+    const opts = infiniteQueryOptions<GetChatResponse, GetChatError, InfiniteData<GetChatResponse>, QueryKey<Options<GetChatData>>, string | Pick<QueryKey<Options<GetChatData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<GetChatData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await getChat({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: getChatInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+export const getConversationScoresQueryKey = (options: Options<GetConversationScoresData>) => createQueryKey('getConversationScores', options);
+
+export const getConversationScoresOptions = (options: Options<GetConversationScoresData>) => queryOptions<GetConversationScoresResponse, GetConversationScoresError, GetConversationScoresResponse, ReturnType<typeof getConversationScoresQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getConversationScores({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getConversationScoresQueryKey(options)
+});
+
+export const getConversationScoresInfiniteQueryKey = (options: Options<GetConversationScoresData>): QueryKey<Options<GetConversationScoresData>> => createQueryKey('getConversationScores', options, true);
+
+export const getConversationScoresInfiniteOptions = (options: Options<GetConversationScoresData>) => {
+    const opts = infiniteQueryOptions<GetConversationScoresResponse, GetConversationScoresError, InfiniteData<GetConversationScoresResponse>, QueryKey<Options<GetConversationScoresData>>, string | Pick<QueryKey<Options<GetConversationScoresData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<GetConversationScoresData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await getConversationScores({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: getConversationScoresInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
 
 export const listConversationsQueryKey = (options: Options<ListConversationsData>) => createQueryKey('listConversations', options);
 
@@ -2588,6 +2672,273 @@ export const renameEnvironmentMutation = (options?: Partial<Options<RenameEnviro
     return mutationOptions;
 };
 
+export const listAnnotationQueuesQueryKey = (options: Options<ListAnnotationQueuesData>) => createQueryKey('listAnnotationQueues', options);
+
+export const listAnnotationQueuesOptions = (options: Options<ListAnnotationQueuesData>) => queryOptions<ListAnnotationQueuesResponse, ListAnnotationQueuesError, ListAnnotationQueuesResponse, ReturnType<typeof listAnnotationQueuesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listAnnotationQueues({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listAnnotationQueuesQueryKey(options)
+});
+
+export const createAnnotationQueueMutation = (options?: Partial<Options<CreateAnnotationQueueData>>): UseMutationOptions<CreateAnnotationQueueResponse, CreateAnnotationQueueError, Options<CreateAnnotationQueueData>> => {
+    const mutationOptions: UseMutationOptions<CreateAnnotationQueueResponse, CreateAnnotationQueueError, Options<CreateAnnotationQueueData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createAnnotationQueue({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const deleteAnnotationQueueMutation = (options?: Partial<Options<DeleteAnnotationQueueData>>): UseMutationOptions<DeleteAnnotationQueueResponse, DeleteAnnotationQueueError, Options<DeleteAnnotationQueueData>> => {
+    const mutationOptions: UseMutationOptions<DeleteAnnotationQueueResponse, DeleteAnnotationQueueError, Options<DeleteAnnotationQueueData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteAnnotationQueue({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const renameAnnotationQueueMutation = (options?: Partial<Options<RenameAnnotationQueueData>>): UseMutationOptions<RenameAnnotationQueueResponse, RenameAnnotationQueueError, Options<RenameAnnotationQueueData>> => {
+    const mutationOptions: UseMutationOptions<RenameAnnotationQueueResponse, RenameAnnotationQueueError, Options<RenameAnnotationQueueData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await renameAnnotationQueue({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const archiveAnnotationQueueMutation = (options?: Partial<Options<ArchiveAnnotationQueueData>>): UseMutationOptions<ArchiveAnnotationQueueResponse, ArchiveAnnotationQueueError, Options<ArchiveAnnotationQueueData>> => {
+    const mutationOptions: UseMutationOptions<ArchiveAnnotationQueueResponse, ArchiveAnnotationQueueError, Options<ArchiveAnnotationQueueData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await archiveAnnotationQueue({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listAnnotationQueueConversationsQueryKey = (options: Options<ListAnnotationQueueConversationsData>) => createQueryKey('listAnnotationQueueConversations', options);
+
+export const listAnnotationQueueConversationsOptions = (options: Options<ListAnnotationQueueConversationsData>) => queryOptions<ListAnnotationQueueConversationsResponse, ListAnnotationQueueConversationsError, ListAnnotationQueueConversationsResponse, ReturnType<typeof listAnnotationQueueConversationsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listAnnotationQueueConversations({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listAnnotationQueueConversationsQueryKey(options)
+});
+
+export const listAnnotationQueueConversationsInfiniteQueryKey = (options: Options<ListAnnotationQueueConversationsData>): QueryKey<Options<ListAnnotationQueueConversationsData>> => createQueryKey('listAnnotationQueueConversations', options, true);
+
+export const listAnnotationQueueConversationsInfiniteOptions = (options: Options<ListAnnotationQueueConversationsData>) => {
+    const opts = infiniteQueryOptions<ListAnnotationQueueConversationsResponse, ListAnnotationQueueConversationsError, InfiniteData<ListAnnotationQueueConversationsResponse>, QueryKey<Options<ListAnnotationQueueConversationsData>>, string | Pick<QueryKey<Options<ListAnnotationQueueConversationsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListAnnotationQueueConversationsData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listAnnotationQueueConversations({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listAnnotationQueueConversationsInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+export const completeAnnotationQueueConversationMutation = (options?: Partial<Options<CompleteAnnotationQueueConversationData>>): UseMutationOptions<CompleteAnnotationQueueConversationResponse, CompleteAnnotationQueueConversationError, Options<CompleteAnnotationQueueConversationData>> => {
+    const mutationOptions: UseMutationOptions<CompleteAnnotationQueueConversationResponse, CompleteAnnotationQueueConversationError, Options<CompleteAnnotationQueueConversationData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await completeAnnotationQueueConversation({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const releaseAnnotationQueueConversationMutation = (options?: Partial<Options<ReleaseAnnotationQueueConversationData>>): UseMutationOptions<ReleaseAnnotationQueueConversationResponse, ReleaseAnnotationQueueConversationError, Options<ReleaseAnnotationQueueConversationData>> => {
+    const mutationOptions: UseMutationOptions<ReleaseAnnotationQueueConversationResponse, ReleaseAnnotationQueueConversationError, Options<ReleaseAnnotationQueueConversationData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await releaseAnnotationQueueConversation({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const renewAnnotationQueueConversationMutation = (options?: Partial<Options<RenewAnnotationQueueConversationData>>): UseMutationOptions<RenewAnnotationQueueConversationResponse, RenewAnnotationQueueConversationError, Options<RenewAnnotationQueueConversationData>> => {
+    const mutationOptions: UseMutationOptions<RenewAnnotationQueueConversationResponse, RenewAnnotationQueueConversationError, Options<RenewAnnotationQueueConversationData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await renewAnnotationQueueConversation({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const skipAnnotationQueueConversationMutation = (options?: Partial<Options<SkipAnnotationQueueConversationData>>): UseMutationOptions<SkipAnnotationQueueConversationResponse, SkipAnnotationQueueConversationError, Options<SkipAnnotationQueueConversationData>> => {
+    const mutationOptions: UseMutationOptions<SkipAnnotationQueueConversationResponse, SkipAnnotationQueueConversationError, Options<SkipAnnotationQueueConversationData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await skipAnnotationQueueConversation({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const takeAnnotationQueueConversationMutation = (options?: Partial<Options<TakeAnnotationQueueConversationData>>): UseMutationOptions<TakeAnnotationQueueConversationResponse, TakeAnnotationQueueConversationError, Options<TakeAnnotationQueueConversationData>> => {
+    const mutationOptions: UseMutationOptions<TakeAnnotationQueueConversationResponse, TakeAnnotationQueueConversationError, Options<TakeAnnotationQueueConversationData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await takeAnnotationQueueConversation({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listAnnotationQueueItemsQueryKey = (options: Options<ListAnnotationQueueItemsData>) => createQueryKey('listAnnotationQueueItems', options);
+
+export const listAnnotationQueueItemsOptions = (options: Options<ListAnnotationQueueItemsData>) => queryOptions<ListAnnotationQueueItemsResponse, ListAnnotationQueueItemsError, ListAnnotationQueueItemsResponse, ReturnType<typeof listAnnotationQueueItemsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listAnnotationQueueItems({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listAnnotationQueueItemsQueryKey(options)
+});
+
+export const listAnnotationQueueItemsInfiniteQueryKey = (options: Options<ListAnnotationQueueItemsData>): QueryKey<Options<ListAnnotationQueueItemsData>> => createQueryKey('listAnnotationQueueItems', options, true);
+
+export const listAnnotationQueueItemsInfiniteOptions = (options: Options<ListAnnotationQueueItemsData>) => {
+    const opts = infiniteQueryOptions<ListAnnotationQueueItemsResponse, ListAnnotationQueueItemsError, InfiniteData<ListAnnotationQueueItemsResponse>, QueryKey<Options<ListAnnotationQueueItemsData>>, string | Pick<QueryKey<Options<ListAnnotationQueueItemsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListAnnotationQueueItemsData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listAnnotationQueueItems({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listAnnotationQueueItemsInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+export const addAnnotationQueueItemsMutation = (options?: Partial<Options<AddAnnotationQueueItemsData>>): UseMutationOptions<AddAnnotationQueueItemsResponse, AddAnnotationQueueItemsError, Options<AddAnnotationQueueItemsData>> => {
+    const mutationOptions: UseMutationOptions<AddAnnotationQueueItemsResponse, AddAnnotationQueueItemsError, Options<AddAnnotationQueueItemsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await addAnnotationQueueItems({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const completeAnnotationQueueItemMutation = (options?: Partial<Options<CompleteAnnotationQueueItemData>>): UseMutationOptions<CompleteAnnotationQueueItemResponse, CompleteAnnotationQueueItemError, Options<CompleteAnnotationQueueItemData>> => {
+    const mutationOptions: UseMutationOptions<CompleteAnnotationQueueItemResponse, CompleteAnnotationQueueItemError, Options<CompleteAnnotationQueueItemData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await completeAnnotationQueueItem({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const takeNextAnnotationQueueItemMutation = (options?: Partial<Options<TakeNextAnnotationQueueItemData>>): UseMutationOptions<TakeNextAnnotationQueueItemResponse, TakeNextAnnotationQueueItemError, Options<TakeNextAnnotationQueueItemData>> => {
+    const mutationOptions: UseMutationOptions<TakeNextAnnotationQueueItemResponse, TakeNextAnnotationQueueItemError, Options<TakeNextAnnotationQueueItemData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await takeNextAnnotationQueueItem({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const listApiKeysQueryKey = (options: Options<ListApiKeysData>) => createQueryKey('listApiKeys', options);
 
 export const listApiKeysOptions = (options: Options<ListApiKeysData>) => queryOptions<ListApiKeysResponse, ListApiKeysError, ListApiKeysResponse, ReturnType<typeof listApiKeysQueryKey>>({
@@ -2660,6 +3011,161 @@ export const getEnvironmentDeleteImpactOptions = (options: Options<GetEnvironmen
     queryKey: getEnvironmentDeleteImpactQueryKey(options)
 });
 
+export const listEvaluatorRunsQueryKey = (options: Options<ListEvaluatorRunsData>) => createQueryKey('listEvaluatorRuns', options);
+
+export const listEvaluatorRunsOptions = (options: Options<ListEvaluatorRunsData>) => queryOptions<ListEvaluatorRunsResponse, ListEvaluatorRunsError, ListEvaluatorRunsResponse, ReturnType<typeof listEvaluatorRunsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listEvaluatorRuns({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listEvaluatorRunsQueryKey(options)
+});
+
+export const listEvaluatorRunsInfiniteQueryKey = (options: Options<ListEvaluatorRunsData>): QueryKey<Options<ListEvaluatorRunsData>> => createQueryKey('listEvaluatorRuns', options, true);
+
+export const listEvaluatorRunsInfiniteOptions = (options: Options<ListEvaluatorRunsData>) => {
+    const opts = infiniteQueryOptions<ListEvaluatorRunsResponse, ListEvaluatorRunsError, InfiniteData<ListEvaluatorRunsResponse>, QueryKey<Options<ListEvaluatorRunsData>>, string | Pick<QueryKey<Options<ListEvaluatorRunsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListEvaluatorRunsData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listEvaluatorRuns({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listEvaluatorRunsInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+export const createEvaluatorRunMutation = (options?: Partial<Options<CreateEvaluatorRunData>>): UseMutationOptions<CreateEvaluatorRunResponse, CreateEvaluatorRunError, Options<CreateEvaluatorRunData>> => {
+    const mutationOptions: UseMutationOptions<CreateEvaluatorRunResponse, CreateEvaluatorRunError, Options<CreateEvaluatorRunData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createEvaluatorRun({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const estimateEvaluatorRunMutation = (options?: Partial<Options<EstimateEvaluatorRunData>>): UseMutationOptions<EstimateEvaluatorRunResponse, EstimateEvaluatorRunError, Options<EstimateEvaluatorRunData>> => {
+    const mutationOptions: UseMutationOptions<EstimateEvaluatorRunResponse, EstimateEvaluatorRunError, Options<EstimateEvaluatorRunData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await estimateEvaluatorRun({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const previewEvaluatorPromptMutation = (options?: Partial<Options<PreviewEvaluatorPromptData>>): UseMutationOptions<PreviewEvaluatorPromptResponse, PreviewEvaluatorPromptError, Options<PreviewEvaluatorPromptData>> => {
+    const mutationOptions: UseMutationOptions<PreviewEvaluatorPromptResponse, PreviewEvaluatorPromptError, Options<PreviewEvaluatorPromptData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await previewEvaluatorPrompt({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getEvaluatorRunQueryKey = (options: Options<GetEvaluatorRunData>) => createQueryKey('getEvaluatorRun', options);
+
+export const getEvaluatorRunOptions = (options: Options<GetEvaluatorRunData>) => queryOptions<GetEvaluatorRunResponse, GetEvaluatorRunError, GetEvaluatorRunResponse, ReturnType<typeof getEvaluatorRunQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getEvaluatorRun({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getEvaluatorRunQueryKey(options)
+});
+
+export const cancelEvaluatorRunMutation = (options?: Partial<Options<CancelEvaluatorRunData>>): UseMutationOptions<CancelEvaluatorRunResponse, CancelEvaluatorRunError, Options<CancelEvaluatorRunData>> => {
+    const mutationOptions: UseMutationOptions<CancelEvaluatorRunResponse, CancelEvaluatorRunError, Options<CancelEvaluatorRunData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await cancelEvaluatorRun({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listEvaluatorRunItemsQueryKey = (options: Options<ListEvaluatorRunItemsData>) => createQueryKey('listEvaluatorRunItems', options);
+
+export const listEvaluatorRunItemsOptions = (options: Options<ListEvaluatorRunItemsData>) => queryOptions<ListEvaluatorRunItemsResponse, ListEvaluatorRunItemsError, ListEvaluatorRunItemsResponse, ReturnType<typeof listEvaluatorRunItemsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listEvaluatorRunItems({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listEvaluatorRunItemsQueryKey(options)
+});
+
+export const listEvaluatorRunItemsInfiniteQueryKey = (options: Options<ListEvaluatorRunItemsData>): QueryKey<Options<ListEvaluatorRunItemsData>> => createQueryKey('listEvaluatorRunItems', options, true);
+
+export const listEvaluatorRunItemsInfiniteOptions = (options: Options<ListEvaluatorRunItemsData>) => {
+    const opts = infiniteQueryOptions<ListEvaluatorRunItemsResponse, ListEvaluatorRunItemsError, InfiniteData<ListEvaluatorRunItemsResponse>, QueryKey<Options<ListEvaluatorRunItemsData>>, string | Pick<QueryKey<Options<ListEvaluatorRunItemsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListEvaluatorRunItemsData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listEvaluatorRunItems({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listEvaluatorRunItemsInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
 export const getEnvironmentPendingImpactQueryKey = (options: Options<GetEnvironmentPendingImpactData>) => createQueryKey('getEnvironmentPendingImpact', options);
 
 export const getEnvironmentPendingImpactOptions = (options: Options<GetEnvironmentPendingImpactData>) => queryOptions<GetEnvironmentPendingImpactResponse, GetEnvironmentPendingImpactError, GetEnvironmentPendingImpactResponse, ReturnType<typeof getEnvironmentPendingImpactQueryKey>>({
@@ -2703,6 +3209,91 @@ export const restoreEnvironmentMutation = (options?: Partial<Options<RestoreEnvi
     return mutationOptions;
 };
 
+export const listScoresQueryKey = (options: Options<ListScoresData>) => createQueryKey('listScores', options);
+
+export const listScoresOptions = (options: Options<ListScoresData>) => queryOptions<ListScoresResponse, ListScoresError, ListScoresResponse, ReturnType<typeof listScoresQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listScores({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listScoresQueryKey(options)
+});
+
+export const listScoresInfiniteQueryKey = (options: Options<ListScoresData>): QueryKey<Options<ListScoresData>> => createQueryKey('listScores', options, true);
+
+export const listScoresInfiniteOptions = (options: Options<ListScoresData>) => {
+    const opts = infiniteQueryOptions<ListScoresResponse, ListScoresError, InfiniteData<ListScoresResponse>, QueryKey<Options<ListScoresData>>, string | Pick<QueryKey<Options<ListScoresData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListScoresData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listScores({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listScoresInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+export const createScoreMutation = (options?: Partial<Options<CreateScoreData>>): UseMutationOptions<CreateScoreResponse, CreateScoreError, Options<CreateScoreData>> => {
+    const mutationOptions: UseMutationOptions<CreateScoreResponse, CreateScoreError, Options<CreateScoreData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createScore({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getScoreSummaryQueryKey = (options: Options<GetScoreSummaryData>) => createQueryKey('getScoreSummary', options);
+
+export const getScoreSummaryOptions = (options: Options<GetScoreSummaryData>) => queryOptions<GetScoreSummaryResponse, GetScoreSummaryError, GetScoreSummaryResponse, ReturnType<typeof getScoreSummaryQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getScoreSummary({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getScoreSummaryQueryKey(options)
+});
+
+export const deleteScoreMutation = (options?: Partial<Options<DeleteScoreData>>): UseMutationOptions<DeleteScoreResponse, DeleteScoreError, Options<DeleteScoreData>> => {
+    const mutationOptions: UseMutationOptions<DeleteScoreResponse, DeleteScoreError, Options<DeleteScoreData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteScore({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const getEnvironmentSettingsQueryKey = (options: Options<GetEnvironmentSettingsData>) => createQueryKey('getEnvironmentSettings', options);
 
 export const getEnvironmentSettingsOptions = (options: Options<GetEnvironmentSettingsData>) => queryOptions<GetEnvironmentSettingsResponse, GetEnvironmentSettingsError, GetEnvironmentSettingsResponse, ReturnType<typeof getEnvironmentSettingsQueryKey>>({
@@ -2722,6 +3313,164 @@ export const updateEnvironmentSettingsMutation = (options?: Partial<Options<Upda
     const mutationOptions: UseMutationOptions<UpdateEnvironmentSettingsResponse, UpdateEnvironmentSettingsError, Options<UpdateEnvironmentSettingsData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await updateEnvironmentSettings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listEvaluatorsQueryKey = (options: Options<ListEvaluatorsData>) => createQueryKey('listEvaluators', options);
+
+export const listEvaluatorsOptions = (options: Options<ListEvaluatorsData>) => queryOptions<ListEvaluatorsResponse, ListEvaluatorsError, ListEvaluatorsResponse, ReturnType<typeof listEvaluatorsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listEvaluators({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listEvaluatorsQueryKey(options)
+});
+
+export const createEvaluatorMutation = (options?: Partial<Options<CreateEvaluatorData>>): UseMutationOptions<CreateEvaluatorResponse, CreateEvaluatorError, Options<CreateEvaluatorData>> => {
+    const mutationOptions: UseMutationOptions<CreateEvaluatorResponse, CreateEvaluatorError, Options<CreateEvaluatorData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createEvaluator({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const updateEvaluatorMutation = (options?: Partial<Options<UpdateEvaluatorData>>): UseMutationOptions<UpdateEvaluatorResponse, UpdateEvaluatorError, Options<UpdateEvaluatorData>> => {
+    const mutationOptions: UseMutationOptions<UpdateEvaluatorResponse, UpdateEvaluatorError, Options<UpdateEvaluatorData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateEvaluator({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const setEvaluatorDefaultModelMutation = (options?: Partial<Options<SetEvaluatorDefaultModelData>>): UseMutationOptions<SetEvaluatorDefaultModelResponse, SetEvaluatorDefaultModelError, Options<SetEvaluatorDefaultModelData>> => {
+    const mutationOptions: UseMutationOptions<SetEvaluatorDefaultModelResponse, SetEvaluatorDefaultModelError, Options<SetEvaluatorDefaultModelData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await setEvaluatorDefaultModel({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listEvaluatorVersionsQueryKey = (options: Options<ListEvaluatorVersionsData>) => createQueryKey('listEvaluatorVersions', options);
+
+export const listEvaluatorVersionsOptions = (options: Options<ListEvaluatorVersionsData>) => queryOptions<ListEvaluatorVersionsResponse, ListEvaluatorVersionsError, ListEvaluatorVersionsResponse, ReturnType<typeof listEvaluatorVersionsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listEvaluatorVersions({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listEvaluatorVersionsQueryKey(options)
+});
+
+export const listLlmConnectionsQueryKey = (options: Options<ListLlmConnectionsData>) => createQueryKey('listLlmConnections', options);
+
+export const listLlmConnectionsOptions = (options: Options<ListLlmConnectionsData>) => queryOptions<ListLlmConnectionsResponse, ListLlmConnectionsError, ListLlmConnectionsResponse, ReturnType<typeof listLlmConnectionsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listLlmConnections({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listLlmConnectionsQueryKey(options)
+});
+
+export const createLlmConnectionMutation = (options?: Partial<Options<CreateLlmConnectionData>>): UseMutationOptions<CreateLlmConnectionResponse, CreateLlmConnectionError, Options<CreateLlmConnectionData>> => {
+    const mutationOptions: UseMutationOptions<CreateLlmConnectionResponse, CreateLlmConnectionError, Options<CreateLlmConnectionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createLlmConnection({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const deleteLlmConnectionMutation = (options?: Partial<Options<DeleteLlmConnectionData>>): UseMutationOptions<DeleteLlmConnectionResponse, DeleteLlmConnectionError, Options<DeleteLlmConnectionData>> => {
+    const mutationOptions: UseMutationOptions<DeleteLlmConnectionResponse, DeleteLlmConnectionError, Options<DeleteLlmConnectionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteLlmConnection({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const updateLlmConnectionMutation = (options?: Partial<Options<UpdateLlmConnectionData>>): UseMutationOptions<UpdateLlmConnectionResponse, UpdateLlmConnectionError, Options<UpdateLlmConnectionData>> => {
+    const mutationOptions: UseMutationOptions<UpdateLlmConnectionResponse, UpdateLlmConnectionError, Options<UpdateLlmConnectionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateLlmConnection({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listLlmConnectionModelsQueryKey = (options: Options<ListLlmConnectionModelsData>) => createQueryKey('listLlmConnectionModels', options);
+
+export const listLlmConnectionModelsOptions = (options: Options<ListLlmConnectionModelsData>) => queryOptions<ListLlmConnectionModelsResponse, ListLlmConnectionModelsError, ListLlmConnectionModelsResponse, ReturnType<typeof listLlmConnectionModelsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listLlmConnectionModels({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listLlmConnectionModelsQueryKey(options)
+});
+
+export const testLlmConnectionMutation = (options?: Partial<Options<TestLlmConnectionData>>): UseMutationOptions<TestLlmConnectionResponse, TestLlmConnectionError, Options<TestLlmConnectionData>> => {
+    const mutationOptions: UseMutationOptions<TestLlmConnectionResponse, TestLlmConnectionError, Options<TestLlmConnectionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await testLlmConnection({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -2765,6 +3514,77 @@ export const restoreProjectMutation = (options?: Partial<Options<RestoreProjectD
     const mutationOptions: UseMutationOptions<RestoreProjectResponse, RestoreProjectError, Options<RestoreProjectData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await restoreProject({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listScoreConfigsQueryKey = (options: Options<ListScoreConfigsData>) => createQueryKey('listScoreConfigs', options);
+
+export const listScoreConfigsOptions = (options: Options<ListScoreConfigsData>) => queryOptions<ListScoreConfigsResponse, ListScoreConfigsError, ListScoreConfigsResponse, ReturnType<typeof listScoreConfigsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listScoreConfigs({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listScoreConfigsQueryKey(options)
+});
+
+export const createScoreConfigMutation = (options?: Partial<Options<CreateScoreConfigData>>): UseMutationOptions<CreateScoreConfigResponse, CreateScoreConfigError, Options<CreateScoreConfigData>> => {
+    const mutationOptions: UseMutationOptions<CreateScoreConfigResponse, CreateScoreConfigError, Options<CreateScoreConfigData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createScoreConfig({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const updateScoreConfigMutation = (options?: Partial<Options<UpdateScoreConfigData>>): UseMutationOptions<UpdateScoreConfigResponse, UpdateScoreConfigError, Options<UpdateScoreConfigData>> => {
+    const mutationOptions: UseMutationOptions<UpdateScoreConfigResponse, UpdateScoreConfigError, Options<UpdateScoreConfigData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateScoreConfig({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const archiveScoreConfigMutation = (options?: Partial<Options<ArchiveScoreConfigData>>): UseMutationOptions<ArchiveScoreConfigResponse, ArchiveScoreConfigError, Options<ArchiveScoreConfigData>> => {
+    const mutationOptions: UseMutationOptions<ArchiveScoreConfigResponse, ArchiveScoreConfigError, Options<ArchiveScoreConfigData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await archiveScoreConfig({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const restoreScoreConfigMutation = (options?: Partial<Options<RestoreScoreConfigData>>): UseMutationOptions<RestoreScoreConfigResponse, RestoreScoreConfigError, Options<RestoreScoreConfigData>> => {
+    const mutationOptions: UseMutationOptions<RestoreScoreConfigResponse, RestoreScoreConfigError, Options<RestoreScoreConfigData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await restoreScoreConfig({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

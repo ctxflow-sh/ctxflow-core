@@ -16,6 +16,8 @@ type catalogScope struct {
 	From, To    *time.Time
 	AsOf        *int64
 	After       *countCursor
+	// Source is the one document the documents page is read for; nil for all.
+	Source *string
 }
 
 func (c catalogScope) environmentID() *string {
@@ -52,7 +54,7 @@ func loadCatalogDocuments(ctx context.Context, tx db.TenantTx, c catalogScope, l
 	has, count, key := c.cursor()
 	return db.Queried(ctx, "catalog documents", New(db.Q(tx)).CatalogDocuments, CatalogDocumentsParams{
 		EnvFloor: c.floor(), TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.environmentID(),
-		FromAt: c.From, ToAt: c.To, AsOf: c.AsOf, HasCursor: has, AfterCount: count, AfterKey: key, RowLimit: int64(limit),
+		FromAt: c.From, ToAt: c.To, AsOf: c.AsOf, Source: c.Source, HasCursor: has, AfterCount: count, AfterKey: key, RowLimit: int64(limit),
 	})
 }
 

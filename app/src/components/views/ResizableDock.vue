@@ -21,7 +21,6 @@ const INITIAL = 224;
 const MIN = 140;
 /** Room the main block keeps above the panel, in pixels; the panel cannot take it. */
 const RESERVE = 220;
-
 const height = useStorage<number>(`${props.storageKey}.height`, INITIAL);
 const collapsed = useStorage<boolean>(`${props.storageKey}.collapsed`, false);
 const root = ref<HTMLElement | null>(null);

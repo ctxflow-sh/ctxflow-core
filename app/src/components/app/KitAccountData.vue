@@ -91,6 +91,7 @@ const found: {
       spans: 618,
       conversations: 9,
       turns: 57,
+      scores: 14,
     },
     {
       environment: "staging",
@@ -98,6 +99,7 @@ const found: {
       spans: 40,
       conversations: 1,
       turns: 3,
+      scores: 0,
     },
   ],
 };

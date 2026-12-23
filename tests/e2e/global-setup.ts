@@ -55,6 +55,8 @@ export default async function globalSetup(
       ]),
       CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
       CTXFLOW_LICENSE_CACHE_SECONDS: "0",
+      // The judge-run spec serves its fake model on loopback.
+      CTXFLOW_ALLOW_PRIVATE_MODEL_ENDPOINTS: "1",
     });
     process.env[E2E_ENV.adminUrl] = stack.adminUrl;
     process.env[E2E_ENV.appUrl] = stack.appUrl;

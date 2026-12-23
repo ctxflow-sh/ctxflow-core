@@ -7,6 +7,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
@@ -64,6 +65,7 @@ type TurnDetail struct {
 	ModelTransport  []ModelTransport
 	Omissions       []Omission
 	Unavailable     []UnavailableOmissionKind
+	Scores          scoring.List
 	Selections      []SelectionView
 	// Delivered are the delivered items of a turn with selection steps. RetrievedItems and DeliveredItems count the
 	// distinct items of the turn; RetrievedComplete is false when the first may fall short.
@@ -83,7 +85,10 @@ func (s *Service) ReadTurn(ctx context.Context, c tenant.Context, environmentID,
 		if view == nil {
 			return apierr.New(apierr.NotFound, "Turn not found")
 		}
-		out, err = readTurnDetail(ctx, tx, env, *view)
+		if out, err = readTurnDetail(ctx, tx, env, *view); err != nil {
+			return err
+		}
+		out.Scores, err = s.scores.TraceScores(ctx, tx, env, view.TraceID)
 		return err
 	})
 	return out, err

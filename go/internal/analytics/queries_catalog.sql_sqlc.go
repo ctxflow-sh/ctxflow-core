@@ -152,7 +152,8 @@ ci as materialized (
     and s.tool_kind is not null and s.received_at >= e.floor_at
     and s.received_at >= coalesce($5::timestamptz, '-infinity') and s.received_at < coalesce($6::timestamptz, 'infinity')
   join span_document d on d.span_id = s.id and d.tenant_id = $2 and d.project_id = $3
-    and d.environment_id = e.id and d.kind = 'chunk' and not d.dropped and d.id <= coalesce($7::bigint, 9223372036854775807)),
+    and d.environment_id = e.id and d.kind = 'chunk' and not d.dropped and d.id <= coalesce($7::bigint, 9223372036854775807)
+  where $8::text is null or d.declared ->> 'ctxflow.source_id' = $8::text),
 pg as (
   select source_key, max(retrieved_at) as last_retrieved_at, max(document_id) as as_of from ci group by source_key),
 pr as (
@@ -169,10 +170,10 @@ g as (
   from pg join pr using (source_key) left join pc using (source_key) left join pt using (source_key)),
 p as (
   select source_key, key_hash, chunks, retrieved, turns, last_retrieved_at, as_of, cov_retrieved, cov_without_source from g
-  where (not $8::boolean) or source_key = ''
-    or retrieved < $9::bigint or (retrieved = $9::bigint and key_hash > $10::text)
+  where (not $9::boolean) or source_key = ''
+    or retrieved < $10::bigint or (retrieved = $10::bigint and key_hash > $11::text)
   order by (source_key = ''), retrieved desc, key_hash
-  limit $11::bigint),
+  limit $12::bigint),
 vs as materialized (
   select source_key as sk, source_version as sv, max(retrieved_at) as last_at
   from ci
@@ -197,6 +198,7 @@ type CatalogDocumentsParams struct {
 	FromAt        *time.Time
 	ToAt          *time.Time
 	AsOf          *int64
+	Source        *string
 	HasCursor     bool
 	AfterCount    int64
 	AfterKey      string
@@ -219,7 +221,8 @@ type CatalogDocumentsRow struct {
 
 // One page of the documents (declared source_id; ” is the unknown source, sorted last) most retrieved first, keyset after
 // (after_count, after_key) when has_cursor, with the counters, the coverage of the whole consulted set and the latest
-// 20 versions of each row of the page. A chunk counts once per turn however many calls returned it.
+// 20 versions of each row of the page. A chunk counts once per turn however many calls returned it. With `source`,
+// only the items of that document are read.
 func (q *Queries) CatalogDocuments(ctx context.Context, arg CatalogDocumentsParams) ([]CatalogDocumentsRow, error) {
 	rows, err := q.db.Query(ctx, catalogDocuments,
 		arg.EnvFloor,
@@ -229,6 +232,7 @@ func (q *Queries) CatalogDocuments(ctx context.Context, arg CatalogDocumentsPara
 		arg.FromAt,
 		arg.ToAt,
 		arg.AsOf,
+		arg.Source,
 		arg.HasCursor,
 		arg.AfterCount,
 		arg.AfterKey,

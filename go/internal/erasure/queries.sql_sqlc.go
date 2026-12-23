@@ -10,6 +10,21 @@ import (
 	"time"
 )
 
+const addErasureScores = `-- name: AddErasureScores :exec
+SELECT ctxflow_erasure_add_scores($1::text, $2::bigint)
+`
+
+type AddErasureScoresParams struct {
+	ID     string
+	Scores int64
+}
+
+// Adds to the counts of a pending request the scores deleted outside its steps.
+func (q *Queries) AddErasureScores(ctx context.Context, arg AddErasureScoresParams) error {
+	_, err := q.db.Exec(ctx, addErasureScores, arg.ID, arg.Scores)
+	return err
+}
+
 const cancelErasure = `-- name: CancelErasure :many
 SELECT environment_id::text AS environment_id
 FROM ctxflow_erasure_cancel($1::text, $2::text, $3::text, $4::text)
@@ -46,6 +61,64 @@ func (q *Queries) CancelErasure(ctx context.Context, arg CancelErasureParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteConversationScores = `-- name: DeleteConversationScores :execrows
+DELETE FROM score s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.conversation_ref = ANY($4::text[])
+  AND NOT EXISTS (SELECT 1 FROM span p
+                   WHERE p.tenant_id = $1 AND p.project_id = $2
+                     AND p.environment_id = $3 AND p.conversation_ref = s.conversation_ref)
+`
+
+type DeleteConversationScoresParams struct {
+	TenantID         string
+	ProjectID        string
+	EnvironmentID    string
+	ConversationRefs []string
+}
+
+// The only_ended condition of ListScoredConversations is repeated: a turn can have arrived since the list was read. A score is only
+// written for a conversation with a committed span, so every score this statement sees has its turn in sight of it.
+func (q *Queries) DeleteConversationScores(ctx context.Context, arg DeleteConversationScoresParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteConversationScores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ConversationRefs,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteScoresOfUserConversations = `-- name: DeleteScoresOfUserConversations :execrows
+DELETE FROM score s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.conversation_ref = ANY($4::text[])
+`
+
+type DeleteScoresOfUserConversationsParams struct {
+	TenantID         string
+	ProjectID        string
+	EnvironmentID    string
+	ConversationRefs []string
+}
+
+// Every version of every score of conversations the erased user took part in, whoever else did.
+func (q *Queries) DeleteScoresOfUserConversations(ctx context.Context, arg DeleteScoresOfUserConversationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteScoresOfUserConversations,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ConversationRefs,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const erasureStep = `-- name: ErasureStep :one
@@ -88,26 +161,37 @@ func (q *Queries) FindProject(ctx context.Context, arg FindProjectParams) (strin
 }
 
 const finishErasure = `-- name: FinishErasure :one
-SELECT ctxflow_erasure_finish($1::text)::boolean AS done
+SELECT ctxflow_erasure_finish($1::text, $2::bigint)::boolean AS done
 `
 
-// Closes the request. False: a span arrived since the last step.
-func (q *Queries) FinishErasure(ctx context.Context, id string) (bool, error) {
-	row := q.db.QueryRow(ctx, finishErasure, id)
+type FinishErasureParams struct {
+	ID                 string
+	ConversationScores int64
+}
+
+// Closes the request, adding to its counts the conversation scores deleted with it. False: a span arrived since the last
+// step.
+func (q *Queries) FinishErasure(ctx context.Context, arg FinishErasureParams) (bool, error) {
+	row := q.db.QueryRow(ctx, finishErasure, arg.ID, arg.ConversationScores)
 	var done bool
 	err := row.Scan(&done)
 	return done, err
 }
 
 const foundTraces = `-- name: FoundTraces :many
-WITH m AS (
-    SELECT e.id AS env_id, e.name AS env_name, t.trace_id
-    FROM environment e
-    CROSS JOIN LATERAL ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, $1::text) AS t(trace_id)
-    WHERE e.tenant_id = $2 AND e.project_id = $3 AND e.deleted_at IS NULL
+WITH given AS (
+    SELECT s.environment_id, count(*) AS scores
+    FROM score s
+    WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.source IN ('end_user', 'api') AND s.author_key = $1::text
+    GROUP BY s.environment_id
 )
-SELECT m.env_id::text AS env_id, m.env_name::text AS environment, array_agg(m.trace_id)::text[] AS trace_ids
-FROM m GROUP BY m.env_id, m.env_name ORDER BY m.env_name
+SELECT e.id::text AS env_id, e.name::text AS environment,
+    ARRAY(SELECT t.trace_id FROM ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, $1::text) AS t(trace_id))::text[] AS trace_ids,
+    coalesce(g.scores, 0)::int AS scores
+FROM environment e
+LEFT JOIN given g ON g.environment_id = e.id
+WHERE e.tenant_id = $2 AND e.project_id = $3 AND e.deleted_at IS NULL
+ORDER BY e.name
 `
 
 type FoundTracesParams struct {
@@ -120,9 +204,11 @@ type FoundTracesRow struct {
 	EnvID       string
 	Environment string
 	TraceIds    []string
+	Scores      int32
 }
 
-// The traces of the user per live environment, found by the end-user lookup.
+// What each live environment holds of the user: the traces found by the end-user lookup, and the scores the user gave
+// (source end_user or api with the user as author, current and replaced, on any trace). An environment with neither has a row too.
 func (q *Queries) FoundTraces(ctx context.Context, arg FoundTracesParams) ([]FoundTracesRow, error) {
 	rows, err := q.db.Query(ctx, foundTraces, arg.UserRef, arg.TenantID, arg.ProjectID)
 	if err != nil {
@@ -132,7 +218,12 @@ func (q *Queries) FoundTraces(ctx context.Context, arg FoundTracesParams) ([]Fou
 	var items []FoundTracesRow
 	for rows.Next() {
 		var i FoundTracesRow
-		if err := rows.Scan(&i.EnvID, &i.Environment, &i.TraceIds); err != nil {
+		if err := rows.Scan(
+			&i.EnvID,
+			&i.Environment,
+			&i.TraceIds,
+			&i.Scores,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -220,17 +311,28 @@ func (q *Queries) ListDueErasures(ctx context.Context, maxRows int32) ([]ListDue
 }
 
 const listErasureTraces = `-- name: ListErasureTraces :many
-SELECT environment_id, trace_id FROM end_user_erasure_trace WHERE erasure_id = $1
+SELECT t.environment_id, t.trace_id FROM end_user_erasure_trace t
+WHERE t.erasure_id = $1
+UNION
+SELECT u.environment_id, u.trace_id FROM end_user_erasure x
+JOIN end_user_trace u ON u.tenant_id = x.tenant_id AND u.project_id = x.project_id AND u.user_ref = x.user_ref
+WHERE $2::boolean AND x.id = $1
 `
+
+type ListErasureTracesParams struct {
+	ErasureID    string
+	WithArrivals bool
+}
 
 type ListErasureTracesRow struct {
 	EnvironmentID string
 	TraceID       string
 }
 
-// The traces of an erasure, per environment.
-func (q *Queries) ListErasureTraces(ctx context.Context, erasureID string) ([]ListErasureTracesRow, error) {
-	rows, err := q.db.Query(ctx, listErasureTraces, erasureID)
+// The traces of a request, per environment. with_arrivals adds the traces of its user that arrived since and that the
+// next step will list.
+func (q *Queries) ListErasureTraces(ctx context.Context, arg ListErasureTracesParams) ([]ListErasureTracesRow, error) {
+	rows, err := q.db.Query(ctx, listErasureTraces, arg.ErasureID, arg.WithArrivals)
 	if err != nil {
 		return nil, err
 	}
@@ -294,6 +396,111 @@ func (q *Queries) ListPending(ctx context.Context, arg ListPendingParams) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const listPendingTraces = `-- name: ListPendingTraces :many
+SELECT t.trace_id
+FROM end_user_erasure x
+JOIN end_user_erasure_trace t ON t.erasure_id = x.id
+WHERE x.tenant_id = $1 AND x.project_id = $2 AND x.status = 'pending' AND x.id <> $3
+  AND t.environment_id = $4
+ORDER BY t.trace_id
+`
+
+type ListPendingTracesParams struct {
+	TenantID      string
+	ProjectID     string
+	ClosingID     string
+	EnvironmentID string
+}
+
+// The traces of the environment that the other pending requests hide: a cancellation can bring them back, and a closing
+// settles their conversations.
+func (q *Queries) ListPendingTraces(ctx context.Context, arg ListPendingTracesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPendingTraces,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.ClosingID,
+		arg.EnvironmentID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var trace_id string
+		if err := rows.Scan(&trace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, trace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listScoredConversations = `-- name: ListScoredConversations :many
+WITH scored AS (
+    SELECT DISTINCT c.environment_id, c.conversation_ref FROM score c
+    WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = ANY($4::text[])
+      AND c.conversation_ref IS NOT NULL
+)
+SELECT d.environment_id, d.conversation_ref::text AS conversation_ref FROM scored d
+WHERE NOT $1::boolean
+   OR NOT EXISTS (SELECT 1 FROM span p
+                   WHERE p.tenant_id = $2 AND p.project_id = $3
+                     AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref)
+`
+
+type ListScoredConversationsParams struct {
+	OnlyEnded      bool
+	TenantID       string
+	ProjectID      string
+	EnvironmentIds []string
+}
+
+type ListScoredConversationsRow struct {
+	EnvironmentID   string
+	ConversationRef string
+}
+
+// The scored conversations of the environments; only_ended keeps the ones that have no span left.
+func (q *Queries) ListScoredConversations(ctx context.Context, arg ListScoredConversationsParams) ([]ListScoredConversationsRow, error) {
+	rows, err := q.db.Query(ctx, listScoredConversations,
+		arg.OnlyEnded,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListScoredConversationsRow
+	for rows.Next() {
+		var i ListScoredConversationsRow
+		if err := rows.Scan(&i.EnvironmentID, &i.ConversationRef); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockProjectErasures = `-- name: LockProjectErasures :exec
+SELECT pg_advisory_xact_lock(hashtextextended('ctxflow:erasure:' || $1::text, 0))
+`
+
+// Held until the transaction ends: requests, cancellations and closings of one project go one after the other. It is
+// taken before any row lock, and blocks neither the ingest nor the writers of scores.
+func (q *Queries) LockProjectErasures(ctx context.Context, projectID string) error {
+	_, err := q.db.Exec(ctx, lockProjectErasures, projectID)
+	return err
 }
 
 const pendingOf = `-- name: PendingOf :one
@@ -361,15 +568,4 @@ func (q *Queries) RequestErasure(ctx context.Context, arg RequestErasureParams) 
 		return nil, err
 	}
 	return items, nil
-}
-
-const requestedAt = `-- name: RequestedAt :one
-SELECT requested_at FROM end_user_erasure WHERE id = $1
-`
-
-func (q *Queries) RequestedAt(ctx context.Context, id string) (time.Time, error) {
-	row := q.db.QueryRow(ctx, requestedAt, id)
-	var requested_at time.Time
-	err := row.Scan(&requested_at)
-	return requested_at, err
 }
