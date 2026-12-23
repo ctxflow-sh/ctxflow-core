@@ -18,6 +18,7 @@ one-shot, before core: bootstrap-roles (core migrates at its start)
 - **SMTP**: sign-in links and invitations go by email. With mail configured, people can also sign in with an email link (the default of `CTXFLOW_AUTH_METHODS`); with `CTXFLOW_AUTH_METHODS` listing `magic-link` the server refuses to start without `CTXFLOW_SMTP_URL` + `CTXFLOW_MAIL_FROM` (or `CTXFLOW_MAIL_TRANSPORT=log`, for a trial only: anyone with log access can sign in). Without mail, password sign-in is the only email method, and invitations are created but not sent: the members page shows each invitation link, to copy and send by hand (a new person creates their account from the link).
 - **Backup storage**: an S3-compatible bucket and an access key that can read, write and delete in it. Prefer a different provider or region than the server.
 - **External Postgres only**: PostgreSQL 16+ (17 recommended) and an admin user that is a superuser, or (non-superuser, as the admin role of many managed providers) has `CREATEROLE` and `BYPASSRLS`, plus `CREATEDB` to hand the database over to `ctxflow` (see below).
+- **Outbound HTTPS** to `license.ctxflow.sh`: once a day the server checks whether its version is outdated or has a security advisory. You can turn it off with `CTXFLOW_VERSION_CHECK=off`: see [Version check](https://github.com/ctxflow-sh/ctxflow-core/blob/main/docs/configuration.md#version-check).
 
 ## First deploy
 

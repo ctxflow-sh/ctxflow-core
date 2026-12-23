@@ -50,7 +50,7 @@ CTXFLOW_DATABASE_URL=postgres://ctxflow_app:<app password>@<host>:5432/ctxflow?s
 CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow?sslmode=require
 CTXFLOW_SMTP_URL=smtps://user:pass@smtp.example.com:465
 CTXFLOW_MAIL_FROM=ctxflow@example.com
-# The administrators of the instance (they see the version notices), comma-separated.
+# The administrators of the instance, comma-separated. The first account must use an email from this list.
 CTXFLOW_INSTANCE_ADMINS=admin@example.com
 # Behind the proxy below: the header it sets with the client address.
 CTXFLOW_TRUSTED_IP_HEADER=x-real-ip
