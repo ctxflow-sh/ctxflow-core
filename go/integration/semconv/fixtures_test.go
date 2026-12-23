@@ -50,6 +50,13 @@ type fixtureCase struct {
 	items []string
 	// text is true when the turn text must be stored and not empty, and emptyText when it must be empty.
 	text, emptyText bool
+	// question and answer are the exact plain texts the turn must show (AC-1): the last user message of the fixture and
+	// the final answer the fake model gave. system is the system prompt text that the question must not contain.
+	question, answer, system string
+	// turnQA fixes the question and answer per turn, by the span id of the turn root, where the trace has several turns.
+	turnQA map[string][2]string
+	// toolInputPlain is true when the tool input of the turn must be the plain arguments, with no "tool: " prefix (AC-3).
+	toolInputPlain bool
 	// contentKeys are the content attributes of the fixture that the ledger must not keep.
 	contentKeys []string
 	// agentTurns is the number of agent turns of the trace: 0 where the turn is a fallback one (no span is an agent
@@ -61,6 +68,7 @@ type fixtureCase struct {
 
 // fixtureCases are F1-F15 of the compatibility spec, in order.
 func fixtureCases() []fixtureCase {
+	const question, answer = "What is the capital of France?", "The capital of France is Paris."
 	genaiContent := []string{"gen_ai.input.messages", "gen_ai.output.messages"}
 	toolContent := []string{"gen_ai.tool.call.arguments", "gen_ai.tool.call.result"}
 	// The attributes of the span events where Strands puts the messages and the tool result.
@@ -69,6 +77,8 @@ func fixtureCases() []fixtureCase {
 		{
 			name: "F1 OTel GenAI chat spans with content on the span", file: "otel-genai__openai-v2-2.4b0__chat-tool-experimental-span",
 			llm: 2, turns: 1, text: true, contentKeys: genaiContent,
+
+			question: question, answer: answer,
 		},
 		{
 			name: "F2 OTel GenAI chat spans with content in logs: the text is empty", file: "otel-genai__openai-v2-2.4b0__chat-tool-experimental-event",
@@ -79,37 +89,51 @@ func fixtureCases() []fixtureCase {
 			llm: 2, cache: new(8), turns: 1, tool: "search_docs", toolAdapter: "openinference", backend: "langchain", text: true,
 			items:       []string{"3eacaa4e-6773-4711-b28b-fdd5970befa3", "05512aee-e5da-427c-ab6e-a4ba38d5405b"},
 			contentKeys: []string{"input.value", "output.value", "llm.input_messages.0.message.content"},
+
+			question: question, answer: answer,
 		},
 		{
 			name: "F4 OpenLLMetry chat with a tool: the workflow is no agent turn", file: "openllmetry__traceloop-sdk-0.64.2__chat-tool",
 			llm: 2, cache: new(8), turns: 1, tool: "get_capital", text: true,
 			contentKeys: append([]string{"traceloop.entity.input", "traceloop.entity.output"}, genaiContent...),
+
+			question: question, answer: answer,
 		},
 		{
 			name: "F5 Vercel AI SDK 6 experimental telemetry", file: "vercel-ai-sdk__ai-6.0.352__generate-text-tool-experimental-telemetry",
 			llm: 2, turns: 1, conversation: "session-1", user: "user-1", tool: "get_capital", callID: "call_fake_1", toolAdapter: "vercel-ai",
 			text: true, contentKeys: []string{"ai.prompt.messages", "ai.response.text", "ai.toolCall.args", "ai.toolCall.result"},
+
+			question: question, answer: answer,
 		},
 		{
 			name: "F6 Vercel AI SDK 7 legacy integration", file: "vercel-ai-sdk__ai-7.1.18__generate-text-tool-legacy-integration",
 			llm: 2, turns: 1, conversation: "session-1", user: "user-1", tool: "get_capital", callID: "call_fake_1", toolAdapter: "vercel-ai",
 			text: true, contentKeys: []string{"ai.prompt.messages", "ai.response.text", "ai.toolCall.args", "ai.toolCall.result"},
+
+			question: question, answer: answer,
 		},
 		{
 			name: "F7 Vercel AI SDK 7 modern: no conversation", file: "vercel-ai-sdk__ai-7.1.18__generate-text-tool-modern",
 			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"4dbd92641ec08417"}, agent: "qa-fn", noConversation: true, tool: "get_capital", callID: "call_fake_1", toolAdapter: "otel-genai",
 			contentKeys: append(slices.Clone(genaiContent), toolContent...),
+
+			question: question, answer: answer,
 		},
 		{
 			name: "F8 pydantic-ai agent with a tool", file: "pydantic-ai__pydantic-ai-default__agent-tool",
 			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"a3a01c6cdf27e1fb"}, agent: "qa_agent", conversation: "01a2a2ca-3bcd-75e2-bf86-fb51717cc795", backend: "pydantic-ai",
 			tool: "get_capital", callID: "call_fake_1", turnAdapter: "otel-genai", toolAdapter: "otel-genai",
 			contentKeys: append([]string{"pydantic_ai.all_messages", "final_result"}, append(slices.Clone(genaiContent), toolContent...)...),
+
+			question: question, answer: answer, system: "Be brief.",
 		},
 		{
 			name: "F9 MLflow autolog with a tool", file: "mlflow__mlflow-3.19.0__autolog-openai-tool",
 			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"e4d03c866e236733"}, agent: "qa_agent", tool: "get_capital",
 			turnAdapter: "mlflow", toolAdapter: "mlflow", text: true, contentKeys: []string{"mlflow.spanInputs", "mlflow.spanOutputs", "mlflow.chat.tools"},
+
+			question: question, answer: answer,
 		},
 		{
 			name: "F10 Google ADK agent with a tool", file: "google-adk__google-adk-2.17.1__agent-tool",
@@ -122,18 +146,24 @@ func fixtureCases() []fixtureCase {
 			llm: 2, cache: new(8), turns: 1, agentTurns: 1, turnSpans: []string{"dd8d6c5f8fecb6a1"}, agent: "qa_agent", noConversation: true,
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
 			contentKeys: spanEventContent,
+
+			question: question, answer: answer, system: "Answer briefly.", toolInputPlain: true,
 		},
 		{
 			name: "F12 Strands agent with the latest GenAI conventions", file: "strands__strands-agents-1.70.0__agent-tool-genai-latest",
 			llm: 2, cache: new(8), turns: 1, agentTurns: 1, turnSpans: []string{"e9e0ed50f9f2603c"}, agent: "qa_agent", noConversation: true,
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
 			contentKeys: append([]string{"gen_ai.system_instructions"}, toolContent...),
+
+			question: question, answer: answer, system: "Answer briefly.", toolInputPlain: true,
 		},
 		{
 			name: "F13 AgentCore shape: Strands with the AgentCore resource and a session id", file: "agentcore-shape__strands-agents-1.70.0__agent-tool-baggage",
 			llm: 2, cache: new(8), turns: 1, agentTurns: 1, turnSpans: []string{"f1f555dc845d47cc"}, agent: "qa_agent", conversation: "sess-synthetic-1", backend: "agentcore",
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
 			contentKeys: spanEventContent,
+
+			question: question, answer: answer, system: "Answer briefly.", toolInputPlain: true,
 		},
 		{
 			name: "F14 Semantic Kernel function call: structure only", file: "semantic-kernel__semantic-kernel-1.48.0__function-call",
@@ -225,7 +255,14 @@ type fxValue struct {
 	Text  *string
 }
 
-type fxText struct{ Prompt, Answer fxValue }
+type fxText struct {
+	Prompt, Answer fxValue
+	ToolCalls      []struct {
+		ToolCallID string `json:"toolCallId"`
+		Input      fxValue
+		Output     fxValue
+	}
+}
 
 // fxConversation is a conversation of the list (AnalyticsConversationSummaryBody).
 type fxConversation struct {
@@ -537,14 +574,64 @@ func (f *dialectSuite) assertConversations(t *testing.T, c fixtureCase, run fxRu
 // assertText checks the turn text: stored and not empty where the spec says so, empty where the content is out of scope.
 func (f *dialectSuite) assertText(t *testing.T, c fixtureCase, run fxRun, turns []fxTurn) {
 	t.Helper()
-	if !c.text && !c.emptyText {
+	if !c.text && !c.emptyText && c.question == "" && c.turnQA == nil {
 		return
 	}
 	for _, u := range turns {
 		text := harness.OK[fxText](t, harness.Get(t, f.s, run.cred(), run.tenant.API()+"/turns/"+u.Ref+"/text"))
 		checkText(t, c, u.Ref+" prompt", text.Prompt)
 		checkText(t, c, u.Ref+" answer", text.Answer)
+		assertPlainText(t, c, u, text)
 	}
+}
+
+// textOf is the text of a value, "" when it has none.
+func textOf(v fxValue) string {
+	if v.Text == nil {
+		return ""
+	}
+	return *v.Text
+}
+
+// assertPlainText checks the Question, the Answer and the tool input of a turn as plain text (AC-1, AC-2, AC-3).
+func assertPlainText(t *testing.T, c fixtureCase, u fxTurn, text fxText) {
+	t.Helper()
+	question, answer := c.question, c.answer
+	if qa, ok := c.turnQA[turnRoots([]fxTurn{u})[0]]; ok {
+		question, answer = qa[0], qa[1]
+	}
+	if question == "" {
+		return
+	}
+	// AC-1: the question is exactly the last user message, the answer exactly the final answer.
+	harness.Equal(t, "AC-1 question of turn "+u.Ref, textOf(text.Prompt), question)
+	harness.Equal(t, "AC-1 answer of turn "+u.Ref, textOf(text.Answer), answer)
+	if c.system != "" && strings.Contains(textOf(text.Prompt), c.system) {
+		t.Errorf("AC-1 the question of turn %s has the system prompt %q: %q", u.Ref, c.system, textOf(text.Prompt))
+	}
+	// AC-2: the question holds neither the answer nor the tool result of the fixture.
+	if strings.Contains(textOf(text.Prompt), answer) || strings.Contains(textOf(text.Prompt), "Paris") {
+		t.Errorf("AC-2 the question of turn %s has the answer or the tool result: %q", u.Ref, textOf(text.Prompt))
+	}
+	if c.toolInputPlain {
+		assertToolInputPlain(t, u, text)
+	}
+}
+
+// assertToolInputPlain checks that the tool input of the turn is the plain arguments of the call (AC-3).
+func assertToolInputPlain(t *testing.T, u fxTurn, text fxText) {
+	t.Helper()
+	call := harness.Only(t, text.ToolCalls, "tool call text of turn "+u.Ref)
+	got := textOf(call.Input)
+	if strings.HasPrefix(got, "tool:") {
+		t.Errorf("AC-3 the tool input of turn %s has the prefix %q: %q", u.Ref, "tool: ", got)
+	}
+	var args map[string]string
+	if err := json.Unmarshal([]byte(got), &args); err != nil {
+		t.Errorf("AC-3 the tool input of turn %s is not the plain arguments: %q", u.Ref, got)
+		return
+	}
+	harness.Equal(t, "AC-3 tool arguments of turn "+u.Ref, args, map[string]string{"country": "Paris"})
 }
 
 // checkText checks one text of a turn against what the case fixes.
@@ -573,6 +660,11 @@ func liveKitCase() fixtureCase {
 		name: "F15 LiveKit session with two turns", file: "livekit__livekit-agents-1.9.7__text-two-turns-tool",
 		llm: 3, cache: new(8), turns: 2, agentTurns: 2, turnSpans: liveKitTurns, agent: "qa", noConversation: true,
 		tool: "get_capital", callID: "call_fake_1", turnAdapter: "otel-genai", toolAdapter: "otel-genai",
+		turnQA: map[string][2]string{
+			"9b10940c40ff9ac7": {"What is the capital of France?", "The capital of France is Paris."},
+			"be10ee2147278b6c": {"Thanks. And of Spain?", "The capital of France is Paris."},
+		},
+		system:      "Answer briefly.",
 		contentKeys: []string{"lk.pii.user_input", "lk.pii.response.text", "lk.pii.chat_ctx", "lk.pii.function_tool.arguments", "lk.pii.function_tool.output"},
 	}
 }
@@ -595,9 +687,41 @@ func (f *dialectSuite) liveKitRootLast(t *testing.T) {
 		where environment_id = $1 and agent_name = 'agent_session'`, run.tenant.EnvironmentID), 0)
 }
 
+// plainPrompt is a stored value with no message structure.
+const plainPrompt = "Please summarise the quarterly report in one line."
+
+// unstructuredPromptPattern matches the prompt attributes of the Vercel AI SDK 6 fixture: the span-level ai.prompt and the
+// ai.prompt.messages of the model calls.
+var unstructuredPromptPattern = regexp.MustCompile(`("key": "ai\.prompt(?:\.messages)?",\s*"value": \{\s*"stringValue": )"(?:[^"\\]|\\.)*"`)
+
+// plainPromptStaysUnchanged is AC-4: the fixture of the Vercel AI SDK 6 with every prompt attribute replaced by a plain
+// sentence shows that sentence as the question, unchanged.
+func (f *dialectSuite) plainPromptStaysUnchanged(t *testing.T) {
+	c := fixtureCase{name: "AC-4", file: "vercel-ai-sdk__ai-6.0.352__generate-text-tool-experimental-telemetry"}
+	run := loadFixture(t, c)
+	quoted, err := json.Marshal(plainPrompt)
+	if err != nil {
+		t.Fatalf("encode the prompt: %v", err)
+	}
+	run.raw = unstructuredPromptPattern.ReplaceAll(run.raw, append([]byte("${1}"), quoted...))
+	if !bytes.Contains(run.raw, quoted) {
+		t.Fatalf("the plain prompt is not in the fixture: the case would prove nothing")
+	}
+	if err := json.Unmarshal(run.raw, &run.export); err != nil {
+		t.Fatalf("decode the changed fixture: %v", err)
+	}
+	f.send(t, &run, run.export)
+	for _, u := range f.turns(t, run) {
+		text := harness.OK[fxText](t, harness.Get(t, f.s, run.cred(), run.tenant.API()+"/turns/"+u.Ref+"/text"))
+		harness.Equal(t, "AC-4 question of turn "+u.Ref, textOf(text.Prompt), plainPrompt)
+		harness.Equal(t, "AC-4 answer of turn "+u.Ref, textOf(text.Answer), "The capital of France is Paris.")
+	}
+}
+
 func TestDialectFixtures(t *testing.T) {
 	f := &dialectSuite{s: harness.StartServer(t)}
 	f.fixtureCases(t)
+	t.Run("AC-4 Vercel AI SDK 6 with a prompt that has no message structure: shown unchanged", f.plainPromptStaysUnchanged)
 	t.Run("F15 LiveKit session with two turns: the same two turns whether the root span arrives last or not", f.liveKitRootLast)
 }
 
