@@ -29,7 +29,7 @@ const fields = computed(() => byField(props.whole.rows.value));
       <div
         v-for="f in fields"
         :key="f.id"
-        class="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3"
+        class="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 lg:grid-cols-[11rem_minmax(0,1fr)]"
         data-testid="scores-whole-field"
         :data-field="f.name"
       >
