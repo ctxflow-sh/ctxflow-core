@@ -27,7 +27,8 @@ type Condition struct {
 // Transform is what a row does with the source value: copy, enum, to_int, json_text, json_int, strip_prefix, const,
 // join or unquote. Only the members of its kind are set. unquote: a source string that holds a JSON-encoded scalar
 // (a string literal such as the five characters "LLM", a number or a bool) gives the scalar as text; any other value
-// is given unchanged, as copy does.
+// is given unchanged, as copy does. A number comes out normalized the JavaScript way (1.0 gives "1", digits
+// past 2^53 lose precision); one that is not finite (1e400) is given unchanged.
 type Transform struct {
 	Kind      string `json:"kind"`
 	Value     string `json:"value"`

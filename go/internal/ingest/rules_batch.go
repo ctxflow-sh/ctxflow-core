@@ -98,7 +98,9 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 	}
 	// Hashes and URL parts of what was taken off, added after the caps: they are the core's, not the producer's.
 	if location == LocationSpan {
-		hashes := append(derivedHashes(split), derivedGenAIDocuments(split)...)
+		documents, left := derivedGenAIDocuments(split, tally)
+		result.dropped += left
+		hashes := append(derivedHashes(split), documents...)
 		parts := derivedURLParts(split, result.kept)
 		result.kept = append(append(result.kept, hashes...), parts...)
 	}

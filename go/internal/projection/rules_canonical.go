@@ -287,7 +287,9 @@ func unquoted(value *anyValue) *anyValue {
 	case bool:
 		return stringValue(strconv.FormatBool(s))
 	case json.Number:
-		return stringValue(jsNumberString(jsNumber(s.String())))
+		if f := jsNumber(s.String()); !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return stringValue(jsNumberString(f))
+		}
 	}
 	return value
 }

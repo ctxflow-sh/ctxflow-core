@@ -28,26 +28,34 @@ const (
 	maxDerivedDocuments = 10_000
 )
 
-// derivedGenAIDocuments is the derived attributes of the `gen_ai.retrieval.documents` attributes of a span. At most
-// attributesPerList attributes are given, like the attributes a producer may write for the same documents.
-func derivedGenAIDocuments(content []KeyValue) []KeyValue {
-	var out []KeyValue
+// derivedGenAIDocuments is the derived attributes of the `gen_ai.retrieval.documents` attributes of a span, and how many
+// documents it left out. It gives at most attributesPerList attributes and documents below maxDerivedDocuments: the
+// first documents that fit, each with all its attributes, so a document is never cut in the middle. Every document left
+// out is counted in the tally (over_limit) and in the returned number, which the caller adds to the dropped attributes
+// of the span, like the cap of the attributes a producer writes for the same documents.
+func derivedGenAIDocuments(content []KeyValue, tally *Tally) (out []KeyValue, dropped int) {
 	for _, a := range content {
 		if normalizeKey(a.Key) != genAIDocumentsKey || a.Value == nil {
 			continue
 		}
-		for i, doc := range genAIDocuments(a.Value) {
-			if i >= maxDerivedDocuments {
+		docs := genAIDocuments(a.Value)
+		for i, doc := range docs {
+			var attrs []KeyValue
+			if i < maxDerivedDocuments {
+				attrs = doc.attributes(strconv.Itoa(i))
+			}
+			if i >= maxDerivedDocuments || len(out)+len(attrs) > attributesPerList {
+				dropped = len(docs) - i
 				break
 			}
-			out = append(out, doc.attributes(strconv.Itoa(i))...)
+			out = append(out, attrs...)
 		}
 		break
 	}
-	if len(out) > attributesPerList {
-		out = out[:attributesPerList]
+	if dropped > 0 {
+		tally.Add(ReasonOverLimit, genAIDocumentsKey, int64(dropped))
 	}
-	return out
+	return out, dropped
 }
 
 // genAIDocument is the members of one document that the core reads.
@@ -67,7 +75,7 @@ func (d genAIDocument) attributes(at string) []KeyValue {
 			out = append(out, KeyValue{Key: derivedDocumentsHead + at + ".id", Value: &AnyValue{String: &id}})
 		}
 	}
-	if d.score != nil && (d.score.Double != nil || d.score.Int != nil || d.score.String != nil) {
+	if d.score != nil && validScore(d.score) {
 		out = append(out, KeyValue{Key: derivedDocumentsHead + at + ".score", Value: d.score})
 	}
 	if d.hasMetadata {
@@ -81,6 +89,19 @@ func (d genAIDocument) attributes(at string) []KeyValue {
 		}
 	}
 	return out
+}
+
+// validScore is a score the ledger accepts: a double, an int64 or a string within the text bound.
+func validScore(v *AnyValue) bool {
+	switch {
+	case v.Double != nil:
+		return true
+	case v.Int != nil:
+		return v.Int.IsInt64()
+	case v.String != nil:
+		return fitsText(*v.String)
+	}
+	return false
 }
 
 func fitsText(s string) bool { return fits(&AnyValue{String: &s}) }
