@@ -70,7 +70,8 @@ func PendingConversations(ctx context.Context, tx TenantTx, env Environment) ([]
 		return nil, fmt.Errorf("db: pending traces: %w", err)
 	}
 	if !pending {
-		return nil, nil
+		// Empty and not nil: a nil slice is a NULL array in SQL, and no ref is different from every element of one.
+		return []string{}, nil
 	}
 	return conversationRefs(ctx, tx, env, conversationsPendingSQL,
 		env.TenantID, env.ProjectID, env.EnvironmentID, conversationKeys)
