@@ -259,36 +259,88 @@ func (s *Service) deleteEndedScores(ctx context.Context, tx db.TenantTx, scope S
 	return deleted, nil
 }
 
-// errStillLeft rolls a closing back: something arrived since the last step.
-var errStillLeft = errors.New("erasure: something is left")
-
-// closeOne closes an erasure whose steps are over, and in the same transaction deletes the scores of the conversations
-// it left with no turn. False when a span arrived since the last step.
-func (s *Service) closeOne(ctx context.Context, pending due) (bool, error) {
+// inSweep runs fn in one transaction of the project of the request, holding the lock of its erasures.
+func (s *Service) inSweep(ctx context.Context, pending due, fn func(context.Context, db.TenantTx, Scope) error) error {
 	scope := Scope{TenantID: pending.tenantID, ProjectID: pending.projectID}
-	err := db.WithTenant(ctx, s.pool, scope.TenantID, db.Options{ProjectID: scope.ProjectID},
+	return db.WithTenant(ctx, s.pool, scope.TenantID, db.Options{ProjectID: scope.ProjectID},
 		func(ctx context.Context, tx db.TenantTx) error {
 			if err := lockErasures(ctx, tx, scope.ProjectID); err != nil {
 				return err
 			}
-			traces, err := readErasureTraces(ctx, tx, pending.id)
-			if err != nil {
-				return err
-			}
-			deleted, err := s.deleteEndedScores(ctx, tx, scope, slices.Sorted(maps.Keys(traces)), pending.id)
-			if err != nil {
-				return err
-			}
-			done, err := finish(ctx, tx, pending.id, deleted)
-			if err == nil && !done {
-				return errStillLeft
-			}
-			return err
+			return fn(ctx, tx, scope)
 		})
-	if errors.Is(err, errStillLeft) {
-		return false, nil
+}
+
+// userConversations returns, by environment, the scored conversations that the user of the request took part in. The
+// request took their spans away, so they are read from the ledger, before a step blanks its events. Nothing keeps them.
+func (s *Service) userConversations(ctx context.Context, tx db.TenantTx, scope Scope, id string) (map[string][]string, error) {
+	traces, err := readUserTraces(ctx, tx, scope, id)
+	if err != nil {
+		return nil, err
 	}
-	return err == nil, err
+	scored, err := readScoredConversations(ctx, tx, scope, slices.Sorted(maps.Keys(traces)))
+	if err != nil {
+		return nil, err
+	}
+	for environmentID, refs := range scored {
+		scored[environmentID], err = s.projector.ConversationRefs(ctx, tx, chainOf(scope, environmentID), traces[environmentID], refs)
+		if err != nil {
+			return nil, fmt.Errorf("read the conversations of the user from the ledger: %w", err)
+		}
+	}
+	return scored, nil
+}
+
+// firstStep is the first step of a run. In the same transaction it deletes every score of the conversations the user
+// took part in, after the step so that the lock order holds, and closes the request when the step left nothing: then a
+// score written before the closing is gone and one written after it stays.
+func (s *Service) firstStep(ctx context.Context, pending due) (rows int64, complete, closed bool, err error) {
+	err = s.inSweep(ctx, pending, func(ctx context.Context, tx db.TenantTx, scope Scope) error {
+		conversations, err := s.userConversations(ctx, tx, scope, pending.id)
+		if err != nil {
+			return err
+		}
+		if rows, complete, err = runStep(ctx, tx, pending.id, stepRows); err != nil {
+			return err
+		}
+		deleted, err := deleteUserConversationScores(ctx, tx, scope, conversations)
+		if err != nil {
+			return err
+		}
+		if err := addScores(ctx, tx, pending.id, deleted); err != nil || !complete {
+			return err
+		}
+		closed, err = s.close(ctx, tx, scope, pending.id)
+		return err
+	})
+	return rows, complete, closed, err
+}
+
+// close closes an erasure whose steps are over, and in the same transaction deletes the scores of the conversations
+// left with no turn. False when a span arrived since the last step.
+func (s *Service) close(ctx context.Context, tx db.TenantTx, scope Scope, id string) (bool, error) {
+	traces, err := readErasureTraces(ctx, tx, id)
+	if err != nil {
+		return false, err
+	}
+	deleted, err := s.deleteEndedScores(ctx, tx, scope, slices.Sorted(maps.Keys(traces)), id)
+	if err != nil {
+		return false, err
+	}
+	done, err := finish(ctx, tx, id, deleted)
+	if err != nil || done {
+		return done, err
+	}
+	return false, addScores(ctx, tx, id, deleted)
+}
+
+// closeOne is close in its own transaction, for a request that took more than one step.
+func (s *Service) closeOne(ctx context.Context, pending due) (closed bool, err error) {
+	err = s.inSweep(ctx, pending, func(ctx context.Context, tx db.TenantTx, scope Scope) error {
+		closed, err = s.close(ctx, tx, scope, pending.id)
+		return err
+	})
+	return closed, err
 }
 
 // SweepResult is what one erasure sweep run did (the same counters as the purge sweep).
@@ -329,28 +381,32 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 
 // eraseOne steps one erasure until the database says nothing is left (or the budget ends the run) and closes it.
 func (s *Service) eraseOne(ctx context.Context, pending due, res *SweepResult) error {
-	complete := false
-	for !complete && ctx.Err() == nil && res.Steps < maxSteps {
+	complete, closed := false, false
+	for first := true; !complete && ctx.Err() == nil && res.Steps < maxSteps; first = false {
 		res.Steps++
 		var rows int64
-		err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
-			rows, complete, err = runStep(ctx, tx, pending.id, stepRows)
-			return err
-		})
+		var err error
+		if first {
+			rows, complete, closed, err = s.firstStep(ctx, pending)
+		} else {
+			err = db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
+				rows, complete, err = runStep(ctx, tx, pending.id, stepRows)
+				return err
+			})
+		}
 		if err != nil {
 			return err
 		}
 		res.Rows += rows
 	}
-	if !complete {
-		return nil
+	// Not closed although complete: a span arrived since the last step, or the steps ended without the closing.
+	if complete && !closed {
+		var err error
+		if closed, err = s.closeOne(ctx, pending); err != nil {
+			return err
+		}
 	}
-	done, err := s.closeOne(ctx, pending)
-	if err != nil {
-		return err
-	}
-	// False: a span arrived since the last step; the next run steps again.
-	if done {
+	if closed {
 		res.Finished++
 	}
 	return nil

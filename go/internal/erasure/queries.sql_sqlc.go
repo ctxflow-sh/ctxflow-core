@@ -10,6 +10,21 @@ import (
 	"time"
 )
 
+const addErasureScores = `-- name: AddErasureScores :exec
+SELECT ctxflow_erasure_add_scores($1::text, $2::bigint)
+`
+
+type AddErasureScoresParams struct {
+	ID     string
+	Scores int64
+}
+
+// Adds to the counts of a pending request the scores deleted outside its steps.
+func (q *Queries) AddErasureScores(ctx context.Context, arg AddErasureScoresParams) error {
+	_, err := q.db.Exec(ctx, addErasureScores, arg.ID, arg.Scores)
+	return err
+}
+
 const cancelErasure = `-- name: CancelErasure :many
 SELECT environment_id::text AS environment_id
 FROM ctxflow_erasure_cancel($1::text, $2::text, $3::text, $4::text)
@@ -68,6 +83,33 @@ type DeleteConversationScoresParams struct {
 // written for a conversation with a committed span, so every score this statement sees has its turn in sight of it.
 func (q *Queries) DeleteConversationScores(ctx context.Context, arg DeleteConversationScoresParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteConversationScores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ConversationRefs,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteScoresOfUserConversations = `-- name: DeleteScoresOfUserConversations :execrows
+DELETE FROM score s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.conversation_ref = ANY($4::text[])
+`
+
+type DeleteScoresOfUserConversationsParams struct {
+	TenantID         string
+	ProjectID        string
+	EnvironmentID    string
+	ConversationRefs []string
+}
+
+// Every version of every score of conversations the erased user took part in, whoever else did.
+func (q *Queries) DeleteScoresOfUserConversations(ctx context.Context, arg DeleteScoresOfUserConversationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteScoresOfUserConversations,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -425,6 +467,84 @@ func (q *Queries) ListPendingTraces(ctx context.Context, arg ListPendingTracesPa
 			return nil, err
 		}
 		items = append(items, trace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listScoredConversations = `-- name: ListScoredConversations :many
+SELECT DISTINCT c.environment_id, c.conversation_ref::text AS conversation_ref FROM score c
+WHERE c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = ANY($3::text[])
+  AND c.conversation_ref IS NOT NULL
+`
+
+type ListScoredConversationsParams struct {
+	TenantID       string
+	ProjectID      string
+	EnvironmentIds []string
+}
+
+type ListScoredConversationsRow struct {
+	EnvironmentID   string
+	ConversationRef string
+}
+
+func (q *Queries) ListScoredConversations(ctx context.Context, arg ListScoredConversationsParams) ([]ListScoredConversationsRow, error) {
+	rows, err := q.db.Query(ctx, listScoredConversations, arg.TenantID, arg.ProjectID, arg.EnvironmentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListScoredConversationsRow
+	for rows.Next() {
+		var i ListScoredConversationsRow
+		if err := rows.Scan(&i.EnvironmentID, &i.ConversationRef); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserTraces = `-- name: ListUserTraces :many
+SELECT t.environment_id, t.trace_id FROM end_user_erasure_trace t
+WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.erasure_id = $3
+UNION
+SELECT u.environment_id, u.trace_id FROM end_user_erasure x
+JOIN end_user_trace u ON u.tenant_id = x.tenant_id AND u.project_id = x.project_id AND u.user_ref = x.user_ref
+WHERE x.tenant_id = $1 AND x.project_id = $2 AND x.id = $3
+`
+
+type ListUserTracesParams struct {
+	TenantID  string
+	ProjectID string
+	ErasureID string
+}
+
+type ListUserTracesRow struct {
+	EnvironmentID string
+	TraceID       string
+}
+
+// The traces of the user of a request: the ones it lists and the ones that arrived since and the next step will list.
+func (q *Queries) ListUserTraces(ctx context.Context, arg ListUserTracesParams) ([]ListUserTracesRow, error) {
+	rows, err := q.db.Query(ctx, listUserTraces, arg.TenantID, arg.ProjectID, arg.ErasureID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserTracesRow
+	for rows.Next() {
+		var i ListUserTracesRow
+		if err := rows.Scan(&i.EnvironmentID, &i.TraceID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -413,7 +413,8 @@ const hasShared = computed(() => {
                 and of judges. The scores this user gave on any other trace are
                 deleted too. This user gave
                 {{ plural(totals.scores, "score") }}; the total that is deleted
-                can be much higher.
+                can be much higher. The scores of conversations shared with
+                other people are deleted too.
               </li>
               <li>
                 The evidence ledger keeps a tombstone per row, so the chain

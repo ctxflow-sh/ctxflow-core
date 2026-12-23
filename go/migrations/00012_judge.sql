@@ -218,6 +218,21 @@ $$;
 REVOKE ALL ON FUNCTION public.ctxflow_erasure_finish(text, bigint) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.ctxflow_erasure_finish(text, bigint) TO ctxflow_app;
 
+-- The scores of the conversations of an erased user are deleted by the application, which reads the ledger to know them,
+-- and counted here in the pending request of the project of the transaction.
+CREATE FUNCTION public.ctxflow_erasure_add_scores(p_id text, p_scores bigint) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  UPDATE public.end_user_erasure x
+    SET counts = x.counts || jsonb_build_object('scores', coalesce((x.counts ->> 'scores')::bigint, 0) + p_scores)
+    WHERE x.id = p_id AND x.status = 'pending'
+      AND x.tenant_id = nullif(current_setting('app.tenant_id', true), '')
+      AND x.project_id = nullif(current_setting('app.project_id', true), '');
+$$;
+REVOKE ALL ON FUNCTION public.ctxflow_erasure_add_scores(text, bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ctxflow_erasure_add_scores(text, bigint) TO ctxflow_app;
+
 CREATE OR REPLACE FUNCTION public.ctxflow_erasure_step(p_id text, p_batch integer) RETURNS TABLE(rows_done bigint, complete boolean, environment_ids text[])
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''

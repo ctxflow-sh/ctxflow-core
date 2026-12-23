@@ -108,3 +108,27 @@ WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_
   AND NOT EXISTS (SELECT 1 FROM span p
                    WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
                      AND p.environment_id = @environment_id AND p.conversation_ref = s.conversation_ref);
+
+-- name: ListUserTraces :many
+-- The traces of the user of a request: the ones it lists and the ones that arrived since and the next step will list.
+SELECT t.environment_id, t.trace_id FROM end_user_erasure_trace t
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.erasure_id = @erasure_id
+UNION
+SELECT u.environment_id, u.trace_id FROM end_user_erasure x
+JOIN end_user_trace u ON u.tenant_id = x.tenant_id AND u.project_id = x.project_id AND u.user_ref = x.user_ref
+WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.id = @erasure_id;
+
+-- name: ListScoredConversations :many
+SELECT DISTINCT c.environment_id, c.conversation_ref::text AS conversation_ref FROM score c
+WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = ANY(@environment_ids::text[])
+  AND c.conversation_ref IS NOT NULL;
+
+-- name: DeleteScoresOfUserConversations :execrows
+-- Every version of every score of conversations the erased user took part in, whoever else did.
+DELETE FROM score s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.conversation_ref = ANY(@conversation_refs::text[]);
+
+-- name: AddErasureScores :exec
+-- Adds to the counts of a pending request the scores deleted outside its steps.
+SELECT ctxflow_erasure_add_scores(@id::text, @scores::bigint);

@@ -202,6 +202,57 @@ func readPendingTraces(ctx context.Context, tx db.TenantTx, scope Scope, environ
 	return ids, nil
 }
 
+// readUserTraces returns, by environment, the traces of the user of the request.
+func readUserTraces(ctx context.Context, tx db.TenantTx, scope Scope, id string) (map[string][]string, error) {
+	rows, err := New(db.Q(tx)).ListUserTraces(ctx, ListUserTracesParams{TenantID: scope.TenantID, ProjectID: scope.ProjectID, ErasureID: id})
+	if err != nil {
+		return nil, fmt.Errorf("list the traces of the user: %w", err)
+	}
+	out := map[string][]string{}
+	for _, r := range rows {
+		out[r.EnvironmentID] = append(out[r.EnvironmentID], r.TraceID)
+	}
+	return out, nil
+}
+
+// readScoredConversations returns, by environment, the conversations that have a score.
+func readScoredConversations(ctx context.Context, tx db.TenantTx, scope Scope, environments []string) (map[string][]string, error) {
+	rows, err := New(db.Q(tx)).ListScoredConversations(ctx, ListScoredConversationsParams{
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentIds: environments,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the scored conversations: %w", err)
+	}
+	out := map[string][]string{}
+	for _, r := range rows {
+		out[r.EnvironmentID] = append(out[r.EnvironmentID], r.ConversationRef)
+	}
+	return out, nil
+}
+
+// deleteUserConversationScores deletes every score of the conversations, by environment, and returns how many.
+func deleteUserConversationScores(ctx context.Context, tx db.TenantTx, scope Scope, conversations map[string][]string) (int64, error) {
+	var deleted int64
+	for environmentID, refs := range conversations {
+		n, err := New(db.Q(tx)).DeleteScoresOfUserConversations(ctx, DeleteScoresOfUserConversationsParams{
+			TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID, ConversationRefs: refs,
+		})
+		if err != nil {
+			return 0, fmt.Errorf("delete the scores of the user's conversations: %w", err)
+		}
+		deleted += n
+	}
+	return deleted, nil
+}
+
+// addScores adds scores to the counts of the pending request.
+func addScores(ctx context.Context, tx db.TenantTx, id string, scores int64) error {
+	if err := New(db.Q(tx)).AddErasureScores(ctx, AddErasureScoresParams{ID: id, Scores: scores}); err != nil {
+		return fmt.Errorf("count the deleted scores: %w", err)
+	}
+	return nil
+}
+
 // deleteScoresOf deletes the scores of the conversations and returns how many.
 func deleteScoresOf(ctx context.Context, tx db.TenantTx, scope Scope, environmentID string, refs []string) (int64, error) {
 	n, err := New(db.Q(tx)).DeleteConversationScores(ctx, DeleteConversationScoresParams{
@@ -233,7 +284,7 @@ func readDue(ctx context.Context, tx db.Unscoped, limit int32) ([]due, error) {
 }
 
 // runStep does one bounded step of an erasure: complete once nothing is left.
-func runStep(ctx context.Context, tx db.Unscoped, id string, batch int32) (rows int64, complete bool, err error) {
+func runStep(ctx context.Context, tx db.Handle, id string, batch int32) (rows int64, complete bool, err error) {
 	row, err := New(db.Q(tx)).ErasureStep(ctx, ErasureStepParams{ID: id, Batch: batch})
 	if err != nil {
 		return 0, false, fmt.Errorf("erasure step: %w", err)
