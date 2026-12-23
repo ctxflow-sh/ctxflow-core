@@ -132,32 +132,11 @@ WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_
         AND e.trace_id = i.trace_id)
 FOR UPDATE OF i;
 
--- name: RenewQueueItem :one
-UPDATE annotation_queue_item SET claimed_until = clock_timestamp() + make_interval(secs => @seconds::int)
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
-RETURNING *;
-
--- name: ReleaseQueueItem :one
-UPDATE annotation_queue_item SET claimed_by = NULL, claimed_until = NULL
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
-RETURNING *;
-
 -- name: CloseQueueItem :one
 UPDATE annotation_queue_item SET status = @status, completed_by = @user_id::text, completed_at = clock_timestamp(),
     claimed_by = NULL, claimed_until = NULL
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
 RETURNING *;
-
--- name: AssignQueueItem :one
-UPDATE annotation_queue_item SET assigned_to = sqlc.narg('assigned_to')
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
-RETURNING *;
-
--- name: AnnotatorExists :one
-SELECT EXISTS (
-    SELECT 1 FROM member
-    WHERE organization_id = @organization_id AND user_id = @user_id AND string_to_array(role, ',') && @annotator_roles::text[]
-) AS found;
 
 -- name: ListQueueConversations :many
 -- A keyset page of the conversations of the turns of a queue, in the order their first turn was added, with the totals of

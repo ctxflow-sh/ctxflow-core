@@ -194,45 +194,12 @@ func lockItem(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, 
 	return item, row.Held, err
 }
 
-func renewItem(ctx context.Context, tx db.TenantTx, item AnnotationQueueItem) (AnnotationQueueItem, error) {
-	row, err := New(db.Q(tx)).RenewQueueItem(ctx, RenewQueueItemParams{
-		TenantID: item.TenantID, ProjectID: item.ProjectID, ID: item.ID, Seconds: claimSeconds,
-	})
-	return oneItem(row, err, "renew queue item")
-}
-
-func releaseItem(ctx context.Context, tx db.TenantTx, item AnnotationQueueItem) (AnnotationQueueItem, error) {
-	row, err := New(db.Q(tx)).ReleaseQueueItem(ctx, ReleaseQueueItemParams{TenantID: item.TenantID, ProjectID: item.ProjectID, ID: item.ID})
-	return oneItem(row, err, "release queue item")
-}
-
 // closeItem ends an item as done or skipped by the user.
 func closeItem(ctx context.Context, tx db.TenantTx, item AnnotationQueueItem, status, userID string) (AnnotationQueueItem, error) {
 	row, err := New(db.Q(tx)).CloseQueueItem(ctx, CloseQueueItemParams{
 		TenantID: item.TenantID, ProjectID: item.ProjectID, ID: item.ID, Status: status, UserID: userID,
 	})
 	return oneItem(row, err, "close queue item")
-}
-
-func assignItem(ctx context.Context, tx db.TenantTx, item AnnotationQueueItem, assignee *string) (AnnotationQueueItem, error) {
-	row, err := New(db.Q(tx)).AssignQueueItem(ctx, AssignQueueItemParams{
-		TenantID: item.TenantID, ProjectID: item.ProjectID, ID: item.ID, AssignedTo: assignee,
-	})
-	return oneItem(row, err, "assign queue item")
-}
-
-// requireAnnotator is VALIDATION on userId when the user is no member of the organization.
-func requireAnnotator(ctx context.Context, tx db.TenantTx, tenantID, userID string) error {
-	found, err := New(db.Q(tx)).AnnotatorExists(ctx, AnnotatorExistsParams{
-		OrganizationID: tenantID, UserID: userID, AnnotatorRoles: annotatorRoles(),
-	})
-	if err != nil {
-		return fmt.Errorf("annotator exists: %w", err)
-	}
-	if found {
-		return nil
-	}
-	return invalidAt(notAnnotatorMessage, "userId")
 }
 
 // conversationKey narrows a read of conversations to the traces that can be the turns of one; with an id, to that one.

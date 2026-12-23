@@ -2025,10 +2025,6 @@ export type AnalyticsWriteStepBody = {
     status: 'ok' | 'failed';
 };
 
-export type AssignInputBody = {
-    userId: string | null;
-};
-
 export type AuthChangePasswordBody = {
     currentPassword: string | null;
     newPassword: string | null;
@@ -7708,36 +7704,6 @@ export type AddAnnotationQueueItemsResponses = {
 
 export type AddAnnotationQueueItemsResponse = AddAnnotationQueueItemsResponses[keyof AddAnnotationQueueItemsResponses];
 
-export type AssignAnnotationQueueItemData = {
-    body: AssignInputBody;
-    path: {
-        projectId: string;
-        environmentId: string;
-        queueId: string;
-        itemId: string;
-    };
-    query?: never;
-    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/assign';
-};
-
-export type AssignAnnotationQueueItemErrors = {
-    400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | NoActiveOrganizationError | UndefinedError;
-    429: RateLimitedError | UndefinedError;
-    503: UnavailableError | UndefinedError;
-};
-
-export type AssignAnnotationQueueItemError = AssignAnnotationQueueItemErrors[keyof AssignAnnotationQueueItemErrors];
-
-export type AssignAnnotationQueueItemResponses = {
-    200: EvalsQueueItemBody;
-};
-
-export type AssignAnnotationQueueItemResponse = AssignAnnotationQueueItemResponses[keyof AssignAnnotationQueueItemResponses];
-
 export type CompleteAnnotationQueueItemData = {
     body: CompleteInputBody;
     path: {
@@ -7767,96 +7733,6 @@ export type CompleteAnnotationQueueItemResponses = {
 };
 
 export type CompleteAnnotationQueueItemResponse = CompleteAnnotationQueueItemResponses[keyof CompleteAnnotationQueueItemResponses];
-
-export type ReleaseAnnotationQueueItemData = {
-    body?: never;
-    path: {
-        projectId: string;
-        environmentId: string;
-        queueId: string;
-        itemId: string;
-    };
-    query?: never;
-    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/release';
-};
-
-export type ReleaseAnnotationQueueItemErrors = {
-    400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | NoActiveOrganizationError | UndefinedError;
-    429: RateLimitedError | UndefinedError;
-    503: UnavailableError | UndefinedError;
-};
-
-export type ReleaseAnnotationQueueItemError = ReleaseAnnotationQueueItemErrors[keyof ReleaseAnnotationQueueItemErrors];
-
-export type ReleaseAnnotationQueueItemResponses = {
-    200: EvalsQueueItemBody;
-};
-
-export type ReleaseAnnotationQueueItemResponse = ReleaseAnnotationQueueItemResponses[keyof ReleaseAnnotationQueueItemResponses];
-
-export type RenewAnnotationQueueItemData = {
-    body?: never;
-    path: {
-        projectId: string;
-        environmentId: string;
-        queueId: string;
-        itemId: string;
-    };
-    query?: never;
-    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/renew';
-};
-
-export type RenewAnnotationQueueItemErrors = {
-    400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | NoActiveOrganizationError | UndefinedError;
-    429: RateLimitedError | UndefinedError;
-    503: UnavailableError | UndefinedError;
-};
-
-export type RenewAnnotationQueueItemError = RenewAnnotationQueueItemErrors[keyof RenewAnnotationQueueItemErrors];
-
-export type RenewAnnotationQueueItemResponses = {
-    200: EvalsQueueItemBody;
-};
-
-export type RenewAnnotationQueueItemResponse = RenewAnnotationQueueItemResponses[keyof RenewAnnotationQueueItemResponses];
-
-export type SkipAnnotationQueueItemData = {
-    body?: never;
-    path: {
-        projectId: string;
-        environmentId: string;
-        queueId: string;
-        itemId: string;
-    };
-    query?: never;
-    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/skip';
-};
-
-export type SkipAnnotationQueueItemErrors = {
-    400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | NoActiveOrganizationError | UndefinedError;
-    429: RateLimitedError | UndefinedError;
-    503: UnavailableError | UndefinedError;
-};
-
-export type SkipAnnotationQueueItemError = SkipAnnotationQueueItemErrors[keyof SkipAnnotationQueueItemErrors];
-
-export type SkipAnnotationQueueItemResponses = {
-    200: EvalsQueueItemBody;
-};
-
-export type SkipAnnotationQueueItemResponse = SkipAnnotationQueueItemResponses[keyof SkipAnnotationQueueItemResponses];
 
 export type TakeNextAnnotationQueueItemData = {
     body?: never;

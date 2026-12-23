@@ -198,13 +198,6 @@ type (
 			Scores []NewScore `json:"scores" minItems:"1" maxItems:"50"`
 		}
 	}
-	assignInput struct {
-		ItemPath
-		Body struct {
-			// UserID is a member of the organization; null leaves the item for anyone.
-			UserID *string `json:"userId" nullable:"true" maxLength:"256"`
-		}
-	}
 	queuesOutput struct{ Body []QueueBody }
 	queueOutput  struct{ Body QueueBody }
 	addedOutput  struct{ Body AddedTurnsBody }
@@ -214,7 +207,6 @@ type (
 			NextCursor *string         `json:"nextCursor" nullable:"true"`
 		}
 	}
-	itemOutput struct{ Body QueueItemBody }
 	nextOutput struct {
 		Body struct {
 			// Item is null when the queue has no turn free for the caller.
@@ -331,21 +323,6 @@ func registerQueueItems(a *api.API, s *QueueService) {
 			out.Body.Items = slicesx.Map(page.Items, func(v ItemView) QueueItemBody { return toItemBody(in.EnvironmentID, v) })
 			return out, nil
 		})
-	api.Register(a, queueOperation("assignAnnotationQueueItem", http.MethodPost, itemRoute+"/assign", "Assign a queue item",
-		"The item is then given to that member only, who must be able to annotate. A reservation in force stays until it ends. 409 `CONFLICT` for an item "+
-			"that is not pending or an archived queue.", apierr.Conflict),
-		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *assignInput) (*itemOutput, error) {
-			return itemAnswer(in.EnvironmentID)(s.Assign(ctx, tenant.From(t), in.ref(), in.ItemID, in.Body.UserID))
-		})
-}
-
-func itemAnswer(environmentID string) func(ItemView, error) (*itemOutput, error) {
-	return func(v ItemView, err error) (*itemOutput, error) {
-		if err != nil {
-			return nil, err
-		}
-		return &itemOutput{Body: toItemBody(environmentID, v)}, nil
-	}
 }
 
 const reservationErrors = " 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation."
@@ -368,17 +345,6 @@ func registerQueueWork(a *api.API, s *QueueService) {
 			}
 			return out, nil
 		})
-	for _, move := range []struct{ id, name, summary, description string }{
-		{"renewAnnotationQueueItem", MoveRenew, "Extend a reservation", "The reservation ends 10 minutes from now."},
-		{"releaseAnnotationQueueItem", MoveRelease, "Give a turn back", "The item is free again."},
-		{"skipAnnotationQueueItem", MoveSkip, "Skip a turn", "Closes the item with no score."},
-	} {
-		op := queueOperation(move.id, http.MethodPost, itemRoute+"/"+move.name, move.summary, move.description+reservationErrors,
-			apierr.Forbidden, apierr.Conflict)
-		api.Register(a, op, guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *ItemPath) (*itemOutput, error) {
-			return itemAnswer(in.EnvironmentID)(s.Move(ctx, tenant.From(t), in.ref(), in.ItemID, move.name))
-		})
-	}
 	registerComplete(a, s)
 }
 

@@ -65,41 +65,12 @@ func (l lockedItem) checkHeld() error {
 	return nil
 }
 
-// onHeld is onItem for the person who holds the item; CONFLICT when the reservation is not theirs now.
-func (s *QueueService) onHeld(ctx context.Context, c tenant.Context, ref QueueRef, itemID string,
-	fn func(context.Context, lockedItem) (AnnotationQueueItem, error),
-) (ItemView, error) {
-	if err := person(c); err != nil {
-		return ItemView{}, err
-	}
-	return s.onItem(ctx, c, ref, itemID, func(ctx context.Context, l lockedItem) (AnnotationQueueItem, error) {
-		if err := l.checkHeld(); err != nil {
-			return AnnotationQueueItem{}, err
-		}
-		return fn(ctx, l)
-	})
-}
-
-// The changes the holder of an item makes without scoring it.
+// The changes the holder of turns makes without scoring them.
 const (
 	MoveRenew   = "renew"   // extend the reservation
-	MoveRelease = "release" // give the item back to the queue
-	MoveSkip    = "skip"    // close the item with no score
+	MoveRelease = "release" // give them back to the queue
+	MoveSkip    = "skip"    // close them with no score
 )
-
-// Move applies one of the Move changes to an item the caller holds.
-func (s *QueueService) Move(ctx context.Context, c tenant.Context, ref QueueRef, itemID, move string) (ItemView, error) {
-	return s.onHeld(ctx, c, ref, itemID, func(ctx context.Context, l lockedItem) (AnnotationQueueItem, error) {
-		switch move {
-		case MoveRenew:
-			return renewItem(ctx, l.tx, l.item)
-		case MoveRelease:
-			return releaseItem(ctx, l.tx, l.item)
-		default:
-			return closeItem(ctx, l.tx, l.item, ItemSkipped, c.UserID)
-		}
-	})
-}
 
 // Completion is a completed item with the scores written.
 type Completion struct {
@@ -147,27 +118,4 @@ func (s *QueueService) writeAnswers(ctx context.Context, c tenant.Context, l loc
 	}
 	writer := Writer{Source: SourceHuman, Author: c.UserID, CreatedBy: c.AuditRef()}
 	return s.scores.Write(ctx, l.tx, l.env, writer, inputs)
-}
-
-// Assign keeps the item for one member who can annotate, or for anyone with a nil assignee. A reservation in force stays until it ends.
-func (s *QueueService) Assign(ctx context.Context, c tenant.Context, ref QueueRef, itemID string, assignee *string) (ItemView, error) {
-	if assignee != nil {
-		if err := checkStorable("userId", *assignee); err != nil {
-			return ItemView{}, err
-		}
-	}
-	return s.onItem(ctx, c, ref, itemID, func(ctx context.Context, l lockedItem) (AnnotationQueueItem, error) {
-		if err := open(l.queue, nil); err != nil {
-			return AnnotationQueueItem{}, err
-		}
-		if l.item.Status != ItemPending {
-			return AnnotationQueueItem{}, apierr.NewConflict(itemClosedMessage)
-		}
-		if assignee != nil {
-			if err := requireAnnotator(ctx, l.tx, l.env.TenantID, *assignee); err != nil {
-				return AnnotationQueueItem{}, err
-			}
-		}
-		return assignItem(ctx, l.tx, l.item, assignee)
-	})
 }
