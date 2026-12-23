@@ -23,8 +23,10 @@ const DAY = 86_400;
 const FIXTURE_EPOCH = 1_798_000_000;
 
 /** Example account link; the real one comes from the server. */
-const PURCHASE_URL =
-  "https://license.example.test/account?instance_id=inst_7f3a9c21e0b4&org_id=org_1";
+const BUY_URL = "https://license.example.test/account/buy";
+const ORG_BUY_URL =
+  "https://license.example.test/account/buy/org?instance_id=inst_7f3a9c21e0b4&org_id=org_1&instance_url=https%3A%2F%2Fctx.example.test";
+const ACCOUNT_URL = "https://license.example.test/account";
 
 /** Month usage shown under every organization plan of the kit. */
 const usage: InstanceUsageBody = {
@@ -50,7 +52,8 @@ const base: LicenseStatus = {
   clockSkewSeconds: null,
   clockSkewWarning: false,
   keyFromEnv: false,
-  purchaseUrl: PURCHASE_URL,
+  purchaseUrl: BUY_URL,
+  accountUrl: ACCOUNT_URL,
 };
 const licensed: LicenseStatus = {
   ...base,
@@ -147,7 +150,8 @@ const orgPlans: {
       limits: {},
       license: null,
       licenseSource: true,
-      purchaseUrl: PURCHASE_URL,
+      purchaseUrl: ORG_BUY_URL,
+      accountUrl: ACCOUNT_URL,
     },
     canRefresh: true,
   },
@@ -165,7 +169,8 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
-      purchaseUrl: PURCHASE_URL,
+      purchaseUrl: ORG_BUY_URL,
+      accountUrl: ACCOUNT_URL,
     },
     canRefresh: true,
   },
@@ -184,6 +189,7 @@ const orgPlans: {
       },
       licenseSource: true,
       purchaseUrl: null,
+      accountUrl: null,
     },
     canRefresh: false,
   },
@@ -201,7 +207,8 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
-      purchaseUrl: PURCHASE_URL,
+      purchaseUrl: ORG_BUY_URL,
+      accountUrl: ACCOUNT_URL,
     },
     canRefresh: true,
   },
@@ -219,7 +226,8 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
-      purchaseUrl: PURCHASE_URL,
+      purchaseUrl: ORG_BUY_URL,
+      accountUrl: ACCOUNT_URL,
     },
     canRefresh: true,
   },
@@ -238,6 +246,7 @@ const orgPlans: {
       },
       licenseSource: true,
       purchaseUrl: null,
+      accountUrl: null,
     },
     canRefresh: false,
   },

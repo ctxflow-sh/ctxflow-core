@@ -2453,6 +2453,7 @@ export const zInstanceFeatureBody = z.object({
 });
 
 export const zInstanceEntitlementsBody = z.object({
+    accountUrl: z.string().nullable(),
     features: z.array(zInstanceFeatureBody),
     license: zInstanceEntitlementLicenseBody.nullable(),
     licenseSource: z.boolean(),
@@ -2635,6 +2636,7 @@ export const zLedgerVerifyBody = z.object({
 });
 
 export const zLicenseAdminStatusBody = z.object({
+    accountUrl: z.string().nullable(),
     canManage: z.literal(true),
     clockSkewSeconds: z.int().nullable(),
     clockSkewWarning: z.boolean(),
@@ -2742,6 +2744,7 @@ export const zLicenseServerUnreachableError = z.object({
 });
 
 export const zLicenseStatusBody = z.object({
+    accountUrl: z.string().nullable(),
     clockSkewSeconds: z.int().nullable(),
     clockSkewWarning: z.boolean(),
     exp: z.int().gte(0).nullable(),

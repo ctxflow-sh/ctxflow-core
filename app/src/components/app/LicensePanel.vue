@@ -62,6 +62,9 @@ const expDate = computed(() => {
 const expired = computed(() => props.status.state === "expired");
 /** Buy when there is no live license; manage when there is one. */
 const buying = computed(() => showActivation.value);
+const planUrl = computed(() =>
+  buying.value ? props.status.purchaseUrl : props.status.accountUrl,
+);
 </script>
 
 <template>
@@ -143,12 +146,12 @@ const buying = computed(() => showActivation.value);
         />
       </SettingsRow>
       <SettingsRow
-        v-if="status.purchaseUrl"
+        v-if="planUrl"
         :label="buying ? 'Buy a license' : 'Manage plan'"
         :description="
           buying
-            ? `Opens the license server in a new tab, with this instance id filled in. Come back with the ${expired ? 'new ' : ''}key and activate it below.`
-            : 'Opens the license server in a new tab, with this instance id filled in.'
+            ? `Opens the license server in a new tab. Come back with the ${expired ? 'new ' : ''}key and activate it below.`
+            : 'Opens your account on the license server in a new tab.'
         "
       >
         <Button
@@ -157,10 +160,7 @@ const buying = computed(() => showActivation.value);
           :variant="buying ? 'default' : 'outline'"
           :data-testid="buying ? 'license-buy' : 'license-manage'"
         >
-          <a
-            :href="status.purchaseUrl"
-            target="_blank"
-            rel="noopener noreferrer"
+          <a :href="planUrl" target="_blank" rel="noopener noreferrer"
             >{{ buying ? "Buy a license" : "Manage plan" }} <ExternalLink
           /></a>
         </Button>

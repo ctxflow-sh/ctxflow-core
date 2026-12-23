@@ -126,7 +126,8 @@ type entitlementsBody struct {
 	// LicenseSource says whether a license source is configured (a license key or server URL in the environment, or a
 	// cert of the instance or of this organization): the UI shows the license page and the plan only then.
 	LicenseSource bool    `json:"licenseSource"`
-	PurchaseURL   *string `json:"purchaseUrl" nullable:"true" doc:"Account page of the license server for this instance and the active organization, to upgrade or manage the plan. Null for anyone who is not the owner of the active organization, and before the instance has an id."`
+	PurchaseURL   *string `json:"purchaseUrl" nullable:"true" doc:"Quick purchase page of the license server for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https."`
+	AccountURL    *string `json:"accountUrl" nullable:"true" doc:"Account page of the license server, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else."`
 }
 
 type entitlementsOutput struct{ Body entitlementsBody }
@@ -273,7 +274,8 @@ func registerOrganization(a *api.API, svc *Service) {
 			if err != nil {
 				return nil, err
 			}
-			body.PurchaseURL = svc.ent.PurchaseURL(status.InstanceID, s.TenantID)
+			body.PurchaseURL = svc.ent.OrgBuyURL(status.InstanceID, s.TenantID)
+			body.AccountURL = svc.ent.AccountURL()
 		}
 		return &entitlementsOutput{Body: body}, nil
 	})

@@ -712,19 +712,31 @@ func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *
 // still need CTXFLOW_LICENSE_SERVER_URL.
 const defaultAccountServerURL = "https://license.ctxflow.sh"
 
-// purchaseURL is the account page of the license server for an instance, and for an organization when orgID is not
-// empty. base is the configured license server; empty means the public one. It is empty when there is no instance id.
-func purchaseURL(base, instanceID, orgID string) string {
-	if instanceID == "" {
+// accountBase is the base of the account links: the configured license server, else the public one.
+func accountBase(configured string) string {
+	base := strings.TrimRight(strings.TrimSpace(configured), "/")
+	if base == "" {
+		return defaultAccountServerURL
+	}
+	return base
+}
+
+// instanceOrigin is the origin (scheme and host) of the public URL of the app, and false unless it is an https URL with a host.
+func instanceOrigin(baseURL string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", false
+	}
+	return "https://" + u.Host, true
+}
+
+// orgBuyURL is the quick purchase page of the license server for one organization of an instance. It is empty when
+// the instance has no id or its public URL is not an https URL.
+func orgBuyURL(base, instanceID, orgID, instanceBaseURL string) string {
+	origin, ok := instanceOrigin(instanceBaseURL)
+	if instanceID == "" || orgID == "" || !ok {
 		return ""
 	}
-	base = strings.TrimRight(strings.TrimSpace(base), "/")
-	if base == "" {
-		base = defaultAccountServerURL
-	}
-	q := url.Values{"instance_id": {instanceID}}
-	if orgID != "" {
-		q.Set("org_id", orgID)
-	}
-	return base + "/account?" + q.Encode()
+	q := url.Values{"instance_id": {instanceID}, "org_id": {orgID}, "instance_url": {origin}}
+	return accountBase(base) + "/account/buy/org?" + q.Encode()
 }

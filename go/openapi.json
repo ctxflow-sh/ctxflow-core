@@ -10852,6 +10852,13 @@
       },
       "InstanceEntitlementsBody": {
         "properties": {
+          "accountUrl": {
+            "description": "Account page of the license server, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "features": {
             "items": {
               "$ref": "#/components/schemas/InstanceFeatureBody"
@@ -10882,7 +10889,7 @@
             "type": "string"
           },
           "purchaseUrl": {
-            "description": "Account page of the license server for this instance and the active organization, to upgrade or manage the plan. Null for anyone who is not the owner of the active organization, and before the instance has an id.",
+            "description": "Quick purchase page of the license server for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https.",
             "type": [
               "string",
               "null"
@@ -10895,7 +10902,8 @@
           "limits",
           "license",
           "licenseSource",
-          "purchaseUrl"
+          "purchaseUrl",
+          "accountUrl"
         ],
         "type": "object"
       },
@@ -11750,6 +11758,13 @@
       },
       "LicenseAdminStatusBody": {
         "properties": {
+          "accountUrl": {
+            "description": "Account page of the license server, where the buyer manages licenses.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "canManage": {
             "const": true,
             "type": "boolean"
@@ -11796,7 +11811,7 @@
             ]
           },
           "purchaseUrl": {
-            "description": "Account page of the license server for this instance, to buy or manage a plan. GET /license adds the active organization (org_id); activate, cert and renew answer without it. Null before the instance has an id.",
+            "description": "Purchase form of the license server, where an instance admin buys a license. It carries no query values.",
             "type": [
               "string",
               "null"
@@ -11835,7 +11850,8 @@
           "clockSkewSeconds",
           "clockSkewWarning",
           "keyFromEnv",
-          "purchaseUrl"
+          "purchaseUrl",
+          "accountUrl"
         ],
         "type": "object"
       },
@@ -12094,6 +12110,13 @@
       },
       "LicenseStatusBody": {
         "properties": {
+          "accountUrl": {
+            "description": "Account page of the license server, where the buyer manages licenses.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "clockSkewSeconds": {
             "type": [
               "integer",
@@ -12136,7 +12159,7 @@
             ]
           },
           "purchaseUrl": {
-            "description": "Account page of the license server for this instance, to buy or manage a plan. GET /license adds the active organization (org_id); activate, cert and renew answer without it. Null before the instance has an id.",
+            "description": "Purchase form of the license server, where an instance admin buys a license. It carries no query values.",
             "type": [
               "string",
               "null"
@@ -12174,7 +12197,8 @@
           "clockSkewSeconds",
           "clockSkewWarning",
           "keyFromEnv",
-          "purchaseUrl"
+          "purchaseUrl",
+          "accountUrl"
         ],
         "type": "object"
       },
@@ -29123,7 +29147,7 @@
     },
     "/license": {
       "get": {
-        "description": "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). An admin also gets `purchaseUrl`, the account page of the license server for this instance and the active organization. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
+        "description": "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). An admin also gets `purchaseUrl` and `accountUrl`, the purchase and account pages of the license server. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
         "operationId": "getLicenseStatus",
         "responses": {
           "200": {
