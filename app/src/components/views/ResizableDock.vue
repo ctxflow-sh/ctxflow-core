@@ -7,13 +7,15 @@
  */
 import { ChevronDown, ChevronUp } from "@lucide/vue";
 import { useStorage } from "@vueuse/core";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { usePanelResize } from "@/composables/usePanelResize";
 
 const props = defineProps<{
   /** Key prefix in `localStorage`. */
   storageKey: string;
   label: string;
+  /** The content needs room (a form): it opens taller and keeps a height of its own. */
+  tall?: boolean;
 }>();
 
 /** Height of the open panel the first time, and the smallest it can be, in pixels. */
@@ -21,8 +23,17 @@ const INITIAL = 224;
 const MIN = 140;
 /** Room the main block keeps above the panel, in pixels; the panel cannot take it. */
 const RESERVE = 220;
+const TALL = 440;
 
-const height = useStorage<number>(`${props.storageKey}.height`, INITIAL);
+const normal = useStorage<number>(`${props.storageKey}.height`, INITIAL);
+const tallHeight = useStorage<number>(`${props.storageKey}.tall-height`, TALL);
+const height = computed({
+  get: () => (props.tall ? tallHeight.value : normal.value),
+  set: (v: number) => {
+    if (props.tall) tallHeight.value = v;
+    else normal.value = v;
+  },
+});
 const collapsed = useStorage<boolean>(`${props.storageKey}.collapsed`, false);
 const root = ref<HTMLElement | null>(null);
 // The dock hangs from the bottom of its section; its parent bounds it.

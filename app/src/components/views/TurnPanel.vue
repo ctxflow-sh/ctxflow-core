@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * What the multifunction panel under a turn shows for the selected tab: the timeline of the turn's
- * spans, the lineage (provenance chain) of the selected item, or the detail of the selected span.
+ * spans, the lineage (provenance chain) of the selected item, the detail of the selected span, or the scores
+ * of the turn with the annotation form beside them.
  * The spans come from the turn's trace and are read only for the tabs that need them.
  */
 import { useQuery } from "@tanstack/vue-query";
@@ -14,6 +15,9 @@ import TurnGantt from "@/components/views/TurnGantt.vue";
 import TurnSpanDetail from "@/components/views/TurnSpanDetail.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
+import AnnotationForm from "@/components/scores/AnnotationForm.vue";
+import TraceScores from "@/components/scores/TraceScores.vue";
+import { useOrgRole } from "@/composables/useOrgRole";
 import { usePageEscape } from "@/composables/usePageEscape";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem, TurnPanelName } from "@/composables/useTurnSelection";
@@ -22,6 +26,7 @@ import { callSpanRef, type CallRow } from "@/lib/turn-view";
 import { getTraceOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
+  projectId: string;
   environmentId: string;
   turn: TurnDetail;
   /** The calls of the turn (see `callRows`): the lineage graph is drawn from them. */
@@ -42,7 +47,11 @@ const emit = defineEmits<{
 }>();
 
 const pathOf = useEnvPathOf();
-const needsSpans = computed(() => props.panel !== "lineage");
+const { can } = useOrgRole();
+const canAnnotate = computed(() => can({ score: ["annotate"] }));
+const needsSpans = computed(
+  () => props.panel === "timeline" || props.panel === "detail",
+);
 const trace = useQuery(
   computed(() => ({
     ...getTraceOptions({
@@ -150,6 +159,33 @@ const runTo = (ref: string): string => pathOf(`pipelines/${ref}`);
           @title="(t) => (title = t)"
         />
       </div>
+    </div>
+    <div
+      v-else-if="panel === 'scores'"
+      :class="[
+        'grid min-w-0 gap-x-6 gap-y-4',
+        canAnnotate && 'lg:grid-cols-[minmax(0,1fr)_18rem]',
+      ]"
+      data-testid="panel-scores"
+    >
+      <TraceScores
+        :key="turn.traceId"
+        :project-id="projectId"
+        :environment-id="environmentId"
+        :trace-id="turn.traceId"
+        :trace-ref="turn.span.traceRef"
+      />
+      <aside
+        v-if="canAnnotate"
+        class="border-t border-border pt-3 lg:border-t-0 lg:border-l lg:pl-4"
+      >
+        <AnnotationForm
+          :key="turn.traceId"
+          :project-id="projectId"
+          :environment-id="environmentId"
+          :trace-id="turn.traceId"
+        />
+      </aside>
     </div>
     <template v-else>
       <ViewError

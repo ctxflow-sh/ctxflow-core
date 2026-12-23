@@ -10,6 +10,7 @@ import { useRoute } from "vue-router";
 import { CalendarDays, ChevronDown } from "@lucide/vue";
 import ChipGroup from "@/components/views/ChipGroup.vue";
 import FilterChip from "@/components/views/FilterChip.vue";
+import ScoreFilter from "@/components/scores/ScoreFilter.vue";
 import IssueFilter from "@/components/views/IssueFilter.vue";
 import {
   activeFilterKeys,
@@ -30,6 +31,7 @@ const props = defineProps<{
   agents: { id: string; name: string | null; serviceName: string }[];
   /** Filters that cannot be applied because their signal is absent (e.g. end user without identity). */
   disabled?: { user?: boolean };
+  projectId: string;
   /** Render the stacked fields of the toolbar's sheet instead of the inline row. */
   inSheet?: boolean;
 }>();
@@ -166,6 +168,7 @@ const BUTTON =
         @select="setDateMode"
       />
     </div>
+    <ScoreFilter v-model="filters.score" :project-id="projectId" in-sheet />
   </div>
   <div
     v-else
