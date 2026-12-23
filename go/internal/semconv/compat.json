@@ -27,37 +27,12 @@
    },
    {
     "source": "gen_ai.operation.name",
-    "when": [
-     {
-      "key": "gen_ai.workflow.name",
-      "absent": true
-     }
-    ],
     "target": "ctxflow.agent.operation",
     "transform": {
      "kind": "enum",
      "values": [
       [
-       "invoke_*",
-       "invoke"
-      ]
-     ]
-    }
-   },
-   {
-    "source": "gen_ai.operation.name",
-    "when": [
-     {
-      "key": "lk.agent_label",
-      "absent": true
-     }
-    ],
-    "target": "ctxflow.agent.operation",
-    "transform": {
-     "kind": "enum",
-     "values": [
-      [
-       "invoke_workflow",
+       "invoke_agent",
        "invoke"
       ]
      ]
@@ -68,7 +43,7 @@
     "when": [
      {
       "key": "gen_ai.operation.name",
-      "prefix": "invoke_"
+      "equals": "invoke_agent"
      }
     ],
     "target": "ctxflow.agent.id"
@@ -78,21 +53,7 @@
     "when": [
      {
       "key": "gen_ai.operation.name",
-      "prefix": "invoke_"
-     }
-    ],
-    "target": "ctxflow.agent.name"
-   },
-   {
-    "source": "gen_ai.workflow.name",
-    "when": [
-     {
-      "key": "gen_ai.operation.name",
-      "equals": "invoke_workflow"
-     },
-     {
-      "key": "lk.agent_label",
-      "absent": true
+      "equals": "invoke_agent"
      }
     ],
     "target": "ctxflow.agent.name"
