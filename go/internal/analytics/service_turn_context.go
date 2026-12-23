@@ -204,7 +204,7 @@ func textRank(f found) int {
 }
 
 // shownItem is an item that reached the model as a reader gets it. Its facts are those of the row its text is read from;
-// what that one does not say comes from another row with the same version.
+// when that one declares no source, it is that of another row with the same version.
 type shownItem struct {
 	ItemRow
 	at itemPlace
@@ -240,11 +240,9 @@ func (c contextFound) facts(rows map[itemPosition]ItemRow) ItemRow {
 	out := rows[c.at.position()]
 	out.Kind, out.ItemRef = c.key.Kind, c.key.Ref
 	for _, p := range c.copies {
-		other := rows[p.position()]
-		if out.Declared[declaredSourceID] == "" && other.Declared[declaredSourceID] != "" {
+		if other := rows[p.position()]; out.Declared[declaredSourceID] == "" && other.Declared[declaredSourceID] != "" {
 			out.Declared = other.Declared
 		}
-		out.Score = cmp.Or(out.Score, other.Score)
 	}
 	return out
 }
