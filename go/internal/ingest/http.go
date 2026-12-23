@@ -59,9 +59,10 @@ func NewHandler(svc *Service, keys *apikeys.Service, limits Limits, log *slog.Lo
 // SetActivity sets what runs when the key of a request resolves; it must return at once.
 func (h *Handler) SetActivity(fn func()) { h.activity = fn }
 
-// Register mounts POST /v1/traces and GET /v1/whoami on a.
+// Register mounts POST /v1/traces, POST /v1/scores and GET /v1/whoami on a.
 func (h *Handler) Register(a *api.API) {
 	api.Raw(a, http.MethodPost, "/v1/traces", guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) { h.traces(w, r) })
+	api.Raw(a, http.MethodPost, "/v1/scores", guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) { h.scores(w, r) })
 	api.Raw(a, http.MethodGet, "/v1/whoami", guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) { h.whoami(w, r) })
 }
 
@@ -138,25 +139,9 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireForm
 	if !known {
 		answer = FormatJSON
 	}
-	authorization := r.Header.Get("Authorization")
-	key, err := h.keys.ResolveBearer(ctx, authorization)
-	if err != nil {
-		return err
-	}
+	key, err := h.authenticate(w, r, "/v1/traces", answer)
 	if key == nil {
-		// Best effort and not waited for: lets the key list say why the data does not arrive, without making the 401
-		// wait for (or fail on) the database.
-		afterResponse(ctx, h.svc.bg, func(ctx context.Context) {
-			if err := h.keys.RecordRejection(ctx, authorization); err != nil {
-				h.log.Error("ingest: rejection not recorded", "route", "/v1/traces", "error", err)
-			}
-		})
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		fail(w, answer, http.StatusUnauthorized, rpcUnauthenticated, "unauthenticated")
-		return nil
-	}
-	if h.activity != nil {
-		h.activity()
+		return err
 	}
 	// The key is checked before the content type on purpose: a client check sends a text/plain body and reads 401
 	// (bad key) or 415 (good key) without ingesting anything.
@@ -164,23 +149,14 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireForm
 		fail(w, FormatJSON, http.StatusUnsupportedMediaType, rpcInvalidArgument, "Content-Type must be application/x-protobuf or application/json")
 		return nil
 	}
-	// An absent header is identity; an empty one is not, and repeated headers are joined with a comma.
-	encoding := "identity"
-	if values := r.Header.Values("Content-Encoding"); len(values) > 0 {
-		encoding = strings.ToLower(strings.Join(values, ", "))
-	}
-	if encoding != "gzip" && encoding != "identity" {
-		fail(w, format, http.StatusUnsupportedMediaType, rpcInvalidArgument, "Content-Encoding must be gzip or identity")
+	gzipped, ok := contentEncoding(w, r, format)
+	if !ok {
 		return nil
 	}
-	chain := ledger.Context{TenantID: key.TenantID, ProjectID: key.ProjectID, EnvironmentID: key.EnvironmentID}
-	if done, err := h.accept(w, r, format, chain, encoding == "gzip"); done || err != nil {
+	if done, err := h.accept(w, r, format, chainOf(*key), gzipped); done || err != nil {
 		return err
 	}
-	// Best effort: a failure to record the use of the key must not fail an accepted request.
-	if err := h.keys.Touch(ctx, *key); err != nil {
-		h.log.Error("ingest: last_used_at not updated", "route", "/v1/traces", "error", err)
-	}
+	h.touch(ctx, "/v1/traces", *key)
 	if format == FormatProtobuf {
 		w.Header().Set("Content-Type", "application/x-protobuf")
 		_, _ = w.Write(EncodeTraceResponse())
@@ -189,6 +165,58 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireForm
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"partialSuccess":{}}`))
 	return nil
+}
+
+// authenticate resolves the ingest key of a request. Without one it answers the 401, records the rejection and returns
+// a nil key; an error is an unexpected failure that is not answered yet.
+func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request, route string, answer WireFormat) (*apikeys.Key, error) {
+	ctx := r.Context()
+	authorization := r.Header.Get("Authorization")
+	key, err := h.keys.ResolveBearer(ctx, authorization)
+	if err != nil {
+		return nil, err
+	}
+	if key == nil {
+		// Best effort and not waited for: lets the key list say why the data does not arrive, without making the 401
+		// wait for (or fail on) the database.
+		afterResponse(ctx, h.svc.bg, func(ctx context.Context) {
+			if err := h.keys.RecordRejection(ctx, authorization); err != nil {
+				h.log.Error("ingest: rejection not recorded", "route", route, "error", err)
+			}
+		})
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		fail(w, answer, http.StatusUnauthorized, rpcUnauthenticated, "unauthenticated")
+		return nil, nil
+	}
+	if h.activity != nil {
+		h.activity()
+	}
+	return key, nil
+}
+
+// contentEncoding reports whether the body is gzipped; ok is false when it answered an unsupported encoding.
+func contentEncoding(w http.ResponseWriter, r *http.Request, format WireFormat) (gzipped, ok bool) {
+	// An absent header is identity; an empty one is not, and repeated headers are joined with a comma.
+	encoding := "identity"
+	if values := r.Header.Values("Content-Encoding"); len(values) > 0 {
+		encoding = strings.ToLower(strings.Join(values, ", "))
+	}
+	if encoding != "gzip" && encoding != "identity" {
+		fail(w, format, http.StatusUnsupportedMediaType, rpcInvalidArgument, "Content-Encoding must be gzip or identity")
+		return false, false
+	}
+	return encoding == "gzip", true
+}
+
+func chainOf(key apikeys.Key) ledger.Context {
+	return ledger.Context{TenantID: key.TenantID, ProjectID: key.ProjectID, EnvironmentID: key.EnvironmentID}
+}
+
+// touch records the use of the key. Best effort: a failure must not fail an accepted request.
+func (h *Handler) touch(ctx context.Context, route string, key apikeys.Key) {
+	if err := h.keys.Touch(ctx, key); err != nil {
+		h.log.Error("ingest: last_used_at not updated", "route", route, "error", err)
+	}
 }
 
 // accept reads, decodes and ingests the body. It returns true when it already answered with a client error.

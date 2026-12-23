@@ -266,7 +266,7 @@ type DerivedCapability struct {
 // IgnoredAttributeKey is one of the most frequent ignored keys.
 type IgnoredAttributeKey struct {
 	Key    string `json:"key"`
-	Reason string `json:"reason" enum:"unknown_key,over_limit"`
+	Reason string `json:"reason" enum:"unknown_key,over_limit,unusable_evaluation"`
 	Count  int    `json:"count"`
 }
 
@@ -274,6 +274,8 @@ type IgnoredAttributeKey struct {
 type IgnoredByReason struct {
 	UnknownKey int `json:"unknown_key"`
 	OverLimit  int `json:"over_limit"`
+	// UnusableEvaluation counts the evaluation results that gave no score.
+	UnusableEvaluation int `json:"unusable_evaluation"`
 }
 
 // IgnoredAttributesSummary is what the ingest left out in the last 7 days.

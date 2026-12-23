@@ -128,6 +128,17 @@ func Parse(getenv func(string) string) (Configured, error) {
 	return out, nil
 }
 
+// Defaults is the limits with nothing configured.
+func Defaults() Effective {
+	out := Effective{}
+	for _, s := range specs {
+		if s.spec.def > 0 {
+			out[string(s.name)] = s.spec.def
+		}
+	}
+	return out
+}
+
 // HardCapOf is the spans at which ingest stops (SpansPerMonth times SpansHardCapFactor, rounded up) for the
 // effective limits, or false when either is unset (no cap).
 func HardCapOf(limits map[string]float64) (int64, bool) {
