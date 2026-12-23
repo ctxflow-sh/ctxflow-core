@@ -148,7 +148,10 @@ function clicked(event: MouseEvent): void {
         {{
           turn.status === "error"
             ? "This turn failed."
-            : (reason(texts.answer) ?? "The model answered with no text.")
+            : (reason(texts.answer) ??
+              (texts.answer.state === "truncated"
+                ? "No text was found in the part of the answer that was kept."
+                : "The model answered with no text."))
         }}
       </p>
       <p v-if="kept('answer')" class="text-xs text-muted-foreground">
