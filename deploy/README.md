@@ -169,6 +169,16 @@ What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build sto
 - **Going back one image version** without a restore: extract the kit of the old release over the folder (as in Roll back), set `CTXFLOW_VERSION=<old version>` and `up`. It is supported one release back: the older server starts on the newer schema because migrations keep the previous release working. A newer schema only logs a warning. Data written meanwhile stays. If it does not start, restore (Roll back).
 - **Required variables.** `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required. In this kit the base URL is not a variable of `.env`: `docker-compose.yml` builds `CTXFLOW_BASE_URL` as `https://$CTXFLOW_DOMAIN`. If you run the image without this kit, set both variables yourself. Keep the value of `CTXFLOW_AUTH_SECRET` across upgrades: a new value logs every user out and makes the encrypted stored data unreadable: the OAuth signing keys and client secrets and the license renewal token (see Rotate secrets).
 
+## Recover a user who forgot the password
+
+Run the command in the `core` container; it needs only the database, not mail and not a signed-in user:
+
+```sh
+docker compose run --rm core reset-password --email user@example.com
+```
+
+It prints a single-use link (30 minutes) that opens the reset page of the instance; setting the password there signs the user in and ends their other sessions. A user with no password (email link, Google or GitHub only) is refused. Options and failure codes: [binary.md](binary.md), "Recover a user who forgot the password".
+
 ## Undo a deletion without the app
 
 The app restores a deleted environment, project or organization during the 7-day grace period (`POST .../restore`, see `README.md`, "Deletion"). In the web app: an owner finds a deleted organization on the page that lists the organizations to restore (open it from the organization selector or the onboarding page) and uses "Cancel deletion"; an owner or admin finds a deleted project at the end of the Projects page, and a deleted environment at the end of the environments list of its project, with the same button. After the 7 days, or after "Delete now", nothing can be restored. If you cannot use the app, call the same database function with `psql` connected to the `ctxflow` database as the owner role (`ctxflow`) (the migration connection; use `-v ON_ERROR_STOP=1`). The owner may `SET ROLE ctxflow_purger`, which owns the function. Do not clear `deleted_at` by hand: the `UPDATE` matches no row.

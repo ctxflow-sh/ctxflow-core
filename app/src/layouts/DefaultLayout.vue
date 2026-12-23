@@ -6,6 +6,8 @@ import { useRoute, useRouter } from "vue-router";
 import AppSidebar from "@/components/app/AppSidebar.vue";
 import ContextBar from "@/components/app/ContextBar.vue";
 import LicenseBanner from "@/components/app/LicenseBanner.vue";
+import SuccessBar from "@/components/app/SuccessBar.vue";
+import VerifyBanner from "@/components/app/VerifyBanner.vue";
 import RebuildBanner from "@/components/app/RebuildBanner.vue";
 import VolumeBanner from "@/components/app/VolumeBanner.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -17,6 +19,7 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
 import { useVerifyWatcher } from "@/composables/useVerifyWatcher";
 import { useShell } from "@/composables/useShell";
+import { currentNotice } from "@/lib/notice";
 import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
 import { environmentKeysPath } from "@/lib/nav";
 import { GRACE_SECONDS } from "#shared/license";
@@ -134,6 +137,7 @@ const barEnvironmentId = computed(() =>
       tabindex="-1"
       class="min-w-0 outline-none lg:h-svh lg:overflow-hidden"
     >
+      <SuccessBar />
       <ContextBar
         :organization="shell.organization.value?.name ?? null"
         :project="shell.onProject.value ? (shell.project.value ?? null) : null"
@@ -144,6 +148,10 @@ const barEnvironmentId = computed(() =>
         :now="shell.now.value"
         :keys-to="keysTo"
         @refresh-environments="shell.refreshEnvironments()"
+      />
+      <VerifyBanner
+        v-if="session?.user.emailVerified === false && !currentNotice"
+        :email="session.user.email"
       />
       <LicenseBanner
         v-if="licenseNotice"

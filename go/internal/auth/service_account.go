@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
@@ -51,14 +52,15 @@ type Accounts struct {
 	cfg     AccountsConfig
 	mailer  Mailer
 	deleter AccountDeleter
+	bg      *background.Group
 	log     *slog.Logger
 	now     func() time.Time
 }
 
-// NewAccounts returns the account use cases. deleter may be nil: the account delete by link is then
+// NewAccounts returns the account use cases; bg tracks the mails that are sent after the answer. deleter may be nil: the account delete by link is then
 // answered 501.
-func NewAccounts(pool *db.Pool, cfg AccountsConfig, mailer Mailer, deleter AccountDeleter, log *slog.Logger) *Accounts {
-	return &Accounts{pool: pool, cfg: cfg, mailer: mailer, deleter: deleter, log: log, now: time.Now}
+func NewAccounts(pool *db.Pool, cfg AccountsConfig, mailer Mailer, deleter AccountDeleter, bg *background.Group, log *slog.Logger) *Accounts {
+	return &Accounts{pool: pool, cfg: cfg, mailer: mailer, deleter: deleter, bg: bg, log: log, now: time.Now}
 }
 
 // NewSession is a session that was just created.
@@ -242,8 +244,8 @@ func (s *Accounts) SignOut(ctx context.Context, token string) error {
 
 // Providers is what the login page needs to know about the sign-in methods.
 type Providers struct {
-	Password, SetupOpen, SetupAdminConfigured, MagicLink, Mail, Google, GitHub bool
-	BaseURL                                                                    string
+	Password, SetupOpen, SetupAdminConfigured, MagicLink, Mail, Google, GitHub, PasswordReset, SignupOpen, PasswordSignup bool
+	BaseURL                                                                                                               string
 }
 
 // Providers reports the enabled sign-in methods and whether the instance waits for its first admin.
@@ -252,6 +254,9 @@ func (s *Accounts) Providers(ctx context.Context) (Providers, error) {
 		Password:             s.cfg.Methods.Has(MethodPassword),
 		MagicLink:            s.cfg.Methods.Has(MethodMagicLink),
 		Mail:                 s.mailer.Configured(),
+		PasswordReset:        s.ResetAvailable(),
+		SignupOpen:           s.cfg.Signup == SignupOpen,
+		PasswordSignup:       s.PasswordSignupAvailable(),
 		SetupAdminConfigured: len(s.cfg.Admins) > 0,
 		BaseURL:              s.cfg.BaseURL,
 	}
@@ -266,6 +271,8 @@ func (s *Accounts) Providers(ctx context.Context) (Providers, error) {
 		if err != nil {
 			return Providers{}, err
 		}
+		// While the instance has no user, the first account is made at /setup.
+		p.PasswordSignup = p.PasswordSignup && !p.SetupOpen
 	}
 	return p, nil
 }

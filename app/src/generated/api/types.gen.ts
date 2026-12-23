@@ -2012,6 +2012,7 @@ export type AuthMagicLinkBody = {
     callbackURL?: string;
     email: string | null;
     errorCallbackURL?: string;
+    intent?: 'signin' | 'signup';
     name?: string;
     newUserCallbackURL?: string;
 };
@@ -2039,8 +2040,25 @@ export type AuthProvidersBody = {
     magicLink: boolean;
     mail: boolean;
     password: boolean;
+    passwordReset: boolean;
+    passwordSignup: boolean;
     setupAdminConfigured: boolean;
     setupOpen: boolean;
+    signupOpen: boolean;
+};
+
+export type AuthRequestPasswordResetBody = {
+    email: string | null;
+};
+
+export type AuthResetLinkBody = {
+    expiresAt: string;
+    url: string;
+};
+
+export type AuthResetPasswordBody = {
+    newPassword: string | null;
+    token: string | null;
 };
 
 export type AuthSessionBody = {
@@ -2078,8 +2096,15 @@ export type AuthSignInSocialBody = {
     callbackURL?: string;
     disableRedirect?: boolean;
     errorCallbackURL?: string;
+    intent?: 'signin' | 'signup';
     newUserCallbackURL?: string;
     provider: string | null;
+};
+
+export type AuthSignUpBody = {
+    email: string | null;
+    name: string | null;
+    password: string | null;
 };
 
 export type AuthSocialStartBody = {
@@ -2131,6 +2156,13 @@ export type CreateServiceKeyInputBody = {
     name: string;
     projectId?: string;
     role: 'viewer' | 'member' | 'admin';
+};
+
+export type CredentialAccountNotFoundError = {
+    code: 'CREDENTIAL_ACCOUNT_NOT_FOUND';
+    defined: true;
+    message: string;
+    status: 409;
 };
 
 export type CredentialsCreatedPersonalToken = {
@@ -4051,6 +4083,87 @@ export type GetPasswordStatusResponses = {
 
 export type GetPasswordStatusResponse = GetPasswordStatusResponses[keyof GetPasswordStatusResponses];
 
+export type RequestPasswordResetData = {
+    body: AuthRequestPasswordResetBody;
+    path?: never;
+    query?: never;
+    url: '/auth/request-password-reset';
+};
+
+export type RequestPasswordResetErrors = {
+    400: ValidationError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type RequestPasswordResetError = RequestPasswordResetErrors[keyof RequestPasswordResetErrors];
+
+export type RequestPasswordResetResponses = {
+    200: AuthStatusBody;
+};
+
+export type RequestPasswordResetResponse = RequestPasswordResetResponses[keyof RequestPasswordResetResponses];
+
+export type ResetPasswordData = {
+    body: AuthResetPasswordBody;
+    path?: never;
+    query?: never;
+    url: '/auth/reset-password';
+};
+
+export type ResetPasswordErrors = {
+    400: ValidationError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type ResetPasswordError = ResetPasswordErrors[keyof ResetPasswordErrors];
+
+export type ResetPasswordResponses = {
+    200: AuthTokenBody;
+};
+
+export type ResetPasswordResponse = ResetPasswordResponses[keyof ResetPasswordResponses];
+
+export type SendVerificationEmailData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/send-verification-email';
+};
+
+export type SendVerificationEmailErrors = {
+    400: UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type SendVerificationEmailError = SendVerificationEmailErrors[keyof SendVerificationEmailErrors];
+
+export type SendVerificationEmailResponses = {
+    200: AuthStatusBody;
+};
+
+export type SendVerificationEmailResponse = SendVerificationEmailResponses[keyof SendVerificationEmailResponses];
+
 export type GetSessionData = {
     body?: never;
     path?: never;
@@ -4192,6 +4305,33 @@ export type SignOutResponses = {
 };
 
 export type SignOutResponse = SignOutResponses[keyof SignOutResponses];
+
+export type SignUpData = {
+    body: AuthSignUpBody;
+    path?: never;
+    query?: never;
+    url: '/auth/sign-up';
+};
+
+export type SignUpErrors = {
+    400: ValidationError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type SignUpError = SignUpErrors[keyof SignUpErrors];
+
+export type SignUpResponses = {
+    200: AuthStatusBody;
+};
+
+export type SignUpResponse = SignUpResponses[keyof SignUpResponses];
 
 export type GetDemoAgentStatusData = {
     body?: never;
@@ -7071,3 +7211,28 @@ export type GetUsageResponses = {
 };
 
 export type GetUsageResponse = GetUsageResponses[keyof GetUsageResponses];
+
+export type CreatePasswordResetLinkData = {
+    body?: never;
+    path: {
+        userId: string;
+    };
+    query?: never;
+    url: '/users/{userId}/password-reset-link';
+};
+
+export type CreatePasswordResetLinkErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: CredentialAccountNotFoundError | UndefinedError;
+};
+
+export type CreatePasswordResetLinkError = CreatePasswordResetLinkErrors[keyof CreatePasswordResetLinkErrors];
+
+export type CreatePasswordResetLinkResponses = {
+    200: AuthResetLinkBody;
+};
+
+export type CreatePasswordResetLinkResponse = CreatePasswordResetLinkResponses[keyof CreatePasswordResetLinkResponses];

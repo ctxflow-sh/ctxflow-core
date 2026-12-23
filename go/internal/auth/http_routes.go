@@ -40,6 +40,7 @@ func RegisterRoutes(a *api.API, svc *Accounts, authn *Authenticator, cfg Config)
 		api.Raw(a, http.MethodPost, base+path, guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) { h(w, r) })
 	}
 	wireAuth[noBody, sessionOut](a, "getSession", http.MethodGet, "/session", "The session of the cookie, or null", sessionStatuses, rt.getSession)
+	wireAuth[signUpIn, statusOut](a, "signUp", http.MethodPost, "/sign-up", "Create an account with a password and mail the link that confirms the email", bodyStatuses, rt.signUp)
 	wireAuth[signInEmailIn, signInOut](a, "signInWithPassword", http.MethodPost, "/sign-in/email", "Sign in with an email and a password", bodyStatuses, rt.signInEmail)
 	wireAuth[noBody, successOut](a, "signOut", http.MethodPost, "/sign-out", "End the session of the cookie", signOutStatuses, rt.signOut)
 	wireAuth[changePasswordIn, tokenOut](a, "changePassword", http.MethodPost, "/change-password", "Set a new password and end the other sessions", bodyStatuses, rt.changePassword)
@@ -50,9 +51,12 @@ func RegisterRoutes(a *api.API, svc *Accounts, authn *Authenticator, cfg Config)
 	wireAuth[signInSocialIn, socialStartOut](a, "signInWithProvider", http.MethodPost, "/sign-in/social", "Start a sign-in with Google or GitHub", bodyStatuses, rt.signInSocial)
 	get("/callback/{provider}", rt.socialCallback)
 	get("/error", rt.errorPage)
-	// Endpoints that stay closed whatever the sign-in methods: the account is created only by setup
-	// and join, and the reset and verification mails are not offered.
-	for _, path := range []string{"/sign-up/email", "/request-password-reset", "/reset-password", "/send-verification-email", "/verify-password"} {
+	wireAuth[requestPasswordResetIn, statusOut](a, "requestPasswordReset", http.MethodPost, "/request-password-reset", "Mail a link to set a new password", bodyStatuses, rt.requestPasswordReset)
+	wireAuth[resetPasswordIn, tokenOut](a, "resetPassword", http.MethodPost, "/reset-password", "Set a new password with a reset token and sign in", bodyStatuses, rt.resetPassword)
+	wireAuth[noBody, statusOut](a, "sendVerificationEmail", http.MethodPost, "/send-verification-email", "Mail a new link to confirm the email of the session", bodyStatuses, rt.sendVerificationEmail)
+	get("/verify-email", rt.verifyEmail)
+	// Endpoints that stay closed whatever the sign-in methods: the account is created only by setup and join.
+	for _, path := range []string{"/sign-up/email", "/verify-password"} {
 		post(path, notFound)
 	}
 	get("/reset-password/{token}", notFound)
@@ -266,8 +270,7 @@ func (rt *routes) changePassword(w http.ResponseWriter, r *http.Request) {
 		rt.fail(w, r, err)
 		return
 	}
-	rt.setCookies(w, rt.names.SessionCookies(rt.cfg.Secret, ns.Token, false))
-	httpserver.WriteJSON(w, http.StatusOK, tokenBody{ns.Token, userOf(ns.User)})
+	rt.answerNewSession(w, ns)
 }
 
 // sessionFailure answers a refused session: 401.
@@ -303,8 +306,13 @@ func (rt *routes) requestMagicLink(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, f)
 		return
 	}
+	if !ValidIntent(body.Intent) {
+		writeFailure(w, errInvalidIntent)
+		return
+	}
 	err := rt.svc.RequestMagicLink(r.Context(), MagicLinkInput{
 		Email: *body.Email, Name: body.Name, CallbackURL: body.CallbackURL, NewUserCallbackURL: body.NewUserCallbackURL, ErrorURL: body.ErrorCallbackURL,
+		Intent: Intent(body.Intent),
 	})
 	if err != nil {
 		rt.fail(w, r, err)
@@ -473,8 +481,13 @@ func (rt *routes) signInSocial(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, f)
 		return
 	}
+	if !ValidIntent(body.Intent) {
+		writeFailure(w, errInvalidIntent)
+		return
+	}
 	authURL, state, err := rt.svc.SocialStart(r.Context(), SocialStartInput{
 		Provider: *body.Provider, CallbackURL: body.CallbackURL, ErrorURL: body.ErrorCallbackURL, NewUserURL: body.NewUserCallbackURL,
+		Intent: Intent(body.Intent),
 	})
 	if err != nil {
 		rt.fail(w, r, err)
@@ -507,6 +520,9 @@ func (rt *routes) socialCallback(w http.ResponseWriter, r *http.Request) {
 		pairs := []string{"error", res.Error}
 		if res.Description != "" {
 			pairs = append(pairs, "error_description", res.Description)
+		}
+		if res.Email != "" {
+			pairs = append(pairs, "email", res.Email)
 		}
 		redirect(w, withQuery(res.RedirectTo, pairs...))
 		return

@@ -5,12 +5,14 @@ import { useTitle } from "@vueuse/core";
 import { nextTick, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { useColorMode } from "@/composables/useColorMode";
+import SuccessNotice from "@/components/app/SuccessNotice.vue";
 import KitLicense from "@/components/app/KitLicense.vue";
 import KitAccountData from "@/components/app/KitAccountData.vue";
 import KitDeletion from "@/components/app/KitDeletion.vue";
 import KitSection from "@/components/app/KitSection.vue";
 import KitWorkspace from "@/components/app/KitWorkspace.vue";
 import LoginForm from "@/components/auth/LoginForm.vue";
+import RegisterForm from "@/components/auth/RegisterForm.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -425,6 +427,17 @@ const progress = ref(64);
         <KitLicense />
       </KitSection>
 
+      <KitSection title="Success notice · bar">
+        <div class="space-y-3 overflow-hidden rounded-md border border-border">
+          <SuccessNotice title="Email confirmed" testid="kit-notice-bar" />
+          <SuccessNotice
+            title="Password updated"
+            detail="Other sessions were signed out."
+            testid="kit-notice-bar-detail"
+          />
+        </div>
+      </KitSection>
+
       <KitSection title="Sign in · states">
         <div
           class="grid grid-cols-1 items-start justify-items-center gap-6 lg:grid-cols-2"
@@ -432,7 +445,34 @@ const progress = ref(64);
           <LoginForm google-enabled github-enabled />
           <LoginForm error="cancelled" />
           <LoginForm sent />
+          <LoginForm
+            password-enabled
+            prefill-email="you@example.com"
+            :notice="{
+              title: 'Email confirmed.',
+              detail: 'Your account is ready.',
+              testid: 'kit-notice-login',
+            }"
+          />
           <LoginForm google-enabled github-enabled pending />
+        </div>
+      </KitSection>
+
+      <KitSection title="Sign up · states">
+        <div
+          class="grid grid-cols-1 items-start justify-items-center gap-6 lg:grid-cols-2"
+        >
+          <RegisterForm
+            signup-open
+            password-signup
+            google-enabled
+            github-enabled
+            terms-url="https://example.com/terms"
+          />
+          <RegisterForm signup-open magic-link-enabled sent="link" />
+          <RegisterForm signup-open password-signup sent="password" />
+          <RegisterForm signup-open magic-link-enabled no-account />
+          <RegisterForm />
         </div>
       </KitSection>
 

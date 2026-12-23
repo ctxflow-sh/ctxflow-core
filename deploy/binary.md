@@ -118,6 +118,17 @@ ctxflow.example.com {
 
 DNS must point to the server and ports 80 and 443 must be open. Behind Cloudflare: [README.md](https://github.com/ctxflow-sh/ctxflow-core/blob/main/deploy/README.md), "DNS and TLS on Cloudflare".
 
+## Recover a user who forgot the password
+
+With no mail transport and nobody signed in, an operator who can reach the database prints a reset link for the user:
+
+```sh
+set -a; . /etc/ctxflow/ctxflow.env; set +a
+ctxflow reset-password --email user@example.com
+```
+
+The command needs `CTXFLOW_DATABASE_URL`, `CTXFLOW_BASE_URL` and password sign-in in `CTXFLOW_AUTH_METHODS`. It prints a link to `<CTXFLOW_BASE_URL>/reset-password?token=...` that expires in 30 minutes and works once. Setting the password there signs the user in and ends their other sessions. It does not mark the email as verified. It refuses a user with no password (one who signs in with an email link, Google or GitHub). `--json` prints one object (`email`, `link`, `expiresAt`) or, on failure, `error` and `code`.
+
 ## Backups
 
 Back up the database with `pg_dump`; which role must dump and why, what a backup does not hold (the roles, the env file, `CTXFLOW_AUTH_SECRET`) and how to restore: [README.md](https://github.com/ctxflow-sh/ctxflow-core/blob/main/deploy/README.md), "Backups" and "Restore". Keep `/etc/ctxflow/ctxflow.env` in a password manager: a restore needs the same secrets. The scheduled upload to S3 is part of the compose stack only; on a binary install run `pg_dump` from cron or your provider's backups.
