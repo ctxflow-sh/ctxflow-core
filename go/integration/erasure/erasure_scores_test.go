@@ -32,8 +32,8 @@ type scoreErasure struct {
 	*eraseSuite
 	owner       harness.Credential
 	user, other string
-	// prod and staging are the two environments of the project of the erasure.
-	prod, staging harness.Tenant
+	// prod, staging and scoresOnly are the environments of the project of the erasure; the last one has no trace.
+	prod, staging, scoresOnly harness.Tenant
 	// neighbours are another project of the organization and another organization, with the same users and traces.
 	neighbours []harness.Tenant
 }
@@ -63,6 +63,7 @@ func (f *eraseSuite) newScoreErasure(t *testing.T) *scoreErasure {
 		user: f.user("sc-user"), other: f.user("sc-other"),
 	}
 	c.staging = harness.SeedEnvironment(t, a.Tenant, "sc-staging-"+f.suffix)
+	c.scoresOnly = harness.SeedEnvironment(t, a.Tenant, "sc-only-"+f.suffix)
 	c.neighbours = []harness.Tenant{harness.SeedProject(t, a.Tenant, "sc-proj-"+f.suffix), f.w.B.Tenant}
 	return c
 }
@@ -96,6 +97,10 @@ func (c *scoreErasure) seed(t *testing.T) {
 			endUserScore(scoredOtherTrace, "rating", c.other, value),
 			endUserScore(scoredSharedTrace, "rating", c.user, value))
 	}
+	harness.SendScores(t, c.s, c.scoresOnly.Secret,
+		endUserScore(scoredSharedTrace, "rating", c.user, 0.1),
+		apiScore(scoredSharedTrace, "quality", c.user, 0.1),
+		endUserScore(scoredSharedTrace, "rating", c.other, 0.1))
 	// Scores of a team member and of a judge on the trace of another user stay.
 	harness.API(t, c.s, c.owner, http.MethodPost, harness.ProjectsPath+"/"+c.prod.ProjectID+"/environments/"+c.prod.EnvironmentID+"/scores",
 		map[string]any{"traceId": harness.TraceOf(scoredOtherTrace), "scores": []any{map[string]any{"field": "quality", "number": 0.6}}}).
@@ -145,6 +150,61 @@ func (c *scoreErasure) assertRefused(t *testing.T) {
 	harness.Equal(t, "rows after the refusal", harness.ScoreRows(t, c.prod), before)
 }
 
+// environments are those of the project of the erasure.
+func (c *scoreErasure) environments() []harness.Tenant {
+	return []harness.Tenant{c.prod, c.staging, c.scoresOnly}
+}
+
+// projectRows is every score row of each environment of the project.
+func (c *scoreErasure) projectRows(t *testing.T) [][]harness.ScoreRow {
+	t.Helper()
+	var out [][]harness.ScoreRow
+	for _, tenant := range c.environments() {
+		out = append(out, harness.ScoreRows(t, tenant))
+	}
+	return out
+}
+
+// projectViews is what the reads show of each environment of the project.
+func (c *scoreErasure) projectViews(t *testing.T) []scoreView {
+	t.Helper()
+	var out []scoreView
+	for _, tenant := range c.environments() {
+		out = append(out, c.view(t, c.owner, tenant))
+	}
+	return out
+}
+
+// searchedScores is the scores the lookup of the user counts, per environment that has some.
+func (c *scoreErasure) searchedScores(t *testing.T) map[string]int {
+	t.Helper()
+	found := harness.OKExact[erasureSearch](t, c.act(t, c.owner, c.prod.ProjectID, "search", c.user))
+	out := map[string]int{}
+	for _, row := range found.Rows {
+		if row.Scores != 0 {
+			out[row.Environment] = row.Scores
+		}
+	}
+	return out
+}
+
+// assertSearch checks that the lookup counts, per environment, the scores of source end_user or api whose author is
+// the user, replaced ones included, also in an environment that holds nothing else of the user.
+func (c *scoreErasure) assertSearch(t *testing.T) {
+	t.Helper()
+	want := map[string]int{}
+	for _, tenant := range c.environments() {
+		name := harness.EnvRowOf(t, tenant.EnvironmentID).Name
+		for _, r := range harness.ScoreRows(t, tenant) {
+			if (r.Source == "end_user" || r.Source == "api") && r.AuthorKey == c.user {
+				want[name]++
+			}
+		}
+	}
+	harness.Equal(t, "environments with scores of the user", len(want), 3)
+	harness.Equal(t, "scores of the lookup", c.searchedScores(t), want)
+}
+
 // view reads the list, the history of every trace and the summary of an environment.
 func (c *scoreErasure) view(t *testing.T, cred harness.Credential, tenant harness.Tenant) scoreView {
 	t.Helper()
@@ -178,7 +238,7 @@ func (c *scoreErasure) kept(t *testing.T, tenant harness.Tenant) []string {
 func (c *scoreErasure) assertHidden(t *testing.T) {
 	t.Helper()
 	var kept []string
-	for _, tenant := range []harness.Tenant{c.prod, c.staging} {
+	for _, tenant := range c.environments() {
 		want := c.kept(t, tenant)
 		kept = append(kept, want...)
 		v := c.view(t, c.owner, tenant)
@@ -197,7 +257,7 @@ func (c *scoreErasure) assertHidden(t *testing.T) {
 	harness.Equal(t, "scores exported", exported, kept)
 	csv := string(harness.Get(t, c.s, c.owner, harness.ProjectsPath+"/"+c.prod.ProjectID+"/export?format=csv&type=scores").
 		RequireStatus(t, http.StatusOK).Body)
-	for _, tenant := range []harness.Tenant{c.prod, c.staging} {
+	for _, tenant := range c.environments() {
 		for _, r := range harness.Select(harness.ScoreRows(t, tenant), c.goes) {
 			if strings.Contains(csv, r.ID) {
 				t.Errorf("the CSV export holds the hidden score %s of trace %s", r.ID, r.TraceID)
@@ -243,28 +303,31 @@ func (c *scoreErasure) tracesLeft(t *testing.T, traces ...string) []string {
 func (f *eraseSuite) scoreErasure(t *testing.T) {
 	c := f.newScoreErasure(t)
 	c.seed(t)
-	rows := [][]harness.ScoreRow{harness.ScoreRows(t, c.prod), harness.ScoreRows(t, c.staging)}
-	views := []scoreView{c.view(t, c.owner, c.prod), c.view(t, c.owner, c.staging)}
+	rows := c.projectRows(t)
+	views := c.projectViews(t)
 	neighbours := c.neighbourRows(t)
 	bOwner := f.w.B.As(harness.RoleOwner)
 	bView := c.view(t, bOwner, f.w.B.Tenant)
 	// every row is shown before the erasure, so the hiding below is not vacuous
-	harness.Equal(t, "shown before", len(views[0].shown())+len(views[1].shown()), len(rows[0])+len(rows[1]))
+	harness.Equal(t, "shown before", len(views[0].shown())+len(views[1].shown())+len(views[2].shown()),
+		len(rows[0])+len(rows[1])+len(rows[2]))
+	c.assertSearch(t)
 
 	c.act(t, c.owner, c.prod.ProjectID, "erase", c.user).RequireStatus(t, http.StatusOK)
 	c.assertHidden(t)
 	c.assertRefused(t)
+	harness.Equal(t, "scores of the lookup while pending", c.searchedScores(t), map[string]int{})
 	second := c.neighbours[0]
 	secondView := c.view(t, c.owner, second)
 	harness.Equal(t, "second project of the organization while pending", len(secondView.shown()), len(harness.ScoreRows(t, second)))
 	harness.Equal(t, "its export while pending", len(harness.Select(harness.ExportLines(t, c.s, c.owner, second.ProjectID),
 		func(l harness.ExportLine) bool { return l.Type == "score" })), len(harness.ScoreRows(t, second)))
-	harness.Equal(t, "rows while pending", [][]harness.ScoreRow{harness.ScoreRows(t, c.prod), harness.ScoreRows(t, c.staging)}, rows)
+	harness.Equal(t, "rows while pending", c.projectRows(t), rows)
 	harness.Equal(t, "other organization while pending", c.view(t, bOwner, f.w.B.Tenant), bView)
 
 	c.act(t, c.owner, c.prod.ProjectID, "erase/cancel", c.user).RequireStatus(t, http.StatusOK)
-	harness.Equal(t, "reads after the cancel", []scoreView{c.view(t, c.owner, c.prod), c.view(t, c.owner, c.staging)}, views)
-	harness.Equal(t, "rows after the cancel", [][]harness.ScoreRow{harness.ScoreRows(t, c.prod), harness.ScoreRows(t, c.staging)}, rows)
+	harness.Equal(t, "reads after the cancel", c.projectViews(t), views)
+	harness.Equal(t, "rows after the cancel", c.projectRows(t), rows)
 
 	c.eraseForGood(t)
 	harness.Equal(t, "neighbours", c.neighbourRows(t), neighbours)
@@ -283,7 +346,7 @@ func (c *scoreErasure) eraseForGood(t *testing.T) {
 	c.assertHidden(t)
 
 	going, staying := 0, map[string][]harness.ScoreRow{}
-	for _, tenant := range []harness.Tenant{c.prod, c.staging} {
+	for _, tenant := range c.environments() {
 		for _, r := range harness.ScoreRows(t, tenant) {
 			if c.goes(r) {
 				going++
@@ -295,13 +358,24 @@ func (c *scoreErasure) eraseForGood(t *testing.T) {
 	ageErasures(t, c.prod.TenantID, c.user)
 	harness.RunTaskUntil(t, c.s, harness.TaskPurgeSweep, func() bool { return erasuresDone(t, c.prod.TenantID) >= 1 }, 0)
 
-	for _, tenant := range []harness.Tenant{c.prod, c.staging} {
+	for _, tenant := range c.environments() {
 		harness.Equal(t, "rows left", harness.ScoreRows(t, tenant), staying[tenant.EnvironmentID])
 	}
 	harness.Equal(t, "tables that still hold a trace of the user",
 		c.tracesLeft(t, harness.TraceOf(scoredUserTrace), harness.TraceOf(scoredOnlyTrace), harness.TraceOf(scoredLateTrace)), []string(nil))
+	c.assertAcceptedAgain(t, c.prod, c.user)
 	harness.Equal(t, "scores in the counts of the request", harness.One[int](t,
 		`select coalesce((counts ->> 'scores')::int, -1) from end_user_erasure where tenant_id = $1 and status = 'done'`, c.prod.TenantID), going)
+}
+
+// assertAcceptedAgain checks that, once the erasure is done, new scores by the author are taken and shown.
+func (c *scoreErasure) assertAcceptedAgain(t *testing.T, tenant harness.Tenant, user string) {
+	t.Helper()
+	before := len(harness.ListScores(t, c.s, c.owner, tenant))
+	harness.SendScores(t, c.s, tenant.Secret,
+		endUserScore(scoredOtherTrace, "after", user, 0.5),
+		apiScore(scoredOtherTrace, "after", user, 0.5))
+	harness.Equal(t, "listed after the erasure", len(harness.ListScores(t, c.s, c.owner, tenant)), before+2)
 }
 
 func (f *eraseSuite) authorOnly(t *testing.T) {
@@ -322,4 +396,6 @@ func (f *eraseSuite) authorOnly(t *testing.T) {
 	ageErasures(t, tenant.TenantID, "")
 	harness.RunTaskUntil(t, f.s, harness.TaskPurgeSweep, func() bool { return erasuresDone(t, tenant.TenantID) == 2 }, 0)
 	harness.Equal(t, "rows", len(harness.ScoreRows(t, tenant)), 0)
+	harness.SendScores(t, f.s, tenant.Secret, endUserScore(21, "rating", user, 1), apiScore(22, "quality", byAPI, 1))
+	harness.Equal(t, "listed after the erasure", len(harness.ListScores(t, f.s, cred, tenant)), 2)
 }
