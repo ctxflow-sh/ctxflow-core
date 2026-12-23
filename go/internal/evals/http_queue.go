@@ -125,12 +125,14 @@ type TurnSelectionBody struct {
 	TraceIDs      []string                `json:"traceIds,omitempty" minItems:"1" maxItems:"500"`
 	Traces        *TraceFilterBody        `json:"traces,omitempty"`
 	Conversations *ConversationFilterBody `json:"conversations,omitempty"`
-	// Cursor is the nextCursor of the previous request with the same filter; only with traces or conversations.
+	// ConversationRef adds every turn of one conversation.
+	ConversationRef string `json:"conversationRef,omitempty" maxLength:"200"`
+	// Cursor is the nextCursor of the previous request with the same selection; not with traceIds.
 	Cursor string `json:"cursor,omitempty" maxLength:"2048"`
 }
 
 func (b TurnSelectionBody) selection() Selection {
-	out := Selection{TraceIDs: b.TraceIDs, Cursor: b.Cursor}
+	out := Selection{TraceIDs: b.TraceIDs, ConversationRef: b.ConversationRef, Cursor: b.Cursor}
 	if b.Traces != nil {
 		out.Traces = b.Traces.query()
 	}
@@ -217,6 +219,8 @@ type (
 		Body struct {
 			// Item is null when the queue has no turn free for the caller.
 			Item api.Nullable[QueueItemBody] `json:"item"`
+			// Conversation is the one of item, all its free turns reserved; null when item is null.
+			Conversation api.Nullable[QueueConversationBody] `json:"conversation"`
 		}
 	}
 	completedOutput struct {
@@ -249,6 +253,7 @@ func RegisterQueues(a *api.API, s *QueueService) {
 	registerQueueDelete(a, s)
 	registerQueueItems(a, s)
 	registerQueueWork(a, s)
+	registerQueueConversations(a, s)
 }
 
 func registerQueueChanges(a *api.API, s *QueueService) {
@@ -346,19 +351,20 @@ func itemAnswer(environmentID string) func(ItemView, error) (*itemOutput, error)
 const reservationErrors = " 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation."
 
 func registerQueueWork(a *api.API, s *QueueService) {
-	api.Register(a, queueOperation("takeNextAnnotationQueueItem", http.MethodPost, queueRoute+"/next", "Take the next turn of a queue",
-		"Reserves a turn for 10 minutes: the ones assigned to the caller first, then the unassigned ones, oldest first. "+
-			"An assignee who can no longer annotate counts as none. A "+
-			"caller who holds one gets it again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` for an archived queue.",
+	api.Register(a, queueOperation("takeNextAnnotationQueueItem", http.MethodPost, queueRoute+"/next", "Take the next conversation of a queue",
+		"Reserves for 10 minutes the free turns of one conversation: one with turns assigned to the caller first, then "+
+			"unassigned, oldest first; never one where another person holds a turn. An assignee who can no longer annotate "+
+			"counts as none. A caller who holds one gets it again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` for an archived queue.",
 		apierr.Forbidden, apierr.Conflict),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *QueuePath) (*nextOutput, error) {
-			item, err := s.Next(ctx, tenant.From(t), in.ref())
+			next, err := s.Next(ctx, tenant.From(t), in.ref())
 			if err != nil {
 				return nil, err
 			}
 			out := &nextOutput{}
-			if item != nil {
-				out.Body.Item = api.Some(toItemBody(in.EnvironmentID, *item))
+			if next != nil {
+				out.Body.Item = api.Some(toItemBody(in.EnvironmentID, next.Item))
+				out.Body.Conversation = api.Some(toConversationBody(in.EnvironmentID, next.Conversation))
 			}
 			return out, nil
 		})
