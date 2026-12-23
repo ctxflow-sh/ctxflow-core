@@ -12,12 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // The fixture goes through the same path as a request to `/v1/traces`: decode and ingest, with the text and projection
@@ -162,7 +164,27 @@ func (m *remapper) remapSpan(span ingest.Span) (ingest.Span, error) {
 		events[i] = e
 	}
 	span.Events = events
-	return span, nil
+	span.Attributes, err = m.movedAttributes(span.Attributes)
+	return span, err
+}
+
+// movedAttributes is the attributes with the times they carry moved like the span times.
+func (m *remapper) movedAttributes(attributes []ingest.KeyValue) ([]ingest.KeyValue, error) {
+	out := slices.Clone(attributes)
+	for i, kv := range out {
+		if kv.Key != semconv.SourceModifiedAt || kv.Value == nil || kv.Value.String == nil {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, *kv.Value.String)
+		if err != nil {
+			return nil, fmt.Errorf("demo sample: time %q: %w", *kv.Value.String, err)
+		}
+		moved := at.Add(time.Duration(m.shift)).UTC().Format(time.RFC3339)
+		value := *kv.Value
+		value.String = &moved
+		out[i].Value = &value
+	}
+	return out, nil
 }
 
 // remapSample is the fixture with new ids and its times moved by a whole number of days, so that the last span ends

@@ -17,6 +17,7 @@ import KpiStrip from "@/components/views/KpiStrip.vue";
 import KpiTile from "@/components/views/KpiTile.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
+import SelectionSteps from "@/components/views/SelectionSteps.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
 import {
@@ -33,15 +34,26 @@ import type {
   AnalyticsMetricResultBody as MetricResult,
   AnalyticsOmissionSummaryBody as OmissionSummary,
   AnalyticsDeliveredBody as Delivered,
+  AnalyticsSelectionStepsBody as Selections,
   AnalyticsEnvironmentCapabilitiesBody as EnvironmentCapabilities,
 } from "@/generated/api/types.gen";
 
-const emit = defineEmits<{ retryCounts: [] }>();
+const emit = defineEmits<{
+  retryCounts: [];
+  newerSteps: [];
+  olderSteps: [];
+}>();
 const props = defineProps<{
   metrics: EnvironmentMetrics;
   omissions: OmissionSummary;
   /** Items (chunks and records) given to the model in the range. */
   delivered: Delivered;
+  /** One page of what the steps between the search and the model left out. */
+  selections: Selections;
+  /** A page of steps above the shown one exists. */
+  hasNewerSteps?: boolean;
+  /** The page is reading. */
+  busy?: boolean;
   /**
    * Signals of the environment. With it, the items that miss a signal fold into one line per
    * signal (unless the whole part is unavailable, which keeps the full cards).
@@ -313,7 +325,8 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
             <template #info>
               <p>
                 Items (chunks and records) that a retrieval or tool call of the
-                turn gave to the model, counted once per turn. It says what the
+                turn gave to the model, counted once per turn. An item that a
+                later step of the turn left out is not counted. It says what the
                 model was given, not what it did with it.
               </p>
               <p class="text-xs text-muted-foreground">
@@ -416,6 +429,14 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
             </ul>
           </Panel>
         </div>
+        <SelectionSteps
+          class="border-b border-border"
+          :data="selections"
+          :has-newer="hasNewerSteps"
+          :busy="busy"
+          @newer="emit('newerSteps')"
+          @older="emit('olderSteps')"
+        />
         <IssueRows
           v-if="kinds.length > 0"
           :kinds="kinds"

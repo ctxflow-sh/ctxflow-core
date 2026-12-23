@@ -41,7 +41,7 @@ var healthFigureIDs = []string{figStale, figMissingRetrieval, figNeverRetrieved,
 var healthFigureLabel = map[string]string{
 	figStale: "Stale context", figMissingRetrieval: "Missing retrieval", figNeverRetrieved: "Never retrieved",
 	figFailedTools: "Failed tools", figFailedRetrievals: "Failed retrieval calls", figContextDelivered: "Items per turn",
-	figIndexLag: "Index lag",
+	figIndexLag: "Lag from source change",
 }
 
 // figureRequires are the signals each figure needs: the first missing one that this version collects is its unlock.
