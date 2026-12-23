@@ -564,11 +564,13 @@ claim_keys as (
   union all
   select c.source_id, c.run_ref, c.upsert_id, 'label:' || c.version_label, false
   from completed c),
--- Two runs of a source, or of one of its versions, exist when the lowest and the highest run differ.
+-- Two runs of a source, or of one of its versions, exist when the lowest and the highest run differ. An upsert that
+-- can hold any version makes every run of its source a candidate: the run it is compared with may name one version.
 repeated as (
   select k.source_id, k.run_ref, k.upsert_id,
          (k.version_key is not null and min(k.run_ref) over per_version <> max(k.run_ref) over per_version)
-           or (k.any_version and min(k.run_ref) over per_source <> max(k.run_ref) over per_source) as again
+           or (bool_or(k.any_version) over per_source
+             and min(k.run_ref) over per_source <> max(k.run_ref) over per_source) as again
   from claim_keys k
   window per_source as (partition by k.source_id),
          per_version as (partition by k.source_id, k.version_key)),
@@ -659,24 +661,54 @@ moded as (
   select r.*, array[r.run_no, r.ref_no,
                     case r.id_mode when 'default' then 1 when 'deterministic' then 2 else 0 end] as run_mode
   from runs r),
--- The latest earlier run, of another run reference, with the same version: the same hash, or the same label when
--- either run has no hash.
-matched as (
-  select r.run_no, r.id_mode, r.last_at, r.ref_no, r.run_mode[3] as mode_code,
-         case when r.version_hash is null
-              then case when r.version_label is not null then max(r.run_mode) over by_label end
-              else greatest(max(r.run_mode) over by_hash,
-                     case when r.version_label is not null
-                          then max(r.run_mode) filter (where r.version_hash is null) over by_label end) end as previous
+-- The latest earlier run of another pipeline run, with the same version: the same hash, or the same label when
+-- either run has no hash. A window cannot skip the rows of the own pipeline run, so each run of a label also carries
+-- the latest earlier one that is not of its own pipeline run: when the latest earlier one is of the same pipeline run
+-- as the run that looks back, that one is taken. One pipeline run has several runs under a label only when it wrote
+-- several hashes for it, and their runs are next to each other or apart: each island of them shares the run before it.
+stepped as (
+  select r.*, lag(r.run_mode) over labelled as before,
+         lag(r.run_mode) over (partition by r.index_name, r.source_id, r.version_label, r.version_hash is null
+                               order by r.run_no) as before_unhashed
   from moded r
+  window labelled as (partition by r.index_name, r.source_id, r.version_label order by r.run_no)),
+islands as (
+  select s.*, count(*) filter (where s.before[2] is distinct from s.ref_no)
+                over (partition by s.index_name, s.source_id, s.version_label order by s.run_no) as island
+  from stepped s),
+-- Six places: the run (order, pipeline run, mode), then the latest earlier one of another pipeline run.
+chained as (
+  select i.*,
+         i.run_mode || coalesce(max(i.before) filter (where i.before[2] is distinct from i.ref_no) over one,
+                                array[null, null, null]::bigint[]) as any_run,
+         i.run_mode || coalesce(i.before_unhashed, array[null, null, null]::bigint[]) as unhashed_run
+  from islands i
+  window one as (partition by i.index_name, i.source_id, i.version_label, i.island)),
+looked as (
+  select r.run_no, r.id_mode, r.last_at, r.ref_no, r.version_hash, r.version_label, r.run_mode[3] as mode_code,
+         max(r.run_mode) over by_hash as of_hash,
+         max(r.any_run) over by_label as of_label,
+         max(r.unhashed_run) filter (where r.version_hash is null) over by_label as of_unhashed
+  from chained r
   window by_hash as (partition by r.index_name, r.source_id, r.version_hash order by r.run_no
                      range between unbounded preceding and 1 preceding),
          by_label as (partition by r.index_name, r.source_id, r.version_label order by r.run_no
                       range between unbounded preceding and 1 preceding)),
+matched as (
+  select l.run_no, l.id_mode, l.last_at, l.mode_code,
+         case when l.version_hash is null
+              then case when l.version_label is null then null
+                        when l.of_label[2] <> l.ref_no then l.of_label[1:3]
+                        when l.of_label[4] is not null then l.of_label[4:6] end
+              else greatest(l.of_hash,
+                     case when l.version_label is null then null
+                          when l.of_unhashed[2] <> l.ref_no then l.of_unhashed[1:3]
+                          when l.of_unhashed[4] is not null then l.of_unhashed[4:6] end) end as previous
+  from looked l),
 pairs as materialized (
   select m.run_no, m.previous[1] as previous_no, m.id_mode
   from matched m
-  where m.previous[3] = m.mode_code and m.previous[2] <> m.ref_no and m.last_at >= @from_at::timestamptz),
+  where m.previous[3] = m.mode_code and m.last_at >= @from_at::timestamptz),
 -- Each chunk of a run learns the runs that compare themselves with it.
 linked as (
   select x.run_no, x.chunk_id, x.text_hash,

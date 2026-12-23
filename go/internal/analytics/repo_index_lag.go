@@ -40,7 +40,7 @@ func loadIndexLag(ctx context.Context, tx db.TenantTx, env db.Environment, from,
 	for _, r := range rows {
 		switch r.Kind {
 		case historyWrite:
-			in.writes = append(in.writes, versionWrite{index: r.IndexName, run: r.RunRef, sourceID: r.SourceID, hash: r.VersionHash, label: r.VersionLabel, at: r.WrittenAt})
+			in.writes = append(in.writes, versionWrite{index: r.IndexName, run: r.RunRef, sourceID: r.SourceID, hash: r.VersionHash, label: r.VersionLabel, at: r.WrittenAt, seq: r.Seq})
 		case historyIndex:
 			in.indexFirst[r.IndexName] = r.WrittenAt
 		case historySource:
@@ -59,7 +59,7 @@ func loadIndexLag(ctx context.Context, tx db.TenantTx, env db.Environment, from,
 		return in, err
 	}
 	for _, p := range parses {
-		in.reads = append(in.reads, versionRead{sourceID: p.SourceID, hash: p.VersionHash, label: p.VersionLabel, modifiedAt: p.ModifiedAt, at: p.ReadAt})
+		in.reads = append(in.reads, versionRead{sourceID: p.SourceID, hash: p.VersionHash, label: p.VersionLabel, modifiedAt: p.ModifiedAt, at: p.ReadAt, lastAt: p.LastReadAt, seq: p.Seq})
 	}
 	return in, nil
 }

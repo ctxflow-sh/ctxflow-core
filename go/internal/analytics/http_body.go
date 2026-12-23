@@ -48,10 +48,10 @@ type IDStabilityRowBody struct {
 
 // IndexLagBody is the index lag: the two measures, never mixed.
 type IndexLagBody struct {
-	FromChange  FigureBody[LagStats] `json:"fromChange" doc:"From when the source changed (ctxflow.source_modified_at on its parse) to the first index write of the version."`
-	FromRead    FigureBody[LagStats] `json:"fromRead" doc:"Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. It does not say how long the source was out of date."`
+	FromChange  FigureBody[LagStats] `json:"fromChange" doc:"From when the source changed (ctxflow.source_modified_at on its parse) to the first index write of the version. A change belongs to the range by the end of the span of its first write."`
+	FromRead    FigureBody[LagStats] `json:"fromRead" doc:"Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. It does not say how long the source was out of date. A change belongs to the range by the end of the span of its first write."`
 	InitialLoad int                  `json:"initialLoad" doc:"Changes made before the first write of their index; not in fromChange."`
-	Pending     LagPending           `json:"pending"`
+	Pending     LagPending           `json:"pending" doc:"Versions read in the range (a parse belongs to it by its start) and not written."`
 }
 
 func indexLagBody(f Figure[IndexLag]) FigureBody[IndexLagBody] {
@@ -71,7 +71,7 @@ type IndexHealthBody struct {
 	AsOf          string                           `json:"asOf"`
 	Range         AppliedRange                     `json:"range"`
 	Coverage      CoverageSectionBody              `json:"coverage"`
-	IDStability   FigureBody[[]IDStabilityRowBody] `json:"idStability"`
+	IDStability   FigureBody[[]IDStabilityRowBody] `json:"idStability" doc:"Chunks that kept their id when a source version was re-ingested unchanged. A comparison needs the text hash of every chunk in both writes."`
 	Daily         FigureBody[DailyChanges]         `json:"daily"`
 	Lag           FigureBody[IndexLagBody]         `json:"lag"`
 }
