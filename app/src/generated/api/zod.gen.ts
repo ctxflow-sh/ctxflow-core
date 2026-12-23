@@ -200,6 +200,40 @@ export const zAnalyticsChainFreshness = z.object({
     unjudged: z.int()
 });
 
+export const zAnalyticsChatText = z.object({
+    bytes: z.int().nullable(),
+    cut: z.boolean(),
+    key: z.string().nullable(),
+    receivedAt: z.iso.datetime().nullable(),
+    state: z.enum([
+        'stored',
+        'truncated',
+        'expired',
+        'over_cap',
+        'not_received',
+        'not_shown',
+        'no_text'
+    ]),
+    text: z.string().nullable()
+});
+
+export const zAnalyticsChatChunk = z.object({
+    rank: z.int(),
+    score: z.number().nullable(),
+    sourceName: z.string(),
+    text: zAnalyticsChatText,
+    toolCallId: z.string()
+});
+
+export const zAnalyticsChatToolCall = z.object({
+    error: zAnalyticsChatText,
+    input: zAnalyticsChatText,
+    name: z.string(),
+    output: zAnalyticsChatText,
+    status: z.string().nullable(),
+    toolCallId: z.string()
+});
+
 export const zAnalyticsChunkWrites = z.object({
     deleted: z.int(),
     written: z.int()
@@ -1579,7 +1613,8 @@ export const zAnalyticsTextValue = z.object({
         'expired',
         'over_cap',
         'not_received',
-        'not_shown'
+        'not_shown',
+        'no_text'
     ]),
     text: z.string().nullable()
 });
@@ -1713,6 +1748,7 @@ export const zAnalyticsTurnText = z.object({
     prompt: zAnalyticsTextValue,
     retentionDays: z.int(),
     storeText: z.boolean(),
+    thinking: zAnalyticsTextValue,
     toolCalls: z.array(zAnalyticsToolCallText),
     toolCallsTruncated: z.boolean()
 });
@@ -3660,6 +3696,39 @@ export const zScoreBody = z.object({
     ])
 });
 
+export const zAnalyticsChatTurn = z.object({
+    answer: zAnalyticsChatText,
+    chunks: z.array(zAnalyticsChatChunk),
+    chunksTruncated: z.boolean(),
+    endedAt: z.iso.datetime().nullable(),
+    model: z.string().nullable(),
+    question: zAnalyticsChatText,
+    scores: z.array(zScoreBody),
+    scoresTruncated: z.boolean(),
+    seq: z.int(),
+    startedAt: z.iso.datetime().nullable(),
+    status: z.string().nullable(),
+    thinking: zAnalyticsChatText,
+    toolCalls: z.array(zAnalyticsChatToolCall),
+    toolCallsTruncated: z.boolean(),
+    traceId: z.string(),
+    traceRef: z.string(),
+    turnRef: z.string()
+});
+
+export const zAnalyticsChatBody = z.object({
+    agent: zAnalyticsAgentRef.nullable(),
+    conversationRef: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
+    prevCursor: z.string().min(1).nullable(),
+    principalRef: z.string().nullable(),
+    retentionDays: z.int(),
+    storeText: z.boolean(),
+    title: z.string().nullable(),
+    turnCount: z.int(),
+    turns: z.array(zAnalyticsChatTurn)
+});
+
 export const zCompletedOutputBody = z.object({
     commentDropped: z.boolean(),
     item: zEvalsQueueItemBody,
@@ -4510,6 +4579,21 @@ export const zVerifyEvidenceChainPath = z.object({
 });
 
 export const zVerifyEvidenceChainResponse = zLedgerVerifyBody;
+
+export const zGetChatPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetChatQuery = z.object({
+    conversationRef: z.string().min(1).max(128).optional(),
+    turnRef: z.string().min(1).max(128).optional(),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+    limit: z.int().gte(1).lte(50).optional().default(20),
+    cursor: z.string().min(1).max(232).optional(),
+    ownScores: z.boolean().optional()
+});
+
+export const zGetChatResponse = zAnalyticsChatBody;
 
 export const zListConversationsPath = z.object({
     environmentId: z.string().min(1)

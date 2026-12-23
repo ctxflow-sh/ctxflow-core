@@ -57,7 +57,8 @@ func turnOfKey(traces map[string]*DetailTrace, key evals.TurnKey) (TurnView, boo
 // partOf is a shown text as a judge takes it: whole, or why it is missing.
 func partOf(v TextValue) evals.Part {
 	switch {
-	case v.State == "stored" && v.Text != nil:
+	// An answer with no text for the person is judged as the empty one it is.
+	case (v.State == "stored" || v.State == stateNoText) && v.Text != nil:
 		return evals.Part{Text: *v.Text}
 	case v.State == "expired":
 		return evals.Part{Missing: evals.SkipTextExpired}

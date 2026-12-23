@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -25,6 +26,8 @@ const (
 	maxResponseTextBytes = 2 * 1024 * 1024
 	// maxValueBytes is the largest value one row holds (the per-attribute cap of ingestion).
 	maxValueBytes = 64 * 1024
+	// reasoningKey is the attribute that holds the reasoning alone, as plain text.
+	reasoningKey = "ai.response.reasoning"
 )
 
 var (
@@ -42,7 +45,7 @@ func itemContentKeys(rank int) []string {
 
 // TextValue is one text of a turn with its state.
 type TextValue struct {
-	State      string  `json:"state" enum:"stored,truncated,expired,over_cap,not_received,not_shown"`
+	State      string  `json:"state" enum:"stored,truncated,expired,over_cap,not_received,not_shown,no_text"`
 	Text       *string `json:"text" nullable:"true"`
 	Key        *string `json:"key" nullable:"true"`
 	Bytes      *int32  `json:"bytes" nullable:"true"`
@@ -70,6 +73,7 @@ type TurnText struct {
 	RetentionDays      int            `json:"retentionDays"`
 	Prompt             TextValue      `json:"prompt"`
 	Answer             TextValue      `json:"answer"`
+	Thinking           TextValue      `json:"thinking"`
 	ToolCalls          []ToolCallText `json:"toolCalls"`
 	ToolCallsTruncated bool           `json:"toolCallsTruncated"`
 }
@@ -78,6 +82,7 @@ type TurnText struct {
 type textRow struct {
 	ID          int64
 	Seq         int64
+	TraceID     string
 	SpanID      string
 	Key         string
 	Bytes       int32
@@ -226,7 +231,7 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 		base.Text = &text
 		base.State = "stored"
 		if r.Truncated {
-			base.State = "truncated"
+			base.State = stateTruncated
 		}
 		return base
 	}
@@ -239,4 +244,84 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 		base.State = "over_cap"
 	}
 	return base
+}
+
+// shownTexts is the values read for a response, by row id, and the rows they were asked for.
+type shownTexts struct {
+	values  map[int64]string
+	fetched map[int64]bool
+}
+
+func (s shownTexts) text(f found) TextValue { return textView(f, s.values, s.fetched) }
+
+// question is the text of a question, read out of the messages that hold it.
+func (s shownTexts) question(f found) TextValue { return plainText(s.text(f), messageValue.question) }
+
+// answer is the text of an answer, read out of the messages that hold it. Messages with no text for the person are an
+// empty answer that says so.
+func (s shownTexts) answer(f found) TextValue {
+	out := plainText(s.text(f), messageValue.answer)
+	if out.Text != nil && *out.Text == "" && out.State == "stored" {
+		out.State = stateNoText
+	}
+	return out
+}
+
+func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
+	if v.Text != nil {
+		text := readRole(*v.Key, *v.Text, v.State == stateTruncated, role)
+		v.Text = &text
+	}
+	return v
+}
+
+// thinking is the reasoning the messages of these rows hold, each part once: not_received when they hold none, and
+// not_shown when a row that can hold some was left unread.
+func (s shownTexts) thinking(rows []*textRow) TextValue {
+	out := reasoning{value: TextValue{State: "not_received"}, seen: map[string]bool{}}
+	for _, r := range rows {
+		out.add(s.text(found{row: r}))
+	}
+	if len(out.parts) == 0 {
+		return out.value
+	}
+	text := strings.Join(out.parts, "\n\n")
+	size := wire.Int32(len(text))
+	out.value.Text, out.value.Bytes = &text, &size
+	return out.value
+}
+
+// reasoning gathers the thinking of a turn from the texts that can hold it; value is that of the first that does.
+type reasoning struct {
+	value TextValue
+	parts []string
+	seen  map[string]bool
+}
+
+func (r *reasoning) add(v TextValue) {
+	if v.Text == nil {
+		if v.State == "not_shown" && len(r.parts) == 0 {
+			r.value.State = v.State
+		}
+		return
+	}
+	var parts []string
+	if *v.Key == reasoningKey {
+		add(&parts, *v.Text)
+	} else if messages, ok := readMessageValue(*v.Key, *v.Text, v.State == stateTruncated); ok {
+		parts = messages.thinking()
+	}
+	for _, part := range parts {
+		if r.seen[part] {
+			continue
+		}
+		r.seen[part] = true
+		if len(r.parts) == 0 {
+			r.value = v
+		}
+		if v.State == stateTruncated {
+			r.value.State = v.State
+		}
+		r.parts = append(r.parts, part)
+	}
 }

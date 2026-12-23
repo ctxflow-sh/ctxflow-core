@@ -1308,6 +1308,296 @@
         ],
         "type": "object"
       },
+      "AnalyticsChatBody": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsAgentRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conversationRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nextCursor": {
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prevCursor": {
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "principalRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retentionDays": {
+            "type": "integer"
+          },
+          "storeText": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnCount": {
+            "type": "integer"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsChatTurn"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent",
+          "conversationRef",
+          "title",
+          "principalRef",
+          "turnCount",
+          "storeText",
+          "retentionDays",
+          "turns",
+          "prevCursor",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "AnalyticsChatChunk": {
+        "properties": {
+          "rank": {
+            "type": "integer"
+          },
+          "score": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "sourceName": {
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/AnalyticsChatText"
+          },
+          "toolCallId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "toolCallId",
+          "rank",
+          "sourceName",
+          "score",
+          "text"
+        ],
+        "type": "object"
+      },
+      "AnalyticsChatText": {
+        "properties": {
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cut": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "stored",
+              "truncated",
+              "expired",
+              "over_cap",
+              "not_received",
+              "not_shown",
+              "no_text"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "cut",
+          "state",
+          "text",
+          "key",
+          "bytes",
+          "receivedAt"
+        ],
+        "type": "object"
+      },
+      "AnalyticsChatToolCall": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/AnalyticsChatText"
+          },
+          "input": {
+            "$ref": "#/components/schemas/AnalyticsChatText"
+          },
+          "name": {
+            "type": "string"
+          },
+          "output": {
+            "$ref": "#/components/schemas/AnalyticsChatText"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "toolCallId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "toolCallId",
+          "name",
+          "status",
+          "input",
+          "output",
+          "error"
+        ],
+        "type": "object"
+      },
+      "AnalyticsChatTurn": {
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/AnalyticsChatText"
+          },
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsChatChunk"
+            },
+            "type": "array"
+          },
+          "chunksTruncated": {
+            "type": "boolean"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "question": {
+            "$ref": "#/components/schemas/AnalyticsChatText"
+          },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreBody"
+            },
+            "type": "array"
+          },
+          "scoresTruncated": {
+            "type": "boolean"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "thinking": {
+            "$ref": "#/components/schemas/AnalyticsChatText"
+          },
+          "toolCalls": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsChatToolCall"
+            },
+            "type": "array"
+          },
+          "toolCallsTruncated": {
+            "type": "boolean"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "traceRef": {
+            "type": "string"
+          },
+          "turnRef": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "turnRef",
+          "traceId",
+          "traceRef",
+          "seq",
+          "startedAt",
+          "endedAt",
+          "status",
+          "model",
+          "question",
+          "answer",
+          "thinking",
+          "toolCalls",
+          "toolCallsTruncated",
+          "chunks",
+          "chunksTruncated",
+          "scores",
+          "scoresTruncated"
+        ],
+        "type": "object"
+      },
       "AnalyticsChunkWrites": {
         "properties": {
           "deleted": {
@@ -8089,7 +8379,8 @@
               "expired",
               "over_cap",
               "not_received",
-              "not_shown"
+              "not_shown",
+              "no_text"
             ],
             "type": "string"
           },
@@ -8848,6 +9139,9 @@
           "storeText": {
             "type": "boolean"
           },
+          "thinking": {
+            "$ref": "#/components/schemas/AnalyticsTextValue"
+          },
           "toolCalls": {
             "items": {
               "$ref": "#/components/schemas/AnalyticsToolCallText"
@@ -8863,6 +9157,7 @@
           "retentionDays",
           "prompt",
           "answer",
+          "thinking",
           "toolCalls",
           "toolCallsTruncated"
         ],
@@ -22816,6 +23111,243 @@
         "x-permission": {
           "environment": [
             "update"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/chat": {
+      "get": {
+        "description": "The turns of a conversation, oldest first, each with its question, answer and thinking as plain text, its tool calls, the chunks its retrievals gave the model and its current scores; the texts are untrusted content. Give exactly one of `conversationRef`, `turnRef` or `traceId`; a turn without a conversation is a chat of one turn. Without `cursor` the page starts at the named turn, or at the first one. A page may hold fewer turns than `limit` when its texts are large. Long texts are cut (`cut`); `getTurnText` has them whole.",
+        "operationId": "getChat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "conversationRef",
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opens the chat of the turn at that turn.",
+            "explode": false,
+            "in": "query",
+            "name": "turnRef",
+            "schema": {
+              "description": "Opens the chat of the turn at that turn.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opens the chat of the first turn of the trace at that turn.",
+            "explode": false,
+            "in": "query",
+            "name": "traceId",
+            "schema": {
+              "description": "Opens the chat of the first turn of the trace at that turn.",
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A prevCursor or nextCursor of the same chat.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "A prevCursor or nextCursor of the same chat.",
+              "maxLength": 232,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Send only the scores the person who asks gave: none for a service key. Accepts true or false.",
+            "explode": false,
+            "in": "query",
+            "name": "ownScores",
+            "schema": {
+              "description": "Send only the scores the person who asks gave: none for a service key. Accepts true or false.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsChatBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "A conversation as a chat",
+        "tags": [
+          "Conversations"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "read"
           ]
         },
         "x-scope": "project",

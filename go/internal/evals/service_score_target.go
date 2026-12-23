@@ -3,9 +3,11 @@ package evals
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -21,35 +23,62 @@ const (
 // TraceScores is the current scores of one trace, newest first, as a reader of the environment may see them, in the
 // transaction of the caller. A trace with a pending erasure has none.
 func (s *Service) TraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string) (scoring.List, error) {
-	out := scoring.List{Items: []scoring.ScoreBody{}}
-	hidden, err := hiddenTraces(ctx, tx, env, []string{traceID})
-	if err != nil || len(hidden) > 0 {
-		return out, err
+	lists, err := s.TracesScores(ctx, tx, env, []string{traceID}, nil)
+	return lists[traceID], err
+}
+
+// TracesScores is TraceScores of each of these traces, by trace id. Every trace given has a list. With byPerson, only
+// the scores that user gave.
+func (s *Service) TracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string) (map[string]scoring.List, error) {
+	out := make(map[string]scoring.List, len(traceIDs))
+	for _, id := range traceIDs {
+		out[id] = scoring.List{Items: []scoring.ScoreBody{}}
 	}
-	rows, truncated, err := newestTraceScores(ctx, tx, env, traceID, maxTraceScores, maxTraceScoreText)
-	if err != nil || len(rows) == 0 {
-		return out, err
-	}
-	out.Truncated = truncated
-	settings, err := loadSettings(ctx, tx, env.TenantID, env.ProjectID)
+	hidden, err := hiddenTraces(ctx, tx, env, traceIDs)
 	if err != nil {
 		return out, err
+	}
+	visibleIDs := slices.DeleteFunc(slices.Clone(traceIDs), func(id string) bool { return slices.Contains(hidden, id) })
+	if len(visibleIDs) == 0 {
+		return out, nil
+	}
+	found, err := newestTraceScores(ctx, tx, env, visibleIDs, byPerson, maxTraceScores, maxTraceScoreText)
+	if err != nil || len(found) == 0 {
+		return out, err
+	}
+	views, err := scoreViews(ctx, tx, env, found)
+	if err != nil {
+		return out, err
+	}
+	for _, v := range views {
+		id := ptrx.Or(v.Score.TraceID)
+		list := out[id]
+		list.Items = append(list.Items, toScoreBody(v))
+		list.Truncated = found[id].truncated
+		out[id] = list
+	}
+	return out, nil
+}
+
+// scoreViews is the scores found as a reader sees them, with their fields and authors, trace by trace.
+func scoreViews(ctx context.Context, tx db.TenantTx, env db.Environment, found map[string]tracedScores) ([]ScoreView, error) {
+	settings, err := loadSettings(ctx, tx, env.TenantID, env.ProjectID)
+	if err != nil {
+		return nil, err
 	}
 	fields, err := loadFields(ctx, tx, env.TenantID, env.ProjectID)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
-	views := slicesx.Map(rows, func(row Score) ScoreView {
-		return ScoreView{
-			Score: visible(row, settings.TextAfter), Field: fields.byID[row.ConfigID],
-			TextExpired: textExpired(row, settings.TextAfter),
+	var views []ScoreView
+	for _, t := range found {
+		for _, row := range t.scores {
+			views = append(views, ScoreView{
+				Score: visible(row, settings.TextAfter), Field: fields.byID[row.ConfigID], TextExpired: textExpired(row, settings.TextAfter),
+			})
 		}
-	})
-	if err := nameAuthors(ctx, tx, env.TenantID, views); err != nil {
-		return out, err
 	}
-	out.Items = slicesx.Map(views, toScoreBody)
-	return out, nil
+	return views, nameAuthors(ctx, tx, env.TenantID, views)
 }
 
 // nameAuthors sets the name of the person behind each score of a person.

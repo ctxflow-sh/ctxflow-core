@@ -58,11 +58,14 @@ func invalid(field, message string) error {
 	return apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{field}, Message: message}})
 }
 
-// Reader is what the reads of traces, turns and conversations need from the scores. Both methods run in the
+// Reader is what the reads of traces, turns and conversations need from the scores. The methods run in the
 // transaction of the caller.
 type Reader interface {
 	// TraceScores is the current scores of one trace.
 	TraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string) (List, error)
+	// TracesScores is TraceScores of many traces, by trace id, in a number of reads that does not depend on them.
+	// With byPerson, only the scores that user gave: none for the empty id.
+	TracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string) (map[string]List, error)
 	// MatchingTraces is the ids of the traces that hold a score of the filter, among the given ones when among is not
 	// nil. It reads at most limit scores (0: all); complete is false when there are more, and then no ids are given.
 	MatchingTraces(ctx context.Context, tx db.TenantTx, env db.Environment, f Filter, among []string, limit int) (ids []string, complete bool, err error)

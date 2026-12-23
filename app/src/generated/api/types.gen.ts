@@ -266,6 +266,65 @@ export type AnalyticsChainGap = {
     stepId: string;
 };
 
+export type AnalyticsChatBody = {
+    agent: AnalyticsAgentRef | null;
+    conversationRef: string | null;
+    nextCursor: string | null;
+    prevCursor: string | null;
+    principalRef: string | null;
+    retentionDays: number;
+    storeText: boolean;
+    title: string | null;
+    turnCount: number;
+    turns: Array<AnalyticsChatTurn>;
+};
+
+export type AnalyticsChatChunk = {
+    rank: number;
+    score: number | null;
+    sourceName: string;
+    text: AnalyticsChatText;
+    toolCallId: string;
+};
+
+export type AnalyticsChatText = {
+    bytes: number | null;
+    cut: boolean;
+    key: string | null;
+    receivedAt: string | null;
+    state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text';
+    text: string | null;
+};
+
+export type AnalyticsChatToolCall = {
+    error: AnalyticsChatText;
+    input: AnalyticsChatText;
+    name: string;
+    output: AnalyticsChatText;
+    status: string | null;
+    toolCallId: string;
+};
+
+export type AnalyticsChatTurn = {
+    answer: AnalyticsChatText;
+    chunks: Array<AnalyticsChatChunk>;
+    chunksTruncated: boolean;
+    endedAt: string | null;
+    model: string | null;
+    question: AnalyticsChatText;
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
+    seq: number;
+    startedAt: string | null;
+    status: string | null;
+    thinking: AnalyticsChatText;
+    toolCalls: Array<AnalyticsChatToolCall>;
+    toolCallsTruncated: boolean;
+    traceId: string;
+    traceRef: string;
+    turnRef: string;
+};
+
 export type AnalyticsChunkWrites = {
     deleted: number;
     written: number;
@@ -1719,7 +1778,7 @@ export type AnalyticsTextValue = {
     bytes: number | null;
     key: string | null;
     receivedAt: string | null;
-    state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown';
+    state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text';
     text: string | null;
 };
 
@@ -1870,6 +1929,7 @@ export type AnalyticsTurnText = {
     prompt: AnalyticsTextValue;
     retentionDays: number;
     storeText: boolean;
+    thinking: AnalyticsTextValue;
     toolCalls: Array<AnalyticsToolCallText>;
     toolCallsTruncated: boolean;
 };
@@ -4986,6 +5046,40 @@ export type VerifyEvidenceChainResponses = {
 };
 
 export type VerifyEvidenceChainResponse = VerifyEvidenceChainResponses[keyof VerifyEvidenceChainResponses];
+
+export type GetChatData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        conversationRef?: string;
+        turnRef?: string;
+        traceId?: string;
+        limit?: number;
+        cursor?: string;
+        ownScores?: boolean;
+    };
+    url: '/environments/{environmentId}/chat';
+};
+
+export type GetChatErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetChatError = GetChatErrors[keyof GetChatErrors];
+
+export type GetChatResponses = {
+    200: AnalyticsChatBody;
+};
+
+export type GetChatResponse = GetChatResponses[keyof GetChatResponses];
 
 export type ListConversationsData = {
     body?: never;

@@ -11,35 +11,37 @@ import (
 )
 
 const latestTraceScores = `-- name: LatestTraceScores :many
-WITH newest AS (
-    SELECT sc.id, sc.created_at, coalesce(octet_length(sc.comment), 0) + coalesce(octet_length(sc.value_text), 0) AS text_bytes
-    FROM score sc
-    WHERE sc.tenant_id = $2 AND sc.project_id = $3 AND sc.environment_id = $4
-      AND sc.trace_id = $5::text AND sc.superseded_at IS NULL AND sc.created_at >= $6
-      AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($7::text[]))
-    ORDER BY sc.created_at DESC, sc.id DESC
-    LIMIT $8::int
-), sized AS (
+SELECT score.id, score.tenant_id, score.project_id, score.environment_id, score.config_id, score.trace_id, score.conversation_ref, score.span_id, score.item_ref, score.value_num, score.value_text, score.source, score.author_key, score.evaluator_run_id, score.comment, score.text_expired_at, score.created_at, score.superseded_at, sized.found
+FROM unnest($1::text[]) AS w(trace_id)
+CROSS JOIN LATERAL (
     SELECT n.id, count(*) OVER () AS found,
            sum(n.text_bytes) OVER (ORDER BY n.created_at DESC, n.id DESC) - n.text_bytes AS bytes_before
-    FROM newest n
-)
-SELECT score.id, score.tenant_id, score.project_id, score.environment_id, score.config_id, score.trace_id, score.conversation_ref, score.span_id, score.item_ref, score.value_num, score.value_text, score.source, score.author_key, score.evaluator_run_id, score.comment, score.text_expired_at, score.created_at, score.superseded_at, sized.found
-FROM sized
+    FROM (
+        SELECT sc.id, sc.created_at, coalesce(octet_length(sc.comment), 0) + coalesce(octet_length(sc.value_text), 0) AS text_bytes
+        FROM score sc
+        WHERE sc.tenant_id = $2 AND sc.project_id = $3 AND sc.environment_id = $4
+          AND sc.trace_id = w.trace_id AND sc.superseded_at IS NULL AND sc.created_at >= $5
+          AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($6::text[]))
+          AND ($7::text IS NULL OR (sc.source = 'human' AND sc.author_key = $7::text))
+        ORDER BY sc.created_at DESC, sc.id DESC
+        LIMIT $8::int
+    ) AS n
+) AS sized
 JOIN score ON score.id = sized.id
-WHERE sized.bytes_before < $1::bigint
-ORDER BY score.created_at DESC, score.id DESC
+WHERE sized.bytes_before < $9::bigint
+ORDER BY score.trace_id, score.created_at DESC, score.id DESC
 `
 
 type LatestTraceScoresParams struct {
-	MaxTextBytes  int64
+	TraceIds      []string
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	TraceID       string
 	CreatedFloor  time.Time
 	HiddenAuthors []string
+	ByPerson      *string
 	MaxRows       int32
+	MaxTextBytes  int64
 }
 
 type LatestTraceScoresRow struct {
@@ -47,18 +49,19 @@ type LatestTraceScoresRow struct {
 	Found int64
 }
 
-// The newest current scores of one trace (score_current_uq narrows to it), at most max_rows of them, and of those only
-// the ones before the text they hold reaches max_text_bytes; found counts them before that cut.
+// The newest current scores of each of some traces (score_current_uq narrows to them), at most max_rows of each, and of
+// those only the ones before the text they hold reaches max_text_bytes; found counts them before that cut.
 func (q *Queries) LatestTraceScores(ctx context.Context, arg LatestTraceScoresParams) ([]LatestTraceScoresRow, error) {
 	rows, err := q.db.Query(ctx, latestTraceScores,
-		arg.MaxTextBytes,
+		arg.TraceIds,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.TraceID,
 		arg.CreatedFloor,
 		arg.HiddenAuthors,
+		arg.ByPerson,
 		arg.MaxRows,
+		arg.MaxTextBytes,
 	)
 	if err != nil {
 		return nil, err

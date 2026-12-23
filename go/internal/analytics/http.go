@@ -186,6 +186,7 @@ func Register(a *api.API, svc *Service) {
 	registerPipelines(a, svc)
 	registerProvenance(a, svc)
 	registerTurns(a, svc)
+	registerChat(a, svc)
 	registerAppCalls(a, svc)
 	registerCatalog(a, svc)
 	registerActions(a, svc)
