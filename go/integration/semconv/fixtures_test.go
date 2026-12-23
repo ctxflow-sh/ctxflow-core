@@ -1,0 +1,574 @@
+//go:build integration
+
+package semconv
+
+import (
+	"bytes"
+	"encoding/json"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
+)
+
+// fixtureDir is where the captured exports of the instrumentation libraries are, relative to the repository root. Each
+// file is an OTLP/JSON ExportTraceServiceRequest with synthetic content: the fake model answers every call with 42
+// input, 17 output and 8 cache-read tokens.
+const fixtureDir = "go/integration/semconv/testdata/dialects/"
+
+const (
+	callTokensIn  = 42
+	callTokensOut = 17
+)
+
+// fixtureCase is what a user must see through the API after the fixture is ingested.
+type fixtureCase struct {
+	name string
+	file string
+	// llm is the number of model calls; every call has callTokensIn and callTokensOut tokens and the model "fake-model".
+	llm int
+	// cache is the cache-read tokens of each model call; nil when the case does not fix it.
+	cache *int
+	// turns is the number of turns of the trace (0: the case does not fix it).
+	turns int
+	// turnSpans are the span ids of the turns, when the case fixes which spans are the turns.
+	turnSpans []string
+	agent     string
+	// conversation and user are the values the fixture sends; noConversation says it sends none.
+	conversation   string
+	noConversation bool
+	user           string
+	// backend is the agent runtime the spans carry.
+	backend string
+	// tool is the tool call; callID, status, turnAdapter and toolAdapter are set when the case fixes them.
+	tool, callID, toolStatus string
+	turnAdapter, toolAdapter string
+	// items are the ids of the retrieved items, in order.
+	items []string
+	// text is true when the turn text must be stored and not empty, and emptyText when it must be empty.
+	text, emptyText bool
+	// contentKeys are the content attributes of the fixture that the ledger must not keep.
+	contentKeys []string
+	// structureOnly skips the turn checks: the case fixes only the model calls and the tool call.
+	structureOnly bool
+}
+
+// fixtureCases are F1-F15 of the compatibility spec, in order.
+func fixtureCases() []fixtureCase {
+	genaiContent := []string{"gen_ai.input.messages", "gen_ai.output.messages"}
+	toolContent := []string{"gen_ai.tool.call.arguments", "gen_ai.tool.call.result"}
+	return []fixtureCase{
+		{
+			name: "F1 OTel GenAI chat spans with content on the span", file: "otel-genai__openai-v2-2.4b0__chat-tool-experimental-span",
+			llm: 2, turns: 1, text: true, contentKeys: genaiContent,
+		},
+		{
+			name: "F2 OTel GenAI chat spans with content in logs: the text is empty", file: "otel-genai__openai-v2-2.4b0__chat-tool-experimental-event",
+			llm: 2, turns: 1, emptyText: true,
+		},
+		{
+			name: "F3 OpenInference LangChain agent with a retriever tool", file: "openinference__langchain-0.1.94__agent-retriever-tool",
+			llm: 2, cache: new(8), turns: 1, tool: "search_docs", toolAdapter: "openinference", backend: "langchain", text: true,
+			items:       []string{"3eacaa4e-6773-4711-b28b-fdd5970befa3", "05512aee-e5da-427c-ab6e-a4ba38d5405b"},
+			contentKeys: []string{"input.value", "output.value", "llm.input_messages.0.message.content"},
+		},
+		{
+			name: "F4 OpenLLMetry chat with a tool: the workflow is no agent turn", file: "openllmetry__traceloop-sdk-0.64.2__chat-tool",
+			llm: 2, cache: new(8), turns: 1, tool: "get_capital", text: true,
+			contentKeys: append([]string{"traceloop.entity.input", "traceloop.entity.output"}, genaiContent...),
+		},
+		{
+			name: "F5 Vercel AI SDK 6 experimental telemetry", file: "vercel-ai-sdk__ai-6.0.352__generate-text-tool-experimental-telemetry",
+			llm: 2, turns: 1, conversation: "session-1", user: "user-1", tool: "get_capital", callID: "call_fake_1", toolAdapter: "vercel-ai",
+			text: true, contentKeys: []string{"ai.prompt.messages", "ai.response.text", "ai.toolCall.args", "ai.toolCall.result"},
+		},
+		{
+			name: "F6 Vercel AI SDK 7 legacy integration", file: "vercel-ai-sdk__ai-7.1.18__generate-text-tool-legacy-integration",
+			llm: 2, turns: 1, conversation: "session-1", user: "user-1", tool: "get_capital", callID: "call_fake_1", toolAdapter: "vercel-ai",
+			text: true, contentKeys: []string{"ai.prompt.messages", "ai.response.text", "ai.toolCall.args", "ai.toolCall.result"},
+		},
+		{
+			name: "F7 Vercel AI SDK 7 modern: no conversation", file: "vercel-ai-sdk__ai-7.1.18__generate-text-tool-modern",
+			llm: 2, turns: 1, noConversation: true, tool: "get_capital", callID: "call_fake_1", toolAdapter: "otel-genai",
+			contentKeys: append(slices.Clone(genaiContent), toolContent...),
+		},
+		{
+			name: "F8 pydantic-ai agent with a tool", file: "pydantic-ai__pydantic-ai-default__agent-tool",
+			llm: 2, turns: 1, turnSpans: []string{"a3a01c6cdf27e1fb"}, agent: "qa_agent", conversation: "01a2a2ca-3bcd-75e2-bf86-fb51717cc795",
+			tool: "get_capital", callID: "call_fake_1", turnAdapter: "otel-genai", toolAdapter: "otel-genai",
+			contentKeys: append([]string{"pydantic_ai.all_messages", "final_result"}, append(slices.Clone(genaiContent), toolContent...)...),
+		},
+		{
+			name: "F9 MLflow autolog with a tool", file: "mlflow__mlflow-3.19.0__autolog-openai-tool",
+			llm: 2, turns: 1, turnSpans: []string{"e4d03c866e236733"}, agent: "qa_agent", tool: "get_capital",
+			turnAdapter: "mlflow", toolAdapter: "mlflow", text: true, contentKeys: []string{"mlflow.spanInputs", "mlflow.spanOutputs"},
+		},
+		{
+			name: "F10 Google ADK agent with a tool", file: "google-adk__google-adk-2.17.1__agent-tool",
+			llm: 2, turns: 1, turnSpans: []string{"fe0b0e1197439a77"}, agent: "qa_agent", conversation: "session-1", backend: "google-adk",
+			tool: "get_capital", callID: "call_fake_1", turnAdapter: "otel-genai", toolAdapter: "otel-genai",
+		},
+		{
+			name: "F11 Strands agent with a tool, content in span events", file: "strands__strands-agents-1.70.0__agent-tool-default",
+			llm: 2, cache: new(8), turns: 1, turnSpans: []string{"dd8d6c5f8fecb6a1"}, agent: "qa_agent", noConversation: true,
+			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
+		},
+		{
+			name: "F12 Strands agent with the latest GenAI conventions", file: "strands__strands-agents-1.70.0__agent-tool-genai-latest",
+			llm: 2, cache: new(8), turns: 1, turnSpans: []string{"e9e0ed50f9f2603c"}, agent: "qa_agent", noConversation: true,
+			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
+			contentKeys: append([]string{"gen_ai.system_instructions"}, toolContent...),
+		},
+		{
+			name: "F13 AgentCore shape: Strands with the AgentCore resource and a session id", file: "agentcore-shape__strands-agents-1.70.0__agent-tool-baggage",
+			llm: 2, cache: new(8), turns: 1, turnSpans: []string{"f1f555dc845d47cc"}, agent: "qa_agent", conversation: "sess-synthetic-1", backend: "agentcore",
+			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
+		},
+		{
+			name: "F14 Semantic Kernel function call: structure only", file: "semantic-kernel__semantic-kernel-1.48.0__function-call",
+			llm: 2, tool: "geo-get_capital", callID: "call_fake_1", structureOnly: true, contentKeys: toolContent,
+		},
+	}
+}
+
+// fxSpan is the part of an exported span that the test reads.
+type fxSpan struct {
+	SpanID string `json:"spanId"`
+}
+
+// fxScope, fxResource and fxExport keep every field of the fixture that the test does not read, so that a request that
+// carries only some of its spans is still the library's own output.
+type fxScope struct {
+	Scope json.RawMessage   `json:"scope,omitempty"`
+	Spans []json.RawMessage `json:"spans"`
+}
+
+type fxResource struct {
+	Resource   json.RawMessage `json:"resource,omitempty"`
+	ScopeSpans []fxScope       `json:"scopeSpans"`
+}
+
+type fxExport struct {
+	ResourceSpans []fxResource `json:"resourceSpans"`
+}
+
+// spanIDOf is the span id of an exported span.
+func spanIDOf(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	var s fxSpan
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatalf("decode span: %v", err)
+	}
+	return s.SpanID
+}
+
+// spanCount is the number of spans of an export.
+func (e fxExport) spanCount() int {
+	n := 0
+	for _, r := range e.ResourceSpans {
+		for _, sc := range r.ScopeSpans {
+			n += len(sc.Spans)
+		}
+	}
+	return n
+}
+
+// only keeps the spans for which keep is true, with the resource and scope entries that still hold a span.
+func (e fxExport) only(t *testing.T, keep func(id string) bool) fxExport {
+	t.Helper()
+	var out fxExport
+	for _, r := range e.ResourceSpans {
+		kept := fxResource{Resource: r.Resource}
+		for _, sc := range r.ScopeSpans {
+			scope := fxScope{Scope: sc.Scope}
+			for _, sp := range sc.Spans {
+				if keep(spanIDOf(t, sp)) {
+					scope.Spans = append(scope.Spans, sp)
+				}
+			}
+			if len(scope.Spans) > 0 {
+				kept.ScopeSpans = append(kept.ScopeSpans, scope)
+			}
+		}
+		if len(kept.ScopeSpans) > 0 {
+			out.ResourceSpans = append(out.ResourceSpans, kept)
+		}
+	}
+	return out
+}
+
+// fxTurn is a turn as the turn detail shows it (AnalyticsTurnDetailBody): the fields these cases read.
+type fxTurn struct {
+	Ref             string
+	TokensIn        *int
+	TokensOut       *int
+	ConversationKey *string
+	PrincipalRef    *string
+	Agent           *struct{ Name *string }
+	ToolCalls       []harness.ToolCall
+}
+
+// fxValue and fxText are the prompt and the answer of GET .../turns/{ref}/text.
+type fxValue struct {
+	State string
+	Text  *string
+}
+
+type fxText struct{ Prompt, Answer fxValue }
+
+// fxConversation is a conversation of the list (AnalyticsConversationSummaryBody).
+type fxConversation struct {
+	Key          string
+	PrincipalRef *string
+	TurnCount    int
+}
+
+// fxRun is a fixture that was ingested into a tenant of its own.
+type fxRun struct {
+	tenant  harness.Tenant
+	cookie  string
+	raw     []byte
+	export  fxExport
+	traceID string
+}
+
+func (r fxRun) cred() harness.Credential { return harness.Credential{Cookie: r.cookie} }
+
+// loadFixture reads the fixture of the case and seeds a tenant for it; nothing is sent yet.
+func loadFixture(t *testing.T, c fixtureCase) fxRun {
+	t.Helper()
+	raw := harness.ReadRepoFile(t, fixtureDir+c.file+".otlp.json")
+	run := fxRun{raw: raw}
+	if err := json.Unmarshal(raw, &run.export); err != nil {
+		t.Fatalf("decode fixture %s: %v", c.file, err)
+	}
+	run.tenant, run.cookie = harness.SeedOwnedTenant(t, "dialect-fixture")
+	return run
+}
+
+// send posts an export to /v1/traces and checks the answer: 200 with no partial success.
+func (f *dialectSuite) send(t *testing.T, run *fxRun, body fxExport) {
+	t.Helper()
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, run.tenant.Secret, body), harness.WireJSON)
+	run.traceID = harness.One[string](t, `select distinct trace_id from span where environment_id = $1`, run.tenant.EnvironmentID)
+}
+
+// turns reads the turns of the ingested trace, as the API shows them.
+func (f *dialectSuite) turns(t *testing.T, run fxRun) []fxTurn {
+	t.Helper()
+	return harness.TraceTurns[fxTurn](t, f.s, run.cred(), run.tenant, run.traceID)
+}
+
+func (f *dialectSuite) fixtureCases(t *testing.T) {
+	for _, c := range fixtureCases() {
+		t.Run(c.name, func(t *testing.T) { f.conforms(t, c) })
+	}
+}
+
+// conforms ingests the fixture of the case and checks what the spec fixes for it.
+func (f *dialectSuite) conforms(t *testing.T, c fixtureCase) {
+	run := loadFixture(t, c)
+	f.send(t, &run, run.export)
+	f.assertConformance(t, c, run)
+}
+
+// assertConformance checks the ledger, the span columns and the reads of an ingested fixture.
+func (f *dialectSuite) assertConformance(t *testing.T, c fixtureCase, run fxRun) {
+	t.Helper()
+	assertLedger(t, c, run)
+	assertModelCalls(t, c, run)
+	assertToolRow(t, c, run)
+	assertColumns(t, c, run)
+	if c.structureOnly {
+		return
+	}
+	turns := f.turns(t, run)
+	f.assertTurns(t, c, run, turns)
+	f.assertConversations(t, c, run, len(turns))
+	f.assertText(t, c, run, turns)
+}
+
+var keyPattern = regexp.MustCompile(`"key":"([^"]+)"`)
+
+// contentValues are the synthetic prompt and answer that the fixtures carry: a content value of the ledger would show them.
+var contentValues = []string{"capital of France", "Paris"}
+
+// assertLedger checks that every span is in the ledger and that none of the content of the fixture is (G1).
+func assertLedger(t *testing.T, c fixtureCase, run fxRun) {
+	t.Helper()
+	for _, key := range c.contentKeys {
+		if !bytes.Contains(run.raw, []byte(`"`+key+`"`)) {
+			t.Fatalf("the fixture has no content key %s: the case would prove nothing", key)
+		}
+	}
+	events := harness.Rows[string](t, `select payload::text from evidence_event where environment_id = $1 and kind = 'span'`, run.tenant.EnvironmentID)
+	harness.Equal(t, "span rows of the ledger", len(events), run.export.spanCount())
+	harness.Equal(t, "span rows of the projection", harness.One[int](t, `select count(*)::int from span where environment_id = $1`, run.tenant.EnvironmentID), run.export.spanCount())
+	var keys []string
+	for _, payload := range events {
+		for _, m := range keyPattern.FindAllStringSubmatch(payload, -1) {
+			keys = append(keys, m[1])
+		}
+		for _, value := range contentValues {
+			if bytes.Contains(run.raw, []byte(value)) && strings.Contains(payload, value) {
+				t.Errorf("the ledger keeps the content %q: %s", value, payload)
+			}
+		}
+	}
+	for _, key := range c.contentKeys {
+		if slices.Contains(keys, key) {
+			t.Errorf("the ledger keeps the content key %s", key)
+		}
+	}
+}
+
+// modelCall is an LLM span of the projection.
+type modelCall struct {
+	SpanID    string  `db:"span_id"`
+	Model     *string `db:"llm_model"`
+	In        *int    `db:"tokens_in"`
+	Out       *int    `db:"tokens_out"`
+	CacheRead *int    `db:"cache_read"`
+}
+
+// assertModelCalls checks the model calls: their number, model and tokens, and that the totals count each call once (G2).
+func assertModelCalls(t *testing.T, c fixtureCase, run fxRun) {
+	t.Helper()
+	calls := harness.Rows[modelCall](t, `select span_id, llm_model, llm_tokens_in::int as tokens_in, llm_tokens_out::int as tokens_out,
+		llm_tokens_cache_read::int as cache_read from span where environment_id = $1 and llm_operation is not null order by started_at, span_id`,
+		run.tenant.EnvironmentID)
+	want := make([]modelCall, c.llm)
+	for i, got := range calls {
+		if i >= c.llm {
+			break
+		}
+		want[i] = modelCall{SpanID: got.SpanID, Model: new("fake-model"), In: new(callTokensIn), Out: new(callTokensOut), CacheRead: got.CacheRead}
+		if c.cache != nil {
+			want[i].CacheRead = c.cache
+		}
+	}
+	harness.Equal(t, "model calls", calls, want)
+}
+
+// toolRow is the projection of a tool span.
+type toolRow struct {
+	Name    string  `db:"tool_name"`
+	CallID  *string `db:"tool_call_id"`
+	Status  *string `db:"tool_status"`
+	Adapter *string `db:"tool_adapter"`
+}
+
+// assertToolRow checks the one span of the tool call: its name, call id, status and the adapter that read it (G3).
+func assertToolRow(t *testing.T, c fixtureCase, run fxRun) {
+	t.Helper()
+	rows := harness.Rows[toolRow](t, `select tool_name, tool_call_id, tool_status, tool_adapter from span
+		where environment_id = $1 and tool_name = $2`, run.tenant.EnvironmentID, c.tool)
+	if c.tool == "" {
+		return
+	}
+	row := harness.Only(t, rows, "span of the tool "+c.tool)
+	if c.callID != "" {
+		harness.Equal(t, "tool call id", harness.Deref(t, row.CallID, "tool_call_id"), c.callID)
+	}
+	if c.toolStatus != "" {
+		harness.Equal(t, "tool status", harness.Deref(t, row.Status, "tool_status"), c.toolStatus)
+	}
+	if c.toolAdapter != "" {
+		harness.Equal(t, "tool adapter", harness.Deref(t, row.Adapter, "tool_adapter"), c.toolAdapter)
+	}
+}
+
+// assertColumns checks the conversation, end user and backend columns of the spans of the trace.
+func assertColumns(t *testing.T, c fixtureCase, run fxRun) {
+	t.Helper()
+	distinct := func(column string) []string {
+		return harness.Rows[string](t, `select distinct `+column+` from span where environment_id = $1 and `+column+` is not null order by 1`, run.tenant.EnvironmentID)
+	}
+	if c.conversation != "" {
+		harness.Equal(t, "conversation of the spans", distinct("conversation_key"), []string{c.conversation})
+	}
+	if c.noConversation {
+		harness.Equal(t, "conversation of the spans", distinct("conversation_key"), []string{})
+	}
+	if c.user != "" {
+		harness.Equal(t, "end user of the spans", distinct("end_user_ref"), []string{c.user})
+	}
+	if c.backend != "" {
+		harness.Equal(t, "backend of the spans", distinct("runtime"), []string{c.backend})
+	}
+}
+
+// turnRoots are the span ids of the turns, from their refs ("<trace id>-<span id>").
+func turnRoots(turns []fxTurn) []string {
+	ids := harness.Pluck(turns, func(u fxTurn) string { return u.Ref[strings.LastIndex(u.Ref, "-")+1:] })
+	slices.Sort(ids)
+	return ids
+}
+
+// assertTurns checks the turns the API shows: their number and root spans, agent, token totals, tool call and items.
+func (f *dialectSuite) assertTurns(t *testing.T, c fixtureCase, run fxRun, turns []fxTurn) {
+	t.Helper()
+	harness.Equal(t, "turn count", len(turns), c.turns)
+	if c.turnSpans != nil {
+		harness.Equal(t, "turn root spans", turnRoots(turns), c.turnSpans)
+	}
+	if c.agent != "" {
+		for _, u := range turns {
+			agent := harness.Deref(t, u.Agent, "agent of turn "+u.Ref)
+			harness.Equal(t, "agent of turn "+u.Ref, harness.Deref(t, agent.Name, "agent name"), c.agent)
+		}
+	}
+	assertTurnTokens(t, c, turns)
+	assertTurnTools(t, c, turns)
+	assertItems(t, c, turns)
+	if c.user != "" {
+		for _, u := range turns {
+			harness.Equal(t, "end user of turn "+u.Ref, harness.Deref(t, u.PrincipalRef, "principalRef"), c.user)
+		}
+	}
+	if c.conversation != "" {
+		for _, u := range turns {
+			harness.Equal(t, "conversation of turn "+u.Ref, harness.Deref(t, u.ConversationKey, "conversationKey"), c.conversation)
+		}
+	}
+	assertTurnAdapter(t, c, run)
+}
+
+// assertTurnTokens checks that the turns together count each model call once (G2).
+func assertTurnTokens(t *testing.T, c fixtureCase, turns []fxTurn) {
+	t.Helper()
+	var in, out int
+	for _, u := range turns {
+		in += harness.Deref(t, u.TokensIn, "tokensIn of turn "+u.Ref)
+		out += harness.Deref(t, u.TokensOut, "tokensOut of turn "+u.Ref)
+	}
+	harness.Equal(t, "tokens of the turns", [2]int{in, out}, [2]int{c.llm * callTokensIn, c.llm * callTokensOut})
+}
+
+// assertTurnTools checks the tool call of the turns, with its call id and status.
+func assertTurnTools(t *testing.T, c fixtureCase, turns []fxTurn) {
+	t.Helper()
+	if c.tool == "" {
+		return
+	}
+	var calls []harness.ToolCall
+	for _, u := range turns {
+		calls = append(calls, harness.Select(u.ToolCalls, func(tc harness.ToolCall) bool { return tc.ToolName == c.tool })...)
+	}
+	call := harness.Only(t, calls, "tool call "+c.tool)
+	if c.callID != "" {
+		harness.Equal(t, "call id", call.PairID, c.callID)
+	}
+	if c.toolStatus != "" {
+		harness.Equal(t, "call status", call.Status, c.toolStatus)
+	}
+}
+
+// assertItems checks that the retrieved items of the turn are the ids of the fixture, in order.
+func assertItems(t *testing.T, c fixtureCase, turns []fxTurn) {
+	t.Helper()
+	if c.items == nil {
+		return
+	}
+	var items []harness.ContextItem
+	for _, u := range turns {
+		for _, call := range u.ToolCalls {
+			items = append(items, call.ContextItems...)
+		}
+	}
+	slices.SortStableFunc(items, func(a, b harness.ContextItem) int { return a.Rank - b.Rank })
+	harness.Equal(t, "retrieved items", harness.Pluck(items, func(i harness.ContextItem) string { return i.Ref }), c.items)
+}
+
+// assertTurnAdapter checks the adapter that read the agent turn spans of the trace (G3).
+func assertTurnAdapter(t *testing.T, c fixtureCase, run fxRun) {
+	t.Helper()
+	if c.turnAdapter == "" {
+		return
+	}
+	adapters := harness.Rows[string](t, `select distinct turn_adapter from span where environment_id = $1 and turn_kind = 'agent' order by 1`, run.tenant.EnvironmentID)
+	harness.Equal(t, "adapter of the turn spans", adapters, []string{c.turnAdapter})
+}
+
+// assertConversations checks the conversation list: the conversation of the fixture holds the turns of the trace.
+func (f *dialectSuite) assertConversations(t *testing.T, c fixtureCase, run fxRun, turns int) {
+	t.Helper()
+	if c.conversation == "" {
+		return
+	}
+	list := harness.Paged[fxConversation](t, f.s, run.cred(), run.tenant.API()+"/conversations?"+harness.Window)
+	got := harness.Find(t, list, "conversation "+c.conversation, func(v fxConversation) bool { return v.Key == c.conversation })
+	harness.Equal(t, "turns of the conversation", got.TurnCount, turns)
+	if c.user != "" {
+		harness.Equal(t, "end user of the conversation", harness.Deref(t, got.PrincipalRef, "principalRef"), c.user)
+	}
+}
+
+// assertText checks the turn text: stored and not empty where the spec says so, empty where the content is out of scope.
+func (f *dialectSuite) assertText(t *testing.T, c fixtureCase, run fxRun, turns []fxTurn) {
+	t.Helper()
+	if !c.text && !c.emptyText {
+		return
+	}
+	for _, u := range turns {
+		text := harness.OK[fxText](t, harness.Get(t, f.s, run.cred(), run.tenant.API()+"/turns/"+u.Ref+"/text"))
+		checkText(t, c, u.Ref+" prompt", text.Prompt)
+		checkText(t, c, u.Ref+" answer", text.Answer)
+	}
+}
+
+// checkText checks one text of a turn against what the case fixes.
+func checkText(t *testing.T, c fixtureCase, what string, v fxValue) {
+	t.Helper()
+	got := ""
+	if v.Text != nil {
+		got = *v.Text
+	}
+	if c.text && got == "" {
+		t.Errorf("turn %s is empty (state %s)", what, v.State)
+	}
+	if c.emptyText && got != "" {
+		t.Errorf("turn %s is not empty, but the content is not in the spans", what)
+	}
+}
+
+// liveKitTurns are the span ids of the two agent_turn spans of the LiveKit fixture; its root, agent_session, is no turn.
+var liveKitTurns = []string{"9b10940c40ff9ac7", "be10ee2147278b6c"}
+
+const liveKitRoot = "6f5058114b7bed73"
+
+// liveKitCase is F15: two turns, one per agent_turn.
+func liveKitCase() fixtureCase {
+	return fixtureCase{
+		name: "F15 LiveKit session with two turns", file: "livekit__livekit-agents-1.9.7__text-two-turns-tool",
+		llm: 3, cache: new(8), turns: 2, turnSpans: liveKitTurns, agent: "qa", noConversation: true,
+		tool: "get_capital", callID: "call_fake_1", turnAdapter: "otel-genai", toolAdapter: "otel-genai",
+		contentKeys: []string{"lk.pii.user_input", "lk.pii.response.text", "lk.pii.chat_ctx", "lk.pii.function_tool.arguments", "lk.pii.function_tool.output"},
+	}
+}
+
+// liveKitRootLast sends the trace in two requests, every span but the root and then the root, and reads the turns after each.
+func (f *dialectSuite) liveKitRootLast(t *testing.T) {
+	c := liveKitCase()
+	run := loadFixture(t, c)
+	isRoot := func(id string) bool { return id == liveKitRoot }
+	f.send(t, &run, run.export.only(t, func(id string) bool { return !isRoot(id) }))
+	before := f.turns(t, run)
+	harness.Equal(t, "turn root spans before the root arrives", turnRoots(before), liveKitTurns)
+	f.send(t, &run, run.export.only(t, isRoot))
+	after := f.turns(t, run)
+	harness.Equal(t, "turn root spans after the root arrives", turnRoots(after), liveKitTurns)
+	f.assertConformance(t, c, run)
+	// The root is no agent: the environment has one agent, qa.
+	harness.Equal(t, "agents", f.agentIDs(t, run.cookie, run.tenant.EnvironmentID), []string{"qa"})
+	harness.Equal(t, "spans named agent_session as agent", harness.One[int](t, `select count(*)::int from span
+		where environment_id = $1 and agent_name = 'agent_session'`, run.tenant.EnvironmentID), 0)
+}
+
+func TestDialectFixtures(t *testing.T) {
+	f := &dialectSuite{s: harness.StartServer(t)}
+	f.fixtureCases(t)
+	t.Run("F15 LiveKit session with two turns: the same two turns whether the root span arrives last or not", f.liveKitRootLast)
+}
