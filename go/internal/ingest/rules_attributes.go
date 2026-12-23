@@ -39,8 +39,11 @@ func filterKeyAllowed(key string) bool { return semconv.FilterAllowedKey(key) }
 func normalizeKey(key string) string { return strings.ToLower(norm.NFKC.String(key)) }
 
 // kindOf is the content kind of an attribute: every suffix of its key path is tested, so a wrapper key cannot hide
-// `input.value`. drop wins over filter.
+// `input.value`. drop wins over filter. An exact exception path is not content.
 func kindOf(normalized []string) semconv.Kind {
+	if semconv.IsContentException(normalized) {
+		return semconv.None
+	}
 	kind := semconv.None
 	for i := range normalized {
 		switch semconv.ContentKindFrom(normalized, i) {
