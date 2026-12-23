@@ -169,6 +169,9 @@ WITH raw AS MATERIALIZED (
          AND sc.trace_id = (SELECT t.trace_id FROM span t
               WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
                 AND t.trace_ref = r.candidate_ref LIMIT 1)
+         AND sc.created_at >= @score_floor
+         AND (cardinality(@hidden_authors::text[]) = 0
+              OR NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[])))
          AND (sqlc.narg('score_source')::text IS NULL OR sc.source = sqlc.narg('score_source')::text)
          AND (sqlc.narg('score_min')::float8 IS NULL OR sc.value_num >= sqlc.narg('score_min')::float8)
          AND (sqlc.narg('score_max')::float8 IS NULL OR sc.value_num <= sqlc.narg('score_max')::float8)

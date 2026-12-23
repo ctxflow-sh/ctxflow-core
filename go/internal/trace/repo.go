@@ -274,6 +274,14 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 	if scan.Edge != nil {
 		edgeUs = micros(*scan.Edge)
 	}
+	// Only the score filter reads the scores, so only it needs the authors a pending erasure hides.
+	hidden := db.HiddenAuthors{}
+	if q.Score.Set() {
+		var err error
+		if hidden, err = db.HiddenScoreAuthors(ctx, tx, env.TenantID, env.ProjectID); err != nil {
+			return nil, readError("trace: hidden score authors", err)
+		}
+	}
 	rows, err := New(db.Q(tx)).ListTraces(ctx, ListTracesParams{
 		Source: source, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
 		FromAt: plan.Window.From, ToAt: plan.Window.To, HasBound: scan.Walk && a.Has && a.IsTime, WalkNewest: scan.WalkNewest, BoundAt: a.At,
@@ -281,7 +289,7 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 		Field: SortField(q.Sort), ScopeLimit: scan.ScopeLimit, ChosenLimit: chosen, Kind: kind, Ascending: Ascending(q.Sort), HasAfter: a.Has,
 		AfterNull: a.Null, AfterRef: a.Ref, AfterUs: micros(a.At), AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1,
 		ScoreField: ptrx.NilIfZero(q.Score.FieldID), ScoreSource: ptrx.NilIfZero(q.Score.Source), ScoreMin: q.Score.Min,
-		ScoreMax: q.Score.Max, ScoredTraces: scan.Scored,
+		ScoreMax: q.Score.Max, ScoredTraces: scan.Scored, ScoreFloor: env.ReceivedFrom(), HiddenAuthors: hidden,
 	})
 	if err != nil {
 		return nil, readError("trace: list traces", err)

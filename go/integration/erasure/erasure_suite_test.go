@@ -14,8 +14,8 @@ import (
 
 // erasureRow is a row of the counts of the erasure lookup: what the erasure would take in one environment.
 type erasureRow struct {
-	Environment                         string
-	Traces, Spans, Conversations, Turns int
+	Environment                                 string
+	Traces, Spans, Conversations, Turns, Scores int
 }
 
 // erasurePending is a pending erasure as the lookup and the list show it.

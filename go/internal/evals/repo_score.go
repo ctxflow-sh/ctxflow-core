@@ -33,6 +33,12 @@ func hiddenTraces(ctx context.Context, tx db.TenantTx, env db.Environment, trace
 	return hidden, db.Wrap(err, "pending erasures")
 }
 
+// hiddenAuthors returns the end users whose scores a pending erasure request hides.
+func hiddenAuthors(ctx context.Context, tx db.TenantTx, env db.Environment) (db.HiddenAuthors, error) {
+	authors, err := db.HiddenScoreAuthors(ctx, tx, env.TenantID, env.ProjectID)
+	return authors, db.Wrap(err, "score authors")
+}
+
 // batchRow is one entry of a write as the batch statements read it.
 type batchRow struct {
 	ID        string   `json:"id"`

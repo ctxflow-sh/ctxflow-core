@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
@@ -30,7 +33,9 @@ type TextSweepResult struct {
 	Tenants  int   `json:"tenants"`
 	Projects int   `json:"projects"`
 	Expired  int64 `json:"expired"`
-	Failed   int   `json:"failed"`
+	// ExpiredScores is the scores that lost their text or comment.
+	ExpiredScores int64 `json:"expiredScores"`
+	Failed        int   `json:"failed"`
 }
 
 // LedgerSweepResult is what one ledger sweep run did.
@@ -38,7 +43,9 @@ type LedgerSweepResult struct {
 	Tenants      int   `json:"tenants"`
 	Environments int   `json:"environments"`
 	Trimmed      int64 `json:"trimmed"`
-	Failed       int   `json:"failed"`
+	// Scores is the scores deleted: of trimmed traces and of traces that never arrived.
+	Scores int64 `json:"scores"`
+	Failed int   `json:"failed"`
 }
 
 // Service holds the sweeps.
@@ -46,6 +53,8 @@ type Service struct {
 	pool *db.Pool
 	log  *slog.Logger
 	now  func() time.Time
+	// orphanPositions is, per environment id, the score id the search for orphan scores goes on from.
+	orphanPositions sync.Map
 }
 
 // NewService returns a Service on pool and registers its two sweeps as jobs of runner.
@@ -74,7 +83,8 @@ func (s *Service) tenantIDs(ctx context.Context) ([]string, error) {
 
 // SweepText expires the text past its retention, in every project of every organization: per organization one
 // read-only transaction finds the projects with due text, then each one is expired in batches of one short transaction.
-// The text row stays with its key and size, `value` null and `expired_at` set. Nothing else is touched.
+// The text row stays with its key and size, `value` null and `expired_at` set. A score stays with its number or like
+// value, its text value and comment null and `text_expired_at` set. Nothing else is touched.
 func (s *Service) SweepText(ctx context.Context) (TextSweepResult, error) {
 	var res TextSweepResult
 	ids, err := s.tenantIDs(ctx)
@@ -107,7 +117,7 @@ func (s *Service) sweepTenantText(ctx context.Context, tenantID string, res *Tex
 	for _, p := range due {
 		res.Projects++
 		for ctx.Err() == nil && b.take() {
-			var n int64
+			var n expired
 			err := db.WithTenant(ctx, s.pool, tenantID, db.Options{ProjectID: p.id}, func(ctx context.Context, tx db.TenantTx) (err error) {
 				n, err = expireBatch(ctx, tx, tenantID, p, textBatch)
 				return err
@@ -115,8 +125,9 @@ func (s *Service) sweepTenantText(ctx context.Context, tenantID string, res *Tex
 			if err != nil {
 				return err
 			}
-			res.Expired += n
-			if n < textBatch {
+			res.Expired += n.texts
+			res.ExpiredScores += n.scores
+			if max(n.texts, n.scores) < textBatch {
 				break
 			}
 		}
@@ -127,7 +138,9 @@ func (s *Service) sweepTenantText(ctx context.Context, tenantID string, res *Tex
 // SweepLedger applies the ledger retention of every environment that has one, in every organization. For each it
 // deletes, in bounded batches (one short transaction each, so a cut run resumes at the next one), the span_text and span
 // rows at or below the cut, then the ledger events through ctxflow_ledger_trim with the end-user lookup rows of the
-// traces the cut removed. The ledger stays a chain: the function stores the (seq, hash) of the last deleted event, so the chain can still be checked from there.
+// traces the cut removed. The ledger stays a chain: the function stores the (seq, hash) of the last deleted event, so
+// the chain can still be checked from there. The scores of a trace go with its last events, and the scores older than the
+// retention of a trace that never arrived go too.
 func (s *Service) SweepLedger(ctx context.Context) (LedgerSweepResult, error) {
 	var res LedgerSweepResult
 	ids, err := s.tenantIDs(ctx)
@@ -157,10 +170,12 @@ func (s *Service) sweepTenantLedger(ctx context.Context, tenantID string, res *L
 	}
 	res.Tenants++
 	b := budget{left: ledgerBatchesPerTenant}
+	orphans := budget{left: orphanStepsPerTenant}
 	for _, c := range slicesx.Rotate(cuts, timekey.Minute(s.now())) {
 		res.Environments++
-		trimmed, err := s.trimEnvironment(ctx, tenantID, c, &b)
+		trimmed, scores, err := s.trimEnvironment(ctx, tenantID, c, &b, &orphans)
 		res.Trimmed += trimmed
+		res.Scores += scores
 		if err != nil {
 			return err
 		}
@@ -171,24 +186,63 @@ func (s *Service) sweepTenantLedger(ctx context.Context, tenantID string, res *L
 	return nil
 }
 
-// trimEnvironment applies one cut and returns the ledger events deleted. The rows that come from the events go first,
-// so a run that stops half way never leaves a span without its event.
-func (s *Service) trimEnvironment(ctx context.Context, tenantID string, c cut, b *budget) (int64, error) {
+// trimEnvironment applies one cut and returns the ledger events and the scores deleted. The rows that come from the
+// events go first, so a run that stops half way never leaves a span without its event.
+func (s *Service) trimEnvironment(ctx context.Context, tenantID string, c cut, b, orphans *budget) (trimmed, scores int64, err error) {
 	for _, t := range []seqTable{tableSpanText, tableSpan} {
 		drained, err := s.drain(ctx, tenantID, c, b, seqBatch, func(ctx context.Context, tx db.TenantTx) (int64, error) {
 			return deleteSeqBatch(ctx, tx, tenantID, c, t, seqBatch)
 		})
 		if err != nil || !drained {
-			return 0, err
+			return 0, 0, err
 		}
 	}
-	var trimmed int64
-	_, err := s.drain(ctx, tenantID, c, b, ledgerBatch, func(ctx context.Context, tx db.TenantTx) (int64, error) {
-		n, err := trimBatch(ctx, tx, tenantID, c, ledgerBatch)
+	drained, err := s.drain(ctx, tenantID, c, b, ledgerBatch, func(ctx context.Context, tx db.TenantTx) (int64, error) {
+		n, deleted, err := trimBatch(ctx, tx, tenantID, c, ledgerBatch)
 		trimmed += int64(n)
+		scores += deleted
 		return int64(n), err
 	})
-	return trimmed, err
+	if err != nil || !drained {
+		return trimmed, scores, err
+	}
+	// Last, so that a trace whose events this run removed is judged by what is left.
+	deleted, err := s.searchOrphanScores(ctx, tenantID, c, orphans)
+	return trimmed, scores + deleted, err
+}
+
+// searchOrphanScores deletes the old scores of traces that never arrived, one page of old scores per step, and returns
+// how many. It goes on from where the last run of this process stopped; a process that starts begins at a random id, so
+// that restarts do not keep it in the first pages. After the last page it wraps to the first one.
+func (s *Service) searchOrphanScores(ctx context.Context, tenantID string, c cut, b *budget) (deleted int64, err error) {
+	after := uuid.NewString()
+	if v, ok := s.orphanPositions.Load(c.environmentID); ok {
+		after, _ = v.(string)
+	}
+	wrapped := after == uuid.Nil.String()
+	for ctx.Err() == nil && b.take() {
+		var n int64
+		var last string
+		err = db.WithTenant(ctx, s.pool, tenantID, db.Options{ProjectID: c.projectID}, func(ctx context.Context, tx db.TenantTx) (err error) {
+			n, last, err = orphanStep(ctx, tx, tenantID, c, after, seqBatch)
+			return err
+		})
+		if err != nil {
+			break
+		}
+		deleted += n
+		if last != "" {
+			after = last
+			continue
+		}
+		after = uuid.Nil.String()
+		if wrapped {
+			break
+		}
+		wrapped = true
+	}
+	s.orphanPositions.Store(c.environmentID, after)
+	return deleted, err
 }
 
 // drain runs batch, one transaction scoped to the project of the cut each time, until it returns fewer rows than size.

@@ -1,5 +1,6 @@
 // Package erasure is the erasure of an end user's data by user id. The user is matched by trace: every trace where any
 // span names the user (`user.id`, or a compat source) is erased whole, so the spans of third parties inside it go too.
+// The scores the user gave (source end_user or api, the user as author) go as well, on any trace.
 //
 // A request hides the data at once (the database function deletes the `span` rows of the traces, and the projection
 // skips a pending erasure's traces), so nothing depends on a job. The physical erase (tombstones in the ledger, the text
@@ -90,8 +91,8 @@ func (s *Service) ListPending(ctx context.Context, scope Scope) (out []PendingEr
 	return out, err
 }
 
-// Search is what exists for the user per environment: the traces found (or, while an erasure is pending, the traces it
-// hides) and, per turn, the user's own spans, turns and conversations. The turns of other users in the same traces,
+// Search is what exists for the user per environment: the scores the user gave, the traces found (or, while an erasure
+// is pending, the traces it hides) and, per turn, the user's own spans, turns and conversations. The turns of other users in the same traces,
 // turns that resolve to no user and spans outside any turn are reported apart (`Shared`): the erasure takes them too.
 // While an erasure is pending there is nothing left to count.
 func (s *Service) Search(ctx context.Context, scope Scope, userID string) (out SearchResult, err error) {
@@ -134,6 +135,7 @@ func (s *Service) searchEnvironments(ctx context.Context, tx db.TenantTx, scope 
 		}
 		rows = append(rows, SearchRow{
 			Environment: f.name, Traces: len(f.traceIDs), Spans: mine.Spans, Conversations: mine.Conversations, Turns: mine.Turns,
+			Scores: f.scores,
 		})
 		unresolved += mine.UnresolvedTurns
 		partial = partial || mine.Partial

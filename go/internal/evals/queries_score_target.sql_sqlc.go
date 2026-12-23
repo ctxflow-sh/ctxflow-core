@@ -7,6 +7,7 @@ package evals
 
 import (
 	"context"
+	"time"
 )
 
 const latestTraceScores = `-- name: LatestTraceScores :many
@@ -14,9 +15,10 @@ WITH newest AS (
     SELECT sc.id, sc.created_at, coalesce(octet_length(sc.comment), 0) + coalesce(octet_length(sc.value_text), 0) AS text_bytes
     FROM score sc
     WHERE sc.tenant_id = $2 AND sc.project_id = $3 AND sc.environment_id = $4
-      AND sc.trace_id = $5 AND sc.superseded_at IS NULL
+      AND sc.trace_id = $5 AND sc.superseded_at IS NULL AND sc.created_at >= $6
+      AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($7::text[]))
     ORDER BY sc.created_at DESC, sc.id DESC
-    LIMIT $6::int
+    LIMIT $8::int
 ), sized AS (
     SELECT n.id, count(*) OVER () AS found,
            sum(n.text_bytes) OVER (ORDER BY n.created_at DESC, n.id DESC) - n.text_bytes AS bytes_before
@@ -35,6 +37,8 @@ type LatestTraceScoresParams struct {
 	ProjectID     string
 	EnvironmentID string
 	TraceID       string
+	CreatedFloor  time.Time
+	HiddenAuthors []string
 	MaxRows       int32
 }
 
@@ -52,6 +56,8 @@ func (q *Queries) LatestTraceScores(ctx context.Context, arg LatestTraceScoresPa
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.TraceID,
+		arg.CreatedFloor,
+		arg.HiddenAuthors,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -96,15 +102,19 @@ SELECT sc.trace_id
 FROM score sc
 WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
   AND sc.config_id = $4 AND sc.superseded_at IS NULL
-  AND ($5::text IS NULL OR sc.source = $5::text)
-  AND ($6::float8 IS NULL OR sc.value_num >= $6::float8)
-  AND ($7::float8 IS NULL OR sc.value_num <= $7::float8)
-  AND ($8::text[] IS NULL OR sc.trace_id = ANY($8::text[]))
+  AND sc.created_at >= $5
+  -- No pending erasure (the usual case) folds this away, and the read stays index only: author_key is not in it.
+  AND (cardinality($6::text[]) = 0
+       OR NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($6::text[])))
+  AND ($7::text IS NULL OR sc.source = $7::text)
+  AND ($8::float8 IS NULL OR sc.value_num >= $8::float8)
+  AND ($9::float8 IS NULL OR sc.value_num <= $9::float8)
+  AND ($10::text[] IS NULL OR sc.trace_id = ANY($10::text[]))
   AND NOT EXISTS (
       SELECT 1 FROM end_user_erasure_trace e
       WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
         AND e.trace_id = sc.trace_id)
-LIMIT NULLIF($9::int, 0)
+LIMIT NULLIF($11::int, 0)
 `
 
 type MatchingScoreTracesParams struct {
@@ -112,6 +122,8 @@ type MatchingScoreTracesParams struct {
 	ProjectID     string
 	EnvironmentID string
 	ConfigID      string
+	CreatedFloor  time.Time
+	HiddenAuthors []string
 	Source        *string
 	MinValue      *float64
 	MaxValue      *float64
@@ -127,6 +139,8 @@ func (q *Queries) MatchingScoreTraces(ctx context.Context, arg MatchingScoreTrac
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.ConfigID,
+		arg.CreatedFloor,
+		arg.HiddenAuthors,
 		arg.Source,
 		arg.MinValue,
 		arg.MaxValue,

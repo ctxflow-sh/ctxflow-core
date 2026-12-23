@@ -67,15 +67,17 @@ func readPendingList(ctx context.Context, tx db.TenantTx, scope Scope) ([]Pendin
 	return out, nil
 }
 
-// foundEnvironment is the traces found of one environment.
+// foundEnvironment is what was found of the user in one environment.
 type foundEnvironment struct {
 	id       string
 	name     string
 	traceIDs []string
+	// scores is the scores the user gave as an end user; not counted while an erasure is pending.
+	scores int
 }
 
-// readFoundTraces is the traces of the user per environment: the ones the pending erasure hides when there is one, else
-// the ones the lookup finds.
+// readFoundTraces is what exists of the user per environment: the traces the pending erasure hides when there is one,
+// else the traces the lookup finds and the scores the user gave. An environment with neither is left out.
 func readFoundTraces(ctx context.Context, tx db.TenantTx, scope Scope, userID string, pending bool) ([]foundEnvironment, error) {
 	q := New(db.Q(tx))
 	var out []foundEnvironment
@@ -94,7 +96,10 @@ func readFoundTraces(ctx context.Context, tx db.TenantTx, scope Scope, userID st
 		return nil, fmt.Errorf("find the traces of the user: %w", err)
 	}
 	for _, r := range rows {
-		out = append(out, foundEnvironment{id: r.EnvID, name: r.Environment, traceIDs: r.TraceIds})
+		if len(r.TraceIds) == 0 && r.Scores == 0 {
+			continue
+		}
+		out = append(out, foundEnvironment{id: r.EnvID, name: r.Environment, traceIDs: r.TraceIds, scores: int(r.Scores)})
 	}
 	return out, nil
 }
@@ -124,11 +129,13 @@ func callRequest(ctx context.Context, tx db.TenantTx, scope Scope, userID, reque
 	if err != nil {
 		return nil, time.Time{}, translate(err, "Nothing found for this user.id")
 	}
-	requestedAt = time.Now()
-	if len(rows) > 0 {
-		if requestedAt, err = q.RequestedAt(ctx, rows[0].ErasureID); err != nil {
-			return nil, time.Time{}, fmt.Errorf("read the request time: %w", err)
-		}
+	// No row for a user that only scores name, so the time is read from the request itself.
+	pending, err := readPending(ctx, tx, scope, userID)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if pending != nil {
+		requestedAt = pending.requestedAt
 	}
 	for _, r := range rows {
 		environments = append(environments, r.EnvironmentID)
