@@ -22,13 +22,31 @@ export type Block =
 
 /** Over these, a text (or what is nested past them) is shown as it was written. */
 // The lexer is slower than linear: with these, the worst text stays near a fifth of a second.
-const MAX_CHARS = 16_000;
+const MAX_CHARS = 24_000;
 /** Marks of emphasis and links, whose pairing is what costs the most. */
-const MAX_MARKS = 1_500;
+const MAX_MARKS = 3_000;
 const MAX_DEPTH = 8;
 
+const FENCE = /^ {0,3}(`{3,})([^`]*)$/;
+/** A run of backticks up to the next run of the same length, on one line. */
+const CODE_SPAN = /(?<![\\`])(`+)[^`]+\1(?!`)/g;
+
+/** The marks the lexer has to pair: what is in a code block or inline code costs it nothing. */
+function marks(text: string): number {
+  let fence = "";
+  let count = 0;
+  for (const line of text.split("\n")) {
+    const [, run = "", info = ""] = FENCE.exec(line) ?? [];
+    if (fence !== "") {
+      if (run.startsWith(fence) && info.trim() === "") fence = "";
+    } else if (run !== "") fence = run;
+    else count += line.replace(CODE_SPAN, "").match(/[*_[]/g)?.length ?? 0;
+  }
+  return count;
+}
+
 const tooMuch = (text: string): boolean =>
-  text.length > MAX_CHARS || (text.match(/[*_[]/g)?.length ?? 0) > MAX_MARKS;
+  text.length > MAX_CHARS || marks(text) > MAX_MARKS;
 
 /** Only addresses that open a page or a mail; anything else stays as its text. */
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i;

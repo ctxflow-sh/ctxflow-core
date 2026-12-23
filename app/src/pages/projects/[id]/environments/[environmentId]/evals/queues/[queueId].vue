@@ -116,8 +116,14 @@ const rows = computed(
   () => list.data.value?.pages.flatMap((p) => p.items) ?? [],
 );
 const progress = computed(() => list.data.value?.pages[0]);
+/** A next page on its way is waited for: reading the list again would cancel it. */
+async function refreshList(): Promise<void> {
+  if (list.isFetchingNextPage.value)
+    await list.fetchNextPage({ cancelRefetch: false });
+  await list.refetch();
+}
 function refresh(): Promise<unknown> {
-  return Promise.all([queues.refetch(), list.refetch()]);
+  return Promise.all([queues.refetch(), refreshList()]);
 }
 
 const queue = computed(() => found.value ?? seen.value);
