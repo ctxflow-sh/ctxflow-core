@@ -15,6 +15,7 @@ import TurnGantt from "@/components/views/TurnGantt.vue";
 import TurnSpanDetail from "@/components/views/TurnSpanDetail.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
+import SendToQueue from "@/components/queues/SendToQueue.vue";
 import AnnotationForm from "@/components/scores/AnnotationForm.vue";
 import TraceScores from "@/components/scores/TraceScores.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
@@ -168,13 +169,24 @@ const runTo = (ref: string): string => pathOf(`pipelines/${ref}`);
       ]"
       data-testid="panel-scores"
     >
-      <TraceScores
-        :key="turn.traceId"
-        :project-id="projectId"
-        :environment-id="environmentId"
-        :trace-id="turn.traceId"
-        :trace-ref="turn.span.traceRef"
-      />
+      <div class="flex min-w-0 flex-col">
+        <div v-if="canAnnotate" class="flex justify-end pt-2">
+          <SendToQueue
+            :key="turn.traceId"
+            :project-id="projectId"
+            :environment-id="environmentId"
+            :selection="() => ({ traceIds: [turn.traceId] })"
+            what="this turn"
+          />
+        </div>
+        <TraceScores
+          :key="turn.traceId"
+          :project-id="projectId"
+          :environment-id="environmentId"
+          :trace-id="turn.traceId"
+          :trace-ref="turn.span.traceRef"
+        />
+      </div>
       <aside
         v-if="canAnnotate"
         class="border-t border-border pt-3 lg:border-t-0 lg:border-l lg:pl-4"

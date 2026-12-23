@@ -220,6 +220,8 @@ type Added struct {
 	// More is true when NextCursor is set: the filter has further turns and the queue has room for them.
 	More       bool
 	NextCursor *string
+	// QueueFull is true when the queue has no room left and the filter was not read to its end.
+	QueueFull bool
 }
 
 // Add puts the selected turns in the queue, at most maxTurnsPerAdd of them.
@@ -247,7 +249,11 @@ func (s *QueueService) Add(ctx context.Context, c tenant.Context, ref QueueRef, 
 		}
 		var full bool
 		out, full, err = addTraces(ctx, tx, env, effective, ref.QueueID, traceIDs)
-		if next != "" && !full {
+		switch {
+		case next == "":
+		case full:
+			out.QueueFull = true
+		default:
 			out.More, out.NextCursor = true, &next
 		}
 		return err

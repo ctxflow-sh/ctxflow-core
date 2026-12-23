@@ -114,7 +114,10 @@ watch(
       <Toolbar>
         <template #leading>
           <LinkTabs
-            :tabs="[{ id: 'scores', label: 'Scores', to: route.path }]"
+            :tabs="[
+              { id: 'scores', label: 'Scores', to: route.path },
+              { id: 'queues', label: 'Queues', to: `${route.path}/queues` },
+            ]"
             current="scores"
             label="Evals"
             testid="evals-tabs"
