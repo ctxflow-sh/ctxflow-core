@@ -59,39 +59,75 @@ func callLine(name string, args any) (string, bool) {
 }
 
 // toolCalls reads the tool calls of a message, each shape only in its own format: `tool_call` parts in an OTel GenAI
-// `parts` message, `tool_calls` entries (`type: "function"`) in a chat `content` message. Any other entry is not a call.
-func toolCalls(m map[string]any, content any, format contentFormat) []string {
-	var out []string
-	add := func(name string, args any) {
-		if line, ok := callLine(name, args); ok {
-			out = append(out, line)
-		}
-	}
+// `parts` message, `tool_calls` entries (`type: "function"`) in a chat `content` message. It is false, and the message is
+// not read, when a tool call is in the other format's place, when an entry is not valid or when a call cannot be encoded.
+func toolCalls(m map[string]any, content any, format contentFormat) ([]string, bool) {
+	list, _ := content.([]any)
+	_, hasCalls := m["tool_calls"]
 	switch format {
 	case partsFormat:
-		list, _ := content.([]any)
-		for _, e := range list {
-			p, _ := e.(map[string]any)
-			name, _ := p["name"].(string)
-			args, hasArgs := p["arguments"]
-			if p["type"] == "tool_call" && name != "" && hasArgs {
-				add(name, args)
-			}
+		if hasCalls {
+			return nil, false
 		}
+		return partCalls(list)
 	case chatFormat:
-		list, _ := m["tool_calls"].([]any)
-		for _, e := range list {
-			c, _ := e.(map[string]any)
-			fn, _ := c["function"].(map[string]any)
-			name, _ := fn["name"].(string)
-			args, hasArgs := fn["arguments"]
-			if c["type"] == "function" && name != "" && hasArgs {
-				add(name, args)
-			}
+		if slices.ContainsFunc(list, isToolCallPart) {
+			return nil, false
 		}
+		if !hasCalls {
+			return nil, true
+		}
+		calls, isList := m["tool_calls"].([]any)
+		if !isList {
+			return nil, false
+		}
+		return chatCalls(calls)
 	case blocksFormat:
+		// Strands content blocks are not a message: they never come through messageList.
 	}
-	return out
+	return nil, true
+}
+
+// isToolCallPart reports whether a part is of the type `tool_call`.
+func isToolCallPart(e any) bool {
+	p, _ := e.(map[string]any)
+	return p["type"] == "tool_call"
+}
+
+// partCalls is the lines of the `tool_call` parts of a `parts` list; false when one is not valid.
+func partCalls(list []any) ([]string, bool) {
+	var out []string
+	for _, e := range list {
+		if !isToolCallPart(e) {
+			continue
+		}
+		p, _ := e.(map[string]any)
+		name, _ := p["name"].(string)
+		args, hasArgs := p["arguments"]
+		line, ok := callLine(name, args)
+		if name == "" || !hasArgs || !ok {
+			return nil, false
+		}
+		out = append(out, line)
+	}
+	return out, true
+}
+
+// chatCalls is the lines of a chat `tool_calls` list; false when an entry is not valid.
+func chatCalls(list []any) ([]string, bool) {
+	var out []string
+	for _, e := range list {
+		c, _ := e.(map[string]any)
+		fn, _ := c["function"].(map[string]any)
+		name, _ := fn["name"].(string)
+		args, hasArgs := fn["arguments"]
+		line, ok := callLine(name, args)
+		if c["type"] != "function" || name == "" || !hasArgs || !ok {
+			return nil, false
+		}
+		out = append(out, line)
+	}
+	return out, true
 }
 
 // normalizeRole is a role in lower case. No aliases: the roles are user, assistant, system and tool.
@@ -171,7 +207,11 @@ func messageList(list []any) ([]chatMessage, bool) {
 		if !ok {
 			return nil, false
 		}
-		out = append(out, chatMessage{role: normalizeRole(role), text: text, result: hasResultPart(content), calls: toolCalls(m, content, format)})
+		calls, ok := toolCalls(m, content, format)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, chatMessage{role: normalizeRole(role), text: text, result: hasResultPart(content), calls: calls})
 	}
 	return out, len(out) > 0
 }
