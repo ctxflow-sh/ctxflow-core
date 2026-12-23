@@ -499,15 +499,12 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   await expect(stability).toHaveAttribute("data-status", "unavailable");
   await expect(stability.getByTestId("unavailable-reason")).not.toBeEmpty();
   await expect(page.getByTestId("stability-row")).toHaveCount(0);
-  // Spec: both forms of lag are not available, each with its reason, and no number.
-  for (const [id, reason] of [
-    ["lag-from-change", "lag-none"],
-    ["lag-from-read", "lag-read-none"],
-  ] as const) {
-    const lag = page.getByTestId(id);
-    await expect.soft(lag).toHaveAttribute("data-status", "unavailable");
-    await expect.soft(lag.getByTestId(reason)).not.toBeEmpty();
-  }
+  // Nothing written or read: one card for the whole lag, with one reason and no number.
+  const lag = page.getByTestId("figure-lag");
+  await expect(lag).toHaveAttribute("data-status", "unavailable");
+  await expect(lag.getByTestId("unavailable-reason")).not.toBeEmpty();
+  await expect(page.getByTestId("lag-from-change")).toHaveCount(0);
+  await expect(page.getByTestId("lag-from-read")).toHaveCount(0);
   await coverage.getByTestId("info").click();
   await expect(page.getByTestId("figure-unlocked-by")).toContainText(
     indexUnlock,
@@ -686,17 +683,25 @@ for (const withChangeTime of [true, false]) {
       await expect(fromChange.getByTestId("lag-p95")).toHaveCount(0);
     }
 
-    // From first read measures every version that was read and written, the first load included.
+    // From first read is the fallback: it measures only the changes that do not say when their
+    // source changed, so no change is in both figures.
     const fromRead = page.getByTestId("lag-from-read");
-    await expect.soft(fromRead).toHaveAttribute("data-status", "available");
-    for (const [id, value] of [
+    const readValues = [
       ["lag-read-median", "12 min"],
       ["lag-read-p95", "21 min"],
       ["lag-read-measured", "2"],
-    ] as const) {
-      await expect
-        .soft(fromRead.getByTestId(id))
-        .toHaveText(value, { timeout: 1000 });
+    ] as const;
+    if (withChangeTime) {
+      await expect(fromRead).toHaveAttribute("data-status", "unavailable");
+      await expect(fromRead.getByTestId("lag-read-none")).not.toBeEmpty();
+      for (const [id] of readValues) {
+        await expect(fromRead.getByTestId(id)).toHaveCount(0);
+      }
+    } else {
+      await expect(fromRead).toHaveAttribute("data-status", "available");
+      for (const [id, value] of readValues) {
+        await expect(fromRead.getByTestId(id)).toHaveText(value);
+      }
     }
 
     // The initial load counts changes that declare their time and are older than the index; with
