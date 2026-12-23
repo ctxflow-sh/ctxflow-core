@@ -41,6 +41,8 @@ type fixtureCase struct {
 	conversation   string
 	noConversation bool
 	user           string
+	// noUser says the fixture sends no end user: no span has an end_user_ref.
+	noUser bool
 	// backend is the agent runtime the spans carry.
 	backend string
 	// tool is the tool call; callID, status, turnAdapter and toolAdapter are set when the case fixes them.
@@ -118,7 +120,8 @@ func fixtureCases() []fixtureCase {
 		},
 		{
 			name: "F6 Vercel AI SDK 7 legacy integration", file: "vercel-ai-sdk__ai-7.1.18__generate-text-tool-legacy-integration",
-			llm: 2, turns: 1, conversation: "session-1", user: "user-1", tool: "get_capital", callID: "call_fake_1", toolAdapter: "vercel-ai",
+			// The fixture sends ai.settings.context.sessionId/userId only: no key of the compat table, so no conversation and no end user.
+			llm: 2, turns: 1, noConversation: true, noUser: true, tool: "get_capital", callID: "call_fake_1", toolAdapter: "vercel-ai",
 			text: true, contentKeys: []string{"ai.prompt.messages", "ai.response.text", "ai.toolCall.args", "ai.toolCall.result"},
 
 			question: question, toolResult: "Paris", answer: answer,
@@ -451,6 +454,9 @@ func assertColumns(t *testing.T, c fixtureCase, run fxRun) {
 	}
 	if c.noConversation {
 		harness.Equal(t, "conversation of the spans", distinct("conversation_key"), []string{})
+	}
+	if c.noUser {
+		harness.Equal(t, "end user of the spans", distinct("end_user_ref"), []string{})
 	}
 	if c.user != "" {
 		harness.Equal(t, "end user of the spans", distinct("end_user_ref"), []string{c.user})

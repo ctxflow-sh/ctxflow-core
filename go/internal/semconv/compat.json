@@ -940,11 +940,11 @@
     "target": "ctxflow.conversation.id"
    },
    {
-    "source": "ai.telemetry.metadata.threadId",
+    "source": "ai.telemetry.metadata.ctxflow_conversation_id",
     "target": "ctxflow.conversation.id"
    },
    {
-    "source": "ai.settings.context.sessionId",
+    "source": "ai.telemetry.metadata.langfuse_session_id",
     "target": "ctxflow.conversation.id"
    },
    {
@@ -952,7 +952,11 @@
     "target": "ctxflow.end_user.id"
    },
    {
-    "source": "ai.settings.context.userId",
+    "source": "ai.telemetry.metadata.ctxflow_end_user_id",
+    "target": "ctxflow.end_user.id"
+   },
+   {
+    "source": "ai.telemetry.metadata.langfuse_user_id",
     "target": "ctxflow.end_user.id"
    }
   ]
@@ -1086,6 +1090,14 @@
      "kind": "json_int",
      "field": "output_tokens"
     }
+   },
+   {
+    "source": "mlflow.traceTag.ctxflow_conversation_id",
+    "target": "ctxflow.conversation.id"
+   },
+   {
+    "source": "mlflow.traceTag.ctxflow_end_user_id",
+    "target": "ctxflow.end_user.id"
    }
   ]
  },
