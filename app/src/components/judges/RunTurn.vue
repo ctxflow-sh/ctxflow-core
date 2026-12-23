@@ -66,7 +66,7 @@ const current = computed(() =>
     : null,
 );
 /**
- * A later run wrote over the score of this one. An older score of another run is one this run gave again, unchanged,
+ * Another run's score is the current one of this turn. An older score of another run is one this run gave again, unchanged,
  * so it stands for this run.
  */
 const replaced = computed(
@@ -154,7 +154,7 @@ const STATUS_LABELS: Record<EvalsRunItemBody["status"], string> = {
       class="text-[13px] text-muted-foreground"
       data-testid="judge-run-turn-replaced"
     >
-      A later score replaced the one this run gave.
+      Another run's score is in place for this turn.
     </p>
     <p
       v-if="score !== null && score.comment !== null"

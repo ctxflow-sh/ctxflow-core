@@ -40,6 +40,7 @@ import {
   listEvaluatorsOptions,
   listLlmConnectionsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import type { EvalsRunBody } from "@/generated/api/types.gen";
 import { estimateEvaluatorRun } from "@/generated/api/sdk.gen";
 
 const props = defineProps<{
@@ -79,6 +80,14 @@ const anchor = ref(0);
 const failure = ref("");
 /** What is not as the dialog showed it when the launch was refused; a new press accepts it. */
 const changes = ref<string[]>([]);
+/** A launch that failed, with the runs listed at its press, until the list is read again. */
+const unread = ref<{
+  known: ReadonlySet<string>;
+  evaluatorId: string;
+  model: string;
+} | null>(null);
+/** A run that was not listed at the press of a failed launch: it can be that very launch. */
+const started = ref<EvalsRunBody | null>(null);
 
 const project = useQuery(
   computed(() => ({
@@ -206,6 +215,9 @@ watch(
     limitText.value = "";
     model.value = "";
     failure.value = "";
+    changes.value = [];
+    unread.value = null;
+    started.value = null;
   },
   { immediate: true },
 );
@@ -240,6 +252,8 @@ const launching = ref(false);
 const ready = computed(
   () =>
     !textOff.value &&
+    runs.data.value !== undefined &&
+    unread.value === null &&
     chosen.value !== null &&
     connection.value !== null &&
     model.value.trim() !== "" &&
@@ -261,7 +275,6 @@ async function reread(seen: ReturnType<typeof shown>): Promise<void> {
     evaluators.refetch(),
     connections.refetch(),
     project.refetch(),
-    runs.refetch(),
     estimate.refetch(),
   ]);
   const now = shown();
@@ -275,12 +288,37 @@ async function reread(seen: ReturnType<typeof shown>): Promise<void> {
     changes.value.push("The address of the connection changed.");
 }
 
+/**
+ * Reads the runs again after a failed launch: the server can have created the run and the answer be lost. The button
+ * stays off until the list is read.
+ */
+async function findStarted(): Promise<void> {
+  const press = unread.value;
+  if (press === null) return;
+  const { data, isError } = await runs.refetch();
+  if (isError || data === undefined) return;
+  started.value =
+    data.items.find(
+      (r) =>
+        !press.known.has(r.id) &&
+        r.evaluatorId === press.evaluatorId &&
+        r.model === press.model,
+    ) ?? null;
+  unread.value = null;
+}
+
 async function launch(): Promise<void> {
   if (!ready.value || launching.value) return;
   launching.value = true;
   failure.value = "";
   changes.value = [];
+  started.value = null;
   const seen = shown();
+  const press = {
+    known: new Set(runs.data.value?.items.map((r) => r.id)),
+    evaluatorId: judge.value,
+    model: model.value.trim(),
+  };
   try {
     const run = await create.mutateAsync({
       path: path.value,
@@ -300,7 +338,9 @@ async function launch(): Promise<void> {
     await router.push(pathOf(`evals/runs/${encodeURIComponent(run.id)}`));
   } catch (e) {
     failure.value = errorMessage(e, "Could not launch the run.");
-    if (e instanceof ApiError && e.code === "CONFLICT") await reread(seen);
+    unread.value = press;
+    const refused = e instanceof ApiError && e.code === "CONFLICT";
+    await Promise.all([findStarted(), refused ? reread(seen) : undefined]);
   } finally {
     launching.value = false;
   }
@@ -310,7 +350,7 @@ const launchLabel = computed(() => {
   if (launching.value) return "Launching…";
   if (estimate.isFetching.value) return "Counting turns…";
   if (sent.value === 0) return "Run";
-  return `Run on ${about.value}${formatCount(sent.value)} ${sent.value === 1 ? "turn" : "turns"}`;
+  return `${started.value === null ? "Run" : "Run again"} on ${about.value}${formatCount(sent.value)} ${sent.value === 1 ? "turn" : "turns"}`;
 });
 
 /** A launched dialog leaves the focus to the run page: its opener is gone. */
@@ -583,6 +623,34 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
         >
           {{ failure }}
         </p>
+        <p
+          v-if="started !== null"
+          role="alert"
+          class="rounded-md border border-destructive/50 p-3 text-sm"
+          data-testid="judge-run-started"
+        >
+          The run may have started.
+          <RouterLink
+            :to="pathOf(`evals/runs/${encodeURIComponent(started.id)}`)"
+            class="text-primary underline-offset-4 hover:underline"
+            >See that run</RouterLink
+          >. Press the button again only if you want one more run, paid again.
+        </p>
+        <div
+          v-if="runs.isError.value && !launching"
+          role="alert"
+          class="flex flex-wrap items-center gap-3 rounded-md border border-destructive/50 p-3 text-sm"
+          data-testid="judge-run-unread"
+        >
+          <p>The runs could not be read, so a launch is off.</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            @click="unread === null ? runs.refetch() : findStarted()"
+            >Try again</Button
+          >
+        </div>
         <div
           v-if="changes.length > 0"
           role="status"
