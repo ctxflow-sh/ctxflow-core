@@ -20,13 +20,13 @@ const props = defineProps<{
   /** The turn to open on. */
   startTurn: string | null;
   chatTo: RouteLocationRaw;
-  /** The conversation of the address: a chat of another one is not shown under it. */
-  expected?: string;
+  /** The conversation of the address (null for none): a chat of another one is not shown under it. */
+  expected?: string | null;
   /** The Detail tab, on the turn the chat was opened on or the first one. */
   detailTo: (turnRef: string | null) => RouteLocationRaw;
 }>();
 /** The turn of the address belongs to another conversation. */
-const emit = defineEmits<{ elsewhere: [] }>();
+const emit = defineEmits<{ elsewhere: [conversationRef: string | null] }>();
 
 const view = useEnvironmentView();
 const chat = useChat(view.environmentId, () =>
@@ -45,7 +45,7 @@ const elsewhere = computed(
 watch(
   elsewhere,
   (now) => {
-    if (now) emit("elsewhere");
+    if (now) emit("elsewhere", head.value?.conversationRef ?? null);
   },
   { immediate: true },
 );

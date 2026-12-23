@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** One part of the panel: the person's form for a target and, folded, every score of it with its history. */
+/** One part of the panel: the person's form for a target and, closed, every score of it with its history. */
 import { ref } from "vue";
 import AnnotationForm from "@/components/scores/AnnotationForm.vue";
 import TraceScores from "@/components/scores/TraceScores.vue";
@@ -18,7 +18,7 @@ defineProps<{
   /** Why nothing can be saved now. */
   blocked?: string;
   fieldIds?: readonly string[];
-  /** Scores of others are shown. */
+  /** Every score of the target, of anyone, can be opened. */
   scores: boolean;
 }>();
 defineEmits<{ saved: [] }>();
@@ -48,7 +48,6 @@ function toggled(event: Event): void {
     <details
       v-if="scores"
       :key="targetKey(target)"
-      :open="!form"
       data-testid="chat-all-scores"
       @toggle="toggled"
     >
@@ -59,7 +58,7 @@ function toggled(event: Event): void {
         All scores and history
       </summary>
       <TraceScores
-        v-if="open || !form"
+        v-if="open"
         v-bind="target"
         :trace-ref="traceRef"
         :project-id="projectId"

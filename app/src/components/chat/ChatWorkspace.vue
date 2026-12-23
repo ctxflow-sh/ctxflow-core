@@ -27,6 +27,7 @@ import type { Chat } from "@/composables/useChat";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useQuickLike } from "@/composables/useQuickLike";
 import { useSession } from "@/composables/useSession";
+import { scoreValueText } from "@/lib/scores";
 import { listScoreConfigsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import type { AnalyticsChatTurn } from "@/generated/api/types.gen";
 
@@ -42,7 +43,7 @@ const props = defineProps<{
   fieldIds?: readonly string[];
   /** Why nothing can be saved now. */
   blocked?: string;
-  /** Scores of others are hidden. */
+  /** The scores of others cannot be consulted yet. */
   blind: boolean;
   /** The turn to open on. */
   startTurn?: string | null;
@@ -259,12 +260,28 @@ function undo(turn: AnalyticsChatTurn): void {
 }
 const unsaved = computed(() => new Set(drafts.touched()));
 
-const others = (turn: AnalyticsChatTurn) =>
-  props.blind
-    ? []
-    : turn.scores.filter(
-        (s) => s.source !== "human" || s.author !== userId.value,
-      );
+/**
+ * The person's other values on an answer, in short words. The chat has their scores only, and what the thumbs
+ * show is not said again.
+ */
+function ownOf(turn: AnalyticsChatTurn): string[] {
+  if (!annotate.value) return [];
+  const thumbs = likeOf(turn) === null ? undefined : likeField.value?.id;
+  return turn.scores
+    .filter(
+      (s) =>
+        s.source === "human" &&
+        s.author === userId.value &&
+        s.spanId === null &&
+        s.itemRef === null &&
+        s.fieldId !== thumbs,
+    )
+    .map((s) =>
+      s.valueType === "text"
+        ? s.field
+        : `${s.field} ${scoreValueText(s).toLowerCase()}`,
+    );
+}
 
 const bottom = ref<HTMLElement | null>(null);
 const atBottom = ref(false);
@@ -397,10 +414,9 @@ defineExpose({ like, save });
             :context="contextOf(t)"
             :quick="quickOf(t)"
             :frozen="blocked !== undefined"
-            :blind="blind"
             :sheet="small"
             :annotate="annotate"
-            :others="others(t)"
+            :own="ownOf(t)"
             @select="select(t)"
             @like="(v) => setLike(t, v)"
             @undo="undo(t)"
