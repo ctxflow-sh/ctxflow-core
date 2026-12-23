@@ -899,34 +899,29 @@ var nowReadShapes = []struct{ name, stored, question, answer string }{
 // nowReadShapesShowPlainText shows each value of nowReadShapes as the question and as the answer of a turn.
 func (f *dialectSuite) nowReadShapesShowPlainText(t *testing.T) {
 	for _, tc := range nowReadShapes {
-		t.Run(tc.name+" as question", func(t *testing.T) {
-			run, turns := f.editedRun(t, vercel6,
-				attrEdit{"ai.prompt", `{"prompt":"` + asked + `"}`, tc.stored},
-				attrEdit{"ai.prompt.messages", `[{"role":"user","content":[{"type":"text","text":"` + asked + `"}]}]`, tc.stored})
-			for _, u := range turns {
-				harness.Equal(t, "question of turn "+u.Ref, textOf(f.turnText(t, run, u).Prompt), tc.question)
-			}
-		})
-		t.Run(tc.name+" as answer", func(t *testing.T) {
-			f.assertStoredAnswer(t, tc.stored, tc.answer)
-		})
+		f.shapeAsQuestionAndAnswer(t, tc.name, tc.stored, tc.question, tc.answer)
 	}
+}
+
+// shapeAsQuestionAndAnswer shows a stored value as the question and as the answer of a turn and checks the two texts.
+func (f *dialectSuite) shapeAsQuestionAndAnswer(t *testing.T, name, stored, wantQuestion, wantAnswer string) {
+	t.Run(name+" as question", func(t *testing.T) {
+		run, turns := f.editedRun(t, vercel6,
+			attrEdit{"ai.prompt", `{"prompt":"` + asked + `"}`, stored},
+			attrEdit{"ai.prompt.messages", `[{"role":"user","content":[{"type":"text","text":"` + asked + `"}]}]`, stored})
+		for _, u := range turns {
+			harness.Equal(t, "question of turn "+u.Ref, textOf(f.turnText(t, run, u).Prompt), wantQuestion)
+		}
+	})
+	t.Run(name+" as answer", func(t *testing.T) {
+		f.assertStoredAnswer(t, stored, wantAnswer)
+	})
 }
 
 // notReadShapesStayUnchanged shows each value of notReadShapes as the question and as the answer of a turn.
 func (f *dialectSuite) notReadShapesStayUnchanged(t *testing.T) {
 	for _, tc := range notReadShapes {
-		t.Run(tc.name+" as question", func(t *testing.T) {
-			run, turns := f.editedRun(t, vercel6,
-				attrEdit{"ai.prompt", `{"prompt":"` + asked + `"}`, tc.stored},
-				attrEdit{"ai.prompt.messages", `[{"role":"user","content":[{"type":"text","text":"` + asked + `"}]}]`, tc.stored})
-			for _, u := range turns {
-				harness.Equal(t, "question of turn "+u.Ref, textOf(f.turnText(t, run, u).Prompt), tc.stored)
-			}
-		})
-		t.Run(tc.name+" as answer", func(t *testing.T) {
-			f.assertStoredAnswer(t, tc.stored, tc.stored)
-		})
+		f.shapeAsQuestionAndAnswer(t, tc.name, tc.stored, tc.stored, tc.stored)
 	}
 }
 

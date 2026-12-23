@@ -1153,6 +1153,7 @@ test("a turn with a reranker shows what each step kept and left out", async ({
     `/projects/${tenant.projectId}/environments/${tenant.environmentId}/conversations`,
   );
   await page.getByTestId("conversation-link").click();
+  await page.getByTestId("conversation-tab-detail").click();
   const delivered = page.getByTestId("delivered-list");
   const chunk = (ref: string) =>
     page.locator(`[data-testid="chunk-row"][data-ref="${ref}"]`);
