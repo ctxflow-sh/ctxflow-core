@@ -99,7 +99,6 @@ func (es *entSuite) meteredNoRefusal(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		limits map[string]any
-		// hardCap is what the effective factor is: from the cert, or the environment's 1.5 when the cert sets none.
 	}{
 		{"factor in the cert", map[string]any{"spans.per_month": 3, "spans.hard_cap_factor": 1}},
 		{"factor in the environment", map[string]any{"spans.per_month": 3}},
@@ -187,6 +186,7 @@ func (es *entSuite) mcpGetUsage(t *testing.T) {
 	harness.Equal(t, "push", es.pushOrgCert(t, es.orgCert(w.A.Tenant.TenantID, map[string]any{
 		"features": []string{meteredFeature}, "limits": map[string]any{"spans.per_month": 5},
 	})).Status, http.StatusOK)
+	es.checkUsageDocs(t, w)
 	for _, c := range []struct {
 		name string
 		org  harness.WorldOrg
@@ -203,5 +203,49 @@ func (es *entSuite) mcpGetUsage(t *testing.T) {
 			rest := harness.Decode[usageBody](t, harness.Get(t, es.limited, harness.Bearer(key), "/api/v1/usage").RequireStatus(t, http.StatusOK))
 			harness.Equal(t, "REST answer", rest, got)
 		})
+	}
+}
+
+// checkUsageDocs checks that the getUsage tool description and the usage schema of the API document explain the fields.
+func (es *entSuite) checkUsageDocs(t *testing.T, w *harness.World) {
+	t.Helper()
+	// The tool description (tools/list) explains the new fields.
+	for _, tool := range harness.ListTools(t, es.limited, w.A.ServiceKeys[harness.RoleAdmin].Secret) {
+		if tool.Name != "getUsage" {
+			continue
+		}
+		for _, field := range []string{"metered", "warnAt"} {
+			if !strings.Contains(tool.Description, field) {
+				t.Errorf("the getUsage tool description does not mention %s: %q", field, tool.Description)
+			}
+		}
+	}
+	es.checkUsageSchema(t, w)
+}
+
+// checkUsageSchema checks that the usage schema of the API document describes the fields.
+func (es *entSuite) checkUsageSchema(t *testing.T, w *harness.World) {
+	t.Helper()
+	doc := harness.Decode[struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct{ Description string }
+			}
+		}
+	}](t, harness.Get(t, es.limited, w.A.As(harness.RoleViewer), "/api/v1/openapi.json").RequireStatus(t, http.StatusOK))
+	found := false
+	for _, schema := range doc.Components.Schemas {
+		if _, ok := schema.Properties["warnAt"]; !ok {
+			continue
+		}
+		found = true
+		for _, field := range []string{"metered", "warnAt", "hardCap"} {
+			if schema.Properties[field].Description == "" {
+				t.Errorf("the usage schema has no description for %s", field)
+			}
+		}
+	}
+	if !found {
+		t.Error("no schema with warnAt in the API document")
 	}
 }
