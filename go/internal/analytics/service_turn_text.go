@@ -41,10 +41,72 @@ type turnTextRows struct {
 	itemsCut       bool
 }
 
-func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView) (TurnText, bool, error) {
+// turnWant is a turn whose texts are read: every tool call of it, those read and their items.
+type turnWant struct {
+	view         TurnView
+	every, calls []*DetailSpan
+	shown        []itemPair
+}
+
+// turnFound is where the texts of a turn are, before their values are read. thinking is the rows that can hold
+// reasoning, in span order.
+type turnFound struct {
+	prompt, answer found
+	thinking       []*textRow
+	calls          []callFound
+}
+
+// rows is every row the turn can show.
+func (f turnFound) rows() []*textRow {
+	out := append([]*textRow{f.prompt.row, f.answer.row}, f.thinking...)
+	for _, c := range f.calls {
+		out = append(out, c.in.row, c.out.row, c.errText.row)
+		for _, it := range c.items {
+			out = append(out, it.f.row)
+		}
+	}
+	return out
+}
+
+// turnSpans is the spans of one turn where a role is looked for.
+type turnSpans struct {
+	Turn    string   `json:"turn"`
+	TraceID string   `json:"trace_id"`
+	SpanIDs []string `json:"span_ids"`
+}
+
+// fallbackRead says which rows of the own spans of a turn are read.
+type fallbackRead struct {
+	// first reads the first start first (the input), else the last (the output).
+	first bool
+	// thinking reads only the rows that can hold reasoning.
+	thinking bool
+}
+
+// wantOf is a turn with at most maxTextCalls of its calls and the items they returned.
+func wantOf(view TurnView, items map[string][]ItemRow) turnWant {
 	every := callsOfTurn(view.Trace, view.SpanID)
-	calls := every[:min(len(every), maxTextCalls)]
-	items, err := loadItems(ctx, tx, env, calls, maxItemsPerCall)
+	w := turnWant{view: view, every: every, calls: every[:min(len(every), maxTextCalls)]}
+	for _, c := range w.calls {
+		for _, it := range items[c.SpanID] {
+			w.shown = append(w.shown, itemPair{callID: c.SpanID, rank: it.Rank, seq: c.Seq})
+		}
+	}
+	return w
+}
+
+// readCalls is the calls a text read covers of these turns.
+func readCalls(views []TurnView) []*DetailSpan {
+	var out []*DetailSpan
+	for _, v := range views {
+		every := callsOfTurn(v.Trace, v.SpanID)
+		out = append(out, every[:min(len(every), maxTextCalls)]...)
+	}
+	return out
+}
+
+func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView) (TurnText, bool, error) {
+	items, err := loadItems(ctx, tx, env, readCalls([]TurnView{view}), maxItemsPerCall)
 	if err != nil {
 		return TurnText{}, false, err
 	}
@@ -52,43 +114,27 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	if err != nil || !ok {
 		return TurnText{}, false, err
 	}
-	scope := textScope{env: env, traceID: view.TraceID, liveFrom: liveFrom}
-	var shown []itemPair
-	for _, c := range calls {
-		for _, it := range items[c.SpanID] {
-			shown = append(shown, itemPair{callID: c.SpanID, rank: it.Rank, seq: c.Seq})
-		}
-	}
-	rows, err := scope.readRows(ctx, tx, view, calls, shown)
+	scope := textScope{env: env, liveFrom: liveFrom}
+	want := wantOf(view, items)
+	all, err := scope.findTexts(ctx, tx, []turnWant{want})
 	if err != nil {
 		return TurnText{}, false, err
 	}
-	prompt, answer, err := scope.rootRoles(ctx, tx, view, every, rows)
-	if err != nil {
-		return TurnText{}, false, err
-	}
-	shownCalls := foundCalls(calls, shown, rows)
-	candidates := []*textRow{prompt.row, answer.row}
-	for _, c := range shownCalls {
-		candidates = append(candidates, c.in.row, c.out.row, c.errText.row)
-		for _, it := range c.items {
-			candidates = append(candidates, it.f.row)
-		}
-	}
-	fetched := withinBudget(liveRows(candidates))
+	f := all[0]
+	fetched := withinBudget(liveRows(f.rows()))
 	values, err := scope.values(ctx, tx, sortedIDs(fetched))
 	if err != nil {
 		return TurnText{}, false, err
 	}
-	show := func(f found) TextValue { return textView(f, values, fetched) }
+	show := shownTexts{values: values, fetched: fetched}
 	out := TurnText{
-		StoreText: store, RetentionDays: days, Prompt: show(prompt), Answer: show(answer),
-		ToolCalls: make([]ToolCallText, len(shownCalls)), ToolCallsTruncated: len(every) > maxTextCalls,
+		StoreText: store, RetentionDays: days, Prompt: show.question(f.prompt), Answer: show.answer(f.answer),
+		Thinking: show.thinking(f.thinking), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,
 	}
-	for i, c := range shownCalls {
-		t := ToolCallText{ToolCallID: c.id, Input: show(c.in), Output: show(c.out), Error: show(c.errText), Items: make([]ItemText, len(c.items))}
+	for i, c := range f.calls {
+		t := ToolCallText{ToolCallID: c.id, Input: show.text(c.in), Output: show.text(c.out), Error: show.text(c.errText), Items: make([]ItemText, len(c.items))}
 		for j, it := range c.items {
-			t.Items[j] = ItemText{Rank: it.rank, Content: show(it.f)}
+			t.Items[j] = ItemText{Rank: it.rank, Content: show.text(it.f)}
 		}
 		out.ToolCalls[i] = t
 	}
@@ -125,21 +171,6 @@ func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []call
 	return out
 }
 
-// rootRoles is the prompt and the answer of the turn: the root span's, else those of the turn's own spans.
-func (s textScope) rootRoles(ctx context.Context, tx db.TenantTx, view TurnView, every []*DetailSpan, rows turnTextRows) (prompt, answer found, err error) {
-	callSpans := map[string]bool{}
-	for _, c := range every {
-		callSpans[c.SpanID] = true
-	}
-	rootTexts := bySpanKey(rows.root)[view.SpanID]
-	own := ownLlmSpans(view.Trace, view.SpanID, callSpans)
-	if prompt, err = s.rolePick(ctx, tx, rootTexts, inputKeys, own, pickFirst); err != nil {
-		return prompt, answer, err
-	}
-	answer, err = s.rolePick(ctx, tx, rootTexts, outputKeys, own, pickLast)
-	return prompt, answer, err
-}
-
 // liveRows is the rows that hold a value still, in order.
 func liveRows(rows []*textRow) []*textRow {
 	var live []*textRow
@@ -165,37 +196,146 @@ type itemFound struct {
 	f    found
 }
 
-// readRows reads the rows a turn shows: the root's inputs and outputs, those of the calls shown, the item texts and the
-// omitted markers of the spans that returned items.
-func (s textScope) readRows(ctx context.Context, tx db.TenantTx, view TurnView, calls []*DetailSpan, shown []itemPair) (turnTextRows, error) {
+// findTexts finds the texts of these turns, in the same number of reads however many they are.
+func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWant) ([]turnFound, error) {
+	rows, err := s.readRows(ctx, tx, wants)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]turnFound, len(wants))
+	for i, w := range wants {
+		out[i].calls = foundCalls(w.calls, w.shown, rows[i])
+		root := bySpanKey(rows[i].root)[w.view.SpanID]
+		out[i].prompt.row, out[i].answer.row = pickText(root, inputKeys), pickText(root, outputKeys)
+	}
+	return out, s.fillFromOwnSpans(ctx, tx, wants, out)
+}
+
+// fillFromOwnSpans gives each turn the roles its root lacks, from its own spans, and the rows that can hold its
+// reasoning, from all of them.
+func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants []turnWant, out []turnFound) error {
+	var firsts, lasts, all []turnSpans
+	for i, w := range wants {
+		spans := ownSpansOf(w)
+		if len(spans.SpanIDs) > 0 && out[i].prompt.row == nil {
+			firsts = append(firsts, spans)
+		}
+		if len(spans.SpanIDs) > 0 && out[i].answer.row == nil {
+			lasts = append(lasts, spans)
+		}
+		spans.SpanIDs = append([]string{w.view.SpanID}, spans.SpanIDs...)
+		all = append(all, spans)
+	}
+	prompts, err := s.fallback(ctx, tx, firsts, inputKeys, fallbackRead{first: true})
+	if err != nil {
+		return err
+	}
+	answers, err := s.fallback(ctx, tx, lasts, outputKeys, fallbackRead{})
+	if err != nil {
+		return err
+	}
+	thinking, err := s.fallback(ctx, tx, all, outputKeys, fallbackRead{first: true, thinking: true})
+	if err != nil {
+		return err
+	}
+	for i, w := range wants {
+		if r := prompts[w.view.Ref]; len(r) > 0 {
+			out[i].prompt.row = ownPick(r, inputKeys)
+		}
+		if r := answers[w.view.Ref]; len(r) > 0 {
+			out[i].answer.row = ownPick(r, outputKeys)
+		}
+		out[i].thinking = latestRows(thinking[w.view.Ref])
+	}
+	return nil
+}
+
+// ownSpansOf is the LLM calls of a turn outside its tool calls.
+func ownSpansOf(w turnWant) turnSpans {
+	calls := map[string]bool{}
+	for _, c := range w.every {
+		calls[c.SpanID] = true
+	}
+	return turnSpans{Turn: w.view.Ref, TraceID: w.view.TraceID, SpanIDs: ownLlmSpans(w.view.Trace, w.view.SpanID, calls)}
+}
+
+// ownPick is the text of a role among the rows of the own spans: that of the span of the first row.
+func ownPick(rows []textRow, keys []string) *textRow {
+	span := rows[0].SpanID
+	var mine []textRow
+	for _, r := range rows {
+		if r.SpanID == span {
+			mine = append(mine, r)
+		}
+	}
+	return pickText(bySpanKey(mine)[span], keys)
+}
+
+// latestRows keeps the latest copy of each (span, key), in the order each first appears.
+func latestRows(rows []textRow) []*textRow {
+	latest := bySpanKey(rows)
+	seen := map[*textRow]bool{}
+	var out []*textRow
+	for _, r := range rows {
+		if l := latest[r.SpanID][r.Key]; !seen[l] {
+			seen[l] = true
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// readRows reads the rows these turns show, turn by turn: the root's inputs and outputs, those of the calls shown, the
+// item texts and the omitted markers of the spans that returned items.
+func (s textScope) readRows(ctx context.Context, tx db.TenantTx, wants []turnWant) ([]turnTextRows, error) {
+	var traceIDs, spanIDs []string
+	var shown []itemPair
+	for _, w := range wants {
+		traceIDs = append(traceIDs, w.view.TraceID)
+		spanIDs = append(spanIDs, w.view.SpanID)
+		for _, c := range w.calls {
+			spanIDs = append(spanIDs, c.SpanID)
+		}
+		shown = append(shown, w.shown...)
+	}
+	keys := append(append([]string{ingest.OmittedTextKey, ingest.StatusMessageKey}, inputKeys...), outputKeys...)
+	bySpan, err := s.rowsBySpan(ctx, tx, traceIDs, spanIDs, keys)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.readItemRows(ctx, tx, traceIDs, shown)
+	if err != nil {
+		return nil, err
+	}
+	perSpan := map[string][]textRow{}
+	for _, r := range bySpan {
+		perSpan[r.TraceID+"-"+r.SpanID] = append(perSpan[r.TraceID+"-"+r.SpanID], r)
+	}
+	out := make([]turnTextRows, len(wants))
+	for i, w := range wants {
+		out[i] = items
+		out[i].root = perSpan[w.view.TraceID+"-"+w.view.SpanID]
+		for _, c := range w.calls {
+			out[i].callRows = append(out[i].callRows, perSpan[w.view.TraceID+"-"+c.SpanID]...)
+		}
+	}
+	return out, nil
+}
+
+// readItemRows reads the texts of the items shown and the omitted markers of their spans.
+func (s textScope) readItemRows(ctx context.Context, tx db.TenantTx, traceIDs []string, shown []itemPair) (turnTextRows, error) {
 	var out turnTextRows
-	var err error
-	rootKeys := append(append([]string{ingest.OmittedTextKey}, inputKeys...), outputKeys...)
-	if out.root, err = s.rowsBySpan(ctx, tx, []string{view.SpanID}, rootKeys); err != nil {
-		return out, err
-	}
-	if len(calls) > 0 {
-		ids := make([]string, len(calls))
-		for i, c := range calls {
-			ids[i] = c.SpanID
-		}
-		keys := append(append([]string{ingest.OmittedTextKey, ingest.StatusMessageKey}, inputKeys...), outputKeys...)
-		if out.callRows, err = s.rowsBySpan(ctx, tx, ids, keys); err != nil {
-			return out, err
-		}
-	}
 	if len(shown) == 0 {
 		return out, nil
 	}
 	seqs, pairs := itemKeyPairs(shown)
-	rows, err := s.rowsByPair(ctx, tx, uniqueSeqs(seqs), pairs, maxItemRows+1)
+	rows, err := s.rowsByPair(ctx, tx, traceIDs, uniqueSeqs(seqs), pairs, maxItemRows+1)
 	if err != nil {
 		return out, err
 	}
 	out.itemsCut = len(rows) > maxItemRows
 	out.itemRows = rows[:min(len(rows), maxItemRows)]
-	callSeqs := uniqueSeqs(seqs)
-	out.markers, err = s.markers(ctx, tx, callSeqs, ingest.OmittedTextKey)
+	out.markers, err = s.markers(ctx, tx, traceIDs, uniqueSeqs(seqs), ingest.OmittedTextKey)
 	return out, err
 }
 
@@ -209,34 +349,4 @@ func uniqueSeqs(in []int64) []int64 {
 		}
 	}
 	return out
-}
-
-// pickEnd says which end of the own spans a role is read from.
-type pickEnd int
-
-const (
-	pickFirst pickEnd = iota // the first input
-	pickLast                 // the last output
-)
-
-// rolePick is the text of a role of the turn: the root's, else the first input (or the last output) of its own spans.
-func (s textScope) rolePick(ctx context.Context, tx db.TenantTx, root keyedRows, keys, own []string, end pickEnd) (found, error) {
-	if r := pickText(root, keys); r != nil {
-		return found{row: r}, nil
-	}
-	if len(own) == 0 {
-		return found{}, nil
-	}
-	rows, err := s.fallback(ctx, tx, own, keys, end == pickFirst)
-	if err != nil || len(rows) == 0 {
-		return found{}, err
-	}
-	span := rows[0].SpanID
-	var mine []textRow
-	for _, r := range rows {
-		if r.SpanID == span {
-			mine = append(mine, r)
-		}
-	}
-	return found{row: pickText(bySpanKey(mine)[span], keys)}, nil
 }

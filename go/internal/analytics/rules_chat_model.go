@@ -49,8 +49,9 @@ type ChatTurn struct {
 	ToolCallsTruncated bool           `json:"toolCallsTruncated"`
 	Chunks             []ChatChunk    `json:"chunks"`
 	ChunksTruncated    bool           `json:"chunksTruncated"`
-	// Scores are the current scores of the trace of the turn, as `getTurn` gives them.
-	Scores scoring.List `json:"scores"`
+	// Scores are the current scores of the trace of the turn, newest first, as `getTurn` gives them.
+	Scores          []scoring.ScoreBody `json:"scores" nullable:"false"`
+	ScoresTruncated bool                `json:"scoresTruncated"`
 }
 
 // Chat is one page of a conversation as a chat, oldest turn first.

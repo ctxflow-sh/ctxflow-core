@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -79,6 +80,7 @@ type TurnText struct {
 type textRow struct {
 	ID          int64
 	Seq         int64
+	TraceID     string
 	SpanID      string
 	Key         string
 	Bytes       int32
@@ -240,4 +242,71 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 		base.State = "over_cap"
 	}
 	return base
+}
+
+// shownTexts is the values read for a response, by row id, and the rows they were asked for.
+type shownTexts struct {
+	values  map[int64]string
+	fetched map[int64]bool
+}
+
+func (s shownTexts) text(f found) TextValue { return textView(f, s.values, s.fetched) }
+
+// question is the text of a question, read out of the messages that hold it.
+func (s shownTexts) question(f found) TextValue { return plainText(s.text(f), questionText) }
+
+// answer is the text of an answer, read out of the messages that hold it.
+func (s shownTexts) answer(f found) TextValue { return plainText(s.text(f), answerText) }
+
+func plainText(v TextValue, read func(string) string) TextValue {
+	if v.Text != nil {
+		text := read(*v.Text)
+		v.Text = &text
+	}
+	return v
+}
+
+// thinking is the reasoning the messages of these rows hold, each part once: not_received when they hold none, and
+// not_shown when a row that can hold some was left unread.
+func (s shownTexts) thinking(rows []*textRow) TextValue {
+	out := reasoning{value: TextValue{State: "not_received"}, seen: map[string]bool{}}
+	for _, r := range rows {
+		out.add(s.text(found{row: r}))
+	}
+	if len(out.parts) == 0 {
+		return out.value
+	}
+	text := strings.Join(out.parts, "\n\n")
+	size := wire.Int32(len(text))
+	out.value.Text, out.value.Bytes = &text, &size
+	return out.value
+}
+
+// reasoning gathers the thinking of a turn from the texts that can hold it; value is that of the first that does.
+type reasoning struct {
+	value TextValue
+	parts []string
+	seen  map[string]bool
+}
+
+func (r *reasoning) add(v TextValue) {
+	if v.Text == nil {
+		if v.State == "not_shown" && len(r.parts) == 0 {
+			r.value.State = v.State
+		}
+		return
+	}
+	for _, part := range thinkingOf(*v.Text) {
+		if r.seen[part] {
+			continue
+		}
+		r.seen[part] = true
+		if len(r.parts) == 0 {
+			r.value = v
+		}
+		if v.State == "truncated" {
+			r.value.State = v.State
+		}
+		r.parts = append(r.parts, part)
+	}
 }
