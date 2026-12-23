@@ -8,7 +8,7 @@
  * A list of discarded rows is muted and marked with an icon: they were not delivered.
  */
 
-import { ref, watch, nextTick, useId } from "vue";
+import { watch, nextTick, useId } from "vue";
 import { ArrowRight, ChevronRight, CircleMinus } from "@lucide/vue";
 import { DECLARED_SOURCE_HASH, DECLARED_SOURCE_ID } from "#shared/agent-read";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
@@ -17,6 +17,7 @@ import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
 import { isUnidentified, sourceMoved, type ChunkRow } from "@/lib/turn-view";
 import TextBlock from "@/components/views/TextBlock.vue";
+import { useToggleSet } from "@/composables/useToggleSet";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
 import {
   formatDateTime,
@@ -58,27 +59,29 @@ function textOf(r: Row): TextValue | null | undefined {
   return values.get(r.item.rank) ?? NOT_RECEIVED;
 }
 
-const open = ref(new Set<string>(props.defaultOpen ? [props.defaultOpen] : []));
-function toggle(ref: string): void {
-  const next = new Set(open.value);
-  if (next.has(ref)) next.delete(ref);
-  else next.add(ref);
-  open.value = next;
-}
+/** What tells a row apart: a chunk and a record can have the same ref. */
+const keyOf = (r: Row): string => `${r.item.kind}:${r.item.ref}`;
+/** The keys of the rows that a deep link names. */
+const keysOf = (ref: string | null | undefined): string[] =>
+  props.rows.filter((r) => r.item.ref === ref).map(keyOf);
+
+const { open, toggle } = useToggleSet(keysOf(props.defaultOpen));
 
 /** Unique per list: the same ref can appear in two retrievals of one turn. */
 const uid = useId();
-const detailId = (ref: string): string => `chunk-detail-${uid}-${ref}`;
+const detailId = (key: string): string => `chunk-detail-${uid}-${key}`;
 
 watch(
   () => props.defaultOpen,
   async (ref) => {
-    if (!ref || !props.rows.some((r) => r.item.ref === ref)) return;
-    open.value = new Set(open.value).add(ref);
+    const keys = keysOf(ref);
+    const [first] = keys;
+    if (first === undefined) return;
+    open.value = new Set([...open.value, ...keys]);
 
     await nextTick();
     document
-      .getElementById(detailId(ref))
+      .getElementById(detailId(first))
       ?.scrollIntoView({ block: "nearest" });
   },
   { immediate: true },
@@ -95,7 +98,7 @@ watch(
   >
     <li
       v-for="r in rows"
-      :key="r.item.ref"
+      :key="keyOf(r)"
       data-testid="chunk-row"
       :data-kind="r.kind"
       :data-ref="r.item.ref"
@@ -105,10 +108,10 @@ watch(
       <button
         type="button"
         class="grid w-full grid-cols-[1.25rem_minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-1.5 px-3.5 py-2 text-left outline-none hover:bg-accent/30 focus-visible:bg-accent/40 sm:grid-cols-[1.25rem_minmax(0,1fr)_7.5rem_minmax(0,12.5rem)_1rem]"
-        :aria-expanded="open.has(r.item.ref)"
-        :aria-controls="detailId(r.item.ref)"
+        :aria-expanded="open.has(keyOf(r))"
+        :aria-controls="detailId(keyOf(r))"
         data-testid="chunk-toggle"
-        @click="toggle(r.item.ref)"
+        @click="toggle(keyOf(r))"
       >
         <span class="text-sm text-muted-foreground tabular-nums">{{
           r.item.rank
@@ -200,15 +203,15 @@ watch(
         <ChevronRight
           :class="[
             'col-start-3 row-start-1 size-4 text-muted-foreground transition-transform sm:col-start-auto sm:row-start-auto',
-            open.has(r.item.ref) ? 'rotate-90' : '',
+            open.has(keyOf(r)) ? 'rotate-90' : '',
           ]"
           aria-hidden="true"
         />
       </button>
 
       <div
-        v-if="open.has(r.item.ref)"
-        :id="detailId(r.item.ref)"
+        v-if="open.has(keyOf(r))"
+        :id="detailId(keyOf(r))"
         class="flex flex-col gap-2 border-t border-dashed border-border bg-muted/30 px-3 py-3 text-sm sm:pr-4 sm:pl-12"
         data-testid="chunk-detail"
       >
