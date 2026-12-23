@@ -110,7 +110,8 @@ func fixtureCases() []fixtureCase {
 		},
 		{
 			name: "F6 Vercel AI SDK 7 legacy integration", file: "vercel-ai-sdk__ai-7.1.18__generate-text-tool-legacy-integration",
-			llm: 2, turns: 1, conversation: "session-1", user: "user-1", tool: "get_capital", callID: "call_fake_1", toolAdapter: "vercel-ai",
+			// The fixture sends ai.settings.context.sessionId/userId only: no key of the compat table, so no conversation and no end user.
+			llm: 2, turns: 1, noConversation: true, tool: "get_capital", callID: "call_fake_1", toolAdapter: "vercel-ai",
 			text: true, contentKeys: []string{"ai.prompt.messages", "ai.response.text", "ai.toolCall.args", "ai.toolCall.result"},
 
 			question: question, toolResult: "Paris", answer: answer,
