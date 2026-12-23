@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // deliveredTotals are the totals of the items delivered in a window.
@@ -24,83 +23,49 @@ type deliveredDoc struct {
 	Turns     int     `json:"turns"`
 }
 
-// ruledTurn is a turn that the delivery rule counts, with the span row ids of its calls. TurnSpan is "" for the turn of
-// a whole trace.
-type ruledTurn struct {
-	TurnSpan string  `json:"turn_span"`
-	Calls    []int64 `json:"calls"`
+// deliveredRow is one row of the delivered read: a part of the figures, the parent of a span, or an item of a call.
+type deliveredRow struct {
+	part                 string
+	body                 []byte
+	traceID              *string
+	turnSpan, spanID     string
+	parentSpanID         *string
+	seq                  int64
+	startedAt, endedAt   *time.Time
+	toolKind             *string
+	failed               bool
+	received, rank       *int32
+	itemRef, kind        *string
+	textHash             *string
+	dropped              *bool
+	sourceID, sourceName *string
 }
 
-// windowDelivery is the figures of the turns that need no rule, and the turns that do.
-type windowDelivery struct {
-	totals deliveredTotals
-	docs   []deliveredDoc
-	ruled  []ruledTurn
-}
-
-// loadDeliveredWindow reads the delivered figures of [from, to).
-func loadDeliveredWindow(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (windowDelivery, error) {
-	var out windowDelivery
-	rows, err := New(db.Q(tx)).DeliveredWindow(ctx, DeliveredWindowParams{
-		ReceivedFloor: env.ReceivedFrom(),
-		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		RangeFrom: env.RaiseToFloor(from), RangeTo: to,
+// readDelivered reads the delivered context of [from, to), one row at a time. The planner cannot count the rows of the
+// CTEs, so nested loops are off, and it sorts the item rows of the window.
+func readDelivered(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, row func(deliveredRow) error) error {
+	var r deliveredRow
+	each := db.Each(tx, func(scan func(dest ...any) error) error {
+		r = deliveredRow{}
+		if err := scan(&r.part, &r.body, &r.traceID, &r.turnSpan, &r.spanID, &r.parentSpanID, &r.seq, &r.startedAt, &r.endedAt,
+			&r.toolKind, &r.failed, &r.received, &r.rank, &r.itemRef, &r.kind, &r.textHash, &r.dropped, &r.sourceID, &r.sourceName); err != nil {
+			return err
+		}
+		return row(r)
+	})
+	if err := tx.SetLocal(ctx, db.WorkMem(64)); err != nil {
+		return err
+	}
+	err := withoutNestedLoops(ctx, tx, func() error {
+		_, err := New(each).DeliveredWindow(ctx, DeliveredWindowParams{
+			ReceivedFloor: env.ReceivedFrom(),
+			TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+			RangeFrom: env.RaiseToFloor(from), RangeTo: to,
+		})
+		return err
 	})
 	if err != nil {
-		return out, fmt.Errorf("delivered window: %w", err)
+		return fmt.Errorf("delivered: %w", err)
 	}
-	parts := slicesx.Map(rows, func(r DeliveredWindowRow) partRow { return partRow(r) })
-	if out.totals, out.docs, err = splitParts[deliveredTotals, deliveredDoc]("delivered", "doc", parts); err != nil {
-		return out, err
-	}
-	_, out.ruled, err = splitParts[deliveredTotals, ruledTurn]("delivered", "turn", parts)
-	return out, err
-}
-
-// loadDeliveredCalls reads these calls, by span row id.
-func loadDeliveredCalls(ctx context.Context, tx db.TenantTx, env db.Environment, ids []int64) (map[int64]DeliveredCallsRow, error) {
-	rows, err := New(db.Q(tx)).DeliveredCalls(ctx, DeliveredCallsParams{
-		ReceivedFloor: env.ReceivedFrom(),
-		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: ids,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("delivered calls: %w", err)
-	}
-	out := make(map[int64]DeliveredCallsRow, len(rows))
-	for _, r := range rows {
-		out[r.ID] = r
-	}
-	return out, nil
-}
-
-// loadDeliveredItems reads the item rows of these calls, by span row id.
-func loadDeliveredItems(ctx context.Context, tx db.TenantTx, env db.Environment, ids []int64) (map[int64][]DeliveredItemsRow, error) {
-	rows, err := New(db.Q(tx)).DeliveredItems(ctx, DeliveredItemsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		SpanIds: ids,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("delivered items: %w", err)
-	}
-	out := make(map[int64][]DeliveredItemsRow, len(ids))
-	for _, r := range rows {
-		out[r.SpanID] = append(out[r.SpanID], r)
-	}
-	return out, nil
-}
-
-// loadDeliveredParents reads the parent of every span of these traces.
-func loadDeliveredParents(ctx context.Context, tx db.TenantTx, env db.Environment, traces []string) (map[spanAt]*string, error) {
-	rows, err := New(db.Q(tx)).DeliveredParents(ctx, DeliveredParentsParams{
-		ReceivedFloor: env.ReceivedFrom(),
-		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traces,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("delivered parents: %w", err)
-	}
-	out := make(map[spanAt]*string, len(rows))
-	for _, r := range rows {
-		out[spanAt{r.TraceID, r.SpanID}] = r.ParentSpanID
-	}
-	return out, nil
+	return tx.SetLocal(ctx, db.WorkMem(64).Reset())
 }

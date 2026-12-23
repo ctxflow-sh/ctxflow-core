@@ -292,14 +292,11 @@ func startMilli(s *DetailSpan) int64 {
 }
 
 // callFailed is whether the call span failed (the tool status, else the span status).
-func callFailed(s *DetailSpan) bool { return failedCall(s.ToolStatus, s.Status) }
-
-// failedCall is whether a call with this tool status, else this span status, failed.
-func failedCall(toolStatus *string, status string) bool {
-	if toolStatus != nil {
-		return *toolStatus == "error"
+func callFailed(s *DetailSpan) bool {
+	if s.ToolStatus != nil {
+		return *s.ToolStatus == "error"
 	}
-	return status == "error"
+	return s.Status == "error"
 }
 
 // Topics ------------------------------------------------------------------------------------------------------------

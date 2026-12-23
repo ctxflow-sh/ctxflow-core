@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 	"time"
 
@@ -13,9 +14,6 @@ import (
 // their figures are added. Pure.
 
 const topDocumentCount = 5
-
-// spanAt names a span of a trace.
-type spanAt struct{ traceID, spanID string }
 
 func isSelectionKind(toolKind *string) bool {
 	return toolKind != nil && (*toolKind == semconv.ToolKindRerank || *toolKind == semconv.ToolKindSelect)
@@ -31,34 +29,6 @@ func parentChain(spanID string, parent *string, parentOf func(string) (*string, 
 			break
 		}
 		out[spanID], parent = true, next
-	}
-	return out
-}
-
-// callsOfRuledTurn are the calls of one turn as they are read.
-type callsOfRuledTurn struct {
-	turnSpan string
-	calls    []DeliveredCallsRow
-}
-
-// chainedTraces are the traces with a call that hangs from a span which is neither its turn nor a call of the batch: to
-// know which calls contain it, the parents of the other spans of its trace are needed. A call in the turn of a whole
-// trace always counts as one.
-func chainedTraces(turns []callsOfRuledTurn) []string {
-	known := map[spanAt]bool{}
-	for _, t := range turns {
-		for _, c := range t.calls {
-			known[spanAt{c.TraceID, c.SpanID}] = true
-		}
-	}
-	var out []string
-	for _, t := range turns {
-		for _, c := range t.calls {
-			if p := c.ParentSpanID; p != nil && *p != t.turnSpan && !known[spanAt{c.TraceID, *p}] {
-				out = append(out, c.TraceID)
-				break
-			}
-		}
 	}
 	return out
 }
@@ -89,29 +59,112 @@ func compareDeclared(a, b declaredRow) int {
 		latest(), cmp.Compare(a.sourceID, b.sourceID))
 }
 
-// deliveredTurn is one turn as it is read.
+// deliveredTurn is one turn as it is read; parents are those of its calls.
 type deliveredTurn struct {
 	spans    []deliverySpan
+	parents  []*string
 	declared []declaredRow
 }
 
-// add takes one call of the turn with its item rows.
-func (t *deliveredTurn) add(c DeliveredCallsRow, items []DeliveredItemsRow, parents map[spanAt]*string) {
-	span := deliverySpan{
-		SpanID: c.SpanID, Seq: c.Seq, StartedAt: c.StartedAt, EndedAt: c.EndedAt, Step: isSelectionKind(c.ToolKind),
-		Failed: failedCall(c.ToolStatus, c.Status), Received: c.SelectionReceived, Rows: make([]deliveryRow, len(items)),
-		Ancestors: parentChain(c.SpanID, c.ParentSpanID, func(spanID string) (*string, bool) {
-			parent, ok := parents[spanAt{c.TraceID, spanID}]
+// add takes one row of the turn: the rows of a call come together, one per item.
+func (t *deliveredTurn) add(r deliveredRow) {
+	if n := len(t.spans); n == 0 || t.spans[n-1].SpanID != r.spanID {
+		t.spans = append(t.spans, deliverySpan{
+			SpanID: r.spanID, Seq: r.seq, StartedAt: r.startedAt, EndedAt: r.endedAt, Step: isSelectionKind(r.toolKind),
+			Failed: r.failed, Received: r.received,
+		})
+		t.parents = append(t.parents, r.parentSpanID)
+	}
+	// A call without items has one row without an item.
+	if r.rank == nil {
+		return
+	}
+	span := &t.spans[len(t.spans)-1]
+	row := deliveryRow{Key: itemKey{Kind: *r.kind, Ref: *r.itemRef}, Rank: int(*r.rank), TextHash: r.textHash, Dropped: *r.dropped}
+	span.Rows = append(span.Rows, row)
+	if !span.failedStep() {
+		t.declared = append(t.declared, declaredRow{key: row.Key, sourceID: deref(r.sourceID), title: deref(r.sourceName), startedAt: r.startedAt})
+	}
+}
+
+// chain sets the ancestors of every call: parents has those of the spans between the calls and their turn.
+func (t *deliveredTurn) chain(parents map[string]*string) {
+	ofCall := make(map[string]*string, len(t.spans))
+	for i, s := range t.spans {
+		ofCall[s.SpanID] = t.parents[i]
+	}
+	for i := range t.spans {
+		t.spans[i].Ancestors = parentChain(t.spans[i].SpanID, t.parents[i], func(spanID string) (*string, bool) {
+			if parent, ok := ofCall[spanID]; ok {
+				return parent, true
+			}
+			parent, ok := parents[spanID]
 			return parent, ok
-		}),
+		})
 	}
-	for i, r := range items {
-		span.Rows[i] = deliveryRow{Key: itemKey{Kind: r.Kind, Ref: r.ItemRef}, Rank: int(r.Rank), TextHash: r.TextHash, Dropped: r.Dropped}
-		if !span.failedStep() {
-			t.declared = append(t.declared, declaredRow{key: span.Rows[i].Key, sourceID: r.SourceID, title: r.Title, startedAt: c.StartedAt})
+}
+
+// deliveredRead consumes the rows of the delivered read, holding one turn and the parents of one trace at a time.
+type deliveredRead struct {
+	sum     *deliveredSum
+	totals  deliveredTotals
+	docs    []deliveredDoc
+	traceID string
+	turn    deliveredTurn
+	// turnSpan is that of turn; parents are those of the spans of traceID, latest version last.
+	turnSpan string
+	parents  map[string]*string
+}
+
+func newDeliveredRead() *deliveredRead {
+	return &deliveredRead{sum: newDeliveredSum(), parents: map[string]*string{}}
+}
+
+// take takes the next row.
+func (d *deliveredRead) take(r deliveredRow) error {
+	switch r.part {
+	case "totals":
+		return json.Unmarshal(r.body, &d.totals)
+	case "doc":
+		var doc deliveredDoc
+		if err := json.Unmarshal(r.body, &doc); err != nil {
+			return err
 		}
+		d.docs = append(d.docs, doc)
+		return nil
 	}
-	t.spans = append(t.spans, span)
+	if traceID := deref(r.traceID); traceID != d.traceID {
+		d.endTurn()
+		d.traceID = traceID
+		clear(d.parents)
+	}
+	if r.part == "parent" {
+		d.parents[r.spanID] = r.parentSpanID
+		return nil
+	}
+	if r.turnSpan != d.turnSpan {
+		d.endTurn()
+		d.turnSpan = r.turnSpan
+	}
+	d.turn.add(r)
+	return nil
+}
+
+// endTurn counts the turn being read, if any.
+func (d *deliveredRead) endTurn() {
+	if len(d.turn.spans) == 0 {
+		return
+	}
+	d.turn.chain(d.parents)
+	d.sum.count(d.turn)
+	d.turn = deliveredTurn{}
+}
+
+// figures are the totals and the documents delivered most, once every row is in.
+func (d *deliveredRead) figures() (deliveredTotals, []deliveredDoc) {
+	d.endTurn()
+	docs := d.sum.addTo(&d.totals, d.docs)
+	return d.totals, docs
 }
 
 // deliveredSum adds up the figures of turns.

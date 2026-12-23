@@ -1,17 +1,18 @@
 -- name: DeliveredWindow :many
--- The items delivered in the window by the turns that need no rule: the distinct items of the tool and retrieval spans,
--- once per turn, with the document that any row of the turn declares for them. A trace with a selection step, or with an
--- item known only by the hash of its text, is left to rules_delivery.go.
--- Totals (part 'totals': every turn of the window, the chunks and turns per bucket of the counted ones), the figures of
--- every document (part 'doc'), for the caller to add the rest before it takes the top ones, and the turns left to the
--- rule with their calls (part 'turn').
+-- What the delivered figure of a window needs, in one read of its calls and their item rows. The turns that need no rule
+-- are counted here: the distinct items once per turn, with the document that any row of the turn declares for them
+-- (part 'totals': every turn of the window, and the chunks and turns per bucket of the counted ones; part 'doc': the
+-- figures of every document, for the caller to add the rest before it takes the top ones). A trace with a selection step,
+-- or with an item known only by the hash of its text, is left to rules_delivery.go: its calls come one row per item
+-- (part 'call'), those of a turn together, after the parents of the spans between them and their turn (part 'parent').
+-- The rows are read one at a time (db.Each).
 with recursive 
 act as materialized (
   select distinct on (s.trace_id, s.span_id)
      s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
      s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref,
      s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
-     s.pair_id, s.status, s.tool_status, s.seq
+     s.pair_id, s.status, s.tool_status, s.seq, s.selection_received
   from span s
   where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
     and s.received_at >= @range_from::timestamptz and s.received_at < @range_to::timestamptz
@@ -48,47 +49,44 @@ turns as materialized (
          null::text, null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
-retrieved_documents as materialized (
-  select span.trace_id, span.span_id, span.parent_span_id, span.seq, span.started_at, span.ended_at, span.tool_kind,
-    d.item_ref, d.kind, d.text_hash, d.dropped, d.rank,
+-- The calls of the window with their turn. A call sent again after the window is left out. They are in the order in which
+-- they arrived, so that the probes per call below read their rows where they are stored together.
+calls as materialized (
+  select c.* from (select x.* from (
+    select distinct on (a.trace_id, a.span_id) a.trace_id, a.span_id, a.id, a.seq, a.parent_span_id, a.started_at, a.ended_at,
+      a.tool_kind, coalesce(a.tool_status, a.status) is not distinct from 'error' as failed, a.selection_received,
+      coalesce(t.turn_span, '') as turn_span
+    from act a join turns t on t.trace_id = a.trace_id
+    where a.tool_name is not null or a.tool_kind is not null
+    order by a.trace_id, a.span_id,
+      (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last) x
+  order by x.id offset 0) c
+  where not exists (select 1 from span l where l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id
+    AND l.received_at >= @received_floor AND l.trace_id = c.trace_id AND l.span_id = c.span_id AND l.seq > c.seq offset 0)),
+items as materialized (
+  select c.trace_id, c.turn_span, c.span_id, c.started_at, d.rank, d.item_ref, d.kind, d.text_hash, d.dropped,
     nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
     nullif(d.declared ->> 'ctxflow.source_title', '') as title
-  from span
-  join span_document d on d.span_id = span.id and d.item_ref not like 'unverifiable:%'
-  where span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @received_floor
-          and span.received_at >= @range_from::timestamptz and span.received_at < @range_to::timestamptz and (span.tool_name is not null or span.tool_kind is not null)
-    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @received_floor
-      AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)),
-
+  from calls c
+  cross join lateral (
+    select x.rank, x.item_ref, x.kind, x.text_hash, x.dropped, x.declared
+    from span_document x
+    where x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.environment_id = @environment_id AND x.span_id = c.id
+    offset 0) d),
 ruled as materialized (
   select s.trace_id
   from span s
   where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
     and s.received_at >= @range_from::timestamptz and s.received_at < @range_to::timestamptz and s.tool_kind in ('rerank', 'select')
   union
-  select r.trace_id from retrieved_documents r where r.item_ref = 'hash:' || r.text_hash),
-sm as materialized (
-  select distinct on (a.trace_id, a.span_id) a.trace_id, a.span_id, a.id, a.seq, t.turn_span
-  from act a join turns t on t.trace_id = a.trace_id
-  where a.tool_name is not null or a.tool_kind is not null
-  order by a.trace_id, a.span_id,
-    (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
+  select i.trace_id from items i where i.item_ref = 'hash:' || i.text_hash),
 d as materialized (
-  select distinct on (r.trace_id, sm.turn_span, r.kind, r.item_ref)
-    r.trace_id, sm.turn_span, r.item_ref, r.kind, r.source_id, r.title
-  from retrieved_documents r
-  join sm on sm.trace_id = r.trace_id and sm.span_id = r.span_id
-  where r.trace_id not in (select x.trace_id from ruled x)
-  order by r.trace_id, sm.turn_span, r.kind, r.item_ref, (r.source_id is null), (r.title is null), r.started_at desc nulls last, r.source_id),
+  select distinct on (i.trace_id, i.turn_span, i.kind, i.item_ref)
+    i.trace_id, i.turn_span, i.item_ref, i.kind, i.source_id, i.title
+  from items i
+  where i.item_ref not like 'unverifiable:%' and i.trace_id not in (select r.trace_id from ruled r)
+  order by i.trace_id, i.turn_span, i.kind, i.item_ref, (i.source_id is null), (i.title is null), i.started_at desc nulls last, i.source_id),
 per_turn as (select count(*)::int as n from d group by trace_id, turn_span),
--- The turns left to the rule, each with the row ids of its calls. A call sent again after the window is left out.
-ruled_turns as (
-  select coalesce(sm.turn_span, '') as turn_span, array_agg(sm.id) as calls
-  from sm
-  where sm.trace_id in (select x.trace_id from ruled x)
-    and not exists (select 1 from span l where l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id
-      AND l.received_at >= @received_floor AND l.trace_id = sm.trace_id AND l.span_id = sm.span_id AND l.seq > sm.seq)
-  group by sm.trace_id, sm.turn_span),
 totals as (
   select (select count(*) from turns)::int as turns, coalesce(sum(n), 0)::int as chunks,
     array[0, (count(*) filter (where n = 1))::int, (count(*) filter (where n between 2 and 3))::int,
@@ -99,37 +97,60 @@ docs as (
     count(*)::int as delivered, count(distinct (trace_id, turn_span))::int as turns
   from d where source_id is not null and kind = 'chunk'
   group by source_id
-  order by delivered desc, source_id)
-select 'totals'::text as part, to_jsonb(totals) as body from totals
-union all
-select 'doc', to_jsonb(docs) from docs
-union all
-select 'turn', to_jsonb(ruled_turns) from ruled_turns;
-
--- name: DeliveredCalls :many
--- These calls (span row ids): what rules_delivery.go reads of each.
-SELECT id, trace_id, span_id, parent_span_id, seq, started_at, ended_at, tool_kind, tool_status, status, selection_received
-FROM span
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND received_at >= @received_floor
-  AND id = ANY(@span_ids::bigint[]);
-
--- name: DeliveredItems :many
--- Every item row of these spans (span row ids), the left-out ones included, with the document each declares. One index
--- probe per span: with all the ids in one condition the planner can scan every item of the environment.
-SELECT d.span_id, d.rank, d.item_ref, d.kind, d.text_hash, d.dropped,
-  coalesce(d.declared ->> 'ctxflow.source_id', '')::text AS source_id,
-  coalesce(d.declared ->> 'ctxflow.source_title', '')::text AS title
-FROM unnest(@span_ids::bigint[]) AS wanted(id)
-CROSS JOIN LATERAL (
-  SELECT x.span_id, x.rank, x.item_ref, x.kind, x.text_hash, x.dropped, x.declared
-  FROM span_document x
-  WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.environment_id = @environment_id AND x.span_id = wanted.id
-  ORDER BY x.rank) d;
-
--- name: DeliveredParents :many
--- The parent of every span of these traces, latest version last: the chain that says which call contains which.
-select trace_id, span_id, parent_span_id
-from span
-where tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND received_at >= @received_floor
-  and trace_id = any(@trace_ids::text[])
-order by seq;
+  order by delivered desc, source_id),
+ruled_calls as materialized (select c.* from calls c where c.trace_id in (select r.trace_id from ruled r)),
+-- The calls whose chain the rule can need: another call of the turn did not end more than a millisecond before the call
+-- started and, unless the call is a step, did not start more than a millisecond after it ended. For any other pair the
+-- rule reads the same with and without the chain (see precedes and explains in rules_delivery.go).
+nested as (
+  select c.trace_id, c.span_id, c.parent_span_id, c.turn_span, c.seq
+  from ruled_calls c
+  where c.parent_span_id is not null and c.parent_span_id <> c.turn_span
+    and exists (select 1 from ruled_calls o
+      where o.trace_id = c.trace_id and o.turn_span = c.turn_span and o.span_id <> c.span_id
+        and not coalesce(coalesce(o.ended_at, o.started_at) < coalesce(c.started_at, c.ended_at) - interval '1 millisecond', false)
+        and (c.tool_kind in ('rerank', 'select')
+          or not coalesce(coalesce(c.ended_at, c.started_at) < coalesce(o.started_at, o.ended_at) - interval '1 millisecond', false)))),
+-- The spans between those calls and their turn, when they do not hang from the turn or from a call of it. Each is read
+-- once, with its latest parent, up to the turn span.
+chain as (
+  select h.trace_id, h.span_id, h.turn_span, p.parent_span_id
+  from (
+    select c.trace_id, c.parent_span_id as span_id, c.turn_span
+    from nested c
+    left join ruled_calls o on o.trace_id = c.trace_id and o.span_id = c.parent_span_id and o.turn_span = c.turn_span
+    where o.span_id is null
+    group by c.trace_id, c.parent_span_id, c.turn_span
+    order by min(c.seq) offset 0) h
+  cross join lateral (
+    select s.parent_span_id from span s
+    where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
+      and s.trace_id = h.trace_id and s.span_id = h.span_id
+    order by s.seq desc nulls last limit 1) p
+  union
+  select h.trace_id, h.parent_span_id, h.turn_span, p.parent_span_id
+  from chain h
+  cross join lateral (
+    select s.parent_span_id from span s
+    where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
+      and s.trace_id = h.trace_id and s.span_id = h.parent_span_id
+    order by s.seq desc nulls last limit 1) p
+  where h.parent_span_id <> h.turn_span)
+select u.part, u.body, u.trace_id, u.turn_span, u.span_id, u.parent_span_id, u.seq, u.started_at, u.ended_at, u.tool_kind,
+  u.failed, u.selection_received, u.rank, u.item_ref, u.kind, u.text_hash, u.dropped, u.source_id, u.title
+from (
+  select 'call'::text as part, null::jsonb as body, c.trace_id, c.turn_span, c.span_id, c.parent_span_id, c.seq, c.started_at,
+    c.ended_at, c.tool_kind, c.failed, c.selection_received, i.rank, i.item_ref, i.kind, i.text_hash, i.dropped, i.source_id, i.title
+  from ruled_calls c
+  left join items i on i.trace_id = c.trace_id and i.span_id = c.span_id
+  union all
+  select 'parent', null, h.trace_id, '', h.span_id, h.parent_span_id, 0, null, null, null,
+    false, null, null, null, null, null, null, null, null
+  from chain h
+  union all
+  select 'totals', to_jsonb(totals), null, '', '', null, 0, null, null, null, false, null, null, null, null, null, null, null, null
+  from totals
+  union all
+  select 'doc', to_jsonb(docs), null, '', '', null, 0, null, null, null, false, null, null, null, null, null, null, null, null
+  from docs) u
+order by u.trace_id, (u.part = 'call'), u.turn_span, u.seq, u.span_id, u.rank;
