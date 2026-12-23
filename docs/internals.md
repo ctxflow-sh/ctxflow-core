@@ -250,7 +250,7 @@ API (permission `environment:read`, one read-only snapshot; another tenant's env
 - `GET /api/v1/environments/:environmentId/omissions/summary?from&to&agent`: `{ environmentId, range, agentId, kinds: [{ kind, label, definition, status, count, reason, unlockedBy }] }`, always every kind; `count` is null when unavailable and `unlockedBy` names the integration that unlocks it.
 - `GET .../turns/:turnRef` has `omissions`: the omissions of the turn, available kinds only, and `unavailableOmissions`: the kinds left out with their reason.
 - `GET .../conversations` rows have `toolCalls` (a client + server pair counts once), `failedToolCalls` (as the `tool_failed` omission) and `omissions` (every available kind); each is `null` when the environment cannot compute it (tools, or no omission kind available), never 0. Counted for the page only.
-- `GET /api/v1/environments/:environmentId/agents?from&to`: `[{ id, serviceName, name }]`, the options of the `agent` filter; `from` and `to` are required (`from` inclusive, `to` exclusive).
+- `GET /api/v1/environments/:environmentId/agents?from&to`: `[{ id, name }]` (`name` is null when the agent declares only an id), the options of the `agent` filter; `from` and `to` are required (`from` inclusive, `to` exclusive).
 
 **Every page costs O(slice)**, not O(page): omissions have no index, so each page reads every turn of the slice before it sorts. Always give a time range (`from`, `to`) on a large environment.
 
