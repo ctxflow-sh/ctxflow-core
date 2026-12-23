@@ -167,14 +167,14 @@ What the agents retrieved, per project, whether or not a later step left it out.
 
 ## Data views
 
-Per-environment views of the index, the sources and what agents retrieved. Permission `environment:read`; `from` and `to` are required (`from` inclusive, `to` exclusive, ISO 8601; a missing bound or `from` not before `to` is 400). The daily series of index health follows the range, cut to its last 366 days. The response echoes the applied range. Every figure is `{ status: available | partial | unavailable, value, reason, unlockedBy, docsPath }`: a missing signal gives `unavailable` with `value: null`, never 0. Ratios are computed by the API.
+Per-environment views of the index, the sources and what agents retrieved. Permission `environment:read`; `from` (inclusive) and `to` (exclusive) are ISO 8601; a missing bound is filled (without both, the last 24 hours) and `from` not before `to` is 400. The daily series of index health follows the range, cut to its last 366 days. The response echoes the applied range. Every figure is `{ status: available | partial | unavailable, value, reason, unlockedBy, docsPath }`: a missing signal gives `unavailable` with `value: null`, never 0. Ratios are computed by the API.
 
 - `GET /api/v1/environments/:environmentId/data/index-health` (needs index writes): declared source coverage of the live chunks per index and in total, ID stability per `id_mode`, adds, updates and deletes per day, the index lag: the time from a new source version to its first index write, as `fromChange` (from `ctxflow.source_modified_at` on `ingest.parse`) and `fromRead` (from the first parse, only for changes without it), each with measured, median, p95 and max, plus `initialLoad` and `pending`. It needs `ingest.parse` spans with a source id and a hash or version.
 - `GET .../data/sources?cursor&limit` (needs source reads; the index columns also index writes): one row per source with version, hash (`content-hashes`), level, `op`, `lastChangedAt`, live chunks, `indexUpToDate` and `deletedStillIndexed`, plus totals. Keyset pagination; deleted-but-indexed first.
 - `GET .../data/never-retrieved?level=documents|chunks&cursor&limit` (needs retrieval ids and index writes): live chunks, or documents with at least one such chunk, that no agent retrieved in the range, with a guard that checks that the retrieved ids match the index chunk ids.
 - `GET .../capabilities` (above) is the fourth view, the Data received page.
 - `GET .../data/delivered` (needs retrieval ids): the items delivered to the model, in total and per turn, the turns by items delivered and the documents delivered most. The delivery rule of the turn detail applies (see Selection steps and delivery).
-- `GET .../data/selections?cursor&limit`: one row per selection step and reason with `calls`, `failedCalls`, `callsWithoutInput`, `callsWithoutOutput`, `received`, `discarded` and `rate`, highest rate first. Only what the calls declared. Unlike the views above, `from` and `to` are optional (the last 24 hours) and at most 30 days apart.
+- `GET .../data/selections?cursor&limit`: one row per selection step and reason with `calls`, `failedCalls`, `callsWithoutInput`, `callsWithoutOutput`, `received`, `discarded` and `rate`, highest rate first. Only what the calls declared. Its range is at most 30 days.
 
 Examples: `docs/onboarding.md`.
 
