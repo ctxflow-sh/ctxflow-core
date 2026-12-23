@@ -30,8 +30,7 @@ export const zAnalyticsActionTotalsBody = z.object({
 
 export const zAnalyticsAgentRef = z.object({
     id: z.string(),
-    name: z.string().nullable(),
-    serviceName: z.string()
+    name: z.string().nullable()
 });
 
 export const zAnalyticsAmbiguousCandidates = z.object({

@@ -4,11 +4,10 @@ package analytics
 // http_body_turns.go.
 
 // AgentRef is an agent as the read API names it. It has no row of its own: ID is the agent name of its turn spans, else
-// their agent key (the value of the `agent` filter), ServiceName the service of one of them.
+// their agent key (the value of the `agent` filter). The service is never an agent.
 type AgentRef struct {
-	ID          string  `json:"id"`
-	ServiceName string  `json:"serviceName"`
-	Name        *string `json:"name" nullable:"true"`
+	ID   string  `json:"id"`
+	Name *string `json:"name" nullable:"true"`
 }
 
 // ConversationTopics are raw facts for the name of a conversation: the documents it retrieved and the tools it called,

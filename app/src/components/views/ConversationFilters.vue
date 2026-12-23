@@ -23,11 +23,12 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import type { AnalyticsIssueCounts as IssueCounts } from "@/generated/api/types.gen";
+import { agentLabel } from "@/lib/format";
 
 const props = defineProps<{
   /** Conversations with each issue under the other filters; null while unknown (chips show no count). */
   issueCounts: IssueCounts | null;
-  agents: { id: string; name: string | null; serviceName: string }[];
+  agents: { id: string; name: string | null }[];
   /** Filters that cannot be applied because their signal is absent (e.g. end user without identity). */
   disabled?: { user?: boolean };
   /** Render the stacked fields of the toolbar's sheet instead of the inline row. */
@@ -54,7 +55,7 @@ const DATE_MODES = [
 
 const agentName = computed(() => {
   const agent = props.agents.find((x) => x.id === filters.value.agentId);
-  return agent === undefined ? null : (agent.name ?? agent.serviceName);
+  return agent === undefined ? null : agentLabel(agent);
 });
 const dateModeLabel = computed(
   () => DATE_MODES.find((m) => m.value === filters.value.dateMode)?.label ?? "",
@@ -90,7 +91,7 @@ const agentOptions = computed(() => [
   { id: ALL_AGENTS, label: "All agents" },
   ...props.agents.map((agent) => ({
     id: agent.id,
-    label: agent.name ?? agent.serviceName,
+    label: agentLabel(agent),
   })),
 ]);
 function setDateMode(id: string): void {
@@ -230,7 +231,7 @@ const BUTTON =
           :data-testid="`filter-agent-${agent.id}`"
           @click="filters.agentId = agent.id"
         >
-          {{ agent.name ?? agent.serviceName }}
+          {{ agentLabel(agent) }}
         </button>
       </PopoverContent>
     </Popover>

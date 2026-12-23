@@ -29,11 +29,11 @@ export function versionLabel(
   }).label;
 }
 
-/** The name of an agent as the pages show it; "Unknown agent" when the turn or conversation has none. */
+/** The name of an agent as the pages show it: its name, else its declared id; "Unknown agent" when there is none. */
 export function agentLabel(
-  agent: { name: string | null; serviceName: string } | null,
+  agent: { id: string; name: string | null } | null,
 ): string {
-  return agent?.name ?? agent?.serviceName ?? "Unknown agent";
+  return agent?.name ?? agent?.id ?? "Unknown agent";
 }
 
 /** The visible name of a document: its declared title, else its `source_id`. */
