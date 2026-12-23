@@ -214,7 +214,7 @@ FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
   AND t.trace_id = @trace_id::text AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
   AND ((t.location IN ('span', 'status') AND (lower(t.key) = ANY(@keys::text[]) OR lower(t.key) ~ ANY(@key_patterns::text[])))
-       OR (t.location = 'event' AND t.key = ANY(@event_keys::text[])))
+       OR (t.location = 'event' AND lower(t.key) = ANY(@event_keys::text[])))
 ORDER BY t.seq, t.id;
 
 -- name: TextRowsByPair :many

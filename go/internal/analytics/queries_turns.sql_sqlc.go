@@ -1712,7 +1712,7 @@ FROM span_text t
 WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
   AND t.trace_id = $5::text AND t.span_id = ANY($6::text[]) AND t.received_at >= $7
   AND ((t.location IN ('span', 'status') AND (lower(t.key) = ANY($8::text[]) OR lower(t.key) ~ ANY($9::text[])))
-       OR (t.location = 'event' AND t.key = ANY($10::text[])))
+       OR (t.location = 'event' AND lower(t.key) = ANY($10::text[])))
 ORDER BY t.seq, t.id
 `
 

@@ -23,7 +23,7 @@ const (
 	// maxItemRows is the item text rows read for one turn; items past it are not shown.
 	maxItemRows = maxTextCalls * maxItemsPerCall
 	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans: the rows of one
-	// copy of a span, which holds at most 256 (and one more tells a cut).
+	// copy of a span, which holds at most 256 rows.
 	fallbackRows = 257
 	// maxResponseTextBytes is the text a response holds; values past it are not shown.
 	maxResponseTextBytes = 2 * 1024 * 1024
@@ -217,17 +217,22 @@ func pickRole(sr *spanRows, role semconv.TextRole) found {
 		}
 	}
 	marker := sr.keyed[ingest.OmittedTextKey]
-	omitted := marker != nil && slices.ContainsFunc(marker.OmittedKeys, func(mk string) bool {
-		return slices.Contains(semconv.TextKeys(role), semconv.NormalizeKey(mk)) || semconv.IsEventTextKey(role, mk) || indexedOf(mk) == role
-	})
-	for _, f := range []found{indexedMessages(sr.multi, role), eventTexts(sr.multi, role)} {
-		if len(f.parts) > 0 {
-			// Texts the caps left out may be some of its messages: it is not shown as complete.
-			f.incomplete = omitted
-			return f
-		}
+	omitted := func(match func(key string) bool) bool {
+		return marker != nil && slices.ContainsFunc(marker.OmittedKeys, match)
 	}
-	if omitted {
+	indexedOmitted := omitted(func(k string) bool { return indexedOf(k) == role })
+	eventOmitted := omitted(func(k string) bool { return semconv.IsEventTextKey(role, k) })
+	// Texts the caps left out may be some of the messages of an assembled text: it is not shown as complete.
+	if f := indexedMessages(sr.multi, role); len(f.parts) > 0 {
+		f.incomplete = indexedOmitted
+		return f
+	}
+	if f := eventTexts(sr.multi, role); len(f.parts) > 0 {
+		f.incomplete = eventOmitted
+		return f
+	}
+	wholeOmitted := omitted(func(k string) bool { return slices.Contains(semconv.TextKeys(role), semconv.NormalizeKey(k)) })
+	if wholeOmitted || indexedOmitted || eventOmitted {
 		return found{row: marker}
 	}
 	return found{}

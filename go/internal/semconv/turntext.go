@@ -5,11 +5,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/text/unicode/norm"
 )
 
 // NormalizeKey is the NFKC-normalized, lower-cased key: the form the content patterns and the text readers match on.
+// The SQL readers only have lower(), not NFKC: a key written with compatibility characters is gated at ingest but not
+// matched by them, so its text is not shown (it never leaks).
 func NormalizeKey(key string) string { return strings.ToLower(norm.NFKC.String(key)) }
 
 // Which stored texts are the input and the output of a span. Every reader and the ingest priority of the text store
@@ -43,24 +46,32 @@ var (
 	}
 )
 
-// TextKeys is the keys that hold the whole input (or output) of a span, in priority order, in normalized form (see
-// NormalizeKey): match them against NormalizeKey of a stored key.
-func TextKeys(role TextRole) []string {
-	list := outputTextKeys
-	if role == TextInput {
-		list = inputTextKeys
-	}
-	out := make([]string, len(list))
-	for i, k := range list {
-		out[i] = NormalizeKey(k)
+var normalizedKeys = sync.OnceValue(func() map[TextRole][]string {
+	out := map[TextRole][]string{}
+	for role, list := range map[TextRole][]string{TextInput: inputTextKeys, TextOutput: outputTextKeys} {
+		for _, k := range list {
+			out[role] = append(out[role], NormalizeKey(k))
+		}
 	}
 	return out
-}
+})
+
+var textKeySet = sync.OnceValue(func() map[string]bool {
+	set := map[string]bool{}
+	for _, list := range normalizedKeys() {
+		for _, k := range list {
+			set[k] = true
+		}
+	}
+	return set
+})
+
+// TextKeys is the keys that hold the whole input (or output) of a span, in priority order, in normalized form (see
+// NormalizeKey): match them against NormalizeKey of a stored key. The list is shared: do not change it.
+func TextKeys(role TextRole) []string { return normalizedKeys()[role] }
 
 // IsTextKey reports whether key is one of TextKeys of any role.
-func IsTextKey(key string) bool {
-	return slices.Contains(TextKeys(TextInput), NormalizeKey(key)) || slices.Contains(TextKeys(TextOutput), NormalizeKey(key))
-}
+func IsTextKey(key string) bool { return textKeySet()[NormalizeKey(key)] }
 
 // Field of an indexed message.
 const (
