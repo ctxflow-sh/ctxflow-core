@@ -155,7 +155,10 @@ type deliveryResult struct {
 	Retrieved int
 	Delivered []sourcedItem
 	Complete  bool
-	items     map[itemKey]itemDelivery
+	// Received is what reached the model: the delivered items and, in the same order, the ones that cannot be identified of
+	// the outputs that no step took an item from. A step that took one item of an output was given all of it.
+	Received []sourcedItem
+	items    map[itemKey]itemDelivery
 	// aliases are the hash-only keys that are an item with an id.
 	aliases map[itemKey]itemKey
 }
@@ -572,16 +575,24 @@ func (r *deliveryRun) count() {
 		r.passedOn(&t, s, output)
 	}
 	r.result.Retrieved = len(t.held)
-	keys := slices.DeleteFunc(slices.Collect(maps.Keys(t.held)), func(k itemKey) bool {
-		_, passed := t.at[k]
-		return !passed
-	})
+	keys := slices.Collect(maps.Keys(t.at))
 	slices.SortFunc(keys, func(a, b itemKey) int {
 		return cmp.Or(cmp.Compare(t.at[a].output, t.at[b].output), cmp.Compare(t.at[a].rank, t.at[b].rank), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Ref, b.Ref))
 	})
 	for _, key := range keys {
-		r.result.Delivered = append(r.result.Delivered, r.describe(&t, key))
+		item := r.describe(&t, key)
+		if !key.unidentified() {
+			r.result.Delivered = append(r.result.Delivered, item)
+		} else if r.taken(item.Source.SpanID) {
+			continue
+		}
+		r.result.Received = append(r.result.Received, item)
 	}
+}
+
+// taken is whether a step took an item from the output of a span.
+func (r *deliveryRun) taken(spanID string) bool {
+	return slices.ContainsFunc(r.bySpan[spanID], func(o *occurrence) bool { return o.consumed })
 }
 
 // passedOn notes the occurrences of one output.

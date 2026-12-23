@@ -30,14 +30,14 @@ type ChatToolCall struct {
 	Error   ChatText `json:"error"`
 }
 
-// ChatChunk is one item a retrieval of the turn gave the model.
+// ChatChunk is one retrieved item that reached the model.
 type ChatChunk struct {
-	// ToolCallID and Rank name the item in the text of the turn.
+	// ToolCallID and Rank name the item in the text of the turn: the call of the turn that stored its text.
 	ToolCallID string `json:"toolCallId"`
 	Rank       int    `json:"rank"`
-	// SpanRef names the span of the retrieval call in the trace explorer and in the provenance of the item.
+	// SpanRef names the span of that call in the trace explorer and in the provenance of the item.
 	SpanRef string `json:"spanRef"`
-	// ReceivedAt is when the span of the call arrived.
+	// ReceivedAt is when that span arrived.
 	ReceivedAt string `json:"receivedAt" format:"date-time"`
 	// Kind is chunk, record or resource; ItemRef is the id the item is stored by.
 	Kind    string `json:"kind"`

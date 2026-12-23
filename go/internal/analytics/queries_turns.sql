@@ -30,7 +30,8 @@ WHERE x.pos <= @per_call::int
 ORDER BY x.span_id, x.rank;
 
 -- name: ItemKeys :many
--- What the delivery rule reads of every item row of these spans (span row ids of one turn), the left-out ones included.
+-- What the delivery rule reads of every item row of these spans (span row ids of the turns of a page), the left-out ones
+-- included.
 SELECT d.span_id, d.rank, d.item_ref, d.kind, d.text_hash, d.dropped
 FROM span_document d
 WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id

@@ -19,7 +19,7 @@ import (
 const (
 	// maxTextCalls is the tool calls a response covers; later ones are left out.
 	maxTextCalls = 100
-	// maxItemRows is the item text rows read for one turn; items past it are not shown.
+	// maxItemRows is the item text rows read for each turn of a read; items past them are not shown.
 	maxItemRows = maxTextCalls * maxItemsPerCall
 	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans.
 	fallbackRows = 50

@@ -95,17 +95,15 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 	return out, nil
 }
 
-// loadItemKeys is what the delivery rule reads of every item row of these spans, by span id and rank.
-func loadItemKeys(ctx context.Context, tx db.TenantTx, env db.Environment, spans []*DetailSpan) (map[string][]deliveryRow, error) {
-	out := map[string][]deliveryRow{}
+// loadItemKeys is what the delivery rule reads of every item row of these spans, by span row id, in rank order.
+func loadItemKeys(ctx context.Context, tx db.TenantTx, env db.Environment, spans []*DetailSpan) (map[int64][]deliveryRow, error) {
+	out := map[int64][]deliveryRow{}
 	if len(spans) == 0 {
 		return out, nil
 	}
-	byRow := make(map[int64]string, len(spans))
-	ids := make([]int64, 0, len(spans))
-	for _, s := range spans {
-		byRow[s.ID] = s.SpanID
-		ids = append(ids, s.ID)
+	ids := make([]int64, len(spans))
+	for i, s := range spans {
+		ids[i] = s.ID
 	}
 	rows, err := New(db.Q(tx)).ItemKeys(ctx, ItemKeysParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: ids,
@@ -114,8 +112,7 @@ func loadItemKeys(ctx context.Context, tx db.TenantTx, env db.Environment, spans
 		return nil, fmt.Errorf("item keys: %w", err)
 	}
 	for _, r := range rows {
-		spanID := byRow[r.SpanID]
-		out[spanID] = append(out[spanID], deliveryRow{
+		out[r.SpanID] = append(out[r.SpanID], deliveryRow{
 			Key: itemKey{Kind: r.Kind, Ref: r.ItemRef}, Rank: int(r.Rank), TextHash: r.TextHash, Dropped: r.Dropped,
 		})
 	}

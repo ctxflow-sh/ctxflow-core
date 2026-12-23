@@ -42,7 +42,7 @@ const tool = computed(() =>
     ? props.turn.toolCalls[index.value]
     : undefined,
 );
-/** Where a chunk stands among those its retrieval gave. */
+/** Where a chunk stands among those shown of its call. */
 const position = computed(() => {
   const picked = chunk.value;
   if (picked === undefined) return "";

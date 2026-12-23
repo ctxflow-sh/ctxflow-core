@@ -120,7 +120,6 @@ func loadConversationThread(ctx context.Context, tx db.TenantTx, env db.Environm
 type chatPage struct {
 	wants []turnWant
 	found []turnFound
-	items map[string][]ItemRow
 	// limits is how far the value of each row is read (see TextValues).
 	limits map[int64]int
 	// sizes is the bytes the chat sends of each row, at most.
@@ -176,33 +175,21 @@ func (s *Service) readChatPage(ctx context.Context, tx db.TenantTx, env db.Envir
 	return out, nil
 }
 
-// readPage finds the texts of these turns and reads their items once.
+// readPage finds the texts of these turns and of the items that reached the model in each, at most chatChunksPerTurn, so
+// that no turn of a page takes the place of another.
 func (s textScope) readPage(ctx context.Context, tx db.TenantTx, views []TurnView) (chatPage, error) {
-	// One more than the chat shows tells whether a call returned more.
-	items, err := loadItems(ctx, tx, s.env, readCalls(views), chatChunksPerCall+1)
+	deliveries, err := loadDeliveries(ctx, tx, s.env, views)
 	if err != nil {
 		return chatPage{}, err
 	}
-	page := chatPage{wants: make([]turnWant, len(views)), items: items}
+	page := chatPage{wants: make([]turnWant, len(views))}
 	for i, v := range views {
-		_, retrievals := chatCalls(wantOf(v, nil).calls, items)
-		page.wants[i] = wantOf(v, shownOfTurn(retrievals, items))
+		page.wants[i] = wantOf(v, nil)
+		_, retrievals := chatCalls(page.wants[i].calls, deliveries[i])
+		page.wants[i].context = deliveries[i].contextOf(deliveries[i].received(retrievals), contextLimits{chatChunksPerCall, chatChunksPerTurn})
 	}
 	page.found, err = s.findTexts(ctx, tx, page.wants)
 	return page, err
-}
-
-// shownOfTurn is the items of one turn the chat shows: of each call whose items the model received the first ones, and
-// no more than chatChunksPerTurn in all, so that no turn of a page takes the place of another.
-func shownOfTurn(retrievals []*DetailSpan, items map[string][]ItemRow) map[string][]ItemRow {
-	out := map[string][]ItemRow{}
-	room := chatChunksPerTurn
-	for _, c := range retrievals {
-		rows := items[c.SpanID]
-		out[c.SpanID] = rows[:min(len(rows), chatChunksPerCall, room)]
-		room -= len(out[c.SpanID])
-	}
-	return out
 }
 
 // chatTurns reads the values of the page and draws its turns; from is the place of the first in the conversation.
@@ -216,7 +203,11 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 	if err != nil {
 		return nil, err
 	}
-	titles, err := loadSourceTitles(ctx, tx, scope.env, sourceIDsOf(page))
+	items, err := loadShownItems(ctx, tx, scope.env, page.found)
+	if err != nil {
+		return nil, err
+	}
+	titles, err := loadSourceTitles(ctx, tx, scope.env, sourceIDsOf(items))
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +222,7 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 	}
 	out := make([]ChatTurn, len(page.wants))
 	for i, w := range page.wants {
-		out[i] = chatTurnOf(scope.env.EnvironmentID, w, page.found[i], page.items, titles, show)
+		out[i] = chatTurnOf(scope.env.EnvironmentID, w, page.found[i], items[i], titles, show)
 		out[i].Seq = from + i + 1
 		out[i].Scores, out[i].ScoresTruncated = scores[w.view.TraceID].Items, scores[w.view.TraceID].Truncated
 	}
@@ -239,14 +230,12 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 }
 
 // sourceIDsOf is the declared source ids of the items of the page.
-func sourceIDsOf(page chatPage) []string {
+func sourceIDsOf(turns [][]shownItem) []string {
 	var ids []string
-	for _, w := range page.wants {
-		for _, c := range w.calls {
-			for _, item := range page.items[c.SpanID] {
-				if id := item.Declared[declaredSourceID]; id != "" {
-					ids = append(ids, id)
-				}
+	for _, items := range turns {
+		for _, item := range items {
+			if id := item.Declared[declaredSourceID]; id != "" {
+				ids = append(ids, id)
 			}
 		}
 	}
@@ -254,7 +243,7 @@ func sourceIDsOf(page chatPage) []string {
 }
 
 // chatTurnOf is one turn of the chat, without its place and its scores.
-func chatTurnOf(environmentID string, w turnWant, f turnFound, items map[string][]ItemRow, titles map[string]string,
+func chatTurnOf(environmentID string, w turnWant, f turnFound, items []shownItem, titles map[string]string,
 	show shownTexts,
 ) ChatTurn {
 	v := w.view
@@ -263,13 +252,13 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items map[string]
 		StartedAt: isoPtr(v.Turn.StartedAt), EndedAt: isoPtr(v.Turn.EndedAt), Status: shownStatus(&v.Turn.Status, v.Turn.EndedAt),
 		Model: v.Turn.Model, Question: chatText(show.question(f.prompt), chatMessageRunes),
 		Answer: chatText(show.answer(f.answer), chatMessageRunes), Thinking: chatText(show.thinking(f.thinking), chatThinkingRunes),
-		ToolCalls: []ChatToolCall{}, ToolCallsTruncated: len(w.every) > maxTextCalls, Chunks: []ChatChunk{},
+		ToolCalls: []ChatToolCall{}, ToolCallsTruncated: len(w.every) > maxTextCalls, Chunks: make([]ChatChunk, len(items)), ChunksTruncated: w.context.cut,
 	}
 	texts := map[string]callFound{}
 	for _, c := range f.calls {
 		texts[c.id] = c
 	}
-	logical, retrievals := chatCalls(w.calls, items)
+	logical, _ := chatCalls(w.calls, w.context.delivery)
 	tool := func(rows []*DetailSpan, pick func(callFound) found) ChatText {
 		return chatText(show.text(firstFound(rows, texts, pick)), chatToolRunes)
 	}
@@ -287,18 +276,14 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items map[string]
 			Error:  tool(c.rows, func(t callFound) found { return t.errText }),
 		})
 	}
-	for _, c := range retrievals {
-		found := texts[c.SpanID].items
-		out.ChunksTruncated = out.ChunksTruncated || len(items[c.SpanID]) > len(found)
-		// The items found are the first of the call, in the order they were read.
-		for i, item := range items[c.SpanID][:len(found)] {
-			out.Chunks = append(out.Chunks, ChatChunk{
-				ToolCallID: c.SpanID, Rank: item.Rank, SpanRef: wire.StableRef(environmentID, v.TraceID, c.SpanID),
-				ReceivedAt: wire.ISO(c.ReceivedAt), Kind: item.Kind, ItemRef: item.ItemRef,
-				SourceID: declaredValue(item.Declared, declaredSourceID), DataSource: declaredValue(item.Declared, declaredDataSource),
-				SourceName: chunkSourceName(item, titles), Score: item.Score,
-				Text: chatText(show.text(found[i].f), chatChunkRunes),
-			})
+	for i, item := range items {
+		c := item.at.call
+		out.Chunks[i] = ChatChunk{
+			ToolCallID: c.SpanID, Rank: item.at.rank, SpanRef: wire.StableRef(environmentID, v.TraceID, c.SpanID),
+			ReceivedAt: wire.ISO(c.ReceivedAt), Kind: item.Kind, ItemRef: item.ItemRef,
+			SourceID: declaredValue(item.Declared, declaredSourceID), DataSource: declaredValue(item.Declared, declaredDataSource),
+			SourceName: chunkSourceName(item.ItemRow, titles), Score: item.Score,
+			Text: chatText(show.text(item.f), chatChunkRunes),
 		}
 	}
 	return out
@@ -331,12 +316,12 @@ func textsOfTurn(f turnFound) (texts []sentText, shown int) {
 		take(c.in.row, tool)
 		take(c.out.row, tool)
 		take(c.errText.row, tool)
-		for _, it := range c.items {
-			take(it.f.row, chunk)
-		}
-		shown += 3 + len(c.items)
+		shown += 3
 	}
-	return texts, shown
+	for _, it := range f.items {
+		take(it.f.row, chunk)
+	}
+	return texts, shown + len(f.items)
 }
 
 // turnSizes counts in the database what each turn of the page sends, and keeps on the page how far each row is read.
@@ -381,25 +366,26 @@ func turnBudget(f turnFound, sizes map[int64]int) (fetched map[int64]bool, size 
 // chatCall is one logical tool call of a turn: its rows, the one that names it first.
 type chatCall struct {
 	rows []*DetailSpan
-	// tool is whether the chat shows it as a call: a tool, or a retrieval that returned no item.
+	// tool is whether the chat shows it as a call: a tool, or a retrieval that returned no item. A selection step is none.
 	tool bool
 }
 
-// chatCalls are the logical calls of a turn, and the calls whose items the model received: of each logical call the
-// first row that returned some, without those a rerank replaced.
-func chatCalls(calls []*DetailSpan, items map[string][]ItemRow) (logical []chatCall, retrievals []*DetailSpan) {
+// chatCalls are the logical calls of a turn, and the calls that returned items: of each logical call the first row that
+// returned some.
+func chatCalls(calls []*DetailSpan, delivery turnDelivery) (logical []chatCall, retrievals []*DetailSpan) {
 	keys, groups := groupCalls(calls)
 	for _, k := range keys {
 		rows := groups[k]
 		named := namedRow(rows)
 		rows = append([]*DetailSpan{named}, slices.DeleteFunc(slices.Clone(rows), func(r *DetailSpan) bool { return r == named })...)
-		at := slices.IndexFunc(rows, func(r *DetailSpan) bool { return len(items[r.SpanID]) > 0 })
+		at := slices.IndexFunc(rows, delivery.returnedItems)
 		if at >= 0 {
 			retrievals = append(retrievals, rows[at])
 		}
-		logical = append(logical, chatCall{rows: rows, tool: at < 0 || slices.ContainsFunc(rows, isToolCallSpan)})
+		silent := at < 0 && !slices.ContainsFunc(rows, isSelectionStep)
+		logical = append(logical, chatCall{rows: rows, tool: silent || slices.ContainsFunc(rows, isToolCallSpan)})
 	}
-	return logical, receivedCalls(retrievals, items)
+	return logical, retrievals
 }
 
 // firstFound is the first row of the calls that has the text pick reads; no row when none has it.
