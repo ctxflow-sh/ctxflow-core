@@ -21,6 +21,8 @@ type ReadIDs struct {
 	LedgerHash string
 	// VerificationID is a verification of the chain of Env that has ended.
 	VerificationID string
+	// QueueID is an annotation queue of Env that holds one item.
+	QueueID string
 	// EvaluatorID is an evaluator of the project, and EvalRunID a run of it over Env that has ended.
 	EvaluatorID, EvalRunID string
 }
@@ -188,6 +190,10 @@ func ReadCases(ids ReadIDs) []ReadCase {
 			readArgs(ids.Env, "projectId", ids.ProjectID, "from", scoreFrom, "to", scoreTo)),
 		get("getScoreSummary", "/projects/{projectId}/environments/{environmentId}/scores/summary", true,
 			readArgs(ids.Env, "projectId", ids.ProjectID, "from", scoreFrom, "to", scoreTo)),
+		get("listAnnotationQueues", "/projects/{projectId}/environments/{environmentId}/annotation-queues", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID)),
+		get("listAnnotationQueueItems", "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items", false,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "queueId", ids.QueueID)),
 		adminOnly(get("listEndUserErasures", "/projects/{projectId}/end-users/erasures", false, map[string]string{"projectId": ids.ProjectID})),
 		{
 			OperationID: "searchEndUser", Method: http.MethodPost, Template: "/projects/{projectId}/end-users/search",
@@ -234,6 +240,10 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	// a score field, so that the read of the fields answers rows: the seeded project is inserted by SQL and has none
 	API(t, s, owner, http.MethodPost, ProjectsPath+"/"+chunkEnv.ProjectID+"/score-configs",
 		map[string]any{"name": "rating", "valueType": "like"}).RequireStatus(t, http.StatusOK)
+	// a queue with turn T2, so that the queue reads answer rows
+	field := First(t, Rows[string](t, `select id from score_config where project_id = $1`, chunkEnv.ProjectID), "score field")
+	queueID := CreateQueue(t, s, owner, chunkEnv, "review", field)
+	AddToQueue(t, s, owner, chunkEnv, queueID, ScenarioTraceID(chunkT2.n))
 	// a score on turn T2, so that the score reads answer rows
 	API(t, s, owner, http.MethodPost, ProjectsPath+"/"+chunkEnv.ProjectID+"/environments/"+chunkEnv.EnvironmentID+"/scores",
 		map[string]any{"traceId": ScenarioTraceID(chunkT2.n), "scores": []any{map[string]any{"field": "rating", "like": true}}}).
@@ -252,5 +262,6 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 		TraceRef: trace.TraceRef, RunRef: nightly.Ref,
 		LedgerHash:     One[string](t, `select hash from evidence_event where environment_id = $1 and seq = 1`, chunkEnv.EnvironmentID),
 		VerificationID: verification.ID,
+		QueueID:        queueID,
 	}
 }

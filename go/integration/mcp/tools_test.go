@@ -30,7 +30,7 @@ func TestMCPTools(t *testing.T) {
 		// The ids of organization B with placeholder refs: the cases of A's key on them must find nothing.
 		foreign: harness.ReadIDs{
 			ProjectID: b.ProjectID, Env: b.EnvironmentID, RecordEnv: b.EnvironmentID, ActionEnv: b.EnvironmentID,
-			ConversationRef: "c", TurnRef: "t", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v",
+			ConversationRef: "c", TurnRef: "t", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v", QueueID: "q",
 			EvaluatorID: "ev", EvalRunID: "er",
 		},
 	}

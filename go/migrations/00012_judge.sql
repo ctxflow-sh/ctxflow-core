@@ -172,6 +172,12 @@ BEGIN
        WHERE t.erasure_id = p_id)
      OR EXISTS (
        SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.annotation_queue q
+         ON q.tenant_id = t.tenant_id AND q.project_id = t.project_id AND q.environment_id = t.environment_id
+       JOIN public.annotation_queue_item i ON i.queue_id = q.id AND i.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
        JOIN public.evaluator_run_item s
          ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
         AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
@@ -220,6 +226,7 @@ DECLARE
   v_proj bigint := 0;
   v_scores bigint := 0;
   v_authored bigint := 0;
+  v_queued bigint := 0;
   v_items bigint := 0;
   v_left bigint;
 BEGIN
@@ -307,6 +314,20 @@ BEGIN
     v_left := v_left - v_authored;
   END IF;
   IF v_left > 0 THEN
+    -- The turns of the traces that wait in an annotation queue: one probe of (queue_id, trace_id) per queue and trace.
+    WITH picked AS (
+      SELECT i.id FROM public.end_user_erasure_trace t
+      JOIN public.annotation_queue q
+        ON q.tenant_id = t.tenant_id AND q.project_id = t.project_id AND q.environment_id = t.environment_id
+      JOIN public.annotation_queue_item i ON i.queue_id = q.id AND i.trace_id = t.trace_id
+      WHERE t.erasure_id = p_id
+      LIMIT v_left
+    ), done AS (
+      DELETE FROM public.annotation_queue_item i WHERE i.id IN (SELECT id FROM picked) RETURNING 1)
+    SELECT count(*) INTO v_queued FROM done;
+    v_left := v_left - v_queued;
+  END IF;
+  IF v_left > 0 THEN
     -- The turns of the traces in the judge runs.
     WITH picked AS (
       SELECT s.run_id, s.trace_id FROM public.end_user_erasure_trace t
@@ -326,7 +347,7 @@ BEGIN
       || jsonb_build_object('text', coalesce((x.counts ->> 'text')::bigint, 0) + v_text)
       || jsonb_build_object('scores', coalesce((x.counts ->> 'scores')::bigint, 0) + v_scores + v_authored)
     WHERE x.id = p_id;
-  rows_done := v_spans + v_text + v_proj + v_scores + v_authored + v_items;
+  rows_done := v_spans + v_text + v_proj + v_scores + v_authored + v_queued + v_items;
   complete := v_left > 0;
   environment_ids := CASE WHEN complete THEN
     (SELECT coalesce(array_agg(DISTINCT t.environment_id), ARRAY[]::text[])
@@ -345,7 +366,8 @@ DECLARE
   v_since timestamptz;
   v_tables constant text[] := ARRAY[
     'span_text', 'span_document', 'span_artifact_ref', 'span_artifact_pair', 'span_chunk', 'span_link',
-    'span_event', 'span', 'span_rebuild_cursor', 'score', 'evaluator_run_item', 'evaluator_run',
+    'span_event', 'span', 'span_rebuild_cursor', 'score', 'annotation_queue_item', 'annotation_queue',
+    'evaluator_run_item', 'evaluator_run',
     'evidence_event', 'evidence_chain_head', 'api_key'];
   v_table text;
   v_n bigint;

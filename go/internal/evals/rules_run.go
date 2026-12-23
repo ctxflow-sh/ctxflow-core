@@ -20,13 +20,13 @@ const (
 
 // The states of a turn of a run.
 const (
-	ItemPending = "pending"
-	ItemRunning = "running"
-	ItemScored  = "scored"
-	ItemSkipped = "skipped"
-	ItemFailed  = "failed"
-	// itemClaimed is how a running turn is stored.
-	itemClaimed = "claimed"
+	RunItemPending = "pending"
+	RunItemRunning = "running"
+	RunItemScored  = "scored"
+	RunItemSkipped = "skipped"
+	RunItemFailed  = "failed"
+	// runItemClaimed is how a running turn is stored.
+	runItemClaimed = "claimed"
 )
 
 // Why a turn failed. The last three of the first group are retried a few times before the turn fails.
@@ -112,7 +112,7 @@ func runStatus(finished, cancelled bool, c RunCounts) (status string, stopReason
 		return RunCancelled, ""
 	}
 	for _, r := range c.Reasons {
-		if r.Status == ItemFailed && slices.Contains(stopReasons, r.Reason) {
+		if r.Status == RunItemFailed && slices.Contains(stopReasons, r.Reason) {
 			return RunFailed, r.Reason
 		}
 	}
@@ -140,19 +140,19 @@ func (c *RunCounts) add(status, reason string, turns, inputTokens, outputTokens 
 	c.InputTokens += inputTokens
 	c.OutputTokens += outputTokens
 	switch status {
-	case ItemScored:
+	case RunItemScored:
 		c.Scored += turns
-	case ItemSkipped:
+	case RunItemSkipped:
 		c.Skipped += turns
-	case ItemFailed:
+	case RunItemFailed:
 		c.Failed += turns
 	default:
 		c.Pending += turns
-		if status == itemClaimed || reason != "" {
+		if status == runItemClaimed || reason != "" {
 			c.started += turns
 		}
 	}
-	if reason != "" && (status == ItemSkipped || status == ItemFailed) {
+	if reason != "" && (status == RunItemSkipped || status == RunItemFailed) {
 		c.Reasons = append(c.Reasons, ReasonCount{Status: status, Reason: reason, Count: turns})
 	}
 }

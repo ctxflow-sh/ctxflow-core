@@ -22,7 +22,7 @@ import (
 const redirectURI = "http://127.0.0.1:8123/callback"
 
 // toolCount is the number of tools of the MCP server (the operations of the API that carry x-mcp-expose).
-const toolCount = 44
+const toolCount = 45
 
 func (o *oauthSuite) mcpResource() string { return o.s.BaseURL + harness.MCPPath }
 

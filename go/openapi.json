@@ -8572,6 +8572,15 @@
           "ref": {
             "type": "string"
           },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreBody"
+            },
+            "type": "array"
+          },
+          "scoresTruncated": {
+            "type": "boolean"
+          },
           "seq": {
             "type": [
               "integer",
@@ -8646,6 +8655,8 @@
           "modelTransport",
           "omissions",
           "unavailableOmissions",
+          "scores",
+          "scoresTruncated",
           "id",
           "ref",
           "conversationRef",
@@ -9014,6 +9025,21 @@
           "attempt",
           "startedAt",
           "durationMs"
+        ],
+        "type": "object"
+      },
+      "AssignInputBody": {
+        "properties": {
+          "userId": {
+            "maxLength": 256,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "userId"
         ],
         "type": "object"
       },
@@ -9453,6 +9479,44 @@
         },
         "required": [
           "cert"
+        ],
+        "type": "object"
+      },
+      "CompleteInputBody": {
+        "properties": {
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/EvalsNewScore"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "scores"
+        ],
+        "type": "object"
+      },
+      "CompletedOutputBody": {
+        "properties": {
+          "commentDropped": {
+            "type": "boolean"
+          },
+          "item": {
+            "$ref": "#/components/schemas/EvalsQueueItemBody"
+          },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreBody"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "item",
+          "scores",
+          "commentDropped"
         ],
         "type": "object"
       },
@@ -10607,6 +10671,77 @@
         ],
         "type": "object"
       },
+      "EvalsAddedTurnsBody": {
+        "properties": {
+          "added": {
+            "type": "integer"
+          },
+          "alreadyThere": {
+            "type": "integer"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "added",
+          "alreadyThere",
+          "leftOut",
+          "more",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "EvalsConversationFilterBody": {
+        "properties": {
+          "agent": {
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "dateMode": {
+            "enum": [
+              "started",
+              "active"
+            ],
+            "type": "string"
+          },
+          "document": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "no_retrieval",
+              "tool_failed",
+              "retrieval_failed",
+              "stale_context"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "user": {
+            "maxLength": 256,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "EvalsEstimateBody": {
         "properties": {
           "examined": {
@@ -10781,68 +10916,6 @@
         },
         "type": "object"
       },
-      "EvalsItemBody": {
-        "properties": {
-          "attempts": {
-            "type": "integer"
-          },
-          "inputTokens": {
-            "type": "integer"
-          },
-          "outputTokens": {
-            "type": "integer"
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "status": {
-            "enum": [
-              "pending",
-              "running",
-              "scored",
-              "skipped",
-              "failed"
-            ],
-            "type": "string"
-          },
-          "traceId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "traceId",
-          "status",
-          "reason",
-          "attempts",
-          "inputTokens",
-          "outputTokens"
-        ],
-        "type": "object"
-      },
-      "EvalsItemPageBody": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/EvalsItemBody"
-            },
-            "type": "array"
-          },
-          "nextCursor": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor"
-        ],
-        "type": "object"
-      },
       "EvalsNewEvaluatorBody": {
         "properties": {
           "fieldId": {
@@ -10888,6 +10961,27 @@
         "required": [
           "name",
           "valueType"
+        ],
+        "type": "object"
+      },
+      "EvalsNewQueueBody": {
+        "properties": {
+          "fieldIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "fieldIds"
         ],
         "type": "object"
       },
@@ -11070,6 +11164,150 @@
           "instructions",
           "createdBy",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "EvalsQueueBody": {
+        "properties": {
+          "archivedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/EvalsQueueCountsBody"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EvalsFieldBody"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "fields",
+          "counts",
+          "createdAt",
+          "archivedAt"
+        ],
+        "type": "object"
+      },
+      "EvalsQueueCountsBody": {
+        "properties": {
+          "done": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pending",
+          "done",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "EvalsQueueItemBody": {
+        "properties": {
+          "assignedTo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "claimedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "claimedUntil": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "completedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "completedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "otherSources": {
+            "items": {
+              "enum": [
+                "api",
+                "judge",
+                "human",
+                "end_user"
+              ],
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "done",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "traceRef": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "traceId",
+          "traceRef",
+          "status",
+          "assignedTo",
+          "claimedBy",
+          "claimedUntil",
+          "completedBy",
+          "completedAt",
+          "createdAt",
+          "otherSources"
         ],
         "type": "object"
       },
@@ -11270,6 +11508,68 @@
         ],
         "type": "object"
       },
+      "EvalsRunItemBody": {
+        "properties": {
+          "attempts": {
+            "type": "integer"
+          },
+          "inputTokens": {
+            "type": "integer"
+          },
+          "outputTokens": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "scored",
+              "skipped",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "traceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "traceId",
+          "status",
+          "reason",
+          "attempts",
+          "inputTokens",
+          "outputTokens"
+        ],
+        "type": "object"
+      },
+      "EvalsRunItemPageBody": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvalsRunItemBody"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
       "EvalsRunPageBody": {
         "properties": {
           "items": {
@@ -11288,115 +11588,6 @@
         "required": [
           "items",
           "nextCursor"
-        ],
-        "type": "object"
-      },
-      "EvalsScoreBody": {
-        "properties": {
-          "author": {
-            "type": "string"
-          },
-          "comment": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "evaluatorRunId": {
-            "type": "string"
-          },
-          "field": {
-            "type": "string"
-          },
-          "fieldId": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "itemRef": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "like": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "number": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "source": {
-            "enum": [
-              "api",
-              "judge",
-              "human",
-              "end_user"
-            ],
-            "type": "string"
-          },
-          "spanId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "supersededAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "text": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "textExpired": {
-            "type": "boolean"
-          },
-          "traceId": {
-            "type": "string"
-          },
-          "valueType": {
-            "enum": [
-              "number",
-              "like",
-              "text"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "traceId",
-          "spanId",
-          "itemRef",
-          "fieldId",
-          "field",
-          "valueType",
-          "number",
-          "like",
-          "text",
-          "comment",
-          "textExpired",
-          "source",
-          "author",
-          "createdAt",
-          "supersededAt"
         ],
         "type": "object"
       },
@@ -11485,7 +11676,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/EvalsScoreBody"
+              "$ref": "#/components/schemas/ScoreBody"
             },
             "type": "array"
           },
@@ -11544,6 +11735,62 @@
         ],
         "type": "object"
       },
+      "EvalsTraceFilterBody": {
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "q": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "service": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "unset",
+              "ok",
+              "error"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "traceId": {
+            "pattern": "^[0-9a-f]{32}$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EvalsTurnSelectionBody": {
+        "properties": {
+          "conversations": {
+            "$ref": "#/components/schemas/EvalsConversationFilterBody"
+          },
+          "cursor": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "traceIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          },
+          "traces": {
+            "$ref": "#/components/schemas/EvalsTraceFilterBody"
+          }
+        },
+        "type": "object"
+      },
       "EvalsWrittenScoresBody": {
         "properties": {
           "commentDropped": {
@@ -11551,7 +11798,7 @@
           },
           "scores": {
             "items": {
-              "$ref": "#/components/schemas/EvalsScoreBody"
+              "$ref": "#/components/schemas/ScoreBody"
             },
             "type": "array"
           }
@@ -11892,6 +12139,27 @@
           "hardCap",
           "resetsAt",
           "exports"
+        ],
+        "type": "object"
+      },
+      "ItemsOutputBody": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvalsQueueItemBody"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ],
         "type": "object"
       },
@@ -13160,6 +13428,24 @@
         "required": [
           "ok",
           "failure"
+        ],
+        "type": "object"
+      },
+      "NextOutputBody": {
+        "properties": {
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvalsQueueItemBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "item"
         ],
         "type": "object"
       },
@@ -15011,6 +15297,133 @@
         ],
         "type": "object"
       },
+      "RenameQueueInputBody": {
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ScoreBody": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "evaluatorRunId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "fieldId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "like": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "number": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "source": {
+            "enum": [
+              "api",
+              "judge",
+              "human",
+              "end_user"
+            ],
+            "type": "string"
+          },
+          "spanId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supersededAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "textExpired": {
+            "type": "boolean"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "valueType": {
+            "enum": [
+              "number",
+              "like",
+              "text"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "traceId",
+          "spanId",
+          "itemRef",
+          "fieldId",
+          "field",
+          "valueType",
+          "number",
+          "like",
+          "text",
+          "comment",
+          "textExpired",
+          "source",
+          "author",
+          "authorName",
+          "createdAt",
+          "supersededAt"
+        ],
+        "type": "object"
+      },
       "SignupClosedData": {
         "properties": {
           "code": {
@@ -15109,6 +15522,15 @@
             "const": "observed",
             "type": "string"
           },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreBody"
+            },
+            "type": "array"
+          },
+          "scoresTruncated": {
+            "type": "boolean"
+          },
           "spans": {
             "items": {
               "$ref": "#/components/schemas/TraceSpanSummary"
@@ -15128,7 +15550,9 @@
           "truncated",
           "missingParentCount",
           "observation",
-          "links"
+          "links",
+          "scores",
+          "scoresTruncated"
         ],
         "type": "object"
       },
@@ -21448,7 +21872,7 @@
     },
     "/environments/{environmentId}/conversations": {
       "get": {
-        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
+        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field; then a page may be short or empty with a `nextCursor` (follow it until it is null). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listConversations",
         "parameters": [
           {
@@ -21537,6 +21961,60 @@
                 "stale_context"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Only what has a current score of this field (see the score fields of the project).",
+            "explode": false,
+            "in": "query",
+            "name": "scoreFieldId",
+            "schema": {
+              "description": "Only what has a current score of this field (see the score fields of the project).",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only scores of this source; needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreSource",
+            "schema": {
+              "description": "Only scores of this source; needs scoreFieldId.",
+              "enum": [
+                "api",
+                "judge",
+                "human",
+                "end_user"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMin",
+            "schema": {
+              "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMax",
+            "schema": {
+              "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
             }
           },
           {
@@ -21719,7 +22197,7 @@
     },
     "/environments/{environmentId}/conversations/issue-counts": {
       "get": {
-        "description": "How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`; no page, no `kind`) have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0. Without `from` and `to` the window is the last 24 hours.",
+        "description": "How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`, the score filter; no page, no `kind`) have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getConversationIssueCounts",
         "parameters": [
           {
@@ -21790,6 +22268,60 @@
               "maxLength": 4096,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Only what has a current score of this field (see the score fields of the project).",
+            "explode": false,
+            "in": "query",
+            "name": "scoreFieldId",
+            "schema": {
+              "description": "Only what has a current score of this field (see the score fields of the project).",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only scores of this source; needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreSource",
+            "schema": {
+              "description": "Only scores of this source; needs scoreFieldId.",
+              "enum": [
+                "api",
+                "judge",
+                "human",
+                "end_user"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMin",
+            "schema": {
+              "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMax",
+            "schema": {
+              "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
             }
           }
         ],
@@ -21951,7 +22483,7 @@
     },
     "/environments/{environmentId}/conversations/{conversationRef}/turns": {
       "get": {
-        "description": "In time order. The cursor is the ref of the last turn of the previous page.",
+        "description": "In time order. The cursor is the ref of the last turn of the previous page. `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the turns whose trace holds a current score of that field; `seq` stays the place in the whole conversation.",
         "operationId": "listConversationTurns",
         "parameters": [
           {
@@ -21971,6 +22503,60 @@
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Only what has a current score of this field (see the score fields of the project).",
+            "explode": false,
+            "in": "query",
+            "name": "scoreFieldId",
+            "schema": {
+              "description": "Only what has a current score of this field (see the score fields of the project).",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only scores of this source; needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreSource",
+            "schema": {
+              "description": "Only scores of this source; needs scoreFieldId.",
+              "enum": [
+                "api",
+                "judge",
+                "human",
+                "end_user"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMin",
+            "schema": {
+              "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMax",
+            "schema": {
+              "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
             }
           },
           {
@@ -28316,7 +28902,7 @@
     },
     "/environments/{environmentId}/traces": {
       "get": {
-        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it (by their latest receipt, or with filters by the latest receipt of a matching span): `sortScope.limited` says the window held more. `sortScope.truncated` says the read hit its row budget: a newest or oldest page without filters may be shorter than asked (`nextCursor` continues), and a limited sort ordered fewer than 10000 traces.",
+        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it (by their latest receipt, or with filters by the latest receipt of a matching span): `sortScope.limited` says the window held more. `sortScope.truncated` says the read hit its row budget: a newest or oldest page without filters may be shorter than asked (`nextCursor` continues), and a limited sort ordered fewer than 10000 traces. `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the traces that hold a current score of that field, on the trace or on a span of it. When many scores pass, a newest or oldest page reads a bounded number of rows: it may be short or empty with a `nextCursor` (follow it until it is null), and another sort orders only the newest traces read.",
         "operationId": "listTraces",
         "parameters": [
           {
@@ -28405,6 +28991,60 @@
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only what has a current score of this field (see the score fields of the project).",
+            "explode": false,
+            "in": "query",
+            "name": "scoreFieldId",
+            "schema": {
+              "description": "Only what has a current score of this field (see the score fields of the project).",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only scores of this source; needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreSource",
+            "schema": {
+              "description": "Only scores of this source; needs scoreFieldId.",
+              "enum": [
+                "api",
+                "judge",
+                "human",
+                "end_user"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMin",
+            "schema": {
+              "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMax",
+            "schema": {
+              "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
             }
           },
           {
@@ -28589,7 +29229,7 @@
     },
     "/environments/{environmentId}/traces/{traceRef}": {
       "get": {
-        "description": "`span` is a span that must be among the spans returned.",
+        "description": "`span` is a span that must be among the spans returned. `scores` are the newest current scores of the trace (at most 200, less when their text is long); their text and comments are untrusted content.",
         "operationId": "getTrace",
         "parameters": [
           {
@@ -28779,6 +29419,7 @@
     },
     "/environments/{environmentId}/turns/{turnRef}": {
       "get": {
+        "description": "`scores` are the newest current scores of the trace of the turn (at most 200, less when their text is long); their text and comments are untrusted content.",
         "operationId": "getTurn",
         "parameters": [
           {
@@ -34813,6 +35454,2429 @@
         "x-status": "done"
       }
     },
+    "/projects/{projectId}/environments/{environmentId}/annotation-queues": {
+      "get": {
+        "description": "Oldest first, with the fields each one asks for and its items by status. Archived queues only with `includeArchived`.",
+        "operationId": "listAnnotationQueues",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list the archived queues.",
+            "explode": false,
+            "in": "query",
+            "name": "includeArchived",
+            "schema": {
+              "description": "Also list the archived queues.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EvalsQueueBody"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Annotation queues of an environment",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "score": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "post": {
+        "description": "409 `LIMIT_EXCEEDED` at `annotation_queues.max`.",
+        "operationId": "createAnnotationQueue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalsNewQueueBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalsQueueBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/LimitExceededError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Create an annotation queue",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "LIMIT_EXCEEDED",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "annotate"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}": {
+      "patch": {
+        "operationId": "renameAnnotationQueue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameQueueInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalsQueueBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Rename an annotation queue",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "annotate"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/archive": {
+      "post": {
+        "description": "The queue leaves the list and can no longer be worked; its items and their scores are kept.",
+        "operationId": "archiveAnnotationQueue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalsQueueBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Archive an annotation queue",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "annotate"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items": {
+      "get": {
+        "description": "In the order they were added, paged with a cursor.",
+        "operationId": "listAnnotationQueueItems",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "pending",
+                "done",
+                "skipped"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Items of a queue",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "post": {
+        "description": "By trace id, or the turns that the filters of the traces or conversations list match, at most 500 per request. A turn is in a queue once. While `more` is true, send `nextCursor` as `cursor` with the same filter. 409 `CONFLICT` for an archived queue; 409 `LIMIT_EXCEEDED` at `annotation_queue_items.max` when no turn fits.",
+        "operationId": "addAnnotationQueueItems",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalsTurnSelectionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalsAddedTurnsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LimitExceededError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Add turns to a queue",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "LIMIT_EXCEEDED",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "annotate"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/assign": {
+      "post": {
+        "description": "The item is then given to that member only, who must be able to annotate. A reservation in force stays until it ends. 409 `CONFLICT` for an item that is not pending or an archived queue.",
+        "operationId": "assignAnnotationQueueItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalsQueueItemBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Assign a queue item",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "annotate"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/complete": {
+      "post": {
+        "description": "Writes the scores of the caller on the trace and closes the item, both or neither. Only the fields the queue asks for. On an item the caller already completed it writes nothing and answers 200 with no scores. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation.",
+        "operationId": "completeAnnotationQueueItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Score a turn and close it",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "annotate"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/release": {
+      "post": {
+        "description": "The item is free again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation.",
+        "operationId": "releaseAnnotationQueueItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalsQueueItemBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Give a turn back",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "annotate"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/renew": {
+      "post": {
+        "description": "The reservation ends 10 minutes from now. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation.",
+        "operationId": "renewAnnotationQueueItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalsQueueItemBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Extend a reservation",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "annotate"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/skip": {
+      "post": {
+        "description": "Closes the item with no score. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation.",
+        "operationId": "skipAnnotationQueueItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalsQueueItemBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Skip a turn",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "annotate"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/next": {
+      "post": {
+        "description": "Reserves a turn for 10 minutes: the ones assigned to the caller first, then the unassigned ones, oldest first. An assignee who can no longer annotate counts as none. A caller who holds one gets it again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` for an archived queue.",
+        "operationId": "takeNextAnnotationQueueItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NextOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Take the next turn of a queue",
+        "tags": [
+          "Annotation queues"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "score": [
+            "annotate"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
     "/projects/{projectId}/environments/{environmentId}/api-keys": {
       "get": {
         "description": "Never includes the hash.",
@@ -36984,7 +40048,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EvalsItemPageBody"
+                  "$ref": "#/components/schemas/EvalsRunItemPageBody"
                 }
               }
             },

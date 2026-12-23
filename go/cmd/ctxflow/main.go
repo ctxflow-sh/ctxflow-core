@@ -354,15 +354,17 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
 	credentials.Register(contract, credentialService)
-	if err := registerReads(contract, pool, tenancy.evals, models, executions); err != nil {
+	views, err := registerReads(contract, pool, tenancy.evals, models, executions)
+	if err != nil {
 		return nil, err
 	}
 	export.Register(contract, export.NewService(pool), meter, logger)
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
 	}, logger))
-	traces := trace.NewService(pool)
+	traces := trace.NewService(pool, tenancy.evals)
 	trace.Register(contract, traces)
+	evals.RegisterQueues(contract, evals.NewQueueService(tenancy.evals, traces, conversationTurns{views}))
 	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
 	ledgerService := ledger.NewService(pool).WithVerifyDeadline(cfg.StatementTimeout())
 	verifications, err := ledger.NewVerifications(ledgerService, executions)
@@ -548,7 +550,8 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 		AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.AllowPrivateModelEndpoints == "1",
 	}, nil)
 	// The steps of a run read no limit, so the services need no entitlements here.
-	if _, err := evals.NewJudge(evals.NewService(pool, nil), analytics.NewService(pool), models, executions); err != nil {
+	scores := evals.NewService(pool, nil)
+	if _, err := evals.NewJudge(scores, analytics.NewService(pool, scores), models, executions); err != nil {
 		return nil, err
 	}
 	return executions, nil
@@ -649,15 +652,15 @@ func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, log
 
 // registerReads declares the analytics reads on the contract, and the evaluator runs, which read the turns they judge
 // through them, with their background kind on the runner.
-func registerReads(contract *api.API, pool *db.Pool, scores *evals.Service, models evals.Models, executions *runs.Runner) error {
-	reads := analytics.NewService(pool)
+func registerReads(contract *api.API, pool *db.Pool, scores *evals.Service, models evals.Models, executions *runs.Runner) (*analytics.Service, error) {
+	reads := analytics.NewService(pool, scores)
 	analytics.Register(contract, reads)
 	judge, err := evals.NewJudge(scores, reads, models, executions)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	evals.RegisterJudge(contract, judge)
-	return nil
+	return reads, nil
 }
 
 // registerTenancy declares the operations of projects, environments and their ingest keys.

@@ -30,6 +30,8 @@ type Writer struct {
 type ScoreView struct {
 	Score Score
 	Field ScoreConfig
+	// AuthorName is the name of the person who scored; nil for any other source or a person with no name to show.
+	AuthorName *string
 	// TextExpired is true when the score had a text or comment that is past the retention of the project.
 	TextExpired bool
 }
@@ -71,7 +73,7 @@ func (s *Service) Write(ctx context.Context, tx db.TenantTx, env db.Environment,
 	for i, row := range written {
 		out.Scores[i] = viewOf(row, p.fields[i], p.settings.TextAfter)
 	}
-	return out, nil
+	return out, nameAuthors(ctx, tx, env.TenantID, out.Scores)
 }
 
 // viewOf is the score as a reader may see it, with its field.
@@ -162,7 +164,7 @@ func (s *Service) writerOf(ctx context.Context, c tenant.Context, author *string
 // DeleteScore removes a current score and the versions it replaced. A person owns the scores they gave; any other
 // score, and any delete with a service key, needs the configure permission. It returns the versions removed.
 func (s *Service) DeleteScore(ctx context.Context, c tenant.Context, projectID, environmentID, scoreID string) (deleted int64, err error) {
-	if !parseScoreID(scoreID) {
+	if !parseUUID(scoreID) {
 		return 0, apierr.NewNotFound(scoreNotFoundMessage)
 	}
 	err = s.inEnvironment(ctx, c, projectID, environmentID, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
@@ -189,7 +191,7 @@ func mayDelete(c tenant.Context, s Score) bool {
 // deleteLocked removes the versions of a score under the lock of its writer; NOT_FOUND when a pending erasure hides the
 // trace or another request removed the score first.
 func deleteLocked(ctx context.Context, tx db.TenantTx, env db.Environment, s Score) (int64, error) {
-	if err := lockTraces(ctx, tx, writerLocks(env.EnvironmentID, s.Source, s.AuthorKey, []string{s.TraceID})); err != nil {
+	if err := lockAdvisory(ctx, tx, writerLocks(env.EnvironmentID, s.Source, s.AuthorKey, []string{s.TraceID})); err != nil {
 		return 0, err
 	}
 	hidden, err := hiddenTraces(ctx, tx, env, []string{s.TraceID})

@@ -1819,6 +1819,8 @@ export type AnalyticsTurnDetailBody = {
     principalRef: string | null;
     protocolCalls: AnalyticsProtocolCallsBody;
     ref: string;
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
     seq: number | null;
     span: TraceSpanLink;
     startedAt: string | null;
@@ -1907,6 +1909,10 @@ export type AnalyticsWriteStepBody = {
     span: TraceSpanLink;
     startedAt: string;
     status: 'ok' | 'failed';
+};
+
+export type AssignInputBody = {
+    userId: string | null;
 };
 
 export type AuthChangePasswordBody = {
@@ -2033,6 +2039,16 @@ export type AuthUserJson = {
 
 export type CertInputBody = {
     cert: string;
+};
+
+export type CompleteInputBody = {
+    scores: Array<EvalsNewScore>;
+};
+
+export type CompletedOutputBody = {
+    commentDropped: boolean;
+    item: EvalsQueueItemBody;
+    scores: Array<ScoreBody>;
 };
 
 export type ConflictError = {
@@ -2293,6 +2309,24 @@ export type ErasureUserBody = {
     userId: string;
 };
 
+export type EvalsAddedTurnsBody = {
+    added: number;
+    alreadyThere: number;
+    leftOut: number;
+    more: boolean;
+    nextCursor: string | null;
+};
+
+export type EvalsConversationFilterBody = {
+    agent?: string;
+    dateMode?: 'started' | 'active';
+    document?: string;
+    from?: string;
+    kind?: 'no_retrieval' | 'tool_failed' | 'retrieval_failed' | 'stale_context';
+    to?: string;
+    user?: string;
+};
+
 export type EvalsEstimateBody = {
     examined: number;
     inputTokens: number;
@@ -2337,20 +2371,6 @@ export type EvalsFieldPatchBody = {
     position?: number;
 };
 
-export type EvalsItemBody = {
-    attempts: number;
-    inputTokens: number;
-    outputTokens: number;
-    reason: string | null;
-    status: 'pending' | 'running' | 'scored' | 'skipped' | 'failed';
-    traceId: string;
-};
-
-export type EvalsItemPageBody = {
-    items: Array<EvalsItemBody>;
-    nextCursor: string | null;
-};
-
 export type EvalsNewEvaluatorBody = {
     fieldId: string;
     instructions: string;
@@ -2362,6 +2382,11 @@ export type EvalsNewFieldBody = {
     description?: string;
     name: string;
     valueType: 'number' | 'like' | 'text';
+};
+
+export type EvalsNewQueueBody = {
+    fieldIds: Array<string>;
+    name: string;
 };
 
 export type EvalsNewRunBody = {
@@ -2413,6 +2438,35 @@ export type EvalsPromptVersionBody = {
     version: number;
 };
 
+export type EvalsQueueBody = {
+    archivedAt: string | null;
+    counts: EvalsQueueCountsBody;
+    createdAt: string;
+    fields: Array<EvalsFieldBody>;
+    id: string;
+    name: string;
+};
+
+export type EvalsQueueCountsBody = {
+    done: number;
+    pending: number;
+    skipped: number;
+};
+
+export type EvalsQueueItemBody = {
+    assignedTo: string | null;
+    claimedBy: string | null;
+    claimedUntil: string | null;
+    completedAt: string | null;
+    completedBy: string | null;
+    createdAt: string;
+    id: string;
+    otherSources: Array<'api' | 'judge' | 'human' | 'end_user'> | null;
+    status: 'pending' | 'done' | 'skipped';
+    traceId: string;
+    traceRef: string;
+};
+
 export type EvalsReasonCountBody = {
     count: number;
     reason: string;
@@ -2459,29 +2513,23 @@ export type EvalsRunFilterView = {
     to: string;
 };
 
-export type EvalsRunPageBody = {
-    items: Array<EvalsRunBody>;
+export type EvalsRunItemBody = {
+    attempts: number;
+    inputTokens: number;
+    outputTokens: number;
+    reason: string | null;
+    status: 'pending' | 'running' | 'scored' | 'skipped' | 'failed';
+    traceId: string;
+};
+
+export type EvalsRunItemPageBody = {
+    items: Array<EvalsRunItemBody>;
     nextCursor: string | null;
 };
 
-export type EvalsScoreBody = {
-    author: string;
-    comment: string | null;
-    createdAt: string;
-    evaluatorRunId?: string;
-    field: string;
-    fieldId: string;
-    id: string;
-    itemRef: string | null;
-    like: boolean | null;
-    number: number | null;
-    source: 'api' | 'judge' | 'human' | 'end_user';
-    spanId: string | null;
-    supersededAt: string | null;
-    text: string | null;
-    textExpired: boolean;
-    traceId: string;
-    valueType: 'number' | 'like' | 'text';
+export type EvalsRunPageBody = {
+    items: Array<EvalsRunBody>;
+    nextCursor: string | null;
 };
 
 export type EvalsScoreDayBody = {
@@ -2502,7 +2550,7 @@ export type EvalsScoreFieldSummaryBody = {
 };
 
 export type EvalsScorePageBody = {
-    items: Array<EvalsScoreBody>;
+    items: Array<ScoreBody>;
     nextCursor: string | null;
     window: EvalsScoreWindowBody;
 };
@@ -2517,9 +2565,25 @@ export type EvalsScoreWindowBody = {
     to: string;
 };
 
+export type EvalsTraceFilterBody = {
+    from?: string;
+    q?: string;
+    service?: string;
+    status?: 'unset' | 'ok' | 'error';
+    to?: string;
+    traceId?: string;
+};
+
+export type EvalsTurnSelectionBody = {
+    conversations?: EvalsConversationFilterBody;
+    cursor?: string;
+    traceIds?: Array<string>;
+    traces?: EvalsTraceFilterBody;
+};
+
 export type EvalsWrittenScoresBody = {
     commentDropped: boolean;
-    scores: Array<EvalsScoreBody>;
+    scores: Array<ScoreBody>;
 };
 
 export type ForbiddenError = {
@@ -2599,6 +2663,11 @@ export type InstanceUsageBody = {
     quota: number | null;
     resetsAt: string;
     spans: number;
+};
+
+export type ItemsOutputBody = {
+    items: Array<EvalsQueueItemBody>;
+    nextCursor: string | null;
 };
 
 export type LedgerEventBody = {
@@ -2847,6 +2916,10 @@ export type LlmconnectionsNewConnectionBody = {
 export type LlmconnectionsTestBody = {
     failure: 'needs_new_key' | 'key_rejected' | 'rate_limited' | 'timeout' | 'refused_address' | 'unavailable' | 'rejected' | null;
     ok: boolean;
+};
+
+export type NextOutputBody = {
+    item: EvalsQueueItemBody | null;
 };
 
 export type NoActiveOrganizationError = {
@@ -3303,6 +3376,31 @@ export type RecordsWriteTurn = {
     tool: string | null;
 };
 
+export type RenameQueueInputBody = {
+    name: string;
+};
+
+export type ScoreBody = {
+    author: string;
+    authorName: string | null;
+    comment: string | null;
+    createdAt: string;
+    evaluatorRunId?: string;
+    field: string;
+    fieldId: string;
+    id: string;
+    itemRef: string | null;
+    like: boolean | null;
+    number: number | null;
+    source: 'api' | 'judge' | 'human' | 'end_user';
+    spanId: string | null;
+    supersededAt: string | null;
+    text: string | null;
+    textExpired: boolean;
+    traceId: string;
+    valueType: 'number' | 'like' | 'text';
+};
+
 export type SignupClosedData = {
     code: 'signup_closed';
 };
@@ -3331,6 +3429,8 @@ export type TraceDetail = {
     links: TraceLinks;
     missingParentCount: number;
     observation: 'observed';
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
     spans: Array<TraceSpanSummary>;
     summary: TraceSummary;
     truncated: boolean;
@@ -4701,6 +4801,10 @@ export type ListConversationsData = {
         dateMode?: 'started' | 'active';
         document?: string;
         kind?: 'no_retrieval' | 'tool_failed' | 'retrieval_failed' | 'stale_context';
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
         limit?: number;
         cursor?: string;
     };
@@ -4737,6 +4841,10 @@ export type GetConversationIssueCountsData = {
         user?: string;
         dateMode?: 'started' | 'active';
         document?: string;
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
     };
     url: '/environments/{environmentId}/conversations/issue-counts';
 };
@@ -4766,6 +4874,10 @@ export type ListConversationTurnsData = {
         conversationRef: string;
     };
     query?: {
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
         limit?: number;
         cursor?: string;
     };
@@ -5721,6 +5833,10 @@ export type ListTracesData = {
         traceId?: string;
         cursor?: string;
         limit?: number;
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
         sort?: 'newest' | 'oldest' | 'duration_desc' | 'duration_asc' | 'name_asc' | 'name_desc' | 'service_asc' | 'service_desc' | 'spans_asc' | 'spans_desc' | 'errors_asc' | 'errors_desc';
     };
     url: '/environments/{environmentId}/traces';
@@ -6802,6 +6918,363 @@ export type RenameEnvironmentResponses = {
 
 export type RenameEnvironmentResponse = RenameEnvironmentResponses[keyof RenameEnvironmentResponses];
 
+export type ListAnnotationQueuesData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: {
+        includeArchived?: boolean;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues';
+};
+
+export type ListAnnotationQueuesErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListAnnotationQueuesError = ListAnnotationQueuesErrors[keyof ListAnnotationQueuesErrors];
+
+export type ListAnnotationQueuesResponses = {
+    200: Array<EvalsQueueBody>;
+};
+
+export type ListAnnotationQueuesResponse = ListAnnotationQueuesResponses[keyof ListAnnotationQueuesResponses];
+
+export type CreateAnnotationQueueData = {
+    body: EvalsNewQueueBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues';
+};
+
+export type CreateAnnotationQueueErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateAnnotationQueueError = CreateAnnotationQueueErrors[keyof CreateAnnotationQueueErrors];
+
+export type CreateAnnotationQueueResponses = {
+    200: EvalsQueueBody;
+};
+
+export type CreateAnnotationQueueResponse = CreateAnnotationQueueResponses[keyof CreateAnnotationQueueResponses];
+
+export type RenameAnnotationQueueData = {
+    body: RenameQueueInputBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}';
+};
+
+export type RenameAnnotationQueueErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type RenameAnnotationQueueError = RenameAnnotationQueueErrors[keyof RenameAnnotationQueueErrors];
+
+export type RenameAnnotationQueueResponses = {
+    200: EvalsQueueBody;
+};
+
+export type RenameAnnotationQueueResponse = RenameAnnotationQueueResponses[keyof RenameAnnotationQueueResponses];
+
+export type ArchiveAnnotationQueueData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/archive';
+};
+
+export type ArchiveAnnotationQueueErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ArchiveAnnotationQueueError = ArchiveAnnotationQueueErrors[keyof ArchiveAnnotationQueueErrors];
+
+export type ArchiveAnnotationQueueResponses = {
+    200: EvalsQueueBody;
+};
+
+export type ArchiveAnnotationQueueResponse = ArchiveAnnotationQueueResponses[keyof ArchiveAnnotationQueueResponses];
+
+export type ListAnnotationQueueItemsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: {
+        status?: 'pending' | 'done' | 'skipped';
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items';
+};
+
+export type ListAnnotationQueueItemsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListAnnotationQueueItemsError = ListAnnotationQueueItemsErrors[keyof ListAnnotationQueueItemsErrors];
+
+export type ListAnnotationQueueItemsResponses = {
+    200: ItemsOutputBody;
+};
+
+export type ListAnnotationQueueItemsResponse = ListAnnotationQueueItemsResponses[keyof ListAnnotationQueueItemsResponses];
+
+export type AddAnnotationQueueItemsData = {
+    body: EvalsTurnSelectionBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items';
+};
+
+export type AddAnnotationQueueItemsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type AddAnnotationQueueItemsError = AddAnnotationQueueItemsErrors[keyof AddAnnotationQueueItemsErrors];
+
+export type AddAnnotationQueueItemsResponses = {
+    200: EvalsAddedTurnsBody;
+};
+
+export type AddAnnotationQueueItemsResponse = AddAnnotationQueueItemsResponses[keyof AddAnnotationQueueItemsResponses];
+
+export type AssignAnnotationQueueItemData = {
+    body: AssignInputBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        itemId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/assign';
+};
+
+export type AssignAnnotationQueueItemErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type AssignAnnotationQueueItemError = AssignAnnotationQueueItemErrors[keyof AssignAnnotationQueueItemErrors];
+
+export type AssignAnnotationQueueItemResponses = {
+    200: EvalsQueueItemBody;
+};
+
+export type AssignAnnotationQueueItemResponse = AssignAnnotationQueueItemResponses[keyof AssignAnnotationQueueItemResponses];
+
+export type CompleteAnnotationQueueItemData = {
+    body: CompleteInputBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        itemId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/complete';
+};
+
+export type CompleteAnnotationQueueItemErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CompleteAnnotationQueueItemError = CompleteAnnotationQueueItemErrors[keyof CompleteAnnotationQueueItemErrors];
+
+export type CompleteAnnotationQueueItemResponses = {
+    200: CompletedOutputBody;
+};
+
+export type CompleteAnnotationQueueItemResponse = CompleteAnnotationQueueItemResponses[keyof CompleteAnnotationQueueItemResponses];
+
+export type ReleaseAnnotationQueueItemData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        itemId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/release';
+};
+
+export type ReleaseAnnotationQueueItemErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ReleaseAnnotationQueueItemError = ReleaseAnnotationQueueItemErrors[keyof ReleaseAnnotationQueueItemErrors];
+
+export type ReleaseAnnotationQueueItemResponses = {
+    200: EvalsQueueItemBody;
+};
+
+export type ReleaseAnnotationQueueItemResponse = ReleaseAnnotationQueueItemResponses[keyof ReleaseAnnotationQueueItemResponses];
+
+export type RenewAnnotationQueueItemData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        itemId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/renew';
+};
+
+export type RenewAnnotationQueueItemErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type RenewAnnotationQueueItemError = RenewAnnotationQueueItemErrors[keyof RenewAnnotationQueueItemErrors];
+
+export type RenewAnnotationQueueItemResponses = {
+    200: EvalsQueueItemBody;
+};
+
+export type RenewAnnotationQueueItemResponse = RenewAnnotationQueueItemResponses[keyof RenewAnnotationQueueItemResponses];
+
+export type SkipAnnotationQueueItemData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        itemId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/skip';
+};
+
+export type SkipAnnotationQueueItemErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type SkipAnnotationQueueItemError = SkipAnnotationQueueItemErrors[keyof SkipAnnotationQueueItemErrors];
+
+export type SkipAnnotationQueueItemResponses = {
+    200: EvalsQueueItemBody;
+};
+
+export type SkipAnnotationQueueItemResponse = SkipAnnotationQueueItemResponses[keyof SkipAnnotationQueueItemResponses];
+
+export type TakeNextAnnotationQueueItemData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/next';
+};
+
+export type TakeNextAnnotationQueueItemErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type TakeNextAnnotationQueueItemError = TakeNextAnnotationQueueItemErrors[keyof TakeNextAnnotationQueueItemErrors];
+
+export type TakeNextAnnotationQueueItemResponses = {
+    200: NextOutputBody;
+};
+
+export type TakeNextAnnotationQueueItemResponse = TakeNextAnnotationQueueItemResponses[keyof TakeNextAnnotationQueueItemResponses];
+
 export type ListApiKeysData = {
     body?: never;
     path: {
@@ -7145,7 +7618,7 @@ export type ListEvaluatorRunItemsErrors = {
 export type ListEvaluatorRunItemsError = ListEvaluatorRunItemsErrors[keyof ListEvaluatorRunItemsErrors];
 
 export type ListEvaluatorRunItemsResponses = {
-    200: EvalsItemPageBody;
+    200: EvalsRunItemPageBody;
 };
 
 export type ListEvaluatorRunItemsResponse = ListEvaluatorRunItemsResponses[keyof ListEvaluatorRunItemsResponses];

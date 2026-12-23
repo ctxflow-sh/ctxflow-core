@@ -19,7 +19,7 @@ type scoreRetentionSuite struct{ s *harness.Server }
 func TestScoreRetention(t *testing.T) {
 	f := &scoreRetentionSuite{s: harness.StartServer(t)}
 	t.Run("expired score text and comments are hidden at once and null after the text sweep", f.text)
-	t.Run("turning the ledger retention off before the sweep deletes no score", f.ledgerOff)
+	t.Run("turning the ledger retention off while a sweep runs loses no score and no event", f.ledgerOff)
 	t.Run("the scores of trimmed traces and old scores without a trace go with the ledger sweep", f.ledger)
 }
 
@@ -175,21 +175,38 @@ func (f *scoreRetentionSuite) assertAged(t *testing.T, cred harness.Credential, 
 	harness.Equal(t, "current scores counted", counted, len(listed))
 }
 
+// ledgerOff turns the retention off while a sweep that started under it waits for a lock: nothing is lost.
 func (f *scoreRetentionSuite) ledgerOff(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "score-ledger-off")
 	cred := harness.Credential{Cookie: cookie}
-	lost := ledgerRetentionHex("e5")
-	f.numberScores(t, tenant, lost)
+	env := tenant.EnvironmentID
+	trimmed, lost := ledgerRetentionHex("e5"), ledgerRetentionHex("f6")
+	harness.IngestOK(t, f.s, tenant.Secret, ledgerRetentionSpan(trimmed, harness.SpanOf(1), ""))
+	ledgerRetentionMoveBack(t, env)
+	f.numberScores(t, tenant, trimmed, lost)
+	ageScores(t, tenant, trimmed)
 	ageScores(t, tenant, lost)
-	stored := harness.ScoreRows(t, tenant)
+	scores, events := harness.ScoreRows(t, tenant), harness.Events(t, tenant)
 
 	f.ledgerRetention(t, cred, tenant, 3)
-	harness.Equal(t, "history under the retention", len(harness.ScoreHistory(t, f.s, cred, tenant, lost)), 0)
+	// the sweep waits to read the ledger, before it takes the settings it cuts by, so the change does not wait for it
+	release := harness.HoldLock(t, `lock table evidence_event in access exclusive mode`)
+	sweep := harness.StartTask(f.s, harness.TaskLedgerSweep)
+	harness.Eventually(t, 30*time.Second, func() (int, bool) {
+		n := harness.One[int](t, `select count(*)::int from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock'`)
+		return n, n > 0
+	})
 	f.ledgerRetention(t, cred, tenant, nil)
-	harness.RunTaskUntil(t, f.s, harness.TaskLedgerSweep, func() bool { return true }, 1)
+	release()
+	if err := <-sweep; err != nil {
+		t.Fatal(err)
+	}
 
-	harness.Equal(t, "rows", harness.ScoreRows(t, tenant), stored)
-	harness.Equal(t, "history", len(harness.ScoreHistory(t, f.s, cred, tenant, lost)), 2)
+	harness.Equal(t, "scores", harness.ScoreRows(t, tenant), scores)
+	harness.Equal(t, "ledger", harness.Events(t, tenant), events)
+	harness.Equal(t, "history of the trace", len(harness.ScoreHistory(t, f.s, cred, tenant, trimmed)), 2)
+	harness.Equal(t, "history without a trace", len(harness.ScoreHistory(t, f.s, cred, tenant, lost)), 2)
 }
 
 // numberScores writes a number score on each trace, twice: a current and a replaced one.

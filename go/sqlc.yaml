@@ -236,6 +236,8 @@ sql:
     queries:
       - internal/evals/queries.sql
       - internal/evals/queries_score.sql
+      - internal/evals/queries_score_target.sql
+      - internal/evals/queries_queue.sql
       - internal/evals/queries_judge.sql
     gen:
       go:

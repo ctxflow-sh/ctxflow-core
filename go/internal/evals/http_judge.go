@@ -215,8 +215,8 @@ type RunPageBody struct {
 	NextCursor *string   `json:"nextCursor" nullable:"true"`
 }
 
-// ItemBody is one turn of a run.
-type ItemBody struct {
+// RunItemBody is one turn of a run.
+type RunItemBody struct {
 	TraceID string `json:"traceId"`
 	Status  string `json:"status" enum:"pending,running,scored,skipped,failed"`
 	// Reason says why a turn was skipped or failed, or why a pending one is tried again.
@@ -226,17 +226,17 @@ type ItemBody struct {
 	OutputTokens int64   `json:"outputTokens"`
 }
 
-func toItemBody(i Item) ItemBody {
-	return ItemBody{
+func toRunItemBody(i RunItem) RunItemBody {
+	return RunItemBody{
 		TraceID: i.TraceID, Status: i.Status, Reason: ptrx.NilIfZero(i.Reason), Attempts: i.Attempts,
 		InputTokens: i.InputTokens, OutputTokens: i.OutputTokens,
 	}
 }
 
-// ItemPageBody is a page of the turns of a run.
-type ItemPageBody struct {
-	Items      []ItemBody `json:"items" nullable:"false"`
-	NextCursor *string    `json:"nextCursor" nullable:"true"`
+// RunItemPageBody is a page of the turns of a run.
+type RunItemPageBody struct {
+	Items      []RunItemBody `json:"items" nullable:"false"`
+	NextCursor *string       `json:"nextCursor" nullable:"true"`
 }
 
 type (
@@ -291,7 +291,7 @@ type (
 	previewOutput  struct{ Body PreviewBody }
 	runOutput      struct{ Body RunBody }
 	runPageOutput  struct{ Body RunPageBody }
-	itemPageOutput struct{ Body ItemPageBody }
+	itemPageOutput struct{ Body RunItemPageBody }
 )
 
 const (
@@ -437,6 +437,6 @@ func registerRunReads(a *api.API, j *Judge) {
 			if err != nil {
 				return nil, err
 			}
-			return &itemPageOutput{Body: ItemPageBody{Items: slicesx.Map(page.Items, toItemBody), NextCursor: page.NextCursor}}, nil
+			return &itemPageOutput{Body: RunItemPageBody{Items: slicesx.Map(page.Items, toRunItemBody), NextCursor: page.NextCursor}}, nil
 		})
 }

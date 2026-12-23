@@ -297,7 +297,7 @@ func (j *Judge) weigh(ctx context.Context, tx db.TenantTx, env db.Environment, v
 	out.InputTokens = scaled(tokens, out.Examined, out.Turns)
 	out.Skipped = []ReasonCount{}
 	for reason, n := range skipped {
-		out.Skipped = append(out.Skipped, ReasonCount{Status: ItemSkipped, Reason: reason, Count: scaled(n, out.Examined, out.Turns)})
+		out.Skipped = append(out.Skipped, ReasonCount{Status: RunItemSkipped, Reason: reason, Count: scaled(n, out.Examined, out.Turns)})
 	}
 	slices.SortFunc(out.Skipped, func(a, b ReasonCount) int { return strings.Compare(a.Reason, b.Reason) })
 	return nil
@@ -679,21 +679,21 @@ func (j *Judge) List(ctx context.Context, c tenant.Context, projectID, environme
 // maxPage is the largest page of runs and turns.
 const maxPage = 100
 
-// Item is one turn of a run.
-type Item struct {
+// RunItem is one turn of a run.
+type RunItem struct {
 	TraceID, Status, Reason   string
 	Attempts                  int
 	InputTokens, OutputTokens int64
 }
 
-// ItemPage is a page of the turns of a run.
-type ItemPage struct {
-	Items      []Item
+// RunItemPage is a page of the turns of a run.
+type RunItemPage struct {
+	Items      []RunItem
 	NextCursor *string
 }
 
 // Items returns the turns of a run by trace id, of one state when status is given.
-func (j *Judge) Items(ctx context.Context, c tenant.Context, projectID, environmentID, runID, status, cursor string, limit int) (out ItemPage, err error) {
+func (j *Judge) Items(ctx context.Context, c tenant.Context, projectID, environmentID, runID, status, cursor string, limit int) (out RunItemPage, err error) {
 	if !storable(cursor) {
 		return out, invalidCursor()
 	}
@@ -716,26 +716,26 @@ func (j *Judge) Items(ctx context.Context, c tenant.Context, projectID, environm
 			rows = rows[:limit]
 			out.NextCursor = &rows[limit-1].TraceID
 		}
-		out.Items = make([]Item, len(rows))
+		out.Items = make([]RunItem, len(rows))
 		for i, r := range rows {
-			out.Items[i] = itemOf(r, run.FinishedAt != nil)
+			out.Items[i] = runItemOf(r, run.FinishedAt != nil)
 		}
 		return nil
 	})
 	return out, err
 }
 
-func itemOf(r ListRunItemsRow, finished bool) Item {
-	out := Item{
+func runItemOf(r ListRunItemsRow, finished bool) RunItem {
+	out := RunItem{
 		TraceID: r.TraceID, Status: r.Status, Attempts: int(r.Attempts), InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 	}
 	if r.Reason != nil {
 		out.Reason = *r.Reason
 	}
-	if r.Status == itemClaimed {
-		out.Status = ItemRunning
+	if r.Status == runItemClaimed {
+		out.Status = RunItemRunning
 		if finished {
-			out.Status = ItemPending
+			out.Status = RunItemPending
 		}
 	}
 	return out

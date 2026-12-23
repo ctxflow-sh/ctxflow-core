@@ -115,7 +115,8 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @environment_
 FOR SHARE;
 
 -- name: DeleteTrimmedScores :execrows
--- Deletes the scores of the traces that the next ledger batch leaves with no event: the traces of the batch that
+-- Deletes the scores and the annotation queue items of the traces that the next ledger batch leaves with no event, and
+-- returns how many scores. They are the traces of the batch that
 -- TrimLedger deletes (the same rows, in the same order) that have no event above the cut. It runs before TrimLedger, in
 -- its transaction.
 WITH batch AS (
@@ -130,6 +131,11 @@ WITH batch AS (
       AND NOT EXISTS (SELECT 1 FROM evidence_event a
                        WHERE a.tenant_id = @tenant_id AND a.project_id = @project_id
                          AND a.environment_id = @environment_id AND a.trace_id = b.trace_id AND a.seq > @up_to::bigint)
+), dequeued AS (
+    DELETE FROM annotation_queue_item i USING annotation_queue q, gone g
+    WHERE q.tenant_id = @tenant_id AND q.project_id = @project_id AND q.environment_id = @environment_id
+      AND i.tenant_id = q.tenant_id AND i.project_id = q.project_id AND i.environment_id = q.environment_id
+      AND i.queue_id = q.id AND i.trace_id = g.trace_id
 )
 DELETE FROM score s USING gone g
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id

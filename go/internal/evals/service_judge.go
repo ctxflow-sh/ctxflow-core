@@ -28,8 +28,8 @@ const (
 	callTimeout = 40 * time.Second
 	// judgeStepTimeout bounds a step: the two calls a turn may take, and the writes.
 	judgeStepTimeout = 100 * time.Second
-	// claimSeconds is how long a turn is reserved: as long as the step is.
-	claimSeconds = int32((judgeStepTimeout + 10*time.Second) / time.Second)
+	// judgeClaimSeconds is how long a turn is reserved: as long as the step is.
+	judgeClaimSeconds = int32((judgeStepTimeout + 10*time.Second) / time.Second)
 )
 
 type judgeStep = runs.StepResult[struct{}, struct{}]
@@ -98,7 +98,7 @@ func (j *Judge) prepareStep(ctx context.Context, t runs.Tx, _ judgeInput) (stepJ
 	default:
 		job.connectionID = *run.LlmConnectionID
 	}
-	claimed, err := judgeQueries(tx).ClaimItems(ctx, ClaimItemsParams{RunID: run.ID, Batch: judgeBatch, ClaimSeconds: claimSeconds})
+	claimed, err := judgeQueries(tx).ClaimItems(ctx, ClaimItemsParams{RunID: run.ID, Batch: judgeBatch, ClaimSeconds: judgeClaimSeconds})
 	if err != nil {
 		return stepJob{}, fmt.Errorf("claim turns: %w", err)
 	}
@@ -131,11 +131,11 @@ func (j *Judge) fill(ctx context.Context, tx db.TenantTx, env db.Environment, jo
 		}
 		switch {
 		case hidden[c.TraceID]:
-			settle(ItemSkipped, SkipUnderErasure)
+			settle(RunItemSkipped, SkipUnderErasure)
 		case job.stop != "":
-			settle(ItemFailed, job.stop)
+			settle(RunItemFailed, job.stop)
 		case attempt > maxItemAttempts:
-			settle(ItemFailed, FailInterrupted)
+			settle(RunItemFailed, FailInterrupted)
 		default:
 			keys = append(keys, TurnKey{TraceID: c.TraceID})
 			attempts[c.TraceID] = attempt
@@ -154,7 +154,7 @@ func (j *Judge) fill(ctx context.Context, tx db.TenantTx, env db.Environment, jo
 			return job, err
 		}
 		if skip != "" {
-			job.done = append(job.done, outcome{traceID: key.TraceID, status: ItemSkipped, reason: skip})
+			job.done = append(job.done, outcome{traceID: key.TraceID, status: RunItemSkipped, reason: skip})
 			continue
 		}
 		job.calls = append(job.calls, judgeCall{traceID: key.TraceID, prompt: prompt, attempt: attempts[key.TraceID]})
@@ -189,7 +189,7 @@ func (j *Judge) work(ctx context.Context, job stepJob) (stepJob, error) {
 			return job, err
 		}
 		for _, c := range job.calls {
-			job.done = append(job.done, outcome{traceID: c.traceID, status: ItemFailed, reason: job.stop})
+			job.done = append(job.done, outcome{traceID: c.traceID, status: RunItemFailed, reason: job.stop})
 		}
 		return job, nil
 	}
@@ -204,7 +204,7 @@ func (j *Judge) work(ctx context.Context, job stepJob) (stepJob, error) {
 		return job, err
 	}
 	for _, a := range answers {
-		if a.status == ItemFailed && job.stop == "" && slices.Contains(stopReasons, a.reason) {
+		if a.status == RunItemFailed && job.stop == "" && slices.Contains(stopReasons, a.reason) {
 			job.stop = a.reason
 		}
 		job.done = append(job.done, a)
@@ -242,9 +242,9 @@ func ask(ctx context.Context, client *llm.Client, model, valueType string, c jud
 		return answered(out, valueType, res)
 	}
 	reason, _, retry := failureOf(err)
-	out.status, out.reason = ItemFailed, reason
+	out.status, out.reason = RunItemFailed, reason
 	if retry && c.attempt < maxItemAttempts {
-		out.status, out.wait = ItemPending, retryWait(c.attempt, out.wait)
+		out.status, out.wait = RunItemPending, retryWait(c.attempt, out.wait)
 		return out
 	}
 	out.wait = 0
@@ -264,10 +264,10 @@ func answered(out outcome, valueType string, res llm.Response) outcome {
 		like := word == "like"
 		out.like = &like
 	default:
-		out.status, out.reason = ItemFailed, FailInvalidAnswer
+		out.status, out.reason = RunItemFailed, FailInvalidAnswer
 		return out
 	}
-	out.status, out.comment = ItemScored, keptReason(answer.Reason)
+	out.status, out.comment = RunItemScored, keptReason(answer.Reason)
 	return out
 }
 
@@ -325,7 +325,7 @@ func (j *Judge) writeScores(ctx context.Context, tx db.TenantTx, env db.Environm
 	var entries []Entry
 	var at []int
 	for i, o := range job.done {
-		if o.status != ItemScored {
+		if o.status != RunItemScored {
 			continue
 		}
 		at = append(at, i)
@@ -345,11 +345,11 @@ func (j *Judge) writeScores(ctx context.Context, tx db.TenantTx, env db.Environm
 		o := &job.done[at[f.Index]]
 		switch {
 		case f.Erased:
-			o.status, o.reason = ItemSkipped, SkipUnderErasure
+			o.status, o.reason = RunItemSkipped, SkipUnderErasure
 		case f.Summary == archivedSummary:
-			o.status, o.reason, job.stop = ItemFailed, StopFieldArchived, StopFieldArchived
+			o.status, o.reason, job.stop = RunItemFailed, StopFieldArchived, StopFieldArchived
 		default:
-			o.status, o.reason = ItemFailed, FailScoreRefused
+			o.status, o.reason = RunItemFailed, FailScoreRefused
 		}
 	}
 	return nil

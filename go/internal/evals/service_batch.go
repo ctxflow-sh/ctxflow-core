@@ -116,7 +116,7 @@ func planWrite(ctx context.Context, tx db.TenantTx, env db.Environment, o BatchO
 	if err != nil {
 		return nil, err
 	}
-	if err := lockTraces(ctx, tx, entryLocks(env.EnvironmentID, entries, positions)); err != nil {
+	if err := lockAdvisory(ctx, tx, entryLocks(env.EnvironmentID, entries, positions)); err != nil {
 		return nil, err
 	}
 	traces := make([]string, len(positions))

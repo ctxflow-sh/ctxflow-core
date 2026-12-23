@@ -25,7 +25,7 @@ type accessSuite struct {
 // placeholderIDs are ids for the tables of cases that are built before the world exists and only use names and flags.
 var placeholderIDs = harness.ReadIDs{
 	ProjectID: "p", Env: "e", RecordEnv: "e", ActionEnv: "e", ConversationRef: "c", TurnRef: "t",
-	TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v",
+	TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v", QueueID: "q",
 	EvaluatorID: "ev", EvalRunID: "er",
 }
 
@@ -106,7 +106,7 @@ func newAccessSuite(t *testing.T) *accessSuite {
 	b := a.w.B.Tenant
 	a.other = harness.ReadIDs{
 		ProjectID: b.ProjectID, Env: b.EnvironmentID, RecordEnv: b.EnvironmentID, ActionEnv: b.EnvironmentID,
-		ConversationRef: "unknown-conversation", TurnRef: "unknown-turn", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "unknown-run", VerificationID: "unknown-verification",
+		ConversationRef: "unknown-conversation", TurnRef: "unknown-turn", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "unknown-run", VerificationID: "unknown-verification", QueueID: "unknown-queue",
 		EvaluatorID: "unknown-evaluator", EvalRunID: "unknown-run",
 	}
 	a.owner = a.w.A.As(harness.RoleOwner)

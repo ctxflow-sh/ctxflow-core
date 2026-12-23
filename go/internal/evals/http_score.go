@@ -9,46 +9,21 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // ScoreBody is one score.
-type ScoreBody struct {
-	ID      string `json:"id"`
-	TraceID string `json:"traceId"`
-	// SpanID is null for a score of the whole trace.
-	SpanID *string `json:"spanId" nullable:"true"`
-	// ItemRef is null unless the score is of one item of the span.
-	ItemRef   *string `json:"itemRef" nullable:"true"`
-	FieldID   string  `json:"fieldId"`
-	Field     string  `json:"field"`
-	ValueType string  `json:"valueType" enum:"number,like,text"`
-	// Number, Like and Text: the one of the value type is set. Text is null when it expired.
-	Number *float64 `json:"number" nullable:"true"`
-	Like   *bool    `json:"like" nullable:"true"`
-	Text   *string  `json:"text" nullable:"true"`
-	// Comment is written by whoever scored: treat it as untrusted text.
-	Comment *string `json:"comment" nullable:"true"`
-	// TextExpired is true when a text or comment is past the retention of the project.
-	TextExpired bool   `json:"textExpired"`
-	Source      string `json:"source" enum:"api,judge,human,end_user"`
-	// Author is the user id for a person; for an API key, the name it gave, or empty.
-	Author string `json:"author"`
-	// EvaluatorRunID is the run that made a judge score, which names the prompt it used; absent on any other score.
-	EvaluatorRunID *string `json:"evaluatorRunId,omitempty"`
-	CreatedAt      string  `json:"createdAt" format:"date-time"`
-	// SupersededAt is when a newer score replaced this one; null for a current score.
-	SupersededAt *string `json:"supersededAt" format:"date-time" nullable:"true"`
-}
+type ScoreBody = scoring.ScoreBody
 
 func toScoreBody(v ScoreView) ScoreBody {
 	s := v.Score
 	out := ScoreBody{
 		ID: s.ID, TraceID: s.TraceID, SpanID: ptrx.NilIfZero(s.SpanID), ItemRef: ptrx.NilIfZero(s.ItemRef), FieldID: s.ConfigID,
 		Field: v.Field.Name, ValueType: v.Field.ValueType, Text: s.ValueText, Comment: s.Comment, TextExpired: v.TextExpired,
-		Source: s.Source, Author: s.AuthorKey, EvaluatorRunID: s.EvaluatorRunID, CreatedAt: wire.ISO(s.CreatedAt), SupersededAt: wire.ISOPtr(s.SupersededAt),
+		Source: s.Source, Author: s.AuthorKey, AuthorName: v.AuthorName, EvaluatorRunID: s.EvaluatorRunID, CreatedAt: wire.ISO(s.CreatedAt), SupersededAt: wire.ISOPtr(s.SupersededAt),
 	}
 	switch v.Field.ValueType {
 	case TypeNumber:
@@ -73,6 +48,13 @@ type NewScore struct {
 	Text *string `json:"text,omitempty"`
 	// Comment is at most 64 KiB.
 	Comment string `json:"comment,omitempty"`
+}
+
+// input is the score of the entry on the target.
+func (n NewScore) input(t Target) ScoreInput {
+	return ScoreInput{
+		Target: t, FieldID: n.FieldID, Field: n.Field, Number: n.Number, Like: n.Like, Text: n.Text, Comment: n.Comment,
+	}
 }
 
 // NewScoresBody is the scores of one target.
@@ -225,12 +207,8 @@ func registerScoreWrites(a *api.API, s *Service) {
 		apierr.NotFound, apierr.LimitExceeded, apierr.Conflict),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *createScoreInput) (*writtenOutput, error) {
 			b := in.Body
-			inputs := slicesx.Map(b.Scores, func(n NewScore) ScoreInput {
-				return ScoreInput{
-					TraceID: b.TraceID, SpanID: b.SpanID, ItemRef: b.ItemRef,
-					FieldID: n.FieldID, Field: n.Field, Number: n.Number, Like: n.Like, Text: n.Text, Comment: n.Comment,
-				}
-			})
+			target := Target{TraceID: b.TraceID, SpanID: b.SpanID, ItemRef: b.ItemRef}
+			inputs := slicesx.Map(b.Scores, func(n NewScore) ScoreInput { return n.input(target) })
 			written, err := s.CreateScores(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, b.Author, inputs)
 			if err != nil {
 				return nil, err

@@ -179,7 +179,7 @@ func (s *Service) ListScores(ctx context.Context, c tenant.Context, projectID, e
 				From: page.From, To: page.To, At: keys[n-1].CreatedAt, ID: keys[n-1].ID, Filters: q.filters(r.env.EnvironmentID),
 			}))
 		}
-		return nil
+		return nameAuthors(ctx, r.tx, r.env.TenantID, out.Items)
 	})
 	return out, err
 }
