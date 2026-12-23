@@ -16,10 +16,10 @@ type Service struct{}
 func (s *Service) Entitlements(tenant string) Entitlements { return Entitlements{} }
 
 // FeatureRoute is the wrapper that enterprise code registers its paid routes with.
-func FeatureRoute(a *api.API, feature, path string) {}
+func FeatureRoute(a *api.API, feature Feature, path string) {}
 
 // FeatureOperation is the wrapper that enterprise code registers its paid operations with.
-func FeatureOperation(a *api.API, feature, id string) {}
+func FeatureOperation(a *api.API, feature Feature, id string) {}
 
 // VerifyCert is a function of the license package that the wrapper does not expose.
 func VerifyCert() {}
@@ -34,4 +34,16 @@ type EntitlementReader interface{ Reader() }
 type TenantPrincipal struct{}
 
 // TestFeature is the feature-name constant of the test build.
-const TestFeature = "ctxflow_test_paid_feature"
+const TestFeature Feature = "ctxflow_test_paid_feature"
+
+// Feature is the type of a feature name.
+type Feature string
+
+// OtherFeature is another feature-name constant: any constant of type Feature is allowed.
+const OtherFeature Feature = "other"
+
+// Gate is what the wrappers take.
+type Gate struct{}
+
+// Version is a constant that is not a feature name.
+const Version = "1"

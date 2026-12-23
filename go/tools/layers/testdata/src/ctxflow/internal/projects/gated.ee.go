@@ -9,7 +9,7 @@ import (
 )
 
 type entitler interface {
-	Entitlements(tenant string) license.Entitlements // want `enterprise code does not read entitlements \(Entitlements\)`
+	Entitlements(tenant string) license.Entitlements // want `enterprise code does not read entitlements \(Entitlements\)` `enterprise code does not read entitlements \(Entitlements\)`
 }
 
 func gated(a *api.API, svc *license.Service, ent entitler, r *jobs.Runner) { // want `enterprise code does not read entitlements \(Service\)`
@@ -22,4 +22,21 @@ func gated(a *api.API, svc *license.Service, ent entitler, r *jobs.Runner) { // 
 	_ = granted.Features                        // want `enterprise code does not read entitlements \(Features\)`
 	_ = license.VerifyCert                      // want `enterprise code does not read entitlements \(VerifyCert\)`
 	_ = ent.Entitlements("t")                   // want `enterprise code does not read entitlements \(Entitlements\)`
+}
+
+// forged is a reader that grants a feature without naming a license identifier: its declaration is the finding.
+type forged[E any] struct{}
+
+func (forged[E]) Entitlements(tenant string) (E, error) { var e E; return e, nil } // want `enterprise code does not read entitlements \(Entitlements\)`
+
+func (forged[E]) HasFeature(name string) bool { return true } // want `enterprise code does not read entitlements \(HasFeature\)`
+
+type reader interface {
+	Limits() map[string]float64 // want `enterprise code does not read entitlements \(Limits\)`
+}
+
+func names(a *api.API, g license.Gate) {
+	_ = license.OtherFeature // any constant of the Feature type is a feature name: clean
+	_ = license.Version      // want `enterprise code does not read entitlements \(Version\)`
+	_ = g
 }

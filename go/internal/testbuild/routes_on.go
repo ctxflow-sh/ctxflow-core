@@ -25,7 +25,7 @@ const (
 func Register(a *api.API, h Hooks) {
 	registerJobRoutes(a, h)
 	registerRunRoute(a, h)
-	registerPaidRoute(a, h.Entitler)
+	registerPaidRoute(a, h.Gate)
 	registerLimitRoute(a, h.Entitler)
 	registerOAuthRoutes(a, h)
 }

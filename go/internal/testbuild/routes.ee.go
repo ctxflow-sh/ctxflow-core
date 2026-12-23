@@ -22,12 +22,12 @@ type paidOperationOutput struct {
 
 // registerPaidRoute adds the paid routes of the test build: a raw route and a contract operation (enterprise code). The license check is the wrapper's: this
 // file never reads the entitlements.
-func registerPaidRoute(a *api.API, ent Entitler) {
-	license.FeatureRoute(a, ent, license.TestFeature, http.MethodGet, "/api/_test/paid-feature", guard.OptionalTenant(),
+func registerPaidRoute(a *api.API, gate license.Gate) {
+	license.FeatureRoute(a, gate, license.TestFeature, http.MethodGet, "/api/_test/paid-feature", guard.OptionalTenant(),
 		func(w http.ResponseWriter, _ *http.Request, _ guard.SessionTenant) {
 			writeOK(w)
 		})
-	license.FeatureOperation(a, ent, license.TestFeature, api.Operation{
+	license.FeatureOperation(a, gate, license.TestFeature, api.Operation{
 		ID: "getTestPaidOperation", Method: http.MethodGet, Path: "/_test/paid-operation", Tags: []string{"Test"},
 		Summary:  "Paid operation of the test build",
 		Audience: api.AudienceInternal, Status: api.StatusDone,

@@ -323,6 +323,14 @@ func (c *checker) checkBody(f *ast.File) {
 				}
 				c.checkUse(n, obj)
 			}
+		case *ast.FuncDecl:
+			if c.enterprise {
+				c.checkEnterpriseDecl(n)
+			}
+		case *ast.InterfaceType:
+			if c.enterprise {
+				c.checkEnterpriseInterface(n)
+			}
 		case *ast.CallExpr:
 			c.calls[ast.Unparen(n.Fun)] = n
 			c.checkCall(n)
@@ -636,9 +644,9 @@ const (
 // routeRegistrars are the identifiers of platform/api that mount a route or an operation.
 var routeRegistrars = setOf("Register", "RegisterWire", "Raw")
 
-// licenseAllowed is what enterprise code may use of the license package: the wrapper and what it takes, and the
-// name of a feature. Everything else in that package is the core's business.
-var licenseAllowed = setOf("FeatureRoute", "FeatureOperation", "EntitlementReader", "TenantPrincipal", "TestFeature")
+// licenseAllowed is what enterprise code may use of the license package: the wrappers, the Gate they take and the
+// Feature type. A constant of the Feature type (a feature name) is allowed too. Everything else is the core's business.
+var licenseAllowed = setOf("FeatureRoute", "FeatureOperation", "Gate", "Feature", "TenantPrincipal")
 
 // entitlementMethods are the methods that read what an organization may use, on any receiver (an interface a module
 // declares for the license service included).
@@ -655,9 +663,37 @@ func (c *checker) checkEnterpriseUse(id *ast.Ident, obj types.Object) {
 		c.reportf(id.Pos(), "enterprise code registers routes only through license.FeatureRoute or license.FeatureOperation, not api.%s", name)
 	case (pkg == modPath(jobsRel) || pkg == modPath(runsRel)) && isFunc && strings.HasPrefix(name, "Register"):
 		c.reportf(id.Pos(), "enterprise code does not register jobs directly (%s): no wrapper exists yet that checks the license first", name)
-	case pkg == modPath(licenseRel) && !licenseAllowed[name],
+	case pkg == modPath(licenseRel) && !licenseAllowed[name] && !isFeatureName(obj),
 		pkg == modPath(limitsRel),
-		isFunc && entitlementMethods[name] && fn.Type().(*types.Signature).Recv() != nil:
+		isFunc && entitlementMethods[name] && fn.Signature().Recv() != nil:
 		c.reportf(id.Pos(), "enterprise code does not read entitlements (%s): the license check lives in the core, around the enterprise code", name)
+	}
+}
+
+// isFeatureName is true for a constant of the license.Feature type: the name of a paid feature.
+func isFeatureName(obj types.Object) bool {
+	if _, ok := obj.(*types.Const); !ok {
+		return false
+	}
+	named, ok := obj.Type().(*types.Named)
+	return ok && pkgPath(named.Obj()) == modPath(licenseRel) && named.Obj().Name() == "Feature"
+}
+
+// checkEnterpriseDecl reports the declaration of a method that reads entitlements (a forged reader): the use rule
+// sees what a file calls, not what it defines.
+func (c *checker) checkEnterpriseDecl(d *ast.FuncDecl) {
+	if d.Recv != nil && entitlementMethods[d.Name.Name] {
+		c.reportf(d.Name.Pos(), "enterprise code does not read entitlements (%s): the license check lives in the core, around the enterprise code", d.Name.Name)
+	}
+}
+
+// checkEnterpriseInterface reports a method that reads entitlements in an interface type (the same forged reader).
+func (c *checker) checkEnterpriseInterface(t *ast.InterfaceType) {
+	for _, m := range t.Methods.List {
+		for _, name := range m.Names {
+			if entitlementMethods[name.Name] {
+				c.reportf(name.Pos(), "enterprise code does not read entitlements (%s): the license check lives in the core, around the enterprise code", name.Name)
+			}
+		}
 	}
 }
