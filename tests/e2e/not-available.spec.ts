@@ -704,13 +704,15 @@ for (const withChangeTime of [true, false]) {
       }
     }
 
-    // The initial load counts changes that declare their time and are older than the index; with
-    // no declared time it is not known and shows no number.
+    // The initial load counts the changes that say when their source changed and are older than
+    // the index; when no change says it, the count is not known and has no element.
     const initialLoad = page.getByTestId("lag-initial-load");
+    const initialCount = initialLoad.getByTestId("lag-initial-load-count");
     if (withChangeTime) {
-      await expect.soft(initialLoad).toHaveText(/^1 changes?, not counted/);
+      await expect(initialCount).toHaveText("1");
     } else {
-      await expect.soft(initialLoad).not.toContainText(/\d/);
+      await expect(initialLoad).toContainText("Not known");
+      await expect(initialCount).toHaveCount(0);
     }
   });
 }
