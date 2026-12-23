@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // The plain text of a question or an answer that was recorded as chat messages in JSON: the last message of the person
@@ -52,13 +54,15 @@ func readMessageValue(key, value string, truncated bool) (out messageValue, ok b
 	if !decoded {
 		return out, named
 	}
-	messages, ok := readDocument(parsed, !named && !isEnvelope(parsed))
+	envelope := isEnvelope(parsed)
+	// A tool call that is not valid in the documented format of its message: the value is not read. An envelope of a
+	// provider or a framework is read as it always was.
+	if !envelope && badCalls(parsed) {
+		return messageValue{}, false
+	}
+	messages, ok := readDocument(parsed, !named && !envelope, formsOf(key))
 	if ok {
 		out.messages = messages
-	}
-	// A tool call that is not valid in the format of its message: the value is not read, whatever it is in.
-	if slices.ContainsFunc(out.messages, func(m message) bool { return m.badCalls }) {
-		return messageValue{}, false
 	}
 	out.unknown = slices.ContainsFunc(out.messages, func(m message) bool { return m.unknown })
 	return out, named || (ok && len(messages) > 0)
@@ -133,7 +137,7 @@ func (v messageValue) thinking() []string {
 // readRole is the text of a role in the value of an attribute: the value itself when it stays as it is.
 func readRole(key, value string, truncated bool, role func(messageValue) (string, bool)) string {
 	// A text that was JSON-encoded as a string is the string.
-	if quoted, ok := quotedString(value); ok {
+	if quoted, ok := quotedString(value, truncated); ok {
 		return quoted
 	}
 	if messages, ok := readMessageValue(key, value, truncated); ok {
@@ -157,22 +161,22 @@ var (
 )
 
 // readDocument is the messages a whole value is; ok is false when it is something else.
-func readDocument(v any, strict bool) ([]message, bool) {
+func readDocument(v any, strict bool, forms keyForms) ([]message, bool) {
 	switch v := v.(type) {
 	case []any:
-		if blocks, ok := readBlocks(v, strict); ok {
+		if blocks, ok := readBlocks(v, strict, forms); ok {
 			return blocks, true
 		}
 		return readList(v, "", strict)
 	case map[string]any:
-		return readEnvelope(v, strict)
+		return readEnvelope(v, strict, forms)
 	}
 	return nil, false
 }
 
 // readBlocks reads the content blocks of one reply of the model that come with no message around them. strict takes
 // only the kinds of block the messages API writes; else one of them is enough.
-func readBlocks(list []any, strict bool) ([]message, bool) {
+func readBlocks(list []any, strict bool, forms keyForms) ([]message, bool) {
 	m := message{role: "assistant"}
 	known := 0
 	for _, item := range list {
@@ -184,7 +188,7 @@ func readBlocks(list []any, strict bool) ([]message, bool) {
 		case slices.Contains([]string{"text", "reasoning", "thinking", "redacted_thinking", "tool_use"}, kind):
 			known++
 		// The content blocks of Strands: `{"text": ...}` and nothing else.
-		case kind == "" && isTextBlock(part):
+		case kind == "" && forms.textBlocks && isTextBlock(part):
 			known++
 		default:
 			if strict {
@@ -241,8 +245,8 @@ func readItem(o map[string]any, role string, strict bool) (message, bool) {
 }
 
 // readEnvelope reads an object: a request that holds messages or one message, and leniently any envelope.
-func readEnvelope(o map[string]any, strict bool) ([]message, bool) {
-	if messages, ok := readPrompt(o, strict); ok {
+func readEnvelope(o map[string]any, strict bool, forms keyForms) ([]message, bool) {
+	if messages, ok := readPrompt(o, strict, forms); ok {
 		return messages, true
 	}
 	fits := func(keys []string) bool { return !strict || onlyKeys(o, keys) }
@@ -300,14 +304,38 @@ func readEach(list []any, member, role string) []message {
 	return out
 }
 
-// quotedString is the string a value is when all of it is a JSON-encoded string.
-func quotedString(value string) (string, bool) {
+// quotedString is the string a value is when all of it is a JSON-encoded string. A value cut before its end is read as far
+// as it goes.
+func quotedString(value string, cut bool) (string, bool) {
 	trimmed := strings.TrimSpace(value)
 	if !strings.HasPrefix(trimmed, `"`) {
 		return "", false
 	}
 	var text string
-	if err := json.Unmarshal([]byte(trimmed), &text); err != nil {
+	if err := json.Unmarshal([]byte(trimmed), &text); err == nil {
+		return text, true
+	}
+	if !cut {
+		return "", false
+	}
+	// Up to the closing quote, or to the end of the value without an escape that was cut.
+	body := trimmed[1:]
+	end := len(body)
+	for i := 0; i < len(body); i++ {
+		if body[i] == '\\' {
+			i++
+			continue
+		}
+		if body[i] == '"' {
+			end = i
+			break
+		}
+	}
+	body = body[:end]
+	if strings.HasSuffix(body, `\`) && !strings.HasSuffix(body, `\\`) {
+		body = body[:len(body)-1]
+	}
+	if err := json.Unmarshal([]byte(`"`+body+`"`), &text); err != nil {
 		return "", false
 	}
 	return text, true
@@ -315,7 +343,10 @@ func quotedString(value string) (string, bool) {
 
 // readPrompt reads the prompt object of the Vercel AI SDK: a `system` text, `messages` and a `prompt` text, with no other
 // key. It is a prompt when it has a `prompt` or a `system` text; a `messages` list alone is a request.
-func readPrompt(o map[string]any, strict bool) ([]message, bool) {
+func readPrompt(o map[string]any, strict bool, forms keyForms) ([]message, bool) {
+	if !forms.prompt {
+		return nil, false
+	}
 	system, hasSystem := o["system"].(string)
 	prompt, hasPrompt := o["prompt"].(string)
 	if (!hasSystem && !hasPrompt) || !onlyKeys(o, []string{"system", "prompt", "messages"}) {
@@ -346,4 +377,34 @@ func readPrompt(o map[string]any, strict bool) ([]message, bool) {
 func isTextBlock(part map[string]any) bool {
 	_, isText := part["text"].(string)
 	return isText && len(part) == 1
+}
+
+// keyForms are the forms that only some attributes have: the content blocks of Strands (an untyped list of `{text}`),
+// in the keys of its events, and the prompt object of the Vercel AI SDK, in its keys.
+type keyForms struct{ textBlocks, prompt bool }
+
+func formsOf(key string) keyForms {
+	return keyForms{
+		textBlocks: semconv.IsEventTextKey(semconv.TextInput, key) || semconv.IsEventTextKey(semconv.TextOutput, key),
+		prompt:     slices.Contains([]string{"ai.prompt", "ai.prompt.messages"}, semconv.NormalizeKey(key)),
+	}
+}
+
+// badCalls is whether a value of documented messages has a message with a tool call that is not valid in its format.
+func badCalls(v any) bool {
+	var items []any
+	switch v := v.(type) {
+	case []any:
+		items = v
+	case map[string]any:
+		items = []any{v}
+	}
+	return slices.ContainsFunc(items, func(item any) bool {
+		o, _ := item.(map[string]any)
+		if o["role"] == nil || typeRole(o) != "" {
+			return false
+		}
+		_, bad := callLinesOf(o)
+		return bad
+	})
 }

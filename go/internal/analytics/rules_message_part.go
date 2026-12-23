@@ -14,10 +14,8 @@ type message struct {
 	text     []string
 	thinking []string
 	calls    bool
-	// callLines is one line per tool call the message requests in a documented shape (see callLinesOf), and badCalls is
-	// true when one of its tool calls is not valid in the format of its message: the value it is in is not read.
+	// callLines is one line per tool call the message requests in a documented shape (see callLinesOf).
 	callLines []string
-	badCalls  bool
 	// unknown is true when a lenient read skipped something of it.
 	unknown bool
 }
@@ -76,7 +74,7 @@ func readMessage(o map[string]any, role string, strict bool) (m message, ok bool
 		}
 	}
 	if typeRole(o) == "" {
-		m.callLines, m.badCalls = callLinesOf(o)
+		m.callLines, _ = callLinesOf(o)
 	}
 	return m, true
 }

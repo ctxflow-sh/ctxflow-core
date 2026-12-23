@@ -84,12 +84,17 @@ type turnRows map[string][]textRow
 func turnRowsOf(rows []TextFallbackRowsRow) turnRows {
 	out := turnRows{}
 	for _, r := range rows {
-		out[r.Turn] = append(out[r.Turn], textRow{
-			ID: r.ID, Seq: r.Seq, TraceID: r.TraceID, SpanID: r.SpanID, Location: r.Location, Position: r.Position, Key: r.Key,
-			Bytes: r.Bytes, Truncated: r.Truncated, ReceivedAt: r.ReceivedAt, OmittedKeys: r.OmittedKeys, Live: r.Live, Expired: r.Expired,
-		})
+		out[r.Turn] = append(out[r.Turn], textRowOf(r))
 	}
 	return out
+}
+
+// textRowOf is the row of a text that a read returned.
+func textRowOf(r TextFallbackRowsRow) textRow {
+	return textRow{
+		ID: r.ID, Seq: r.Seq, TraceID: r.TraceID, SpanID: r.SpanID, Location: r.Location, Position: r.Position, Key: r.Key,
+		Bytes: r.Bytes, Truncated: r.Truncated, ReceivedAt: r.ReceivedAt, OmittedKeys: r.OmittedKeys, Live: r.Live, Expired: r.Expired,
+	}
 }
 
 // wantedJSON is the spans a read asks for, as the JSON list its query takes.
