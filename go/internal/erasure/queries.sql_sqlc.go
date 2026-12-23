@@ -232,44 +232,6 @@ func (q *Queries) FoundTracesPending(ctx context.Context, arg FoundTracesPending
 	return items, nil
 }
 
-const listCancellableTraces = `-- name: ListCancellableTraces :many
-SELECT t.trace_id
-FROM end_user_erasure x
-JOIN end_user_erasure_trace t ON t.erasure_id = x.id
-WHERE x.tenant_id = $1 AND x.project_id = $2 AND x.status = 'pending'
-  AND NOT coalesce(x.counts ? 'scanned', false) AND x.requested_at > clock_timestamp() - ctxflow_purge_grace()
-  AND t.environment_id = $3
-ORDER BY t.trace_id
-`
-
-type ListCancellableTracesParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-}
-
-// The traces of the environment that a request still hides and that its cancellation would bring back: pending, inside
-// the grace period and not started by the sweep.
-func (q *Queries) ListCancellableTraces(ctx context.Context, arg ListCancellableTracesParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listCancellableTraces, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var trace_id string
-		if err := rows.Scan(&trace_id); err != nil {
-			return nil, err
-		}
-		items = append(items, trace_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listDueErasures = `-- name: ListDueErasures :many
 SELECT id::text AS id, tenant_id::text AS tenant_id, project_id::text AS project_id FROM ctxflow_erasure_due($1::integer)
 `
@@ -415,6 +377,49 @@ func (q *Queries) ListPending(ctx context.Context, arg ListPendingParams) ([]Lis
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingTraces = `-- name: ListPendingTraces :many
+SELECT t.trace_id
+FROM end_user_erasure x
+JOIN end_user_erasure_trace t ON t.erasure_id = x.id
+WHERE x.tenant_id = $1 AND x.project_id = $2 AND x.status = 'pending' AND x.id <> $3
+  AND t.environment_id = $4
+ORDER BY t.trace_id
+`
+
+type ListPendingTracesParams struct {
+	TenantID      string
+	ProjectID     string
+	ClosingID     string
+	EnvironmentID string
+}
+
+// The traces of the environment that the other pending requests hide: a cancellation can bring them back, and a closing
+// settles their conversations.
+func (q *Queries) ListPendingTraces(ctx context.Context, arg ListPendingTracesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPendingTraces,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.ClosingID,
+		arg.EnvironmentID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var trace_id string
+		if err := rows.Scan(&trace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, trace_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

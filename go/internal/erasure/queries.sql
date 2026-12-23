@@ -89,14 +89,13 @@ WHERE NOT EXISTS (SELECT 1 FROM span p
                    WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
                      AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref);
 
--- name: ListCancellableTraces :many
--- The traces of the environment that a request still hides and that its cancellation would bring back: pending, inside
--- the grace period and not started by the sweep.
+-- name: ListPendingTraces :many
+-- The traces of the environment that the other pending requests hide: a cancellation can bring them back, and a closing
+-- settles their conversations.
 SELECT t.trace_id
 FROM end_user_erasure x
 JOIN end_user_erasure_trace t ON t.erasure_id = x.id
-WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.status = 'pending'
-  AND NOT coalesce(x.counts ? 'scanned', false) AND x.requested_at > clock_timestamp() - ctxflow_purge_grace()
+WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.status = 'pending' AND x.id <> @closing_id
   AND t.environment_id = @environment_id
 ORDER BY t.trace_id;
 

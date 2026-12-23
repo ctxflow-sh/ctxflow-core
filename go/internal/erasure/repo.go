@@ -191,13 +191,13 @@ func readEndedConversations(ctx context.Context, tx db.TenantTx, scope Scope, en
 	return out, nil
 }
 
-// readCancellableTraces returns the hidden traces of the environment that a cancellation would bring back.
-func readCancellableTraces(ctx context.Context, tx db.TenantTx, scope Scope, environmentID string) ([]string, error) {
-	ids, err := New(db.Q(tx)).ListCancellableTraces(ctx, ListCancellableTracesParams{
-		TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID,
+// readPendingTraces returns the traces of the environment that the pending requests other than closingID hide.
+func readPendingTraces(ctx context.Context, tx db.TenantTx, scope Scope, environmentID, closingID string) ([]string, error) {
+	ids, err := New(db.Q(tx)).ListPendingTraces(ctx, ListPendingTracesParams{
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID, ClosingID: closingID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list the cancellable traces: %w", err)
+		return nil, fmt.Errorf("list the pending traces: %w", err)
 	}
 	return ids, nil
 }

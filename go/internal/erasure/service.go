@@ -225,21 +225,22 @@ func (s *Service) restore(ctx context.Context, tx db.TenantTx, scope Scope, envi
 			return fmt.Errorf("project the traces again: %w", err)
 		}
 	}
-	_, err := s.deleteEndedScores(ctx, tx, scope, environments)
+	_, err := s.deleteEndedScores(ctx, tx, scope, environments, "")
 	return err
 }
 
 // deleteEndedScores deletes the scores of the conversations of the environments that have no turn left, and returns how
-// many. A conversation with turns that a cancellable request hides keeps them: its cancellation brings the turns back.
-// The spans of those turns are gone, so they are read from the ledger. The transaction holds the lock of the erasures.
-func (s *Service) deleteEndedScores(ctx context.Context, tx db.TenantTx, scope Scope, environments []string) (int64, error) {
+// many. A conversation with turns that another pending request hides keeps them: its cancellation brings the turns back,
+// and its closing deletes and counts them. The spans of those turns are gone, so they are read from the ledger.
+// closingID is the request being closed, "" for none. The transaction holds the lock of the erasures.
+func (s *Service) deleteEndedScores(ctx context.Context, tx db.TenantTx, scope Scope, environments []string, closingID string) (int64, error) {
 	ended, err := readEndedConversations(ctx, tx, scope, environments)
 	if err != nil {
 		return 0, err
 	}
 	var deleted int64
 	for environmentID, refs := range ended {
-		traces, err := readCancellableTraces(ctx, tx, scope, environmentID)
+		traces, err := readPendingTraces(ctx, tx, scope, environmentID, closingID)
 		if err != nil {
 			return 0, err
 		}
@@ -274,7 +275,7 @@ func (s *Service) closeOne(ctx context.Context, pending due) (bool, error) {
 			if err != nil {
 				return err
 			}
-			deleted, err := s.deleteEndedScores(ctx, tx, scope, slices.Sorted(maps.Keys(traces)))
+			deleted, err := s.deleteEndedScores(ctx, tx, scope, slices.Sorted(maps.Keys(traces)), pending.id)
 			if err != nil {
 				return err
 			}
