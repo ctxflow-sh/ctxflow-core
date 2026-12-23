@@ -19,6 +19,8 @@ const (
 	TaskTextSweep SweepTask = "text:sweep"
 	// TaskAuthSweep deletes expired authorization codes, long-expired refresh tokens and idle clients.
 	TaskAuthSweep SweepTask = "auth:sweep"
+	// TaskVersionCheck asks the license server about the running version, when its turn is due.
+	TaskVersionCheck SweepTask = "version:check"
 )
 
 // testPost POSTs a test-build route with the Origin it expects.
