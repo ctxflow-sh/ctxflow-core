@@ -9,6 +9,7 @@ import OrgPlanPanel from "@/components/app/OrgPlanPanel.vue";
 import type { ActivationState } from "@/lib/license-view";
 import type {
   InstanceEntitlementsBody as EntitlementsResponse,
+  InstanceUsageBody,
   LicenseStatusBody as LicenseStatus,
 } from "@/generated/api/types.gen";
 
@@ -20,6 +21,24 @@ const FEATURES = Object.keys(LABELS);
 const DAY = 86_400;
 /** Fixed instant (Unix seconds) the fixture dates are relative to. */
 const FIXTURE_EPOCH = 1_798_000_000;
+
+/** Example account link; the real one comes from the server. */
+const BUY_URL = "https://license.example.test/account/buy";
+const ORG_BUY_URL =
+  "https://license.example.test/account/buy/org?instance_id=inst_7f3a9c21e0b4&org_id=org_1&instance_url=https%3A%2F%2Fctx.example.test";
+const ACCOUNT_URL = "https://license.example.test/account";
+
+/** Month usage shown under every organization plan of the kit. */
+const usage: InstanceUsageBody = {
+  month: "2026-12",
+  spans: 310_000,
+  quota: 1_000_000,
+  hardCap: 5_000_000,
+  metered: false,
+  warnAt: 800_000,
+  resetsAt: "2027-01-01T00:00:00Z",
+  exports: { used: 0, limit: null, resetsAt: "2026-12-06T00:00:00Z" },
+};
 
 const base: LicenseStatus = {
   state: "unlicensed",
@@ -33,6 +52,8 @@ const base: LicenseStatus = {
   clockSkewSeconds: null,
   clockSkewWarning: false,
   keyFromEnv: false,
+  purchaseUrl: BUY_URL,
+  accountUrl: ACCOUNT_URL,
 };
 const licensed: LicenseStatus = {
   ...base,
@@ -129,6 +150,8 @@ const orgPlans: {
       limits: {},
       license: null,
       licenseSource: true,
+      purchaseUrl: ORG_BUY_URL,
+      accountUrl: ACCOUNT_URL,
     },
     canRefresh: true,
   },
@@ -146,6 +169,8 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
+      purchaseUrl: ORG_BUY_URL,
+      accountUrl: ACCOUNT_URL,
     },
     canRefresh: true,
   },
@@ -163,6 +188,8 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
+      purchaseUrl: null,
+      accountUrl: null,
     },
     canRefresh: false,
   },
@@ -180,6 +207,8 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
+      purchaseUrl: ORG_BUY_URL,
+      accountUrl: ACCOUNT_URL,
     },
     canRefresh: true,
   },
@@ -197,6 +226,8 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
+      purchaseUrl: ORG_BUY_URL,
+      accountUrl: ACCOUNT_URL,
     },
     canRefresh: true,
   },
@@ -214,6 +245,8 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
+      purchaseUrl: null,
+      accountUrl: null,
     },
     canRefresh: false,
   },
@@ -312,6 +345,8 @@ const orgPlans: {
             <OrgPlanPanel
               :entitlements="o.entitlements"
               :can-refresh="o.canRefresh"
+              :usage="usage"
+              usage-state="ready"
             />
           </div>
         </div>

@@ -41,6 +41,11 @@ const ERRORS: Record<
     body: "Only an instance administrator can activate a license. Sign in with an administrator account, then open the link again.",
     action: "Open license page",
   },
+  "no-token": {
+    title: "Nothing to activate",
+    body: "This link has no activation token: it is incomplete or was already used. Open the link from the latest email again, or enter the key on the license page.",
+    action: "Open license page",
+  },
   network: {
     title: "Cannot reach the license server",
     body: "Check the connection of this instance. For air-gapped setups, paste a certificate instead.",
@@ -66,7 +71,9 @@ const ERRORS: Record<
               ? 'text-muted-foreground'
               : state === 'confirm'
                 ? 'text-warning'
-                : 'text-destructive'
+                : state === 'no-token'
+                  ? 'text-muted-foreground'
+                  : 'text-destructive'
         "
       >
         <Loader v-if="state === 'loading'" class="size-5 animate-spin" />
@@ -100,22 +107,31 @@ const ERRORS: Record<
       </p>
     </div>
     <div
-      v-if="state === 'confirm'"
+      v-if="state === 'confirm' || (state === 'no-token' && current)"
       class="flex flex-col gap-3 px-6 pt-4 text-sm"
     >
       <p
         v-if="current && current.state !== 'unlicensed'"
-        class="rounded-md border border-warning p-3 text-left"
-        data-testid="activate-replaces"
+        class="rounded-md border p-3 text-left"
+        :class="state === 'confirm' ? 'border-warning' : 'border-border'"
+        :data-testid="
+          state === 'confirm' ? 'activate-replaces' : 'activate-current'
+        "
       >
-        This instance already has a license: plan
+        {{
+          state === "confirm"
+            ? "This instance already has a license: plan"
+            : "Current license: plan"
+        }}
         <strong data-testid="activate-current-plan">{{
           current.plan ?? "unknown"
         }}</strong>
         ({{ STATE_LABEL[current.state].toLowerCase()
         }}<template v-if="current.exp !== null"
           >, expires {{ formatEpochDay(current.exp) }}</template
-        >). Activating replaces it.
+        >).<template v-if="state === 'confirm'">
+          Activating replaces it.</template
+        >
       </p>
       <p v-else class="text-muted-foreground" data-testid="activate-no-current">
         This instance has no license yet.

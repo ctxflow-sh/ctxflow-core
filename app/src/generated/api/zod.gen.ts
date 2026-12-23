@@ -2996,11 +2996,13 @@ export const zInstanceFeatureBody = z.object({
 });
 
 export const zInstanceEntitlementsBody = z.object({
+    accountUrl: z.string().nullable(),
     features: z.array(zInstanceFeatureBody),
     license: zInstanceEntitlementLicenseBody.nullable(),
     licenseSource: z.boolean(),
     limits: z.record(z.string(), z.number()),
-    plan: z.string()
+    plan: z.string(),
+    purchaseUrl: z.string().nullable()
 });
 
 export const zInstanceHealthBody = z.object({
@@ -3030,10 +3032,12 @@ export const zInstanceLegalBody = z.object({
 export const zInstanceUsageBody = z.object({
     exports: zInstanceExportsBody,
     hardCap: z.int().gt(0).nullable(),
+    metered: z.boolean(),
     month: z.string().regex(/^\d{4}-\d{2}$/),
     quota: z.int().gt(0).nullable(),
     resetsAt: z.iso.datetime(),
-    spans: z.int().gte(0)
+    spans: z.int().gte(0),
+    warnAt: z.int().gt(0).nullable()
 });
 
 export const zItemsOutputBody = z.object({
@@ -3180,6 +3184,7 @@ export const zLedgerVerifyBody = z.object({
 });
 
 export const zLicenseAdminStatusBody = z.object({
+    accountUrl: z.string().nullable(),
     canManage: z.literal(true),
     clockSkewSeconds: z.int().nullable(),
     clockSkewWarning: z.boolean(),
@@ -3189,6 +3194,7 @@ export const zLicenseAdminStatusBody = z.object({
     keyFromEnv: z.boolean(),
     lastRenewedAt: z.int().gte(0).nullable(),
     plan: z.string().nullable(),
+    purchaseUrl: z.string().nullable(),
     state: z.enum([
         'unlicensed',
         'active',
@@ -3286,6 +3292,7 @@ export const zLicenseServerUnreachableError = z.object({
 });
 
 export const zLicenseStatusBody = z.object({
+    accountUrl: z.string().nullable(),
     clockSkewSeconds: z.int().nullable(),
     clockSkewWarning: z.boolean(),
     exp: z.int().gte(0).nullable(),
@@ -3294,6 +3301,7 @@ export const zLicenseStatusBody = z.object({
     keyFromEnv: z.boolean(),
     lastRenewedAt: z.int().gte(0).nullable(),
     plan: z.string().nullable(),
+    purchaseUrl: z.string().nullable(),
     state: z.enum([
         'unlicensed',
         'active',

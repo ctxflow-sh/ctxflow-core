@@ -109,6 +109,8 @@ const overQuota: QuotaUsage = {
   spans: 1_240_000,
   quota: 1_000_000,
   hardCap: 5_000_000,
+  metered: false,
+  warnAt: 800_000,
   resetsAt: "2027-01-01T00:00:00Z",
   exports: { used: 0, limit: null, resetsAt: "2026-12-06T00:00:00Z" },
 };
