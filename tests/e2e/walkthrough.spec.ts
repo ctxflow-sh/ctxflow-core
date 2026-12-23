@@ -1247,6 +1247,7 @@ test("the Tools section of a turn with no tool call says so, in an environment t
   context,
   seed,
   admin,
+  baseURL,
 }) => {
   const tenant = await seed.ingestedTenant("ctxobs", {
     transform: shiftFixtureToNow,
@@ -1280,9 +1281,52 @@ test("the Tools section of a turn with no tool call says so, in an environment t
   const link = none.getByRole("link", { name: /How to instrument tools/ });
   await expect(link).toHaveAttribute(
     "href",
-    "https://docs.ctxflow.sh/instrument/agent-turns/",
+    "https://docs.ctxflow.sh/instrument/agent-turns/#tool-calls-signal-s3",
   );
   await expect(page.getByTestId("unavailable-tools")).toHaveCount(0);
+
+  // AC-4: a turn that names no agent (no agent name, no service name) shows "Unknown agent" in the header.
+  const anonymous = await postTraces({ baseUrl: baseURL! }, tenant.secret, {
+    resourceSpans: [
+      {
+        resource: { attributes: [] },
+        scopeSpans: [
+          {
+            spans: [
+              {
+                traceId: "5b".repeat(16),
+                spanId: "5b00000000000001",
+                name: "agent.turn",
+                kind: 1,
+                startTimeUnixNano: String(
+                  BigInt(Date.now() - 60_000) * 1_000_000n,
+                ),
+                endTimeUnixNano: String(
+                  BigInt(Date.now() - 50_000) * 1_000_000n,
+                ),
+                attributes: [
+                  {
+                    key: "openinference.span.kind",
+                    value: { stringValue: "AGENT" },
+                  },
+                  {
+                    key: "gen_ai.conversation.id",
+                    value: { stringValue: "conv-no-agent" },
+                  },
+                ],
+                status: { code: 0 },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  expect(anonymous.status).toBe(200);
+  await page.goto(turnPath(`${"5b".repeat(16)}-5b00000000000001`));
+  await expect(page.getByTestId("conversation-header")).toContainText(
+    "Unknown agent",
+  );
 
   // State B (AC-2): a turn with a call still lists it, with no notice.
   await page.goto(turnPath(withCall?.ref));

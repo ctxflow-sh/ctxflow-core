@@ -991,6 +991,47 @@ func (f *dialectSuite) toolResultShapes(t *testing.T) {
 	}
 }
 
+// toolCallOnlyAnswers is RR-01: an assistant message with no text and tool calls in a documented shape (OTel GenAI
+// `tool_call` parts, OpenAI chat `tool_calls`) shows one line per call; any other value shows as stored.
+func (f *dialectSuite) toolCallOnlyAnswers(t *testing.T) {
+	const line = `Tool call requested: get_weather {"city":"Paris"}`
+	const secondLine = `Tool call requested: get_time {"zone":"CET"}`
+	for _, tc := range []struct{ name, stored, want string }{
+		{
+			"AC-1 OTel GenAI tool_call part",
+			`[{"role":"assistant","parts":[{"type":"tool_call","name":"get_weather","id":"call_1","arguments":{"city":"Paris"}}],"finish_reason":"tool_calls"}]`,
+			line,
+		},
+		{
+			"AC-2 chat tool_calls with JSON-encoded arguments",
+			`[{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]}]`,
+			line,
+		},
+		{
+			"AC-3 two calls give two lines, in order",
+			`[{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}},{"id":"call_2","type":"function","function":{"name":"get_time","arguments":{"zone":"CET"}}}]}]`,
+			line + "\n" + secondLine,
+		},
+		{
+			"AC-3 an unknown part type stays not read",
+			`[{"role":"assistant","parts":[{"type":"function_call_x","name":"get_weather","arguments":{"city":"Paris"}}]}]`,
+			`[{"role":"assistant","parts":[{"type":"function_call_x","name":"get_weather","arguments":{"city":"Paris"}}]}]`,
+		},
+		{
+			"AC-3 text wins over tool calls",
+			`[{"role":"assistant","content":"` + replied + `","tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]}]`,
+			replied,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, turns := f.editedRun(t, mlflowFixture, attrEdit{"mlflow.spanOutputs", `"` + replied + `"`, tc.stored})
+			for _, u := range turns {
+				harness.Equal(t, "RR-01 answer of turn "+u.Ref, textOf(f.turnText(t, run, u).Answer), tc.want)
+			}
+		})
+	}
+}
+
 func TestDialectFixtures(t *testing.T) {
 	f := &dialectSuite{s: harness.StartServer(t)}
 	f.fixtureCases(t)
@@ -999,6 +1040,7 @@ func TestDialectFixtures(t *testing.T) {
 	t.Run("R1-R3 values that no documented format reads: shown as stored", f.notReadShapesStayUnchanged)
 	t.Run("R4 a turn span with no stored text: the text of its model calls", f.noStoredTextFallsBackToModelCalls)
 	t.Run("C6 a tool result: text only for the parts shape, any other value unchanged", f.toolResultShapes)
+	t.Run("RR-01 an Answer that holds only tool calls: one line per call", f.toolCallOnlyAnswers)
 	t.Run("AC-4 Vercel AI SDK 6 with a prompt that has no message structure: shown unchanged", f.plainPromptStaysUnchanged)
 	t.Run("F15 LiveKit session with two turns: the same two turns whether the root span arrives last or not", f.liveKitRootLast)
 }
