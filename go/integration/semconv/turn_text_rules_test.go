@@ -191,6 +191,38 @@ func (f *dialectSuite) speakerKeepsItsText(t *testing.T) {
 	}, nil)
 	harness.Equal(t, "E-1 question in Detail", textOf(r.detail(t, false).Prompt), "Look at this")
 	harness.Equal(t, "E-1 question in the chat", r.chat(t).Question.text(), "Look at this")
+	// two text parts of one value under the same speaker: both texts are kept
+	r = f.recentTurn(t, []harness.KeyValue{
+		harness.Attribute("gen_ai.prompt.0.role", "user"),
+		harness.Attribute("gen_ai.prompt.0.content", `[{"role":"user","parts":[{"type":"text","content":"First text"},{"type":"text","content":"Second text"}]}]`),
+		harness.Attribute("output.value", replied),
+	}, nil)
+	for what, got := range map[string]string{"Detail": textOf(r.detail(t, false).Prompt), "the chat": r.chat(t).Question.text()} {
+		for _, want := range []string{"First text", "Second text"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("E-1 the question in %s lost %q: %q", what, want, got)
+			}
+		}
+	}
+}
+
+// thinkingOfTheSameOutput is E-2 (clarified): Thinking comes from the same output as the answer, never from a history event.
+// A history assistant event with reasoning and "OLD", then a choice event with "NEW" and no reasoning: the answer is "NEW" and
+// Thinking is empty, in Detail, in the chat and for the judge.
+func (f *dialectSuite) thinkingOfTheSameOutput(t *testing.T) {
+	const old = "Old reasoning of the history"
+	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
+		eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", `[{"role":"assistant","parts":[{"type":"reasoning","content":"`+old+`"},{"type":"text","content":"OLD"}]}]`)),
+		eventAt("gen_ai.choice", 2, harness.Attribute("message", "NEW")),
+	})
+	detail, chat := r.detail(t, false), r.chat(t)
+	harness.Equal(t, "E-2 answer in Detail", textOf(detail.Answer), "NEW")
+	harness.Equal(t, "E-2 answer in the chat", chat.Answer.text(), "NEW")
+	harness.Equal(t, "E-2 thinking in Detail", textOf(detail.Thinking), "")
+	harness.Equal(t, "E-2 thinking in the chat", chat.Thinking.text(), "")
+	sent := r.judged(t)
+	harness.Equal(t, "E-2 answer of the judge", sent.answers, []string{"NEW"})
+	harness.AssertNoSubstring(t, "E-2 request to the judge", &sent.raw, old)
 }
 
 const reasoningOnly = "Reasoning that is no answer"
@@ -387,6 +419,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("E-1 the role of the key wins over the role in the value", f.roleOfKeyWins)
 	t.Run("E-2 the latest answer event wins", f.latestAnswerWins)
 	t.Run("E-2 the latest event decides the answer even when it has only reasoning", f.latestEventDecidesEvenWithoutText)
+	t.Run("E-2 thinking comes from the same output as the answer, never from history", f.thinkingOfTheSameOutput)
 	t.Run("E-1 a value under a speaker keeps its text, with no tool-call line", f.speakerKeepsItsText)
 	t.Run("E-3 reasoning is never the answer", f.reasoningIsNeverTheAnswer)
 	t.Run("E-8 reasoning never shows as the answer when a text part and an invalid tool call are there", f.reasoningNeverShowsWithText)
