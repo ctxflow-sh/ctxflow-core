@@ -147,6 +147,8 @@ Limits to know in `cloudflare` mode:
 
 ## Upgrade
 
+For an install without Docker (the release binary), follow "Upgrade" in [binary.md](binary.md#upgrade); the steps below are for the compose kit.
+
 What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build stops the server: core README, "Upgrades". The kit sets `auto`: `ctxflow serve` in `core` applies the pending migrations as the owner role in the same process and then starts the server. In `schema-manual` and `manual` it does not migrate.
 
 1. Read the release notes (`CHANGELOG.md`). **Take a backup**: `docker compose run --rm --no-deps backup now` (on a managed database also note the time, for point-in-time recovery). Migrations do not go backwards: a bad upgrade is undone by restoring (see Roll back). Note the current version.

@@ -15,22 +15,28 @@ INSERT INTO version_check AS v (ping_id, next_check_at)
 VALUES ($1, now() + interval '24 hours' + random() * interval '60 minutes')
 ON CONFLICT (singleton) DO UPDATE SET next_check_at = EXCLUDED.next_check_at
 WHERE v.next_check_at <= now()
-RETURNING ping_id
+RETURNING ping_id, next_check_at
 `
+
+type ClaimTurnRow struct {
+	PingID      string
+	NextCheckAt time.Time
+}
 
 // Takes the turn of the next request: it creates the row, or moves next_check_at when it is due, in one statement, so
 // any number of replicas make one request per turn. No row is returned when it is not due.
-func (q *Queries) ClaimTurn(ctx context.Context, pingID string) (string, error) {
+func (q *Queries) ClaimTurn(ctx context.Context, pingID string) (ClaimTurnRow, error) {
 	row := q.db.QueryRow(ctx, claimTurn, pingID)
-	var ping_id string
-	err := row.Scan(&ping_id)
-	return ping_id, err
+	var i ClaimTurnRow
+	err := row.Scan(&i.PingID, &i.NextCheckAt)
+	return i, err
 }
 
-const delayNextCheck = `-- name: DelayNextCheck :exec
+const delayNextCheck = `-- name: DelayNextCheck :one
 UPDATE version_check
 SET next_check_at = greatest(next_check_at, now() + make_interval(secs => $1))
 WHERE ping_id = $2
+RETURNING next_check_at
 `
 
 type DelayNextCheckParams struct {
@@ -38,17 +44,20 @@ type DelayNextCheckParams struct {
 	PingID  string
 }
 
-// Moves the next turn later, never earlier.
-func (q *Queries) DelayNextCheck(ctx context.Context, arg DelayNextCheckParams) error {
-	_, err := q.db.Exec(ctx, delayNextCheck, arg.Seconds, arg.PingID)
-	return err
+// Moves the next turn later, never earlier, and returns it.
+func (q *Queries) DelayNextCheck(ctx context.Context, arg DelayNextCheckParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, delayNextCheck, arg.Seconds, arg.PingID)
+	var next_check_at time.Time
+	err := row.Scan(&next_check_at)
+	return next_check_at, err
 }
 
 const getState = `-- name: GetState :one
-SELECT checked_at, checked_version, answer FROM version_check
+SELECT next_check_at, checked_at, checked_version, answer FROM version_check
 `
 
 type GetStateRow struct {
+	NextCheckAt    time.Time
 	CheckedAt      *time.Time
 	CheckedVersion *string
 	Answer         []byte
@@ -57,7 +66,12 @@ type GetStateRow struct {
 func (q *Queries) GetState(ctx context.Context) (GetStateRow, error) {
 	row := q.db.QueryRow(ctx, getState)
 	var i GetStateRow
-	err := row.Scan(&i.CheckedAt, &i.CheckedVersion, &i.Answer)
+	err := row.Scan(
+		&i.NextCheckAt,
+		&i.CheckedAt,
+		&i.CheckedVersion,
+		&i.Answer,
+	)
 	return i, err
 }
 

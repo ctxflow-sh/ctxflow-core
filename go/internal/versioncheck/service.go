@@ -11,11 +11,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // jobName is the job that runs the check.
@@ -50,31 +52,38 @@ const finishTimeout = callTimeout + 3*time.Second
 // check asks the license server when a request is due. An answer that cannot be used is logged and keeps the last valid
 // one; only a database failure is returned.
 func (s *Service) check(ctx context.Context) error {
-	pingID, due, err := s.claimDueTurn(ctx)
-	if err != nil || !due {
+	turn, due, err := s.claimDueTurn(ctx)
+	if err != nil {
 		return err
+	}
+	if !due {
+		s.log.Info("version check not due: no request was made", "nextCheckAt", wire.ISO(turn.NextCheckAt))
+		return nil
 	}
 	// The turn is spent: a process that is told to stop still finishes, or the check would be lost for a day.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
-	return s.ask(ctx, pingID)
+	return s.ask(ctx, turn)
 }
 
 // ask sends the request, outside any transaction, and stores what it says.
-func (s *Service) ask(ctx context.Context, pingID string) error {
-	body, refused := s.client.check(ctx, request{PingID: pingID, Version: s.cfg.Version})
+func (s *Service) ask(ctx context.Context, turn ClaimTurnRow) error {
+	body, refused := s.client.check(ctx, request{PingID: turn.PingID, Version: s.cfg.Version})
 	if refused != nil {
-		s.log.Info("version_check.failed", "reason", refused.reason)
-		if refused.retryAfter <= 0 {
-			return nil
+		next := turn.NextCheckAt
+		var err error
+		if refused.retryAfter > 0 {
+			err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
+				next, err = postpone(ctx, tx, turn.PingID, refused.retryAfter, next)
+				return err
+			})
 		}
-		return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-			return postpone(ctx, tx, pingID, refused.retryAfter)
-		})
+		s.logFailure(refused.reason, next)
+		return err
 	}
 	a, err := parseAnswer(body)
 	if err != nil {
-		s.log.Info("version_check.failed", "reason", err.Error())
+		s.logFailure(err.Error(), turn.NextCheckAt)
 		return nil
 	}
 	stored, err := json.Marshal(a)
@@ -82,21 +91,33 @@ func (s *Service) ask(ctx context.Context, pingID string) error {
 		return fmt.Errorf("encode the version check answer: %w", err)
 	}
 	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		return saveAnswer(ctx, tx, pingID, s.cfg.Version, stored)
+		return saveAnswer(ctx, tx, turn.PingID, s.cfg.Version, stored)
 	})
 }
 
-// claimDueTurn takes the turn in its own transaction and returns the id to send when a request is due.
-func (s *Service) claimDueTurn(ctx context.Context) (pingID string, due bool, err error) {
+// logFailure writes the one line of a check that gave no usable answer.
+func (s *Service) logFailure(reason string, next time.Time) {
+	s.log.Info("version check failed: the last valid answer, if any, is kept and the next check waits until nextCheckAt",
+		"server", serverName(s.cfg.ServerURL), "reason", strings.ReplaceAll(reason, "\n", "; "), "nextCheckAt", wire.ISO(next))
+}
+
+// claimDueTurn takes the turn in its own transaction. With a request due it returns the id to send; in both cases the row
+// says when the following request is due.
+func (s *Service) claimDueTurn(ctx context.Context) (turn ClaimTurnRow, due bool, err error) {
 	fresh, err := newPingID()
 	if err != nil {
-		return "", false, err
+		return ClaimTurnRow{}, false, err
 	}
 	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		pingID, due, err = takeTurn(ctx, tx, fresh)
+		turn, due, err = takeTurn(ctx, tx, fresh)
+		if err != nil || due {
+			return err
+		}
+		stored, err := readState(ctx, tx)
+		turn.NextCheckAt = stored.NextCheckAt
 		return err
 	})
-	return pingID, due, err
+	return turn, due, err
 }
 
 func (s *Service) write(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {

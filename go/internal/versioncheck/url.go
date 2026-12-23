@@ -38,3 +38,11 @@ func printableServer(raw string) (string, bool) {
 	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
 	return u.String(), true
 }
+
+// serverName is how a log names the license server.
+func serverName(raw string) string {
+	if name, ok := printableServer(raw); ok {
+		return name
+	}
+	return "(not a valid http or https URL)"
+}

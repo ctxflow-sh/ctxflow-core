@@ -58,12 +58,8 @@ func LogStart(log *slog.Logger, cfg Config, noAdmins bool) {
 		log.Info("version check is off: this build has no version, nothing is sent")
 		return
 	}
-	server, ok := printableServer(cfg.ServerURL)
-	if !ok {
-		server = "(not a valid http or https URL)"
-	}
 	log.Info("version check is on: at most once a day it sends the version of this build and a random id of this instance; set "+
-		switchVar+"=off to turn it off", "server", server, "version", cfg.Version)
+		switchVar+"=off to turn it off", "server", serverName(cfg.ServerURL), "version", cfg.Version)
 	if noAdmins {
 		log.Warn("version check: CTXFLOW_INSTANCE_ADMINS is empty, so nobody will see the notice")
 	}
