@@ -3051,6 +3051,17 @@ export type LlmconnectionsConnectionPatchBody = {
     name?: string;
 };
 
+export type LlmconnectionsModelBody = {
+    id: string;
+    name: string | null;
+};
+
+export type LlmconnectionsModelsBody = {
+    failure: 'needs_new_key' | 'key_rejected' | 'rate_limited' | 'timeout' | 'refused_address' | 'unavailable' | 'rejected' | null;
+    models: Array<LlmconnectionsModelBody>;
+    truncated: boolean;
+};
+
 export type LlmconnectionsNewConnectionBody = {
     baseUrl?: string;
     name: string;
@@ -8615,6 +8626,34 @@ export type UpdateLlmConnectionResponses = {
 };
 
 export type UpdateLlmConnectionResponse = UpdateLlmConnectionResponses[keyof UpdateLlmConnectionResponses];
+
+export type ListLlmConnectionModelsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        connectionId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections/{connectionId}/models';
+};
+
+export type ListLlmConnectionModelsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListLlmConnectionModelsError = ListLlmConnectionModelsErrors[keyof ListLlmConnectionModelsErrors];
+
+export type ListLlmConnectionModelsResponses = {
+    200: LlmconnectionsModelsBody;
+};
+
+export type ListLlmConnectionModelsResponse = ListLlmConnectionModelsResponses[keyof ListLlmConnectionModelsResponses];
 
 export type TestLlmConnectionData = {
     body?: never;

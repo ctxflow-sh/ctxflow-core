@@ -255,20 +255,9 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 // Check asks the provider for its list of models, which costs nothing, and returns nil when the key is accepted. A
 // server that lists its models without a key accepts any key here.
 func (c *Client) Check(ctx context.Context) error {
-	var list struct {
-		Data []json.RawMessage `json:"data"`
-	}
 	ctx, cancel := withDeadline(ctx)
 	defer cancel()
-	err := c.send(ctx, http.MethodGet, "/models", nil, &list)
-	var failed *Error
-	// A 404 here is a wrong base URL, not a model.
-	if errors.As(err, &failed) && failed.Kind == ErrModelNotFound {
-		failed.Kind = ErrUnavailable
-	}
-	if err == nil && list.Data == nil {
-		return &Error{Kind: ErrUnavailable, Status: http.StatusOK}
-	}
+	_, err := c.modelPage(ctx, "")
 	return err
 }
 

@@ -125,6 +125,11 @@ const settings = evalsSettingsPath(env.projectId, "judge-prompts");
         <h2 class="border-b border-border px-4 py-2 text-sm font-semibold">
           Judges
         </h2>
+        <p
+          class="border-b border-border px-4 py-2 text-sm text-muted-foreground"
+        >
+          The model is chosen when the judge runs.
+        </p>
         <ViewError
           v-if="evaluators.isError.value"
           class="m-4"

@@ -109,3 +109,31 @@ func (s *Service) Test(ctx context.Context, c tenant.Context, projectID, id stri
 	}
 	return failureOf(err), nil
 }
+
+// ModelList is the models of a connection, or why they could not be read.
+type ModelList struct {
+	Models []llm.Model
+	// Truncated says that the provider has more models than were read.
+	Truncated bool
+	Failure   Failure
+}
+
+// Models asks the provider of a connection for its models, which costs no tokens. Nothing is stored. The provider is
+// called outside any transaction.
+func (s *Service) Models(ctx context.Context, c tenant.Context, projectID, id string) (ModelList, error) {
+	row, err := s.row(ctx, c, projectID, id)
+	if err != nil {
+		return ModelList{}, err
+	}
+	client, err := s.client(row)
+	if err != nil {
+		return ModelList{Failure: failureOf(err)}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, testTimeout)
+	defer cancel()
+	models, truncated, err := client.Models(ctx)
+	if errors.Is(err, context.Canceled) {
+		return ModelList{}, err
+	}
+	return ModelList{Models: models, Truncated: truncated, Failure: failureOf(err)}, nil
+}
