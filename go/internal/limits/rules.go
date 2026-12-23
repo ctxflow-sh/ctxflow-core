@@ -37,6 +37,8 @@ const (
 	ScoreFieldsMax Name = "score_fields.max"
 	// ModelTestsPerDay is the model connection tests an organization may run per UTC day.
 	ModelTestsPerDay Name = "model_tests.per_day"
+	// EvalRunTurnsMax is the turns one evaluator run may judge.
+	EvalRunTurnsMax Name = "eval_run_turns.max"
 )
 
 // spec says where a limit is configured and which values it accepts.
@@ -64,6 +66,10 @@ const defaultScoreFieldsMax = 50
 // unlimited by default.
 const defaultModelTestsPerDay = 100
 
+// defaultEvalRunTurnsMax is eval_run_turns.max when it is not configured: a run keeps the only background worker busy
+// and spends the model key of the organization, so it is never unlimited by default.
+const defaultEvalRunTurnsMax = 1000
+
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
 	name Name
@@ -78,6 +84,7 @@ var specs = []struct {
 	{RetentionMaxDays, spec{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, 1, positiveInteger, 0}},
 	{ScoreFieldsMax, spec{"CTXFLOW_LIMITS_SCORE_FIELDS_MAX", true, 1, positiveInteger, defaultScoreFieldsMax}},
 	{ModelTestsPerDay, spec{"CTXFLOW_LIMITS_MODEL_TESTS_PER_DAY", true, 1, positiveInteger, defaultModelTestsPerDay}},
+	{EvalRunTurnsMax, spec{"CTXFLOW_LIMITS_EVAL_RUN_TURNS_MAX", true, 1, positiveInteger, defaultEvalRunTurnsMax}},
 }
 
 // Names lists the limit names.

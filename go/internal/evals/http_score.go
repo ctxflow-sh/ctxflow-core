@@ -35,8 +35,10 @@ type ScoreBody struct {
 	TextExpired bool   `json:"textExpired"`
 	Source      string `json:"source" enum:"api,judge,human,end_user"`
 	// Author is the user id for a person; for an API key, the name it gave, or empty.
-	Author    string `json:"author"`
-	CreatedAt string `json:"createdAt" format:"date-time"`
+	Author string `json:"author"`
+	// EvaluatorRunID is the run that made a judge score, which names the prompt it used; absent on any other score.
+	EvaluatorRunID *string `json:"evaluatorRunId,omitempty"`
+	CreatedAt      string  `json:"createdAt" format:"date-time"`
 	// SupersededAt is when a newer score replaced this one; null for a current score.
 	SupersededAt *string `json:"supersededAt" format:"date-time" nullable:"true"`
 }
@@ -46,7 +48,7 @@ func toScoreBody(v ScoreView) ScoreBody {
 	out := ScoreBody{
 		ID: s.ID, TraceID: s.TraceID, SpanID: ptrx.NilIfZero(s.SpanID), ItemRef: ptrx.NilIfZero(s.ItemRef), FieldID: s.ConfigID,
 		Field: v.Field.Name, ValueType: v.Field.ValueType, Text: s.ValueText, Comment: s.Comment, TextExpired: v.TextExpired,
-		Source: s.Source, Author: s.AuthorKey, CreatedAt: wire.ISO(s.CreatedAt), SupersededAt: wire.ISOPtr(s.SupersededAt),
+		Source: s.Source, Author: s.AuthorKey, EvaluatorRunID: s.EvaluatorRunID, CreatedAt: wire.ISO(s.CreatedAt), SupersededAt: wire.ISOPtr(s.SupersededAt),
 	}
 	switch v.Field.ValueType {
 	case TypeNumber:

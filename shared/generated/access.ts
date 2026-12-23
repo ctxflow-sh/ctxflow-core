@@ -6,6 +6,7 @@ export const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;
 const ADMIN_STATEMENTS = {
   apiKey: ["create", "read", "revoke"],
   environment: ["create", "read", "update", "delete"],
+  evaluator: ["read", "run", "configure"],
   invitation: ["create", "cancel"],
   llmConnection: ["read", "configure"],
   member: ["create", "update", "delete"],
@@ -24,6 +25,7 @@ export const ROLE_STATEMENTS = {
   member: {
     apiKey: ["create", "read", "revoke"],
     environment: ["create", "read"],
+    evaluator: ["read", "run"],
     invitation: [],
     llmConnection: ["read"],
     member: [],
@@ -34,6 +36,7 @@ export const ROLE_STATEMENTS = {
   viewer: {
     apiKey: ["read"],
     environment: ["read"],
+    evaluator: ["read"],
     invitation: [],
     llmConnection: ["read"],
     member: [],

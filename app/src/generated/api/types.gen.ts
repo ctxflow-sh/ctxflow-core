@@ -2293,6 +2293,33 @@ export type ErasureUserBody = {
     userId: string;
 };
 
+export type EvalsEstimateBody = {
+    examined: number;
+    inputTokens: number;
+    matching: number;
+    maxTurns: number;
+    skipped: Array<EvalsReasonCountBody>;
+    turns: number;
+};
+
+export type EvalsEstimateRequestBody = {
+    evaluatorId: string;
+    filter: EvalsRunFilterBody;
+};
+
+export type EvalsEvaluatorBody = {
+    builtIn: boolean;
+    field: string;
+    fieldArchived: boolean;
+    fieldId: string | null;
+    id: string;
+    instructions: string;
+    name: string;
+    promptSource: 'ctxflow' | 'project';
+    valueType: 'number' | 'like' | 'text';
+    version?: EvalsPromptVersionBody;
+};
+
 export type EvalsFieldBody = {
     annotatable: boolean;
     archivedAt: string | null;
@@ -2310,11 +2337,38 @@ export type EvalsFieldPatchBody = {
     position?: number;
 };
 
+export type EvalsItemBody = {
+    attempts: number;
+    inputTokens: number;
+    outputTokens: number;
+    reason: string | null;
+    status: 'pending' | 'running' | 'scored' | 'skipped' | 'failed';
+    traceId: string;
+};
+
+export type EvalsItemPageBody = {
+    items: Array<EvalsItemBody>;
+    nextCursor: string | null;
+};
+
+export type EvalsNewEvaluatorBody = {
+    fieldId: string;
+    instructions: string;
+    name: string;
+};
+
 export type EvalsNewFieldBody = {
     annotatable?: boolean;
     description?: string;
     name: string;
     valueType: 'number' | 'like' | 'text';
+};
+
+export type EvalsNewRunBody = {
+    connectionId: string;
+    evaluatorId: string;
+    filter: EvalsRunFilterBody;
+    model: string;
 };
 
 export type EvalsNewScore = {
@@ -2334,10 +2388,87 @@ export type EvalsNewScoresBody = {
     traceId: string;
 };
 
+export type EvalsPreviewBody = {
+    inputTokens: number;
+    prompt: string | null;
+    skipReason: string | null;
+};
+
+export type EvalsPreviewRequestBody = {
+    evaluatorId: string;
+    instructions?: string;
+    turnRef: string;
+};
+
+export type EvalsPromptBody = {
+    instructions: string;
+};
+
+export type EvalsPromptVersionBody = {
+    createdAt: string;
+    createdBy: string | null;
+    id: string;
+    instructions: string;
+    source: 'ctxflow' | 'project';
+    version: number;
+};
+
+export type EvalsReasonCountBody = {
+    count: number;
+    reason: string;
+    status: 'skipped' | 'failed';
+};
+
+export type EvalsRunBody = {
+    connectionId: string | null;
+    connectionName: string | null;
+    createdAt: string;
+    evaluatorId: string;
+    evaluatorName: string;
+    failed: number;
+    filter: EvalsRunFilterView;
+    finishedAt: string | null;
+    id: string;
+    inputTokens: number;
+    model: string;
+    outputTokens: number;
+    pending: number;
+    reasons: Array<EvalsReasonCountBody>;
+    requestedBy: string | null;
+    scored: number;
+    skipped: number;
+    status: 'queued' | 'running' | 'completed' | 'cancelled' | 'failed';
+    stopReason: string | null;
+    total: number;
+    version: EvalsPromptVersionBody;
+};
+
+export type EvalsRunFilterBody = {
+    agent?: string;
+    from?: string;
+    limit?: number;
+    onlyUnscored?: boolean;
+    to?: string;
+};
+
+export type EvalsRunFilterView = {
+    agent: string | null;
+    from: string;
+    limit: number;
+    onlyUnscored: boolean;
+    to: string;
+};
+
+export type EvalsRunPageBody = {
+    items: Array<EvalsRunBody>;
+    nextCursor: string | null;
+};
+
 export type EvalsScoreBody = {
     author: string;
     comment: string | null;
     createdAt: string;
+    evaluatorRunId?: string;
     field: string;
     fieldId: string;
     id: string;
@@ -6813,6 +6944,212 @@ export type GetEnvironmentDeleteImpactResponses = {
 
 export type GetEnvironmentDeleteImpactResponse = GetEnvironmentDeleteImpactResponses[keyof GetEnvironmentDeleteImpactResponses];
 
+export type ListEvaluatorRunsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: {
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs';
+};
+
+export type ListEvaluatorRunsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListEvaluatorRunsError = ListEvaluatorRunsErrors[keyof ListEvaluatorRunsErrors];
+
+export type ListEvaluatorRunsResponses = {
+    200: EvalsRunPageBody;
+};
+
+export type ListEvaluatorRunsResponse = ListEvaluatorRunsResponses[keyof ListEvaluatorRunsResponses];
+
+export type CreateEvaluatorRunData = {
+    body: EvalsNewRunBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs';
+};
+
+export type CreateEvaluatorRunErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateEvaluatorRunError = CreateEvaluatorRunErrors[keyof CreateEvaluatorRunErrors];
+
+export type CreateEvaluatorRunResponses = {
+    201: EvalsRunBody;
+};
+
+export type CreateEvaluatorRunResponse = CreateEvaluatorRunResponses[keyof CreateEvaluatorRunResponses];
+
+export type EstimateEvaluatorRunData = {
+    body: EvalsEstimateRequestBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs/estimate';
+};
+
+export type EstimateEvaluatorRunErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type EstimateEvaluatorRunError = EstimateEvaluatorRunErrors[keyof EstimateEvaluatorRunErrors];
+
+export type EstimateEvaluatorRunResponses = {
+    200: EvalsEstimateBody;
+};
+
+export type EstimateEvaluatorRunResponse = EstimateEvaluatorRunResponses[keyof EstimateEvaluatorRunResponses];
+
+export type PreviewEvaluatorPromptData = {
+    body: EvalsPreviewRequestBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs/preview';
+};
+
+export type PreviewEvaluatorPromptErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type PreviewEvaluatorPromptError = PreviewEvaluatorPromptErrors[keyof PreviewEvaluatorPromptErrors];
+
+export type PreviewEvaluatorPromptResponses = {
+    200: EvalsPreviewBody;
+};
+
+export type PreviewEvaluatorPromptResponse = PreviewEvaluatorPromptResponses[keyof PreviewEvaluatorPromptResponses];
+
+export type GetEvaluatorRunData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        runId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs/{runId}';
+};
+
+export type GetEvaluatorRunErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetEvaluatorRunError = GetEvaluatorRunErrors[keyof GetEvaluatorRunErrors];
+
+export type GetEvaluatorRunResponses = {
+    200: EvalsRunBody;
+};
+
+export type GetEvaluatorRunResponse = GetEvaluatorRunResponses[keyof GetEvaluatorRunResponses];
+
+export type CancelEvaluatorRunData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        runId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs/{runId}/cancel';
+};
+
+export type CancelEvaluatorRunErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CancelEvaluatorRunError = CancelEvaluatorRunErrors[keyof CancelEvaluatorRunErrors];
+
+export type CancelEvaluatorRunResponses = {
+    200: EvalsRunBody;
+};
+
+export type CancelEvaluatorRunResponse = CancelEvaluatorRunResponses[keyof CancelEvaluatorRunResponses];
+
+export type ListEvaluatorRunItemsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        runId: string;
+    };
+    query?: {
+        status?: 'pending' | 'scored' | 'skipped' | 'failed';
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs/{runId}/items';
+};
+
+export type ListEvaluatorRunItemsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListEvaluatorRunItemsError = ListEvaluatorRunItemsErrors[keyof ListEvaluatorRunItemsErrors];
+
+export type ListEvaluatorRunItemsResponses = {
+    200: EvalsItemPageBody;
+};
+
+export type ListEvaluatorRunItemsResponse = ListEvaluatorRunItemsResponses[keyof ListEvaluatorRunItemsResponses];
+
 export type GetEnvironmentPendingImpactData = {
     body?: never;
     path: {
@@ -7080,6 +7417,116 @@ export type UpdateEnvironmentSettingsResponses = {
 };
 
 export type UpdateEnvironmentSettingsResponse = UpdateEnvironmentSettingsResponses[keyof UpdateEnvironmentSettingsResponses];
+
+export type ListEvaluatorsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators';
+};
+
+export type ListEvaluatorsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListEvaluatorsError = ListEvaluatorsErrors[keyof ListEvaluatorsErrors];
+
+export type ListEvaluatorsResponses = {
+    200: Array<EvalsEvaluatorBody>;
+};
+
+export type ListEvaluatorsResponse = ListEvaluatorsResponses[keyof ListEvaluatorsResponses];
+
+export type CreateEvaluatorData = {
+    body: EvalsNewEvaluatorBody;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators';
+};
+
+export type CreateEvaluatorErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateEvaluatorError = CreateEvaluatorErrors[keyof CreateEvaluatorErrors];
+
+export type CreateEvaluatorResponses = {
+    200: EvalsEvaluatorBody;
+};
+
+export type CreateEvaluatorResponse = CreateEvaluatorResponses[keyof CreateEvaluatorResponses];
+
+export type UpdateEvaluatorData = {
+    body: EvalsPromptBody;
+    path: {
+        projectId: string;
+        evaluatorId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators/{evaluatorId}';
+};
+
+export type UpdateEvaluatorErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateEvaluatorError = UpdateEvaluatorErrors[keyof UpdateEvaluatorErrors];
+
+export type UpdateEvaluatorResponses = {
+    200: EvalsEvaluatorBody;
+};
+
+export type UpdateEvaluatorResponse = UpdateEvaluatorResponses[keyof UpdateEvaluatorResponses];
+
+export type ListEvaluatorVersionsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        evaluatorId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators/{evaluatorId}/versions';
+};
+
+export type ListEvaluatorVersionsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListEvaluatorVersionsError = ListEvaluatorVersionsErrors[keyof ListEvaluatorVersionsErrors];
+
+export type ListEvaluatorVersionsResponses = {
+    200: Array<EvalsPromptVersionBody>;
+};
+
+export type ListEvaluatorVersionsResponse = ListEvaluatorVersionsResponses[keyof ListEvaluatorVersionsResponses];
 
 export type ListLlmConnectionsData = {
     body?: never;

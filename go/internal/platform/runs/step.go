@@ -274,9 +274,13 @@ func (w *stepWork) advance(ctx context.Context, h db.Handle, stored0 *int64, pha
 	if w.inline {
 		return stepResult{more: true}, nil
 	}
-	job, err := queued(w.e.name, w.id, time.Now())
+	job, err := queued(w.e.name, w.id, time.Now().Add(out.wait))
 	if err != nil {
 		return stepResult{}, err
+	}
+	if out.wait > 0 {
+		// Marked like a claim, so that a timer brings the step back with no need of request activity.
+		job.Priority = claimPriority
 	}
 	if err := w.enqueue(ctx, job); err != nil {
 		return stepResult{}, fmt.Errorf("runs: queue next step: %w", err)

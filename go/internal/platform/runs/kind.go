@@ -91,6 +91,8 @@ type StepResult[Cursor, Result any] struct {
 	Progress
 	// Cursor is where the next step starts. It is stored with the progress.
 	Cursor Cursor
+	// Wait delays the next step (a service that asks to be called later). No worker is held meanwhile.
+	Wait time.Duration
 	// Finished ends the execution with Result.
 	Finished bool
 	Result   Result
@@ -155,6 +157,7 @@ type stepOutcome struct {
 	cursor   json.RawMessage
 	finished bool
 	result   json.RawMessage
+	wait     time.Duration
 }
 
 // Register adds a kind to the runner. Register every kind before the first Start, Boot or Activity.
@@ -245,7 +248,7 @@ func decodeStep[In, Cursor any](a stepArgs) (StepInput[In, Cursor], error) {
 
 // encodeStep encodes the documents a step returned.
 func encodeStep[Cursor, Result any](res StepResult[Cursor, Result]) (stepOutcome, error) {
-	out := stepOutcome{progress: res.Progress, finished: res.Finished}
+	out := stepOutcome{progress: res.Progress, finished: res.Finished, wait: res.Wait}
 	var err error
 	if out.progress.Note != nil {
 		if out.note, err = json.Marshal(out.progress.Note); err != nil {
