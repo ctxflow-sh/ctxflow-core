@@ -171,10 +171,15 @@ type idComparison = IDStabilityComparisonsRow
 
 // loadIDComparisons is what the re-ingestions of unchanged source versions in the range gave, per declared id mode.
 func loadIDComparisons(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]idComparison, error) {
-	return db.Queried(ctx, "id stability", New(db.Q(tx)).IDStabilityComparisons, IDStabilityComparisonsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
+	var rows []idComparison
+	err := withoutNestedLoops(ctx, tx, func() (err error) {
+		rows, err = db.Queried(ctx, "id stability", New(db.Q(tx)).IDStabilityComparisons, IDStabilityComparisonsParams{
+			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+			FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
+		})
+		return err
 	})
+	return rows, err
 }
 
 // loadChunkWritesEver is whether the environment ever had an index event.

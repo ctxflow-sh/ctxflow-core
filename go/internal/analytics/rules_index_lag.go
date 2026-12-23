@@ -19,6 +19,11 @@ const (
 	noChangeInRange    = "No source version was written to the index for the first time in this range."
 	noModifiedAt       = "Needs ctxflow.source_modified_at on ingest.parse: no change first written in this range says when its source changed."
 	allChangesModified = "Every change first written in this range says when its source changed: there is nothing to measure from the read."
+	noReadOfChanges    = "No ingest.parse span read the versions first written to the index in this range."
+	onlyInitialLoad    = "The changes first written in this range that say when their source changed are older than their index (initial load): they are counted in initialLoad, and new changes will be measured."
+	changedAfterWrite  = "ctxflow.source_modified_at is later than the write it should precede: check that it is when the source changed, and the clocks."
+	nothingAfterChange = "Nothing to measure: each change first written in this range is older than its index (counted in initialLoad) or has a ctxflow.source_modified_at later than its write."
+	readAfterWrite     = "The parse that read each of these versions started after the write: check the clocks of the ingestion spans."
 )
 
 // versionWrite is the first write of one version (hash, label or both) of a source to an index by one pipeline run.
@@ -282,24 +287,47 @@ func indexLagFigure(in indexLagInput) Figure[IndexLag] {
 // fromChangeFigure is the lag from the source change; it needs a change that declares it, and is never approximated.
 func fromChangeFigure(s lagSamples) Figure[LagStats] {
 	switch {
-	case s.declared > 0:
+	case len(s.fromChange) > 0:
 		return available(lagStatsOf(s.fromChange))
-	case s.firstWritten == 0:
-		return unavailable[LagStats](noChangeInRange, nil, nil)
+	case s.declared > 0:
+		return unavailable[LagStats](whyNoChangeLag(s), nil, nil)
+	case s.undeclared > 0:
+		hint := modifiedUnlock
+		return unavailable[LagStats](noModifiedAt, &hint, signalGuidePath(SignalSourceReads))
 	}
-	hint := modifiedUnlock
-	return unavailable[LagStats](noModifiedAt, &hint, signalGuidePath(SignalSourceReads))
+	return unavailable[LagStats](whyNoChange(s), nil, nil)
+}
+
+// whyNoChangeLag is why the changes that say when their source changed give no lag from it.
+func whyNoChangeLag(s lagSamples) string {
+	switch s.initialLoad {
+	case s.declared:
+		return onlyInitialLoad
+	case 0:
+		return changedAfterWrite
+	}
+	return nothingAfterChange
+}
+
+// whyNoChange is why no change can be measured at all: none was written, or no parse read the ones written.
+func whyNoChange(s lagSamples) string {
+	if s.firstWritten == 0 {
+		return noChangeInRange
+	}
+	return noReadOfChanges
 }
 
 // fromReadFigure is the pipeline time of the changes that do not declare when the source changed.
 func fromReadFigure(s lagSamples) Figure[LagStats] {
 	switch {
-	case s.undeclared > 0:
+	case len(s.fromRead) > 0:
 		return available(lagStatsOf(s.fromRead))
+	case s.undeclared > 0:
+		return unavailable[LagStats](readAfterWrite, nil, nil)
 	case s.declared > 0:
 		return unavailable[LagStats](allChangesModified, nil, nil)
 	}
-	return unavailable[LagStats](noChangeInRange, nil, nil)
+	return unavailable[LagStats](whyNoChange(s), nil, nil)
 }
 
 // lagBlocked is why the lag cannot be computed from the signals of the environment; nil when it can. parses says

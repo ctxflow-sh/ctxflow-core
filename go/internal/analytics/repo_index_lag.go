@@ -25,9 +25,13 @@ func loadHasNamedUpsert(ctx context.Context, tx db.TenantTx, env db.Environment)
 // the parses of the sources written or parsed in the range.
 func loadIndexLag(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (indexLagInput, error) {
 	in := indexLagInput{indexFirst: map[string]time.Time{}, from: env.RaiseToFloor(from), to: to}
-	rows, err := db.Queried(ctx, "index lag history", New(db.Q(tx)).IndexLagHistory, IndexLagHistoryParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		FromAt: in.from, ToAt: to, FloorAt: env.ReceivedFrom(),
+	var rows []IndexLagHistoryRow
+	err := withoutNestedLoops(ctx, tx, func() (err error) {
+		rows, err = db.Queried(ctx, "index lag history", New(db.Q(tx)).IndexLagHistory, IndexLagHistoryParams{
+			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+			FromAt: in.from, ToAt: to, FloorAt: env.ReceivedFrom(),
+		})
+		return err
 	})
 	if err != nil {
 		return in, err
