@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /** A chunk or a tool call of an answer, shown in the side panel in place of the annotation. */
 import { computed, onMounted, ref } from "vue";
+import ChatLinks from "@/components/chat/ChatLinks.vue";
 import CutText from "@/components/chat/CutText.vue";
 import { Button } from "@/components/ui/button";
 import { useWholeText } from "@/composables/useWholeText";
+import { chunkLinks, toolLinks, type ChatLinkContext } from "@/lib/chat-links";
 import { textReason, truncatedNote } from "@/lib/turn-text";
 import type {
   AnalyticsChatTurn,
@@ -16,6 +18,8 @@ const props = defineProps<{
   what: string;
   storeText: boolean;
   retentionDays: number;
+  links: ChatLinkContext;
+  newTab: boolean;
 }>();
 defineEmits<{ back: [] }>();
 
@@ -38,6 +42,14 @@ const position = computed(() => {
     (c) => c.toolCallId === picked.toolCallId,
   );
   return `${same.indexOf(picked) + 1} of ${same.length}`;
+});
+
+const related = computed(() => {
+  if (chunk.value !== undefined)
+    return chunkLinks(props.links, props.turn, chunk.value);
+  return tool.value === undefined
+    ? []
+    : toolLinks(props.links, props.turn, tool.value);
 });
 
 const { asked, query, whole } = useWholeText(() => props.turn.turnRef);
@@ -130,10 +142,12 @@ onMounted(() => {
           <dd class="tabular-nums">{{ chunk.score.toFixed(2) }}</dd>
         </template>
       </dl>
+      <ChatLinks :links="related" :new-tab="newTab" :blind="links.blind" />
     </template>
     <template v-else-if="tool">
       <p class="text-xs text-muted-foreground">Tool call</p>
       <h2 class="text-sm font-semibold break-all">{{ tool.name }}</h2>
+      <ChatLinks :links="related" :new-tab="newTab" :blind="links.blind" />
       <template v-for="p in parts" :key="p.label">
         <h3 class="text-xs font-medium text-muted-foreground">{{ p.label }}</h3>
         <pre

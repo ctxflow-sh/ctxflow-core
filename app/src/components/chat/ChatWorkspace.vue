@@ -22,6 +22,9 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useEnvPathOf } from "@/composables/useEnvPathOf";
+import type { ChatLinkContext } from "@/lib/chat-links";
+import type { SignalId } from "#shared/capabilities";
 import { useAnnotationDrafts } from "@/composables/useAnnotationDrafts";
 import type { Chat } from "@/composables/useChat";
 import { useOrgRole } from "@/composables/useOrgRole";
@@ -47,6 +50,10 @@ const props = defineProps<{
   blind: boolean;
   /** The turn to open on. */
   startTurn?: string | null;
+  /** The signals the environment measures: what a page of the app can show. */
+  has: (needs: readonly SignalId[]) => boolean;
+  /** The links of the panel open in a new tab, so that the place here is kept. */
+  newTab?: boolean;
 }>();
 
 const { can } = useOrgRole();
@@ -308,6 +315,14 @@ watch(
   { immediate: true },
 );
 
+const pathOf = useEnvPathOf();
+const links = computed<ChatLinkContext>(() => ({
+  pathOf,
+  has: props.has,
+  conversationRef: head.value?.conversationRef ?? null,
+  blind: props.blind,
+}));
+
 const panel = computed(() => {
   const turn = selected.value;
   if (turn === undefined) return null;
@@ -329,6 +344,8 @@ const panel = computed(() => {
     fieldIds: props.fieldIds,
     blocked: props.blocked,
     blind: props.blind,
+    links: links.value,
+    newTab: props.newTab === true,
   };
 });
 

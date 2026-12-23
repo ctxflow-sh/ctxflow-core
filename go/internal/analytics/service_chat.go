@@ -279,7 +279,9 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items map[string]
 		}
 		named := c.rows[0]
 		out.ToolCalls = append(out.ToolCalls, ChatToolCall{
-			ToolCallID: named.SpanID, Name: callNameOf(named), Status: shownStatus(named.ToolStatus, named.EndedAt),
+			ToolCallID: named.SpanID, SpanRef: wire.StableRef(environmentID, v.TraceID, named.SpanID),
+			ReceivedAt: wire.ISO(named.ReceivedAt), Name: callNameOf(named), InTools: slices.ContainsFunc(c.rows, isToolCallSpan),
+			Status: shownStatus(named.ToolStatus, named.EndedAt),
 			Input:  tool(c.rows, func(t callFound) found { return t.in }),
 			Output: tool(c.rows, func(t callFound) found { return t.out }),
 			Error:  tool(c.rows, func(t callFound) found { return t.errText }),
@@ -291,7 +293,10 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items map[string]
 		// The items found are the first of the call, in the order they were read.
 		for i, item := range items[c.SpanID][:len(found)] {
 			out.Chunks = append(out.Chunks, ChatChunk{
-				ToolCallID: c.SpanID, Rank: item.Rank, SourceName: chunkSourceName(item, titles), Score: item.Score,
+				ToolCallID: c.SpanID, Rank: item.Rank, SpanRef: wire.StableRef(environmentID, v.TraceID, c.SpanID),
+				ReceivedAt: wire.ISO(c.ReceivedAt), Kind: item.Kind, ItemRef: item.ItemRef,
+				SourceID: declaredValue(item.Declared, declaredSourceID), DataSource: declaredValue(item.Declared, declaredDataSource),
+				SourceName: chunkSourceName(item, titles), Score: item.Score,
 				Text: chatText(show.text(found[i].f), chatChunkRunes),
 			})
 		}

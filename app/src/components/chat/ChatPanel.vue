@@ -4,11 +4,14 @@
  * or, in their place, the chunk or tool call that was opened. The forms stay mounted while something is
  * open, so what was typed is there on the way back.
  */
+import { computed } from "vue";
+import ChatLinks from "@/components/chat/ChatLinks.vue";
 import ChatOpened from "@/components/chat/ChatOpened.vue";
 import ChatScores from "@/components/chat/ChatScores.vue";
+import { answerLinks, type ChatLinkContext } from "@/lib/chat-links";
 import type { AnalyticsChatTurn } from "@/generated/api/types.gen";
 
-defineProps<{
+const props = defineProps<{
   projectId: string;
   environmentId: string;
   /** The selected answer. */
@@ -29,8 +32,12 @@ defineProps<{
   blocked?: string;
   /** The scores of others cannot be consulted yet. */
   blind: boolean;
+  links: ChatLinkContext;
+  /** The links open in a new tab. */
+  newTab: boolean;
 }>();
 defineEmits<{ back: []; saved: [] }>();
+const related = computed(() => answerLinks(props.links, props.turn));
 </script>
 
 <template>
@@ -42,6 +49,8 @@ defineEmits<{ back: []; saved: [] }>();
       :what="opened"
       :store-text="storeText"
       :retention-days="retentionDays"
+      :links="links"
+      :new-tab="newTab"
       @back="$emit('back')"
     />
     <div v-show="opened === null" class="flex min-w-0 flex-col gap-3">
@@ -54,6 +63,7 @@ defineEmits<{ back: []; saved: [] }>();
       >
         Answer to: {{ turn.question.text ?? "a question with no stored text" }}
       </p>
+      <ChatLinks :links="related" :new-tab="newTab" :blind="blind" />
       <p v-if="blind" class="text-[13px] text-muted-foreground">
         Scores of other people and of judges stay hidden until you finish.
       </p>

@@ -1384,8 +1384,24 @@
       },
       "AnalyticsChatChunk": {
         "properties": {
+          "dataSource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "itemRef": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
           "rank": {
             "type": "integer"
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": "string"
           },
           "score": {
             "format": "double",
@@ -1394,7 +1410,16 @@
               "null"
             ]
           },
+          "sourceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sourceName": {
+            "type": "string"
+          },
+          "spanRef": {
             "type": "string"
           },
           "text": {
@@ -1407,6 +1432,12 @@
         "required": [
           "toolCallId",
           "rank",
+          "spanRef",
+          "receivedAt",
+          "kind",
+          "itemRef",
+          "sourceId",
+          "dataSource",
           "sourceName",
           "score",
           "text"
@@ -1471,6 +1502,9 @@
           "error": {
             "$ref": "#/components/schemas/AnalyticsChatText"
           },
+          "inTools": {
+            "type": "boolean"
+          },
           "input": {
             "$ref": "#/components/schemas/AnalyticsChatText"
           },
@@ -1479,6 +1513,13 @@
           },
           "output": {
             "$ref": "#/components/schemas/AnalyticsChatText"
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "spanRef": {
+            "type": "string"
           },
           "status": {
             "type": [
@@ -1492,7 +1533,10 @@
         },
         "required": [
           "toolCallId",
+          "spanRef",
+          "receivedAt",
           "name",
+          "inTools",
           "status",
           "input",
           "output",
@@ -34953,7 +34997,7 @@
     },
     "/projects/{projectId}/catalog/documents": {
       "get": {
-        "description": "Grouped by declared `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the last page. Only ids, versions and counts: never content.",
+        "description": "Grouped by declared `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the last page. With `source`, only the row of that document. Only ids, versions and counts: never content.",
         "operationId": "listCatalogDocuments",
         "parameters": [
           {
@@ -35009,6 +35053,16 @@
             "name": "cursor",
             "schema": {
               "maxLength": 232,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "maxLength": 4096,
               "minLength": 1,
               "type": "string"
             }

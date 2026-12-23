@@ -703,6 +703,8 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
               :field-ids="fieldIds"
               :blocked="blocked"
               :blind="blind"
+              :has="env.has"
+              new-tab
             >
               <template #footer>
                 <div

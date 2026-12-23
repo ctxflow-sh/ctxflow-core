@@ -220,6 +220,28 @@ export function presetFrom(preset: RangePreset, anchorMs: number): string {
   return new Date(anchorMs - PRESET_MS[preset]).toISOString();
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * The range params of a link to a view that has to show what happened at `at`: the default preset when it is
+ * inside, else a window from the day before it up to now, of `maxMs` at most for a view that reads no more.
+ */
+export function rangeQueryFor(
+  at: string | null,
+  maxMs = Number.POSITIVE_INFINITY,
+  now = Date.now(),
+): Record<string, string> {
+  const then = at === null ? Number.NaN : Date.parse(at);
+  if (Number.isNaN(then)) return { range: "90d" };
+  if (now - then < PRESET_MS[DEFAULT_RANGE_PRESET] - DAY_MS)
+    return { range: DEFAULT_RANGE_PRESET };
+  const from = then - DAY_MS;
+  return {
+    from: new Date(from).toISOString(),
+    to: new Date(Math.min(now, from + maxMs)).toISOString(),
+  };
+}
+
 /** Number of calendar days from the day `from` to the day `to`, both included (`YYYY-MM-DD`); 0 when not a valid range. */
 export function dayCount(from: string, to: string): number {
   if (!isDay(from) || !isDay(to)) return 0;

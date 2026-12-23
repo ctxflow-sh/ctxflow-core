@@ -14,7 +14,7 @@ import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
-import { sourceMoved, type ChunkRow } from "@/lib/turn-view";
+import { inChain, sourceMoved, type ChunkRow } from "@/lib/turn-view";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
 import {
@@ -36,11 +36,6 @@ const props = defineProps<{
   chainable?: boolean;
 }>();
 const emit = defineEmits<{ chain: [rank: number] }>();
-
-/** An item with no id of its own and no text hash, or a resource (no artifact), is not in the chain (I2). */
-function chainless(r: ChunkRow): boolean {
-  return r.item.ref.startsWith("unverifiable:") || r.item.kind === "resource";
-}
 
 /** Text of a chunk: undefined while loading, null when it failed, else its value (or "not received"). */
 function textOf(r: ChunkRow): TextValue | null | undefined {
@@ -340,7 +335,7 @@ watch(
         <p v-if="chainable" class="text-xs" data-testid="chunk-chain">
           <span class="mr-1.5 text-muted-foreground">Chain</span>
           <span
-            v-if="chainless(r)"
+            v-if="!inChain(r.item)"
             class="text-muted-foreground"
             data-testid="chunk-chain-none"
             >{{

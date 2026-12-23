@@ -18,7 +18,8 @@ select exists (
 -- name: CatalogDocuments :many
 -- One page of the documents (declared source_id; '' is the unknown source, sorted last) most retrieved first, keyset after
 -- (after_count, after_key) when has_cursor, with the counters, the coverage of the whole consulted set and the latest
--- 20 versions of each row of the page. A chunk counts once per turn however many calls returned it.
+-- 20 versions of each row of the page. A chunk counts once per turn however many calls returned it. With `source`,
+-- only the items of that document are read.
 with envs as (
   select e.id,
     coalesce(sqlc.narg('env_floor')::timestamptz,
@@ -37,7 +38,8 @@ ci as materialized (
     and s.tool_kind is not null and s.received_at >= e.floor_at
     and s.received_at >= coalesce(sqlc.narg('from_at')::timestamptz, '-infinity') and s.received_at < coalesce(sqlc.narg('to_at')::timestamptz, 'infinity')
   join span_document d on d.span_id = s.id and d.tenant_id = @tenant_id and d.project_id = @project_id
-    and d.environment_id = e.id and d.kind = 'chunk' and d.id <= coalesce(sqlc.narg('as_of')::bigint, 9223372036854775807)),
+    and d.environment_id = e.id and d.kind = 'chunk' and d.id <= coalesce(sqlc.narg('as_of')::bigint, 9223372036854775807)
+  where sqlc.narg('source')::text is null or d.declared ->> 'ctxflow.source_id' = sqlc.narg('source')::text),
 pg as (
   select source_key, max(retrieved_at) as last_retrieved_at, max(document_id) as as_of from ci group by source_key),
 pr as (

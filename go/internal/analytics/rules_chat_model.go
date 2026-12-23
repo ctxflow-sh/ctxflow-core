@@ -13,19 +13,35 @@ type ChatText struct {
 
 // ChatToolCall is one tool call of a turn.
 type ChatToolCall struct {
-	ToolCallID string   `json:"toolCallId"`
-	Name       string   `json:"name"`
-	Status     *string  `json:"status" nullable:"true"`
-	Input      ChatText `json:"input"`
-	Output     ChatText `json:"output"`
-	Error      ChatText `json:"error"`
+	ToolCallID string `json:"toolCallId"`
+	// SpanRef names the span of the call in the trace explorer.
+	SpanRef string `json:"spanRef"`
+	// ReceivedAt is when the span arrived: the windows of the views are of arrival.
+	ReceivedAt string `json:"receivedAt" format:"date-time"`
+	Name       string `json:"name"`
+	// InTools is true when the call counts as a tool call in the per-tool view.
+	InTools bool     `json:"inTools"`
+	Status  *string  `json:"status" nullable:"true"`
+	Input   ChatText `json:"input"`
+	Output  ChatText `json:"output"`
+	Error   ChatText `json:"error"`
 }
 
 // ChatChunk is one item a retrieval of the turn gave the model.
 type ChatChunk struct {
 	// ToolCallID and Rank name the item in the text of the turn.
-	ToolCallID string   `json:"toolCallId"`
-	Rank       int      `json:"rank"`
+	ToolCallID string `json:"toolCallId"`
+	Rank       int    `json:"rank"`
+	// SpanRef names the span of the retrieval call in the trace explorer and in the provenance of the item.
+	SpanRef string `json:"spanRef"`
+	// ReceivedAt is when the span of the call arrived.
+	ReceivedAt string `json:"receivedAt" format:"date-time"`
+	// Kind is chunk, record or resource; ItemRef is the id the item is stored by.
+	Kind    string `json:"kind"`
+	ItemRef string `json:"itemRef"`
+	// SourceID and DataSource are what the application declared; null when it declared none.
+	SourceID   *string  `json:"sourceId" nullable:"true"`
+	DataSource *string  `json:"dataSource" nullable:"true"`
 	SourceName string   `json:"sourceName"`
 	Score      *float64 `json:"score" nullable:"true"`
 	Text       ChatText `json:"text"`

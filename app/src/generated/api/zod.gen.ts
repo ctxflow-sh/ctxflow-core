@@ -218,18 +218,27 @@ export const zAnalyticsChatText = z.object({
 });
 
 export const zAnalyticsChatChunk = z.object({
+    dataSource: z.string().nullable(),
+    itemRef: z.string(),
+    kind: z.string(),
     rank: z.int(),
+    receivedAt: z.iso.datetime(),
     score: z.number().nullable(),
+    sourceId: z.string().nullable(),
     sourceName: z.string(),
+    spanRef: z.string(),
     text: zAnalyticsChatText,
     toolCallId: z.string()
 });
 
 export const zAnalyticsChatToolCall = z.object({
     error: zAnalyticsChatText,
+    inTools: z.boolean(),
     input: zAnalyticsChatText,
     name: z.string(),
     output: zAnalyticsChatText,
+    receivedAt: z.iso.datetime(),
+    spanRef: z.string(),
     status: z.string().nullable(),
     toolCallId: z.string()
 });
@@ -5263,7 +5272,8 @@ export const zListCatalogDocumentsQuery = z.object({
     from: z.iso.datetime().optional(),
     to: z.iso.datetime().optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
-    cursor: z.string().min(1).max(232).optional()
+    cursor: z.string().min(1).max(232).optional(),
+    source: z.string().min(1).max(4096).optional()
 });
 
 export const zListCatalogDocumentsResponse = zAnalyticsCatalogDocumentsBody;

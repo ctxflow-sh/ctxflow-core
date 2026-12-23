@@ -311,7 +311,10 @@ type ItemRow struct {
 	Identified  bool
 }
 
-const declaredSourceID = "ctxflow.source_id"
+const (
+	declaredSourceID   = "ctxflow.source_id"
+	declaredDataSource = "ctxflow.data.source"
+)
 
 // turnCalls is a turn with its tool call spans.
 type turnCalls struct {

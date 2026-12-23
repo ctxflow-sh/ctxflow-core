@@ -14,12 +14,14 @@ import (
 type CatalogQuery struct {
 	Environment *string
 	From, To    *time.Time
+	// Source keeps the documents read to the one of this source_id; the other reads of the catalog ignore it.
+	Source *string
 	Page
 }
 
 // catalogScopeOf is the scope of a read of the project: the window cut to the millisecond, as the instants the spans keep.
 func catalogScopeOf(c tenant.Context, projectID string, q CatalogQuery) catalogScope {
-	scope := catalogScope{TenantID: c.TenantID, ProjectID: projectID}
+	scope := catalogScope{TenantID: c.TenantID, ProjectID: projectID, Source: q.Source}
 	if q.From != nil {
 		from := q.From.Truncate(time.Millisecond)
 		scope.From = &from

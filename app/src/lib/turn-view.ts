@@ -26,6 +26,11 @@ import { chunkParts, displayName } from "#shared/display-name";
 import { declaredVersion } from "#shared/version-key";
 import { formatMs, versionLabel } from "@/lib/format";
 
+/** Walkable back to its origin: not with no id or text hash, nor a resource (it has no artifact). */
+export function inChain(item: { ref: string; kind: string }): boolean {
+  return !item.ref.startsWith("unverifiable:") && item.kind !== "resource";
+}
+
 /** `access` of an operation: read, write or unknown. */
 type OperationAccess = OperationView["access"];
 /** What the app declared with `ctxflow.data.operation`. */

@@ -280,9 +280,15 @@ export type AnalyticsChatBody = {
 };
 
 export type AnalyticsChatChunk = {
+    dataSource: string | null;
+    itemRef: string;
+    kind: string;
     rank: number;
+    receivedAt: string;
     score: number | null;
+    sourceId: string | null;
     sourceName: string;
+    spanRef: string;
     text: AnalyticsChatText;
     toolCallId: string;
 };
@@ -298,9 +304,12 @@ export type AnalyticsChatText = {
 
 export type AnalyticsChatToolCall = {
     error: AnalyticsChatText;
+    inTools: boolean;
     input: AnalyticsChatText;
     name: string;
     output: AnalyticsChatText;
+    receivedAt: string;
+    spanRef: string;
     status: string | null;
     toolCallId: string;
 };
@@ -6918,6 +6927,7 @@ export type ListCatalogDocumentsData = {
         to?: string;
         limit?: number;
         cursor?: string;
+        source?: string;
     };
     url: '/projects/{projectId}/catalog/documents';
 };
