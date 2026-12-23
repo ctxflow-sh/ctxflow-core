@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -9,25 +10,32 @@ import (
 // The texts of tool calls: the lines an answer that only calls tools shows, and the input and result of a tool call as
 // plain text. Pure.
 
-// callLine is the line of one requested tool call, and false when its arguments cannot be encoded. The arguments are
-// compact JSON; a JSON-encoded string is decoded first.
+// callLine is the line of one requested tool call, and false when its arguments cannot be encoded. The arguments are the
+// JSON as stored without its whitespace (numbers and order are kept); a JSON-encoded string is read as the JSON it holds.
 func callLine(name string, args any, hasArgs bool) (string, bool) {
 	if !hasArgs {
 		return "Tool call requested: " + name, true
 	}
-	if s, ok := args.(string); ok {
-		var decoded any
-		if json.Unmarshal([]byte(s), &decoded) == nil {
-			args = decoded
+	var encoded string
+	switch a := args.(type) {
+	case storedJSON:
+		encoded = string(a)
+	case string:
+		var buf bytes.Buffer
+		if json.Valid([]byte(a)) && json.Compact(&buf, []byte(a)) == nil {
+			encoded = buf.String()
 		}
 	}
-	var buf strings.Builder
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if enc.Encode(args) != nil {
-		return "", false
+	if encoded == "" {
+		var buf strings.Builder
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if enc.Encode(args) != nil {
+			return "", false
+		}
+		encoded = strings.TrimSpace(buf.String())
 	}
-	return "Tool call requested: " + name + " " + strings.TrimSpace(buf.String()), true
+	return "Tool call requested: " + name + " " + encoded, true
 }
 
 // callLinesOf reads the tool calls of a message, each shape only in its own format: `tool_call` parts in an OTel GenAI
@@ -65,10 +73,11 @@ func isToolCallPart(e any) bool {
 // partCallLines is the lines of the `tool_call` parts of a `parts` list.
 func partCallLines(list []any) (lines []string, bad bool) {
 	for _, e := range list {
-		if !isToolCallPart(e) {
+		p, _ := e.(map[string]any)
+		// A part the value was cut in says nothing: what it is may be in what is missing.
+		if !isToolCallPart(e) || isCut(p) {
 			continue
 		}
-		p, _ := e.(map[string]any)
 		name, _ := p["name"].(string)
 		args, hasArgs := p["arguments"]
 		line, ok := callLine(name, args, hasArgs)
@@ -84,6 +93,10 @@ func partCallLines(list []any) (lines []string, bad bool) {
 func chatCallLines(list []any) (lines []string, bad bool) {
 	for _, e := range list {
 		c, _ := e.(map[string]any)
+		// A call the value was cut in says nothing.
+		if isCut(c) {
+			continue
+		}
 		fn, _ := c["function"].(map[string]any)
 		name, _ := fn["name"].(string)
 		args, hasArgs := fn["arguments"]

@@ -32,7 +32,7 @@ const index = computed(() =>
 const chunk = computed(() =>
   props.what.startsWith("chunk-") ? props.turn.chunks[index.value] : undefined,
 );
-const original = computed(() =>
+const originalText = computed(() =>
   (["question", "answer", "thinking"] as const).find(
     (name) => props.what === `original-${name}`,
   ),
@@ -61,6 +61,14 @@ const related = computed(() => {
 });
 
 const { asked, query, whole } = useWholeText(() => props.turn.turnRef);
+/** The tool texts as they are stored, read when a person asks for one that was cleaned. */
+const stored = useWholeText(() => props.turn.turnRef, true, true);
+/** The parts of the tool call whose stored value is shown. */
+const original = ref<string[]>([]);
+function showOriginal(key: string): void {
+  stored.asked.value = true;
+  original.value = [...original.value, key];
+}
 const loading = computed(() => asked.value && query.isFetching.value);
 function readWhole(): void {
   if (asked.value) void query.refetch();
@@ -91,6 +99,9 @@ const parts = computed(() => {
   const call = tool.value;
   if (call === undefined) return [];
   const full = wholeCall(call.toolCallId);
+  const first = stored.whole.value?.toolCalls.find(
+    (c) => c.toolCallId === call.toolCallId,
+  );
   return (
     [
       { key: "input", label: "Input" },
@@ -99,11 +110,20 @@ const parts = computed(() => {
     ] as const
   )
     .filter((p) => p.key !== "error" || call.status === "error")
-    .map((p) => ({
-      label: p.label,
-      value: full?.[p.key] ?? call[p.key],
-      cut: call[p.key].cut && full === undefined,
-    }));
+    .map((p) => {
+      const asStored = original.value.includes(p.key);
+      return {
+        key: p.key,
+        label: p.label,
+        value: asStored
+          ? (first?.[p.key] ?? call[p.key])
+          : (full?.[p.key] ?? call[p.key]),
+        cut: !asStored && call[p.key].cut && full === undefined,
+        cleaned: call[p.key].cleaned && !asStored,
+        asStored,
+        loading: asStored && first === undefined && !stored.query.isError.value,
+      };
+    });
 });
 
 const back = ref<InstanceType<typeof Button> | null>(null);
@@ -125,9 +145,9 @@ onMounted(() => {
       >Back to {{ annotate ? "annotation" : "scores" }}</Button
     >
     <OpenedOriginal
-      v-if="original"
+      v-if="originalText"
       :turn-ref="turn.turnRef"
-      :name="original"
+      :name="originalText"
       :store-text="storeText"
       :retention-days="retentionDays"
     />
@@ -181,6 +201,29 @@ onMounted(() => {
           :failed="query.isError.value"
           @whole="readWhole"
         />
+        <Button
+          v-if="p.cleaned"
+          variant="link"
+          size="sm"
+          class="h-auto min-h-7 w-fit self-start p-0 text-xs font-normal text-muted-foreground max-md:min-h-9"
+          :aria-label="`Show original: ${p.label.toLowerCase()} of ${tool.name}`"
+          data-testid="chat-tool-original"
+          @click="showOriginal(p.key)"
+          >Show original</Button
+        >
+        <p
+          v-else-if="p.asStored"
+          class="text-xs text-muted-foreground"
+          :data-testid="`chat-tool-original-${p.key}`"
+        >
+          {{
+            stored.query.isError.value
+              ? "Could not load the original."
+              : p.loading
+                ? "Loading the original."
+                : "Original, as it is stored."
+          }}
+        </p>
       </template>
     </template>
   </div>

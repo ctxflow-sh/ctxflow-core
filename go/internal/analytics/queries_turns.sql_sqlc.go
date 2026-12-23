@@ -2009,7 +2009,7 @@ JOIN LATERAL (
   FROM span_text x
   WHERE x.tenant_id = $3 AND x.project_id = $4 AND x.environment_id = $5
     AND x.trace_id = w.trace_id AND x.span_id = ANY(w.span_ids) AND x.received_at >= $6
-    AND x.location = 'span' AND lower(x.key) = ANY($7::text[])
+    AND x.location IN ('span', 'event') AND lower(x.key) = ANY($7::text[])
     AND x.received_at >= $2 AND (lower(x.key) = 'ai.response.reasoning' OR x.value ILIKE '%reasoning%'
                                          OR x.value ILIKE '%thinking%' OR x.value ILIKE '%thought%')
   ORDER BY x.started_at ASC NULLS LAST, x.seq ASC, x.id
@@ -2046,7 +2046,7 @@ type ThinkingRowsRow struct {
 	Value       string
 }
 
-// For each of some turns, the text rows of one role of its own spans that hold reasoning or name it (their live value is
+// For each of some turns, the text rows (of the span or of its events) of one role of its own spans that hold reasoning or name it (their live value is
 // or names reasoning), first start first, at most row_limit. wanted is [{"turn", "trace_id", "span_ids"}].
 func (q *Queries) ThinkingRows(ctx context.Context, arg ThinkingRowsParams) ([]ThinkingRowsRow, error) {
 	rows, err := q.db.Query(ctx, thinkingRows,

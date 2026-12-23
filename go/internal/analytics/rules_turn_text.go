@@ -109,6 +109,8 @@ type textPart struct {
 	speaker    string
 	speakerRow *textRow
 	row        *textRow
+	// replies is true for the text of an output event that names no speaker: the model wrote it.
+	replies bool
 }
 
 // speakerName is the speaker of a part: the value of its role row when it has one, else its fixed speaker.
@@ -330,7 +332,7 @@ func eventTexts(rows []*textRow, role semconv.TextRole) found {
 	sort.SliceStable(mine, func(i, j int) bool { return mine[i].Position < mine[j].Position })
 	f := found{}
 	for _, r := range mine {
-		f.parts = append(f.parts, textPart{speaker: speakers[semconv.NormalizeKey(r.Key)], row: r})
+		f.parts = append(f.parts, textPart{speaker: speakers[semconv.NormalizeKey(r.Key)], row: r, replies: role == semconv.TextOutput})
 	}
 	if len(mine) > 0 {
 		f.label = mine[0].Key
@@ -502,17 +504,18 @@ func (s shownTexts) cutRow(r *textRow, value string) bool {
 }
 
 // question is the text of a question, read out of the messages that hold it.
-func (s shownTexts) question(f found) TextValue { return s.plain(f, messageValue.question) }
+func (s shownTexts) question(f found) TextValue { return s.plain(f, messageValue.question, false) }
 
 // answer is the text of an answer, read out of the messages that hold it.
-func (s shownTexts) answer(f found) TextValue { return s.plain(f, messageValue.answer) }
+func (s shownTexts) answer(f found) TextValue { return s.plain(f, messageValue.answer, true) }
 
-func (s shownTexts) plain(f found, role func(messageValue) (string, bool)) TextValue {
+// plain is the text of a role; with latest, the latest event that has one is the text (the earlier ones are history).
+func (s shownTexts) plain(f found, role func(messageValue) (string, bool), latest bool) TextValue {
 	if s.original {
 		return s.text(f)
 	}
 	if len(f.parts) > 0 {
-		return s.assembledPlain(f, role)
+		return s.assembledPlain(f, role, latest)
 	}
 	return plainText(s.text(f), role)
 }
@@ -538,43 +541,69 @@ func (s shownTexts) tool(f found) TextValue {
 
 // assembledPlain is the question or the answer of a text of many parts (an event or an indexed message each): the
 // parts are read as the messages of the speaker they are stored under, and the role is read out of them. With no part
-// that says what it is, the parts are shown as they were joined.
-func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, bool)) TextValue {
+// that says what it is, the parts are shown as they were joined. With latest, the events are read from the last: the
+// first that has a text for the role is the text.
+func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, bool), latest bool) TextValue {
 	v := s.text(f)
 	if v.Text == nil {
 		return v
 	}
 	joined := *v.Text
 	text := strings.TrimSpace(joined)
-	if messages, said := s.partMessages(f); said {
-		if picked, ok := pickMessage(messages, role); ok && picked != "" {
-			text = picked
+	pick := func(parts []textPart) (string, bool) {
+		messages, said := s.partMessages(parts)
+		if !said {
+			return "", false
+		}
+		return pickMessage(messages, role)
+	}
+	picked, read := pick(f.parts)
+	if latest && len(f.parts) > 1 && f.parts[0].row.Location == ingest.LocationEvent {
+		for _, p := range slices.Backward(f.parts) {
+			if one, ok := pick([]textPart{p}); ok && one != "" {
+				picked, read = one, true
+				break
+			}
 		}
 	}
+	// A text the messages hold nothing of for the role is empty: it is not shown as the messages are stored.
+	if read {
+		text = picked
+	}
 	v.cleaned = text != joined
+	if text == "" && v.State == "stored" {
+		v.State = stateNoText
+	}
 	v.Text = &text
 	return v
 }
 
 // partMessages is the parts of an assembled text as messages, in order; said is false when no part says what it is: a
-// recognised structure, or a speaker.
-func (s shownTexts) partMessages(f found) (messages []message, said bool) {
-	for _, p := range f.parts {
+// recognised structure, a speaker, or an output event. A part stored under a speaker is always that speaker's, whoever its value says
+// wrote it.
+func (s shownTexts) partMessages(parts []textPart) (messages []message, said bool) {
+	for _, p := range parts {
 		speaker := strings.ToLower(strings.TrimSpace(p.speakerName(s.values)))
 		value := s.values[p.row.ID]
 		parsed, ok := readMessageValue(p.row.Key, value, p.row.Truncated, p.row.Location == ingest.LocationEvent)
-		said = said || speaker != "" || (ok && len(parsed.messages) > 0)
+		said = said || speaker != "" || p.replies || (ok && len(parsed.messages) > 0)
 		m := message{role: speaker}
 		switch {
-		case ok && len(parsed.messages) > 0 && (speaker == "" || carriesRoles(value)):
+		case ok && len(parsed.messages) > 0 && speaker == "":
 			messages = append(messages, parsed.messages...)
 			continue
 		case ok && len(parsed.messages) > 0:
-			// Content blocks stored under the speaker of their event or message: the speaker wrote all of them.
+			// Content stored under a speaker: the speaker wrote all of it.
 			for _, b := range parsed.messages {
 				m.text = append(m.text, b.text...)
+				m.thinking = append(m.thinking, b.thinking...)
+				m.callLines = append(m.callLines, b.callLines...)
+				m.calls = m.calls || b.calls
 			}
 		default:
+			if speaker == "" && p.replies {
+				m.role = "assistant"
+			}
 			add(&m.text, value)
 		}
 		messages = append(messages, m)
@@ -695,21 +724,4 @@ func joinStored(values []string) string {
 		return list
 	}
 	return strings.Join(values, "\n\n")
-}
-
-// carriesRoles is whether a stored value says itself who wrote each of its messages: a list of items with a role, or a
-// request that holds them.
-func carriesRoles(value string) bool {
-	v, ok := decodeJSON(value, true)
-	if !ok {
-		return false
-	}
-	if o, isObject := v.(map[string]any); isObject {
-		return o["role"] != nil || o["messages"] != nil || o["contents"] != nil
-	}
-	list, _ := v.([]any)
-	return slices.ContainsFunc(list, func(item any) bool {
-		o, _ := item.(map[string]any)
-		return o["role"] != nil
-	})
 }

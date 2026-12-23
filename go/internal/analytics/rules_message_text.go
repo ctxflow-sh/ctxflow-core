@@ -3,7 +3,6 @@ package analytics
 import (
 	"cmp"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 
@@ -56,11 +55,6 @@ func readMessageValue(key, value string, truncated, event bool) (out messageValu
 		return out, named
 	}
 	envelope := isEnvelope(parsed)
-	// A tool call that is not valid in the documented format of its message: the value is not read. An envelope of a
-	// provider or a framework is read as it always was.
-	if !envelope && badCalls(parsed) {
-		return messageValue{}, false
-	}
 	messages, ok := readDocument(parsed, !named && !envelope, formsOf(key, event))
 	if ok {
 		out.messages = messages
@@ -385,33 +379,4 @@ func formsOf(key string, event bool) keyForms {
 		textBlocks: event && (semconv.IsEventTextKey(semconv.TextInput, key) || semconv.IsEventTextKey(semconv.TextOutput, key)),
 		prompt:     slices.Contains([]string{"ai.prompt", "ai.prompt.messages"}, semconv.NormalizeKey(key)),
 	}
-}
-
-// badCalls is whether a value of documented messages has a message with a tool call that is not valid in its format. A
-// tool call that the value was cut in is not looked at.
-func badCalls(v any) bool {
-	var items []any
-	switch v := v.(type) {
-	case []any:
-		items = v
-	case map[string]any:
-		items = []any{v}
-	}
-	for _, item := range items {
-		o, _ := item.(map[string]any)
-		if o["role"] == nil || typeRole(o) != "" {
-			continue
-		}
-		if calls, ok := o["tool_calls"].([]any); ok {
-			o = maps.Clone(o)
-			o["tool_calls"] = slices.DeleteFunc(slices.Clone(calls), func(c any) bool {
-				call, _ := c.(map[string]any)
-				return isCut(call)
-			})
-		}
-		if _, bad := callLinesOf(o); bad {
-			return true
-		}
-	}
-	return false
 }
