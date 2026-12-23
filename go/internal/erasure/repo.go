@@ -168,6 +168,17 @@ func callCancel(ctx context.Context, tx db.TenantTx, scope Scope, userID, cancel
 	return ids, nil
 }
 
+// deleteEndedScores deletes the conversation scores that the cancelled request no longer keeps.
+func deleteEndedScores(ctx context.Context, tx db.TenantTx, scope Scope, environments []string) error {
+	_, err := New(db.Q(tx)).DeleteEndedConversationScores(ctx, DeleteEndedConversationScoresParams{
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentIds: environments,
+	})
+	if err != nil {
+		return fmt.Errorf("delete the scores of ended conversations: %w", err)
+	}
+	return nil
+}
+
 // due is a request past its grace period.
 type due struct {
 	id        string

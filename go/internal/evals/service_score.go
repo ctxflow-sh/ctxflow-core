@@ -221,6 +221,6 @@ func hiddenTarget(ctx context.Context, tx db.TenantTx, env db.Environment, t Tar
 		hidden, err := hiddenTraces(ctx, tx, env, []string{t.TraceID})
 		return len(hidden) > 0, err
 	}
-	hidden, err := hiddenConversations(ctx, tx, env)
-	return slices.Contains(hidden, t.ConversationRef), err
+	hidden, err := hiddenConversations(ctx, tx, env, []string{t.ConversationRef})
+	return len(hidden) > 0, err
 }

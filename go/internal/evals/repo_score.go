@@ -55,10 +55,17 @@ func visibleRefs(ctx context.Context, tx db.TenantTx, env db.Environment, refs [
 	return visible, db.Wrap(err, "visible conversations")
 }
 
-// hiddenConversations returns the conversations that a pending erasure hides.
-func hiddenConversations(ctx context.Context, tx db.TenantTx, env db.Environment) ([]string, error) {
-	refs, err := db.HiddenScoreConversations(ctx, tx, env.TenantID, env.ProjectID, env.EnvironmentID)
-	return refs, db.Wrap(err, "hidden conversations")
+// hiddenConversations returns the refs among refs of the conversations that a pending erasure hides.
+func hiddenConversations(ctx context.Context, tx db.TenantTx, env db.Environment, refs []string) ([]string, error) {
+	hidden, err := db.HiddenScoreConversations(ctx, tx, env.TenantID, env.ProjectID, env.EnvironmentID, refs)
+	return hidden, db.Wrap(err, "hidden conversations")
+}
+
+// windowHidden returns the hidden conversations among those with a current score created in the window.
+// It is never nil, so that it can go to a query as an array.
+func windowHidden(ctx context.Context, tx db.TenantTx, p HiddenWindowConversationsParams) ([]string, error) {
+	refs, err := New(db.Q(tx)).HiddenWindowConversations(ctx, p)
+	return append([]string{}, refs...), db.Wrap(err, "hidden conversations of the window")
 }
 
 // batchRow is one entry of a write as the batch statements read it.

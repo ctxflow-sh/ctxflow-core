@@ -48,6 +48,41 @@ func (q *Queries) CancelErasure(ctx context.Context, arg CancelErasureParams) ([
 	return items, nil
 }
 
+const deleteEndedConversationScores = `-- name: DeleteEndedConversationScores :execrows
+WITH scored AS (
+    SELECT DISTINCT c.environment_id, c.conversation_ref FROM score c
+    WHERE c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = ANY($3::text[])
+      AND c.conversation_ref IS NOT NULL
+), ended AS MATERIALIZED (
+    SELECT d.environment_id, d.conversation_ref FROM scored d
+    WHERE NOT EXISTS (SELECT 1 FROM span p
+                       WHERE p.tenant_id = $1 AND p.project_id = $2
+                         AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref)
+      AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                       WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = d.environment_id)
+)
+DELETE FROM score s USING ended
+WHERE s.tenant_id = $1 AND s.project_id = $2
+  AND s.environment_id = ended.environment_id AND s.conversation_ref = ended.conversation_ref
+`
+
+type DeleteEndedConversationScoresParams struct {
+	TenantID       string
+	ProjectID      string
+	EnvironmentIds []string
+}
+
+// Deletes the scores of the conversations of the environments that have no span left, unless a trace of the environment
+// is still pending erasure. A cancelled request brought its spans back: a conversation that still has none was emptied
+// by an erasure that ran while this one hid turns of the environment.
+func (q *Queries) DeleteEndedConversationScores(ctx context.Context, arg DeleteEndedConversationScoresParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteEndedConversationScores, arg.TenantID, arg.ProjectID, arg.EnvironmentIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const erasureStep = `-- name: ErasureStep :one
 SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflow_erasure_step($1::text, $2::integer)
 `

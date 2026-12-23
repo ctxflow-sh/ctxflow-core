@@ -50,13 +50,14 @@ func loadHiddenAuthors(ctx context.Context, tx db.TenantTx, sc scope) (db.Hidden
 	return authors, nil
 }
 
-// loadHiddenConversations is the conversations whose scores a pending erasure hides.
-func loadHiddenConversations(ctx context.Context, tx db.TenantTx, sc scope, environmentID string) ([]string, error) {
-	refs, err := db.HiddenScoreConversations(ctx, tx, sc.tenantID, sc.projectID, environmentID)
+// loadHiddenConversations is the conversations of a page of scores that a pending erasure hides.
+func loadHiddenConversations(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, rows []ScoresAfterRow) ([]string, error) {
+	refs := slicesx.Distinct(rows, func(r ScoresAfterRow) string { return ptrx.Or(r.ConversationRef) })
+	hidden, err := db.HiddenScoreConversations(ctx, tx, sc.tenantID, sc.projectID, environmentID, refs)
 	if err != nil {
 		return nil, fmt.Errorf("read hidden conversations: %w", err)
 	}
-	return refs, nil
+	return hidden, nil
 }
 
 // readScores is the next page of scores of an environment after `after`, created up to `cut`: those of traces, from the
@@ -98,6 +99,6 @@ func loadHiddenScores(ctx context.Context, tx db.TenantTx, sc scope, environment
 	if out.authors, err = loadHiddenAuthors(ctx, tx, sc); err != nil {
 		return hiddenScores{}, err
 	}
-	out.conversations, err = loadHiddenConversations(ctx, tx, sc, environmentID)
+	out.conversations, err = loadHiddenConversations(ctx, tx, sc, environmentID, rows)
 	return out, err
 }

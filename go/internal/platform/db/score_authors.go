@@ -46,28 +46,32 @@ func HiddenScoreAuthors(ctx context.Context, tx TenantTx, tenantID, projectID st
 	return append(HiddenAuthors{}, authors...), nil
 }
 
-// The conversations of an environment that a pending erasure hides: of the ones the requests recorded as scored, those
-// with no span that shows. Only a request leaves a scored conversation in that state: retention deletes its scores with
-// its last spans.
-const hiddenConversationsSQL = `select distinct c.ref
-from end_user_erasure x cross join lateral jsonb_to_recordset(x.counts -> 'conversations') as c(environment_id text, ref text)
-where x.tenant_id = $1 and x.project_id = $2 and x.status = 'pending' and c.environment_id = $3
+// Of the conversations given, the ones that a pending erasure hides: its spans are gone, so a conversation is hidden
+// when a trace of the environment is pending and the conversation has no span outside the pending traces. Each ref
+// probes span_conversation_ref_idx; with no trace pending no ref does.
+const hiddenConversationsSQL = `select r.ref
+from unnest($4::text[]) as r(ref)
+where exists (select 1 from end_user_erasure_trace h
+              where h.tenant_id = $1 and h.project_id = $2 and h.environment_id = $3)
   and not exists (
       select 1 from span s
-      where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3 and s.conversation_ref = c.ref
+      where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3 and s.conversation_ref = r.ref
         and not exists (select 1 from end_user_erasure_trace h
                         where h.tenant_id = $1 and h.project_id = $2 and h.environment_id = $3 and h.trace_id = s.trace_id))`
 
-// HiddenScoreConversations reads the refs of the hidden conversations of the environment. It is never nil, so that it
-// can go to a query as an array. The transaction is in the project.
-func HiddenScoreConversations(ctx context.Context, tx TenantTx, tenantID, projectID, environmentID string) ([]string, error) {
-	rows, err := Q(tx).Query(ctx, hiddenConversationsSQL, tenantID, projectID, environmentID)
+// HiddenScoreConversations returns the refs among refs of the hidden conversations of the environment. The transaction
+// is in the project.
+func HiddenScoreConversations(ctx context.Context, tx TenantTx, tenantID, projectID, environmentID string, refs []string) ([]string, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	rows, err := Q(tx).Query(ctx, hiddenConversationsSQL, tenantID, projectID, environmentID, refs)
 	if err != nil {
 		return nil, fmt.Errorf("db: hidden conversations: %w", err)
 	}
-	refs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	hidden, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return nil, fmt.Errorf("db: hidden conversations: %w", err)
 	}
-	return append([]string{}, refs...), nil
+	return hidden, nil
 }

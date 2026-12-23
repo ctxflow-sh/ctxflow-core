@@ -138,8 +138,6 @@ type environmentRead struct {
 	fields   fieldIndex
 	// hiddenAuthors are the end users whose own scores are not shown.
 	hiddenAuthors []string
-	// hiddenConversations are the conversations whose scores are not shown.
-	hiddenConversations []string
 }
 
 // read runs fn in a read of one environment.
@@ -159,13 +157,7 @@ func (s *Service) read(ctx context.Context, c tenant.Context, projectID, environ
 		if err != nil {
 			return err
 		}
-		conversations, err := hiddenConversations(ctx, tx, env)
-		if err != nil {
-			return err
-		}
-		return fn(ctx, environmentRead{
-			tx: tx, env: env, settings: settings, fields: fields, hiddenAuthors: authors, hiddenConversations: conversations,
-		})
+		return fn(ctx, environmentRead{tx: tx, env: env, settings: settings, fields: fields, hiddenAuthors: authors})
 	})
 }
 
@@ -240,7 +232,7 @@ func readKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRea
 		TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: r.env.RaiseToFloor(page.From),
 		BeforeAt: page.beforeAt, BeforeID: page.beforeID, ConfigID: ptrx.NilIfZero(q.FieldID),
 		Source: ptrx.NilIfZero(q.Source), Author: ptrx.NilIfZero(q.Author), MinValue: q.MinValue, MaxValue: q.MaxValue,
-		PageLimit: wire.Int32(q.Limit + 1), HiddenAuthors: r.hiddenAuthors, HiddenConversations: r.hiddenConversations,
+		PageLimit: wire.Int32(q.Limit + 1), HiddenAuthors: r.hiddenAuthors,
 	})
 }
 
@@ -299,10 +291,17 @@ func (s *Service) ScoreSummary(ctx context.Context, c tenant.Context, projectID,
 		if err != nil {
 			return err
 		}
+		from := r.env.RaiseToFloor(window.From)
+		hidden, err := windowHidden(ctx, r.tx, HiddenWindowConversationsParams{
+			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID,
+			FromTime: from, ToTime: window.To,
+		})
+		if err != nil {
+			return err
+		}
 		rows, err := readDays(ctx, r.tx, ScoreDaysParams{
 			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID,
-			FromTime: r.env.RaiseToFloor(window.From), ToTime: window.To, HiddenAuthors: r.hiddenAuthors,
-			HiddenConversations: r.hiddenConversations,
+			FromTime: from, ToTime: window.To, HiddenAuthors: r.hiddenAuthors, HiddenConversations: hidden,
 		})
 		if err != nil {
 			return err

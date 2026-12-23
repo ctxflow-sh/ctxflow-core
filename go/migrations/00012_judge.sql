@@ -7,7 +7,8 @@
 --
 --   ctxflow_erasure_step    deletes the turns of the traces of the request from the runs
 --   ctxflow_erasure_finish  does not close the request while one of them is left, and deletes the scores of the
---                           conversations that the request left with no turn
+--                           conversations with no span in its environments, unless a trace of the environment is still
+--                           pending erasure (that request, or its cancellation, does it)
 --   ctxflow_purge_step      has two more tables in its list: evaluator_run_item and evaluator_run. Evaluators and their
 --                           versions have no environment; they go with the row of their project, by its foreign key.
 
@@ -141,6 +142,7 @@ DECLARE
   v_x public.end_user_erasure%ROWTYPE;
   v_traces bigint;
   v_conversation_scores bigint;
+  v_environments text[];
   v_counts jsonb;
 BEGIN
   SELECT * INTO v_x FROM public.end_user_erasure x WHERE x.id = p_id FOR UPDATE;
@@ -189,29 +191,12 @@ BEGIN
          AND s.source IN ('end_user', 'api') AND s.author_key = v_x.user_ref) THEN
     RETURN false;
   END IF;
-  -- The scores of the conversations that the request left with no turn. One whose other turns another pending request
-  -- hides stays for that request: it goes with it, or comes back with its cancellation.
-  WITH gone AS (
-    DELETE FROM public.score s
-    USING jsonb_to_recordset(coalesce(v_x.counts -> 'conversations', '[]')) AS c(environment_id text, ref text)
-    WHERE s.tenant_id = v_x.tenant_id AND s.project_id = v_x.project_id AND s.environment_id = c.environment_id
-      AND s.conversation_ref = c.ref
-      AND NOT EXISTS (SELECT 1 FROM public.span p
-                      WHERE p.tenant_id = s.tenant_id AND p.project_id = s.project_id
-                        AND p.environment_id = s.environment_id AND p.conversation_ref = s.conversation_ref)
-      AND NOT EXISTS (SELECT 1 FROM public.end_user_erasure o
-                      WHERE o.tenant_id = s.tenant_id AND o.project_id = s.project_id AND o.status = 'pending'
-                        AND o.id <> p_id
-                        AND o.counts -> 'conversations' @> jsonb_build_array(
-                          jsonb_build_object('environment_id', s.environment_id, 'ref', s.conversation_ref)))
-    RETURNING 1)
-  SELECT count(*) INTO v_conversation_scores FROM gone;
   SELECT count(*) INTO v_traces FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id;
   v_counts := jsonb_build_object(
     'traces', v_traces,
     'spans', coalesce((v_x.counts ->> 'tombstoned')::bigint, 0),
     'text', coalesce((v_x.counts ->> 'text')::bigint, 0),
-    'scores', coalesce((v_x.counts ->> 'scores')::bigint, 0) + v_conversation_scores);
+    'scores', coalesce((v_x.counts ->> 'scores')::bigint, 0));
   -- The lookup rows of the user and of every user named in the erased traces go too.
   DELETE FROM public.end_user_trace u
     WHERE u.tenant_id = v_x.tenant_id AND u.project_id = v_x.project_id AND u.user_ref = v_x.user_ref;
@@ -219,7 +204,30 @@ BEGIN
     USING public.end_user_erasure_trace t
     WHERE t.erasure_id = p_id AND u.tenant_id = t.tenant_id AND u.project_id = t.project_id
       AND u.environment_id = t.environment_id AND u.trace_id = t.trace_id;
+  SELECT coalesce(array_agg(DISTINCT t.environment_id), '{}') INTO v_environments
+    FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id;
   DELETE FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id;
+  -- A conversation whose spans are all gone went with this request, or with one that ran while this one hid turns of
+  -- the environment. While another trace of the environment is pending it cannot be told apart from a hidden one.
+  WITH scored AS (
+    SELECT DISTINCT c.environment_id, c.conversation_ref FROM public.score c
+    WHERE c.tenant_id = v_x.tenant_id AND c.project_id = v_x.project_id AND c.environment_id = ANY (v_environments)
+      AND c.conversation_ref IS NOT NULL
+  ), ended AS MATERIALIZED (
+    SELECT d.environment_id, d.conversation_ref FROM scored d
+    WHERE NOT EXISTS (SELECT 1 FROM public.span p
+                      WHERE p.tenant_id = v_x.tenant_id AND p.project_id = v_x.project_id
+                        AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref)
+      AND NOT EXISTS (SELECT 1 FROM public.end_user_erasure_trace h
+                      WHERE h.tenant_id = v_x.tenant_id AND h.project_id = v_x.project_id
+                        AND h.environment_id = d.environment_id)
+  ), gone AS (
+    DELETE FROM public.score s USING ended
+    WHERE s.tenant_id = v_x.tenant_id AND s.project_id = v_x.project_id
+      AND s.environment_id = ended.environment_id AND s.conversation_ref = ended.conversation_ref
+    RETURNING 1)
+  SELECT count(*) INTO v_conversation_scores FROM gone;
+  v_counts := jsonb_set(v_counts, '{scores}', to_jsonb((v_counts ->> 'scores')::bigint + v_conversation_scores));
   UPDATE public.end_user_erasure x
     SET status = 'done', user_ref = NULL, done_at = now(), counts = v_counts
     WHERE x.id = p_id;

@@ -70,3 +70,23 @@ SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflo
 -- name: FinishErasure :one
 -- Closes the request. False: a span arrived since the last step.
 SELECT ctxflow_erasure_finish(@id::text)::boolean AS done;
+
+-- name: DeleteEndedConversationScores :execrows
+-- Deletes the scores of the conversations of the environments that have no span left, unless a trace of the environment
+-- is still pending erasure. A cancelled request brought its spans back: a conversation that still has none was emptied
+-- by an erasure that ran while this one hid turns of the environment.
+WITH scored AS (
+    SELECT DISTINCT c.environment_id, c.conversation_ref FROM score c
+    WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = ANY(@environment_ids::text[])
+      AND c.conversation_ref IS NOT NULL
+), ended AS MATERIALIZED (
+    SELECT d.environment_id, d.conversation_ref FROM scored d
+    WHERE NOT EXISTS (SELECT 1 FROM span p
+                       WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
+                         AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref)
+      AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                       WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = d.environment_id)
+)
+DELETE FROM score s USING ended
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id
+  AND s.environment_id = ended.environment_id AND s.conversation_ref = ended.conversation_ref;

@@ -111,18 +111,16 @@ SELECT count(*)::bigint AS deleted,
 FROM deleted;
 
 -- name: DeleteEndedConversationScores :execrows
--- Of the conversations given, deletes the scores of the ones with no span left. A conversation that a pending erasure
--- recorded stays: its other turns are only hidden, and the request decides.
+-- Of the conversations given, deletes the scores of the ones with no span left. While a trace of the environment is
+-- pending erasure they stay: that conversation may have other turns that are only hidden, and the request decides.
 DELETE FROM score s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND s.conversation_ref = ANY(@conversations::text[])
   AND NOT EXISTS (SELECT 1 FROM span p
                    WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
                      AND p.environment_id = @environment_id AND p.conversation_ref = s.conversation_ref)
-  AND NOT EXISTS (SELECT 1 FROM end_user_erasure o
-                   WHERE o.tenant_id = @tenant_id AND o.project_id = @project_id AND o.status = 'pending'
-                     AND o.counts -> 'conversations' @> jsonb_build_array(
-                       jsonb_build_object('environment_id', s.environment_id, 'ref', s.conversation_ref)));
+  AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                   WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id);
 
 -- name: LockRetention :one
 -- The retention of the environment, held until the transaction ends: it cannot be changed while scores are deleted by
@@ -169,7 +167,7 @@ LIMIT @batch::int;
 
 -- name: DeleteOrphanScores :execrows
 -- Of the scores of one page, the ones whose trace has no ledger event (it never arrived) and the ones of a conversation
--- with no span, unless a pending erasure recorded it.
+-- with no span, unless a trace of the environment is pending erasure.
 DELETE FROM score d
 WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
   AND d.id = ANY((@ids::text[])::uuid[])
@@ -181,10 +179,8 @@ WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_
         NOT EXISTS (SELECT 1 FROM span p
                      WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
                        AND p.environment_id = @environment_id AND p.conversation_ref = d.conversation_ref)
-        AND NOT EXISTS (SELECT 1 FROM end_user_erasure o
-                         WHERE o.tenant_id = @tenant_id AND o.project_id = @project_id AND o.status = 'pending'
-                           AND o.counts -> 'conversations' @> jsonb_build_array(
-                             jsonb_build_object('environment_id', d.environment_id, 'ref', d.conversation_ref)))
+        AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                         WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id)
       END;
 
 -- name: TrimLedger :one

@@ -148,8 +148,17 @@ CROSS JOIN LATERAL (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
             AND e.trace_id = sc.trace_id)
-      AND (cardinality(@hidden_conversations::text[]) = 0 OR sc.trace_id IS NOT NULL
-           OR NOT (sc.conversation_ref = ANY (@hidden_conversations::text[])))
+      -- The spans of a pending erasure are gone: a conversation with none left is hidden. With no trace pending in the
+      -- environment (the usual case) no span is read.
+      AND (sc.trace_id IS NOT NULL
+           OR NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                           WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id)
+           OR EXISTS (SELECT 1 FROM span p
+                       WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
+                         AND p.environment_id = @environment_id AND p.conversation_ref = sc.conversation_ref
+                         AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                                          WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id
+                                            AND h.environment_id = @environment_id AND h.trace_id = p.trace_id)))
     ORDER BY sc.created_at DESC, sc.id DESC
     LIMIT @page_limit::int
 ) s
@@ -193,6 +202,25 @@ SELECT *
 FROM score
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = ANY(@ids::uuid[])
 ORDER BY created_at DESC, id DESC;
+
+-- name: HiddenWindowConversations :many
+-- Of the conversations with a current score created in the window, the ones that a pending erasure hides: they have no
+-- span outside the pending traces. With no trace pending in the environment nothing is read.
+WITH scored AS (
+    SELECT DISTINCT sc.conversation_ref AS ref FROM score sc
+    WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
+      AND sc.conversation_ref IS NOT NULL AND sc.superseded_at IS NULL
+      AND sc.created_at >= @from_time AND sc.created_at < @to_time
+      AND EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                   WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id)
+)
+SELECT scored.ref::text AS ref FROM scored
+WHERE NOT EXISTS (SELECT 1 FROM span p
+                   WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
+                     AND p.environment_id = @environment_id AND p.conversation_ref = scored.ref
+                     AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                                      WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id
+                                        AND h.environment_id = @environment_id AND h.trace_id = p.trace_id));
 
 -- name: ScoreDays :many
 -- Count and sum of the current scores per field, source and UTC day. Each field reads its own range of

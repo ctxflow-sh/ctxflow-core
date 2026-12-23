@@ -3,8 +3,7 @@
 -- Scores in the deletion functions. Each function keeps its previous text, with these changes only:
 --
 --   ctxflow_erasure_request accepts a user that no span names when they are the author of a score of source
---                           end_user or api, and keeps in counts the refs of the scored conversations of the traces it
---                           hides: their spans are gone after it, and ctxflow_erasure_finish needs them
+--                           end_user or api
 --   ctxflow_erasure_step    deletes the scores of the traces of the request, and the ones the user gave (source end_user or api) on any trace
 --   ctxflow_erasure_finish  does not close the request while one of them is left, and records how many went
 --   ctxflow_purge_step      has one more table in its list: score. The score fields of a project (score_config) have no
@@ -95,7 +94,6 @@ DECLARE
   v_total bigint := 0;
   v_spans bigint := 0;
   v_n bigint;
-  v_conversations jsonb := '[]';
 BEGIN
   IF p_tenant IS DISTINCT FROM nullif(current_setting('app.tenant_id', true), '')
      OR p_project IS DISTINCT FROM nullif(current_setting('app.project_id', true), '') THEN
@@ -133,16 +131,6 @@ BEGIN
       ON CONFLICT DO NOTHING;
     GET DIAGNOSTICS v_n = ROW_COUNT;
     IF v_n = 0 THEN CONTINUE; END IF;
-    v_conversations := v_conversations || coalesce((
-      SELECT jsonb_agg(DISTINCT jsonb_build_object('environment_id', v_env.id, 'ref', s.conversation_ref))
-      FROM public.end_user_erasure_trace t
-      JOIN public.span s
-        ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
-       AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
-      WHERE t.erasure_id = v_id AND t.environment_id = v_env.id AND s.conversation_ref IS NOT NULL
-        AND EXISTS (SELECT 1 FROM public.score c
-                    WHERE c.tenant_id = p_tenant AND c.project_id = p_project AND c.environment_id = v_env.id
-                      AND c.conversation_ref = s.conversation_ref)), '[]');
     DELETE FROM public.span s
       WHERE s.tenant_id = p_tenant AND s.project_id = p_project AND s.environment_id = v_env.id
         AND s.trace_id IN (SELECT t.trace_id FROM public.end_user_erasure_trace t
@@ -167,7 +155,7 @@ BEGIN
     RAISE EXCEPTION 'nothing found for this user' USING ERRCODE = 'no_data_found';
   END IF;
   UPDATE public.end_user_erasure x
-    SET counts = jsonb_build_object('traces', v_total, 'spans', v_spans, 'conversations', v_conversations)
+    SET counts = jsonb_build_object('traces', v_total, 'spans', v_spans)
     WHERE x.id = v_id;
   INSERT INTO public.purge_audit
     (id, event, scope, tenant_id, project_id, requested_by, requested_at, row_counts)

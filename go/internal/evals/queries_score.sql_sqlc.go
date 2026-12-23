@@ -99,6 +99,60 @@ func (q *Queries) DeleteSupersededScores(ctx context.Context, arg DeleteSupersed
 	return result.RowsAffected(), nil
 }
 
+const hiddenWindowConversations = `-- name: HiddenWindowConversations :many
+WITH scored AS (
+    SELECT DISTINCT sc.conversation_ref AS ref FROM score sc
+    WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
+      AND sc.conversation_ref IS NOT NULL AND sc.superseded_at IS NULL
+      AND sc.created_at >= $4 AND sc.created_at < $5
+      AND EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                   WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3)
+)
+SELECT scored.ref::text AS ref FROM scored
+WHERE NOT EXISTS (SELECT 1 FROM span p
+                   WHERE p.tenant_id = $1 AND p.project_id = $2
+                     AND p.environment_id = $3 AND p.conversation_ref = scored.ref
+                     AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                                      WHERE h.tenant_id = $1 AND h.project_id = $2
+                                        AND h.environment_id = $3 AND h.trace_id = p.trace_id))
+`
+
+type HiddenWindowConversationsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	FromTime      time.Time
+	ToTime        time.Time
+}
+
+// Of the conversations with a current score created in the window, the ones that a pending erasure hides: they have no
+// span outside the pending traces. With no trace pending in the environment nothing is read.
+func (q *Queries) HiddenWindowConversations(ctx context.Context, arg HiddenWindowConversationsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, hiddenWindowConversations,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.FromTime,
+		arg.ToTime,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertNewConversationScores = `-- name: InsertNewConversationScores :exec
 INSERT INTO score (id, tenant_id, project_id, environment_id, config_id, conversation_ref, value_num, value_text, source,
                    author_key, comment, created_at)
@@ -181,32 +235,40 @@ CROSS JOIN LATERAL (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
             AND e.trace_id = sc.trace_id)
-      AND (cardinality($12::text[]) = 0 OR sc.trace_id IS NOT NULL
-           OR NOT (sc.conversation_ref = ANY ($12::text[])))
+      -- The spans of a pending erasure are gone: a conversation with none left is hidden. With no trace pending in the
+      -- environment (the usual case) no span is read.
+      AND (sc.trace_id IS NOT NULL
+           OR NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                           WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3)
+           OR EXISTS (SELECT 1 FROM span p
+                       WHERE p.tenant_id = $1 AND p.project_id = $2
+                         AND p.environment_id = $3 AND p.conversation_ref = sc.conversation_ref
+                         AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                                          WHERE h.tenant_id = $1 AND h.project_id = $2
+                                            AND h.environment_id = $3 AND h.trace_id = p.trace_id)))
     ORDER BY sc.created_at DESC, sc.id DESC
-    LIMIT $13::int
+    LIMIT $12::int
 ) s
 WHERE c.tenant_id = $1 AND c.project_id = $2
-  AND ($14::text IS NULL OR c.id = $14::text)
+  AND ($13::text IS NULL OR c.id = $13::text)
 ORDER BY s.created_at DESC, s.id DESC
-LIMIT $13::int
+LIMIT $12::int
 `
 
 type ListCurrentScoreKeysParams struct {
-	TenantID            string
-	ProjectID           string
-	EnvironmentID       string
-	FromTime            time.Time
-	BeforeAt            time.Time
-	BeforeID            string
-	Source              *string
-	Author              *string
-	MinValue            *float64
-	MaxValue            *float64
-	HiddenAuthors       []string
-	HiddenConversations []string
-	PageLimit           int32
-	ConfigID            *string
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	FromTime      time.Time
+	BeforeAt      time.Time
+	BeforeID      string
+	Source        *string
+	Author        *string
+	MinValue      *float64
+	MaxValue      *float64
+	HiddenAuthors []string
+	PageLimit     int32
+	ConfigID      *string
 }
 
 type ListCurrentScoreKeysRow struct {
@@ -231,7 +293,6 @@ func (q *Queries) ListCurrentScoreKeys(ctx context.Context, arg ListCurrentScore
 		arg.MinValue,
 		arg.MaxValue,
 		arg.HiddenAuthors,
-		arg.HiddenConversations,
 		arg.PageLimit,
 		arg.ConfigID,
 	)

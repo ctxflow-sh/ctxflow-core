@@ -199,17 +199,23 @@ func (s *Service) Cancel(ctx context.Context, scope Scope, userID, cancelledBy s
 		if environments, err = callCancel(ctx, tx, scope, userID, cancelledBy); err != nil {
 			return err
 		}
-		for _, id := range environments {
-			if err := s.projector.Reproject(ctx, tx, chainOf(scope, id), traces[id]); err != nil {
-				return fmt.Errorf("project the traces again: %w", err)
-			}
-		}
-		return nil
+		return s.restore(ctx, tx, scope, environments, traces)
 	})
 	if err != nil {
 		return Result{}, err
 	}
 	return Result{UserID: userID, Status: "cancelled", Environments: len(environments)}, nil
+}
+
+// restore projects the traces of a cancelled request again, and then deletes the conversation scores that only that
+// request was keeping.
+func (s *Service) restore(ctx context.Context, tx db.TenantTx, scope Scope, environments []string, traces map[string][]string) error {
+	for _, id := range environments {
+		if err := s.projector.Reproject(ctx, tx, chainOf(scope, id), traces[id]); err != nil {
+			return fmt.Errorf("project the traces again: %w", err)
+		}
+	}
+	return deleteEndedScores(ctx, tx, scope, environments)
 }
 
 // SweepResult is what one erasure sweep run did (the same counters as the purge sweep).

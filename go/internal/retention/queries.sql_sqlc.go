@@ -16,10 +16,8 @@ WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND NOT EXISTS (SELECT 1 FROM span p
                    WHERE p.tenant_id = $1 AND p.project_id = $2
                      AND p.environment_id = $3 AND p.conversation_ref = s.conversation_ref)
-  AND NOT EXISTS (SELECT 1 FROM end_user_erasure o
-                   WHERE o.tenant_id = $1 AND o.project_id = $2 AND o.status = 'pending'
-                     AND o.counts -> 'conversations' @> jsonb_build_array(
-                       jsonb_build_object('environment_id', s.environment_id, 'ref', s.conversation_ref)))
+  AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                   WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3)
 `
 
 type DeleteEndedConversationScoresParams struct {
@@ -29,8 +27,8 @@ type DeleteEndedConversationScoresParams struct {
 	Conversations []string
 }
 
-// Of the conversations given, deletes the scores of the ones with no span left. A conversation that a pending erasure
-// recorded stays: its other turns are only hidden, and the request decides.
+// Of the conversations given, deletes the scores of the ones with no span left. While a trace of the environment is
+// pending erasure they stay: that conversation may have other turns that are only hidden, and the request decides.
 func (q *Queries) DeleteEndedConversationScores(ctx context.Context, arg DeleteEndedConversationScoresParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteEndedConversationScores,
 		arg.TenantID,
@@ -56,10 +54,8 @@ WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
         NOT EXISTS (SELECT 1 FROM span p
                      WHERE p.tenant_id = $1 AND p.project_id = $2
                        AND p.environment_id = $3 AND p.conversation_ref = d.conversation_ref)
-        AND NOT EXISTS (SELECT 1 FROM end_user_erasure o
-                         WHERE o.tenant_id = $1 AND o.project_id = $2 AND o.status = 'pending'
-                           AND o.counts -> 'conversations' @> jsonb_build_array(
-                             jsonb_build_object('environment_id', d.environment_id, 'ref', d.conversation_ref)))
+        AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                         WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3)
       END
 `
 
@@ -71,7 +67,7 @@ type DeleteOrphanScoresParams struct {
 }
 
 // Of the scores of one page, the ones whose trace has no ledger event (it never arrived) and the ones of a conversation
-// with no span, unless a pending erasure recorded it.
+// with no span, unless a trace of the environment is pending erasure.
 func (q *Queries) DeleteOrphanScores(ctx context.Context, arg DeleteOrphanScoresParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteOrphanScores,
 		arg.TenantID,
