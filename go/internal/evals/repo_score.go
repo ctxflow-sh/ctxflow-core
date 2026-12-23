@@ -57,7 +57,7 @@ func visibleRefs(ctx context.Context, tx db.TenantTx, env db.Environment, refs [
 
 // hiddenConversations returns the refs among refs of the conversations that a pending erasure hides.
 func hiddenConversations(ctx context.Context, tx db.TenantTx, env db.Environment, refs []string) ([]string, error) {
-	hidden, err := db.HiddenScoreConversations(ctx, tx, env.TenantID, env.ProjectID, env.EnvironmentID, refs)
+	hidden, err := db.HiddenScoreConversations(ctx, tx, env, refs)
 	return hidden, db.Wrap(err, "hidden conversations")
 }
 

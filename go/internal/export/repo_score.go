@@ -50,12 +50,12 @@ func loadHiddenAuthors(ctx context.Context, tx db.TenantTx, sc scope) (db.Hidden
 	return authors, nil
 }
 
-// loadHiddenConversations is the conversations of a page of scores that a pending erasure hides.
-func loadHiddenConversations(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, rows []ScoresAfterRow) ([]string, error) {
+// loadHiddenConversations is the conversations of a page of scores that have no turn to show.
+func loadHiddenConversations(ctx context.Context, tx db.TenantTx, env db.Environment, rows []ScoresAfterRow) ([]string, error) {
 	refs := slicesx.Distinct(rows, func(r ScoresAfterRow) string { return ptrx.Or(r.ConversationRef) })
 	// The scores of traces have no conversation.
 	refs = slices.DeleteFunc(refs, func(ref string) bool { return ref == "" })
-	hidden, err := db.HiddenScoreConversations(ctx, tx, sc.tenantID, sc.projectID, environmentID, refs)
+	hidden, err := db.HiddenScoreConversations(ctx, tx, env, refs)
 	if err != nil {
 		return nil, fmt.Errorf("read hidden conversations: %w", err)
 	}
@@ -63,7 +63,7 @@ func loadHiddenConversations(ctx context.Context, tx db.TenantTx, sc scope, envi
 }
 
 // readScores is the next page of scores of an environment after `after`, created up to `cut`: those of traces, from the
-// retention floor, then those of conversations, which stay while they have a turn.
+// retention floor, then those of conversations, which show while they have a turn.
 func readScores(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, after ScorePosition, cut, from time.Time) ([]ScoresAfterRow, error) {
 	if after.ID == "" {
 		after.ID = firstScoreID
@@ -79,7 +79,8 @@ func readScores(ctx context.Context, tx db.TenantTx, sc scope, environmentID str
 	return rows, nil
 }
 
-// hiddenScores is what a pending end-user erasure hides of a page of scores.
+// hiddenScores is what a page of scores leaves out: what a pending end-user erasure hides, and the scores of the
+// conversations with no turn left.
 type hiddenScores struct {
 	traces        map[string]time.Time
 	authors       db.HiddenAuthors
@@ -91,16 +92,16 @@ func (h hiddenScores) hides(r ScoresAfterRow) bool {
 	return gone || slices.Contains(h.conversations, ptrx.Or(r.ConversationRef)) || h.authors.Hides(r.Source, r.AuthorKey)
 }
 
-func loadHiddenScores(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, rows []ScoresAfterRow) (hiddenScores, error) {
+func loadHiddenScores(ctx context.Context, tx db.TenantTx, sc scope, env db.Environment, rows []ScoresAfterRow) (hiddenScores, error) {
 	var out hiddenScores
 	var err error
 	traces := slicesx.Distinct(rows, func(r ScoresAfterRow) string { return ptrx.Or(r.TraceID) })
-	if out.traces, err = loadHidden(ctx, tx, sc, environmentID, traces); err != nil {
+	if out.traces, err = loadHidden(ctx, tx, sc, env.EnvironmentID, traces); err != nil {
 		return hiddenScores{}, err
 	}
 	if out.authors, err = loadHiddenAuthors(ctx, tx, sc); err != nil {
 		return hiddenScores{}, err
 	}
-	out.conversations, err = loadHiddenConversations(ctx, tx, sc, environmentID, rows)
+	out.conversations, err = loadHiddenConversations(ctx, tx, env, rows)
 	return out, err
 }

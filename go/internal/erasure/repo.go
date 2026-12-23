@@ -168,15 +168,49 @@ func callCancel(ctx context.Context, tx db.TenantTx, scope Scope, userID, cancel
 	return ids, nil
 }
 
-// deleteEndedScores deletes the conversation scores that the cancelled request no longer keeps.
-func deleteEndedScores(ctx context.Context, tx db.TenantTx, scope Scope, environments []string) error {
-	_, err := New(db.Q(tx)).DeleteEndedConversationScores(ctx, DeleteEndedConversationScoresParams{
+// lockErasures serializes the requests, cancellations and closings of a project until the transaction ends.
+func lockErasures(ctx context.Context, tx db.TenantTx, projectID string) error {
+	if err := New(db.Q(tx)).LockProjectErasures(ctx, projectID); err != nil {
+		return fmt.Errorf("lock the erasures of the project: %w", err)
+	}
+	return nil
+}
+
+// readEndedConversations returns, by environment, the scored conversations that have no span left.
+func readEndedConversations(ctx context.Context, tx db.TenantTx, scope Scope, environments []string) (map[string][]string, error) {
+	rows, err := New(db.Q(tx)).ListEndedConversations(ctx, ListEndedConversationsParams{
 		TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentIds: environments,
 	})
 	if err != nil {
-		return fmt.Errorf("delete the scores of ended conversations: %w", err)
+		return nil, fmt.Errorf("list the ended conversations: %w", err)
 	}
-	return nil
+	out := map[string][]string{}
+	for _, r := range rows {
+		out[r.EnvironmentID] = append(out[r.EnvironmentID], r.ConversationRef)
+	}
+	return out, nil
+}
+
+// readCancellableTraces returns the hidden traces of the environment that a cancellation would bring back.
+func readCancellableTraces(ctx context.Context, tx db.TenantTx, scope Scope, environmentID string) ([]string, error) {
+	ids, err := New(db.Q(tx)).ListCancellableTraces(ctx, ListCancellableTracesParams{
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the cancellable traces: %w", err)
+	}
+	return ids, nil
+}
+
+// deleteScoresOf deletes the scores of the conversations and returns how many.
+func deleteScoresOf(ctx context.Context, tx db.TenantTx, scope Scope, environmentID string, refs []string) (int64, error) {
+	n, err := New(db.Q(tx)).DeleteConversationScores(ctx, DeleteConversationScoresParams{
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID, ConversationRefs: refs,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete conversation scores: %w", err)
+	}
+	return n, nil
 }
 
 // due is a request past its grace period.
@@ -208,8 +242,8 @@ func runStep(ctx context.Context, tx db.Unscoped, id string, batch int32) (rows 
 }
 
 // finish closes the request; false when a span arrived since the last step.
-func finish(ctx context.Context, tx db.Unscoped, id string) (bool, error) {
-	done, err := New(db.Q(tx)).FinishErasure(ctx, id)
+func finish(ctx context.Context, tx db.TenantTx, id string, conversationScores int64) (bool, error) {
+	done, err := New(db.Q(tx)).FinishErasure(ctx, FinishErasureParams{ID: id, ConversationScores: conversationScores})
 	if err != nil {
 		return false, fmt.Errorf("finish erasure: %w", err)
 	}

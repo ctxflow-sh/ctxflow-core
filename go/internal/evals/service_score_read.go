@@ -222,14 +222,14 @@ func (s *Service) describeTraces(ctx context.Context, r environmentRead, scores 
 	return nil
 }
 
-// readKeys reads the keys of one row more than the page, newest first. Scores created before the ledger retention of
-// the environment are not read.
+// readKeys reads the keys of one row more than the page, newest first. The score of a trace is read from the ledger
+// retention of the environment; the score of a conversation while the conversation has a turn, however old it is.
 func readKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRead) ([]pageKey, error) {
 	if q.oneTarget() {
 		return readTargetKeys(ctx, r, q, page)
 	}
 	return currentScoreKeys(ctx, r.tx, ListCurrentScoreKeysParams{
-		TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: r.env.RaiseToFloor(page.From),
+		TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: page.From, FloorTime: r.env.ReceivedFrom(), Bounded: r.env.Floor != nil,
 		BeforeAt: page.beforeAt, BeforeID: page.beforeID, ConfigID: ptrx.NilIfZero(q.FieldID),
 		Source: ptrx.NilIfZero(q.Source), Author: ptrx.NilIfZero(q.Author), MinValue: q.MinValue, MaxValue: q.MaxValue,
 		PageLimit: wire.Int32(q.Limit + 1), HiddenAuthors: r.hiddenAuthors,
@@ -291,17 +291,16 @@ func (s *Service) ScoreSummary(ctx context.Context, c tenant.Context, projectID,
 		if err != nil {
 			return err
 		}
-		from := r.env.RaiseToFloor(window.From)
 		hidden, err := windowHidden(ctx, r.tx, HiddenWindowConversationsParams{
 			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID,
-			FromTime: from, ToTime: window.To,
+			FromTime: window.From, ToTime: window.To, FloorTime: r.env.ReceivedFrom(),
 		})
 		if err != nil {
 			return err
 		}
 		rows, err := readDays(ctx, r.tx, ScoreDaysParams{
 			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID,
-			FromTime: from, ToTime: window.To, HiddenAuthors: r.hiddenAuthors, HiddenConversations: hidden,
+			FromTime: window.From, ToTime: window.To, FloorTime: r.env.ReceivedFrom(), HiddenAuthors: r.hiddenAuthors, HiddenConversations: hidden,
 		})
 		if err != nil {
 			return err

@@ -48,35 +48,26 @@ func (q *Queries) CancelErasure(ctx context.Context, arg CancelErasureParams) ([
 	return items, nil
 }
 
-const deleteEndedConversationScores = `-- name: DeleteEndedConversationScores :execrows
-WITH scored AS (
-    SELECT DISTINCT c.environment_id, c.conversation_ref FROM score c
-    WHERE c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = ANY($3::text[])
-      AND c.conversation_ref IS NOT NULL
-), ended AS MATERIALIZED (
-    SELECT d.environment_id, d.conversation_ref FROM scored d
-    WHERE NOT EXISTS (SELECT 1 FROM span p
-                       WHERE p.tenant_id = $1 AND p.project_id = $2
-                         AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref)
-      AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
-                       WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = d.environment_id)
-)
-DELETE FROM score s USING ended
-WHERE s.tenant_id = $1 AND s.project_id = $2
-  AND s.environment_id = ended.environment_id AND s.conversation_ref = ended.conversation_ref
+const deleteConversationScores = `-- name: DeleteConversationScores :execrows
+DELETE FROM score s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.conversation_ref = ANY($4::text[])
 `
 
-type DeleteEndedConversationScoresParams struct {
-	TenantID       string
-	ProjectID      string
-	EnvironmentIds []string
+type DeleteConversationScoresParams struct {
+	TenantID         string
+	ProjectID        string
+	EnvironmentID    string
+	ConversationRefs []string
 }
 
-// Deletes the scores of the conversations of the environments that have no span left, unless a trace of the environment
-// is still pending erasure. A cancelled request brought its spans back: a conversation that still has none was emptied
-// by an erasure that ran while this one hid turns of the environment.
-func (q *Queries) DeleteEndedConversationScores(ctx context.Context, arg DeleteEndedConversationScoresParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteEndedConversationScores, arg.TenantID, arg.ProjectID, arg.EnvironmentIds)
+func (q *Queries) DeleteConversationScores(ctx context.Context, arg DeleteConversationScoresParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteConversationScores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ConversationRefs,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -123,12 +114,18 @@ func (q *Queries) FindProject(ctx context.Context, arg FindProjectParams) (strin
 }
 
 const finishErasure = `-- name: FinishErasure :one
-SELECT ctxflow_erasure_finish($1::text)::boolean AS done
+SELECT ctxflow_erasure_finish($1::text, $2::bigint)::boolean AS done
 `
 
-// Closes the request. False: a span arrived since the last step.
-func (q *Queries) FinishErasure(ctx context.Context, id string) (bool, error) {
-	row := q.db.QueryRow(ctx, finishErasure, id)
+type FinishErasureParams struct {
+	ID                 string
+	ConversationScores int64
+}
+
+// Closes the request, adding to its counts the conversation scores deleted with it. False: a span arrived since the last
+// step.
+func (q *Queries) FinishErasure(ctx context.Context, arg FinishErasureParams) (bool, error) {
+	row := q.db.QueryRow(ctx, finishErasure, arg.ID, arg.ConversationScores)
 	var done bool
 	err := row.Scan(&done)
 	return done, err
@@ -235,6 +232,44 @@ func (q *Queries) FoundTracesPending(ctx context.Context, arg FoundTracesPending
 	return items, nil
 }
 
+const listCancellableTraces = `-- name: ListCancellableTraces :many
+SELECT t.trace_id
+FROM end_user_erasure x
+JOIN end_user_erasure_trace t ON t.erasure_id = x.id
+WHERE x.tenant_id = $1 AND x.project_id = $2 AND x.status = 'pending'
+  AND NOT coalesce(x.counts ? 'scanned', false) AND x.requested_at > clock_timestamp() - ctxflow_purge_grace()
+  AND t.environment_id = $3
+ORDER BY t.trace_id
+`
+
+type ListCancellableTracesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+}
+
+// The traces of the environment that a request still hides and that its cancellation would bring back: pending, inside
+// the grace period and not started by the sweep.
+func (q *Queries) ListCancellableTraces(ctx context.Context, arg ListCancellableTracesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listCancellableTraces, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var trace_id string
+		if err := rows.Scan(&trace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, trace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDueErasures = `-- name: ListDueErasures :many
 SELECT id::text AS id, tenant_id::text AS tenant_id, project_id::text AS project_id FROM ctxflow_erasure_due($1::integer)
 `
@@ -256,6 +291,50 @@ func (q *Queries) ListDueErasures(ctx context.Context, maxRows int32) ([]ListDue
 	for rows.Next() {
 		var i ListDueErasuresRow
 		if err := rows.Scan(&i.ID, &i.TenantID, &i.ProjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEndedConversations = `-- name: ListEndedConversations :many
+WITH scored AS (
+    SELECT DISTINCT c.environment_id, c.conversation_ref FROM score c
+    WHERE c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = ANY($3::text[])
+      AND c.conversation_ref IS NOT NULL
+)
+SELECT d.environment_id, d.conversation_ref::text AS conversation_ref FROM scored d
+WHERE NOT EXISTS (SELECT 1 FROM span p
+                   WHERE p.tenant_id = $1 AND p.project_id = $2
+                     AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref)
+`
+
+type ListEndedConversationsParams struct {
+	TenantID       string
+	ProjectID      string
+	EnvironmentIds []string
+}
+
+type ListEndedConversationsRow struct {
+	EnvironmentID   string
+	ConversationRef string
+}
+
+// The scored conversations of the environments that have no span left.
+func (q *Queries) ListEndedConversations(ctx context.Context, arg ListEndedConversationsParams) ([]ListEndedConversationsRow, error) {
+	rows, err := q.db.Query(ctx, listEndedConversations, arg.TenantID, arg.ProjectID, arg.EnvironmentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEndedConversationsRow
+	for rows.Next() {
+		var i ListEndedConversationsRow
+		if err := rows.Scan(&i.EnvironmentID, &i.ConversationRef); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -341,6 +420,17 @@ func (q *Queries) ListPending(ctx context.Context, arg ListPendingParams) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockProjectErasures = `-- name: LockProjectErasures :exec
+SELECT pg_advisory_xact_lock(hashtextextended('ctxflow:erasure:' || $1::text, 0))
+`
+
+// Held until the transaction ends: requests, cancellations and closings of one project go one after the other. It is
+// taken before any row lock, and blocks neither the ingest nor the writers of scores.
+func (q *Queries) LockProjectErasures(ctx context.Context, projectID string) error {
+	_, err := q.db.Exec(ctx, lockProjectErasures, projectID)
+	return err
 }
 
 const pendingOf = `-- name: PendingOf :one

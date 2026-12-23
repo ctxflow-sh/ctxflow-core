@@ -22,7 +22,7 @@ func (s *Service) Scores(ctx context.Context, c tenant.Context, projectID, envir
 		if err != nil {
 			return err
 		}
-		hidden, err := loadHiddenScores(ctx, tx, sc, environmentID, rows)
+		hidden, err := loadHiddenScores(ctx, tx, sc, env, rows)
 		if err != nil {
 			return err
 		}

@@ -148,17 +148,21 @@ CROSS JOIN LATERAL (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
             AND e.trace_id = sc.trace_id)
-      -- The spans of a pending erasure are gone: a conversation with none left is hidden. With no trace pending in the
-      -- environment (the usual case) no span is read.
-      AND (sc.trace_id IS NOT NULL
-           OR NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
-                           WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id)
-           OR EXISTS (SELECT 1 FROM span p
-                       WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
-                         AND p.environment_id = @environment_id AND p.conversation_ref = sc.conversation_ref
-                         AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
-                                          WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id
-                                            AND h.environment_id = @environment_id AND h.trace_id = p.trace_id)))
+      -- A score of a trace shows from the retention floor. One of a conversation shows while the conversation has a turn,
+      -- however old the score is: with no floor and no trace pending erasure in the environment (the usual case) it
+      -- always has one, and no span is read.
+      AND (CASE WHEN sc.trace_id IS NOT NULL THEN sc.created_at >= @floor_time
+           ELSE (NOT @bounded::boolean
+                 AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                                  WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id))
+             OR EXISTS (SELECT 1 FROM span p
+                         WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
+                           AND p.environment_id = @environment_id AND p.conversation_ref = sc.conversation_ref
+                           AND p.received_at >= @floor_time
+                           AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                                            WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id
+                                              AND h.environment_id = @environment_id AND h.trace_id = p.trace_id))
+           END)
     ORDER BY sc.created_at DESC, sc.id DESC
     LIMIT @page_limit::int
 ) s
@@ -204,47 +208,66 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = ANY(@ids::uui
 ORDER BY created_at DESC, id DESC;
 
 -- name: HiddenWindowConversations :many
--- Of the conversations with a current score created in the window, the ones that a pending erasure hides: they have no
--- span outside the pending traces. With no trace pending in the environment nothing is read.
-WITH scored AS (
-    SELECT DISTINCT sc.conversation_ref AS ref FROM score sc
+-- The conversations whose scores the summary of a window takes away: they have no turn to show. They are looked for
+-- among the ones a retention or a pending erasure can have emptied, not among all the conversations of the window: those
+-- with a span below the retention floor (span_received_idx), and, with a trace pending erasure in the environment, those
+-- with a current score created in the window (their spans are gone). With neither nothing is read.
+WITH candidates AS (
+    SELECT sc.conversation_ref AS ref FROM score sc
     WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
       AND sc.conversation_ref IS NOT NULL AND sc.superseded_at IS NULL
       AND sc.created_at >= @from_time AND sc.created_at < @to_time
       AND EXISTS (SELECT 1 FROM end_user_erasure_trace h
                    WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id)
+    UNION
+    SELECT o.conversation_ref FROM span o
+    WHERE o.tenant_id = @tenant_id AND o.project_id = @project_id AND o.environment_id = @environment_id
+      AND o.received_at < @floor_time AND o.conversation_ref IS NOT NULL
 )
-SELECT scored.ref::text AS ref FROM scored
+SELECT candidates.ref::text AS ref FROM candidates
 WHERE NOT EXISTS (SELECT 1 FROM span p
                    WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
-                     AND p.environment_id = @environment_id AND p.conversation_ref = scored.ref
+                     AND p.environment_id = @environment_id AND p.conversation_ref = candidates.ref
+                     AND p.received_at >= @floor_time
                      AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
                                       WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id
                                         AND h.environment_id = @environment_id AND h.trace_id = p.trace_id));
 
 -- name: ScoreDays :many
 -- Count and sum of the current scores per field, source and UTC day. Each field reads its own range of
--- score_config_created_idx, index only.
+-- score_config_created_idx, index only. The scores of the hidden conversations are read apart, from
+-- score_conversation_uq, and taken away: the index of the range does not say the conversation of a score.
 SELECT c.id AS config_id, d.source, to_char(d.day, 'YYYY-MM-DD') AS day, d.scores, d.valued, d.total
 FROM score_config c
 CROSS JOIN LATERAL (
-    SELECT sc.source, (sc.created_at AT TIME ZONE 'UTC')::date AS day, count(*) AS scores,
-           count(sc.value_num) AS valued, coalesce(sum(sc.value_num), 0)::float8 AS total
-    FROM score sc
-    WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
-      AND sc.config_id = c.id AND sc.superseded_at IS NULL
-      AND sc.created_at >= @from_time AND sc.created_at < @to_time
-      -- No pending erasure (the usual case) folds this away, and the read stays index only: author_key is not in it.
-      AND (cardinality(@hidden_authors::text[]) = 0
-           OR NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[])))
-      AND NOT EXISTS (
-          SELECT 1 FROM end_user_erasure_trace e
-          WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
-            AND e.trace_id = sc.trace_id)
-      -- With no hidden conversation (the usual case) this folds away too.
-      AND (cardinality(@hidden_conversations::text[]) = 0 OR sc.trace_id IS NOT NULL
-           OR NOT (sc.conversation_ref = ANY (@hidden_conversations::text[])))
+    SELECT x.source, x.day, sum(x.sign)::bigint AS scores,
+           coalesce(sum(x.sign) FILTER (WHERE x.value_num IS NOT NULL), 0)::bigint AS valued,
+           coalesce(sum(x.sign * x.value_num), 0)::float8 AS total
+    FROM (
+        SELECT sc.source, (sc.created_at AT TIME ZONE 'UTC')::date AS day, sc.value_num, 1 AS sign
+        FROM score sc
+        WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
+          AND sc.config_id = c.id AND sc.superseded_at IS NULL
+          AND sc.created_at >= @from_time AND sc.created_at < @to_time
+          -- A score of a trace shows from the retention floor, one of a conversation while the conversation has a turn.
+          AND (sc.trace_id IS NULL OR sc.created_at >= @floor_time)
+          -- No pending erasure (the usual case) folds this away, and the read stays index only: author_key is not in it.
+          AND (cardinality(@hidden_authors::text[]) = 0
+               OR NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[])))
+          AND NOT EXISTS (
+              SELECT 1 FROM end_user_erasure_trace e
+              WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
+                AND e.trace_id = sc.trace_id)
+        UNION ALL
+        SELECT g.source, (g.created_at AT TIME ZONE 'UTC')::date AS day, g.value_num, -1 AS sign
+        FROM score g
+        WHERE g.tenant_id = @tenant_id AND g.project_id = @project_id AND g.environment_id = @environment_id
+          AND g.conversation_ref = ANY (@hidden_conversations::text[]) AND g.config_id = c.id AND g.superseded_at IS NULL
+          AND g.created_at >= @from_time AND g.created_at < @to_time
+          AND NOT (g.source IN ('end_user', 'api') AND g.author_key = ANY (@hidden_authors::text[]))
+    ) AS x
     GROUP BY 1, 2
+    HAVING sum(x.sign) > 0
 ) d
 WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id
 ORDER BY c.position, c.created_at, c.id, d.source, d.day;

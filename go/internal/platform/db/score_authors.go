@@ -46,26 +46,27 @@ func HiddenScoreAuthors(ctx context.Context, tx TenantTx, tenantID, projectID st
 	return append(HiddenAuthors{}, authors...), nil
 }
 
-// Of the conversations given, the ones that a pending erasure hides: its spans are gone, so a conversation is hidden
-// when a trace of the environment is pending and the conversation has no span outside the pending traces. Each ref
-// probes span_conversation_ref_idx; with no trace pending no ref does.
+// Of the conversations given, the ones with no turn to show: no span received at or after the retention floor outside
+// the traces pending erasure. Each ref probes span_conversation_ref_idx; with no floor and no trace pending no ref does.
 const hiddenConversationsSQL = `select r.ref
 from unnest($4::text[]) as r(ref)
-where exists (select 1 from end_user_erasure_trace h
-              where h.tenant_id = $1 and h.project_id = $2 and h.environment_id = $3)
+where ($5::boolean or exists (select 1 from end_user_erasure_trace h
+                              where h.tenant_id = $1 and h.project_id = $2 and h.environment_id = $3))
   and not exists (
       select 1 from span s
       where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3 and s.conversation_ref = r.ref
+        and s.received_at >= $6
         and not exists (select 1 from end_user_erasure_trace h
                         where h.tenant_id = $1 and h.project_id = $2 and h.environment_id = $3 and h.trace_id = s.trace_id))`
 
-// HiddenScoreConversations returns the refs among refs of the hidden conversations of the environment. The transaction
-// is in the project.
-func HiddenScoreConversations(ctx context.Context, tx TenantTx, tenantID, projectID, environmentID string, refs []string) ([]string, error) {
+// HiddenScoreConversations returns the refs among refs of the conversations of the environment whose scores do not show,
+// because retention or a pending erasure left them with no turn. The transaction is in the project.
+func HiddenScoreConversations(ctx context.Context, tx TenantTx, env Environment, refs []string) ([]string, error) {
 	if len(refs) == 0 {
 		return nil, nil
 	}
-	rows, err := Q(tx).Query(ctx, hiddenConversationsSQL, tenantID, projectID, environmentID, refs)
+	rows, err := Q(tx).Query(ctx, hiddenConversationsSQL,
+		env.TenantID, env.ProjectID, env.EnvironmentID, refs, env.Floor != nil, env.ReceivedFrom())
 	if err != nil {
 		return nil, fmt.Errorf("db: hidden conversations: %w", err)
 	}

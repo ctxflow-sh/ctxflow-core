@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
@@ -40,6 +42,8 @@ var ErrNoLabeler = errors.New("erasure: the search needs a turn labeler")
 // Reprojector projects the span events of traces again, in the transaction of the caller (a cancel brings the data back).
 type Reprojector interface {
 	Reproject(ctx context.Context, tx db.TenantTx, c ledger.Context, traceIDs []string) error
+	// ConversationRefs returns the refs among wanted that the traces have in the ledger.
+	ConversationRefs(ctx context.Context, tx db.TenantTx, c ledger.Context, traceIDs, wanted []string) ([]string, error)
 }
 
 // TurnLabeler resolves, for traces of one environment, who owns each turn: the latest version of every span of each
@@ -169,6 +173,9 @@ func (s *Service) Request(ctx context.Context, scope Scope, userID, requestedBy 
 	var environments []string
 	var requestedAt time.Time
 	err := s.inProject(ctx, scope, false, func(ctx context.Context, tx db.TenantTx) (err error) {
+		if err := lockErasures(ctx, tx, scope.ProjectID); err != nil {
+			return err
+		}
 		environments, requestedAt, err = callRequest(ctx, tx, scope, userID, requestedBy)
 		return err
 	})
@@ -185,6 +192,9 @@ func (s *Service) Request(ctx context.Context, scope Scope, userID, requestedBy 
 func (s *Service) Cancel(ctx context.Context, scope Scope, userID, cancelledBy string) (Result, error) {
 	var environments []string
 	err := s.inProject(ctx, scope, false, func(ctx context.Context, tx db.TenantTx) error {
+		if err := lockErasures(ctx, tx, scope.ProjectID); err != nil {
+			return err
+		}
 		pending, err := readPending(ctx, tx, scope, userID)
 		if err != nil {
 			return err
@@ -215,7 +225,69 @@ func (s *Service) restore(ctx context.Context, tx db.TenantTx, scope Scope, envi
 			return fmt.Errorf("project the traces again: %w", err)
 		}
 	}
-	return deleteEndedScores(ctx, tx, scope, environments)
+	_, err := s.deleteEndedScores(ctx, tx, scope, environments)
+	return err
+}
+
+// deleteEndedScores deletes the scores of the conversations of the environments that have no turn left, and returns how
+// many. A conversation with turns that a cancellable request hides keeps them: its cancellation brings the turns back.
+// The spans of those turns are gone, so they are read from the ledger. The transaction holds the lock of the erasures.
+func (s *Service) deleteEndedScores(ctx context.Context, tx db.TenantTx, scope Scope, environments []string) (int64, error) {
+	ended, err := readEndedConversations(ctx, tx, scope, environments)
+	if err != nil {
+		return 0, err
+	}
+	var deleted int64
+	for environmentID, refs := range ended {
+		traces, err := readCancellableTraces(ctx, tx, scope, environmentID)
+		if err != nil {
+			return 0, err
+		}
+		held, err := s.projector.ConversationRefs(ctx, tx, chainOf(scope, environmentID), traces, refs)
+		if err != nil {
+			return 0, fmt.Errorf("read the hidden conversations from the ledger: %w", err)
+		}
+		n, err := deleteScoresOf(ctx, tx, scope, environmentID, slices.DeleteFunc(refs, func(ref string) bool {
+			return slices.Contains(held, ref)
+		}))
+		if err != nil {
+			return 0, err
+		}
+		deleted += n
+	}
+	return deleted, nil
+}
+
+// errStillLeft rolls a closing back: something arrived since the last step.
+var errStillLeft = errors.New("erasure: something is left")
+
+// closeOne closes an erasure whose steps are over, and in the same transaction deletes the scores of the conversations
+// it left with no turn. False when a span arrived since the last step.
+func (s *Service) closeOne(ctx context.Context, pending due) (bool, error) {
+	scope := Scope{TenantID: pending.tenantID, ProjectID: pending.projectID}
+	err := db.WithTenant(ctx, s.pool, scope.TenantID, db.Options{ProjectID: scope.ProjectID},
+		func(ctx context.Context, tx db.TenantTx) error {
+			if err := lockErasures(ctx, tx, scope.ProjectID); err != nil {
+				return err
+			}
+			traces, err := readErasureTraces(ctx, tx, pending.id)
+			if err != nil {
+				return err
+			}
+			deleted, err := s.deleteEndedScores(ctx, tx, scope, slices.Sorted(maps.Keys(traces)))
+			if err != nil {
+				return err
+			}
+			done, err := finish(ctx, tx, pending.id, deleted)
+			if err == nil && !done {
+				return errStillLeft
+			}
+			return err
+		})
+	if errors.Is(err, errStillLeft) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // SweepResult is what one erasure sweep run did (the same counters as the purge sweep).
@@ -272,11 +344,7 @@ func (s *Service) eraseOne(ctx context.Context, pending due, res *SweepResult) e
 	if !complete {
 		return nil
 	}
-	var done bool
-	err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
-		done, err = finish(ctx, tx, pending.id)
-		return err
-	})
+	done, err := s.closeOne(ctx, pending)
 	if err != nil {
 		return err
 	}

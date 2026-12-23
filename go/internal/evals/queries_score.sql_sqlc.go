@@ -100,18 +100,23 @@ func (q *Queries) DeleteSupersededScores(ctx context.Context, arg DeleteSupersed
 }
 
 const hiddenWindowConversations = `-- name: HiddenWindowConversations :many
-WITH scored AS (
-    SELECT DISTINCT sc.conversation_ref AS ref FROM score sc
+WITH candidates AS (
+    SELECT sc.conversation_ref AS ref FROM score sc
     WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
       AND sc.conversation_ref IS NOT NULL AND sc.superseded_at IS NULL
-      AND sc.created_at >= $4 AND sc.created_at < $5
+      AND sc.created_at >= $5 AND sc.created_at < $6
       AND EXISTS (SELECT 1 FROM end_user_erasure_trace h
                    WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3)
+    UNION
+    SELECT o.conversation_ref FROM span o
+    WHERE o.tenant_id = $1 AND o.project_id = $2 AND o.environment_id = $3
+      AND o.received_at < $4 AND o.conversation_ref IS NOT NULL
 )
-SELECT scored.ref::text AS ref FROM scored
+SELECT candidates.ref::text AS ref FROM candidates
 WHERE NOT EXISTS (SELECT 1 FROM span p
                    WHERE p.tenant_id = $1 AND p.project_id = $2
-                     AND p.environment_id = $3 AND p.conversation_ref = scored.ref
+                     AND p.environment_id = $3 AND p.conversation_ref = candidates.ref
+                     AND p.received_at >= $4
                      AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
                                       WHERE h.tenant_id = $1 AND h.project_id = $2
                                         AND h.environment_id = $3 AND h.trace_id = p.trace_id))
@@ -121,17 +126,21 @@ type HiddenWindowConversationsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorTime     time.Time
 	FromTime      time.Time
 	ToTime        time.Time
 }
 
-// Of the conversations with a current score created in the window, the ones that a pending erasure hides: they have no
-// span outside the pending traces. With no trace pending in the environment nothing is read.
+// The conversations whose scores the summary of a window takes away: they have no turn to show. They are looked for
+// among the ones a retention or a pending erasure can have emptied, not among all the conversations of the window: those
+// with a span below the retention floor (span_received_idx), and, with a trace pending erasure in the environment, those
+// with a current score created in the window (their spans are gone). With neither nothing is read.
 func (q *Queries) HiddenWindowConversations(ctx context.Context, arg HiddenWindowConversationsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, hiddenWindowConversations,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorTime,
 		arg.FromTime,
 		arg.ToTime,
 	)
@@ -235,24 +244,28 @@ CROSS JOIN LATERAL (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
             AND e.trace_id = sc.trace_id)
-      -- The spans of a pending erasure are gone: a conversation with none left is hidden. With no trace pending in the
-      -- environment (the usual case) no span is read.
-      AND (sc.trace_id IS NOT NULL
-           OR NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
-                           WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3)
-           OR EXISTS (SELECT 1 FROM span p
-                       WHERE p.tenant_id = $1 AND p.project_id = $2
-                         AND p.environment_id = $3 AND p.conversation_ref = sc.conversation_ref
-                         AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
-                                          WHERE h.tenant_id = $1 AND h.project_id = $2
-                                            AND h.environment_id = $3 AND h.trace_id = p.trace_id)))
+      -- A score of a trace shows from the retention floor. One of a conversation shows while the conversation has a turn,
+      -- however old the score is: with no floor and no trace pending erasure in the environment (the usual case) it
+      -- always has one, and no span is read.
+      AND (CASE WHEN sc.trace_id IS NOT NULL THEN sc.created_at >= $12
+           ELSE (NOT $13::boolean
+                 AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                                  WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3))
+             OR EXISTS (SELECT 1 FROM span p
+                         WHERE p.tenant_id = $1 AND p.project_id = $2
+                           AND p.environment_id = $3 AND p.conversation_ref = sc.conversation_ref
+                           AND p.received_at >= $12
+                           AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
+                                            WHERE h.tenant_id = $1 AND h.project_id = $2
+                                              AND h.environment_id = $3 AND h.trace_id = p.trace_id))
+           END)
     ORDER BY sc.created_at DESC, sc.id DESC
-    LIMIT $12::int
+    LIMIT $14::int
 ) s
 WHERE c.tenant_id = $1 AND c.project_id = $2
-  AND ($13::text IS NULL OR c.id = $13::text)
+  AND ($15::text IS NULL OR c.id = $15::text)
 ORDER BY s.created_at DESC, s.id DESC
-LIMIT $12::int
+LIMIT $14::int
 `
 
 type ListCurrentScoreKeysParams struct {
@@ -267,6 +280,8 @@ type ListCurrentScoreKeysParams struct {
 	MinValue      *float64
 	MaxValue      *float64
 	HiddenAuthors []string
+	FloorTime     time.Time
+	Bounded       bool
 	PageLimit     int32
 	ConfigID      *string
 }
@@ -293,6 +308,8 @@ func (q *Queries) ListCurrentScoreKeys(ctx context.Context, arg ListCurrentScore
 		arg.MinValue,
 		arg.MaxValue,
 		arg.HiddenAuthors,
+		arg.FloorTime,
+		arg.Bounded,
 		arg.PageLimit,
 		arg.ConfigID,
 	)
@@ -506,23 +523,34 @@ const scoreDays = `-- name: ScoreDays :many
 SELECT c.id AS config_id, d.source, to_char(d.day, 'YYYY-MM-DD') AS day, d.scores, d.valued, d.total
 FROM score_config c
 CROSS JOIN LATERAL (
-    SELECT sc.source, (sc.created_at AT TIME ZONE 'UTC')::date AS day, count(*) AS scores,
-           count(sc.value_num) AS valued, coalesce(sum(sc.value_num), 0)::float8 AS total
-    FROM score sc
-    WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
-      AND sc.config_id = c.id AND sc.superseded_at IS NULL
-      AND sc.created_at >= $4 AND sc.created_at < $5
-      -- No pending erasure (the usual case) folds this away, and the read stays index only: author_key is not in it.
-      AND (cardinality($6::text[]) = 0
-           OR NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($6::text[])))
-      AND NOT EXISTS (
-          SELECT 1 FROM end_user_erasure_trace e
-          WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
-            AND e.trace_id = sc.trace_id)
-      -- With no hidden conversation (the usual case) this folds away too.
-      AND (cardinality($7::text[]) = 0 OR sc.trace_id IS NOT NULL
-           OR NOT (sc.conversation_ref = ANY ($7::text[])))
+    SELECT x.source, x.day, sum(x.sign)::bigint AS scores,
+           coalesce(sum(x.sign) FILTER (WHERE x.value_num IS NOT NULL), 0)::bigint AS valued,
+           coalesce(sum(x.sign * x.value_num), 0)::float8 AS total
+    FROM (
+        SELECT sc.source, (sc.created_at AT TIME ZONE 'UTC')::date AS day, sc.value_num, 1 AS sign
+        FROM score sc
+        WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
+          AND sc.config_id = c.id AND sc.superseded_at IS NULL
+          AND sc.created_at >= $4 AND sc.created_at < $5
+          -- A score of a trace shows from the retention floor, one of a conversation while the conversation has a turn.
+          AND (sc.trace_id IS NULL OR sc.created_at >= $6)
+          -- No pending erasure (the usual case) folds this away, and the read stays index only: author_key is not in it.
+          AND (cardinality($7::text[]) = 0
+               OR NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($7::text[])))
+          AND NOT EXISTS (
+              SELECT 1 FROM end_user_erasure_trace e
+              WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
+                AND e.trace_id = sc.trace_id)
+        UNION ALL
+        SELECT g.source, (g.created_at AT TIME ZONE 'UTC')::date AS day, g.value_num, -1 AS sign
+        FROM score g
+        WHERE g.tenant_id = $1 AND g.project_id = $2 AND g.environment_id = $3
+          AND g.conversation_ref = ANY ($8::text[]) AND g.config_id = c.id AND g.superseded_at IS NULL
+          AND g.created_at >= $4 AND g.created_at < $5
+          AND NOT (g.source IN ('end_user', 'api') AND g.author_key = ANY ($7::text[]))
+    ) AS x
     GROUP BY 1, 2
+    HAVING sum(x.sign) > 0
 ) d
 WHERE c.tenant_id = $1 AND c.project_id = $2
 ORDER BY c.position, c.created_at, c.id, d.source, d.day
@@ -534,6 +562,7 @@ type ScoreDaysParams struct {
 	EnvironmentID       string
 	FromTime            time.Time
 	ToTime              time.Time
+	FloorTime           time.Time
 	HiddenAuthors       []string
 	HiddenConversations []string
 }
@@ -548,7 +577,8 @@ type ScoreDaysRow struct {
 }
 
 // Count and sum of the current scores per field, source and UTC day. Each field reads its own range of
-// score_config_created_idx, index only.
+// score_config_created_idx, index only. The scores of the hidden conversations are read apart, from
+// score_conversation_uq, and taken away: the index of the range does not say the conversation of a score.
 func (q *Queries) ScoreDays(ctx context.Context, arg ScoreDaysParams) ([]ScoreDaysRow, error) {
 	rows, err := q.db.Query(ctx, scoreDays,
 		arg.TenantID,
@@ -556,6 +586,7 @@ func (q *Queries) ScoreDays(ctx context.Context, arg ScoreDaysParams) ([]ScoreDa
 		arg.EnvironmentID,
 		arg.FromTime,
 		arg.ToTime,
+		arg.FloorTime,
 		arg.HiddenAuthors,
 		arg.HiddenConversations,
 	)

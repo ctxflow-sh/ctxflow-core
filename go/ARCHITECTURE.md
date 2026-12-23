@@ -271,6 +271,8 @@ stores its turns).
 - A change of several items of a queue (a whole conversation) locks the queue `FOR UPDATE`, then its items by id. It
   waits for a deletion, a deletion waits for it, and two people never reserve the same turn.
 - A change of one item locks only that item: it takes nothing that comes before it in the order.
+- The requests, cancellations and closings of the end-user erasures of one project take an advisory lock of the project
+  before any row lock, so they go one after the other. It blocks neither the ingest nor the writers of scores.
 
 ## Account flows (`internal/auth`, `/api/v1/auth/*` and `/api/auth/*`)
 

@@ -68,25 +68,39 @@ SELECT id::text AS id, tenant_id::text AS tenant_id, project_id::text AS project
 SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflow_erasure_step(@id::text, @batch::integer);
 
 -- name: FinishErasure :one
--- Closes the request. False: a span arrived since the last step.
-SELECT ctxflow_erasure_finish(@id::text)::boolean AS done;
+-- Closes the request, adding to its counts the conversation scores deleted with it. False: a span arrived since the last
+-- step.
+SELECT ctxflow_erasure_finish(@id::text, @conversation_scores::bigint)::boolean AS done;
 
--- name: DeleteEndedConversationScores :execrows
--- Deletes the scores of the conversations of the environments that have no span left, unless a trace of the environment
--- is still pending erasure. A cancelled request brought its spans back: a conversation that still has none was emptied
--- by an erasure that ran while this one hid turns of the environment.
+-- name: LockProjectErasures :exec
+-- Held until the transaction ends: requests, cancellations and closings of one project go one after the other. It is
+-- taken before any row lock, and blocks neither the ingest nor the writers of scores.
+SELECT pg_advisory_xact_lock(hashtextextended('ctxflow:erasure:' || @project_id::text, 0));
+
+-- name: ListEndedConversations :many
+-- The scored conversations of the environments that have no span left.
 WITH scored AS (
     SELECT DISTINCT c.environment_id, c.conversation_ref FROM score c
     WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = ANY(@environment_ids::text[])
       AND c.conversation_ref IS NOT NULL
-), ended AS MATERIALIZED (
-    SELECT d.environment_id, d.conversation_ref FROM scored d
-    WHERE NOT EXISTS (SELECT 1 FROM span p
-                       WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
-                         AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref)
-      AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
-                       WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = d.environment_id)
 )
-DELETE FROM score s USING ended
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id
-  AND s.environment_id = ended.environment_id AND s.conversation_ref = ended.conversation_ref;
+SELECT d.environment_id, d.conversation_ref::text AS conversation_ref FROM scored d
+WHERE NOT EXISTS (SELECT 1 FROM span p
+                   WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
+                     AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref);
+
+-- name: ListCancellableTraces :many
+-- The traces of the environment that a request still hides and that its cancellation would bring back: pending, inside
+-- the grace period and not started by the sweep.
+SELECT t.trace_id
+FROM end_user_erasure x
+JOIN end_user_erasure_trace t ON t.erasure_id = x.id
+WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.status = 'pending'
+  AND NOT coalesce(x.counts ? 'scanned', false) AND x.requested_at > clock_timestamp() - ctxflow_purge_grace()
+  AND t.environment_id = @environment_id
+ORDER BY t.trace_id;
+
+-- name: DeleteConversationScores :execrows
+DELETE FROM score s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.conversation_ref = ANY(@conversation_refs::text[]);

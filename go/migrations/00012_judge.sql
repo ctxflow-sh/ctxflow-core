@@ -6,9 +6,8 @@
 -- The deletion functions keep their previous text, with these changes only:
 --
 --   ctxflow_erasure_step    deletes the turns of the traces of the request from the runs
---   ctxflow_erasure_finish  does not close the request while one of them is left, and deletes the scores of the
---                           conversations with no span in its environments, unless a trace of the environment is still
---                           pending erasure (that request, or its cancellation, does it)
+--   ctxflow_erasure_finish  does not close the request while one of them is left, and counts the scores of the
+--                           conversations that the caller deletes with it, in the same transaction
 --   ctxflow_purge_step      has two more tables in its list: evaluator_run_item and evaluator_run. Evaluators and their
 --                           versions have no environment; they go with the row of their project, by its foreign key.
 
@@ -134,15 +133,15 @@ REVOKE INSERT ON TABLE public.evaluator FROM ctxflow_purger;
 GRANT CREATE ON SCHEMA public TO ctxflow_purger;
 SET LOCAL ROLE ctxflow_purger;
 
-CREATE OR REPLACE FUNCTION public.ctxflow_erasure_finish(p_id text) RETURNS boolean
+DROP FUNCTION public.ctxflow_erasure_finish(text);
+
+CREATE FUNCTION public.ctxflow_erasure_finish(p_id text, p_conversation_scores bigint DEFAULT 0) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
 DECLARE
   v_x public.end_user_erasure%ROWTYPE;
   v_traces bigint;
-  v_conversation_scores bigint;
-  v_environments text[];
   v_counts jsonb;
 BEGIN
   SELECT * INTO v_x FROM public.end_user_erasure x WHERE x.id = p_id FOR UPDATE;
@@ -196,7 +195,7 @@ BEGIN
     'traces', v_traces,
     'spans', coalesce((v_x.counts ->> 'tombstoned')::bigint, 0),
     'text', coalesce((v_x.counts ->> 'text')::bigint, 0),
-    'scores', coalesce((v_x.counts ->> 'scores')::bigint, 0));
+    'scores', coalesce((v_x.counts ->> 'scores')::bigint, 0) + p_conversation_scores);
   -- The lookup rows of the user and of every user named in the erased traces go too.
   DELETE FROM public.end_user_trace u
     WHERE u.tenant_id = v_x.tenant_id AND u.project_id = v_x.project_id AND u.user_ref = v_x.user_ref;
@@ -204,30 +203,7 @@ BEGIN
     USING public.end_user_erasure_trace t
     WHERE t.erasure_id = p_id AND u.tenant_id = t.tenant_id AND u.project_id = t.project_id
       AND u.environment_id = t.environment_id AND u.trace_id = t.trace_id;
-  SELECT coalesce(array_agg(DISTINCT t.environment_id), '{}') INTO v_environments
-    FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id;
   DELETE FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id;
-  -- A conversation whose spans are all gone went with this request, or with one that ran while this one hid turns of
-  -- the environment. While another trace of the environment is pending it cannot be told apart from a hidden one.
-  WITH scored AS (
-    SELECT DISTINCT c.environment_id, c.conversation_ref FROM public.score c
-    WHERE c.tenant_id = v_x.tenant_id AND c.project_id = v_x.project_id AND c.environment_id = ANY (v_environments)
-      AND c.conversation_ref IS NOT NULL
-  ), ended AS MATERIALIZED (
-    SELECT d.environment_id, d.conversation_ref FROM scored d
-    WHERE NOT EXISTS (SELECT 1 FROM public.span p
-                      WHERE p.tenant_id = v_x.tenant_id AND p.project_id = v_x.project_id
-                        AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref)
-      AND NOT EXISTS (SELECT 1 FROM public.end_user_erasure_trace h
-                      WHERE h.tenant_id = v_x.tenant_id AND h.project_id = v_x.project_id
-                        AND h.environment_id = d.environment_id)
-  ), gone AS (
-    DELETE FROM public.score s USING ended
-    WHERE s.tenant_id = v_x.tenant_id AND s.project_id = v_x.project_id
-      AND s.environment_id = ended.environment_id AND s.conversation_ref = ended.conversation_ref
-    RETURNING 1)
-  SELECT count(*) INTO v_conversation_scores FROM gone;
-  v_counts := jsonb_set(v_counts, '{scores}', to_jsonb((v_counts ->> 'scores')::bigint + v_conversation_scores));
   UPDATE public.end_user_erasure x
     SET status = 'done', user_ref = NULL, done_at = now(), counts = v_counts
     WHERE x.id = p_id;
@@ -239,6 +215,8 @@ BEGIN
   RETURN true;
 END
 $$;
+REVOKE ALL ON FUNCTION public.ctxflow_erasure_finish(text, bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ctxflow_erasure_finish(text, bigint) TO ctxflow_app;
 
 CREATE OR REPLACE FUNCTION public.ctxflow_erasure_step(p_id text, p_batch integer) RETURNS TABLE(rows_done bigint, complete boolean, environment_ids text[])
     LANGUAGE plpgsql SECURITY DEFINER
