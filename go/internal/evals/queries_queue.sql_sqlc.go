@@ -64,7 +64,7 @@ const closeQueueItem = `-- name: CloseQueueItem :one
 UPDATE annotation_queue_item SET status = $1, completed_by = $2::text, completed_at = clock_timestamp(),
     claimed_by = NULL, claimed_until = NULL
 WHERE tenant_id = $3 AND project_id = $4 AND id = $5
-RETURNING id, tenant_id, project_id, environment_id, queue_id, trace_id, status, assigned_to, claimed_by, claimed_until, completed_by, completed_at, created_at
+RETURNING id, tenant_id, project_id, environment_id, queue_id, trace_id, status, claimed_by, claimed_until, completed_by, completed_at, created_at
 `
 
 type CloseQueueItemParams struct {
@@ -92,7 +92,6 @@ func (q *Queries) CloseQueueItem(ctx context.Context, arg CloseQueueItemParams) 
 		&i.QueueID,
 		&i.TraceID,
 		&i.Status,
-		&i.AssignedTo,
 		&i.ClaimedBy,
 		&i.ClaimedUntil,
 		&i.CompletedBy,
@@ -492,7 +491,7 @@ func (q *Queries) ListEnvironmentQueues(ctx context.Context, arg ListEnvironment
 }
 
 const listItemsByIDs = `-- name: ListItemsByIDs :many
-SELECT id, tenant_id, project_id, environment_id, queue_id, trace_id, status, assigned_to, claimed_by, claimed_until, completed_by, completed_at, created_at
+SELECT id, tenant_id, project_id, environment_id, queue_id, trace_id, status, claimed_by, claimed_until, completed_by, completed_at, created_at
 FROM annotation_queue_item
 WHERE tenant_id = $1 AND project_id = $2 AND queue_id = $3 AND id = ANY($4::uuid[])
 `
@@ -526,7 +525,6 @@ func (q *Queries) ListItemsByIDs(ctx context.Context, arg ListItemsByIDsParams) 
 			&i.QueueID,
 			&i.TraceID,
 			&i.Status,
-			&i.AssignedTo,
 			&i.ClaimedBy,
 			&i.ClaimedUntil,
 			&i.CompletedBy,
@@ -695,7 +693,7 @@ func (q *Queries) ListQueueConversations(ctx context.Context, arg ListQueueConve
 }
 
 const listQueueItems = `-- name: ListQueueItems :many
-SELECT i.id, i.tenant_id, i.project_id, i.environment_id, i.queue_id, i.trace_id, i.status, i.assigned_to, i.claimed_by, i.claimed_until, i.completed_by, i.completed_at, i.created_at
+SELECT i.id, i.tenant_id, i.project_id, i.environment_id, i.queue_id, i.trace_id, i.status, i.claimed_by, i.claimed_until, i.completed_by, i.completed_at, i.created_at
 FROM annotation_queue_item i
 WHERE i.tenant_id = $1 AND i.project_id = $2 AND i.environment_id = $3
   AND i.queue_id = $4
@@ -747,7 +745,6 @@ func (q *Queries) ListQueueItems(ctx context.Context, arg ListQueueItemsParams) 
 			&i.QueueID,
 			&i.TraceID,
 			&i.Status,
-			&i.AssignedTo,
 			&i.ClaimedBy,
 			&i.ClaimedUntil,
 			&i.CompletedBy,
@@ -847,7 +844,7 @@ func (q *Queries) ListScoredTraces(ctx context.Context, arg ListScoredTracesPara
 }
 
 const lockQueueItem = `-- name: LockQueueItem :one
-SELECT i.id, i.tenant_id, i.project_id, i.environment_id, i.queue_id, i.trace_id, i.status, i.assigned_to, i.claimed_by, i.claimed_until, i.completed_by, i.completed_at, i.created_at,
+SELECT i.id, i.tenant_id, i.project_id, i.environment_id, i.queue_id, i.trace_id, i.status, i.claimed_by, i.claimed_until, i.completed_by, i.completed_at, i.created_at,
     coalesce(i.status = 'pending' AND i.claimed_by = $1::text AND i.claimed_until > clock_timestamp(), false)::boolean AS held
 FROM annotation_queue_item i
 WHERE i.tenant_id = $2 AND i.project_id = $3 AND i.environment_id = $4
@@ -893,7 +890,6 @@ func (q *Queries) LockQueueItem(ctx context.Context, arg LockQueueItemParams) (L
 		&i.AnnotationQueueItem.QueueID,
 		&i.AnnotationQueueItem.TraceID,
 		&i.AnnotationQueueItem.Status,
-		&i.AnnotationQueueItem.AssignedTo,
 		&i.AnnotationQueueItem.ClaimedBy,
 		&i.AnnotationQueueItem.ClaimedUntil,
 		&i.AnnotationQueueItem.CompletedBy,
@@ -908,24 +904,19 @@ const lockQueueItems = `-- name: LockQueueItems :many
 SELECT i.id, i.trace_id, i.status, i.completed_by,
     coalesce(i.claimed_by = $1::text AND i.claimed_until > clock_timestamp(), false)::boolean AS held,
     coalesce(i.claimed_by <> $1::text AND i.claimed_until > clock_timestamp(), false)::boolean AS taken,
-    (coalesce(i.claimed_until <= clock_timestamp(), true) AND (i.assigned_to IS NULL OR i.assigned_to = $1::text
-        OR NOT EXISTS (
-            SELECT 1 FROM member m
-            WHERE m.organization_id = i.tenant_id AND m.user_id = i.assigned_to
-              AND string_to_array(m.role, ',') && $2::text[])))::boolean AS free
+    coalesce(i.claimed_until <= clock_timestamp(), true)::boolean AS free
 FROM annotation_queue_item i
-WHERE i.tenant_id = $3 AND i.project_id = $4 AND i.queue_id = $5 AND i.id = ANY($6::uuid[])
+WHERE i.tenant_id = $2 AND i.project_id = $3 AND i.queue_id = $4 AND i.id = ANY($5::uuid[])
 ORDER BY i.id
 FOR UPDATE OF i
 `
 
 type LockQueueItemsParams struct {
-	UserID         string
-	AnnotatorRoles []string
-	TenantID       string
-	ProjectID      string
-	QueueID        string
-	Ids            []string
+	UserID    string
+	TenantID  string
+	ProjectID string
+	QueueID   string
+	Ids       []string
 }
 
 type LockQueueItemsRow struct {
@@ -939,11 +930,10 @@ type LockQueueItemsRow struct {
 }
 
 // Items of one queue, locked in id order until the transaction ends. held: the user has the reservation now; taken:
-// another user has it; free: nobody has it and it is not kept for another annotator.
+// another user has it; free: nobody has it.
 func (q *Queries) LockQueueItems(ctx context.Context, arg LockQueueItemsParams) ([]LockQueueItemsRow, error) {
 	rows, err := q.db.Query(ctx, lockQueueItems,
 		arg.UserID,
-		arg.AnnotatorRoles,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.QueueID,
@@ -983,7 +973,7 @@ WITH busy AS MATERIALIZED (
         AND s.trace_id = h.trace_id
     WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3
       AND h.queue_id = $4 AND h.claimed_by <> $5::text AND h.claimed_until > clock_timestamp()
-      AND s.received_at >= $7 AND s.conversation_ref IS NOT NULL
+      AND s.received_at >= $6 AND s.conversation_ref IS NOT NULL
 )
 SELECT i.trace_id
 FROM annotation_queue_item i
@@ -995,31 +985,26 @@ WHERE i.tenant_id = $1 AND i.project_id = $2 AND i.environment_id = $3
         AND e.trace_id = i.trace_id)
   AND (coalesce(i.claimed_by = $5::text AND i.claimed_until > clock_timestamp(), false) OR (
       coalesce(i.claimed_until <= clock_timestamp(), true)
-      AND (i.assigned_to IS NULL OR i.assigned_to = $5::text OR NOT EXISTS (
-          SELECT 1 FROM member m
-          WHERE m.organization_id = $1 AND m.user_id = i.assigned_to
-            AND string_to_array(m.role, ',') && $6::text[]))
       AND EXISTS (
           SELECT 1 FROM span s
           WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-            AND s.trace_id = i.trace_id AND s.received_at >= $7)
+            AND s.trace_id = i.trace_id AND s.received_at >= $6)
       AND NOT EXISTS (
           SELECT 1 FROM span s
           WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
             AND s.trace_id = i.trace_id AND s.conversation_ref IN (SELECT b.conversation_ref FROM busy b))))
 ORDER BY coalesce(i.claimed_by = $5::text AND i.claimed_until > clock_timestamp(), false) DESC,
-    (i.assigned_to IS DISTINCT FROM $5::text), i.created_at, i.id
+    i.created_at, i.id
 LIMIT 1
 `
 
 type PickQueueTurnParams struct {
-	TenantID       string
-	ProjectID      string
-	EnvironmentID  string
-	QueueID        string
-	UserID         string
-	AnnotatorRoles []string
-	ReceivedFrom   time.Time
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	QueueID       string
+	UserID        string
+	ReceivedFrom  time.Time
 }
 
 // The trace of the turn whose conversation the user works next: one they hold, else a free one for them of a
@@ -1032,7 +1017,6 @@ func (q *Queries) PickQueueTurn(ctx context.Context, arg PickQueueTurnParams) (s
 		arg.EnvironmentID,
 		arg.QueueID,
 		arg.UserID,
-		arg.AnnotatorRoles,
 		arg.ReceivedFrom,
 	)
 	var trace_id string

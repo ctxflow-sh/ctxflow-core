@@ -48,8 +48,6 @@ type QueueItemBody struct {
 	// TraceRef opens the trace with getTrace.
 	TraceRef string `json:"traceRef"`
 	Status   string `json:"status" enum:"pending,done,skipped"`
-	// AssignedTo is the user the item is kept for; null for anyone.
-	AssignedTo *string `json:"assignedTo" nullable:"true"`
 	// ClaimedBy and ClaimedUntil are the reservation in force; null when there is none.
 	ClaimedBy    *string `json:"claimedBy" nullable:"true"`
 	ClaimedUntil *string `json:"claimedUntil" format:"date-time" nullable:"true"`
@@ -66,7 +64,7 @@ func toItemBody(environmentID string, v ItemView) QueueItemBody {
 	r := v.Item
 	return QueueItemBody{
 		ID: r.ID, TraceID: r.TraceID, TraceRef: wire.StableRef(environmentID, r.TraceID), Status: r.Status,
-		AssignedTo: r.AssignedTo, ClaimedBy: r.ClaimedBy, ClaimedUntil: wire.ISOPtr(r.ClaimedUntil),
+		ClaimedBy: r.ClaimedBy, ClaimedUntil: wire.ISOPtr(r.ClaimedUntil),
 		CompletedBy: r.CompletedBy, CompletedAt: wire.ISOPtr(r.CompletedAt), CreatedAt: wire.ISO(r.CreatedAt),
 		OtherSources: v.OtherSources,
 	}
@@ -329,9 +327,8 @@ const reservationErrors = " 403 `FORBIDDEN` for a service key. 409 `CONFLICT` wh
 
 func registerQueueWork(a *api.API, s *QueueService) {
 	api.Register(a, queueOperation("takeNextAnnotationQueueItem", http.MethodPost, queueRoute+"/next", "Take the next conversation of a queue",
-		"Reserves for 10 minutes the free turns of one conversation: one with turns assigned to the caller first, then "+
-			"unassigned, oldest first; never one where another person holds a turn. An assignee who can no longer annotate "+
-			"counts as none. A caller who holds one gets it again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` for an archived queue.",
+		"Reserves for 10 minutes the free turns of one conversation, oldest first; never one where another person holds a "+
+			"turn. A caller who holds one gets it again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` for an archived queue.",
 		apierr.Forbidden, apierr.Conflict),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *QueuePath) (*nextOutput, error) {
 			next, err := s.Next(ctx, tenant.From(t), in.ref())

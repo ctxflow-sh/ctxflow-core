@@ -11,7 +11,6 @@ type QueueItem struct {
 	TraceID      string   `json:"traceId"`
 	TraceRef     string   `json:"traceRef"`
 	Status       string   `json:"status"`
-	AssignedTo   *string  `json:"assignedTo"`
 	ClaimedBy    *string  `json:"claimedBy"`
 	ClaimedUntil *string  `json:"claimedUntil"`
 	CompletedBy  *string  `json:"completedBy"`

@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 )
 
 const (
@@ -40,17 +38,6 @@ const (
 )
 
 var traceIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
-
-// annotatorRoles are the organization roles that can annotate.
-func annotatorRoles() []string {
-	var out []string
-	for _, r := range auth.Roles() {
-		if r.Allows(auth.Permissions{"score": {"annotate"}}) {
-			out = append(out, string(r))
-		}
-	}
-	return out
-}
 
 // askedFields are the fields a queue asks for now, in its order: an archived field, one no longer offered to people, or
 // a text field while the project stores no text, is left out.

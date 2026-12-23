@@ -227,7 +227,7 @@ func conversationRows(ctx context.Context, tx db.TenantTx, env db.Environment, q
 func pickTurn(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string) (string, error) {
 	id, err := New(db.Q(tx)).PickQueueTurn(ctx, PickQueueTurnParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, QueueID: queueID, UserID: userID,
-		ReceivedFrom: env.ReceivedFrom(), AnnotatorRoles: annotatorRoles(),
+		ReceivedFrom: env.ReceivedFrom(),
 	})
 	if errors.Is(err, db.ErrNoRows) {
 		return "", nil
@@ -245,7 +245,7 @@ func itemsByID(ctx context.Context, tx db.TenantTx, env db.Environment, queueID 
 
 func lockItems(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string, ids []string) ([]LockQueueItemsRow, error) {
 	rows, err := New(db.Q(tx)).LockQueueItems(ctx, LockQueueItemsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, QueueID: queueID, UserID: userID, Ids: ids, AnnotatorRoles: annotatorRoles(),
+		TenantID: env.TenantID, ProjectID: env.ProjectID, QueueID: queueID, UserID: userID, Ids: ids,
 	})
 	return rows, db.Wrap(err, "lock queue items")
 }

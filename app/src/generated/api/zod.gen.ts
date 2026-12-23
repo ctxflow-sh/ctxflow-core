@@ -2677,7 +2677,6 @@ export const zEvalsQueueBody = z.object({
 });
 
 export const zEvalsQueueItemBody = z.object({
-    assignedTo: z.string().nullable(),
     claimedBy: z.string().nullable(),
     claimedUntil: z.iso.datetime().nullable(),
     completedAt: z.iso.datetime().nullable(),

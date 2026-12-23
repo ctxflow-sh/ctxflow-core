@@ -12180,12 +12180,6 @@
       },
       "EvalsQueueItemBody": {
         "properties": {
-          "assignedTo": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "claimedBy": {
             "type": [
               "string",
@@ -12254,7 +12248,6 @@
           "traceId",
           "traceRef",
           "status",
-          "assignedTo",
           "claimedBy",
           "claimedUntil",
           "completedBy",
@@ -40324,7 +40317,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/next": {
       "post": {
-        "description": "Reserves for 10 minutes the free turns of one conversation: one with turns assigned to the caller first, then unassigned, oldest first; never one where another person holds a turn. An assignee who can no longer annotate counts as none. A caller who holds one gets it again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` for an archived queue.",
+        "description": "Reserves for 10 minutes the free turns of one conversation, oldest first; never one where another person holds a turn. A caller who holds one gets it again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` for an archived queue.",
         "operationId": "takeNextAnnotationQueueItem",
         "parameters": [
           {

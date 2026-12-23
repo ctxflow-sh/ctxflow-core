@@ -28,7 +28,6 @@ CREATE TABLE public.annotation_queue_item (
     queue_id text NOT NULL,
     trace_id text NOT NULL,
     status text DEFAULT 'pending'::text NOT NULL,
-    assigned_to text,
     claimed_by text,
     claimed_until timestamp with time zone,
     completed_by text,

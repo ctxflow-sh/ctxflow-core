@@ -2653,7 +2653,6 @@ export type EvalsQueueCountsBody = {
 };
 
 export type EvalsQueueItemBody = {
-    assignedTo: string | null;
     claimedBy: string | null;
     claimedUntil: string | null;
     completedAt: string | null;

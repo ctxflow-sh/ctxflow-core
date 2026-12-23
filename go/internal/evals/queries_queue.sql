@@ -201,10 +201,6 @@ WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_
         AND e.trace_id = i.trace_id)
   AND (coalesce(i.claimed_by = @user_id::text AND i.claimed_until > clock_timestamp(), false) OR (
       coalesce(i.claimed_until <= clock_timestamp(), true)
-      AND (i.assigned_to IS NULL OR i.assigned_to = @user_id::text OR NOT EXISTS (
-          SELECT 1 FROM member m
-          WHERE m.organization_id = @tenant_id AND m.user_id = i.assigned_to
-            AND string_to_array(m.role, ',') && @annotator_roles::text[]))
       AND EXISTS (
           SELECT 1 FROM span s
           WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
@@ -214,7 +210,7 @@ WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_
           WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
             AND s.trace_id = i.trace_id AND s.conversation_ref IN (SELECT b.conversation_ref FROM busy b))))
 ORDER BY coalesce(i.claimed_by = @user_id::text AND i.claimed_until > clock_timestamp(), false) DESC,
-    (i.assigned_to IS DISTINCT FROM @user_id::text), i.created_at, i.id
+    i.created_at, i.id
 LIMIT 1;
 
 -- name: ListItemsByIDs :many
@@ -224,15 +220,11 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND queue_id = @queue_
 
 -- name: LockQueueItems :many
 -- Items of one queue, locked in id order until the transaction ends. held: the user has the reservation now; taken:
--- another user has it; free: nobody has it and it is not kept for another annotator.
+-- another user has it; free: nobody has it.
 SELECT i.id, i.trace_id, i.status, i.completed_by,
     coalesce(i.claimed_by = @user_id::text AND i.claimed_until > clock_timestamp(), false)::boolean AS held,
     coalesce(i.claimed_by <> @user_id::text AND i.claimed_until > clock_timestamp(), false)::boolean AS taken,
-    (coalesce(i.claimed_until <= clock_timestamp(), true) AND (i.assigned_to IS NULL OR i.assigned_to = @user_id::text
-        OR NOT EXISTS (
-            SELECT 1 FROM member m
-            WHERE m.organization_id = i.tenant_id AND m.user_id = i.assigned_to
-              AND string_to_array(m.role, ',') && @annotator_roles::text[])))::boolean AS free
+    coalesce(i.claimed_until <= clock_timestamp(), true)::boolean AS free
 FROM annotation_queue_item i
 WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.queue_id = @queue_id AND i.id = ANY(@ids::uuid[])
 ORDER BY i.id

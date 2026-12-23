@@ -485,7 +485,7 @@ const emptyText = computed(() => {
   if (counts.pending + counts.done + counts.skipped === 0)
     return 'This queue is empty. Add turns with "Send to queue" from a conversation or Traces.';
   if (counts.pending === 0) return "All done: no turn is left to review.";
-  return "No conversation can be taken: they are reserved or assigned to other people, or their spans are no longer stored.";
+  return "No conversation can be taken: they are reserved by other people, or their spans are no longer stored.";
 });
 
 useLeaveWarning(() => drafts.touched().length > 0);
