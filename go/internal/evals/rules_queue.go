@@ -25,18 +25,20 @@ const (
 
 // The messages of the errors of the queues.
 const (
-	queueNotFoundMessage   = "Annotation queue not found"
-	itemNotFoundMessage    = "Queue item not found"
-	queueArchivedMessage   = "The queue is archived"
-	notHeldMessage         = "You do not hold the reservation of this item"
-	itemClosedMessage      = "Only a pending item can be assigned"
-	personOnlyMessage      = "Only a person can work a queue: sign in or use a personal token"
-	notAskedMessage        = "the queue does not ask for this field"
-	notAskableMessage      = "not an active field of an answer that people are offered"
-	notAnnotatorMessage    = "not a member of the organization who can annotate"
-	oneSelectionMessage    = "give exactly one of traceIds, traces and conversations"
-	invalidTraceIDsMessage = "expected 32 lowercase hex characters"
-	cursorNeedsFilter      = "a cursor goes with traces or conversations"
+	queueNotFoundMessage         = "Annotation queue not found"
+	conversationNotFoundMessage  = "Conversation not found"
+	conversationNotQueuedMessage = "The queue has no turn of this conversation"
+	itemNotFoundMessage          = "Queue item not found"
+	queueArchivedMessage         = "The queue is archived"
+	notHeldMessage               = "You do not hold the reservation of this item"
+	itemClosedMessage            = "Only a pending item can be assigned"
+	personOnlyMessage            = "Only a person can work a queue: sign in or use a personal token"
+	notAskedMessage              = "the queue does not ask for this field"
+	notAskableMessage            = "not an active field of an answer that people are offered"
+	notAnnotatorMessage          = "not a member of the organization who can annotate"
+	oneSelectionMessage          = "give exactly one of traceIds, traces, conversations and conversationRef"
+	invalidTraceIDsMessage       = "expected 32 lowercase hex characters"
+	cursorNeedsFilter            = "a cursor goes with traces, conversations or conversationRef"
 )
 
 var traceIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)

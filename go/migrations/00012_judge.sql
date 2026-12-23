@@ -173,9 +173,9 @@ BEGIN
        WHERE t.erasure_id = p_id)
      OR EXISTS (
        SELECT 1 FROM public.end_user_erasure_trace t
-       JOIN public.annotation_queue q
-         ON q.tenant_id = t.tenant_id AND q.project_id = t.project_id AND q.environment_id = t.environment_id
-       JOIN public.annotation_queue_item i ON i.queue_id = q.id AND i.trace_id = t.trace_id
+       JOIN public.annotation_queue_item i
+         ON i.tenant_id = t.tenant_id AND i.project_id = t.project_id
+        AND i.environment_id = t.environment_id AND i.trace_id = t.trace_id
        WHERE t.erasure_id = p_id)
      OR EXISTS (
        SELECT 1 FROM public.end_user_erasure_trace t
@@ -332,12 +332,16 @@ BEGIN
     v_left := v_left - v_authored;
   END IF;
   IF v_left > 0 THEN
-    -- The turns of the traces that wait in an annotation queue: one probe of (queue_id, trace_id) per queue and trace.
+    -- The turns of the traces that wait in an annotation queue, by environment and trace. The queues are locked first,
+    -- in id order, as everything that deletes turns of several queues does: a queue being deleted is waited for before
+    -- any of its turns is locked.
+    PERFORM 1 FROM public.annotation_queue q
+      WHERE q.tenant_id = v_x.tenant_id AND q.project_id = v_x.project_id ORDER BY q.id FOR KEY SHARE;
     WITH picked AS (
       SELECT i.id FROM public.end_user_erasure_trace t
-      JOIN public.annotation_queue q
-        ON q.tenant_id = t.tenant_id AND q.project_id = t.project_id AND q.environment_id = t.environment_id
-      JOIN public.annotation_queue_item i ON i.queue_id = q.id AND i.trace_id = t.trace_id
+      JOIN public.annotation_queue_item i
+        ON i.tenant_id = t.tenant_id AND i.project_id = t.project_id
+       AND i.environment_id = t.environment_id AND i.trace_id = t.trace_id
       WHERE t.erasure_id = p_id
       LIMIT v_left
     ), done AS (
@@ -420,6 +424,9 @@ BEGIN
       WHERE h.tenant_id = p_tenant AND h.project_id = p_project AND h.environment_id = p_environment FOR UPDATE;
     PERFORM 1 FROM public.span_rebuild_cursor c
       WHERE c.tenant_id = p_tenant AND c.project_id = p_project AND c.environment_id = p_environment FOR UPDATE;
+    -- The annotation queues, in id order, before any of their turns (see ctxflow_erasure_step).
+    PERFORM 1 FROM public.annotation_queue q
+      WHERE q.tenant_id = p_tenant AND q.project_id = p_project AND q.environment_id = p_environment ORDER BY q.id FOR UPDATE;
     FOREACH v_table IN ARRAY v_tables LOOP
       EXECUTE format(
         'WITH d AS (DELETE FROM public.%1$I WHERE ctid IN (SELECT x.ctid FROM public.%1$I x '

@@ -203,13 +203,15 @@ func open(q AnnotationQueue, err error) error {
 	return err
 }
 
-// Selection is the turns to add to a queue: one of TraceIDs, Traces and Conversations is set. Cursor goes on with a
+// Selection is the turns to add to a queue: one of TraceIDs, Traces, Conversations and ConversationRef is set. Cursor goes on with a
 // filter where an earlier request stopped.
 type Selection struct {
 	TraceIDs      []string
 	Traces        *trace.Query
 	Conversations *ConversationFilter
-	Cursor        string
+	// ConversationRef names one conversation, all of whose turns are added.
+	ConversationRef string
+	Cursor          string
 }
 
 // Added is the outcome of adding turns to a queue.
@@ -239,7 +241,7 @@ func (s *QueueService) Add(ctx context.Context, c tenant.Context, ref QueueRef, 
 	}); err != nil {
 		return Added{}, err
 	}
-	traceIDs, next, err := s.selected(ctx, c, ref.EnvironmentID, sel)
+	traceIDs, next, err := s.selected(ctx, c, ref, sel)
 	if err != nil {
 		return Added{}, err
 	}
@@ -295,7 +297,7 @@ func addTraces(ctx context.Context, tx db.TenantTx, env db.Environment, effectiv
 
 func checkSelection(sel Selection) error {
 	given := 0
-	for _, set := range []bool{sel.TraceIDs != nil, sel.Traces != nil, sel.Conversations != nil} {
+	for _, set := range []bool{sel.TraceIDs != nil, sel.Traces != nil, sel.Conversations != nil, sel.ConversationRef != ""} {
 		if set {
 			given++
 		}
@@ -310,14 +312,16 @@ func checkSelection(sel Selection) error {
 }
 
 // selected is the distinct trace ids of the selection, in its order, and the cursor of the rest of its filter.
-func (s *QueueService) selected(ctx context.Context, c tenant.Context, environmentID string, sel Selection) (ids []string, next string, err error) {
+func (s *QueueService) selected(ctx context.Context, c tenant.Context, ref QueueRef, sel Selection) (ids []string, next string, err error) {
 	switch {
 	case sel.Traces != nil:
 		q := *sel.Traces
 		q.Cursor = sel.Cursor
-		ids, next, err = s.listed(ctx, c, environmentID, q)
+		ids, next, err = s.listed(ctx, c, ref.EnvironmentID, q)
 	case sel.Conversations != nil:
-		ids, next, err = s.conversations.ConversationTraceIDs(ctx, c, environmentID, *sel.Conversations, sel.Cursor, maxTurnsPerAdd)
+		ids, next, err = s.conversations.ConversationTraceIDs(ctx, c, ref.EnvironmentID, *sel.Conversations, sel.Cursor, maxTurnsPerAdd)
+	case sel.ConversationRef != "":
+		ids, next, err = s.queuedConversation(ctx, c, ref, sel.ConversationRef, sel.Cursor)
 	default:
 		ids = sel.TraceIDs
 	}

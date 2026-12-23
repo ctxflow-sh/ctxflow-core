@@ -167,7 +167,7 @@ LIMIT @page_limit::int;
 
 -- name: ListTraceScoreKeys :many
 -- The same page for one trace; with history, of the replaced versions too. Without it the trace narrows on
--- score_current_uq; the replaced versions have no index by trace.
+-- score_current_uq, with it on score_trace_idx.
 SELECT sc.id, sc.created_at,
        (coalesce(octet_length(sc.value_text), 0) + coalesce(octet_length(sc.comment), 0))::int AS text_bytes
 FROM score sc

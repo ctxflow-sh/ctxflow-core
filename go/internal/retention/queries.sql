@@ -131,6 +131,14 @@ SELECT ledger_retention_days FROM environment
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @environment_id
 FOR SHARE;
 
+-- name: LockEnvironmentQueues :exec
+-- Holds the annotation queues of the environment, in id order, before DeleteTrimmedScores deletes their items: a queue
+-- being deleted is waited for before any of its items is locked. The deletion functions lock in the same order.
+SELECT id FROM annotation_queue
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
+ORDER BY id
+FOR KEY SHARE;
+
 -- name: DeleteTrimmedScores :execrows
 -- Deletes the scores and the annotation queue items of the traces that the next ledger batch leaves with no event, and
 -- returns how many scores. They are the traces of the batch that

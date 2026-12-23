@@ -18,34 +18,6 @@ func person(c tenant.Context) error {
 	return nil
 }
 
-// Next reserves the next turn of the queue for the caller and returns it, or nil when none is free for them. A caller
-// who holds one gets it again.
-func (s *QueueService) Next(ctx context.Context, c tenant.Context, ref QueueRef) (out *ItemView, err error) {
-	if err := person(c); err != nil {
-		return nil, err
-	}
-	err = s.run(ctx, c, ref, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := open(findQueue(ctx, tx, env, ref.QueueID, false)); err != nil {
-			return err
-		}
-		// Calls of one person take their turn, so that together they hold one item.
-		if err := lockAdvisory(ctx, tx, []string{"annotation_next:" + ref.QueueID + ":" + c.UserID}); err != nil {
-			return err
-		}
-		item, err := heldItem(ctx, tx, env, ref.QueueID, c.UserID)
-		if err == nil && item == nil {
-			item, err = claimNext(ctx, tx, env, ref.QueueID, c.UserID)
-		}
-		if err != nil || item == nil {
-			return err
-		}
-		v, err := slicesx.First(itemViews(ctx, tx, env, []AnnotationQueueItem{*item}))
-		out = &v
-		return err
-	})
-	return out, err
-}
-
 // lockedItem is an item of an open queue, locked in the transaction that changes it.
 type lockedItem struct {
 	tx    db.TenantTx

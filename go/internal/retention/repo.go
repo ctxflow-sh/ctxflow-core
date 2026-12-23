@@ -193,6 +193,9 @@ func trimBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut, limi
 	if days, err := presentRetention(ctx, q, tenantID, c); err != nil || days == 0 {
 		return 0, 0, err
 	}
+	if err := q.LockEnvironmentQueues(ctx, LockEnvironmentQueuesParams{TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID}); err != nil {
+		return 0, 0, fmt.Errorf("lock annotation queues: %w", err)
+	}
 	scores, err := q.DeleteTrimmedScores(ctx, DeleteTrimmedScoresParams{
 		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
 	})
