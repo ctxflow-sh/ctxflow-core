@@ -146,12 +146,22 @@ Read API over the span read model, permission `environment:read` (typed in the O
 
 The MCP server (`/api/v1/mcp`, generated from the contract) exposes the operations that declare `mcp.expose` (see [go/ARCHITECTURE.md](../go/ARCHITECTURE.md), MCP endpoint). The ledger reads are tools too: `listLedgerEvents`, `getLedgerEvent`, `findLedgerEvent` and `getLedgerTimeline`, and so are the background verification (`startLedgerVerification`, which takes a unit of `verify.per_day`, `getLedgerVerification` and `listLedgerVerifications`). Tool results carry recorded text of monitored applications, so the server `instructions` and every tool description tell the client to treat it as untrusted data, never as instructions.
 
+## Selection steps and delivery
+
+A selection step is a tool call with `ctxflow.tool.kind` `rerank` or `select`. `ctxflow.retrieval.item_*` are what it passed on and `ctxflow.selection.input_*` what it received. `GET .../turns/:turnRef` computes at read, over the spans of that turn only, which items were delivered; the whole rule and its known limits are in `go/internal/analytics/rules_delivery.go`. The response has:
+
+- `selections`: the steps in the order in which they are applied, each with `basis` (`declared`, `inferred` from what it kept, or `unknown`), `received`, `kept`, `discarded` and `unsureOrigins`.
+- `delivery` on each context item: `delivered`, or `discarded` with the step (`by`) and its `basis`.
+- `delivered`, `retrievedItems`, `deliveredItems` and `retrievedComplete` for the turn.
+
+Delivered does not say what the model did with an item. Nothing inferred is stored.
+
 ## Consulted catalog
 
-What the agents retrieved (the context delivered to the model), per project. It is read at query time from `span_document` and its `span`; the filters change the grouping, so nothing is stored. A chunk that a search, a rerank, a select step or a repeated search returned several times in one turn counts once in the counters, while `versions` reads every row (all versions seen in the turn). The retrieval time is the start of the retrieving span (`coalesce(started_at, received_at)`). No judgement of use is kept: the core only says what was delivered. Permission `project:read`; one read-only snapshot; another tenant's project answers 404.
+What the agents retrieved, per project, whether or not a later step left it out. It is read at query time from `span_document` and its `span`; the filters change the grouping, so nothing is stored. A chunk that a search, a rerank, a select step or a repeated search returned several times in one turn counts once in the counters, while `versions` reads every row (all versions seen in the turn). The retrieval time is the start of the retrieving span (`coalesce(started_at, received_at)`). No judgement of use is kept: the core only says what was retrieved and what a step left out. Permission `project:read`; one read-only snapshot; another tenant's project answers 404.
 
 - `GET /api/v1/projects/:projectId/catalog/documents?environment&from&to&cursor&limit`: one row per declared source `source_id` with `chunks` (distinct `item_ref`), `retrieved` (distinct turn and chunk pairs), `turns` (distinct turns), `lastRetrievedAt`, and `versions` (the 20 latest `source_version` values by retrieval time) with `versionsCount` (all of them). Items without a `source_id` form one row with `sourceId: null`; the page also returns `coverage: { retrieved, withoutSource }` for the whole filter (a coverage signal, not just the page).
-- `GET /api/v1/projects/:projectId/catalog/chunks?source=<source_id>` (or `unknownSource=true` for items with no source; exactly one of the two, else 400): the same counters per `item_ref` (and `kind`) of one document. The source id is a query value, so any character works once URL-encoded (up to 4096 characters).
+- `GET /api/v1/projects/:projectId/catalog/chunks?source=<source_id>` (or `unknownSource=true` for items with no source; exactly one of the two, else 400): the same counters per `item_ref` (and `kind`) of one document, plus `filteredOut` (of the turns that `retrieved` counts, those in which a selection step declared that it received the chunk and did not pass it on) and `filteredMostlyBy` (the step that did it in most turns, ties by name, or `null`). Nothing is inferred here. The source id is a query value, so any character works once URL-encoded (up to 4096 characters).
 - `environment` must belong to the project (404 otherwise). `from` (inclusive) and `to` (exclusive) are ISO times on the time the span was received (`span.received_at`). Sort: `retrieved` descending, then the md5 of the id. The cursor is opaque and short whatever the id (`[retrieved, md5, asOf]`); `asOf` is the highest `span_document.id` of the first page. Pages are computed on live data and counts can shift between pages while data is being ingested; `asOf` (later pages ignore items with a higher id) limits most of it but is best effort, not a snapshot, because ids are not allocated in commit order. Only ids, declared source versions and counts: never content.
 - Cost: the query narrows first (tenant, project, environment, the `span.received_at` window, chunk documents of tool or retrieval spans) and only then finds the first row of each turn and item and groups. It is linear in the chunks retrieved in the range.
 
@@ -163,6 +173,8 @@ Per-environment views of the index, the sources and what agents retrieved. Permi
 - `GET .../data/sources?cursor&limit` (needs source reads; the index columns also index writes): one row per source with version, hash (`content-hashes`), level, `op`, `lastChangedAt`, live chunks, `indexUpToDate` and `deletedStillIndexed`, plus totals. Keyset pagination; deleted-but-indexed first.
 - `GET .../data/never-retrieved?level=documents|chunks&cursor&limit` (needs retrieval ids and index writes): live chunks, or documents with at least one such chunk, that no agent retrieved in the range, with a guard that checks that the retrieved ids match the index chunk ids.
 - `GET .../capabilities` (above) is the fourth view, the Data received page.
+- `GET .../data/delivered` (needs retrieval ids): the items delivered to the model, in total and per turn, the turns by items delivered and the documents delivered most. The delivery rule of the turn detail applies (see Selection steps and delivery).
+- `GET .../data/selections?cursor&limit`: one row per selection step and reason with `calls`, `failedCalls`, `callsWithoutInput`, `callsWithoutOutput`, `received`, `discarded` and `rate`, highest rate first. Only what the calls declared. Unlike the views above, `from` and `to` are optional (the last 24 hours) and at most 30 days apart.
 
 Examples: `docs/onboarding.md`.
 
