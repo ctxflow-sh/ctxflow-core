@@ -35,7 +35,9 @@ type ConversationFilter struct {
 
 // ConversationTurns gives the turns of the conversations a filter matches.
 type ConversationTurns interface {
-	ConversationTraceIDs(ctx context.Context, c tenant.Context, environmentID string, f ConversationFilter, limit int) ([]string, bool, error)
+	// ConversationTraceIDs returns at most limit of them after cursor, and the cursor of the rest, empty at the end.
+	ConversationTraceIDs(ctx context.Context, c tenant.Context, environmentID string, f ConversationFilter, cursor string,
+		limit int) ([]string, string, error)
 }
 
 // QueueService holds the use cases of the annotation queues.
@@ -76,12 +78,16 @@ func views(ctx context.Context, tx db.TenantTx, env db.Environment, queues []Ann
 	if err != nil {
 		return nil, err
 	}
+	settings, err := loadSettings(ctx, tx, env.TenantID, env.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	counts, err := queueCounts(ctx, tx, env, slicesx.Map(queues, func(q AnnotationQueue) string { return q.ID }))
 	if err != nil {
 		return nil, err
 	}
 	return slicesx.Map(queues, func(q AnnotationQueue) QueueView {
-		view := QueueView{Queue: q, Fields: askedFields(q, fields)}
+		view := QueueView{Queue: q, Fields: askedFields(q, fields, settings.StoreText)}
 		n := counts[q.ID]
 		view.Pending, view.Done, view.Skipped = n[ItemPending], n[ItemDone], n[ItemSkipped]
 		return view
@@ -130,7 +136,7 @@ func (s *QueueService) Create(ctx context.Context, c tenant.Context, ref QueueRe
 		if err != nil {
 			return err
 		}
-		if err := effective.Check(limits.AnnotationQueuesMax, n); err != nil {
+		if err := checkQueueRoom(effective, n); err != nil {
 			return err
 		}
 		q, err := insertQueue(ctx, tx, CreateQueueParams{
@@ -144,6 +150,14 @@ func (s *QueueService) Create(ctx context.Context, c tenant.Context, ref QueueRe
 		return err
 	})
 	return out, err
+}
+
+// checkQueueRoom is LIMIT_EXCEEDED when the project holds all the queues it may, archived ones aside or in all.
+func checkQueueRoom(effective limits.Effective, n ProjectQueueCountsRow) error {
+	if err := effective.Check(limits.AnnotationQueuesMax, n.Active); err != nil {
+		return err
+	}
+	return effective.Check(limits.AnnotationQueuesTotalMax, n.Total)
 }
 
 // Rename changes the name of a queue.
@@ -182,18 +196,20 @@ func (s *QueueService) change(ctx context.Context, c tenant.Context, ref QueueRe
 }
 
 // open is NOT_FOUND for a queue that does not exist and CONFLICT for an archived one.
-func open(q AnnotationQueue, err error) (AnnotationQueue, error) {
+func open(q AnnotationQueue, err error) error {
 	if err == nil && q.ArchivedAt != nil {
-		return q, apierr.NewConflict(queueArchivedMessage)
+		return apierr.NewConflict(queueArchivedMessage)
 	}
-	return q, err
+	return err
 }
 
-// Selection is the turns to add to a queue: one of the three is set.
+// Selection is the turns to add to a queue: one of TraceIDs, Traces and Conversations is set. Cursor goes on with a
+// filter where an earlier request stopped.
 type Selection struct {
 	TraceIDs      []string
 	Traces        *trace.Query
 	Conversations *ConversationFilter
+	Cursor        string
 }
 
 // Added is the outcome of adding turns to a queue.
@@ -201,8 +217,9 @@ type Added struct {
 	Added, AlreadyThere int
 	// LeftOut are the turns selected that are not in the queue: no such trace, or no room for it.
 	LeftOut int
-	// More is true when the filter matches more turns than one request adds.
-	More bool
+	// More is true when NextCursor is set: the filter has further turns and the queue has room for them.
+	More       bool
+	NextCursor *string
 }
 
 // Add puts the selected turns in the queue, at most maxTurnsPerAdd of them.
@@ -216,51 +233,58 @@ func (s *QueueService) Add(ctx context.Context, c tenant.Context, ref QueueRef, 
 	}
 	// The queue is checked before the filter is read, which runs in transactions of its own.
 	if err := s.run(ctx, c, ref, true, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		_, err := open(findQueue(ctx, tx, env, ref.QueueID, false))
-		return err
+		return open(findQueue(ctx, tx, env, ref.QueueID, false))
 	}); err != nil {
 		return Added{}, err
 	}
-	traceIDs, more, err := s.selected(ctx, c, ref.EnvironmentID, sel)
+	traceIDs, next, err := s.selected(ctx, c, ref.EnvironmentID, sel)
 	if err != nil {
 		return Added{}, err
 	}
 	err = s.run(ctx, c, ref, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if _, err := open(findQueue(ctx, tx, env, ref.QueueID, true)); err != nil {
+		if err := open(findQueue(ctx, tx, env, ref.QueueID, true)); err != nil {
 			return err
 		}
-		out, err = addTraces(ctx, tx, env, effective, ref.QueueID, traceIDs)
+		var full bool
+		out, full, err = addTraces(ctx, tx, env, effective, ref.QueueID, traceIDs)
+		if next != "" && !full {
+			out.More, out.NextCursor = true, &next
+		}
 		return err
 	})
-	out.More = more
 	return out, err
 }
 
-// addTraces adds the traces the queue lacks, as far as its limit allows. The caller holds the queue.
-func addTraces(ctx context.Context, tx db.TenantTx, env db.Environment, effective limits.Effective, queueID string, traceIDs []string) (Added, error) {
+// addTraces adds the traces the queue lacks, as far as its limit allows; full is true when it has no room left. The
+// caller holds the queue.
+func addTraces(ctx context.Context, tx db.TenantTx, env db.Environment, effective limits.Effective, queueID string,
+	traceIDs []string,
+) (out Added, full bool, err error) {
 	queued, err := queuedTraces(ctx, tx, env, queueID, traceIDs)
 	if err != nil {
-		return Added{}, err
+		return Added{}, false, err
 	}
 	fresh := slicesx.Filter(traceIDs, func(id string) bool { return !slices.Contains(queued, id) })
 	present, err := presentTraces(ctx, tx, env, fresh)
 	if err != nil {
-		return Added{}, err
+		return Added{}, false, err
 	}
 	insert := slicesx.Filter(fresh, func(id string) bool { return slices.Contains(present, id) })
 	size, err := queueSize(ctx, tx, env, queueID)
 	if err != nil {
-		return Added{}, err
+		return Added{}, false, err
 	}
 	room := max(effective.Cap(limits.AnnotationQueueItemsMax, int(size)+len(insert))-int(size), 0)
 	if room == 0 && len(insert) > 0 {
-		return Added{}, effective.Check(limits.AnnotationQueueItemsMax, size)
+		return Added{}, true, effective.Check(limits.AnnotationQueueItemsMax, size)
 	}
 	added, err := insertItems(ctx, tx, env, queueID, insert[:min(room, len(insert))])
 	if err != nil {
-		return Added{}, err
+		return Added{}, false, err
 	}
-	return Added{Added: int(added), AlreadyThere: len(queued), LeftOut: len(fresh) - int(added)}, nil
+	total := int(size) + int(added)
+	full = effective.Cap(limits.AnnotationQueueItemsMax, total+1) <= total
+	return Added{Added: int(added), AlreadyThere: len(queued), LeftOut: len(fresh) - int(added)}, full, nil
 }
 
 func checkSelection(sel Selection) error {
@@ -275,42 +299,50 @@ func checkSelection(sel Selection) error {
 		issues.add(oneSelectionMessage)
 		return issues.err()
 	}
+	if sel.Cursor != "" && sel.TraceIDs != nil {
+		var issues issueSet
+		issues.add(cursorNeedsFilter, "cursor")
+		return issues.err()
+	}
 	return checkTraceIDs(sel.TraceIDs)
 }
 
-// selected is the distinct trace ids of the selection, in its order.
-func (s *QueueService) selected(ctx context.Context, c tenant.Context, environmentID string, sel Selection) ([]string, bool, error) {
+// selected is the distinct trace ids of the selection, in its order, and the cursor of the rest of its filter.
+func (s *QueueService) selected(ctx context.Context, c tenant.Context, environmentID string, sel Selection) (ids []string, next string, err error) {
 	switch {
 	case sel.Traces != nil:
-		return s.listed(ctx, c, environmentID, *sel.Traces)
+		q := *sel.Traces
+		q.Cursor = sel.Cursor
+		ids, next, err = s.listed(ctx, c, environmentID, q)
 	case sel.Conversations != nil:
-		return s.conversations.ConversationTraceIDs(ctx, c, environmentID, *sel.Conversations, maxTurnsPerAdd)
+		ids, next, err = s.conversations.ConversationTraceIDs(ctx, c, environmentID, *sel.Conversations, sel.Cursor, maxTurnsPerAdd)
+	default:
+		ids = sel.TraceIDs
 	}
-	return slicesx.Distinct(sel.TraceIDs, func(id string) string { return id }), false, nil
+	return slicesx.Distinct(ids, func(id string) string { return id }), next, err
 }
 
-// listed is the traces of the newest pages of the list the query filters.
-func (s *QueueService) listed(ctx context.Context, c tenant.Context, environmentID string, q trace.Query) ([]string, bool, error) {
-	q.Sort, q.Limit = "newest", 100
+// listed is the traces of the pages of the list the query filters, newest first, from its cursor. A page is never cut,
+// so the cursor after the last one read loses no trace.
+func (s *QueueService) listed(ctx context.Context, c tenant.Context, environmentID string, q trace.Query) ([]string, string, error) {
+	q.Sort = "newest"
 	var ids []string
 	// A filtered page may be short, so the pages are counted as well as the traces.
-	for range 2 * maxTurnsPerAdd / int(q.Limit) {
+	for pages := 0; pages < 2*maxTurnsPerAdd/100 && len(ids) < maxTurnsPerAdd; pages++ {
+		q.Limit = wire.Int32(min(100, maxTurnsPerAdd-len(ids)))
 		page, err := s.traces.ListTraces(ctx, c, environmentID, q)
 		if err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
 		for _, t := range page.Items {
-			if len(ids) == maxTurnsPerAdd {
-				return ids, true, nil
-			}
 			ids = append(ids, t.TraceID)
 		}
 		if page.NextCursor == nil {
-			return ids, false, nil
+			return ids, "", nil
 		}
 		q.Cursor = *page.NextCursor
 	}
-	return ids, true, nil
+	return ids, q.Cursor, nil
 }
 
 // ItemView is a queue item. OtherSources is set for a done item only: the sources that scored its trace besides the

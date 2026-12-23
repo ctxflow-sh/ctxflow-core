@@ -125,10 +125,12 @@ type TurnSelectionBody struct {
 	TraceIDs      []string                `json:"traceIds,omitempty" minItems:"1" maxItems:"500"`
 	Traces        *TraceFilterBody        `json:"traces,omitempty"`
 	Conversations *ConversationFilterBody `json:"conversations,omitempty"`
+	// Cursor is the nextCursor of the previous request with the same filter; only with traces or conversations.
+	Cursor string `json:"cursor,omitempty" maxLength:"2048"`
 }
 
 func (b TurnSelectionBody) selection() Selection {
-	out := Selection{TraceIDs: b.TraceIDs}
+	out := Selection{TraceIDs: b.TraceIDs, Cursor: b.Cursor}
 	if b.Traces != nil {
 		out.Traces = b.Traces.query()
 	}
@@ -144,8 +146,10 @@ type AddedTurnsBody struct {
 	AlreadyThere int `json:"alreadyThere"`
 	// LeftOut are the selected turns that are not in the queue: no such trace, or no room for it.
 	LeftOut int `json:"leftOut"`
-	// More is true when the filter matches more turns than one request adds (500).
+	// More is true when the filter has turns after the ones of this request (at most 500) and the queue has room.
 	More bool `json:"more"`
+	// NextCursor goes on with them: send it as `cursor` with the same filter. Null when more is false.
+	NextCursor *string `json:"nextCursor" nullable:"true"`
 }
 
 type (
@@ -282,7 +286,8 @@ func queueAnswer(v QueueView, err error) (*queueOutput, error) {
 func registerQueueItems(a *api.API, s *QueueService) {
 	api.Register(a, queueOperation("addAnnotationQueueItems", http.MethodPost, queueRoute+"/items", "Add turns to a queue",
 		"By trace id, or the turns that the filters of the traces or conversations list match, at most 500 per request. A "+
-			"turn is in a queue once. 409 `CONFLICT` for an archived queue; 409 `LIMIT_EXCEEDED` at "+
+			"turn is in a queue once. While `more` is true, send `nextCursor` as `cursor` with the same filter. 409 "+
+			"`CONFLICT` for an archived queue; 409 `LIMIT_EXCEEDED` at "+
 			"`annotation_queue_items.max` when no turn fits.",
 		apierr.Conflict, apierr.LimitExceeded, apierr.Unavailable),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *addTurnsInput) (*addedOutput, error) {
@@ -305,7 +310,7 @@ func registerQueueItems(a *api.API, s *QueueService) {
 			return out, nil
 		})
 	api.Register(a, queueOperation("assignAnnotationQueueItem", http.MethodPost, itemRoute+"/assign", "Assign a queue item",
-		"The item is then given to that member only. A reservation in force stays until it ends. 409 `CONFLICT` for an item "+
+		"The item is then given to that member only, who must be able to annotate. A reservation in force stays until it ends. 409 `CONFLICT` for an item "+
 			"that is not pending or an archived queue.", apierr.Conflict),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *assignInput) (*itemOutput, error) {
 			return itemAnswer(in.EnvironmentID)(s.Assign(ctx, tenant.From(t), in.ref(), in.ItemID, in.Body.UserID))
@@ -321,11 +326,12 @@ func itemAnswer(environmentID string) func(ItemView, error) (*itemOutput, error)
 	}
 }
 
-const reservationErrors = " 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived."
+const reservationErrors = " 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation."
 
 func registerQueueWork(a *api.API, s *QueueService) {
 	api.Register(a, queueOperation("takeNextAnnotationQueueItem", http.MethodPost, queueRoute+"/next", "Take the next turn of a queue",
-		"Reserves a turn for 10 minutes: the ones assigned to the caller first, then the unassigned ones, oldest first. A "+
+		"Reserves a turn for 10 minutes: the ones assigned to the caller first, then the unassigned ones, oldest first. "+
+			"An assignee who can no longer annotate counts as none. A "+
 			"caller who holds one gets it again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` for an archived queue.",
 		apierr.Forbidden, apierr.Conflict),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *QueuePath) (*nextOutput, error) {
@@ -356,7 +362,7 @@ func registerQueueWork(a *api.API, s *QueueService) {
 func registerComplete(a *api.API, s *QueueService) {
 	api.Register(a, queueOperation("completeAnnotationQueueItem", http.MethodPost, itemRoute+"/complete", "Score a turn and close it",
 		"Writes the scores of the caller on the trace and closes the item, both or neither. Only the fields the queue asks "+
-			"for."+reservationErrors, apierr.Forbidden, apierr.Conflict),
+			"for. On an item the caller already completed it writes nothing and answers 200 with no scores."+reservationErrors, apierr.Forbidden, apierr.Conflict),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *completeInput) (*completedOutput, error) {
 			inputs := slicesx.Map(in.Body.Scores, func(n NewScore) ScoreInput { return n.input(Target{}) })
 			done, err := s.Complete(ctx, tenant.From(t), in.ref(), in.ItemID, inputs)

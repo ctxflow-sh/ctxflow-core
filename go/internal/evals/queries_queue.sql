@@ -1,10 +1,10 @@
--- name: ActiveQueueCount :one
--- The queues of the live environments of a project that are not archived.
-SELECT count(*) AS queues
+-- name: ProjectQueueCounts :one
+-- The queues of the live environments of a project: the ones not archived, and all of them.
+SELECT count(*) FILTER (WHERE q.archived_at IS NULL) AS active, count(*) AS total
 FROM annotation_queue q
 JOIN environment e
   ON e.tenant_id = q.tenant_id AND e.project_id = q.project_id AND e.id = q.environment_id AND e.deleted_at IS NULL
-WHERE q.tenant_id = @tenant_id AND q.project_id = @project_id AND q.archived_at IS NULL;
+WHERE q.tenant_id = @tenant_id AND q.project_id = @project_id;
 
 -- name: CreateQueue :one
 INSERT INTO annotation_queue (id, tenant_id, project_id, environment_id, name, score_config_ids, created_by)
@@ -140,8 +140,8 @@ WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_
 LIMIT 1;
 
 -- name: ClaimNextQueueItem :one
--- Reserves the first free item for the user: the ones assigned to them, then the ones of nobody. An item another
--- transaction is taking is skipped, so two users never get the same one. A trace with no span left to show is passed over.
+-- Reserves the first free item for the user: the ones assigned to them, then the ones of nobody. An assignee who is no
+-- longer a member who can annotate counts as nobody. An item another transaction is taking is skipped, so two users never get the same one. A trace with no span left to show is passed over.
 UPDATE annotation_queue_item SET claimed_by = @user_id::text,
     claimed_until = clock_timestamp() + make_interval(secs => @seconds::int)
 WHERE id = (
@@ -150,7 +150,10 @@ WHERE id = (
     WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_id = @environment_id
       AND i.queue_id = @queue_id AND i.status = 'pending'
       AND (i.claimed_until IS NULL OR i.claimed_until <= clock_timestamp())
-      AND (i.assigned_to IS NULL OR i.assigned_to = @user_id::text)
+      AND (i.assigned_to IS NULL OR i.assigned_to = @user_id::text OR NOT EXISTS (
+          SELECT 1 FROM member m
+          WHERE m.organization_id = i.tenant_id AND m.user_id = i.assigned_to
+            AND string_to_array(m.role, ',') && @annotator_roles::text[]))
       AND NOT EXISTS (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
@@ -159,7 +162,7 @@ WHERE id = (
           SELECT 1 FROM span s
           WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
             AND s.trace_id = i.trace_id AND s.received_at >= @received_from)
-    ORDER BY (i.assigned_to IS NULL), i.created_at, i.id
+    ORDER BY (i.assigned_to IS DISTINCT FROM @user_id::text), i.created_at, i.id
     LIMIT 1
     FOR UPDATE SKIP LOCKED)
 RETURNING *;
@@ -185,14 +188,8 @@ UPDATE annotation_queue_item SET assigned_to = sqlc.narg('assigned_to')
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
 RETURNING *;
 
--- name: MemberExists :one
-SELECT EXISTS (SELECT 1 FROM member WHERE organization_id = @organization_id AND user_id = @user_id) AS found;
-
--- name: ExtendHeldClaims :exec
--- Saving a score of a trace extends the reservations the user holds on it, in any queue of the environment: one probe of
--- (queue_id, trace_id) per queue and trace.
-UPDATE annotation_queue_item i SET claimed_until = clock_timestamp() + make_interval(secs => @seconds::int)
-FROM annotation_queue q
-WHERE q.tenant_id = @tenant_id AND q.project_id = @project_id AND q.environment_id = @environment_id
-  AND i.queue_id = q.id AND i.trace_id = ANY(@trace_ids::text[])
-  AND i.status = 'pending' AND i.claimed_by = @user_id::text AND i.claimed_until > clock_timestamp();
+-- name: AnnotatorExists :one
+SELECT EXISTS (
+    SELECT 1 FROM member
+    WHERE organization_id = @organization_id AND user_id = @user_id AND string_to_array(role, ',') && @annotator_roles::text[]
+) AS found;

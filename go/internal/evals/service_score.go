@@ -127,12 +127,6 @@ func (s *Service) CreateScores(ctx context.Context, c tenant.Context, projectID,
 		return Written{}, err
 	}
 	err = s.inEnvironment(ctx, c, projectID, environmentID, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		// Before the write: a queue item is locked before the writer locks, as completing one does.
-		if c.UserID != "" {
-			if err := extendClaims(ctx, tx, env, c.UserID, inputs); err != nil {
-				return err
-			}
-		}
 		out, err = s.Write(ctx, tx, env, w, inputs)
 		return err
 	})

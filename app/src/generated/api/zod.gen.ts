@@ -2388,7 +2388,8 @@ export const zEvalsAddedTurnsBody = z.object({
     added: z.int(),
     alreadyThere: z.int(),
     leftOut: z.int(),
-    more: z.boolean()
+    more: z.boolean(),
+    nextCursor: z.string().nullable()
 });
 
 export const zEvalsConversationFilterBody = z.object({
@@ -2593,6 +2594,7 @@ export const zEvalsTraceFilterBody = z.object({
 
 export const zEvalsTurnSelectionBody = z.object({
     conversations: zEvalsConversationFilterBody.optional(),
+    cursor: z.string().max(2048).optional(),
     traceIds: z.array(z.string()).min(1).max(500).optional(),
     traces: zEvalsTraceFilterBody.optional()
 });

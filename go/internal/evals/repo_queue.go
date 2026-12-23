@@ -14,18 +14,9 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
-// extendClaims extends the reservations the user holds on the traces of the inputs.
-func extendClaims(ctx context.Context, tx db.TenantTx, env db.Environment, userID string, inputs []ScoreInput) error {
-	err := New(db.Q(tx)).ExtendHeldClaims(ctx, ExtendHeldClaimsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, UserID: userID,
-		TraceIds: slicesx.Map(inputs, func(in ScoreInput) string { return in.TraceID }), Seconds: claimSeconds,
-	})
-	return db.Wrap(err, "extend reservations")
-}
-
 // queueCount is the queues of the live environments of the project that are not archived.
-func queueCount(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (int64, error) {
-	n, err := New(db.Q(tx)).ActiveQueueCount(ctx, ActiveQueueCountParams{TenantID: tenantID, ProjectID: projectID})
+func queueCount(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (ProjectQueueCountsRow, error) {
+	n, err := New(db.Q(tx)).ProjectQueueCounts(ctx, ProjectQueueCountsParams{TenantID: tenantID, ProjectID: projectID})
 	return n, db.Wrap(err, "count queues")
 }
 
@@ -202,7 +193,7 @@ func heldItem(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, 
 func claimNext(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string) (*AnnotationQueueItem, error) {
 	row, err := New(db.Q(tx)).ClaimNextQueueItem(ctx, ClaimNextQueueItemParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, QueueID: queueID, UserID: userID,
-		Seconds: claimSeconds, ReceivedFrom: env.ReceivedFrom(),
+		Seconds: claimSeconds, ReceivedFrom: env.ReceivedFrom(), AnnotatorRoles: annotatorRoles(),
 	})
 	return maybeItem(row, err, "claim queue item")
 }
@@ -245,15 +236,17 @@ func assignItem(ctx context.Context, tx db.TenantTx, item AnnotationQueueItem, a
 }
 
 // requireMember is VALIDATION on userId when the user is no member of the organization.
-func requireMember(ctx context.Context, tx db.TenantTx, tenantID, userID string) error {
-	found, err := New(db.Q(tx)).MemberExists(ctx, MemberExistsParams{OrganizationID: tenantID, UserID: userID})
+func requireAnnotator(ctx context.Context, tx db.TenantTx, tenantID, userID string) error {
+	found, err := New(db.Q(tx)).AnnotatorExists(ctx, AnnotatorExistsParams{
+		OrganizationID: tenantID, UserID: userID, AnnotatorRoles: annotatorRoles(),
+	})
 	if err != nil {
-		return fmt.Errorf("member exists: %w", err)
+		return fmt.Errorf("annotator exists: %w", err)
 	}
 	if found {
 		return nil
 	}
 	var issues issueSet
-	issues.add(notMemberMessage, "userId")
+	issues.add(notAnnotatorMessage, "userId")
 	return issues.err()
 }

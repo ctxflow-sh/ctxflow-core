@@ -5,6 +5,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
@@ -24,7 +25,7 @@ func (s *QueueService) Next(ctx context.Context, c tenant.Context, ref QueueRef)
 		return nil, err
 	}
 	err = s.run(ctx, c, ref, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if _, err := open(findQueue(ctx, tx, env, ref.QueueID, false)); err != nil {
+		if err := open(findQueue(ctx, tx, env, ref.QueueID, false)); err != nil {
 			return err
 		}
 		// Calls of one person take their turn, so that together they hold one item.
@@ -63,7 +64,7 @@ func (s *QueueService) onItem(ctx context.Context, c tenant.Context, ref QueueRe
 		return ItemView{}, apierr.NewNotFound(itemNotFoundMessage)
 	}
 	err = s.run(ctx, c, ref, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		queue, err := open(findQueue(ctx, tx, env, ref.QueueID, false))
+		queue, err := findQueue(ctx, tx, env, ref.QueueID, false)
 		if err != nil {
 			return err
 		}
@@ -81,6 +82,17 @@ func (s *QueueService) onItem(ctx context.Context, c tenant.Context, ref QueueRe
 	return out, err
 }
 
+// checkHeld is CONFLICT when the queue is archived or the reservation is not the caller's now.
+func (l lockedItem) checkHeld() error {
+	if err := open(l.queue, nil); err != nil {
+		return err
+	}
+	if !l.held {
+		return apierr.NewConflict(notHeldMessage)
+	}
+	return nil
+}
+
 // onHeld is onItem for the person who holds the item; CONFLICT when the reservation is not theirs now.
 func (s *QueueService) onHeld(ctx context.Context, c tenant.Context, ref QueueRef, itemID string,
 	fn func(context.Context, lockedItem) (AnnotationQueueItem, error),
@@ -89,8 +101,8 @@ func (s *QueueService) onHeld(ctx context.Context, c tenant.Context, ref QueueRe
 		return ItemView{}, err
 	}
 	return s.onItem(ctx, c, ref, itemID, func(ctx context.Context, l lockedItem) (AnnotationQueueItem, error) {
-		if !l.held {
-			return AnnotationQueueItem{}, apierr.NewConflict(notHeldMessage)
+		if err := l.checkHeld(); err != nil {
+			return AnnotationQueueItem{}, err
 		}
 		return fn(ctx, l)
 	})
@@ -123,21 +135,21 @@ type Completion struct {
 	Written Written
 }
 
-// Complete writes the scores of the caller on the trace of the item and closes it, both or neither.
+// Complete writes the scores of the caller on the trace of the item and closes it, both or neither. On an item the
+// caller has already completed it writes nothing and returns it, so that a request whose answer was lost can be repeated.
 func (s *QueueService) Complete(ctx context.Context, c tenant.Context, ref QueueRef, itemID string, inputs []ScoreInput) (out Completion, err error) {
-	out.Item, err = s.onHeld(ctx, c, ref, itemID, func(ctx context.Context, l lockedItem) (AnnotationQueueItem, error) {
-		fields, err := loadFields(ctx, l.tx, l.env.TenantID, l.env.ProjectID)
-		if err != nil {
+	if err := person(c); err != nil {
+		return Completion{}, err
+	}
+	out.Item, err = s.onItem(ctx, c, ref, itemID, func(ctx context.Context, l lockedItem) (AnnotationQueueItem, error) {
+		if l.item.Status == ItemDone && ptrx.Or(l.item.CompletedBy) == c.UserID {
+			return l.item, nil
+		}
+		if err := l.checkHeld(); err != nil {
 			return AnnotationQueueItem{}, err
 		}
-		if err := checkAsked(inputs, askedFields(l.queue, fields)); err != nil {
-			return AnnotationQueueItem{}, err
-		}
-		for i := range inputs {
-			inputs[i].Target = Target{TraceID: l.item.TraceID}
-		}
-		writer := Writer{Source: SourceHuman, Author: c.UserID, CreatedBy: c.AuditRef()}
-		if out.Written, err = s.scores.Write(ctx, l.tx, l.env, writer, inputs); err != nil {
+		var err error
+		if out.Written, err = s.writeAnswers(ctx, c, l, inputs); err != nil {
 			return AnnotationQueueItem{}, err
 		}
 		return closeItem(ctx, l.tx, l.item, ItemDone, c.UserID)
@@ -145,7 +157,27 @@ func (s *QueueService) Complete(ctx context.Context, c tenant.Context, ref Queue
 	return out, err
 }
 
-// Assign keeps the item for one member, or for anyone with a nil assignee. A reservation in force stays until it ends.
+// writeAnswers writes the scores of the fields the queue asks for on the trace of the item.
+func (s *QueueService) writeAnswers(ctx context.Context, c tenant.Context, l lockedItem, inputs []ScoreInput) (Written, error) {
+	fields, err := loadFields(ctx, l.tx, l.env.TenantID, l.env.ProjectID)
+	if err != nil {
+		return Written{}, err
+	}
+	settings, err := loadSettings(ctx, l.tx, l.env.TenantID, l.env.ProjectID)
+	if err != nil {
+		return Written{}, err
+	}
+	if err := checkAsked(inputs, askedFields(l.queue, fields, settings.StoreText)); err != nil {
+		return Written{}, err
+	}
+	for i := range inputs {
+		inputs[i].Target = Target{TraceID: l.item.TraceID}
+	}
+	writer := Writer{Source: SourceHuman, Author: c.UserID, CreatedBy: c.AuditRef()}
+	return s.scores.Write(ctx, l.tx, l.env, writer, inputs)
+}
+
+// Assign keeps the item for one member who can annotate, or for anyone with a nil assignee. A reservation in force stays until it ends.
 func (s *QueueService) Assign(ctx context.Context, c tenant.Context, ref QueueRef, itemID string, assignee *string) (ItemView, error) {
 	if assignee != nil {
 		if err := checkStorable("userId", *assignee); err != nil {
@@ -153,11 +185,14 @@ func (s *QueueService) Assign(ctx context.Context, c tenant.Context, ref QueueRe
 		}
 	}
 	return s.onItem(ctx, c, ref, itemID, func(ctx context.Context, l lockedItem) (AnnotationQueueItem, error) {
+		if err := open(l.queue, nil); err != nil {
+			return AnnotationQueueItem{}, err
+		}
 		if l.item.Status != ItemPending {
 			return AnnotationQueueItem{}, apierr.NewConflict(itemClosedMessage)
 		}
 		if assignee != nil {
-			if err := requireMember(ctx, l.tx, l.env.TenantID, *assignee); err != nil {
+			if err := requireAnnotator(ctx, l.tx, l.env.TenantID, *assignee); err != nil {
 				return AnnotationQueueItem{}, err
 			}
 		}

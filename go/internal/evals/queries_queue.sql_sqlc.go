@@ -10,25 +10,24 @@ import (
 	"time"
 )
 
-const activeQueueCount = `-- name: ActiveQueueCount :one
-SELECT count(*) AS queues
-FROM annotation_queue q
-JOIN environment e
-  ON e.tenant_id = q.tenant_id AND e.project_id = q.project_id AND e.id = q.environment_id AND e.deleted_at IS NULL
-WHERE q.tenant_id = $1 AND q.project_id = $2 AND q.archived_at IS NULL
+const annotatorExists = `-- name: AnnotatorExists :one
+SELECT EXISTS (
+    SELECT 1 FROM member
+    WHERE organization_id = $1 AND user_id = $2 AND string_to_array(role, ',') && $3::text[]
+) AS found
 `
 
-type ActiveQueueCountParams struct {
-	TenantID  string
-	ProjectID string
+type AnnotatorExistsParams struct {
+	OrganizationID string
+	UserID         string
+	AnnotatorRoles []string
 }
 
-// The queues of the live environments of a project that are not archived.
-func (q *Queries) ActiveQueueCount(ctx context.Context, arg ActiveQueueCountParams) (int64, error) {
-	row := q.db.QueryRow(ctx, activeQueueCount, arg.TenantID, arg.ProjectID)
-	var queues int64
-	err := row.Scan(&queues)
-	return queues, err
+func (q *Queries) AnnotatorExists(ctx context.Context, arg AnnotatorExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, annotatorExists, arg.OrganizationID, arg.UserID, arg.AnnotatorRoles)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
 }
 
 const assignQueueItem = `-- name: AssignQueueItem :one
@@ -79,7 +78,10 @@ WHERE id = (
     WHERE i.tenant_id = $3 AND i.project_id = $4 AND i.environment_id = $5
       AND i.queue_id = $6 AND i.status = 'pending'
       AND (i.claimed_until IS NULL OR i.claimed_until <= clock_timestamp())
-      AND (i.assigned_to IS NULL OR i.assigned_to = $1::text)
+      AND (i.assigned_to IS NULL OR i.assigned_to = $1::text OR NOT EXISTS (
+          SELECT 1 FROM member m
+          WHERE m.organization_id = i.tenant_id AND m.user_id = i.assigned_to
+            AND string_to_array(m.role, ',') && $7::text[]))
       AND NOT EXISTS (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = $3 AND e.project_id = $4 AND e.environment_id = $5
@@ -87,25 +89,26 @@ WHERE id = (
       AND EXISTS (
           SELECT 1 FROM span s
           WHERE s.tenant_id = $3 AND s.project_id = $4 AND s.environment_id = $5
-            AND s.trace_id = i.trace_id AND s.received_at >= $7)
-    ORDER BY (i.assigned_to IS NULL), i.created_at, i.id
+            AND s.trace_id = i.trace_id AND s.received_at >= $8)
+    ORDER BY (i.assigned_to IS DISTINCT FROM $1::text), i.created_at, i.id
     LIMIT 1
     FOR UPDATE SKIP LOCKED)
 RETURNING id, tenant_id, project_id, environment_id, queue_id, trace_id, status, assigned_to, claimed_by, claimed_until, completed_by, completed_at, created_at
 `
 
 type ClaimNextQueueItemParams struct {
-	UserID        string
-	Seconds       int32
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	QueueID       string
-	ReceivedFrom  time.Time
+	UserID         string
+	Seconds        int32
+	TenantID       string
+	ProjectID      string
+	EnvironmentID  string
+	QueueID        string
+	AnnotatorRoles []string
+	ReceivedFrom   time.Time
 }
 
-// Reserves the first free item for the user: the ones assigned to them, then the ones of nobody. An item another
-// transaction is taking is skipped, so two users never get the same one. A trace with no span left to show is passed over.
+// Reserves the first free item for the user: the ones assigned to them, then the ones of nobody. An assignee who is no
+// longer a member who can annotate counts as nobody. An item another transaction is taking is skipped, so two users never get the same one. A trace with no span left to show is passed over.
 func (q *Queries) ClaimNextQueueItem(ctx context.Context, arg ClaimNextQueueItemParams) (AnnotationQueueItem, error) {
 	row := q.db.QueryRow(ctx, claimNextQueueItem,
 		arg.UserID,
@@ -114,6 +117,7 @@ func (q *Queries) ClaimNextQueueItem(ctx context.Context, arg ClaimNextQueueItem
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.QueueID,
+		arg.AnnotatorRoles,
 		arg.ReceivedFrom,
 	)
 	var i AnnotationQueueItem
@@ -286,37 +290,6 @@ func (q *Queries) CreateQueue(ctx context.Context, arg CreateQueueParams) (Annot
 		&i.ArchivedAt,
 	)
 	return i, err
-}
-
-const extendHeldClaims = `-- name: ExtendHeldClaims :exec
-UPDATE annotation_queue_item i SET claimed_until = clock_timestamp() + make_interval(secs => $1::int)
-FROM annotation_queue q
-WHERE q.tenant_id = $2 AND q.project_id = $3 AND q.environment_id = $4
-  AND i.queue_id = q.id AND i.trace_id = ANY($5::text[])
-  AND i.status = 'pending' AND i.claimed_by = $6::text AND i.claimed_until > clock_timestamp()
-`
-
-type ExtendHeldClaimsParams struct {
-	Seconds       int32
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	TraceIds      []string
-	UserID        string
-}
-
-// Saving a score of a trace extends the reservations the user holds on it, in any queue of the environment: one probe of
-// (queue_id, trace_id) per queue and trace.
-func (q *Queries) ExtendHeldClaims(ctx context.Context, arg ExtendHeldClaimsParams) error {
-	_, err := q.db.Exec(ctx, extendHeldClaims,
-		arg.Seconds,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.TraceIds,
-		arg.UserID,
-	)
-	return err
 }
 
 const getQueue = `-- name: GetQueue :one
@@ -790,20 +763,30 @@ func (q *Queries) LockQueueItem(ctx context.Context, arg LockQueueItemParams) (L
 	return i, err
 }
 
-const memberExists = `-- name: MemberExists :one
-SELECT EXISTS (SELECT 1 FROM member WHERE organization_id = $1 AND user_id = $2) AS found
+const projectQueueCounts = `-- name: ProjectQueueCounts :one
+SELECT count(*) FILTER (WHERE q.archived_at IS NULL) AS active, count(*) AS total
+FROM annotation_queue q
+JOIN environment e
+  ON e.tenant_id = q.tenant_id AND e.project_id = q.project_id AND e.id = q.environment_id AND e.deleted_at IS NULL
+WHERE q.tenant_id = $1 AND q.project_id = $2
 `
 
-type MemberExistsParams struct {
-	OrganizationID string
-	UserID         string
+type ProjectQueueCountsParams struct {
+	TenantID  string
+	ProjectID string
 }
 
-func (q *Queries) MemberExists(ctx context.Context, arg MemberExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, memberExists, arg.OrganizationID, arg.UserID)
-	var found bool
-	err := row.Scan(&found)
-	return found, err
+type ProjectQueueCountsRow struct {
+	Active int64
+	Total  int64
+}
+
+// The queues of the live environments of a project: the ones not archived, and all of them.
+func (q *Queries) ProjectQueueCounts(ctx context.Context, arg ProjectQueueCountsParams) (ProjectQueueCountsRow, error) {
+	row := q.db.QueryRow(ctx, projectQueueCounts, arg.TenantID, arg.ProjectID)
+	var i ProjectQueueCountsRow
+	err := row.Scan(&i.Active, &i.Total)
+	return i, err
 }
 
 const releaseQueueItem = `-- name: ReleaseQueueItem :one

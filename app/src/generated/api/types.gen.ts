@@ -2312,6 +2312,7 @@ export type EvalsAddedTurnsBody = {
     alreadyThere: number;
     leftOut: number;
     more: boolean;
+    nextCursor: string | null;
 };
 
 export type EvalsConversationFilterBody = {
@@ -2462,6 +2463,7 @@ export type EvalsTraceFilterBody = {
 
 export type EvalsTurnSelectionBody = {
     conversations?: EvalsConversationFilterBody;
+    cursor?: string;
     traceIds?: Array<string>;
     traces?: EvalsTraceFilterBody;
 };

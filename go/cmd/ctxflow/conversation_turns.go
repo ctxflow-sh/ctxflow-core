@@ -14,9 +14,10 @@ type conversationTurns struct{ views *analytics.Service }
 
 // ConversationTraceIDs implements evals.ConversationTurns.
 func (t conversationTurns) ConversationTraceIDs(ctx context.Context, c tenant.Context, environmentID string,
-	f evals.ConversationFilter, limit int,
-) ([]string, bool, error) {
+	f evals.ConversationFilter, cursor string, limit int,
+) ([]string, string, error) {
 	return t.views.ConversationTraceIDs(ctx, c, environmentID, analytics.ConversationQuery{
 		From: f.From, To: f.To, Agent: f.Agent, User: f.User, Document: f.Document, Active: f.Active, Kind: f.Kind,
+		Cursor: cursor,
 	}, limit)
 }

@@ -10673,13 +10673,20 @@
           },
           "more": {
             "type": "boolean"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "added",
           "alreadyThere",
           "leftOut",
-          "more"
+          "more",
+          "nextCursor"
         ],
         "type": "object"
       },
@@ -11326,6 +11333,10 @@
         "properties": {
           "conversations": {
             "$ref": "#/components/schemas/EvalsConversationFilterBody"
+          },
+          "cursor": {
+            "maxLength": 2048,
+            "type": "string"
           },
           "traceIds": {
             "items": {
@@ -35655,7 +35666,7 @@
         "x-status": "done"
       },
       "post": {
-        "description": "By trace id, or the turns that the filters of the traces or conversations list match, at most 500 per request. A turn is in a queue once. 409 `CONFLICT` for an archived queue; 409 `LIMIT_EXCEEDED` at `annotation_queue_items.max` when no turn fits.",
+        "description": "By trace id, or the turns that the filters of the traces or conversations list match, at most 500 per request. A turn is in a queue once. While `more` is true, send `nextCursor` as `cursor` with the same filter. 409 `CONFLICT` for an archived queue; 409 `LIMIT_EXCEEDED` at `annotation_queue_items.max` when no turn fits.",
         "operationId": "addAnnotationQueueItems",
         "parameters": [
           {
@@ -35862,7 +35873,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/assign": {
       "post": {
-        "description": "The item is then given to that member only. A reservation in force stays until it ends. 409 `CONFLICT` for an item that is not pending or an archived queue.",
+        "description": "The item is then given to that member only, who must be able to annotate. A reservation in force stays until it ends. 409 `CONFLICT` for an item that is not pending or an archived queue.",
         "operationId": "assignAnnotationQueueItem",
         "parameters": [
           {
@@ -36074,7 +36085,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/complete": {
       "post": {
-        "description": "Writes the scores of the caller on the trace and closes the item, both or neither. Only the fields the queue asks for. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived.",
+        "description": "Writes the scores of the caller on the trace and closes the item, both or neither. Only the fields the queue asks for. On an item the caller already completed it writes nothing and answers 200 with no scores. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation.",
         "operationId": "completeAnnotationQueueItem",
         "parameters": [
           {
@@ -36286,7 +36297,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/release": {
       "post": {
-        "description": "The item is free again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived.",
+        "description": "The item is free again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation.",
         "operationId": "releaseAnnotationQueueItem",
         "parameters": [
           {
@@ -36488,7 +36499,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/renew": {
       "post": {
-        "description": "The reservation ends 10 minutes from now. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived.",
+        "description": "The reservation ends 10 minutes from now. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation.",
         "operationId": "renewAnnotationQueueItem",
         "parameters": [
           {
@@ -36690,7 +36701,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/skip": {
       "post": {
-        "description": "Closes the item with no score. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived.",
+        "description": "Closes the item with no score. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` when the caller does not hold the reservation, or the queue is archived. Only renewing extends a reservation.",
         "operationId": "skipAnnotationQueueItem",
         "parameters": [
           {
@@ -36892,7 +36903,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/next": {
       "post": {
-        "description": "Reserves a turn for 10 minutes: the ones assigned to the caller first, then the unassigned ones, oldest first. A caller who holds one gets it again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` for an archived queue.",
+        "description": "Reserves a turn for 10 minutes: the ones assigned to the caller first, then the unassigned ones, oldest first. An assignee who can no longer annotate counts as none. A caller who holds one gets it again. 403 `FORBIDDEN` for a service key. 409 `CONFLICT` for an archived queue.",
         "operationId": "takeNextAnnotationQueueItem",
         "parameters": [
           {

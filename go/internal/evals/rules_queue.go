@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 )
 
 const (
@@ -31,19 +33,31 @@ const (
 	personOnlyMessage      = "Only a person can work a queue: sign in or use a personal token"
 	notAskedMessage        = "the queue does not ask for this field"
 	notAskableMessage      = "not an active field that people are offered"
-	notMemberMessage       = "not a member of the organization"
+	notAnnotatorMessage    = "not a member of the organization who can annotate"
 	oneSelectionMessage    = "give exactly one of traceIds, traces and conversations"
 	invalidTraceIDsMessage = "expected 32 lowercase hex characters"
+	cursorNeedsFilter      = "a cursor goes with traces or conversations"
 )
 
 var traceIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-// askedFields are the fields a queue asks for now, in its order: an archived field, or one no longer offered to people,
-// is left out.
-func askedFields(q AnnotationQueue, fields fieldIndex) []ScoreConfig {
+// annotatorRoles are the organization roles that can annotate.
+func annotatorRoles() []string {
+	var out []string
+	for _, r := range auth.Roles() {
+		if r.Allows(auth.Permissions{"score": {"annotate"}}) {
+			out = append(out, string(r))
+		}
+	}
+	return out
+}
+
+// askedFields are the fields a queue asks for now, in its order: an archived field, one no longer offered to people, or
+// a text field while the project stores no text, is left out.
+func askedFields(q AnnotationQueue, fields fieldIndex, storeText bool) []ScoreConfig {
 	out := []ScoreConfig{}
 	for _, id := range q.ScoreConfigIds {
-		if f, ok := fields.byID[id]; ok && askable(f) {
+		if f, ok := fields.byID[id]; ok && askable(f) && (storeText || f.ValueType != TypeText) {
 			out = append(out, f)
 		}
 	}
