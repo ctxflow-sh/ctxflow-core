@@ -881,9 +881,11 @@ function unsureNote(step: Selection, context: TrailContext): string | null {
   const first =
     unknowable || origins.some((r) => kept.has(itemKeyOf(r.item)))
       ? `${step.name} did not say what it received, so it is not known whether the ${nounOf(items, 2)} of ${listed(names)} reached it.`
-      : `${step.name} kept no ${nounOf(items, 1)} from ${listed(names)} and did not say what it received.`;
+      : `${step.name} kept none of the ${nounOf(items, 2)} of ${listed(names)} (${items.length}) and did not say what it received.`;
   const allDelivered = items.every((i) => context.delivered.has(itemKeyOf(i)));
-  return allDelivered ? `${first} They are listed as delivered.` : first;
+  return allDelivered
+    ? `${first} Those ${nounOf(items, 2)} stay as delivered.`
+    : first;
 }
 
 /** The sentence of a step that lists nothing. */

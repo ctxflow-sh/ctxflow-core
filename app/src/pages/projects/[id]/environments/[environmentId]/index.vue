@@ -272,7 +272,7 @@ const secondary = computed((): SecondaryStat[] => {
       value:
         lag?.medianSeconds == null
           ? "not measured"
-          : formatSeconds(lag.medianSeconds),
+          : `median ${formatSeconds(lag.medianSeconds)}`,
       to: env.pathOf("index-health"),
       spark: null,
       tone: "neutral",
