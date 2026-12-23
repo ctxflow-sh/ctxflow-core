@@ -21,6 +21,10 @@ const DAY = 86_400;
 /** Fixed instant (Unix seconds) the fixture dates are relative to. */
 const FIXTURE_EPOCH = 1_798_000_000;
 
+/** Example account link; the real one comes from the server. */
+const PURCHASE_URL =
+  "https://license.example.test/account?instance_id=inst_7f3a9c21e0b4&org_id=org_1";
+
 const base: LicenseStatus = {
   state: "unlicensed",
   instanceId: "inst_7f3a9c21e0b4",
@@ -33,6 +37,7 @@ const base: LicenseStatus = {
   clockSkewSeconds: null,
   clockSkewWarning: false,
   keyFromEnv: false,
+  purchaseUrl: PURCHASE_URL,
 };
 const licensed: LicenseStatus = {
   ...base,
@@ -129,6 +134,7 @@ const orgPlans: {
       limits: {},
       license: null,
       licenseSource: true,
+      purchaseUrl: PURCHASE_URL,
     },
     canRefresh: true,
   },
@@ -146,6 +152,7 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
+      purchaseUrl: PURCHASE_URL,
     },
     canRefresh: true,
   },
@@ -163,6 +170,7 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
+      purchaseUrl: null,
     },
     canRefresh: false,
   },
@@ -180,6 +188,7 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
+      purchaseUrl: PURCHASE_URL,
     },
     canRefresh: true,
   },
@@ -197,6 +206,7 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
+      purchaseUrl: PURCHASE_URL,
     },
     canRefresh: true,
   },
@@ -214,6 +224,7 @@ const orgPlans: {
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
+      purchaseUrl: null,
     },
     canRefresh: false,
   },

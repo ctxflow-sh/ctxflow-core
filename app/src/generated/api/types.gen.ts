@@ -2357,6 +2357,7 @@ export type InstanceEntitlementsBody = {
         [key: string]: number;
     };
     plan: string;
+    purchaseUrl: string | null;
 };
 
 export type InstanceExportsBody = {
@@ -2531,6 +2532,7 @@ export type LicenseAdminStatusBody = {
     keyFromEnv: boolean;
     lastRenewedAt: number | null;
     plan: string | null;
+    purchaseUrl: string | null;
     state: 'unlicensed' | 'active' | 'grace' | 'expired';
     subEnd: number | null;
     subEndWarning: boolean;
@@ -2600,6 +2602,7 @@ export type LicenseStatusBody = {
     keyFromEnv: boolean;
     lastRenewedAt: number | null;
     plan: string | null;
+    purchaseUrl: string | null;
     state: 'unlicensed' | 'active' | 'grace' | 'expired';
     subEnd: number | null;
     subEndWarning: boolean;
@@ -5807,6 +5810,8 @@ export type GetLicenseStatusData = {
 
 export type GetLicenseStatusErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
 };
 
 export type GetLicenseStatusError = GetLicenseStatusErrors[keyof GetLicenseStatusErrors];

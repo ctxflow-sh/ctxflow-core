@@ -10880,6 +10880,12 @@
           },
           "plan": {
             "type": "string"
+          },
+          "purchaseUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -10887,7 +10893,8 @@
           "features",
           "limits",
           "license",
-          "licenseSource"
+          "licenseSource",
+          "purchaseUrl"
         ],
         "type": "object"
       },
@@ -11772,6 +11779,12 @@
               "null"
             ]
           },
+          "purchaseUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "state": {
             "enum": [
               "unlicensed",
@@ -11804,7 +11817,8 @@
           "lastRenewedAt",
           "clockSkewSeconds",
           "clockSkewWarning",
-          "keyFromEnv"
+          "keyFromEnv",
+          "purchaseUrl"
         ],
         "type": "object"
       },
@@ -12104,6 +12118,12 @@
               "null"
             ]
           },
+          "purchaseUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "state": {
             "enum": [
               "unlicensed",
@@ -12135,7 +12155,8 @@
           "lastRenewedAt",
           "clockSkewSeconds",
           "clockSkewWarning",
-          "keyFromEnv"
+          "keyFromEnv",
+          "purchaseUrl"
         ],
         "type": "object"
       },
@@ -19473,7 +19494,7 @@
     },
     "/entitlements": {
       "get": {
-        "description": "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit.",
+        "description": "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit. The owner of the organization also gets `purchaseUrl`, the account page of the license server.",
         "operationId": "getEntitlements",
         "responses": {
           "200": {
@@ -29084,7 +29105,7 @@
     },
     "/license": {
       "get": {
-        "description": "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
+        "description": "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). An admin also gets `purchaseUrl`, the account page of the license server for this instance and the active organization. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
         "operationId": "getLicenseStatus",
         "responses": {
           "200": {
@@ -29120,6 +29141,40 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
           }
         },
         "summary": "License status of the instance",
@@ -29128,9 +29183,11 @@
         ],
         "x-audience": "internal",
         "x-errors": [
+          "FORBIDDEN",
+          "NO_ACTIVE_ORGANIZATION",
           "UNAUTHORIZED"
         ],
-        "x-guard": "session",
+        "x-guard": "session-tenant",
         "x-status": "done"
       }
     },

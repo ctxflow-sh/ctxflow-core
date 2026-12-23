@@ -37,6 +37,9 @@ type StatusBody struct {
 	ClockSkewWarning bool   `json:"clockSkewWarning"`
 	// KeyFromEnv is true when CTXFLOW_LICENSE_KEY is set: the key comes from the environment (the value is never sent).
 	KeyFromEnv bool `json:"keyFromEnv"`
+	// PurchaseURL is the account page of the license server for this instance (and the active organization, when
+	// there is one), to buy or manage a plan; null before the instance has an id.
+	PurchaseURL *string `json:"purchaseUrl" nullable:"true"`
 }
 
 // adminStatusBody is the full status an instance admin gets.
@@ -57,11 +60,11 @@ type reducedStatusBody struct {
 	CanManage        bool     `json:"canManage" enum:"false"`
 }
 
-func statusBodyOf(s Status) StatusBody {
+func statusBodyOf(s Status, purchaseURL *string) StatusBody {
 	return StatusBody{
 		State: string(s.State), InstanceID: s.InstanceID, Plan: s.Plan, Features: s.Features, Exp: s.Exp, SubEnd: s.SubEnd,
 		SubEndWarning: s.SubEndWarning, LastRenewedAt: s.LastRenewedAt, ClockSkewSeconds: s.ClockSkewSeconds,
-		ClockSkewWarning: s.ClockSkewWarning, KeyFromEnv: s.KeyFromEnvironment,
+		ClockSkewWarning: s.ClockSkewWarning, KeyFromEnv: s.KeyFromEnvironment, PurchaseURL: purchaseURL,
 	}
 }
 
@@ -132,9 +135,10 @@ func registerStatus(a *api.API, svc *Service) {
 		ID: "getLicenseStatus", Method: http.MethodGet, Path: "/license", Tags: []string{licenseTag},
 		Summary: "License status of the instance",
 		Description: "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an " +
-			"instance admin). Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
+			"instance admin). An admin also gets `purchaseUrl`, the account page of the license server for this instance and the active organization. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
-	}, guard.Session(), func(ctx context.Context, u guard.SessionUser, _ *struct{}) (*statusResponse, error) {
+	}, guard.OptionalTenant(), func(ctx context.Context, s guard.SessionTenant, _ *struct{}) (*statusResponse, error) {
+		u := s.User
 		status, err := svc.LicenseStatus(ctx)
 		if err != nil {
 			return nil, err
@@ -149,7 +153,7 @@ func registerStatus(a *api.API, svc *Service) {
 				return nil, err
 			}
 		}
-		return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{A: &adminStatusBody{StatusBody: statusBodyOf(status), CanManage: true}}}, nil
+		return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{A: &adminStatusBody{StatusBody: statusBodyOf(status, svc.PurchaseURL(status.InstanceID, s.TenantID)), CanManage: true}}}, nil
 	})
 }
 
@@ -172,7 +176,7 @@ func registerInstanceCert(a *api.API, svc *Service) {
 		}
 		replace := in.Body.Replace != nil && *in.Body.Replace
 		status, err := svc.ActivateInstance(ctx, key, token, replace)
-		return statusOutputOf(status, err)
+		return statusOutputOf(svc, status, err)
 	})
 
 	api.Register(a, api.Operation{
@@ -187,7 +191,7 @@ func registerInstanceCert(a *api.API, svc *Service) {
 			return nil, issue("cert", "expected length >= 1")
 		}
 		status, err := svc.InstallInstanceCert(ctx, cert)
-		return statusOutputOf(status, err)
+		return statusOutputOf(svc, status, err)
 	})
 
 	api.Register(a, api.Operation{
@@ -198,7 +202,7 @@ func registerInstanceCert(a *api.API, svc *Service) {
 		Audience: api.AudienceInternal, Status: api.StatusDone, Errors: licenseCallErrors,
 	}, guard.InstanceAdmin(), func(ctx context.Context, _ guard.SessionUser, _ *struct{}) (*statusOutput, error) {
 		status, err := svc.RenewInstance(ctx)
-		return statusOutputOf(status, err)
+		return statusOutputOf(svc, status, err)
 	})
 }
 
@@ -228,11 +232,12 @@ func registerRefresh(a *api.API, svc *Service) {
 		})
 }
 
-func statusOutputOf(status Status, err error) (*statusOutput, error) {
+func statusOutputOf(svc *Service, status Status, err error) (*statusOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &statusOutput{Body: statusBodyOf(status)}, nil
+	link := svc.PurchaseURL(status.InstanceID, "")
+	return &statusOutput{Body: statusBodyOf(status, link)}, nil
 }
 
 // orgCertPushPath is where the license server pushes the cert of one organization. It is outside the /api/v1

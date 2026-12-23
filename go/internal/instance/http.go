@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
@@ -121,6 +122,9 @@ type entitlementsBody struct {
 	// LicenseSource says whether a license source is configured (a license key or server URL in the environment, or a
 	// cert of the instance or of this organization): the UI shows the license page and the plan only then.
 	LicenseSource bool `json:"licenseSource"`
+	// PurchaseURL is the account page of the license server for this instance and organization, to upgrade or manage
+	// the plan. Only the owner of the organization gets it: null for any other member, and before the instance has an id.
+	PurchaseURL *string `json:"purchaseUrl" nullable:"true"`
 }
 
 type entitlementsOutput struct{ Body entitlementsBody }
@@ -248,9 +252,10 @@ func registerOrganization(a *api.API, svc *Service) {
 
 	api.Register(a, api.Operation{
 		ID: "getEntitlements", Method: http.MethodGet, Path: "/entitlements", Tags: []string{"Entitlements"},
-		Summary:     "What the active organization may use",
-		Description: "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit.",
-		Audience:    api.AudienceInternal, Status: api.StatusDone,
+		Summary: "What the active organization may use",
+		Description: "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit. " +
+			"The owner of the organization also gets `purchaseUrl`, the account page of the license server.",
+		Audience: api.AudienceInternal, Status: api.StatusDone,
 	}, guard.OptionalTenant(), func(ctx context.Context, s guard.SessionTenant, _ *struct{}) (*entitlementsOutput, error) {
 		ent, err := svc.ent.Entitlements(ctx, s.TenantID)
 		if err != nil {
@@ -260,7 +265,15 @@ func registerOrganization(a *api.API, svc *Service) {
 		if err != nil {
 			return nil, err
 		}
-		return &entitlementsOutput{Body: entitlementsBodyOf(ent, source)}, nil
+		body := entitlementsBodyOf(ent, source)
+		if s.TenantID != "" && s.Role == string(auth.RoleOwner) {
+			status, err := svc.ent.LicenseStatus(ctx)
+			if err != nil {
+				return nil, err
+			}
+			body.PurchaseURL = svc.ent.PurchaseURL(status.InstanceID, s.TenantID)
+		}
+		return &entitlementsOutput{Body: body}, nil
 	})
 }
 
