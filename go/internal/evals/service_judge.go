@@ -34,7 +34,8 @@ const (
 
 type judgeStep = runs.StepResult[judgeCursor, struct{}]
 
-// judgeCursor is what a step hands to the next: how many steps in a row, of one run, had every call time out.
+// judgeCursor is what a step hands to the next: how many steps in a row, of one run, had calls time out and
+// none answered.
 type judgeCursor struct {
 	RunID    string `json:"runId,omitempty"`
 	Timeouts int    `json:"timeouts,omitempty"`
@@ -84,8 +85,8 @@ type stepJob struct {
 	done                                                                                             []outcome
 	// stop is the reason that ends the run, "" while it goes on.
 	stop string
-	// timedOut is set when every call of the step timed out.
-	timedOut bool
+	// answered is set when the model answered a call of the step, timedOut when a call timed out.
+	answered, timedOut bool
 }
 
 // prepareStep reserves the next turns of the oldest unfinished run and builds their prompts.
@@ -250,7 +251,7 @@ func (j *Judge) work(ctx context.Context, job stepJob) (stepJob, error) {
 	if err := ctx.Err(); err != nil {
 		return job, err
 	}
-	job.timedOut = allTimedOut(answers)
+	job.answered, job.timedOut = heard(answers)
 	for _, a := range answers {
 		if a.status == RunItemFailed && job.stop == "" && slices.Contains(stopReasons, a.reason) {
 			job.stop = a.reason
@@ -280,23 +281,28 @@ func (j *Judge) unopened(job stepJob, err error) (stepJob, error) {
 	return job, nil
 }
 
-// allTimedOut reports whether no call of a step was answered in time.
-func allTimedOut(answers []outcome) bool {
-	return !slices.ContainsFunc(answers, func(a outcome) bool { return a.reason != FailTimeout })
+// heard reports what the calls of a step heard from the model: an answer of any kind, a time out, or neither.
+func heard(answers []outcome) (answered, timedOut bool) {
+	for _, a := range answers {
+		answered = answered || a.status == RunItemScored || a.reason == FailInvalidAnswer || a.reason == FailModelRefused
+		timedOut = timedOut || a.reason == FailTimeout
+	}
+	return answered, timedOut
 }
 
-// countTimeouts follows the steps in a row of a run in which every call timed out, and ends the run at
-// maxTimeoutSteps: a model that answers no turn is not paid for the whole run. A step without calls changes nothing.
+// countTimeouts follows the steps in a row of a run in which calls timed out and none was answered, and ends the run at
+// maxTimeoutSteps: a model that answers no turn is not paid for the whole run. An answer starts the count again; a step
+// with neither an answer nor a time out leaves it as it is.
 func countTimeouts(before *judgeCursor, job *stepJob) judgeCursor {
 	out := judgeCursor{RunID: job.runID}
 	if before != nil && before.RunID == job.runID {
 		out.Timeouts = before.Timeouts
 	}
 	switch {
-	case len(job.calls) == 0:
+	case job.answered:
+		out.Timeouts = 0
 		return out
 	case !job.timedOut:
-		out.Timeouts = 0
 		return out
 	}
 	out.Timeouts++
