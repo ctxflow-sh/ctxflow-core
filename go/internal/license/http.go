@@ -51,8 +51,8 @@ type reducedStatusBody struct {
 	State            string   `json:"state" enum:"unlicensed,active,grace,expired"`
 	Plan             *string  `json:"plan" nullable:"true"`
 	Features         []string `json:"features" nullable:"false"`
-	Exp              *int64   `json:"exp" minimum:"0" nullable:"true"`
-	SubEnd           *int64   `json:"subEnd" minimum:"0" nullable:"true"`
+	Exp              *int64   `json:"exp" nullable:"true" minimum:"0"`
+	SubEnd           *int64   `json:"subEnd" nullable:"true" minimum:"0"`
 	SubEndWarning    bool     `json:"subEndWarning"`
 	ClockSkewWarning bool     `json:"clockSkewWarning"`
 	CanManage        bool     `json:"canManage" enum:"false"`

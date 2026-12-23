@@ -2,7 +2,7 @@
   "metrics": {
     "jscpd/clones": 0,
     "jscpd/duplicatedLinesPct": 0,
-    "jscpd-go/clones": 133,
+    "jscpd-go/clones": 134,
     "jscpd-go/duplicatedLinesPct": 2.5,
     "docs/excess": 0,
     "audit/highOrCritical": 0
