@@ -728,10 +728,10 @@ function listed(names: readonly string[]): string {
 const stepIdsOf = (turn: TurnDetail): Set<string> =>
   new Set(turn.selections.map((s) => s.id));
 
-/** Whether two spans saw one list: its two sides, or a tool and the retrieval inside it. */
+/** Whether two spans hold one list: the two sides of a call, or a retriever and what wraps it. */
 function sameList(a: ToolCallView, b: ToolCallView): boolean {
   const items = (s: ToolCallView) => s.contextItems.map(itemKeyOf).join("\n");
-  return (a.side !== b.side || a.tool !== b.tool) && items(a) === items(b);
+  return items(a) === items(b);
 }
 
 /** The spans of a call that hold items, one group per list: the searches, then each step. */
@@ -740,8 +740,8 @@ function listsOf(
   stepIds: ReadonlySet<string>,
 ): ToolCallView[][] {
   const others = spans.filter((s) => holdsItems(s) && !stepIds.has(s.id));
-  // A tool that returned no items of its own only wraps the searches inside it.
-  const own = others.filter((s) => s.contextItems.length > 0 || !s.tool);
+  // A span with no items next to one with them is a wrapper or an inner step of that search.
+  const own = others.filter((s) => s.contextItems.length > 0);
   const lists: ToolCallView[][] = [];
   for (const span of own.length > 0 ? own : others) {
     const twin = lists.find((l) => l.some((s) => sameList(s, span)));
