@@ -30,6 +30,7 @@ import { spanTo } from "@/lib/trace-links";
 import {
   callSpanRef,
   hasActivity,
+  itemRows,
   RETRIEVAL_NOT_MEASURED,
   lowNoRetrieval,
   nounOf,
@@ -67,6 +68,8 @@ const textSettings = computed(() => {
     ? { storeText: t.storeText, retentionDays: t.retentionDays }
     : DEFAULT_TEXT_SETTINGS;
 });
+/** One row per list of items: a call can hold several (see `itemRows`). */
+const rows = computed(() => itemRows(props.turn, props.calls));
 /** The text of every call row, matched once. */
 const byCall = computed(() => {
   const t = props.text?.value;
@@ -76,9 +79,14 @@ function callRowTexts(): TextsOf<ReturnType<typeof callTexts>> | undefined {
   if (props.text === undefined) return undefined;
   return { values: byCall.value, settings: textSettings.value };
 }
+/** The item texts by list row: the ranks of two lists of one call are not the same items. */
+const byList = computed(() => {
+  const t = props.text?.value;
+  return t ? callTexts(t, rows.value) : t;
+});
 function chunkTexts(r: CallRow | null) {
   if (props.text === undefined) return undefined;
-  const all = byCall.value;
+  const all = byList.value;
   return {
     values:
       all === undefined || all === null
@@ -95,7 +103,7 @@ function showChain(r: CallRow, rank: number): void {
   if (call !== null) emit("pickItem", { call, rank });
 }
 
-const retrievals = computed(() => props.calls.filter((c) => c.retrieval));
+const retrievals = computed(() => rows.value.filter((c) => c.retrieval));
 /** Tool calls by the server's definition: a native retrieval tool is here and in the context. */
 const tools = computed(() => props.calls.filter((c) => c.tool));
 /** Failed calls that are neither a retrieval row nor a tool (a rerank): listed with the retrievals. */

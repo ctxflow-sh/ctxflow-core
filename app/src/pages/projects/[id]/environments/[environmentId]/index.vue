@@ -254,7 +254,7 @@ const secondary = computed((): SecondaryStat[] => {
       tone: (failedRetrievals?.numerator ?? 0) > 0 ? "failed" : "neutral",
       why: whyOf(
         h.failedRetrievals,
-        "No generic retrieval or rerank calls were seen in this range",
+        "No retrieval, rerank or select calls outside a tool call in this range",
       ),
     },
     {

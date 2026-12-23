@@ -18,7 +18,7 @@ import { usePageEscape } from "@/composables/usePageEscape";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem, TurnPanelName } from "@/composables/useTurnSelection";
 import { turnSpans } from "@/lib/turn-gantt";
-import { callSpanRef, type CallRow } from "@/lib/turn-view";
+import { callSpanRef, itemRows, type CallRow } from "@/lib/turn-view";
 import { getTraceOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
@@ -64,6 +64,8 @@ const selected = computed(
   () => spans.value.find((s) => s.spanRef === props.span) ?? spans.value[0],
 );
 
+/** One row per list of items: a call can hold several (see `itemRows`). */
+const rows = computed(() => itemRows(props.turn, props.calls));
 /** Heading of the lineage tab: the item as the graph names it, reported by the chain. */
 const title = ref<string | null>(null);
 /** The `item_ref` of the picked item, the key of its node in the graph. */
@@ -71,7 +73,7 @@ const selectedRef = computed(() => {
   const picked = props.item;
   if (picked === null) return null;
   return (
-    props.calls
+    rows.value
       .filter((c) => callSpanRef(c) === picked.call)
       .flatMap((c) => c.chunks)
       .find((x) => x.item.rank === picked.rank)?.item.ref ?? null
@@ -79,7 +81,7 @@ const selectedRef = computed(() => {
 });
 /** A node of the graph is picked: the first call that delivered the chunk names the item. */
 function pickRef(ref: string): void {
-  for (const c of props.calls) {
+  for (const c of rows.value) {
     const call = callSpanRef(c);
     const row = c.chunks.find((x) => x.item.ref === ref);
     if (call !== null && row !== undefined) {

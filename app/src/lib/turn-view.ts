@@ -272,6 +272,11 @@ function activityOf(spans: ToolCallView[]): CallActivity {
   };
 }
 
+/** Whether a span returned items or is a retrieval span: its items are context. */
+function holdsItems(s: ToolCallView): boolean {
+  return s.contextItems.length > 0 || s.kind === "retrieval";
+}
+
 /** The calls of a turn in order, pairs merged, with their chunk rows. */
 export function callRows(turn: TurnDetail): CallRow[] {
   const groups: ToolCallView[][] = [];
@@ -297,9 +302,7 @@ export function callRows(turn: TurnDetail): CallRow[] {
         remote: spans.some((s) => s.remote || s.side === "server"),
         spans,
         tool: spans.some((s) => s.tool),
-        retrieval:
-          withItems.contextItems.length > 0 ||
-          spans.some((s) => s.kind === "retrieval"),
+        retrieval: spans.some(holdsItems),
         chunks: withItems.contextItems.map((item) => chunkRowOf(item)),
         truncated: withItems.contextItemsTruncated,
         // The server row names itself; a client row that knows no address says "Unknown server".
@@ -413,9 +416,10 @@ function contextParts(
       measured,
     );
   }
-  const searches = searchCalls(turn, calls);
+  const rows = itemRows(turn, calls);
+  const searches = searchRows(turn, rows);
   // Only items that nothing can count: no figure to give, and not "no retrieval" either.
-  const uncounted = uncountedItems(turn, calls);
+  const uncounted = uncountedItems(turn, rows);
   if (turn.retrievedItems === 0 && uncounted.length > 0) {
     const noun = capitalized(nounOf(uncounted, 2));
     return [{ text: `${noun} cannot be counted`, tone: "neutral" }];
@@ -721,10 +725,82 @@ function listed(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 }
 
-/** The calls that are no selection step and returned or searched for items. */
-function searchCalls(turn: TurnDetail, calls: CallRow[]): CallRow[] {
-  const stepIds = new Set(turn.selections.map((s) => s.id));
-  return calls.filter(
+const stepIdsOf = (turn: TurnDetail): Set<string> =>
+  new Set(turn.selections.map((s) => s.id));
+
+/** Whether two spans saw one list: its two sides, or a tool and the retrieval inside it. */
+function sameList(a: ToolCallView, b: ToolCallView): boolean {
+  const items = (s: ToolCallView) => s.contextItems.map(itemKeyOf).join("\n");
+  return (a.side !== b.side || a.tool !== b.tool) && items(a) === items(b);
+}
+
+/** The spans of a call that hold items, one group per list: the searches, then each step. */
+function listsOf(
+  spans: ToolCallView[],
+  stepIds: ReadonlySet<string>,
+): ToolCallView[][] {
+  const others = spans.filter((s) => holdsItems(s) && !stepIds.has(s.id));
+  // A tool that returned no items of its own only wraps the searches inside it.
+  const own = others.filter((s) => s.contextItems.length > 0 || !s.tool);
+  const lists: ToolCallView[][] = [];
+  for (const span of own.length > 0 ? own : others) {
+    const twin = lists.find((l) => l.some((s) => sameList(s, span)));
+    if (twin) twin.push(span);
+    else lists.push([span]);
+  }
+  const steps = spans.filter((s) => stepIds.has(s.id));
+  return [...lists, ...steps.map((s) => [s])];
+}
+
+/** The row of one list of a call: its figures and its items are those of its spans. */
+function listRow(
+  call: CallRow,
+  spans: ToolCallView[],
+  stepIds: ReadonlySet<string>,
+): CallRow {
+  const [first] = spans;
+  if (first === undefined) return call;
+  const named = nameRow(spans).toolName;
+  // A search with no name of its own is known by the tool it ran in; a step keeps its own.
+  const inherits = named === UNNAMED_TOOL && !stepIds.has(first.id);
+  return {
+    ...call,
+    id: first.id,
+    name: inherits ? call.name : named,
+    status: statusOf(spans),
+    durationMs: durationOf(spans),
+    spans,
+    tool: false,
+    retrieval: spans.some(holdsItems),
+    chunks: first.contextItems.map((item) => chunkRowOf(item)),
+    truncated: first.contextItemsTruncated,
+    activity: { operations: [], writes: [], transport: [] },
+  };
+}
+
+/** A call with one list and no step inside another span is its own row: it is returned as is. */
+function rowsOfCall(call: CallRow, stepIds: ReadonlySet<string>): CallRow[] {
+  const lists = listsOf(call.spans, stepIds);
+  const stepInside =
+    call.spans.length > 1 && call.spans.some((s) => stepIds.has(s.id));
+  if (lists.length <= 1 && !stepInside) return [call];
+  return lists.map((spans) => listRow(call, spans, stepIds));
+}
+
+/**
+ * The calls as the retrieval of a turn with selection steps reads them: one call can hold several
+ * lists (a tool with a retriever and a reranker inside), so each search and each step is a row.
+ */
+export function itemRows(turn: TurnDetail, calls: CallRow[]): CallRow[] {
+  if (turn.selections.length === 0) return calls;
+  const stepIds = stepIdsOf(turn);
+  return calls.flatMap((c) => rowsOfCall(c, stepIds));
+}
+
+/** The rows that are no selection step and returned or searched for items. */
+function searchRows(turn: TurnDetail, rows: CallRow[]): CallRow[] {
+  const stepIds = stepIdsOf(turn);
+  return rows.filter(
     (c) => c.retrieval && !c.spans.some((s) => stepIds.has(s.id)),
   );
 }
@@ -733,17 +809,23 @@ function searchCalls(turn: TurnDetail, calls: CallRow[]): CallRow[] {
 interface TrailContext {
   /** Searches first: their row is the one with the text and the chain of an item. */
   calls: CallRow[];
-  /** The call of each span, to name an earlier result and to know what a step kept. */
+  /** The row of each span, to name an earlier result and to know what a step kept. */
   bySpan: Map<string, CallRow>;
   names: Map<string, string>;
   /** `kind:ref` of the delivered items the server lists. */
   delivered: Set<string>;
 }
 
-function trailContext(turn: TurnDetail, searches: CallRow[], all: CallRow[]) {
-  const calls = [...searches, ...all.filter((c) => !searches.includes(c))];
+function trailContext(
+  turn: TurnDetail,
+  searches: CallRow[],
+  rows: CallRow[],
+  all: CallRow[],
+) {
+  const calls = [...searches, ...rows.filter((c) => !searches.includes(c))];
+  // A span with no list of its own stands for its call.
   const bySpan = new Map(
-    all.flatMap((c) => c.spans.map((s) => [s.id, c] as const)),
+    [...all, ...rows].flatMap((c) => c.spans.map((s) => [s.id, c] as const)),
   );
   const names = new Map([
     // A search with no name is left out: the sentence then says "an earlier result".
@@ -919,15 +1001,15 @@ function searchStops(turn: TurnDetail, searches: CallRow[]): TrailStop[] {
  * step that passed it on (nor under the hash of its text).
  */
 export function chipCalls(turn: TurnDetail, calls: CallRow[]): CallRow[] {
-  const stepIds = new Set(turn.selections.map((s) => s.id));
+  const stepIds = stepIdsOf(turn);
   const isStep = (c: CallRow) => c.spans.some((s) => stepIds.has(s.id));
   const named = new Set(
-    calls
+    itemRows(turn, calls)
       .filter((c) => !isStep(c))
       .flatMap((c) => c.chunks.map((r) => itemKeyOf(r.item))),
   );
   const listed = new Set(listedItems(turn).map(itemKeyOf));
-  return calls.map((c) => {
+  const newItems = (c: CallRow): CallRow => {
     if (!isStep(c)) return c;
     const chunks = c.chunks.filter(
       (r) =>
@@ -936,6 +1018,13 @@ export function chipCalls(turn: TurnDetail, calls: CallRow[]): CallRow[] {
     );
     for (const r of chunks) named.add(itemKeyOf(r.item));
     return { ...c, chunks };
+  };
+  if (turn.selections.length === 0) return calls;
+  return calls.flatMap((call) => {
+    const rows = rowsOfCall(call, stepIds);
+    // A call split in lists still names its tool and its operations, after the items.
+    const whole = rows[0] === call ? [] : [{ ...call, chunks: [] }];
+    return [...rows.map(newItems), ...whole];
   });
 }
 
@@ -985,12 +1074,13 @@ export function selectionTrail(
   calls: CallRow[],
 ): SelectionTrail | null {
   if (turn.selections.length === 0) return null;
-  const searches = searchCalls(turn, calls);
-  const context = trailContext(turn, searches, calls);
+  const rows = itemRows(turn, calls);
+  const searches = searchRows(turn, rows);
+  const context = trailContext(turn, searches, rows, calls);
   const groups = turn.selections.map((s) => selectionGroup(s, context));
   const items = listedItems(turn);
   const delivered = turn.deliveredItems;
-  const uncounted = uncountedItems(turn, calls);
+  const uncounted = uncountedItems(turn, rows);
   // Nothing countable was held: "0 delivered" would say something about items nobody counted.
   const countless = turn.retrievedItems === 0 && uncounted.length > 0;
   const unsure = turn.selections.filter(

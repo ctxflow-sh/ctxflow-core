@@ -31,7 +31,7 @@ const (
 	figIndexLag          = "index-lag"
 	noteNoTurnsInRange   = "No turns in this range"
 	noteNoToolCalls      = "No tool calls in this range"
-	noteNoRetrievalCalls = "No generic retrieval or rerank calls were seen in this range"
+	noteNoRetrievalCalls = "No retrieval, rerank or select calls outside a tool call in this range"
 	noteNothingToCount   = "Nothing to count in this range"
 )
 

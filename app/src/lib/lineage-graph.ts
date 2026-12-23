@@ -15,7 +15,7 @@ import type {
 import type { CanvasLayout, Orientation, PlacedNode } from "@/lib/graph-canvas";
 import { makeBase, measureEpoch, routedLayout } from "@/lib/graph-layout";
 import { formatMs, plural, statusHint, statusLabel } from "@/lib/format";
-import { nowVersion, sourceMoved } from "@/lib/turn-view";
+import { itemRows, nowVersion, sourceMoved } from "@/lib/turn-view";
 import type { CallRow, ChunkRow } from "@/lib/turn-view";
 
 type NodeKind =
@@ -634,7 +634,7 @@ export function buildLineageGraph(
   calls: CallRow[],
   options: GraphOptions,
 ): LineageGraph | null {
-  const retrievals = calls.filter((c) => c.retrieval);
+  const retrievals = itemRows(turn, calls).filter((c) => c.retrieval);
   const entries = chunkEntries(retrievals);
   const failedCalls = retrievals.filter((c) => c.status === "failed").length;
   // Nothing to draw: no retrieval, or a retrieval that delivered nothing and did not fail.
