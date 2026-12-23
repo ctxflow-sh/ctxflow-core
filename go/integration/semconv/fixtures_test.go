@@ -53,6 +53,8 @@ type fixtureCase struct {
 	// question and answer are the exact plain texts the turn must show (AC-1): the last user message of the fixture and
 	// the final answer the fake model gave. system is the system prompt text that the question must not contain.
 	question, answer, system string
+	// toolResult is the result the tool of the fixture returned: the question must not hold it (AC-2).
+	toolResult string
 	// turnQA fixes the question and answer per turn, by the span id of the turn root, where the trace has several turns.
 	turnQA map[string][2]string
 	// toolInputPlain is true when the tool input of the turn must be the plain arguments, with no "tool: " prefix (AC-3).
@@ -78,7 +80,7 @@ func fixtureCases() []fixtureCase {
 			name: "F1 OTel GenAI chat spans with content on the span", file: "otel-genai__openai-v2-2.4b0__chat-tool-experimental-span",
 			llm: 2, turns: 1, text: true, contentKeys: genaiContent,
 
-			question: question, answer: answer,
+			question: question, toolResult: "Paris", answer: answer,
 		},
 		{
 			name: "F2 OTel GenAI chat spans with content in logs: the text is empty", file: "otel-genai__openai-v2-2.4b0__chat-tool-experimental-event",
@@ -90,35 +92,35 @@ func fixtureCases() []fixtureCase {
 			items:       []string{"3eacaa4e-6773-4711-b28b-fdd5970befa3", "05512aee-e5da-427c-ab6e-a4ba38d5405b"},
 			contentKeys: []string{"input.value", "output.value", "llm.input_messages.0.message.content"},
 
-			question: question, answer: answer,
+			question: question, toolResult: "Paris", answer: answer,
 		},
 		{
 			name: "F4 OpenLLMetry chat with a tool: the workflow is no agent turn", file: "openllmetry__traceloop-sdk-0.64.2__chat-tool",
 			llm: 2, cache: new(8), turns: 1, tool: "get_capital", text: true,
 			contentKeys: append([]string{"traceloop.entity.input", "traceloop.entity.output"}, genaiContent...),
 
-			question: question, answer: answer,
+			question: question, toolResult: "Paris", answer: answer,
 		},
 		{
 			name: "F5 Vercel AI SDK 6 experimental telemetry", file: "vercel-ai-sdk__ai-6.0.352__generate-text-tool-experimental-telemetry",
 			llm: 2, turns: 1, conversation: "session-1", user: "user-1", tool: "get_capital", callID: "call_fake_1", toolAdapter: "vercel-ai",
 			text: true, contentKeys: []string{"ai.prompt.messages", "ai.response.text", "ai.toolCall.args", "ai.toolCall.result"},
 
-			question: question, answer: answer,
+			question: question, toolResult: "Paris", answer: answer,
 		},
 		{
 			name: "F6 Vercel AI SDK 7 legacy integration", file: "vercel-ai-sdk__ai-7.1.18__generate-text-tool-legacy-integration",
 			llm: 2, turns: 1, conversation: "session-1", user: "user-1", tool: "get_capital", callID: "call_fake_1", toolAdapter: "vercel-ai",
 			text: true, contentKeys: []string{"ai.prompt.messages", "ai.response.text", "ai.toolCall.args", "ai.toolCall.result"},
 
-			question: question, answer: answer,
+			question: question, toolResult: "Paris", answer: answer,
 		},
 		{
 			name: "F7 Vercel AI SDK 7 modern: no conversation", file: "vercel-ai-sdk__ai-7.1.18__generate-text-tool-modern",
 			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"4dbd92641ec08417"}, agent: "qa-fn", noConversation: true, tool: "get_capital", callID: "call_fake_1", toolAdapter: "otel-genai",
 			contentKeys: append(slices.Clone(genaiContent), toolContent...),
 
-			question: question, answer: answer,
+			question: question, toolResult: "Paris", answer: answer,
 		},
 		{
 			name: "F8 pydantic-ai agent with a tool", file: "pydantic-ai__pydantic-ai-default__agent-tool",
@@ -126,14 +128,14 @@ func fixtureCases() []fixtureCase {
 			tool: "get_capital", callID: "call_fake_1", turnAdapter: "otel-genai", toolAdapter: "otel-genai",
 			contentKeys: append([]string{"pydantic_ai.all_messages", "final_result"}, append(slices.Clone(genaiContent), toolContent...)...),
 
-			question: question, answer: answer, system: "Be brief.",
+			question: question, toolResult: "Paris", answer: answer, system: "Be brief.",
 		},
 		{
 			name: "F9 MLflow autolog with a tool", file: "mlflow__mlflow-3.19.0__autolog-openai-tool",
 			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"e4d03c866e236733"}, agent: "qa_agent", tool: "get_capital",
 			turnAdapter: "mlflow", toolAdapter: "mlflow", text: true, contentKeys: []string{"mlflow.spanInputs", "mlflow.spanOutputs", "mlflow.chat.tools"},
 
-			question: question, answer: answer,
+			question: question, toolResult: "Paris", answer: answer,
 		},
 		{
 			name: "F10 Google ADK agent with a tool", file: "google-adk__google-adk-2.17.1__agent-tool",
@@ -147,7 +149,7 @@ func fixtureCases() []fixtureCase {
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
 			contentKeys: spanEventContent,
 
-			question: question, answer: answer, system: "Answer briefly.", toolInputPlain: true,
+			question: question, toolResult: "Paris", answer: answer, system: "Answer briefly.", toolInputPlain: true,
 		},
 		{
 			name: "F12 Strands agent with the latest GenAI conventions", file: "strands__strands-agents-1.70.0__agent-tool-genai-latest",
@@ -155,7 +157,7 @@ func fixtureCases() []fixtureCase {
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
 			contentKeys: append([]string{"gen_ai.system_instructions"}, toolContent...),
 
-			question: question, answer: answer, system: "Answer briefly.", toolInputPlain: true,
+			question: question, toolResult: "Paris", answer: answer, system: "Answer briefly.", toolInputPlain: true,
 		},
 		{
 			name: "F13 AgentCore shape: Strands with the AgentCore resource and a session id", file: "agentcore-shape__strands-agents-1.70.0__agent-tool-baggage",
@@ -163,7 +165,7 @@ func fixtureCases() []fixtureCase {
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
 			contentKeys: spanEventContent,
 
-			question: question, answer: answer, system: "Answer briefly.", toolInputPlain: true,
+			question: question, toolResult: "Paris", answer: answer, system: "Answer briefly.", toolInputPlain: true,
 		},
 		{
 			name: "F14 Semantic Kernel function call: structure only", file: "semantic-kernel__semantic-kernel-1.48.0__function-call",
@@ -610,8 +612,8 @@ func assertPlainText(t *testing.T, c fixtureCase, u fxTurn, text fxText) {
 		t.Errorf("AC-1 the question of turn %s has the system prompt %q: %q", u.Ref, c.system, textOf(text.Prompt))
 	}
 	// AC-2: the question holds neither the answer nor the tool result of the fixture.
-	if strings.Contains(textOf(text.Prompt), answer) || strings.Contains(textOf(text.Prompt), "Paris") {
-		t.Errorf("AC-2 the question of turn %s has the answer or the tool result: %q", u.Ref, textOf(text.Prompt))
+	if strings.Contains(textOf(text.Prompt), answer) || (c.toolResult != "" && strings.Contains(textOf(text.Prompt), c.toolResult)) {
+		t.Errorf("AC-2 the question of turn %s has the answer %q or the tool result %q: %q", u.Ref, answer, c.toolResult, textOf(text.Prompt))
 	}
 	if c.toolInputPlain {
 		assertToolInputPlain(t, u, text)
@@ -718,9 +720,108 @@ func (f *dialectSuite) plainPromptStaysUnchanged(t *testing.T) {
 	}
 }
 
+// attrEdit replaces the stored string value old of the attribute key by new, in every span that has that exact value.
+type attrEdit struct{ key, old, new string }
+
+// editedRun ingests a fixture whose stored values are replaced, and returns the run and its turns.
+func (f *dialectSuite) editedRun(t *testing.T, file string, edits ...attrEdit) (fxRun, []fxTurn) {
+	t.Helper()
+	run := loadFixture(t, fixtureCase{file: file})
+	for _, e := range edits {
+		oldLit, err := json.Marshal(e.old)
+		if err != nil {
+			t.Fatalf("encode %q: %v", e.old, err)
+		}
+		newLit, err := json.Marshal(e.new)
+		if err != nil {
+			t.Fatalf("encode %q: %v", e.new, err)
+		}
+		re := regexp.MustCompile(`("key": ` + regexp.QuoteMeta(`"`+e.key+`"`) + `,\s*"value": \{\s*"stringValue": )` + regexp.QuoteMeta(string(oldLit)))
+		if !re.Match(run.raw) {
+			t.Fatalf("the fixture %s has no %s = %q: the case would prove nothing", file, e.key, e.old)
+		}
+		run.raw = re.ReplaceAll(run.raw, append([]byte("${1}"), bytes.ReplaceAll(newLit, []byte("$"), []byte("$$"))...))
+	}
+	if err := json.Unmarshal(run.raw, &run.export); err != nil {
+		t.Fatalf("decode the changed fixture: %v", err)
+	}
+	f.send(t, &run, run.export)
+	return run, f.turns(t, run)
+}
+
+// turnText reads GET .../turns/{ref}/text of a turn.
+func (f *dialectSuite) turnText(t *testing.T, run fxRun, u fxTurn) fxText {
+	t.Helper()
+	return harness.OK[fxText](t, harness.Get(t, f.s, run.cred(), run.tenant.API()+"/turns/"+u.Ref+"/text"))
+}
+
+const (
+	mlflowFixture = "mlflow__mlflow-3.19.0__autolog-openai-tool"
+	strandsLatest = "strands__strands-agents-1.70.0__agent-tool-genai-latest"
+	vercel6       = "vercel-ai-sdk__ai-6.0.352__generate-text-tool-experimental-telemetry"
+	asked         = "What is the capital of France?"
+	replied       = "The capital of France is Paris."
+)
+
+// unknownShapeQuestionStaysUnchanged is C7: a question object that is no known shape shows as it is stored.
+func (f *dialectSuite) unknownShapeQuestionStaysUnchanged(t *testing.T) {
+	for _, stored := range []string{`{"a":1,"b":[1,2]}`, `{"city":"Paris"}`} {
+		t.Run(stored, func(t *testing.T) {
+			run, turns := f.editedRun(t, vercel6,
+				attrEdit{"ai.prompt", `{"prompt":"` + asked + `"}`, stored},
+				attrEdit{"ai.prompt.messages", `[{"role":"user","content":[{"type":"text","text":"` + asked + `"}]}]`, stored})
+			for _, u := range turns {
+				text := f.turnText(t, run, u)
+				harness.Equal(t, "C7 question of turn "+u.Ref, textOf(text.Prompt), stored)
+				harness.Equal(t, "C7 answer of turn "+u.Ref, textOf(text.Answer), replied)
+			}
+		})
+	}
+}
+
+// outputWithInputIsAnswer is C5: an output object that holds the input and the output gives the output as the answer.
+func (f *dialectSuite) outputWithInputIsAnswer(t *testing.T) {
+	for _, stored := range []string{
+		`{"input": "` + asked + `", "output": "` + replied + `"}`,
+		`{"query": "` + asked + `", "result": "` + replied + `"}`,
+	} {
+		t.Run(stored, func(t *testing.T) {
+			run, turns := f.editedRun(t, mlflowFixture,
+				attrEdit{"mlflow.spanInputs", `{}`, `{"question": "` + asked + `"}`},
+				attrEdit{"mlflow.spanOutputs", `"` + replied + `"`, stored})
+			for _, u := range turns {
+				text := f.turnText(t, run, u)
+				harness.Equal(t, "C5 question of turn "+u.Ref, textOf(text.Prompt), asked)
+				harness.Equal(t, "C5 answer of turn "+u.Ref, textOf(text.Answer), replied)
+			}
+		})
+	}
+}
+
+// toolResultShapes is C6: a tool result shows its text only for the parts shape; any other value shows as stored.
+func (f *dialectSuite) toolResultShapes(t *testing.T) {
+	rich := `[{"text":"chunk","source":"doc.pdf","score":0.9}]`
+	for _, tc := range []struct{ name, stored, want string }{
+		{"parts list", `[{"text": "Paris"}]`, "Paris"},
+		{"text object", `{"type":"text","text":"Paris"}`, "Paris"},
+		{"parts with other keys", rich, rich},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, turns := f.editedRun(t, strandsLatest, attrEdit{"gen_ai.tool.call.result", `[{"text": "Paris"}]`, tc.stored})
+			for _, u := range turns {
+				call := harness.Only(t, f.turnText(t, run, u).ToolCalls, "tool call text of turn "+u.Ref)
+				harness.Equal(t, "C6 tool result of turn "+u.Ref, textOf(call.Output), tc.want)
+			}
+		})
+	}
+}
+
 func TestDialectFixtures(t *testing.T) {
 	f := &dialectSuite{s: harness.StartServer(t)}
 	f.fixtureCases(t)
+	t.Run("C7 a question object that is no known shape: shown unchanged", f.unknownShapeQuestionStaysUnchanged)
+	t.Run("C5 an output object with the input and the output: the answer is the output", f.outputWithInputIsAnswer)
+	t.Run("C6 a tool result: text only for the parts shape, any other value unchanged", f.toolResultShapes)
 	t.Run("AC-4 Vercel AI SDK 6 with a prompt that has no message structure: shown unchanged", f.plainPromptStaysUnchanged)
 	t.Run("F15 LiveKit session with two turns: the same two turns whether the root span arrives last or not", f.liveKitRootLast)
 }
