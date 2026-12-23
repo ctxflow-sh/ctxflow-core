@@ -24,6 +24,8 @@ type canonical struct {
 	attributes *Attributes
 	// sources maps a `ctxflow.*` key to the name of the dialect whose row gave it; keys the span carried are absent.
 	sources map[string]string
+	// listed holds the `ctxflow.*` keys whose value was put together from one attribute per member.
+	listed map[string]bool
 }
 
 // hasValue is a value that says something: not an empty text, not a value with no member.
@@ -373,7 +375,7 @@ func apply(row semconv.CompatRow, attributes, resource *Attributes, scopeName, s
 func toCanonical(attributes, resource *Attributes, scopeName, spanName string) canonical {
 	added := map[string]*anyValue{}
 	var order []string
-	sources := map[string]string{}
+	sources, listed := map[string]string{}, map[string]bool{}
 	for _, group := range semconv.CompatTargets() {
 		if hasValue(attributes.raw(group.Target)) {
 			continue
@@ -386,11 +388,12 @@ func toCanonical(attributes, resource *Attributes, scopeName, spanName string) c
 			added[group.Target] = value
 			order = append(order, group.Target)
 			sources[group.Target] = row.Dialect
+			listed[group.Target] = strings.Contains(row.Source, "{i}")
 			break
 		}
 	}
 	if len(added) == 0 {
-		return canonical{attributes: attributes, sources: sources}
+		return canonical{attributes: attributes, sources: sources, listed: listed}
 	}
-	return canonical{attributes: attributes.with(order, added), sources: sources}
+	return canonical{attributes: attributes.with(order, added), sources: sources, listed: listed}
 }

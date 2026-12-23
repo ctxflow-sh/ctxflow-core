@@ -52,6 +52,8 @@ type structure struct {
 	isModelCall bool
 	// name is the span name.
 	name string
+	// lostAttributes says the span arrived without some of its attributes.
+	lostAttributes bool
 }
 
 const (

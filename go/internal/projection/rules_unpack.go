@@ -492,7 +492,12 @@ func unpack(c canonical, s structure) unpacked {
 	isSelection := isSelectionKind(toolKind)
 	documents := documentsOf(a, s.spanID, selectionRecordSource(a, toolKind), isSelection, step.isRecordWrite)
 	if isSelection {
-		col.selectionColumns, documents = selectionOf(a, s.spanID, s.name, *toolKind, *col.ToolStatus, documents)
+		if s.lostAttributes && (c.listed[semconv.RetrievalItemIDs] || c.listed[semconv.RetrievalItemHashes] ||
+			c.listed[semconv.SelectionInputIDs] || c.listed[semconv.SelectionInputHashes]) {
+			col.selectionColumns, documents = selectionNamesOf(a, s.name), nil
+		} else {
+			col.selectionColumns, documents = selectionOf(a, s.spanID, s.name, *toolKind, *col.ToolStatus, documents)
+		}
 	}
 	return unpacked{
 		columns: col, documents: documents, artifactRefs: step.artifactRefs,

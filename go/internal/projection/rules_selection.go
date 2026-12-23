@@ -78,17 +78,25 @@ func postprocessorOf(spanName string) *string {
 	return nil
 }
 
-// selectionOf are the selection columns of a selection step and its document rows: kept, followed by one dropped row
-// per received item that is not kept, when the step said both sides and did not fail. A kept item that is not among
-// the received ones means the received list is incomplete (a client drops attributes over its limit): the step is then
-// taken as not having said what it received.
-func selectionOf(a *Attributes, spanID, spanName, kind, status string, kept []documentRow) (selectionColumns, []documentRow) {
+// selectionNamesOf are the name and the reason of a selection step, with nothing on its items. They are all that is known
+// of a step that sent its documents as one attribute each and lost some attributes: neither list can be trusted, as
+// nothing says which documents are missing.
+func selectionNamesOf(a *Attributes, spanName string) selectionColumns {
 	c := selectionColumns{
 		SelectionName: boundNameOf(a, semconv.SelectionName), SelectionReason: boundNameOf(a, semconv.SelectionReason),
 	}
 	if c.SelectionName == nil {
 		c.SelectionName = postprocessorOf(spanName)
 	}
+	return c
+}
+
+// selectionOf are the selection columns of a selection step and its document rows: kept, followed by one dropped row
+// per received item that is not kept, when the step said both sides and did not fail. A kept item that is not among
+// the received ones means the received list is incomplete (a client drops attributes over its limit): the step is then
+// taken as not having said what it received.
+func selectionOf(a *Attributes, spanID, spanName, kind, status string, kept []documentRow) (selectionColumns, []documentRow) {
+	c := selectionNamesOf(a, spanName)
 	recordSource := selectionRecordSource(a, &kind)
 	received, said := receivedItems(a, spanID, recordSource)
 	if !said || !allReceived(a, kept, received) {
