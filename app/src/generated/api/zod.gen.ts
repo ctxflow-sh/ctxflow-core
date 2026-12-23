@@ -2389,7 +2389,8 @@ export const zEvalsAddedTurnsBody = z.object({
     alreadyThere: z.int(),
     leftOut: z.int(),
     more: z.boolean(),
-    nextCursor: z.string().nullable()
+    nextCursor: z.string().nullable(),
+    queueFull: z.boolean()
 });
 
 export const zEvalsConversationFilterBody = z.object({

@@ -5,17 +5,6 @@ import type {
   EvalsRunBody,
   LlmconnectionsConnectionBody,
 } from "@/generated/api/types.gen";
-import type { PathOf } from "@/lib/trace-links";
-
-/** The tabs of the Evals section of an environment. */
-export function evalsTabs(
-  pathOf: PathOf,
-): { id: string; label: string; to: string }[] {
-  return [
-    { id: "scores", label: "Scores", to: pathOf("evals") },
-    { id: "evaluators", label: "Evaluators", to: pathOf("evals/evaluators") },
-  ];
-}
 
 export type RunStatus = EvalsRunBody["status"];
 

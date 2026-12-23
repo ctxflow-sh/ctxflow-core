@@ -34,6 +34,8 @@ import {
   listConversationsOptions,
   listEnvironmentAgentsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import SendToQueue from "@/components/queues/SendToQueue.vue";
+import type { TurnSelection } from "@/lib/queues";
 import ScoreFilter from "@/components/scores/ScoreFilter.vue";
 import SearchingOlder from "@/components/scores/SearchingOlder.vue";
 import { useContinuedPage } from "@/composables/useContinuedPage";
@@ -178,6 +180,22 @@ const listParams = computed(() => ({
     filters.value.issue === null ? undefined : ISSUES[filters.value.issue].kind,
   ...sliceQuery.value,
 }));
+/** The filters of the list as the queues take them: they have no score filter. */
+function queueSelection(): TurnSelection {
+  const { user, agent, document, dateMode, from, to } = sliceQuery.value;
+  const { kind } = listParams.value;
+  return {
+    conversations: {
+      from,
+      to,
+      dateMode,
+      ...(user === undefined ? {} : { user }),
+      ...(agent === undefined ? {} : { agent }),
+      ...(document === undefined ? {} : { document }),
+      ...(kind === undefined ? {} : { kind }),
+    },
+  };
+}
 const {
   data: firstPage,
   error,
@@ -285,7 +303,16 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
         @select="view.setRange"
         @apply="view.setCustomRange"
       />
-      <ViewHeader title="Conversations" />
+      <ViewHeader title="Conversations">
+        <SendToQueue
+          :project-id="view.projectId"
+          :environment-id="view.environmentId"
+          :selection="queueSelection"
+          what="the turns of the conversations that match the range and the filters"
+          :blocked="filters.score !== null"
+          describedby="queue-add-blocked"
+        />
+      </ViewHeader>
       <EnvironmentGate
         :state="view.state.value"
         :loading="loading"
@@ -317,6 +344,15 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
             />
           </template>
         </Toolbar>
+        <p
+          v-if="filters.score !== null"
+          id="queue-add-blocked"
+          class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
+          data-testid="queue-add-blocked"
+        >
+          "Send to queue" cannot take the score filter. Remove that filter to
+          send these turns to a queue.
+        </p>
         <ViewError
           v-if="countsError"
           class="mx-3 mt-3"

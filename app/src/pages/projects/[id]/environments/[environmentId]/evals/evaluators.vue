@@ -31,7 +31,6 @@ import { usePersonName } from "@/composables/usePersonName";
 import { useUrlCursor } from "@/composables/useUrlCursor";
 import { formatDateTime } from "@/lib/format";
 import {
-  evalsTabs,
   formatCount,
   isLive,
   judgeField,
@@ -40,6 +39,7 @@ import {
   RUN_POLL_MS,
   RUN_STATUS_LABELS,
 } from "@/lib/judges";
+import { evalsTabs } from "@/lib/evals";
 import { projectPath } from "@/lib/nav";
 import {
   CARD_BODY,

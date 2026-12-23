@@ -1,0 +1,235 @@
+<script setup lang="ts">
+/** The annotation queues of an environment (route `/evals/queues`): what each asks for and how far it is. */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useTitle } from "@vueuse/core";
+import { Plus } from "@lucide/vue";
+import { computed, ref } from "vue";
+import { RouterLink, useRoute } from "vue-router";
+import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
+import EdgePage from "@/components/app/EdgePage.vue";
+import QueueDialog from "@/components/queues/QueueDialog.vue";
+import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
+import LinkTabs from "@/components/views/LinkTabs.vue";
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
+import Toolbar from "@/components/views/Toolbar.vue";
+import ViewError from "@/components/views/ViewError.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useEnvironmentView } from "@/composables/useEnvironmentView";
+import { useOrgRole } from "@/composables/useOrgRole";
+import { errorMessage } from "@/lib/errors";
+import { evalsTabs } from "@/lib/evals";
+import {
+  archiveAnnotationQueueMutation,
+  listAnnotationQueuesOptions,
+  listAnnotationQueuesQueryKey,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import type { EvalsQueueBody as Queue } from "@/generated/api/types.gen";
+
+const env = useEnvironmentView();
+useTitle(() => `Queues · ${env.environmentName.value} · ctxflow`);
+const route = useRoute();
+const path = { projectId: env.projectId, environmentId: env.environmentId };
+const { can } = useOrgRole();
+const canManage = computed(() => can({ score: ["annotate"] }));
+
+const queues = useQuery({
+  ...listAnnotationQueuesOptions({ path }),
+  refetchOnMount: "always",
+});
+const queryClient = useQueryClient();
+const notice = ref("");
+const failure = ref("");
+function reread(): Promise<void> {
+  return queryClient.invalidateQueries({
+    queryKey: listAnnotationQueuesQueryKey({ path }),
+  });
+}
+async function done(message: string): Promise<void> {
+  notice.value = message;
+  failure.value = "";
+  await reread();
+}
+
+const dialogOpen = ref(false);
+const renaming = ref<Queue | null>(null);
+function openDialog(queue: Queue | null): void {
+  notice.value = "";
+  renaming.value = queue;
+  dialogOpen.value = true;
+}
+
+const archive = useMutation(archiveAnnotationQueueMutation());
+const target = ref<Queue | null>(null);
+const createButton = ref<InstanceType<typeof Button> | null>(null);
+/** The row of an archived queue is gone, so its button cannot take the focus back: Create queue does. */
+let archived = false;
+function restoreFocus(event: Event): void {
+  if (!archived) return;
+  archived = false;
+  const el: unknown = createButton.value?.$el;
+  if (!(el instanceof HTMLElement)) return;
+  event.preventDefault();
+  el.focus();
+}
+const archiveOpen = computed({
+  get: () => target.value !== null,
+  set: (open) => {
+    if (!open) target.value = null;
+  },
+});
+async function confirmArchive(): Promise<void> {
+  const queue = target.value;
+  if (queue === null) return;
+  notice.value = "";
+  failure.value = "";
+  try {
+    await archive.mutateAsync({ path: { ...path, queueId: queue.id } });
+    archived = true;
+    target.value = null;
+    await done(`Queue "${queue.name}" archived.`);
+  } catch (e) {
+    target.value = null;
+    failure.value = errorMessage(e, "Could not archive the queue.");
+    await reread();
+  }
+}
+</script>
+
+<template>
+  <EnvironmentBoundary :env="env">
+    <EdgePage data-testid="queues-list">
+      <ViewHeader title="Evals" />
+      <Toolbar>
+        <template #leading>
+          <LinkTabs
+            :tabs="evalsTabs(env.pathOf)"
+            current="queues"
+            label="Evals"
+            testid="evals-tabs"
+            item-testid="evals-tab-"
+          />
+        </template>
+        <template #trailing>
+          <Button
+            v-if="canManage"
+            ref="createButton"
+            size="sm"
+            data-testid="queue-create"
+            @click="openDialog(null)"
+            ><Plus />Create queue</Button
+          >
+        </template>
+      </Toolbar>
+      <p class="border-b border-border px-4 py-2 text-sm text-muted-foreground">
+        A queue is a list of turns that people review one by one. Fill it from a
+        turn, or from Conversations and Traces with "Send to queue".
+      </p>
+      <p
+        role="status"
+        :class="
+          notice
+            ? 'border-b border-border px-4 py-2 text-sm text-success'
+            : 'sr-only'
+        "
+        data-testid="queue-notice"
+      >
+        {{ notice }}
+      </p>
+      <p
+        v-if="failure"
+        role="alert"
+        class="border-b border-border px-4 py-2 text-sm text-destructive"
+        data-testid="queue-error"
+      >
+        {{ failure }}
+      </p>
+      <ViewError
+        v-if="queues.isError.value && !queues.data.value"
+        class="m-4"
+        what="the queues"
+        @retry="void queues.refetch()"
+      />
+      <div
+        v-else-if="!queues.data.value"
+        class="flex flex-col gap-2 p-4"
+        aria-busy="true"
+      >
+        <Skeleton class="h-14 w-full" />
+        <Skeleton class="h-14 w-full" />
+      </div>
+      <PanelEmpty
+        v-else-if="queues.data.value.length === 0"
+        data-testid="queues-empty"
+      >
+        No queue yet.<template v-if="canManage">
+          Create one, then send turns to it.</template
+        >
+      </PanelEmpty>
+      <ul v-else class="divide-y divide-border border-b border-border">
+        <li
+          v-for="q in queues.data.value"
+          :key="q.id"
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
+          :data-queue="q.name"
+          data-testid="queue-row"
+        >
+          <div class="min-w-0 flex-1 basis-60">
+            <RouterLink
+              :to="`${route.path}/${encodeURIComponent(q.id)}`"
+              class="rounded-sm text-sm font-medium break-words text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+              data-testid="queue-open"
+              >{{ q.name }}</RouterLink
+            >
+            <p class="text-[13px] break-words text-muted-foreground">
+              {{
+                q.fields.length > 0
+                  ? `Asks for ${q.fields.map((f) => f.name).join(", ")}`
+                  : "Asks for no field now: removed, or text fields with text storage off"
+              }}
+            </p>
+          </div>
+          <p class="text-sm tabular-nums" data-testid="queue-counts">
+            {{ q.counts.pending }} pending · {{ q.counts.done }} done ·
+            {{ q.counts.skipped }} skipped
+          </p>
+          <div v-if="canManage" class="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              :aria-label="`Rename ${q.name}`"
+              data-testid="queue-rename"
+              @click="openDialog(q)"
+              >Rename</Button
+            >
+            <Button
+              variant="outline"
+              size="sm"
+              :aria-label="`Archive ${q.name}`"
+              data-testid="queue-archive"
+              @click="target = q"
+              >Archive</Button
+            >
+          </div>
+        </li>
+      </ul>
+      <QueueDialog
+        v-model:open="dialogOpen"
+        v-bind="path"
+        :queue="renaming"
+        @saved="done"
+      />
+      <ConfirmDialog
+        v-model:open="archiveOpen"
+        :title="`Archive &quot;${target?.name ?? ''}&quot;?`"
+        description="The queue leaves the list and can no longer be worked. Its scores are kept."
+        confirm-label="Archive"
+        :loading="archive.isPending.value"
+        testid="queue-archive"
+        @confirm="confirmArchive"
+        @close-auto-focus="restoreFocus"
+      />
+    </EdgePage>
+  </EnvironmentBoundary>
+</template>

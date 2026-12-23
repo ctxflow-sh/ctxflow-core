@@ -150,6 +150,9 @@ type AddedTurnsBody struct {
 	More bool `json:"more"`
 	// NextCursor goes on with them: send it as `cursor` with the same filter. Null when more is false.
 	NextCursor *string `json:"nextCursor" nullable:"true"`
+	// QueueFull is true when the queue has no room left and the filter was not read to its end: more turns can match
+	// it than the counts say.
+	QueueFull bool `json:"queueFull"`
 }
 
 type (

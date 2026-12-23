@@ -26,7 +26,7 @@ import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { useQueryParam } from "@/composables/useQueryParam";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { evalsTabs } from "@/lib/judges";
+import { evalsTabs } from "@/lib/evals";
 import { rangePhrase, rangeText } from "@/lib/range";
 import { overviewOf } from "@/lib/score-overview";
 import { SCORE_FILTER_KEYS } from "@/lib/scores";
