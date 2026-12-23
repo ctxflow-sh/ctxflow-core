@@ -30,7 +30,8 @@ export type ActivationState =
   | "full"
   | "cancelled"
   | "network"
-  | "forbidden";
+  | "forbidden"
+  | "no-token";
 
 export const STATE_LABEL: Record<LicenseState, string> = {
   unlicensed: "Not licensed",

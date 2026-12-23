@@ -71,7 +71,8 @@ async function run(
   error.value = null;
   try {
     await request();
-    await Promise.all([refreshStatus(), refreshEntitlements()]);
+    // The usage notices depend on the plan (quota, cap, metered): reload them too.
+    await Promise.all([refreshStatus(), refreshEntitlements(), refreshUsage()]);
     toast.success(done);
   } catch (e) {
     error.value = licenseErrorMessage(e);
