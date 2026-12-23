@@ -220,8 +220,11 @@ async function reserveAgain(): Promise<void> {
   try {
     const next = await claim();
     if (!isCurrent(current)) return;
-    if (next?.id === current.id) await reservation.hold(current.id);
-    else {
+    if (next?.id === current.id) {
+      await reservation.hold(current.id);
+      // What the last save said about the lost reservation is no longer true.
+      if (!lost.value) form.value?.clearFailure();
+    } else {
       // Another turn came: it goes back, this screen keeps what was written.
       if (next !== null)
         await releaseAnnotationQueueItem({

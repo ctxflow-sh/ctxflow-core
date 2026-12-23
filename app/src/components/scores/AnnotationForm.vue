@@ -368,7 +368,11 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
   }
 }
 const saving = computed(() => draft.saving);
-defineExpose({ unsavedCount, saving });
+/** For a page that has put right what a save failed on: what was typed stays. */
+function clearFailure(): void {
+  failure.value = "";
+}
+defineExpose({ unsavedCount, saving, clearFailure });
 </script>
 
 <template>
