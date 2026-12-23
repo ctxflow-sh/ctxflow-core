@@ -209,6 +209,49 @@
     "transform": {
      "kind": "to_int"
     }
+   },
+   {
+    "source": "ctxflow_core.derived.gen_ai.retrieval.documents.{i}.id",
+    "when": [
+     {
+      "key": "gen_ai.operation.name",
+      "equals": "retrieval"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_ids"
+   },
+   {
+    "source": "ctxflow_core.hash.gen_ai.retrieval.documents.{i}.content",
+    "when": [
+     {
+      "key": "gen_ai.operation.name",
+      "equals": "retrieval"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_hashes"
+   },
+   {
+    "source": "ctxflow_core.derived.gen_ai.retrieval.documents.{i}.score",
+    "when": [
+     {
+      "key": "gen_ai.operation.name",
+      "equals": "retrieval"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_scores"
+   },
+   {
+    "source": "ctxflow_core.derived.gen_ai.retrieval.documents.{i}.metadata",
+    "when": [
+     {
+      "key": "gen_ai.operation.name",
+      "equals": "retrieval"
+     }
+    ],
+    "target": "ctxflow.retrieval.item_metadata",
+    "transform": {
+     "kind": "json_text"
+    }
    }
   ]
  },

@@ -245,6 +245,8 @@ func transformed(value *anyValue, t *semconv.Transform, attributes *Attributes) 
 		return intResult(jsonInt(value, t.Field))
 	case "json_text":
 		return stringResult(objectText(value))
+	case "unquote":
+		return unquoted(value)
 	case "strip_prefix":
 		found, ok := textOf(value)
 		if !ok || !strings.HasPrefix(found, t.Prefix) {
@@ -259,6 +261,35 @@ func transformed(value *anyValue, t *semconv.Transform, attributes *Attributes) 
 		return stringResult(enumOf(found, t.Values))
 	}
 	return nil
+}
+
+// unquoted is the scalar that a string holding a JSON string, number or bool literal says, as text; any other value is
+// given unchanged (as copy).
+func unquoted(value *anyValue) *anyValue {
+	if !hasValue(value) {
+		return nil
+	}
+	if value.String == nil {
+		return value
+	}
+	dec := json.NewDecoder(strings.NewReader(*value.String))
+	dec.UseNumber()
+	var parsed any
+	if err := dec.Decode(&parsed); err != nil {
+		return value
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return value
+	}
+	switch s := parsed.(type) {
+	case string:
+		return stringValue(s)
+	case bool:
+		return stringValue(strconv.FormatBool(s))
+	case json.Number:
+		return stringValue(jsNumberString(jsNumber(s.String())))
+	}
+	return value
 }
 
 // enumOf is the text of an enum row for found: an exact key, else the first key that ends with `*` and prefixes it.
