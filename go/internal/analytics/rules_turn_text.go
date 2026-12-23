@@ -70,6 +70,7 @@ type TurnText struct {
 	RetentionDays      int            `json:"retentionDays"`
 	Prompt             TextValue      `json:"prompt"`
 	Answer             TextValue      `json:"answer"`
+	Thinking           TextValue      `json:"thinking"`
 	ToolCalls          []ToolCallText `json:"toolCalls"`
 	ToolCallsTruncated bool           `json:"toolCallsTruncated"`
 }
