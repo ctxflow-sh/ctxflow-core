@@ -40,8 +40,9 @@ func (m chatMessage) answer() string {
 	return strings.Join(m.calls, "\n")
 }
 
-// callLine is the line of one requested tool call. The arguments are compact JSON; a JSON-encoded string is decoded first.
-func callLine(name string, args any) string {
+// callLine is the line of one requested tool call, and false when its arguments cannot be encoded. The arguments are
+// compact JSON; a JSON-encoded string is decoded first.
+func callLine(name string, args any) (string, bool) {
 	if s, ok := args.(string); ok {
 		var decoded any
 		if json.Unmarshal([]byte(s), &decoded) == nil {
@@ -52,34 +53,43 @@ func callLine(name string, args any) string {
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if enc.Encode(args) != nil {
-		return ""
+		return "", false
 	}
-	return "Tool call requested: " + name + " " + strings.TrimSpace(buf.String())
+	return "Tool call requested: " + name + " " + strings.TrimSpace(buf.String()), true
 }
 
-// toolCalls reads the tool calls of a message: `tool_call` parts (OTel GenAI) and `tool_calls` (chat). Entries of any
-// other shape are not calls.
-func toolCalls(m map[string]any, content any) []string {
+// toolCalls reads the tool calls of a message, each shape only in its own format: `tool_call` parts in an OTel GenAI
+// `parts` message, `tool_calls` entries (`type: "function"`) in a chat `content` message. Any other entry is not a call.
+func toolCalls(m map[string]any, content any, format contentFormat) []string {
 	var out []string
-	if list, ok := content.([]any); ok {
-		for _, e := range list {
-			p, _ := e.(map[string]any)
-			name, hasName := p["name"].(string)
-			args, hasArgs := p["arguments"]
-			if p["type"] == "tool_call" && hasName && hasArgs {
-				out = append(out, callLine(name, args))
-			}
+	add := func(name string, args any) {
+		if line, ok := callLine(name, args); ok {
+			out = append(out, line)
 		}
 	}
-	list, _ := m["tool_calls"].([]any)
-	for _, e := range list {
-		c, _ := e.(map[string]any)
-		fn, _ := c["function"].(map[string]any)
-		name, hasName := fn["name"].(string)
-		args, hasArgs := fn["arguments"]
-		if hasName && hasArgs {
-			out = append(out, callLine(name, args))
+	switch format {
+	case partsFormat:
+		list, _ := content.([]any)
+		for _, e := range list {
+			p, _ := e.(map[string]any)
+			name, _ := p["name"].(string)
+			args, hasArgs := p["arguments"]
+			if p["type"] == "tool_call" && name != "" && hasArgs {
+				add(name, args)
+			}
 		}
+	case chatFormat:
+		list, _ := m["tool_calls"].([]any)
+		for _, e := range list {
+			c, _ := e.(map[string]any)
+			fn, _ := c["function"].(map[string]any)
+			name, _ := fn["name"].(string)
+			args, hasArgs := fn["arguments"]
+			if c["type"] == "function" && name != "" && hasArgs {
+				add(name, args)
+			}
+		}
+	case blocksFormat:
 	}
 	return out
 }
@@ -161,7 +171,7 @@ func messageList(list []any) ([]chatMessage, bool) {
 		if !ok {
 			return nil, false
 		}
-		out = append(out, chatMessage{role: normalizeRole(role), text: text, result: hasResultPart(content), calls: toolCalls(m, content)})
+		out = append(out, chatMessage{role: normalizeRole(role), text: text, result: hasResultPart(content), calls: toolCalls(m, content, format)})
 	}
 	return out, len(out) > 0
 }
