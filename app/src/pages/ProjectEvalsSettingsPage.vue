@@ -4,6 +4,7 @@ import { useTitle } from "@vueuse/core";
 import { RouterLink, useRoute } from "vue-router";
 import AnnotationFields from "@/components/app/AnnotationFields.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
+import JudgePrompts from "@/components/app/JudgePrompts.vue";
 import ModelConnections from "@/components/app/ModelConnections.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
@@ -21,6 +22,7 @@ useTitle("Evals settings · ctxflow");
       >
     </ViewHeader>
     <AnnotationFields :key="`fields-${id}`" :project-id="id" />
+    <JudgePrompts :key="`judges-${id}`" :project-id="id" />
     <ModelConnections :key="id" :project-id="id" />
   </EdgePage>
 </template>

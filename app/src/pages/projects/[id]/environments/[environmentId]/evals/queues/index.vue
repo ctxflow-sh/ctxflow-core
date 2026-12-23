@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { errorMessage } from "@/lib/errors";
+import { evalsTabs } from "@/lib/evals";
 import {
   archiveAnnotationQueueMutation,
   listAnnotationQueuesOptions,
@@ -103,10 +104,7 @@ async function confirmArchive(): Promise<void> {
       <Toolbar>
         <template #leading>
           <LinkTabs
-            :tabs="[
-              { id: 'scores', label: 'Scores', to: env.pathOf('evals') },
-              { id: 'queues', label: 'Queues', to: route.path },
-            ]"
+            :tabs="evalsTabs(env.pathOf)"
             current="queues"
             label="Evals"
             testid="evals-tabs"
