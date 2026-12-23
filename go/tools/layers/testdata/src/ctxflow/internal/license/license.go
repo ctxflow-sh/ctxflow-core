@@ -17,3 +17,6 @@ func (s *Service) Entitlements(tenant string) Entitlements { return Entitlements
 
 // FeatureRoute is the wrapper that enterprise code registers its paid routes with.
 func FeatureRoute(a *api.API, feature, path string) {}
+
+// FeatureOperation is the wrapper that enterprise code registers its paid operations with.
+func FeatureOperation(a *api.API, feature, id string) {}
