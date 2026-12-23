@@ -18,6 +18,9 @@ export const MODEL_PROVIDER_LABELS: Record<ModelProvider, string> = {
   openai_compatible: "OpenAI compatible",
 };
 
+/** First part of the query key of the models that a connection lists. */
+export const CONNECTION_MODELS_KEY = "llm-connection-models";
+
 type TestFailure = NonNullable<LlmconnectionsTestBody["failure"]>;
 
 const TEST_FAILURES: Record<TestFailure, string> = {

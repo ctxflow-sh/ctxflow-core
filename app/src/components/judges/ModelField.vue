@@ -21,7 +21,10 @@ import { inputClass } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage, errorStatus } from "@/lib/errors";
 import { formatCount } from "@/lib/judges";
-import { modelTestMessage } from "@/lib/model-connections";
+import {
+  CONNECTION_MODELS_KEY,
+  modelTestMessage,
+} from "@/lib/model-connections";
 import { cn } from "@/lib/utils";
 import { listLlmConnectionModels } from "@/generated/api/sdk.gen";
 
@@ -50,7 +53,7 @@ const list = useQuery(
       connectionId: props.connectionId,
     };
     return {
-      queryKey: ["llm-connection-models", path, props.baseUrl, props.keyLast4],
+      queryKey: [CONNECTION_MODELS_KEY, path, props.baseUrl, props.keyLast4],
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
         (await listLlmConnectionModels({ path, signal, throwOnError: true }))
           .data,
