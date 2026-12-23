@@ -16,6 +16,7 @@ import {
   useCanManageLicense,
   useLicenseStatus,
 } from "@/composables/useLicenseStatus";
+import { useUsage } from "@/composables/useUsage";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { licenseErrorMessage } from "@/lib/license-view";
 import {
@@ -34,6 +35,16 @@ const {
   refresh: refreshStatus,
 } = useLicenseStatus();
 const { entitlements, refresh: refreshEntitlements } = useEntitlements();
+const {
+  usage,
+  isError: usageError,
+  isPending: usagePending,
+  refresh: refreshUsage,
+} = useUsage();
+const usageState = computed(() => {
+  if (usage.value) return "ready";
+  return usagePending.value && !usageError.value ? "loading" : "error";
+});
 const canManage = useCanManageLicense();
 // Org action: the owner of the active organization (what `org-cert/refresh` checks), not an instance admin.
 const { can } = useOrgRole();
@@ -138,7 +149,10 @@ const refreshOrg = () =>
       :can-refresh="canRefreshOrg"
       :busy="busy"
       :error="orgError"
+      :usage="usage ?? null"
+      :usage-state="usageState"
       @refresh="refreshOrg"
+      @retry-usage="refreshUsage()"
     />
   </EdgePage>
 </template>
