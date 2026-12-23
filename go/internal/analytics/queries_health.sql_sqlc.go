@@ -281,7 +281,9 @@ history as materialized (
            coalesce('run:' || sp.pipeline_ref, 'trace:' || sp.trace_id) as run_ref,
            sp.seq, max(sp.seq) over (partition by sp.trace_id, sp.span_id) as last_seq,
            coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name,
-           coalesce(sp.ended_at, sp.started_at, sp.received_at) as at,
+           case when sp.step_kind = 'chunk'
+                then coalesce(greatest(sp.ended_at - interval '1 millisecond', sp.started_at), sp.received_at)
+                else coalesce(sp.ended_at, sp.started_at, sp.received_at) end as at,
            nullif(sp.step_id_mode, '') as id_mode,
            nullif(sp.step_version_hash, '') as version_hash, nullif(sp.step_version_label, '') as version_label
     from span sp
@@ -541,7 +543,8 @@ type IDStabilityComparisonsRow struct {
 // writes of one source version by one pipeline run, else one trace.
 // Attribution of a written chunk, one rule everywhere: source, source hash, version label and id mode are the
 // upsert's; a field it lacks comes from the latest chunk span that declared the chunk id at or before the write. An
-// upsert that names a source takes them only from a declaration of that source. A chunk span that names no source
+// upsert that names a source takes them only from a declaration of that source. A chunk span declares
+// from a millisecond before its end, never before its start (the clock of a client: see WritesAndPending). A chunk span that names no source
 // declares nothing.
 // Narrowed first by the upserts of the range, then to the source versions that more than one run holds (within
 // retention), and only then are their chunks read. Upserts that name no source need their chunks to find it, so all of

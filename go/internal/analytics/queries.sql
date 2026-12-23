@@ -76,7 +76,7 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
       
       select sp.seq, c.position as pos, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
              coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
-             coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at, nullif(c.text_hash, '') as text_hash,
+             coalesce(greatest(sp.ended_at - interval '1 millisecond', sp.started_at), sp.received_at) as observed_at, nullif(c.text_hash, '') as text_hash,
              nullif(sp.step_source_id, '') as own_source, nullif(sp.step_version_label, '') as own_version,
              nullif(sp.step_version_hash, '') as own_hash, sp.step_id_mode as id_mode,
              nullif(sp.step_chunker_version, '') as own_chunker
@@ -229,7 +229,7 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
       
       select sp.seq, c.position as pos, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
              coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
-             coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at, nullif(c.text_hash, '') as text_hash,
+             coalesce(greatest(sp.ended_at - interval '1 millisecond', sp.started_at), sp.received_at) as observed_at, nullif(c.text_hash, '') as text_hash,
              nullif(sp.step_source_id, '') as own_source, nullif(sp.step_version_label, '') as own_version,
              nullif(sp.step_version_hash, '') as own_hash, sp.step_id_mode as id_mode,
              nullif(sp.step_chunker_version, '') as own_chunker
@@ -624,7 +624,7 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
       
       select sp.seq, c.position as pos, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
              coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
-             coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at, nullif(c.text_hash, '') as text_hash,
+             coalesce(greatest(sp.ended_at - interval '1 millisecond', sp.started_at), sp.received_at) as observed_at, nullif(c.text_hash, '') as text_hash,
              nullif(sp.step_source_id, '') as own_source, nullif(sp.step_version_label, '') as own_version,
              nullif(sp.step_version_hash, '') as own_hash, sp.step_id_mode as id_mode,
              nullif(sp.step_chunker_version, '') as own_chunker
@@ -776,7 +776,7 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
       
       select sp.seq, c.position as pos, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
              coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
-             coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at, nullif(c.text_hash, '') as text_hash,
+             coalesce(greatest(sp.ended_at - interval '1 millisecond', sp.started_at), sp.received_at) as observed_at, nullif(c.text_hash, '') as text_hash,
              nullif(sp.step_source_id, '') as own_source, nullif(sp.step_version_label, '') as own_version,
              nullif(sp.step_version_hash, '') as own_hash, sp.step_id_mode as id_mode,
              nullif(sp.step_chunker_version, '') as own_chunker

@@ -18,6 +18,8 @@ select exists (select 1 from span sp
 --
 -- Attribution, the rule of ID stability: source, hash and label are the upsert's; a field it lacks comes from the
 -- latest chunk span that declared the chunk id at or before the write (of the same source when the upsert names one).
+-- A chunk span declares from a millisecond before its end, never before its start: a client may take starts in whole
+-- milliseconds and add finer durations, so the write that followed it can seem to end first.
 -- An upsert that names its source writes one version of it, so it takes them from one declaration: the one of its
 -- first chunk id that has any. One that names none may mix sources: each chunk is attributed on its own.
 --
@@ -35,7 +37,9 @@ with history as materialized (
     select sp.id, sp.seq, sp.step_kind, sp.status, sp.received_at,
            max(sp.seq) over (partition by sp.trace_id, sp.span_id) as last_seq,
            coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name,
-           coalesce(sp.ended_at, sp.started_at, sp.received_at) as at,
+           case when sp.step_kind = 'chunk'
+                then coalesce(greatest(sp.ended_at - interval '1 millisecond', sp.started_at), sp.received_at)
+                else coalesce(sp.ended_at, sp.started_at, sp.received_at) end as at,
            coalesce('run:' || sp.pipeline_ref, 'trace:' || sp.trace_id) as run_ref,
            coalesce(sp.step_source_id, '') as source_id, coalesce(sp.step_version_hash, '') as version_hash,
            coalesce(sp.step_version_label, '') as version_label
