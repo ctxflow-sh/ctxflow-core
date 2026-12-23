@@ -17,6 +17,7 @@ export const DOCS = {
   instrumentPhp: docsUrl("/instrument/php/"),
   whereToSend: docsUrl("/instrument/python-sdk/#where-to-send"),
   agentTurns: docsUrl("/instrument/agent-turns/"),
+  agentTurnsTools: docsUrl("/instrument/agent-turns/#tool-calls-signal-s3"),
   identity: docsUrl("/instrument/identity/"),
   ragTurn: docsUrl("/instrument/retrieval/#a-complete-rag-turn"),
   sourceIdentity: docsUrl("/instrument/retrieval/#source-identity"),
