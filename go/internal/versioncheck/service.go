@@ -43,6 +43,10 @@ func (s *Service) RegisterJob(runner *jobs.Runner) error {
 	return runner.Register(jobs.Job{Name: JobName, Interval: time.Hour, Run: s.check})
 }
 
+// finishTimeout bounds what follows the turn: the request and the write of its outcome. It is well inside the time a
+// shutdown waits for the jobs.
+const finishTimeout = callTimeout + 3*time.Second
+
 // check asks the license server when a request is due. An answer that cannot be used is logged and keeps the last valid
 // one; only a database failure is returned.
 func (s *Service) check(ctx context.Context) error {
@@ -50,7 +54,14 @@ func (s *Service) check(ctx context.Context) error {
 	if err != nil || !due {
 		return err
 	}
-	// The request runs outside any transaction.
+	// The turn is spent: a process that is told to stop still finishes, or the check would be lost for a day.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+	return s.ask(ctx, pingID)
+}
+
+// ask sends the request, outside any transaction, and stores what it says.
+func (s *Service) ask(ctx context.Context, pingID string) error {
 	body, refused := s.client.check(ctx, request{PingID: pingID, Version: s.cfg.Version})
 	if refused != nil {
 		s.log.Info("version_check.failed", "reason", refused.reason)

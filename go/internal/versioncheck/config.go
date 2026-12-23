@@ -3,7 +3,6 @@ package versioncheck
 import (
 	"fmt"
 	"log/slog"
-	"net/url"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/licenseserver"
@@ -51,9 +50,9 @@ func ConfigFromEnv(getenv func(string) string, version, noVersion string) (Confi
 // LogStart writes, once at start, whether the check is on, what it sends, to which server and how to turn it off.
 // noAdmins is true when the instance has no administrator, who are the only ones that see the result.
 func LogStart(log *slog.Logger, cfg Config, noAdmins bool) {
-	server := cfg.ServerURL
-	if u, err := url.Parse(server); err == nil {
-		server = u.Redacted()
+	server, ok := printableServer(cfg.ServerURL)
+	if !ok {
+		server = "(not a valid http or https URL)"
 	}
 	switch {
 	case cfg.Off:

@@ -2,8 +2,10 @@ package versioncheck
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -33,10 +35,13 @@ type refusal struct {
 // client asks the license server about a version.
 type client struct {
 	server *licenseserver.Client
+	// printable is true when the server URL may be named in a log, and so may the errors that could quote it.
+	printable bool
 }
 
 func newClient(serverURL string) client {
-	return client{server: licenseserver.New(serverURL, callTimeout)}
+	_, printable := printableServer(serverURL)
+	return client{server: licenseserver.New(serverURL, callTimeout), printable: printable}
 }
 
 // check sends the id and the version and returns the body of a 200, or why there is none.
@@ -44,7 +49,7 @@ func (c client) check(ctx context.Context, req request) ([]byte, *refusal) {
 	res, err := c.server.Do(ctx, http.MethodPost, path, req)
 	switch {
 	case err != nil:
-		return nil, &refusal{reason: err.Error()}
+		return nil, &refusal{reason: c.failure(err)}
 	case res.Status == http.StatusTooManyRequests:
 		return nil, &refusal{reason: "status 429", retryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
 	case res.Status != http.StatusOK:
@@ -53,6 +58,17 @@ func (c client) check(ctx context.Context, req request) ([]byte, *refusal) {
 		return nil, &refusal{reason: res.ReadErr.Error()}
 	}
 	return res.Body, nil
+}
+
+// failure is why there was no answer, in words that never carry the server URL: it may hold credentials.
+func (c client) failure(err error) string {
+	if !c.printable {
+		return "the request could not be made: check CTXFLOW_LICENSE_SERVER_URL"
+	}
+	if request, ok := errors.AsType[*url.Error](err); ok {
+		return request.Err.Error()
+	}
+	return err.Error()
 }
 
 // maxWait is the longest wait a Retry-After is followed for.

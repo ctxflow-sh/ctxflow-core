@@ -22,9 +22,6 @@ var semVer = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)` +
 	`(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?` +
 	`(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$`)
 
-// httpsLink is an https URL with a host, without spaces or control characters.
-var httpsLink = regexp.MustCompile(`^https://[^/?#\s\p{C}]+([/?#][^\s\p{C}]*)?$`)
-
 // severities are the levels of an advisory.
 var severities = []string{"low", "medium", "high", "critical"}
 
@@ -110,7 +107,7 @@ func checkVersion(name, v string) error {
 
 // checkLink accepts an https URL: the web app shows it as a link.
 func checkLink(name, raw string) error {
-	if utf8.RuneCountInString(raw) > maxStringLength || !httpsLink.MatchString(raw) {
+	if utf8.RuneCountInString(raw) > maxStringLength || !usableLink(raw) {
 		return fmt.Errorf("%s is not an https URL", name)
 	}
 	return nil
