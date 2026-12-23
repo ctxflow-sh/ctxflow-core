@@ -70,12 +70,9 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 		return TurnText{}, false, err
 	}
 	shownCalls := foundCalls(calls, shown, rows)
-	// The question and the answer take the response budget first (and the model calls they may come from), then the tools.
+	// The question and the answer take the response budget first, then the tools.
 	loaded := &textLoad{values: map[int64]string{}, fetched: map[int64]bool{}, left: maxResponseTextBytes}
 	if err := scope.add(ctx, tx, loaded, append(prompt.rows(), answer.rows()...)); err != nil {
-		return TurnText{}, false, err
-	}
-	if err := scope.modelCallFallback(ctx, tx, view, every, &prompt, &answer, loaded); err != nil {
 		return TurnText{}, false, err
 	}
 	if err := scope.add(ctx, tx, loaded, callCandidates(shownCalls)); err != nil {
@@ -224,7 +221,6 @@ const (
 // rolePick is the text of a role of the turn: the root's, else the first input (or the last output) of its own spans.
 func (s textScope) rolePick(ctx context.Context, tx db.TenantTx, root *spanRows, role semconv.TextRole, own []string, end pickEnd) (found, error) {
 	if f := pickRole(root, role); f.row != nil || len(f.parts) > 0 {
-		f.ownSpans = true
 		return f, nil
 	}
 	return s.modelCallText(ctx, tx, role, own, end)
@@ -258,9 +254,6 @@ func callSpanIDs(calls []*DetailSpan) map[string]bool {
 	return ids
 }
 
-// maxModelCallTries is how many model calls are tried, last first, to find one whose output has text.
-const maxModelCallTries = 8
-
 // textLoad is the values read for a response so far: the values by row id, the ids of the rows read and the bytes of the
 // response budget left.
 type textLoad struct {
@@ -280,64 +273,6 @@ func (s textScope) add(ctx context.Context, tx db.TenantTx, l *textLoad, rows []
 	maps.Copy(l.values, more)
 	maps.Copy(l.fetched, ids)
 	return nil
-}
-
-// useModelCalls replaces the prompt and the answer that hold no user or assistant text with those of the turn's model calls
-// (the first call's input; the output of the last call that has text), when those hold the text. The values of what it
-// reads are added to l.
-func (s textScope) useModelCalls(ctx context.Context, tx db.TenantTx, own []string, prompt, answer *found, l *textLoad) error {
-	for _, t := range []struct {
-		f     *found
-		role  semconv.TextRole
-		end   pickEnd
-		tries int
-	}{{prompt, semconv.TextInput, pickFirst, 1}, {answer, semconv.TextOutput, pickLast, maxModelCallTries}} {
-		if !t.f.ownSpans || holdsPlain(*t.f, l.values) {
-			continue
-		}
-		next, err := s.callWithText(ctx, tx, own, t.role, t.end, t.tries, t.f.plain, l)
-		if err != nil {
-			return err
-		}
-		if next.row != nil || len(next.parts) > 0 {
-			*t.f = next
-		}
-	}
-	return nil
-}
-
-// callWithText is the text of a role of the model calls own that holds the text of kind: the first call's (or the last
-// one's), or, when it holds none, the next one's, up to tries calls; empty when none does.
-func (s textScope) callWithText(ctx context.Context, tx db.TenantTx, own []string, role semconv.TextRole, end pickEnd, tries int, kind plainKind, l *textLoad) (found, error) {
-	remaining := slices.Clone(own)
-	for range tries {
-		next, err := s.modelCallText(ctx, tx, role, remaining, end)
-		if err != nil || (next.row == nil && len(next.parts) == 0) {
-			return found{}, err
-		}
-		next.plain = kind
-		if err := s.add(ctx, tx, l, next.rows()); err != nil {
-			return found{}, err
-		}
-		if holdsPlain(next, l.values) {
-			return next, nil
-		}
-		span := next.row
-		if span == nil {
-			span = next.parts[0].row
-		}
-		remaining = slices.DeleteFunc(remaining, func(id string) bool { return id == span.SpanID })
-	}
-	return found{}, nil
-}
-
-// modelCallFallback is useModelCalls when the turn span's own prompt or answer holds no user or assistant text (an empty
-// object, empty args, null): the turn's model calls hold it.
-func (s textScope) modelCallFallback(ctx context.Context, tx db.TenantTx, view TurnView, every []*DetailSpan, prompt, answer *found, l *textLoad) error {
-	if (!prompt.ownSpans || holdsPlain(*prompt, l.values)) && (!answer.ownSpans || holdsPlain(*answer, l.values)) {
-		return nil
-	}
-	return s.useModelCalls(ctx, tx, ownLlmSpans(view.Trace, view.SpanID, callSpanIDs(every)), prompt, answer, l)
 }
 
 // callCandidates is every row the shown tool calls need a value of.

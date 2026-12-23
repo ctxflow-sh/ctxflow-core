@@ -118,9 +118,6 @@ type found struct {
 	incomplete bool
 	// plain is the text of the stored value that is shown (see plainKind); the stored value when plainNone.
 	plain plainKind
-	// ownSpans is set when the text is the turn span's own (not one of its model calls): when it holds no user or assistant
-	// text, the model calls of the turn are read for it.
-	ownSpans bool
 }
 
 // rows is every row the text needs a value of.
@@ -462,27 +459,6 @@ func assembledView(f found, values map[int64]string, fetched map[int64]bool) Tex
 		base.State = "truncated"
 	}
 	return base
-}
-
-// holdsPlain reports whether a found text holds the text of its kind, from the values fetched. A text whose value is not
-// there (expired, not fetched) counts as holding it: the state says why it is not shown.
-func holdsPlain(f found, values map[int64]string) bool {
-	if len(f.parts) == 0 {
-		if f.row == nil {
-			return false
-		}
-		raw, ok := values[f.row.ID]
-		return !ok || hasPlainText(f.plain, raw)
-	}
-	var speakers, contents []string
-	for _, p := range f.parts {
-		raw, ok := values[p.row.ID]
-		if !ok {
-			return true
-		}
-		speakers, contents = append(speakers, p.speakerName(values)), append(contents, raw)
-	}
-	return plainAssembledHas(f.plain, speakers, contents)
 }
 
 // plainAssembledText is the text an assembled text shows: the plain text of its kind, else joined as stored (trimmed for
