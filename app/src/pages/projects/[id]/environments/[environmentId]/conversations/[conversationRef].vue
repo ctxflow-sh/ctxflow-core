@@ -23,6 +23,7 @@ import {
   pageFailure,
   useEnvironmentView,
 } from "@/composables/useEnvironmentView";
+import { provideAnnotationDrafts } from "@/composables/useAnnotationDrafts";
 import { useTurnDetail } from "@/composables/useTurnDetail";
 import { useTurnSelection } from "@/composables/useTurnSelection";
 import { isAbort } from "@/lib/errors";
@@ -34,6 +35,7 @@ import type { AnalyticsTurnPage } from "@/generated/api/types.gen";
 const PAGE = 50;
 
 const view = useEnvironmentView();
+provideAnnotationDrafts();
 const route = useRoute();
 const router = useRouter();
 const selection = useTurnSelection();

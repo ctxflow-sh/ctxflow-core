@@ -16,9 +16,11 @@ import {
   pageFailure,
   useEnvironmentView,
 } from "@/composables/useEnvironmentView";
+import { provideAnnotationDrafts } from "@/composables/useAnnotationDrafts";
 import { useTurnDetail } from "@/composables/useTurnDetail";
 
 const view = useEnvironmentView();
+provideAnnotationDrafts();
 const route = useRoute();
 const router = useRouter();
 const turnRef = String(route.params.turnRef);

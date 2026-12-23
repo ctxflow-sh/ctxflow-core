@@ -358,6 +358,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, err
 	}
+	tenancy.evals.WithTraceTurns(views)
 	export.Register(contract, export.NewService(pool), meter, logger)
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,

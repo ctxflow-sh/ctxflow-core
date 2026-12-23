@@ -36,6 +36,12 @@ export const environmentRoutes: RouteRecordRaw[] = [
     meta: { layout: "default" },
   },
   {
+    path: `${BASE}/evals`,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/evals.vue"),
+    meta: { layout: "default" },
+  },
+  {
     // Old Keys view: the keys are a section of the environment settings.
     path: `${BASE}/keys`,
     redirect: (to) => ({

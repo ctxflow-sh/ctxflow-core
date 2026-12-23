@@ -28,7 +28,7 @@ import {
   updateLlmConnectionMutation,
 } from "@/generated/api/@tanstack/vue-query.gen";
 import type { LlmconnectionsConnectionBody as Connection } from "@/generated/api/types.gen";
-import { errorMessage } from "@/lib/errors";
+import { useDialogSubmit } from "@/composables/useDialogSubmit";
 import {
   MODEL_PROVIDER_LABELS,
   MODEL_PROVIDERS,
@@ -47,23 +47,10 @@ const name = ref("");
 const provider = ref<ModelProvider>("openai");
 const baseUrl = ref("");
 const apiKey = ref("");
-const error = ref("");
 
 const create = useMutation(createLlmConnectionMutation());
 const update = useMutation(updateLlmConnectionMutation());
 const saving = computed(() => create.isPending.value || update.isPending.value);
-
-watch(open, (isOpen) => {
-  name.value = "";
-  provider.value = "openai";
-  baseUrl.value = "";
-  apiKey.value = "";
-  error.value = "";
-  if (!isOpen) {
-    create.reset();
-    update.reset();
-  }
-});
 
 const compatible = computed(
   () => (props.connection?.provider ?? provider.value) === "openai_compatible",
@@ -98,17 +85,25 @@ async function save(): Promise<string> {
   return `"${added.name}" added. Test it to check the key.`;
 }
 
-async function submit(): Promise<void> {
-  if (saving.value || incomplete.value) return;
+const { error, submit } = useDialogSubmit({
+  open,
+  blocked: () => saving.value || incomplete.value,
+  save,
+  saved: (message) => emit("saved", message),
+  fallback: "Could not save the connection.",
+});
+
+watch(open, (isOpen) => {
+  name.value = "";
+  provider.value = "openai";
+  baseUrl.value = "";
+  apiKey.value = "";
   error.value = "";
-  try {
-    const message = await save();
-    open.value = false;
-    emit("saved", message);
-  } catch (e) {
-    error.value = errorMessage(e, "Could not save the connection.");
+  if (!isOpen) {
+    create.reset();
+    update.reset();
   }
-}
+});
 </script>
 
 <template>

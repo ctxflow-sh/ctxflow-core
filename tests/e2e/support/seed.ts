@@ -42,7 +42,27 @@ export async function seedTenant(
   await admin`insert into project (id, tenant_id, name, slug) values (${tenant.projectId}, ${tenant.tenantId}, ${label}, ${label})`;
   await admin`insert into environment (id, tenant_id, project_id, name, slug) values (${tenant.environmentId}, ${tenant.tenantId}, ${tenant.projectId}, 'prod', 'prod')`;
   await admin`insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash) values (${tenant.keyId}, ${tenant.tenantId}, ${tenant.projectId}, ${tenant.environmentId}, 'it', ${key.prefix}, ${key.hash})`;
+  await seedScoreFields(admin, tenant);
   return tenant;
+}
+
+/** The fields a project scores on by default, as a project created in the app has them. */
+const DEFAULT_SCORE_FIELDS = [
+  ["rating", "like", "Was the answer good?"],
+  ["correctness", "number", "Is the answer true?"],
+  ["groundedness", "number", "Does the context support the answer?"],
+  ["notes", "text", "Anything the team should know"],
+] as const;
+
+/** Inserts the default score fields of the project of `tenant`. */
+async function seedScoreFields(
+  admin: postgres.Sql,
+  tenant: Tenant,
+): Promise<void> {
+  for (const [position, field] of DEFAULT_SCORE_FIELDS.entries()) {
+    const [name, valueType, description] = field;
+    await admin`insert into score_config (id, tenant_id, project_id, name, value_type, description, position) values (${randomUUID()}, ${tenant.tenantId}, ${tenant.projectId}, ${name}, ${valueType}, ${description}, ${position})`;
+  }
 }
 
 /**
