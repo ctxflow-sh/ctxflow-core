@@ -59,7 +59,7 @@ func loadIndexLag(ctx context.Context, tx db.TenantTx, env db.Environment, from,
 		return in, err
 	}
 	for _, p := range parses {
-		in.reads = append(in.reads, versionRead{sourceID: p.SourceID, hash: p.VersionHash, label: p.VersionLabel, modifiedAt: p.ModifiedAt, at: p.ReadAt, lastAt: p.LastReadAt, seq: p.Seq})
+		in.reads = append(in.reads, versionRead{index: p.IndexName, sourceID: p.SourceID, hash: p.VersionHash, label: p.VersionLabel, modifiedAt: p.ModifiedAt, at: p.ReadAt, lastAt: p.LastReadAt, seq: p.Seq})
 	}
 	return in, nil
 }

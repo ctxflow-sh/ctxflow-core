@@ -4886,7 +4886,7 @@
           },
           "fromRead": {
             "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats",
-            "description": "Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. It does not say how long the source was out of date. A change belongs to the range by the end of the span of its first write."
+            "description": "Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. The parse is one of the pipeline that wrote (the same service.name) when it reported one, else of any pipeline. It does not say how long the source was out of date. A change belongs to the range by the end of the span of its first write."
           },
           "initialLoad": {
             "description": "Changes made before the first write of their index; not in fromChange.",
