@@ -5,6 +5,7 @@ package semconv
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -51,6 +52,9 @@ type fixtureCase struct {
 	text, emptyText bool
 	// contentKeys are the content attributes of the fixture that the ledger must not keep.
 	contentKeys []string
+	// agentTurns is the number of agent turns of the trace: 0 where the turn is a fallback one (no span is an agent
+	// invocation), the turn count where the spans are.
+	agentTurns int
 	// structureOnly skips the turn checks: the case fixes only the model calls and the tool call.
 	structureOnly bool
 }
@@ -59,6 +63,8 @@ type fixtureCase struct {
 func fixtureCases() []fixtureCase {
 	genaiContent := []string{"gen_ai.input.messages", "gen_ai.output.messages"}
 	toolContent := []string{"gen_ai.tool.call.arguments", "gen_ai.tool.call.result"}
+	// The attributes of the span events where Strands puts the messages and the tool result.
+	spanEventContent := []string{"content", "tool.result", "message"}
 	return []fixtureCase{
 		{
 			name: "F1 OTel GenAI chat spans with content on the span", file: "otel-genai__openai-v2-2.4b0__chat-tool-experimental-span",
@@ -91,40 +97,43 @@ func fixtureCases() []fixtureCase {
 		},
 		{
 			name: "F7 Vercel AI SDK 7 modern: no conversation", file: "vercel-ai-sdk__ai-7.1.18__generate-text-tool-modern",
-			llm: 2, turns: 1, noConversation: true, tool: "get_capital", callID: "call_fake_1", toolAdapter: "otel-genai",
+			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"4dbd92641ec08417"}, agent: "qa-fn", noConversation: true, tool: "get_capital", callID: "call_fake_1", toolAdapter: "otel-genai",
 			contentKeys: append(slices.Clone(genaiContent), toolContent...),
 		},
 		{
 			name: "F8 pydantic-ai agent with a tool", file: "pydantic-ai__pydantic-ai-default__agent-tool",
-			llm: 2, turns: 1, turnSpans: []string{"a3a01c6cdf27e1fb"}, agent: "qa_agent", conversation: "01a2a2ca-3bcd-75e2-bf86-fb51717cc795",
+			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"a3a01c6cdf27e1fb"}, agent: "qa_agent", conversation: "01a2a2ca-3bcd-75e2-bf86-fb51717cc795", backend: "pydantic-ai",
 			tool: "get_capital", callID: "call_fake_1", turnAdapter: "otel-genai", toolAdapter: "otel-genai",
 			contentKeys: append([]string{"pydantic_ai.all_messages", "final_result"}, append(slices.Clone(genaiContent), toolContent...)...),
 		},
 		{
 			name: "F9 MLflow autolog with a tool", file: "mlflow__mlflow-3.19.0__autolog-openai-tool",
-			llm: 2, turns: 1, turnSpans: []string{"e4d03c866e236733"}, agent: "qa_agent", tool: "get_capital",
-			turnAdapter: "mlflow", toolAdapter: "mlflow", text: true, contentKeys: []string{"mlflow.spanInputs", "mlflow.spanOutputs"},
+			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"e4d03c866e236733"}, agent: "qa_agent", tool: "get_capital",
+			turnAdapter: "mlflow", toolAdapter: "mlflow", text: true, contentKeys: []string{"mlflow.spanInputs", "mlflow.spanOutputs", "mlflow.chat.tools"},
 		},
 		{
 			name: "F10 Google ADK agent with a tool", file: "google-adk__google-adk-2.17.1__agent-tool",
-			llm: 2, turns: 1, turnSpans: []string{"fe0b0e1197439a77"}, agent: "qa_agent", conversation: "session-1", backend: "google-adk",
+			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"fe0b0e1197439a77"}, agent: "qa_agent", conversation: "session-1", backend: "google-adk",
 			tool: "get_capital", callID: "call_fake_1", turnAdapter: "otel-genai", toolAdapter: "otel-genai",
 		},
 		{
 			name: "F11 Strands agent with a tool, content in span events", file: "strands__strands-agents-1.70.0__agent-tool-default",
-			llm: 2, cache: new(8), turns: 1, turnSpans: []string{"dd8d6c5f8fecb6a1"}, agent: "qa_agent", noConversation: true,
+			// The turn cache read (16) is checked per model call in the DB (8 each): no API read shows it.
+			llm: 2, cache: new(8), turns: 1, agentTurns: 1, turnSpans: []string{"dd8d6c5f8fecb6a1"}, agent: "qa_agent", noConversation: true,
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
+			contentKeys: spanEventContent,
 		},
 		{
 			name: "F12 Strands agent with the latest GenAI conventions", file: "strands__strands-agents-1.70.0__agent-tool-genai-latest",
-			llm: 2, cache: new(8), turns: 1, turnSpans: []string{"e9e0ed50f9f2603c"}, agent: "qa_agent", noConversation: true,
+			llm: 2, cache: new(8), turns: 1, agentTurns: 1, turnSpans: []string{"e9e0ed50f9f2603c"}, agent: "qa_agent", noConversation: true,
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
 			contentKeys: append([]string{"gen_ai.system_instructions"}, toolContent...),
 		},
 		{
 			name: "F13 AgentCore shape: Strands with the AgentCore resource and a session id", file: "agentcore-shape__strands-agents-1.70.0__agent-tool-baggage",
-			llm: 2, cache: new(8), turns: 1, turnSpans: []string{"f1f555dc845d47cc"}, agent: "qa_agent", conversation: "sess-synthetic-1", backend: "agentcore",
+			llm: 2, cache: new(8), turns: 1, agentTurns: 1, turnSpans: []string{"f1f555dc845d47cc"}, agent: "qa_agent", conversation: "sess-synthetic-1", backend: "agentcore",
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
+			contentKeys: spanEventContent,
 		},
 		{
 			name: "F14 Semantic Kernel function call: structure only", file: "semantic-kernel__semantic-kernel-1.48.0__function-call",
@@ -281,6 +290,7 @@ func (f *dialectSuite) assertConformance(t *testing.T, c fixtureCase, run fxRun)
 	assertModelCalls(t, c, run)
 	assertToolRow(t, c, run)
 	assertColumns(t, c, run)
+	assertAgentTurnSpans(t, c, run)
 	if c.structureOnly {
 		return
 	}
@@ -400,6 +410,21 @@ func assertColumns(t *testing.T, c fixtureCase, run fxRun) {
 	}
 }
 
+// assertAgentTurnSpans checks which spans are agent turns: none for a fallback turn, and the turn roots when the spans are.
+func assertAgentTurnSpans(t *testing.T, c fixtureCase, run fxRun) {
+	t.Helper()
+	agentSpans := harness.Rows[string](t, `select span_id from span where environment_id = $1 and turn_kind = 'agent' order by span_id`, run.tenant.EnvironmentID)
+	if c.agentTurns == 0 {
+		harness.Equal(t, "agent turn spans", agentSpans, []string{})
+		return
+	}
+	for _, id := range c.turnSpans {
+		if !slices.Contains(agentSpans, id) {
+			t.Errorf("the turn root %s is not an agent turn span (agent turn spans: %v)", id, agentSpans)
+		}
+	}
+}
+
 // turnRoots are the span ids of the turns, from their refs ("<trace id>-<span id>").
 func turnRoots(turns []fxTurn) []string {
 	ids := harness.Pluck(turns, func(u fxTurn) string { return u.Ref[strings.LastIndex(u.Ref, "-")+1:] })
@@ -420,6 +445,8 @@ func (f *dialectSuite) assertTurns(t *testing.T, c fixtureCase, run fxRun, turns
 			harness.Equal(t, "agent of turn "+u.Ref, harness.Deref(t, agent.Name, "agent name"), c.agent)
 		}
 	}
+	agents := len(harness.Select(turns, func(u fxTurn) bool { return u.Agent != nil }))
+	harness.Equal(t, "turns with an agent", agents, c.agentTurns)
 	assertTurnTokens(t, c, turns)
 	assertTurnTools(t, c, turns)
 	assertItems(t, c, turns)
@@ -502,6 +529,7 @@ func (f *dialectSuite) assertConversations(t *testing.T, c fixtureCase, run fxRu
 	got := harness.Find(t, list, "conversation "+c.conversation, func(v fxConversation) bool { return v.Key == c.conversation })
 	harness.Equal(t, "turns of the conversation", got.TurnCount, turns)
 	if c.user != "" {
+		f.assertEndUserFound(t, c, run)
 		harness.Equal(t, "end user of the conversation", harness.Deref(t, got.PrincipalRef, "principalRef"), c.user)
 	}
 }
@@ -543,7 +571,7 @@ const liveKitRoot = "6f5058114b7bed73"
 func liveKitCase() fixtureCase {
 	return fixtureCase{
 		name: "F15 LiveKit session with two turns", file: "livekit__livekit-agents-1.9.7__text-two-turns-tool",
-		llm: 3, cache: new(8), turns: 2, turnSpans: liveKitTurns, agent: "qa", noConversation: true,
+		llm: 3, cache: new(8), turns: 2, agentTurns: 2, turnSpans: liveKitTurns, agent: "qa", noConversation: true,
 		tool: "get_capital", callID: "call_fake_1", turnAdapter: "otel-genai", toolAdapter: "otel-genai",
 		contentKeys: []string{"lk.pii.user_input", "lk.pii.response.text", "lk.pii.chat_ctx", "lk.pii.function_tool.arguments", "lk.pii.function_tool.output"},
 	}
@@ -571,4 +599,23 @@ func TestDialectFixtures(t *testing.T) {
 	f := &dialectSuite{s: harness.StartServer(t)}
 	f.fixtureCases(t)
 	t.Run("F15 LiveKit session with two turns: the same two turns whether the root span arrives last or not", f.liveKitRootLast)
+}
+
+// endUserRow is the part of an end-user search row that the cases read.
+type endUserRow struct {
+	Environment                         string
+	Traces, Spans, Conversations, Turns int
+}
+
+// assertEndUserFound checks that the end user of the fixture is found by the end-user search of the project, with the
+// trace, the conversation and the turn.
+func (f *dialectSuite) assertEndUserFound(t *testing.T, c fixtureCase, run fxRun) {
+	t.Helper()
+	r := harness.API(t, f.s, run.cred(), http.MethodPost, "/api/v1/projects/"+run.tenant.ProjectID+"/end-users/search", map[string]any{"userId": c.user})
+	found := harness.OK[struct{ Rows []endUserRow }](t, r)
+	row := harness.Only(t, found.Rows, "search row of the environment")
+	harness.Equal(t, "end user rows", [3]int{row.Traces, row.Conversations, row.Turns}, [3]int{1, 1, 1})
+	if row.Spans == 0 {
+		t.Errorf("the search finds no span of %s", c.user)
+	}
 }
