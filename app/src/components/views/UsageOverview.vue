@@ -328,7 +328,7 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
               <p>
                 Items (chunks and records) that a retrieval or tool call of the
                 turn gave to the model, counted once per turn. An item that a
-                later step of the turn left out is not counted, unless the turn
+                later step of the turn discarded is not counted, unless the turn
                 got it again after that step. It says what the model was given,
                 not what it did with it.
               </p>

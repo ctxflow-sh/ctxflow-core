@@ -117,10 +117,10 @@ const conversations = (): RouteLocationRaw | null =>
                 <TableHead class="w-full">Chunk</TableHead>
                 <TableHead class="text-right">Retrieved</TableHead>
                 <TableHead class="text-right whitespace-normal"
-                  >Filtered out</TableHead
+                  >Discarded</TableHead
                 >
                 <TableHead class="whitespace-normal"
-                  >Filtered mostly by</TableHead
+                  >Discarded mostly by</TableHead
                 >
               </TableRow>
             </TableHeader>
@@ -153,13 +153,13 @@ const conversations = (): RouteLocationRaw | null =>
                 <TableCell
                   :class="[CARD_CELL, CARD_LABELLED]"
                   class="text-right tabular-nums"
-                  data-label="Filtered out"
+                  data-label="Discarded"
                   >{{ c.filteredOut }}</TableCell
                 >
                 <TableCell
                   :class="[CARD_CELL, CARD_LABELLED]"
                   class="break-words whitespace-normal"
-                  data-label="Filtered mostly by"
+                  data-label="Discarded mostly by"
                 >
                   <span
                     v-if="c.filteredMostlyBy !== null"
@@ -176,8 +176,9 @@ const conversations = (): RouteLocationRaw | null =>
           </Table>
           <p class="px-3.5 py-2 text-xs text-muted-foreground">
             Retrieved counts the turns in which a search or a step gave the
-            chunk. Filtered out counts only those turns where a step reports
-            that it received the chunk and left it out.
+            chunk. Discarded counts only those turns where a step reports that
+            it received the chunk and did not pass it on: nothing is inferred
+            here, unlike in the view of a turn.
           </p>
         </template>
         <button

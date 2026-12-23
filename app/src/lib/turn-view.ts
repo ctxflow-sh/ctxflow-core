@@ -888,11 +888,11 @@ function unsureNote(step: Selection, context: TrailContext): string | null {
 
 /** The sentence of a step that lists nothing. */
 function emptyNote(step: Selection, failed: boolean): string {
-  if (failed) return `${step.name} failed and left nothing out.`;
-  if (step.basis !== "unknown") return `${step.name} left nothing out.`;
+  if (failed) return `${step.name} failed and discarded nothing.`;
+  if (step.basis !== "unknown") return `${step.name} discarded nothing.`;
   return step.received === null
-    ? `${step.name} does not report what it received, so nothing is counted as left out.`
-    : `${step.name} did not report what it kept, so nothing is counted as left out.`;
+    ? `${step.name} does not report what it received, so nothing is counted as discarded.`
+    : `${step.name} did not report what it kept, so nothing is counted as discarded.`;
 }
 
 function selectionGroup(
@@ -934,14 +934,14 @@ function stepStop(group: SelectionGroup, name: string): TrailStop {
     return {
       ...stop,
       figure: "Not known",
-      spoken: "what it left out is not known",
+      spoken: "what it discarded is not known",
     };
   const plus = group.truncated ? "+" : "";
   const least = group.truncated ? "at least " : "";
   return {
     ...stop,
     figure: group.count === 0 ? "0" : `−${group.count}${plus}`,
-    spoken: `left out ${least}${group.count}`,
+    spoken: `discarded ${least}${group.count}`,
   };
 }
 

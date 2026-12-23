@@ -69,7 +69,7 @@ const stops = computed(() => [
     </p>
     <ol
       class="grid grid-cols-2 gap-1.5 px-3.5 pb-3 sm:flex sm:flex-wrap sm:gap-x-0"
-      aria-label="What each step left out"
+      aria-label="What each step discarded"
       data-testid="selection-trail"
     >
       <li
@@ -147,7 +147,7 @@ const stops = computed(() => [
           >
           <InfoPopover
             label="Inferred"
-            text="The step only said what it kept: what it left out is worked out from that."
+            text="The step only said what it kept: what it discarded is worked out from that."
             testid="selection-inferred-info"
           />
         </span>
