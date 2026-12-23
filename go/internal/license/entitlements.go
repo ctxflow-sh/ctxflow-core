@@ -211,12 +211,6 @@ func (s *Service) Entitlements(ctx context.Context, tenantID string) (Entitlemen
 	return s.entitlementsOf(g), nil
 }
 
-// Limits is the effective value of every named limit of an organization that has one (see limits.Source).
-func (s *Service) Limits(ctx context.Context, tenantID string) (map[string]float64, error) {
-	ent, err := s.Entitlements(ctx, tenantID)
-	return ent.Limits, err
-}
-
 // LimitsAndMetered is the effective limits of an organization and whether it has the spans_metered feature on (its
 // spans have no hard cap), from one read (see limits.Source).
 func (s *Service) LimitsAndMetered(ctx context.Context, tenantID string) (map[string]float64, bool, error) {

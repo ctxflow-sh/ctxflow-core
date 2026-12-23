@@ -9,6 +9,7 @@ import OrgPlanPanel from "@/components/app/OrgPlanPanel.vue";
 import type { ActivationState } from "@/lib/license-view";
 import type {
   InstanceEntitlementsBody as EntitlementsResponse,
+  InstanceUsageBody,
   LicenseStatusBody as LicenseStatus,
 } from "@/generated/api/types.gen";
 
@@ -24,6 +25,18 @@ const FIXTURE_EPOCH = 1_798_000_000;
 /** Example account link; the real one comes from the server. */
 const PURCHASE_URL =
   "https://license.example.test/account?instance_id=inst_7f3a9c21e0b4&org_id=org_1";
+
+/** Month usage shown under every organization plan of the kit. */
+const usage: InstanceUsageBody = {
+  month: "2026-12",
+  spans: 310_000,
+  quota: 1_000_000,
+  hardCap: 5_000_000,
+  metered: false,
+  warnAt: 800_000,
+  resetsAt: "2027-01-01T00:00:00Z",
+  exports: { used: 0, limit: null, resetsAt: "2026-12-06T00:00:00Z" },
+};
 
 const base: LicenseStatus = {
   state: "unlicensed",
@@ -323,6 +336,8 @@ const orgPlans: {
             <OrgPlanPanel
               :entitlements="o.entitlements"
               :can-refresh="o.canRefresh"
+              :usage="usage"
+              usage-state="ready"
             />
           </div>
         </div>
