@@ -299,7 +299,7 @@ func conversationRows(t *testing.T, tenant harness.Tenant) []harness.ScoreRow {
 	return harness.Select(harness.ScoreRows(t, tenant), func(r harness.ScoreRow) bool { return r.ConversationRef != "" })
 }
 
-// CHAT: the scores of a conversation go when it has no turn left.
+// The scores of a conversation are deleted when the conversation has no turn left, and not before.
 func (f *scoreRetentionSuite) conversation(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "score-conversation")
 	cred := harness.Credential{Cookie: cookie}
@@ -331,6 +331,9 @@ func (f *scoreRetentionSuite) conversation(t *testing.T) {
 	harness.Exec(t, `update score set created_at = created_at - interval '10 days' where environment_id = $1`, tenant.EnvironmentID)
 	harness.RunTask[ledgerSweepResult](t, f.s, harness.TaskLedgerSweep)
 	harness.Equal(t, "old rows while a turn is left", len(conversationRows(t, tenant)), 2)
+	// the default window of the list is the last 24 hours; with conversationRef and no from it has every score of it
+	old := harness.OK[harness.Page[harness.Score]](t, harness.Get(t, f.s, cred, scores+"?conversationRef="+ref)).Items
+	harness.Equal(t, "old score listed by conversation", len(old), 1)
 
 	f.moveBack(t, tenant)
 	f.sweepUntilTrimmed(t, tenant, harness.TraceOf(2))

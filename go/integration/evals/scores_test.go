@@ -633,7 +633,7 @@ func conversationBody(ref string, scores ...map[string]any) map[string]any {
 	return map[string]any{"conversationRef": ref, "scores": scores}
 }
 
-// CHAT decisions on the score of a conversation: a score points to a trace or to a conversation, never to both or none;
+// A score points to a trace or to a whole conversation, never to both or to none;
 // history and roles are those of a score of an answer; a field is for one of the two kinds.
 func (f *scoreSuite) conversationScore(t *testing.T) {
 	g, ref := f.conversationTarget(t)

@@ -46,7 +46,8 @@ type scoreErasure struct {
 func TestEndUserErasureScores(t *testing.T) {
 	f := startEraseSuite(t, harness.PrivateModels())
 	t.Run("hides the scores while pending, brings them back on cancel and deletes them after the grace period", f.scoreErasure)
-	t.Run("deletes the scores of a shared conversation at the close, and keeps the answers of the other person", f.sharedConversation)
+	t.Run("closes one of two pending requests of a shared conversation, then the other", f.chainedErasures)
+	t.Run("deletes the scores of a shared conversation also when the other person was erased before", f.lastOfTheConversation)
 	t.Run("accepts a user known only as the author of a score, and no user that nothing names", f.authorOnly)
 }
 
@@ -633,49 +634,99 @@ func (c *sharedConversation) close(t *testing.T, user string, done int) {
 	harness.RunTaskUntil(t, c.s, harness.TaskPurgeSweep, func() bool { return erasuresDone(t, c.tenant.TenantID) == done }, 0)
 }
 
-// CHAT decision D: at the close, the scores of every conversation where the user took part are deleted, also when the
+// answersOfOther are the turns of the other person, and everything is every target the case scores.
+func (c *sharedConversation) answersOfOther() []string {
+	return []string{harness.TraceOf(sharedTurnOfOther), harness.TraceOf(ownTurnOfOther)}
+}
+
+func (c *sharedConversation) everything() []string {
+	return append([]string{harness.TraceOf(sharedTurnOfUser), harness.TraceOf(ownTurnOfUser), c.shared, c.mine, c.theirs},
+		c.answersOfOther()...)
+}
+
+// assertGone checks that the reads of the scores show nothing on the targets.
+func (c *sharedConversation) assertGone(t *testing.T, targets ...string) {
+	t.Helper()
+	for _, s := range harness.ListScores(t, c.s, c.cred, c.tenant) {
+		target := s.TraceID
+		if s.ConversationRef != nil {
+			target = *s.ConversationRef
+		}
+		harness.AssertLacks(t, "gone targets", targets, target)
+	}
+}
+
+// assertNothingLeft checks that no score is stored or listed.
+func (c *sharedConversation) assertNothingLeft(t *testing.T) {
+	t.Helper()
+	harness.Equal(t, "score rows", len(harness.ScoreRows(t, c.tenant)), 0)
+	harness.Equal(t, "listed", len(harness.ListScores(t, c.s, c.cred, c.tenant)), 0)
+}
+
+// At the close of a request, the scores of every conversation where the user took part are deleted, also when the
 // conversation stays alive because of another person; the scores of the answers of the other person stay, and the audit
-// of the request is complete.
-func (f *eraseSuite) sharedConversation(t *testing.T) {
+// of the request is complete. Both people of one conversation may have a request pending at the same time.
+func (f *eraseSuite) chainedErasures(t *testing.T) {
 	c := f.newSharedConversation(t)
-	answers := []string{harness.TraceOf(sharedTurnOfOther), harness.TraceOf(ownTurnOfOther)}
-	everything := append([]string{harness.TraceOf(sharedTurnOfUser), harness.TraceOf(ownTurnOfUser), c.shared, c.mine, c.theirs}, answers...)
 	rows := harness.ScoreRows(t, c.tenant)
-	c.assertLeft(t, everything...)
+	c.assertLeft(t, c.everything()...)
 
 	// a cancelled request deletes nothing, also after a sweep
 	c.act(t, c.cred, c.tenant.ProjectID, "erase", c.user).RequireStatus(t, http.StatusOK)
 	c.act(t, c.cred, c.tenant.ProjectID, "erase/cancel", c.user).RequireStatus(t, http.StatusOK)
 	harness.RunTask[sweepResult](t, c.s, harness.TaskPurgeSweep)
 	harness.Equal(t, "rows after the cancel", harness.ScoreRows(t, c.tenant), rows)
-	c.assertLeft(t, everything...)
+	c.assertLeft(t, c.everything()...)
 
-	// chained requests: both people of the conversation ask, and the second one cancels
 	c.act(t, c.cred, c.tenant.ProjectID, "erase", c.user).RequireStatus(t, http.StatusOK)
 	c.act(t, c.cred, c.tenant.ProjectID, "erase", c.other).RequireStatus(t, http.StatusOK)
-	c.act(t, c.cred, c.tenant.ProjectID, "erase/cancel", c.other).RequireStatus(t, http.StatusOK)
-	harness.Equal(t, "rows while pending", harness.ScoreRows(t, c.tenant), rows)
+	harness.Equal(t, "rows while both are pending", harness.ScoreRows(t, c.tenant), rows)
+
+	// the first request closes while the second is pending
 	c.close(t, c.user, 1)
-	c.assertLeft(t, append([]string{c.theirs}, answers...)...)
+	left := map[string]int{c.theirs: 2}
+	for _, target := range c.answersOfOther() {
+		left[target] = 2
+	}
+	harness.Equal(t, "score rows by target after the first close", c.targets(t), left)
+	c.assertGone(t, harness.TraceOf(sharedTurnOfUser), harness.TraceOf(ownTurnOfUser), c.shared, c.mine)
 	c.assertAudit(t, 8) // two versions of two answers and of two conversations
 
-	// the other person asks after the first close: the conversation is scored again in between
-	c.score(t, "conversationRef", c.shared, "solved")
-	c.assertLeft(t, append([]string{c.shared, c.theirs}, answers...)...)
-	c.act(t, c.cred, c.tenant.ProjectID, "erase", c.other).RequireStatus(t, http.StatusOK)
 	c.close(t, c.other, 2)
-	harness.Equal(t, "score rows", len(harness.ScoreRows(t, c.tenant)), 0)
-	harness.Equal(t, "listed", len(harness.ListScores(t, c.s, c.cred, c.tenant)), 0)
+	c.assertNothingLeft(t)
+	c.assertAudit(t, 8, 6)
 }
 
-// assertAudit checks the audit of the closed request: complete, with the number of score rows that went.
-func (c *sharedConversation) assertAudit(t *testing.T, scores int) {
+// The other person is erased first, so at the close of the user nobody else of the conversation is left.
+func (f *eraseSuite) lastOfTheConversation(t *testing.T) {
+	c := f.newSharedConversation(t)
+	c.act(t, c.cred, c.tenant.ProjectID, "erase", c.other).RequireStatus(t, http.StatusOK)
+	c.close(t, c.other, 1)
+	mine := []string{harness.TraceOf(sharedTurnOfUser), harness.TraceOf(ownTurnOfUser), c.mine}
+	c.assertLeft(t, mine...)
+	c.assertAudit(t, 8)
+
+	// the conversation is alive because of the user, and is scored again
+	c.score(t, "conversationRef", c.shared, "solved")
+	c.assertLeft(t, append([]string{c.shared}, mine...)...)
+	c.act(t, c.cred, c.tenant.ProjectID, "erase", c.user).RequireStatus(t, http.StatusOK)
+	c.close(t, c.user, 2)
+	c.assertNothingLeft(t)
+	c.assertAudit(t, 8, 8)
+}
+
+// assertAudit checks the audits of the closed requests, oldest first: complete, with the number of score rows that went.
+func (c *sharedConversation) assertAudit(t *testing.T, scores ...int) {
 	t.Helper()
 	type audit struct {
 		Complete bool `db:"complete"`
 		Scores   int  `db:"scores"`
 	}
-	got := harness.Only(t, harness.Rows[audit](t, `select complete, coalesce((row_counts ->> 'scores')::int, -1) as scores
-		from purge_audit where tenant_id = $1 and scope = 'end_user' and event = 'purged'`, c.tenant.TenantID), "audit rows")
-	harness.Equal(t, "audit", got, audit{true, scores})
+	got := harness.Rows[audit](t, `select complete, coalesce((row_counts ->> 'scores')::int, -1) as scores
+		from purge_audit where tenant_id = $1 and scope = 'end_user' and event = 'purged' order by purged_at`, c.tenant.TenantID)
+	want := make([]audit, len(scores))
+	for i, n := range scores {
+		want[i] = audit{true, n}
+	}
+	harness.Equal(t, "audits", got, want)
 }
