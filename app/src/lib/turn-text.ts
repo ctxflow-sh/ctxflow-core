@@ -125,3 +125,15 @@ export function truncatedNote(v: TextValue): string | null {
   if (v.state !== "truncated") return null;
   return `First ${formatBytes(utf8Bytes(v.text ?? ""))} of ${formatBytes(v.bytes ?? 0)} kept.`;
 }
+
+/** A stored value as it is read: JSON with indentation, anything else, and JSON that was cut, as it is. */
+export function prettyValue(text: string): string {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null
+      ? JSON.stringify(parsed, null, 2)
+      : text;
+  } catch {
+    return text;
+  }
+}

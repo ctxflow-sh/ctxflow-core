@@ -202,6 +202,7 @@ export const zAnalyticsChainFreshness = z.object({
 
 export const zAnalyticsChatText = z.object({
     bytes: z.int().nullable(),
+    cleaned: z.boolean(),
     cut: z.boolean(),
     key: z.string().nullable(),
     receivedAt: z.iso.datetime().nullable(),
@@ -5162,6 +5163,10 @@ export const zGetTurnNeighboursResponse = z.array(zAnalyticsTurnSummary);
 export const zGetTurnTextPath = z.object({
     environmentId: z.string().min(1),
     turnRef: z.string().min(1).max(128)
+});
+
+export const zGetTurnTextQuery = z.object({
+    original: z.boolean().optional()
 });
 
 export const zGetTurnTextResponse = zAnalyticsTurnText;

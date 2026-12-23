@@ -1452,6 +1452,9 @@
               "null"
             ]
           },
+          "cleaned": {
+            "type": "boolean"
+          },
           "cut": {
             "type": "boolean"
           },
@@ -1489,6 +1492,7 @@
         },
         "required": [
           "cut",
+          "cleaned",
           "state",
           "text",
           "key",
@@ -31396,6 +31400,16 @@
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Give the question, the answer and the thinking as they are stored, not the text read out of them. Accepts true or false.",
+            "explode": false,
+            "in": "query",
+            "name": "original",
+            "schema": {
+              "description": "Give the question, the answer and the thinking as they are stored, not the text read out of them. Accepts true or false.",
+              "type": "boolean"
             }
           }
         ],

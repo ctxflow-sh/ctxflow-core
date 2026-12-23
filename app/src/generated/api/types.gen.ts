@@ -295,6 +295,7 @@ export type AnalyticsChatChunk = {
 
 export type AnalyticsChatText = {
     bytes: number | null;
+    cleaned: boolean;
     cut: boolean;
     key: string | null;
     receivedAt: string | null;
@@ -6267,7 +6268,9 @@ export type GetTurnTextData = {
         environmentId: string;
         turnRef: string;
     };
-    query?: never;
+    query?: {
+        original?: boolean;
+    };
     url: '/environments/{environmentId}/turns/{turnRef}/text';
 };
 

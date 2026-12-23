@@ -27,7 +27,7 @@ const (
 
 // chatText is a text cut to at most limit characters.
 func chatText(v TextValue, limit int) ChatText {
-	out := ChatText{TextValue: v}
+	out := ChatText{TextValue: v, Cleaned: v.cleaned}
 	if v.Text == nil || utf8.RuneCountInString(*v.Text) <= limit {
 		return out
 	}

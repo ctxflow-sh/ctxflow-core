@@ -4,6 +4,7 @@ import { ThumbsDown, ThumbsUp } from "@lucide/vue";
 import { computed } from "vue";
 import CutText from "@/components/chat/CutText.vue";
 import MarkdownText from "@/components/chat/MarkdownText";
+import OriginalLink from "@/components/chat/OriginalLink.vue";
 import { Button } from "@/components/ui/button";
 import { useWholeText } from "@/composables/useWholeText";
 import { textReason, truncatedNote } from "@/lib/turn-text";
@@ -17,7 +18,7 @@ const props = defineProps<{
   storeText: boolean;
   retentionDays: number;
   selected: boolean;
-  /** What is opened in the panel from this turn: `chunk-<i>` or `tool-<i>`. */
+  /** What is opened in the panel from this turn: `chunk-<i>`, `tool-<i>` or `original-<text>`. */
   opened: string | null;
   /** The like or dislike shown as pressed; undefined when there is none, null when there are no thumbs. */
   like: boolean | undefined | null;
@@ -123,6 +124,13 @@ function clicked(event: MouseEvent): void {
         :failed="query.isError.value"
         @whole="readWhole"
       />
+      <OriginalLink
+        v-if="turn.question.cleaned"
+        class="mt-1 block whitespace-normal"
+        what="original-question"
+        :of="`question ${turn.seq}`"
+        @open="emit('open', 'original-question')"
+      />
     </div>
 
     <div
@@ -152,6 +160,12 @@ function clicked(event: MouseEvent): void {
         :failed="query.isError.value"
         @whole="readWhole"
       />
+      <OriginalLink
+        v-if="turn.answer.cleaned"
+        what="original-answer"
+        :of="`answer ${turn.seq}`"
+        @open="emit('open', 'original-answer')"
+      />
 
       <details
         v-if="turn.thinking.state !== 'not_received'"
@@ -174,6 +188,13 @@ function clicked(event: MouseEvent): void {
           :loading="loading"
           :failed="query.isError.value"
           @whole="readWhole"
+        />
+        <OriginalLink
+          v-if="turn.thinking.cleaned"
+          class="mt-1"
+          what="original-thinking"
+          :of="`thinking ${turn.seq}`"
+          @open="emit('open', 'original-thinking')"
         />
       </details>
 
