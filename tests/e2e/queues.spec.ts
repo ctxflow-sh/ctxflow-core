@@ -1,0 +1,185 @@
+import type { Page } from "@playwright/test";
+import { shiftFixtureToNow } from "./support/harness.ts";
+import { environmentPath, openTurn } from "./support/turns.ts";
+import { expect, test } from "./fixtures.ts";
+
+/** Presses Tab (or Shift+Tab) until the focus is on the element with `testId`. */
+async function tabTo(page: Page, testId: string, key = "Tab"): Promise<void> {
+  const target = page.getByTestId(testId);
+  for (let presses = 0; presses < 40; presses++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press(key);
+  }
+  await expect(target).toBeFocused();
+}
+
+/** Sets the focused 0 to 1 control to `steps` steps of 0.05 above zero. */
+async function setNumber(page: Page, steps: number): Promise<void> {
+  await page.keyboard.press("Home");
+  for (let step = 0; step < steps; step++) {
+    await page.keyboard.press("ArrowRight");
+  }
+}
+
+test("a person completes the turns of a queue with the keyboard and does not see the scores of others before saving", async ({
+  page,
+  context,
+  seed,
+  admin,
+  baseURL,
+}) => {
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  const api = `/api/v1${environmentPath(tenant)}`;
+  const headers = { origin: baseURL ?? "" };
+
+  /** Signs in a member of the tenant with the given name, in place of who was signed in. */
+  const signInAs = async (name: string) => {
+    const email = `${name.replace(" ", ".")}-${tenant.tenantId}@example.test`;
+    await context.clearCookies();
+    await seed.signIn(context, tenant, email.toLowerCase(), "member");
+    await admin`update "user" set name = ${name} where email = ${email.toLowerCase()}`;
+  };
+
+  // Another person scores one of the two turns.
+  await signInAs("Otto Other");
+  const first = await openTurn(page, tenant, 0);
+  const second = await openTurn(page, tenant, 1);
+  const otherNote = "Otto thinks the policy is outdated";
+  const otherScores = await page.request.post(`${api}/scores`, {
+    headers,
+    data: {
+      traceId: second.traceId,
+      scores: [
+        { field: "rating", like: false },
+        { field: "correctness", number: 0.15 },
+        { field: "notes", text: otherNote },
+      ],
+    },
+  });
+  expect(otherScores.ok()).toBe(true);
+
+  // A queue with both turns and the fields rating, correctness and notes.
+  await signInAs("Ana Reviewer");
+  const configs = (await (
+    await page.request.get(`/api/v1/projects/${tenant.projectId}/score-configs`)
+  ).json()) as { id: string; name: string }[];
+  const created = await page.request.post(`${api}/annotation-queues`, {
+    headers,
+    data: {
+      name: "Weekly review",
+      fieldIds: configs
+        .filter((c) => ["rating", "correctness", "notes"].includes(c.name))
+        .map((c) => c.id),
+    },
+  });
+  expect(created.ok()).toBe(true);
+  const queue = (await created.json()) as { id: string };
+  const added = await page.request.post(
+    `${api}/annotation-queues/${queue.id}/items`,
+    { headers, data: { traceIds: [first.traceId, second.traceId] } },
+  );
+  expect(await added.json()).toMatchObject({ added: 2, leftOut: 0 });
+
+  // From here to the last save, the keyboard only.
+  await page.goto(`${environmentPath(tenant)}/evals/queues`);
+  await expect(page.getByTestId("queue-open")).toBeVisible();
+  await tabTo(page, "queue-open");
+  await page.keyboard.press("Enter");
+
+  const panel = page.getByTestId("queue-panel");
+  const field = (name: string) =>
+    panel.locator(`[data-testid="annotation-field"][data-field="${name}"]`);
+  const like = field("rating").getByTestId("annotation-like");
+  const dislike = field("rating").getByTestId("annotation-dislike");
+  const slider = field("correctness").getByTestId("annotation-number");
+  const notes = field("notes").getByTestId("annotation-text");
+
+  /** What the person gives to each turn, by trace id. */
+  const answers = new Map([
+    [
+      first.traceId,
+      { key: "1", rating: "Like", steps: 16, number: "0.8", note: "Clear" },
+    ],
+    [
+      second.traceId,
+      { key: "2", rating: "Dislike", steps: 7, number: "0.35", note: "Vague" },
+    ],
+  ]);
+  const done = new Set<string>();
+
+  for (const turn of [1, 2]) {
+    await expect(panel).toHaveAttribute("data-item", /^[0-9a-f]{32}$/);
+    if (turn === 2) {
+      await expect(panel).not.toHaveAttribute("data-item", [...done][0] ?? "");
+    }
+    const traceId = (await panel.getAttribute("data-item")) ?? "";
+    const answer = answers.get(traceId);
+    if (answer === undefined) throw new Error(`unknown turn ${traceId}`);
+    done.add(traceId);
+
+    // The form is empty, and nothing of the other person is on the page.
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+    await expect(dislike).toHaveAttribute("aria-pressed", "false");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Not set");
+    await expect(notes).toHaveValue("");
+    if (traceId === second.traceId) {
+      const body = page.locator("body");
+      await expect(body).not.toContainText(otherNote);
+      await expect(body).not.toContainText("0.15");
+      await expect(body).not.toContainText("Otto Other");
+      await expect(page.getByTestId("queue-previous-score")).toHaveCount(0);
+    }
+
+    await page.keyboard.press(answer.key);
+    await expect(answer.key === "1" ? like : dislike).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await tabTo(page, "annotation-number");
+    await setNumber(page, answer.steps);
+    await expect(slider).toHaveValue(answer.number);
+    await tabTo(page, "annotation-text");
+    await page.keyboard.type(answer.note);
+    if (turn === 1) {
+      // From a text box.
+      await page.keyboard.press("Control+Enter");
+    } else {
+      await tabTo(page, "annotation-number", "Shift+Tab");
+      await page.keyboard.press("Enter");
+    }
+  }
+
+  await expect(page.getByTestId("queue-empty")).toBeVisible();
+  await expect(panel).toHaveCount(0);
+
+  // Each turn shows the values, with this person as their author.
+  for (const turn of [first, second]) {
+    const answer = answers.get(turn.traceId);
+    if (answer === undefined) throw new Error(`unknown turn ${turn.traceId}`);
+    await page.goto(turn.url);
+    await page.getByTestId("panel-tab-scores").click();
+    const rows = page.getByTestId("turn-scores").getByTestId("score-row");
+    const own = (name: string) =>
+      rows.and(page.locator(`[data-field="${name}"]`)).filter({
+        has: page
+          .getByTestId("score-author")
+          .filter({ hasText: "Ana Reviewer" }),
+      });
+    await expect(own("rating").getByTestId("score-value")).toHaveText(
+      answer.rating,
+    );
+    await expect(own("correctness").getByTestId("score-value")).toContainText(
+      answer.number,
+    );
+    await expect(own("notes")).toContainText(answer.note);
+  }
+
+  // The counts of the queue, after a reload.
+  await page.goto(`${environmentPath(tenant)}/evals/queues`);
+  await page.reload();
+  await expect(page.getByTestId("queue-counts")).toHaveText(
+    "0 pending · 2 done · 0 skipped",
+  );
+});

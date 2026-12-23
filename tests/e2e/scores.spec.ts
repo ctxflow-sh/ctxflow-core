@@ -1,33 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { shiftFixtureToNow } from "./support/harness.ts";
 import type { Tenant } from "./support/seed.ts";
+import { environmentPath, openTurn } from "./support/turns.ts";
 import { expect, test } from "./fixtures.ts";
-
-const environmentPath = (tenant: Tenant) =>
-  `/projects/${tenant.projectId}/environments/${tenant.environmentId}`;
-
-/** A turn found in the web app: where its conversation links to, its own URL and its trace id. */
-interface OpenedTurn {
-  conversationPath: string;
-  url: string;
-  traceId: string;
-}
-
-/** Opens the turn of the conversation at `index` of the list, as a person does. */
-async function openTurn(
-  page: Page,
-  tenant: Tenant,
-  index: number,
-): Promise<OpenedTurn> {
-  await page.goto(`${environmentPath(tenant)}/conversations`);
-  const link = page.getByTestId("conversation-link").nth(index);
-  const conversationPath = (await link.getAttribute("href")) ?? "";
-  await link.click();
-  await expect(page).toHaveURL(/[?&]turn=/);
-  const url = page.url();
-  const turn = new URL(url).searchParams.get("turn") ?? "";
-  return { conversationPath, url, traceId: turn.split("-")[0] ?? "" };
-}
 
 /** Sends one score as the customer's application does, with the ingest key. */
 async function sendScore(
