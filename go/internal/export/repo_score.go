@@ -53,6 +53,8 @@ func loadHiddenAuthors(ctx context.Context, tx db.TenantTx, sc scope) (db.Hidden
 // loadHiddenConversations is the conversations of a page of scores that a pending erasure hides.
 func loadHiddenConversations(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, rows []ScoresAfterRow) ([]string, error) {
 	refs := slicesx.Distinct(rows, func(r ScoresAfterRow) string { return ptrx.Or(r.ConversationRef) })
+	// The scores of traces have no conversation.
+	refs = slices.DeleteFunc(refs, func(ref string) bool { return ref == "" })
 	hidden, err := db.HiddenScoreConversations(ctx, tx, sc.tenantID, sc.projectID, environmentID, refs)
 	if err != nil {
 		return nil, fmt.Errorf("read hidden conversations: %w", err)
