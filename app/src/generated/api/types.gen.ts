@@ -5058,6 +5058,7 @@ export type GetChatData = {
         traceId?: string;
         limit?: number;
         cursor?: string;
+        ownScores?: boolean;
     };
     url: '/environments/{environmentId}/chat';
 };

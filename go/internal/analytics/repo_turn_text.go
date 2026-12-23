@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -101,20 +102,30 @@ func (s textScope) fallback(ctx context.Context, tx db.TenantTx, wanted []turnSp
 	return out, nil
 }
 
-func (s textScope) values(ctx context.Context, tx db.TenantTx, ids []int64) (map[int64]string, error) {
-	out := map[int64]string{}
+// values reads the values of these rows, each cut to its limit (see TextValues), and the bytes a reader sends of each;
+// with sizesOnly no value is read out.
+func (s textScope) values(ctx context.Context, tx db.TenantTx, ids []int64, limits map[int64]int, sizesOnly bool) (texts map[int64]string, sizes map[int64]int, err error) {
+	texts, sizes = map[int64]string{}, map[int64]int{}
 	if len(ids) == 0 {
-		return out, nil
+		return texts, sizes, nil
+	}
+	cuts := map[string]int{}
+	for id, limit := range limits {
+		cuts[strconv.FormatInt(id, 10)] = limit
+	}
+	encoded, err := json.Marshal(cuts)
+	if err != nil {
+		return nil, nil, fmt.Errorf("text limits: %w", err)
 	}
 	rows, err := New(db.Q(tx)).TextValues(ctx, TextValuesParams{
 		TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Ids: ids, LiveFrom: s.liveFrom,
-		Floor: s.env.ReceivedFrom(),
+		Floor: s.env.ReceivedFrom(), Limits: encoded, SizesOnly: sizesOnly,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("text values: %w", err)
+		return nil, nil, fmt.Errorf("text values: %w", err)
 	}
 	for _, r := range rows {
-		out[r.ID] = r.Value
+		texts[r.ID], sizes[r.ID] = r.Value, int(r.Size)
 	}
-	return out, nil
+	return texts, sizes, nil
 }

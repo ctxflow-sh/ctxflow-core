@@ -22,12 +22,13 @@ CROSS JOIN LATERAL (
         WHERE sc.tenant_id = $2 AND sc.project_id = $3 AND sc.environment_id = $4
           AND sc.trace_id = w.trace_id AND sc.superseded_at IS NULL AND sc.created_at >= $5
           AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($6::text[]))
+          AND ($7::text IS NULL OR (sc.source = 'human' AND sc.author_key = $7::text))
         ORDER BY sc.created_at DESC, sc.id DESC
-        LIMIT $7::int
+        LIMIT $8::int
     ) AS n
 ) AS sized
 JOIN score ON score.id = sized.id
-WHERE sized.bytes_before < $8::bigint
+WHERE sized.bytes_before < $9::bigint
 ORDER BY score.trace_id, score.created_at DESC, score.id DESC
 `
 
@@ -38,6 +39,7 @@ type LatestTraceScoresParams struct {
 	EnvironmentID string
 	CreatedFloor  time.Time
 	HiddenAuthors []string
+	ByPerson      *string
 	MaxRows       int32
 	MaxTextBytes  int64
 }
@@ -57,6 +59,7 @@ func (q *Queries) LatestTraceScores(ctx context.Context, arg LatestTraceScoresPa
 		arg.EnvironmentID,
 		arg.CreatedFloor,
 		arg.HiddenAuthors,
+		arg.ByPerson,
 		arg.MaxRows,
 		arg.MaxTextBytes,
 	)
