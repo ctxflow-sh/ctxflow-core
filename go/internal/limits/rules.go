@@ -23,6 +23,8 @@ const (
 	SpansPerMonth Name = "spans.per_month"
 	// SpansHardCapFactor multiplies SpansPerMonth to give the hard cap at which ingest answers 429.
 	SpansHardCapFactor Name = "spans.hard_cap_factor"
+	// SpansWarnPercent is the percent of SpansPerMonth at which the early warning starts (see WarnAtOf).
+	SpansWarnPercent Name = "spans.warn_percent"
 	// ExportPerDay is the manual project exports an organization may start per UTC day.
 	ExportPerDay Name = "export.per_day"
 	// VerifyPerDay is the evidence chain verifications an organization may start per UTC day.
@@ -48,10 +50,14 @@ type spec struct {
 const (
 	positiveInteger = "a positive integer"
 	atLeastOne      = "a number of at least 1"
+	percent         = "an integer from 1 to 100"
 )
 
 // defaultVerifyPerDay is verify.per_day when it is not configured: a verification reads the whole chain, so it is never unlimited by default.
 const defaultVerifyPerDay = 20
+
+// defaultSpansWarnPercent is spans.warn_percent when it is not configured: a UX default for the early warning.
+const defaultSpansWarnPercent = 80
 
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
@@ -60,11 +66,23 @@ var specs = []struct {
 }{
 	{SpansPerMonth, spec{"CTXFLOW_LIMITS_SPANS_PER_MONTH", true, 1, positiveInteger, 0}},
 	{SpansHardCapFactor, spec{"CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR", false, 1, atLeastOne, 0}},
+	{SpansWarnPercent, spec{"CTXFLOW_LIMITS_SPANS_WARN_PERCENT", true, 1, percent, defaultSpansWarnPercent}},
 	{ExportPerDay, spec{"CTXFLOW_LIMITS_EXPORT_PER_DAY", true, 1, positiveInteger, 0}},
 	{VerifyPerDay, spec{"CTXFLOW_LIMITS_VERIFY_PER_DAY", true, 1, positiveInteger, defaultVerifyPerDay}},
 	{MembersMax, spec{"CTXFLOW_LIMITS_MEMBERS_MAX", true, 1, positiveInteger, 0}},
 	{ProjectsMax, spec{"CTXFLOW_LIMITS_PROJECTS_MAX", true, 1, positiveInteger, 0}},
 	{RetentionMaxDays, spec{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, 1, positiveInteger, 0}},
+}
+
+// maxOf is the highest value of the limits that have a maximum.
+var maxOf = map[Name]float64{SpansWarnPercent: 100}
+
+// maxFor is the highest value of a limit; +Inf when it has no maximum.
+func maxFor(name Name) float64 {
+	if m, ok := maxOf[name]; ok {
+		return m
+	}
+	return math.Inf(1)
 }
 
 // Names lists the limit names.
@@ -103,7 +121,7 @@ func Parse(getenv func(string) string) (Configured, error) {
 			continue
 		}
 		n, err := strconv.ParseFloat(raw, 64)
-		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < s.spec.min || (s.spec.integer && n != math.Trunc(n)) {
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < s.spec.min || n > maxFor(s.name) || (s.spec.integer && n != math.Trunc(n)) {
 			problems = append(problems, fmt.Sprintf("%s must be %s (got %q)", s.spec.env, s.spec.rule, raw))
 			continue
 		}
@@ -124,6 +142,17 @@ func HardCapOf(limits map[string]float64) (int64, bool) {
 		return 0, false
 	}
 	return int64(math.Ceil(quota * factor)), true
+}
+
+// WarnAtOf is the spans at which the early warning of the quota starts (SpansPerMonth times SpansWarnPercent over
+// 100, rounded up), or false when there is no quota or the warning is off (no percent).
+func WarnAtOf(limits map[string]float64) (int64, bool) {
+	quota, okQuota := limits[string(SpansPerMonth)]
+	pct, okPct := limits[string(SpansWarnPercent)]
+	if !okQuota || !okPct {
+		return 0, false
+	}
+	return int64(math.Ceil(quota * math.Min(pct, 100) / 100)), true
 }
 
 // UTCMonthStart is the start of the UTC month of at.

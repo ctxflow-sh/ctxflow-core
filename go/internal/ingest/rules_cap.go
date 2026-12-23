@@ -13,6 +13,8 @@ type limitConfig struct {
 	env     string
 	integer bool
 	rule    string
+	// max is the highest accepted value; zero means no maximum.
+	max float64
 }
 
 const (
@@ -21,13 +23,14 @@ const (
 )
 
 var limitConfigs = []limitConfig{
-	{envSpansPerMonth, true, "a positive integer"},
-	{envHardCapFactor, false, "a number of at least 1"},
-	{"CTXFLOW_LIMITS_EXPORT_PER_DAY", true, "a positive integer"},
-	{"CTXFLOW_LIMITS_VERIFY_PER_DAY", true, "a positive integer"},
-	{"CTXFLOW_LIMITS_MEMBERS_MAX", true, "a positive integer"},
-	{"CTXFLOW_LIMITS_PROJECTS_MAX", true, "a positive integer"},
-	{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, "a positive integer"},
+	{envSpansPerMonth, true, "a positive integer", 0},
+	{envHardCapFactor, false, "a number of at least 1", 0},
+	{"CTXFLOW_LIMITS_SPANS_WARN_PERCENT", true, "an integer from 1 to 100", 100},
+	{"CTXFLOW_LIMITS_EXPORT_PER_DAY", true, "a positive integer", 0},
+	{"CTXFLOW_LIMITS_VERIFY_PER_DAY", true, "a positive integer", 0},
+	{"CTXFLOW_LIMITS_MEMBERS_MAX", true, "a positive integer", 0},
+	{"CTXFLOW_LIMITS_PROJECTS_MAX", true, "a positive integer", 0},
+	{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, "a positive integer", 0},
 }
 
 // limitValue is the value of a limit read like Number() (minimum 1), false when unset, empty or invalid.
@@ -37,7 +40,7 @@ func limitValue(getenv func(string) string, c limitConfig) (float64, bool) {
 		return 0, false
 	}
 	f, ok := jsNumber(text)
-	if !ok || f < 1 || (c.integer && f != math.Trunc(f)) {
+	if !ok || f < 1 || (c.max > 0 && f > c.max) || (c.integer && f != math.Trunc(f)) {
 		return 0, false
 	}
 	return f, true

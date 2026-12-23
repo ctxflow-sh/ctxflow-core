@@ -87,8 +87,12 @@ type usageBody struct {
 	Spans int64  `json:"spans" minimum:"0"`
 	// Quota is spans.per_month; null when unset.
 	Quota *int64 `json:"quota" nullable:"true" exclusiveMinimum:"0"`
-	// HardCap is spans.per_month times spans.hard_cap_factor; null when either is unset.
+	// HardCap is spans.per_month times spans.hard_cap_factor; null when either is unset or the organization is metered.
 	HardCap *int64 `json:"hardCap" nullable:"true" exclusiveMinimum:"0"`
+	// Metered is true when the organization has the spans_metered feature: usage over the quota is billed and no hard cap applies.
+	Metered bool `json:"metered"`
+	// WarnAt is the spans at which the early warning of the quota starts (spans.per_month times spans.warn_percent over 100, rounded up); null when there is no quota, the organization is metered or the warning is off.
+	WarnAt *int64 `json:"warnAt" nullable:"true" exclusiveMinimum:"0"`
 	// ResetsAt is the start of the next UTC month: when the counter resets.
 	ResetsAt string      `json:"resetsAt" format:"date-time"`
 	Exports  exportsBody `json:"exports"`
@@ -241,7 +245,7 @@ func registerOrganization(a *api.API, svc *Service) {
 				return nil, err
 			}
 			return &usageOutput{Body: usageBody{
-				Month: u.Month, Spans: u.Spans, Quota: u.Quota, HardCap: u.HardCap, ResetsAt: wire.ISO(u.ResetsAt),
+				Month: u.Month, Spans: u.Spans, Quota: u.Quota, HardCap: u.HardCap, Metered: u.Metered, WarnAt: u.WarnAt, ResetsAt: wire.ISO(u.ResetsAt),
 				Exports: exportsBody{Used: u.Exports.Used, Limit: u.Exports.Limit, ResetsAt: wire.ISO(u.Exports.ResetsAt)},
 			}}, nil
 		})

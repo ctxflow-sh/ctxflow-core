@@ -89,10 +89,14 @@ func (s *Service) DemoAgentStatus(ctx context.Context) (enabled, chat bool) {
 
 // Usage is the month's span usage of an organization against its effective limits.
 type Usage struct {
-	Month    string
-	Spans    int64
-	Quota    *int64
-	HardCap  *int64
+	Month   string
+	Spans   int64
+	Quota   *int64
+	HardCap *int64
+	// Metered is true when the organization has the spans_metered feature.
+	Metered bool
+	// WarnAt is the spans at which the early warning starts; nil for none.
+	WarnAt   *int64
 	ResetsAt time.Time
 	Exports  ExportUsage
 }
@@ -129,8 +133,14 @@ func (s *Service) Usage(ctx context.Context, tenantID string) (Usage, error) {
 		q := int64(v) // a limit is a positive whole number by rule (limits.positiveInteger)
 		u.Quota = &q
 	}
-	if v, ok := limits.HardCapOf(ent.Limits); ok {
-		u.HardCap = &v
+	u.Metered = ent.HasFeature(license.FeatureSpansMetered)
+	if !u.Metered {
+		if v, ok := limits.HardCapOf(ent.Limits); ok {
+			u.HardCap = &v
+		}
+		if v, ok := limits.WarnAtOf(ent.Limits); ok {
+			u.WarnAt = &v
+		}
 	}
 	if v, ok := ent.Limits[string(limits.ExportPerDay)]; ok {
 		l := int64(v)

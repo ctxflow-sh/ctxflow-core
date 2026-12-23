@@ -217,6 +217,12 @@ func (s *Service) Limits(ctx context.Context, tenantID string) (map[string]float
 	return ent.Limits, err
 }
 
+// Metered is true when the organization has the spans_metered feature on: its spans have no hard cap.
+func (s *Service) Metered(ctx context.Context, tenantID string) (bool, error) {
+	ent, err := s.Entitlements(ctx, tenantID)
+	return ent.HasFeature(FeatureSpansMetered), err
+}
+
 // OrgLimit is the effective value of one limit of an organization, and false when it has none (see limits.Source).
 func (s *Service) OrgLimit(ctx context.Context, tenantID string, name limits.Name) (float64, bool, error) {
 	g, err := s.grantOf(ctx, tenantID)

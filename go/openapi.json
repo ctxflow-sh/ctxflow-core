@@ -11021,6 +11021,9 @@
               "null"
             ]
           },
+          "metered": {
+            "type": "boolean"
+          },
           "month": {
             "pattern": "^\\d{4}-\\d{2}$",
             "type": "string"
@@ -11039,6 +11042,13 @@
           "spans": {
             "minimum": 0,
             "type": "integer"
+          },
+          "warnAt": {
+            "exclusiveMinimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -11046,6 +11056,8 @@
           "spans",
           "quota",
           "hardCap",
+          "metered",
+          "warnAt",
           "resetsAt",
           "exports"
         ],
