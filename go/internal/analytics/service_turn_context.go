@@ -23,11 +23,10 @@ func (p itemPlace) pair() itemPair {
 	return itemPair{callID: p.call.SpanID, rank: p.rank, seq: p.call.Seq}
 }
 
-// contextItem is an item that reached the model: the row that describes it, and the rows of the turn that hold the text
-// that reached the model, the best one to show first.
+// contextItem is an item that reached the model: the rows of the turn that hold the version of it that did, the best one
+// to show first.
 type contextItem struct {
 	key    itemKey
-	source itemPlace
 	copies []itemPlace
 }
 
@@ -127,7 +126,7 @@ func (d turnDelivery) contextOf(items []sourcedItem, limits contextLimits) turnC
 			continue
 		}
 		perCall[item.Source.SpanID]++
-		out.items = append(out.items, contextItem{key: item.Key, source: d.place(item.Source), copies: d.textCopies(item, outputs[item.Key])})
+		out.items = append(out.items, contextItem{key: item.Key, copies: d.textCopies(item, outputs[item.Key])})
 	}
 	return out
 }
@@ -145,7 +144,8 @@ func (d turnDelivery) textCopies(item sourcedItem, outputs []rowRef) []itemPlace
 	}
 	passed := d.rowAt(item.Passed).TextHash
 	wanted := cmp.Or(passed, d.rowAt(item.Source).TextHash)
-	var out []itemPlace
+	// The call of the row that describes the item goes first, with the first place of the item in it.
+	var described, others []itemPlace
 	for _, at := range outputs {
 		hash := d.rowAt(at).TextHash
 		same := len(versions) <= 1
@@ -155,26 +155,27 @@ func (d turnDelivery) textCopies(item sourcedItem, outputs []rowRef) []itemPlace
 		if !same && at != item.Passed && (at != item.Source || passed != nil) {
 			continue
 		}
-		if at == item.Source {
-			out = slices.Insert(out, 0, d.place(at))
+		if at.SpanID == item.Source.SpanID {
+			described = append(described, d.place(at))
 		} else {
-			out = append(out, d.place(at))
+			others = append(others, d.place(at))
 		}
 	}
-	return out
+	return append(described, others...)
 }
 
 // contextFound is an item that reached the model with the place its text is read from.
 type contextFound struct {
-	source, at itemPlace
-	f          found
+	contextItem
+	at itemPlace
+	f  found
 }
 
 // foundContext picks the place of the text of each item: the first that has it whole, else the first that says most of it.
 func foundContext(items []contextItem, rows turnTextRows) []contextFound {
 	out := make([]contextFound, len(items))
 	for i, item := range items {
-		best := contextFound{source: item.source, at: item.copies[0], f: rows.item(item.copies[0].pair())}
+		best := contextFound{contextItem: item, at: item.copies[0], f: rows.item(item.copies[0].pair())}
 		for _, p := range item.copies[1:] {
 			if f := rows.item(p.pair()); textRank(f) > textRank(best.f) {
 				best.at, best.f = p, f
@@ -202,8 +203,8 @@ func textRank(f found) int {
 	return 2
 }
 
-// shownItem is an item that reached the model as a reader gets it: its facts are those of the row that describes it, and
-// what that one does not declare is taken from the row with its text.
+// shownItem is an item that reached the model as a reader gets it. Its facts are those of the row its text is read from;
+// what that one does not say comes from another row with the same version.
 type shownItem struct {
 	ItemRow
 	at itemPlace
@@ -215,9 +216,8 @@ func loadShownItems(ctx context.Context, tx db.TenantTx, env db.Environment, tur
 	var at []itemPosition
 	for _, t := range turns {
 		for _, item := range t.items {
-			at = append(at, item.source.position())
-			if item.at != item.source {
-				at = append(at, item.at.position())
+			for _, p := range item.copies {
+				at = append(at, p.position())
 			}
 		}
 	}
@@ -229,12 +229,22 @@ func loadShownItems(ctx context.Context, tx db.TenantTx, env db.Environment, tur
 	for i, t := range turns {
 		out[i] = make([]shownItem, len(t.items))
 		for j, item := range t.items {
-			row := rows[item.source.position()]
-			if text := rows[item.at.position()]; row.Declared[declaredSourceID] == "" && text.Declared[declaredSourceID] != "" {
-				row.Declared = text.Declared
-			}
-			out[i][j] = shownItem{ItemRow: row, at: item.at, f: item.f}
+			out[i][j] = shownItem{ItemRow: item.facts(rows), at: item.at, f: item.f}
 		}
 	}
 	return out, nil
+}
+
+// facts is the row of an item, under the id it is known by in the turn.
+func (c contextFound) facts(rows map[itemPosition]ItemRow) ItemRow {
+	out := rows[c.at.position()]
+	out.Kind, out.ItemRef = c.key.Kind, c.key.Ref
+	for _, p := range c.copies {
+		other := rows[p.position()]
+		if out.Declared[declaredSourceID] == "" && other.Declared[declaredSourceID] != "" {
+			out.Declared = other.Declared
+		}
+		out.Score = cmp.Or(out.Score, other.Score)
+	}
+	return out
 }
