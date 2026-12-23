@@ -49,12 +49,13 @@ func (q *Queries) CancelErasure(ctx context.Context, arg CancelErasureParams) ([
 }
 
 const erasureStep = `-- name: ErasureStep :one
-SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflow_erasure_step($1::text, $2::integer)
+SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflow_erasure_step($1::text, $2::integer, $3::text[])
 `
 
 type ErasureStepParams struct {
 	ID    string
 	Batch int32
+	Keys  []string
 }
 
 type ErasureStepRow struct {
@@ -64,7 +65,7 @@ type ErasureStepRow struct {
 
 // One bounded step of an erasure: complete once nothing is left.
 func (q *Queries) ErasureStep(ctx context.Context, arg ErasureStepParams) (ErasureStepRow, error) {
-	row := q.db.QueryRow(ctx, erasureStep, arg.ID, arg.Batch)
+	row := q.db.QueryRow(ctx, erasureStep, arg.ID, arg.Batch, arg.Keys)
 	var i ErasureStepRow
 	err := row.Scan(&i.RowsDone, &i.Complete)
 	return i, err
@@ -103,8 +104,8 @@ const foundTraces = `-- name: FoundTraces :many
 WITH m AS (
     SELECT e.id AS env_id, e.name AS env_name, t.trace_id
     FROM environment e
-    CROSS JOIN LATERAL ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, $1::text) AS t(trace_id)
-    WHERE e.tenant_id = $2 AND e.project_id = $3 AND e.deleted_at IS NULL
+    CROSS JOIN LATERAL ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, $1::text, $2::text[]) AS t(trace_id)
+    WHERE e.tenant_id = $3 AND e.project_id = $4 AND e.deleted_at IS NULL
 )
 SELECT m.env_id::text AS env_id, m.env_name::text AS environment, array_agg(m.trace_id)::text[] AS trace_ids
 FROM m GROUP BY m.env_id, m.env_name ORDER BY m.env_name
@@ -112,6 +113,7 @@ FROM m GROUP BY m.env_id, m.env_name ORDER BY m.env_name
 
 type FoundTracesParams struct {
 	UserRef   string
+	Keys      []string
 	TenantID  string
 	ProjectID string
 }
@@ -124,7 +126,12 @@ type FoundTracesRow struct {
 
 // The traces of the user per live environment, found by the end-user lookup.
 func (q *Queries) FoundTraces(ctx context.Context, arg FoundTracesParams) ([]FoundTracesRow, error) {
-	rows, err := q.db.Query(ctx, foundTraces, arg.UserRef, arg.TenantID, arg.ProjectID)
+	rows, err := q.db.Query(ctx, foundTraces,
+		arg.UserRef,
+		arg.Keys,
+		arg.TenantID,
+		arg.ProjectID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +329,7 @@ func (q *Queries) PendingOf(ctx context.Context, arg PendingOfParams) (PendingOf
 
 const requestErasure = `-- name: RequestErasure :many
 SELECT erasure_id::text AS erasure_id, environment_id::text AS environment_id
-FROM ctxflow_erasure_request($1::text, $2::text, $3::text, $4::text)
+FROM ctxflow_erasure_request($1::text, $2::text, $3::text, $4::text, $5::text[])
 `
 
 type RequestErasureParams struct {
@@ -330,6 +337,7 @@ type RequestErasureParams struct {
 	ProjectID   string
 	UserRef     string
 	RequestedBy string
+	Keys        []string
 }
 
 type RequestErasureRow struct {
@@ -344,6 +352,7 @@ func (q *Queries) RequestErasure(ctx context.Context, arg RequestErasureParams) 
 		arg.ProjectID,
 		arg.UserRef,
 		arg.RequestedBy,
+		arg.Keys,
 	)
 	if err != nil {
 		return nil, err

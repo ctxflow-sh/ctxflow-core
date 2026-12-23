@@ -21,7 +21,7 @@ ORDER BY x.requested_at, x.id;
 WITH m AS (
     SELECT e.id AS env_id, e.name AS env_name, t.trace_id
     FROM environment e
-    CROSS JOIN LATERAL ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, @user_ref::text) AS t(trace_id)
+    CROSS JOIN LATERAL ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, @user_ref::text, @keys::text[]) AS t(trace_id)
     WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.deleted_at IS NULL
 )
 SELECT m.env_id::text AS env_id, m.env_name::text AS environment, array_agg(m.trace_id)::text[] AS trace_ids
@@ -42,7 +42,7 @@ FROM m GROUP BY m.env_id, m.env_name ORDER BY m.env_name;
 -- name: RequestErasure :many
 -- ctxflow_erasure_request: records the request, lists the traces and deletes their span rows. One row per environment.
 SELECT erasure_id::text AS erasure_id, environment_id::text AS environment_id
-FROM ctxflow_erasure_request(@tenant_id::text, @project_id::text, @user_ref::text, @requested_by::text);
+FROM ctxflow_erasure_request(@tenant_id::text, @project_id::text, @user_ref::text, @requested_by::text, @keys::text[]);
 
 -- name: RequestedAt :one
 SELECT requested_at FROM end_user_erasure WHERE id = @id;
@@ -62,7 +62,7 @@ SELECT id::text AS id, tenant_id::text AS tenant_id, project_id::text AS project
 
 -- name: ErasureStep :one
 -- One bounded step of an erasure: complete once nothing is left.
-SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflow_erasure_step(@id::text, @batch::integer);
+SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflow_erasure_step(@id::text, @batch::integer, @keys::text[]);
 
 -- name: FinishErasure :one
 -- Closes the request. False: a span arrived since the last step.

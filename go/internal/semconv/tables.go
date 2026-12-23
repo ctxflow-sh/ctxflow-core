@@ -207,17 +207,6 @@ var contentExceptions = []string{
 	"ai.telemetry.metadata.threadid",
 }
 
-// endUserKeyList holds the attributes that name an end user.
-var endUserKeyList = []string{
-	"ai.settings.context.userId",
-	"ai.telemetry.metadata.userId",
-	"ctxflow.end_user.id",
-	"enduser.id",
-	"langfuse.user.id",
-	"traceloop.association.properties.user_id",
-	"user.id",
-}
-
 // filterAllowedKeys are the members a filter value (document metadata) may carry.
 var filterAllowedKeys = []string{
 	"ctxflow.action.params_hash",

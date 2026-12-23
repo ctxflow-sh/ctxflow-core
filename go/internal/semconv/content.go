@@ -118,7 +118,25 @@ func IsGatedKey(key string) bool {
 	return slices.Contains(gatedKeys, key)
 }
 
-// EndUserKeys is the set of attributes that name the end user: `ctxflow.end_user.id` and every compat source of it.
+// EndUserKeys is the set of span attributes that name the end user: `ctxflow.end_user.id` and the source of every
+// compat row that gives it from a span attribute. It is derived from the compatibility table, the only place that
+// knows a dialect, and sorted. The result is a copy.
 func EndUserKeys() []string {
-	return slices.Clone(endUserKeyList)
+	return slices.Clone(endUserKeys())
 }
+
+var endUserKeys = sync.OnceValue(func() []string {
+	keys := []string{EndUserID}
+	for _, t := range CompatTargets() {
+		if t.Target != EndUserID {
+			continue
+		}
+		for _, row := range t.Rows {
+			if row.From == "" {
+				keys = append(keys, row.Source)
+			}
+		}
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+})
