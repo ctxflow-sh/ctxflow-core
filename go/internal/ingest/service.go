@@ -85,8 +85,8 @@ func (s *Service) append(ctx context.Context, c ledger.Context, batch Result) er
 	if len(batch.Evaluations) > 0 {
 		o, err := s.scoreOptions(ctx, c)
 		if err != nil {
-			// Fails open like the hard cap: a trace is not dropped because the limits could not be read.
-			s.log.Error("limits: could not read the limits, no score field limit", "error", err)
+			// A trace is not dropped because the limits could not be read.
+			s.log.Error("limits: could not read the limits, the default score field limit applies", "error", err)
 		}
 		hook = ledger.ComposeHooks(hook, s.scoreHook(c, o, batch.Evaluations, &failed))
 	}

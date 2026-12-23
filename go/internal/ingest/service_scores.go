@@ -20,15 +20,18 @@ type Scorer interface {
 }
 
 // scoreOptions is read before the transaction that writes, so that no transaction waits for the limits. With an error
-// the options have no limit on the fields: the caller decides whether to go on with them.
+// the options hold the default limits: the caller decides whether to go on with them.
 func (s *Service) scoreOptions(ctx context.Context, c ledger.Context) (evals.BatchOptions, error) {
 	effective, err := s.scorer.FieldLimits(ctx, c.TenantID)
+	if err != nil {
+		effective = limits.Defaults()
+	}
 	return evals.BatchOptions{UnknownFields: &effective, CreatedBy: scoreFieldsCreatedBy}, err
 }
 
 // scoreHook writes the scores of the evaluation events in the append transaction, so that a span and its scores are
-// stored together. The write has a savepoint of its own: when it fails, the spans are stored all the same. failed
-// receives the entries that were not stored.
+// stored together. The write has a savepoint of its own: when the database refuses the data, the spans are stored all
+// the same and failed receives the entries. Any other fault fails the whole append, for the sender to try again.
 func (s *Service) scoreHook(c ledger.Context, o evals.BatchOptions, entries []evals.Entry, failed *[]evals.Failed) ledger.AppendHook {
 	return func(ctx context.Context, tx db.TenantTx, _ []int64, _ ledger.AppendInfo) error {
 		env := db.Environment{TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID}
@@ -36,11 +39,12 @@ func (s *Service) scoreHook(c ledger.Context, o evals.BatchOptions, entries []ev
 			*failed, err = s.scorer.WriteEach(ctx, tx, env, o, entries)
 			return err
 		})
-		if err != nil {
+		if refusedData(err) {
 			s.log.Error("ingest: scores of evaluation events not stored", "error", err)
 			*failed = slices.Repeat([]evals.Failed{{Summary: "the score could not be written"}}, len(entries))
+			return nil
 		}
-		return nil
+		return err
 	}
 }
 
