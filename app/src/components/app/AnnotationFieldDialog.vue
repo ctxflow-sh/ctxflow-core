@@ -21,6 +21,8 @@ import {
 import type { EvalsFieldBody as Field } from "@/generated/api/types.gen";
 import { useDialogSubmit } from "@/composables/useDialogSubmit";
 import {
+  APPLIES_TO,
+  APPLIES_TO_LABELS,
   VALUE_TYPES,
   VALUE_TYPE_LABELS,
   VALUE_TYPE_USES,
@@ -37,6 +39,7 @@ const emit = defineEmits<{ saved: [message: string] }>();
 const open = defineModel<boolean>("open", { required: true });
 
 const valueType = ref<ScoreValueType>("like");
+const appliesTo = ref<Field["appliesTo"]>("answer");
 const name = ref("");
 const description = ref("");
 
@@ -62,6 +65,7 @@ async function save(): Promise<string> {
     body: {
       name: name.value,
       valueType: valueType.value,
+      appliesTo: appliesTo.value,
       description: description.value,
       annotatable: true,
     },
@@ -83,6 +87,7 @@ watch(open, (isOpen) => {
   name.value = "";
   description.value = props.field?.description ?? "";
   valueType.value = "like";
+  appliesTo.value = "answer";
   error.value = "";
 });
 </script>
@@ -124,6 +129,25 @@ watch(open, (isOpen) => {
             data-testid="score-field-description"
             :disabled="saving"
           />
+        </div>
+        <div v-if="field === null" class="flex flex-col gap-1.75">
+          <span class="text-sm font-medium">Applies to</span>
+          <ChipGroup
+            :options="
+              APPLIES_TO.map((a) => ({ id: a, label: APPLIES_TO_LABELS[a] }))
+            "
+            :current="appliesTo"
+            label="Applies to"
+            testid="score-field-applies"
+            item-testid="score-field-applies-"
+            @select="
+              (id) => (appliesTo = APPLIES_TO.find((a) => a === id) ?? 'answer')
+            "
+          />
+          <p class="text-[13px] text-muted-foreground">
+            Answer: filled for each answer. Conversation: filled once for the
+            whole conversation. This cannot change later.
+          </p>
         </div>
         <div v-if="field === null" class="flex flex-col gap-1.75">
           <span class="text-sm font-medium">How it is filled</span>

@@ -400,8 +400,9 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   const target = event.target;
   if (event.defaultPrevented || event.repeat || event.altKey) return;
   if (!(target instanceof HTMLElement) || conversation.value === null) return;
+  // A click on plain text leaves the focus on the body or on the main of the shell.
   const inPage =
-    target === document.body ||
+    target.matches("body, main") ||
     target.closest('[data-testid="queue-workspace"]') !== null;
   if (!inPage || document.querySelector(OVERLAYS) !== null) return;
   if (event.ctrlKey || event.metaKey) {

@@ -15,7 +15,11 @@ import { Switch } from "@/components/ui/switch";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
-import { fieldErrorMessage, VALUE_TYPE_LABELS } from "@/lib/scores";
+import {
+  APPLIES_TO_LABELS,
+  fieldErrorMessage,
+  VALUE_TYPE_LABELS,
+} from "@/lib/scores";
 import {
   archiveScoreConfigMutation,
   listScoreConfigsOptions,
@@ -265,7 +269,10 @@ async function restoreField(field: Field): Promise<void> {
           <div class="min-w-0 flex-1 basis-64">
             <p class="text-sm font-medium break-words">{{ f.name }}</p>
             <p class="text-[13px] break-words text-muted-foreground">
-              {{ VALUE_TYPE_LABELS[f.valueType] }} ·
+              <span data-testid="score-field-applies-to"
+                >Applies to: {{ APPLIES_TO_LABELS[f.appliesTo] }}</span
+              >
+              · {{ VALUE_TYPE_LABELS[f.valueType] }} ·
               {{ f.description || "No description" }}
               <template v-if="!canConfigure && !f.annotatable">
                 · Hidden when annotating</template

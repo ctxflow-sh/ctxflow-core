@@ -11,6 +11,8 @@ export interface FieldOverview {
   name: string;
   valueType: SourceSummary["valueType"];
   archived: boolean;
+  /** About whole conversations, not about answers. */
+  ofConversations: boolean;
   /** Current scores of every source. */
   count: number;
   sources: SourceSummary[];
@@ -29,6 +31,8 @@ export function overviewOf(
       name: item.field,
       valueType: item.valueType,
       archived: item.archived,
+      ofConversations:
+        fields.find((f) => f.id === item.fieldId)?.appliesTo === "conversation",
       count: 0,
       sources: [],
     };

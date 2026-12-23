@@ -32,6 +32,8 @@ import {
 import { countOf } from "@/lib/format";
 
 defineProps<{
+  /** What the fields are about, as the first column says it. */
+  heading: string;
   fields: FieldOverview[];
   /** Id of the field whose scores are open. */
   selected: string | null;
@@ -59,7 +61,7 @@ function marks(field: FieldOverview) {
   <Table :class="CARD_TABLE">
     <TableHeader :class="CARD_HEAD">
       <TableRow>
-        <TableHead>Field</TableHead>
+        <TableHead>{{ heading }}</TableHead>
         <TableHead>Average</TableHead>
         <TableHead>By source, by day</TableHead>
         <TableHead class="text-right">Scores</TableHead>
