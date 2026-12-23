@@ -282,7 +282,7 @@ async function reread(seen: ReturnType<typeof shown>): Promise<void> {
     changes.value.push(
       now.version === null
         ? "The judge now uses the ctxflow prompt."
-        : `The prompt of this judge is now version ${now.version}.`,
+        : "The prompt of this judge is now a newer one of this project.",
     );
   if (connection.value !== null && now.baseUrl !== seen.baseUrl)
     changes.value.push("The address of the connection changed.");
@@ -345,6 +345,32 @@ async function launch(): Promise<void> {
     launching.value = false;
   }
 }
+
+/** Why the run takes fewer turns than the window holds; empty when it takes all of them. */
+const leftOut = computed(() => {
+  const f = figures.value;
+  if (f === undefined || chosen.value === null) return "";
+  const count = f.matching - f.turns;
+  if (count <= 0) return "";
+  const most = Number(limit.value) || f.maxTurns;
+  const causes = [
+    ...(onlyUnscored.value
+      ? [
+          `already has a score for ${chosen.value.field}, from a person, an app or a judge`,
+        ]
+      : []),
+    ...(agent.value === "" ? [] : ["is of another agent"]),
+    ...(f.turns >= most
+      ? [`is over the limit of ${formatCount(most)} (the newest go first)`]
+      : []),
+  ];
+  if (causes.length === 0) return "";
+  const others = `The other ${formatCount(count)} ${count === 1 ? "is" : "are"} left out`;
+  const which = count === 1 ? "it" : "each one";
+  return causes.length === 1
+    ? `${others}: ${which} ${causes.join("")}.`
+    : `${others}: ${which} ${causes.slice(0, -1).join(", ")} or ${causes.at(-1) ?? ""}.`;
+});
 
 const launchLabel = computed(() => {
   if (launching.value) return "Launching…";
@@ -561,6 +587,9 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
               newest first. {{ formatCount(figures.matching) }}
               {{ figures.matching === 1 ? "turn has" : "turns have" }} activity
               in this window.
+            </p>
+            <p v-if="leftOut" class="mt-1" data-testid="judge-run-left-out">
+              {{ leftOut }}
             </p>
             <p
               v-if="figures.partial"

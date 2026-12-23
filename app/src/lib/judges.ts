@@ -1,7 +1,9 @@
 /** Judges and their runs: the people-facing words for statuses, reasons, prompt codes and providers. */
 import { VALUE_TYPE_LABELS } from "@/lib/scores";
 import type {
+  EvalsPromptVersionBody,
   EvalsEvaluatorBody,
+  EvalsReasonCountBody,
   EvalsRunBody,
   LlmconnectionsConnectionBody,
 } from "@/generated/api/types.gen";
@@ -23,6 +25,56 @@ export function isLive(run: Pick<EvalsRunBody, "status">): boolean {
 
 /** How often a run on its way is read again. */
 export const RUN_POLL_MS = 2000;
+
+/**
+ * How long after a stop the calls already sent can still end and add scores: longer than the server gives a step of
+ * calls.
+ */
+export const SETTLE_MS = 110_000;
+
+/** True while the numbers of a stopped run can still grow. */
+export function isSettling(
+  run: Pick<EvalsRunBody, "status" | "finishedAt">,
+  now: number,
+): boolean {
+  return (
+    run.status === "cancelled" &&
+    run.finishedAt !== null &&
+    now - Date.parse(run.finishedAt) < SETTLE_MS
+  );
+}
+
+/** Which version numbers of a judge are the ctxflow prompt, in words; empty when none is. */
+export function ctxflowVersionsNote(
+  versions: readonly Pick<EvalsPromptVersionBody, "source" | "version">[],
+): string {
+  const numbers = versions
+    .filter((v) => v.source === "ctxflow")
+    .map((v) => String(v.version))
+    .sort((a, b) => Number(a) - Number(b));
+  if (numbers.length === 0) return "";
+  const which =
+    numbers.length === 1
+      ? `Version ${listed(numbers)} is`
+      : `Versions ${listed(numbers)} are`;
+  return `${which} the ctxflow prompt, kept when a run used it.`;
+}
+
+/** The reasons of a run, those that read the same added up in one row. */
+export function reasonRows(
+  reasons: readonly EvalsReasonCountBody[],
+): EvalsReasonCountBody[] {
+  const rows = new Map<string, EvalsReasonCountBody>();
+  for (const r of reasons) {
+    const key = `${r.status}:${reasonText(r.reason)}`;
+    const row = rows.get(key);
+    rows.set(
+      key,
+      row === undefined ? { ...r } : { ...row, count: row.count + r.count },
+    );
+  }
+  return [...rows.values()];
+}
 
 /** Why a turn was skipped or failed. */
 const REASONS: Record<string, string> = {
@@ -178,9 +230,7 @@ export function judgeField(
 export function promptName(
   e: Pick<EvalsEvaluatorBody, "promptSource" | "version">,
 ): string {
-  return e.version === undefined
-    ? "ctxflow prompt"
-    : `Project prompt, version ${e.version.version}`;
+  return e.version === undefined ? "ctxflow prompt" : "Project prompt";
 }
 
 /** Whole numbers with thousands separators. */

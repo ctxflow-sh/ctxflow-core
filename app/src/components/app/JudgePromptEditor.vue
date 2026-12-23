@@ -10,6 +10,7 @@ import PromptPreview from "@/components/app/PromptPreview.vue";
 import { Button } from "@/components/ui/button";
 import { usePersonName } from "@/composables/usePersonName";
 import { errorMessage } from "@/lib/errors";
+import { ctxflowVersionsNote } from "@/lib/judges";
 import { formatDateTime } from "@/lib/format";
 import {
   listEvaluatorsQueryKey,
@@ -50,6 +51,9 @@ const written = computed(() =>
   (versions.data.value ?? []).filter((v) => v.source === "project"),
 );
 
+const versionsNote = computed(() =>
+  ctxflowVersionsNote(versions.data.value ?? []),
+);
 const update = useMutation(updateEvaluatorMutation());
 const blank = computed(() => text.value.trim() === "");
 const changed = computed(() => text.value !== props.judge.instructions);
@@ -106,6 +110,13 @@ const previewing = ref(false);
           ? "the ctxflow prompt"
           : `the prompt of this project, version ${judge.version.version}`
       }}</strong>
+    </p>
+    <p
+      v-if="judge.version !== undefined && versionsNote !== ''"
+      class="text-[13px] text-muted-foreground"
+      data-testid="judge-prompt-versions-note"
+    >
+      {{ versionsNote }} Your prompts take the other numbers.
     </p>
     <PromptEditor
       v-model="text"

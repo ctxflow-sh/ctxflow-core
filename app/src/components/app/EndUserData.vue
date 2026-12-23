@@ -49,7 +49,7 @@ const COUNT_COLUMNS = [
   { key: "spans", label: "Spans" },
   { key: "conversations", label: "Conversations" },
   { key: "turns", label: "Turns" },
-  { key: "scores", label: "Scores" },
+  { key: "scores", label: "Scores given" },
 ] as const;
 
 const props = defineProps<{
@@ -320,7 +320,7 @@ const hasShared = computed(() => {
                 <TableHead class="text-right">Spans</TableHead>
                 <TableHead class="text-right">Conversations</TableHead>
                 <TableHead class="text-right">Turns</TableHead>
-                <TableHead class="text-right">Scores</TableHead>
+                <TableHead class="text-right">Scores given</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody :class="CARD_BODY">
@@ -362,6 +362,14 @@ const hasShared = computed(() => {
             </TableFooter>
           </Table>
           <p
+            class="px-3.5 pt-2 text-sm text-muted-foreground"
+            data-testid="end-user-counts-scores"
+          >
+            "Scores given" are only the scores this user gave. An erasure also
+            deletes every score on the erased traces, also those of your team
+            and of judges.
+          </p>
+          <p
             v-if="result.shared.partial"
             class="px-3.5 py-2 text-sm text-muted-foreground"
             data-testid="end-user-counts-partial"
@@ -401,8 +409,11 @@ const hasShared = computed(() => {
                 turns and spans{{ result.shared.partial ? " (at least)" : "" }}.
               </li>
               <li data-testid="end-user-erase-scores">
-                The scores this user gave, on any trace:
-                {{ plural(totals.scores, "score") }}.
+                Every score on these traces is deleted, also those of your team
+                and of judges. The scores this user gave on any other trace are
+                deleted too. This user gave
+                {{ plural(totals.scores, "score") }}; the total that is deleted
+                can be much higher.
               </li>
               <li>
                 The evidence ledger keeps a tombstone per row, so the chain

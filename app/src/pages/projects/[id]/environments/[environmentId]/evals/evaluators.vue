@@ -33,6 +33,7 @@ import { formatDateTime } from "@/lib/format";
 import {
   formatCount,
   isLive,
+  isSettling,
   judgeField,
   promptName,
   reasonText,
@@ -82,7 +83,11 @@ const runs = useQuery(
     }),
     enabled: canRun.value,
     refetchInterval: (query: { state: { data?: EvalsRunPageBody } }) =>
-      query.state.data?.items.some(isLive) ? RUN_POLL_MS : false,
+      query.state.data?.items.some(
+        (r) => isLive(r) || isSettling(r, Date.now()),
+      )
+        ? RUN_POLL_MS
+        : false,
   })),
 );
 const rows = computed(() => runs.data.value?.items ?? []);

@@ -4,8 +4,8 @@
  * skipped and failed with the reasons, a stop button and its turns.
  */
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
-import { useTitle } from "@vueuse/core";
-import { computed, nextTick, ref, watch } from "vue";
+import { useIntervalFn, useTitle } from "@vueuse/core";
+import { computed, nextTick, ref, watch, watchEffect } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import EdgePage from "@/components/app/EdgePage.vue";
 import RunTurn from "@/components/judges/RunTurn.vue";
@@ -34,6 +34,10 @@ import {
   RUN_POLL_MS,
   RUN_STATUS_LABELS,
   stopText,
+  ctxflowVersionsNote,
+  isSettling,
+  reasonRows,
+  SETTLE_MS,
 } from "@/lib/judges";
 import { projectPath } from "@/lib/nav";
 import {
@@ -41,6 +45,7 @@ import {
   getEvaluatorRunOptions,
   listEvaluatorRunItemsOptions,
   listEvaluatorsOptions,
+  listEvaluatorVersionsOptions,
   listScoresOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
 import type { EvalsRunBody } from "@/generated/api/types.gen";
@@ -61,15 +66,42 @@ const path = computed(() => ({
   runId: runId.value,
 }));
 
+/** A stopped run whose numbers can still grow: it is still read. */
+const settling = ref(false);
 const query = useQuery(
-  computed(() => ({
-    ...getEvaluatorRunOptions({ path: path.value }),
-    refetchInterval: (q: { state: { data?: EvalsRunBody } }) =>
-      q.state.data !== undefined && isLive(q.state.data) ? RUN_POLL_MS : false,
-  })),
+  computed(() => {
+    // Read here, not in the callback: the options have to change when it does.
+    const settles = settling.value;
+    return {
+      ...getEvaluatorRunOptions({ path: path.value }),
+      refetchInterval: (q: { state: { data?: EvalsRunBody } }) =>
+        settles || (q.state.data !== undefined && isLive(q.state.data))
+          ? RUN_POLL_MS
+          : false,
+    };
+  }),
 );
 const run = computed(() => query.data.value);
 const live = computed(() => run.value !== undefined && isLive(run.value));
+const now = ref(Date.now());
+useIntervalFn(() => (now.value = Date.now()), RUN_POLL_MS);
+/** When this page saw the run stop: the clock of the browser can differ from the one of the server. */
+const stoppedSeen = ref(0);
+watch(
+  () => run.value?.status,
+  (next, before) => {
+    if (next === "cancelled" && before !== undefined && before !== next)
+      stoppedSeen.value = Date.now();
+  },
+);
+watchEffect(() => {
+  const r = run.value;
+  const time = now.value;
+  settling.value =
+    r !== undefined &&
+    r.status === "cancelled" &&
+    (isSettling(r, time) || time - stoppedSeen.value < SETTLE_MS);
+});
 const done = computed(() => {
   const r = run.value;
   return r === undefined ? 0 : r.scored + r.skipped + r.failed;
@@ -81,6 +113,20 @@ const percent = computed(() => {
 
 const evaluators = useQuery(
   listEvaluatorsOptions({ path: { projectId: env.projectId } }),
+);
+const versions = useQuery(
+  computed(() => ({
+    ...listEvaluatorVersionsOptions({
+      path: {
+        projectId: env.projectId,
+        evaluatorId: run.value?.evaluatorId ?? "",
+      },
+    }),
+    enabled: run.value?.version.source === "project",
+  })),
+);
+const versionsNote = computed(() =>
+  ctxflowVersionsNote(versions.data.value ?? []),
 );
 const fieldId = computed(
   () =>
@@ -128,7 +174,8 @@ const items = useQuery(
       },
     }),
     placeholderData: keepPreviousData,
-    refetchInterval: live.value ? RUN_POLL_MS : (false as const),
+    refetchInterval:
+      live.value || settling.value ? RUN_POLL_MS : (false as const),
   })),
 );
 
@@ -158,7 +205,12 @@ const listed = computed(
 );
 // When the run moves on or ends, the turns and their scores are read once more.
 watch(
-  () => [run.value?.scored, run.value?.status],
+  () => [
+    run.value?.scored,
+    run.value?.skipped,
+    run.value?.failed,
+    run.value?.status,
+  ],
   (_, [before]) => {
     if (before === undefined) return;
     void items.refetch();
@@ -196,6 +248,12 @@ watch(
     void holdFocus();
   },
 );
+
+watch(settling, (is, was) => {
+  const r = run.value;
+  if (is || !was || r === undefined) return;
+  announcement.value = `The numbers are final: ${r.scored} scored, ${r.skipped} skipped, ${r.failed} failed.`;
+});
 
 const cancel = useMutation(cancelEvaluatorRunMutation());
 /** A stop was asked for here and the run has not ended yet. */
@@ -334,7 +392,16 @@ const scoresLink = computed(() =>
             data-testid="judge-run-hint"
           >
             You can leave this page. If you stop the run, the scores already
-            saved stay.
+            saved stay, and calls already sent to the model can still add some.
+          </p>
+          <p
+            v-else-if="settling"
+            class="text-sm"
+            data-testid="judge-run-settling"
+          >
+            The run was stopped. Calls already sent to the model can still end
+            and add scores, so these numbers are not final yet: this page keeps
+            reading them.
           </p>
           <p
             v-else-if="run.status === 'cancelled'"
@@ -406,7 +473,7 @@ const scoresLink = computed(() =>
             data-testid="judge-run-reasons"
           >
             <li
-              v-for="r in run.reasons"
+              v-for="r in reasonRows(run.reasons)"
               :key="`${r.status}-${r.reason}`"
               class="flex justify-between gap-4"
               :data-reason="r.reason"
@@ -449,6 +516,13 @@ const scoresLink = computed(() =>
             }}, at most {{ formatCount(run.filter.limit) }}. Asked by
             {{ person(run.requestedBy) }} on
             {{ formatDateTime(run.createdAt) }}.
+          </p>
+          <p
+            v-if="run.version.source === 'project' && versionsNote !== ''"
+            class="text-[13px]"
+            data-testid="judge-run-versions-note"
+          >
+            {{ versionsNote }}
           </p>
           <details data-testid="judge-run-prompt">
             <summary class="cursor-pointer">
@@ -507,7 +581,7 @@ const scoresLink = computed(() =>
                 :item="item"
                 :run-id="run.id"
                 :run-created-at="run.createdAt"
-                :ended="!live"
+                :ended="!live && !(settling && item.status === 'running')"
                 :field-id="fieldId"
                 :evaluator-id="run.evaluatorId"
                 :listed="listed.get(item.traceId) ?? null"

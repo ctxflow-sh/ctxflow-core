@@ -11,7 +11,11 @@ import { reasonText } from "@/lib/judges";
 import { scoreValueText } from "@/lib/scores";
 import { traceRefOf } from "@/lib/trace-ref";
 import { traceTo } from "@/lib/trace-links";
-import { listScoresOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import {
+  getTraceOptions,
+  getTurnTextOptions,
+  listScoresOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 import type {
   EvalsListedScoreBody,
   EvalsRunItemBody,
@@ -84,8 +88,41 @@ const traceRef = useQuery(
     staleTime: Infinity,
   })),
 );
+/** A turn with no score of the judge names no question: it is read from the turn itself. */
+const unnamed = computed(
+  () =>
+    props.settled &&
+    current.value === null &&
+    (props.item.status !== "scored" || own.isFetched.value),
+);
+const trace = useQuery(
+  computed(() => ({
+    ...getTraceOptions({
+      path: {
+        environmentId: props.environmentId,
+        traceRef: traceRef.data.value ?? "",
+      },
+    }),
+    enabled: unnamed.value && traceRef.data.value !== undefined,
+    staleTime: Infinity,
+  })),
+);
+const ownTurn = computed(() => trace.data.value?.links.turns[0]?.ref);
+const text = useQuery(
+  computed(() => ({
+    ...getTurnTextOptions({
+      path: {
+        environmentId: props.environmentId,
+        turnRef: ownTurn.value ?? "",
+      },
+    }),
+    enabled: unnamed.value && ownTurn.value !== undefined,
+    staleTime: Infinity,
+  })),
+);
+
 const to = computed(() => {
-  const turn = current.value?.turnRef;
+  const turn = current.value?.turnRef ?? ownTurn.value;
   if (turn !== undefined)
     return {
       path: pathOf(`turns/${encodeURIComponent(turn)}`),
@@ -94,7 +131,9 @@ const to = computed(() => {
   const ref = traceRef.data.value;
   return ref === undefined ? null : traceTo(pathOf, ref);
 });
-const question = computed(() => current.value?.question);
+const question = computed(
+  () => current.value?.question ?? (text.data.value?.prompt.text || undefined),
+);
 
 const untried = computed(
   () =>
