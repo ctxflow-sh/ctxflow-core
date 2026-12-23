@@ -116,6 +116,11 @@ type found struct {
 	unread bool
 	// incomplete is an assembled text that lacks parts the row caps left out.
 	incomplete bool
+	// plain is the text of the stored value that is shown (see plainKind); the stored value when plainNone.
+	plain plainKind
+	// ownSpans is set when the text is the turn span's own (not one of its model calls): when it holds no user or assistant
+	// text, the model calls of the turn are read for it.
+	ownSpans bool
 }
 
 // rows is every row the text needs a value of.
@@ -347,10 +352,10 @@ func ownLlmSpans(t *DetailTrace, root string, calls map[string]bool) []string {
 	return out
 }
 
-// withinBudget is the ids of the rows whose values fit in the response, in order (each value counted once).
-func withinBudget(rows []*textRow) map[int64]bool {
+// fitBudget is the ids of the rows whose values fit in budget bytes, in order (each value counted once), and the budget
+// left.
+func fitBudget(rows []*textRow, budget int64) (map[int64]bool, int64) {
 	ids := map[int64]bool{}
-	budget := int64(maxResponseTextBytes)
 	for _, r := range rows {
 		if ids[r.ID] {
 			continue
@@ -362,7 +367,7 @@ func withinBudget(rows []*textRow) map[int64]bool {
 		budget -= size
 		ids[r.ID] = true
 	}
-	return ids
+	return ids, budget
 }
 
 // itemPair is an item shown: the call that returned it, its rank and the seq of that call's span version.
@@ -403,6 +408,7 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 	at := wire.ISO(r.ReceivedAt)
 	base := TextValue{Key: &r.Key, Bytes: &r.Bytes, ReceivedAt: &at}
 	if text, ok := values[r.ID]; ok {
+		text = plainText(f.plain, text)
 		base.Text = &text
 		base.State = "stored"
 		if r.Truncated {
@@ -450,9 +456,50 @@ func assembledView(f found, values map[int64]string, fetched map[int64]bool) Tex
 		blocks = append(blocks, content)
 	}
 	text := strings.Join(blocks, "\n\n")
+	text = plainAssembledText(f, values, text)
 	base.Text, base.State = &text, "stored"
 	if truncated || f.incomplete {
 		base.State = "truncated"
 	}
 	return base
+}
+
+// holdsPlain reports whether a found text holds the text of its kind, from the values fetched. A text whose value is not
+// there (expired, not fetched) counts as holding it: the state says why it is not shown.
+func holdsPlain(f found, values map[int64]string) bool {
+	if len(f.parts) == 0 {
+		if f.row == nil {
+			return false
+		}
+		raw, ok := values[f.row.ID]
+		return !ok || hasPlainText(f.plain, raw)
+	}
+	var speakers, contents []string
+	for _, p := range f.parts {
+		raw, ok := values[p.row.ID]
+		if !ok {
+			return true
+		}
+		speakers, contents = append(speakers, p.speakerName(values)), append(contents, raw)
+	}
+	return plainAssembledHas(f.plain, speakers, contents)
+}
+
+// plainAssembledText is the text an assembled text shows: the plain text of its kind, else joined as stored (trimmed for
+// a question or an answer).
+func plainAssembledText(f found, values map[int64]string, joined string) string {
+	if f.plain == plainNone {
+		return joined
+	}
+	var speakers, contents []string
+	for _, p := range f.parts {
+		speakers, contents = append(speakers, p.speakerName(values)), append(contents, values[p.row.ID])
+	}
+	if plain, ok := assembledPlain(f.plain, speakers, contents); ok {
+		return plain
+	}
+	if f.plain == plainTool {
+		return joined
+	}
+	return strings.TrimSpace(joined)
 }
