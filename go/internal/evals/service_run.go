@@ -65,7 +65,6 @@ type Judge struct {
 	svc    *Service
 	turns  TurnReader
 	models Models
-	runner *runs.Runner
 	log    *slog.Logger
 	kind   *runs.Registered[struct{}, judgeCursor, struct{}]
 	now    func() time.Time
@@ -82,7 +81,7 @@ const commandStepGap = time.Minute
 
 // NewJudge returns a Judge and registers its background kind on runner.
 func NewJudge(s *Service, turns TurnReader, models Models, runner *runs.Runner, logger *slog.Logger) (*Judge, error) {
-	j := &Judge{svc: s, turns: turns, models: models, runner: runner, log: logger, now: time.Now}
+	j := &Judge{svc: s, turns: turns, models: models, log: logger, now: time.Now}
 	kind, err := runs.Register(runner, j.kindDef())
 	if err != nil {
 		return nil, err
