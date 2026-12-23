@@ -3,8 +3,8 @@
  * "Your annotation" of one trace: the annotatable fields of the project in their order, filled with what the
  * signed-in person already gave. Saving sends only what changed, in one request; a saved value can be removed.
  * Every field is optional. `Ctrl` or `⌘` + `Enter` saves from any control. What is not saved yet is kept by
- * the page (see `useAnnotationDrafts`). Give it a `key` of the trace; `saved` fires after a save, for a page
- * that moves on to the next trace.
+ * the page (see `useAnnotationDrafts`). Give it a `key` of the trace; `saved` fires after a save that leaves
+ * nothing unsaved, for a page that moves on to the next trace.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, nextTick, ref, useId } from "vue";
@@ -261,7 +261,7 @@ async function send(sent: readonly Change[]): Promise<void> {
     notice.value =
       "Saved. The comment was not kept: this project does not store text.";
   else if (unsavedCount.value > 0)
-    notice.value = "Saved. What you changed since is not saved yet.";
+    notice.value = "Saved. Some changes are not saved yet.";
   else notice.value = "Annotation saved.";
 }
 
@@ -273,8 +273,11 @@ async function explain(
   const { data } = await fields.refetch();
   const still = new Set(offeredOf(data ?? []).map((f) => f.id));
   const gone = sent.filter((c) => !still.has(c.score.fieldId));
-  if (gone.length > 0)
-    return `Not saved. No longer offered: ${gone.map((c) => c.name).join(", ")}. Your other changes are kept: save again.`;
+  if (gone.length > 0) {
+    const kept =
+      unsavedCount.value > 0 ? " Your other changes are kept: save again." : "";
+    return `Not saved. No longer offered: ${gone.map((c) => c.name).join(", ")}.${kept}`;
+  }
   return scoreErrorMessage(
     error,
     sent.map((c) => c.name),
@@ -293,8 +296,12 @@ async function save(): Promise<void> {
     const fresh = await mine.refetch({ throwOnError: true });
     sent = changesOver(byField(fresh.data ?? []));
     if (sent.length > 0) await send(sent);
-    else notice.value = "Nothing to save.";
-    emit("saved");
+    else if (unsavedCount.value === 0) notice.value = "Nothing to save.";
+    else
+      notice.value =
+        "Nothing was saved: a comment needs a value, and a text cannot be emptied.";
+    // Only a trace with nothing left unsaved is done: a page may leave it.
+    if (unsavedCount.value === 0) emit("saved");
   } catch (e) {
     failure.value = await explain(e, sent);
   } finally {
@@ -397,16 +404,18 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
         :data-field="f.name"
         data-testid="annotation-field"
       >
-        <div class="flex items-center justify-between gap-2">
+        <div
+          class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
+        >
           <Label
             :id="`${uid}-${i}-name`"
             :for="f.valueType === 'like' ? undefined : `${uid}-${i}-input`"
-            class="min-w-0 break-words"
+            class="block max-w-full min-w-0 leading-snug wrap-anywhere"
             >{{ f.name }}</Label
           >
           <span
             v-if="saved.has(f.id)"
-            class="flex shrink-0 items-center gap-1.5"
+            class="ml-auto flex shrink-0 items-center gap-1.5"
           >
             <span
               :id="`${uid}-${i}-remove-note`"
