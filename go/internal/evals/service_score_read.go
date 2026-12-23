@@ -115,6 +115,10 @@ func (q ScoreQuery) resume(environmentID string) (pageRead, error) {
 		issues.add("the cursor is of another query", "cursor")
 		return pageRead{}, issues.err()
 	}
+	// A position after the window would read scores created past its end.
+	if c.At.After(c.To) || (!q.To.IsZero() && c.At.After(q.To)) {
+		return pageRead{}, invalidCursor()
+	}
 	window := ScoreWindow{From: c.From, To: c.To}
 	return pageRead{ScoreWindow: window, beforeAt: c.At, beforeID: c.ID}, q.checkWindow(window)
 }

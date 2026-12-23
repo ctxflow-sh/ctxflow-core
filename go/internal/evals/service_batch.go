@@ -46,7 +46,7 @@ func (s *Service) WriteEach(ctx context.Context, tx db.TenantTx, env db.Environm
 		checkInput(&issues, e.ScoreInput, i)
 		checkRef(&issues, e.Author, "scores", i, "author")
 		if err := issues.err(); err != nil {
-			failed = append(failed, Failed{Index: i, Reason: reasonOf(err)})
+			failed = append(failed, newFailed(i, reasonOf(err)))
 			continue
 		}
 		sound = append(sound, i)
@@ -62,11 +62,17 @@ func (s *Service) WriteEach(ctx context.Context, tx db.TenantTx, env db.Environm
 	for _, i := range sound {
 		switch {
 		case slices.Contains(p.erased, i):
-			failed = append(failed, Failed{Index: i, Reason: traceNotFoundMessage, Erased: true})
+			f := newFailed(i, traceNotFoundMessage)
+			f.Erased = true
+			failed = append(failed, f)
 		case slices.Contains(p.repeated, i):
-			failed = append(failed, Failed{Index: i, Reason: repeatedMessage})
+			failed = append(failed, newFailed(i, repeatedMessage))
 		case p.errs[i] != nil:
-			failed = append(failed, Failed{Index: i, Reason: reasonOf(p.errs[i])})
+			f := newFailed(i, reasonOf(p.errs[i]))
+			if p.fields[i].ArchivedAt != nil {
+				f.Summary = archivedSummary
+			}
+			failed = append(failed, f)
 		default:
 			stored = append(stored, i)
 		}
@@ -286,12 +292,19 @@ func newFieldPlanner(ctx context.Context, tx db.TenantTx, env db.Environment, o 
 	if o.UnknownFields == nil || !slices.ContainsFunc(positions, unknown) {
 		return planner, nil
 	}
-	// Creating takes the fields lock first and reads again: another writer may have created a name meanwhile.
-	if err := lockActive(ctx, tx, env.ProjectID); err != nil {
+	if planner.now, err = totals(ctx, tx, env.TenantID, env.ProjectID); err != nil {
 		return nil, err
 	}
-	if planner.index, err = loadFields(ctx, tx, env.TenantID, env.ProjectID); err != nil {
-		return nil, err
+	// The fields lock is of the whole project: a full project can create nothing, so it is not taken then.
+	full := o.UnknownFields.Check(limits.ScoreFieldsMax, planner.now.Active) != nil
+	if !full {
+		if err := lockActive(ctx, tx, env.ProjectID); err != nil {
+			return nil, err
+		}
+	}
+	// Read again: another writer may have created a name meanwhile.
+	if planner.index, err = loadFields(ctx, tx, env.TenantID, env.ProjectID); err != nil || full {
+		return planner, err
 	}
 	planner.now, err = totals(ctx, tx, env.TenantID, env.ProjectID)
 	return planner, err

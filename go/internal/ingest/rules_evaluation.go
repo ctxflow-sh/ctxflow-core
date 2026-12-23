@@ -16,6 +16,7 @@ const (
 	evaluationScoreKey       = "gen_ai.evaluation.score.value"
 	evaluationLabelKey       = "gen_ai.evaluation.score.label"
 	evaluationExplanationKey = "gen_ai.evaluation.explanation"
+	overScoresReason         = evaluationEventName + ": over the scores of one request"
 )
 
 // evaluationKey is what one request gives one score per: a span and the name of the evaluation.
@@ -70,7 +71,8 @@ func evaluationNumber(attributes map[string]*AnyValue) (float64, string) {
 }
 
 // evaluations collects the scores of the events of a span. Of several events with the same name on one span, the last
-// one with a usable value wins; an unusable one is counted.
+// one with a usable value wins; an unusable one is counted. The request keeps the first scores up to its limit, in the
+// order of the payload, so that sending it again keeps the same ones; the events over it are counted.
 func (b *batchBuilder) evaluations(span Span) {
 	traceID, spanID := strings.ToLower(span.TraceID), strings.ToLower(span.SpanID)
 	for _, event := range span.Events {
@@ -85,6 +87,10 @@ func (b *batchBuilder) evaluations(span Span) {
 		key := evaluationKey{traceID, spanID, entry.Field}
 		if at, seen := b.scored[key]; seen {
 			b.out.Evaluations[at] = entry
+			continue
+		}
+		if len(b.out.Evaluations) >= b.limits.MaxScores {
+			b.tally.Add(ReasonUnusableEvaluation, overScoresReason, 1)
 			continue
 		}
 		b.scored[key] = len(b.out.Evaluations)

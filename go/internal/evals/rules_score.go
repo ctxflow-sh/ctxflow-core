@@ -218,11 +218,18 @@ type Failed struct {
 	// Index is the position of the entry.
 	Index  int
 	Reason string
+	// Summary is the reason with no text of the caller's, to count refusals by.
+	Summary string
 	// Erased is true when a pending erasure hides the trace.
 	Erased bool
 }
 
+func newFailed(index int, reason string) Failed {
+	return Failed{Index: index, Reason: reason, Summary: reason}
+}
+
 const (
+	archivedSummary   = "the field is archived"
 	repeatedMessage   = "the same field is scored twice for this target"
 	fieldLimitMessage = "the project has its maximum number of score fields"
 )

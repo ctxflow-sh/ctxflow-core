@@ -19,22 +19,28 @@ type Scorer interface {
 	WriteEach(ctx context.Context, tx db.TenantTx, env db.Environment, o evals.BatchOptions, entries []evals.Entry) ([]evals.Failed, error)
 }
 
-// scoreOptions is read before the transaction that writes, so that no transaction waits for the limits.
+// scoreOptions is read before the transaction that writes, so that no transaction waits for the limits. With an error
+// the options have no limit on the fields: the caller decides whether to go on with them.
 func (s *Service) scoreOptions(ctx context.Context, c ledger.Context) (evals.BatchOptions, error) {
 	effective, err := s.scorer.FieldLimits(ctx, c.TenantID)
-	if err != nil {
-		return evals.BatchOptions{}, err
-	}
-	return evals.BatchOptions{UnknownFields: &effective, CreatedBy: scoreFieldsCreatedBy}, nil
+	return evals.BatchOptions{UnknownFields: &effective, CreatedBy: scoreFieldsCreatedBy}, err
 }
 
 // scoreHook writes the scores of the evaluation events in the append transaction, so that a span and its scores are
-// stored together. failed receives the ones that were not stored.
+// stored together. The write has a savepoint of its own: when it fails, the spans are stored all the same. failed
+// receives the entries that were not stored.
 func (s *Service) scoreHook(c ledger.Context, o evals.BatchOptions, entries []evals.Entry, failed *[]evals.Failed) ledger.AppendHook {
-	return func(ctx context.Context, tx db.TenantTx, _ []int64, _ ledger.AppendInfo) (err error) {
+	return func(ctx context.Context, tx db.TenantTx, _ []int64, _ ledger.AppendInfo) error {
 		env := db.Environment{TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID}
-		*failed, err = s.scorer.WriteEach(ctx, tx, env, o, entries)
-		return err
+		err := tx.Savepoint(ctx, func(ctx context.Context, tx db.TenantTx) (err error) {
+			*failed, err = s.scorer.WriteEach(ctx, tx, env, o, entries)
+			return err
+		})
+		if err != nil {
+			s.log.Error("ingest: scores of evaluation events not stored", "error", err)
+			*failed = slices.Repeat([]evals.Failed{{Summary: "the score could not be written"}}, len(entries))
+		}
+		return nil
 	}
 }
 

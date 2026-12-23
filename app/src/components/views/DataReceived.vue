@@ -291,9 +291,9 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
       :data-total="ignored.total"
     >
       {{ ignored.total.toLocaleString("en-US") }}
-      {{ ignored.total === 1 ? "attribute" : "attributes" }} ignored in the last
+      {{ ignored.total === 1 ? "item" : "items" }} ignored in the last
       {{ IGNORED_ATTRIBUTES_DAYS }} days
-      <InfoPopover label="ignored attributes" testid="ignored-attributes-info">
+      <InfoPopover label="ignored data" testid="ignored-attributes-info">
         <p
           v-if="ignored.byReason.unknown_key > 0"
           data-testid="ignored-reason"
@@ -318,7 +318,8 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
         >
           {{ ignored.byReason.unusable_evaluation.toLocaleString("en-US") }}
           evaluation results with no score: a score needs a name and a number
-          from 0 to 1 that fits its field. Their events stay in the span.
+          from 0 to 1 that fits its field, within the limit of one request.
+          Their events stay in the span.
         </p>
         <ul class="flex flex-col gap-0.5" data-testid="ignored-keys">
           <li

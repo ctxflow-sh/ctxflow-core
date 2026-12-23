@@ -85,7 +85,8 @@ func (s *Service) append(ctx context.Context, c ledger.Context, batch Result) er
 	if len(batch.Evaluations) > 0 {
 		o, err := s.scoreOptions(ctx, c)
 		if err != nil {
-			return err
+			// Fails open like the hard cap: a trace is not dropped because the limits could not be read.
+			s.log.Error("limits: could not read the limits, no score field limit", "error", err)
 		}
 		hook = ledger.ComposeHooks(hook, s.scoreHook(c, o, batch.Evaluations, &failed))
 	}
@@ -95,7 +96,7 @@ func (s *Service) append(ctx context.Context, c ledger.Context, batch Result) er
 	for _, f := range failed {
 		// A trace under a pending erasure keeps nothing, which is not a problem of the data.
 		if !f.Erased {
-			batch.Ignored.Add(ReasonUnusableEvaluation, evaluationEventName+": "+f.Reason, 1)
+			batch.Ignored.Add(ReasonUnusableEvaluation, evaluationEventName+": "+f.Summary, 1)
 		}
 	}
 	return nil
