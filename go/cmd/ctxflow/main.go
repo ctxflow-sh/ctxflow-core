@@ -338,7 +338,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	llmconnections.Register(contract, llmconnections.NewService(pool,
 		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter))
 	purger := tenancy.purger
-	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, bg, activity)
+	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, tenancy.evals, bg, activity)
 	if err != nil {
 		return nil, err
 	}
@@ -358,12 +358,12 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
 	credentials.Register(contract, credentialService)
-	analytics.Register(contract, analytics.NewService(pool, tenancy.scores))
+	analytics.Register(contract, analytics.NewService(pool, tenancy.evals))
 	export.Register(contract, export.NewService(pool), meter, logger)
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
 	}, logger))
-	traces := trace.NewService(pool, tenancy.scores)
+	traces := trace.NewService(pool, tenancy.evals)
 	trace.Register(contract, traces)
 	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
 	ledgerService := ledger.NewService(pool).WithVerifyDeadline(cfg.StatementTimeout())
@@ -423,7 +423,7 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 
 // registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
 // status and the retention and erasure operations (they need the projection). The hard cap comes from the effective limits (license or environment).
-func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, bg *background.Group, activity func()) (*ingest.Service, error) {
+func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, scorer ingest.Scorer, bg *background.Group, activity func()) (*ingest.Service, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
 		err = ingest.ValidateLimits(os.Getenv)
@@ -435,7 +435,7 @@ func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API,
 	if err := registerProjection(ctx, logger, instances, runner, projections, bg); err != nil {
 		return nil, err
 	}
-	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook)
+	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), scorer, ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook)
 	handler := ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger)
 	handler.SetActivity(activity)
 	handler.Register(contract)
@@ -626,7 +626,7 @@ type tenancy struct {
 	purger   *purge.Service
 	projects *projects.Service
 	keys     *envkeys.Service
-	scores   *evals.Service
+	evals    *evals.Service
 }
 
 // registerTenancy declares the operations of projects, environments and their ingest keys.
@@ -646,7 +646,7 @@ func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API
 	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
 	envkeys.Register(contract, keyService)
 	evals.Register(contract, evalService)
-	return tenancy{purger: purger, projects: projectService, keys: keyService, scores: evalService}, nil
+	return tenancy{purger: purger, projects: projectService, keys: keyService, evals: evalService}, nil
 }
 
 // accountSettings reads the sign-in, sign-up and mail settings and refuses an invalid combination.

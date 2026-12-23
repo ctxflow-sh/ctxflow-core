@@ -984,7 +984,7 @@ export type AnalyticsIdStabilityRowBody = {
 export type AnalyticsIgnoredAttributeKey = {
     count: number;
     key: string;
-    reason: 'unknown_key' | 'over_limit';
+    reason: 'unknown_key' | 'over_limit' | 'unusable_evaluation';
 };
 
 export type AnalyticsIgnoredAttributesSummary = {
@@ -997,6 +997,7 @@ export type AnalyticsIgnoredAttributesSummary = {
 export type AnalyticsIgnoredByReason = {
     over_limit: number;
     unknown_key: number;
+    unusable_evaluation: number;
 };
 
 export type AnalyticsIndexCoverageBody = {

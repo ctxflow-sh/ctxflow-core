@@ -70,9 +70,10 @@ const insertNewScores = `-- name: InsertNewScores :exec
 INSERT INTO score (id, tenant_id, project_id, environment_id, config_id, trace_id, span_id, item_ref, value_num,
                    value_text, source, author_key, evaluator_run_id, comment, created_at)
 SELECT i.id, $1, $2, $3, i.config_id, i.trace_id, i.span_id, i.item_ref, i.value_num,
-       i.value_text, $4, $5, $6, i.comment, clock_timestamp()
-FROM jsonb_to_recordset($7::jsonb)
-    AS i(id uuid, trace_id text, span_id text, item_ref text, config_id text, value_num float8, value_text text, comment text)
+       i.value_text, i.source, i.author_key, $4, i.comment, clock_timestamp()
+FROM jsonb_to_recordset($5::jsonb)
+    AS i(id uuid, trace_id text, span_id text, item_ref text, config_id text, source text, author_key text,
+         value_num float8, value_text text, comment text)
 ON CONFLICT (tenant_id, project_id, environment_id, trace_id, span_id, item_ref, config_id, source, author_key)
     WHERE superseded_at IS NULL DO NOTHING
 `
@@ -81,8 +82,6 @@ type InsertNewScoresParams struct {
 	TenantID       string
 	ProjectID      string
 	EnvironmentID  string
-	Source         string
-	AuthorKey      string
 	EvaluatorRunID *string
 	Scores         []byte
 }
@@ -93,8 +92,6 @@ func (q *Queries) InsertNewScores(ctx context.Context, arg InsertNewScoresParams
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.Source,
-		arg.AuthorKey,
 		arg.EvaluatorRunID,
 		arg.Scores,
 	)
@@ -509,13 +506,14 @@ func (q *Queries) ScoringSettings(ctx context.Context, arg ScoringSettingsParams
 
 const supersedeChangedScores = `-- name: SupersedeChangedScores :exec
 UPDATE score s SET superseded_at = clock_timestamp()
-FROM jsonb_to_recordset($8::jsonb)
-    AS i(trace_id text, span_id text, item_ref text, config_id text, value_num float8, value_text text, comment text)
+FROM jsonb_to_recordset($6::jsonb)
+    AS i(trace_id text, span_id text, item_ref text, config_id text, source text, author_key text, value_num float8,
+         value_text text, comment text)
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND (s.trace_id, s.span_id, s.item_ref, s.config_id) = (i.trace_id, i.span_id, i.item_ref, i.config_id)
-  AND s.source = $4 AND s.author_key = $5 AND s.superseded_at IS NULL
-  AND (s.value_num, CASE WHEN s.created_at >= $6 THEN s.value_text END,
-       CASE WHEN $7::boolean AND s.created_at >= $6 THEN s.comment END)
+  AND s.source = i.source AND s.author_key = i.author_key AND s.superseded_at IS NULL
+  AND (s.value_num, CASE WHEN s.created_at >= $4 THEN s.value_text END,
+       CASE WHEN $5::boolean AND s.created_at >= $4 THEN s.comment END)
       IS DISTINCT FROM (i.value_num, i.value_text, i.comment)
 `
 
@@ -523,22 +521,18 @@ type SupersedeChangedScoresParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	Source        string
-	AuthorKey     string
 	TextAfter     time.Time
 	StoreText     bool
 	Scores        []byte
 }
 
-// Marks as replaced the current scores of one writer that the batch changes: another value, or another comment when the
+// Marks as replaced the current scores that the batch changes, each entry for its own source and author: another value, or another comment when the
 // project stores text. Text past the retention counts as absent. Each entry probes score_current_uq.
 func (q *Queries) SupersedeChangedScores(ctx context.Context, arg SupersedeChangedScoresParams) error {
 	_, err := q.db.Exec(ctx, supersedeChangedScores,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.Source,
-		arg.AuthorKey,
 		arg.TextAfter,
 		arg.StoreText,
 		arg.Scores,
@@ -548,10 +542,12 @@ func (q *Queries) SupersedeChangedScores(ctx context.Context, arg SupersedeChang
 
 const writtenScores = `-- name: WrittenScores :many
 SELECT s.id, s.tenant_id, s.project_id, s.environment_id, s.config_id, s.trace_id, s.span_id, s.item_ref, s.value_num, s.value_text, s.source, s.author_key, s.evaluator_run_id, s.comment, s.text_expired_at, s.created_at, s.superseded_at
-FROM jsonb_to_recordset($1::jsonb) AS b(trace_id text, span_id text, item_ref text, config_id text)
-JOIN score s ON (s.trace_id, s.span_id, s.item_ref, s.config_id) = (b.trace_id, b.span_id, b.item_ref, b.config_id)
+FROM jsonb_to_recordset($1::jsonb)
+    AS b(trace_id text, span_id text, item_ref text, config_id text, source text, author_key text)
+JOIN score s ON (s.trace_id, s.span_id, s.item_ref, s.config_id, s.source, s.author_key)
+    = (b.trace_id, b.span_id, b.item_ref, b.config_id, b.source, b.author_key)
 WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4
-  AND s.source = $5 AND s.author_key = $6 AND s.superseded_at IS NULL
+  AND s.superseded_at IS NULL
 `
 
 type WrittenScoresParams struct {
@@ -559,8 +555,6 @@ type WrittenScoresParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	Source        string
-	AuthorKey     string
 }
 
 // The current score of every entry of the batch, in no order.
@@ -570,8 +564,6 @@ func (q *Queries) WrittenScores(ctx context.Context, arg WrittenScoresParams) ([
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.Source,
-		arg.AuthorKey,
 	)
 	if err != nil {
 		return nil, err

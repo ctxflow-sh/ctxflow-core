@@ -67,7 +67,7 @@ func (f *ingestSuite) leftOut(t *testing.T) {
 
 	// the tally is written in the background: poll the read
 	summary := f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total == 8 })
-	harness.Equal(t, "byReason", summary.ByReason, map[string]int{"unknown_key": 5, "over_limit": 3})
+	harness.Equal(t, "byReason", summary.ByReason, map[string]int{"unknown_key": 5, "over_limit": 3, "unusable_evaluation": 0})
 	for _, want := range []ignoredKey{{"ctxflow.foo", "unknown_key", 2}, {"ctxflow.unknown_top", "unknown_key", 1}} {
 		if !slices.Contains(summary.TopKeys, want) {
 			t.Errorf("topKeys %v lack %+v", summary.TopKeys, want)
@@ -104,6 +104,6 @@ func (f *ingestSuite) leftOutRefused(t *testing.T) {
 	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, ingRequest("ffffffffffffff03", str("ctxflow.counted", "x"))), harness.WireJSON)
 	summary := f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total == 1 })
 	// the counted key is there, the refused request's key is not
-	harness.Equal(t, "byReason", summary.ByReason, map[string]int{"unknown_key": 1, "over_limit": 0})
+	harness.Equal(t, "byReason", summary.ByReason, map[string]int{"unknown_key": 1, "over_limit": 0, "unusable_evaluation": 0})
 	harness.Equal(t, "topKeys", keysOf(summary.TopKeys), []string{"ctxflow.counted"})
 }

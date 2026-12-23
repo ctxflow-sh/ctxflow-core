@@ -17,14 +17,15 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @
   AND trace_id = ANY(@trace_ids::text[]);
 
 -- name: SupersedeChangedScores :exec
--- Marks as replaced the current scores of one writer that the batch changes: another value, or another comment when the
+-- Marks as replaced the current scores that the batch changes, each entry for its own source and author: another value, or another comment when the
 -- project stores text. Text past the retention counts as absent. Each entry probes score_current_uq.
 UPDATE score s SET superseded_at = clock_timestamp()
 FROM jsonb_to_recordset(@scores::jsonb)
-    AS i(trace_id text, span_id text, item_ref text, config_id text, value_num float8, value_text text, comment text)
+    AS i(trace_id text, span_id text, item_ref text, config_id text, source text, author_key text, value_num float8,
+         value_text text, comment text)
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND (s.trace_id, s.span_id, s.item_ref, s.config_id) = (i.trace_id, i.span_id, i.item_ref, i.config_id)
-  AND s.source = @source AND s.author_key = @author_key AND s.superseded_at IS NULL
+  AND s.source = i.source AND s.author_key = i.author_key AND s.superseded_at IS NULL
   AND (s.value_num, CASE WHEN s.created_at >= @text_after THEN s.value_text END,
        CASE WHEN @store_text::boolean AND s.created_at >= @text_after THEN s.comment END)
       IS DISTINCT FROM (i.value_num, i.value_text, i.comment);
@@ -34,19 +35,22 @@ WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_
 INSERT INTO score (id, tenant_id, project_id, environment_id, config_id, trace_id, span_id, item_ref, value_num,
                    value_text, source, author_key, evaluator_run_id, comment, created_at)
 SELECT i.id, @tenant_id, @project_id, @environment_id, i.config_id, i.trace_id, i.span_id, i.item_ref, i.value_num,
-       i.value_text, @source, @author_key, sqlc.narg('evaluator_run_id'), i.comment, clock_timestamp()
+       i.value_text, i.source, i.author_key, sqlc.narg('evaluator_run_id'), i.comment, clock_timestamp()
 FROM jsonb_to_recordset(@scores::jsonb)
-    AS i(id uuid, trace_id text, span_id text, item_ref text, config_id text, value_num float8, value_text text, comment text)
+    AS i(id uuid, trace_id text, span_id text, item_ref text, config_id text, source text, author_key text,
+         value_num float8, value_text text, comment text)
 ON CONFLICT (tenant_id, project_id, environment_id, trace_id, span_id, item_ref, config_id, source, author_key)
     WHERE superseded_at IS NULL DO NOTHING;
 
 -- name: WrittenScores :many
 -- The current score of every entry of the batch, in no order.
 SELECT s.*
-FROM jsonb_to_recordset(@scores::jsonb) AS b(trace_id text, span_id text, item_ref text, config_id text)
-JOIN score s ON (s.trace_id, s.span_id, s.item_ref, s.config_id) = (b.trace_id, b.span_id, b.item_ref, b.config_id)
+FROM jsonb_to_recordset(@scores::jsonb)
+    AS b(trace_id text, span_id text, item_ref text, config_id text, source text, author_key text)
+JOIN score s ON (s.trace_id, s.span_id, s.item_ref, s.config_id, s.source, s.author_key)
+    = (b.trace_id, b.span_id, b.item_ref, b.config_id, b.source, b.author_key)
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-  AND s.source = @source AND s.author_key = @author_key AND s.superseded_at IS NULL;
+  AND s.superseded_at IS NULL;
 
 -- name: ScoreByID :one
 -- A current score of the environment.

@@ -4589,7 +4589,8 @@
           "reason": {
             "enum": [
               "unknown_key",
-              "over_limit"
+              "over_limit",
+              "unusable_evaluation"
             ],
             "type": "string"
           }
@@ -4637,11 +4638,15 @@
           },
           "unknown_key": {
             "type": "integer"
+          },
+          "unusable_evaluation": {
+            "type": "integer"
           }
         },
         "required": [
           "unknown_key",
-          "over_limit"
+          "over_limit",
+          "unusable_evaluation"
         ],
         "type": "object"
       },

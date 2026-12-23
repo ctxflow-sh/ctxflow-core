@@ -43,15 +43,19 @@ type batchRow struct {
 	ValueNum  *float64 `json:"value_num"`
 	ValueText *string  `json:"value_text"`
 	Comment   *string  `json:"comment"`
+	Source    string   `json:"source"`
+	Author    string   `json:"author_key"`
 }
 
-// key is the entry's score of one writer.
-func (r batchRow) key() scoreKey { return scoreKey{Target{r.TraceID, r.SpanID, r.ItemRef}, r.ConfigID} }
+// key is what the entry's score is unique by.
+func (r batchRow) key() scoreKey {
+	return scoreKey{Target{r.TraceID, r.SpanID, r.ItemRef}, r.ConfigID, r.Source, r.Author}
+}
 
-// writeBatch makes the entries of one writer the current scores of their keys, in three statements whatever the size of
-// the batch, and returns the current row of each, in order. The caller holds the locks of the writer.
-func writeBatch(ctx context.Context, tx db.TenantTx, env db.Environment, w Writer, settings ScoringSettingsRow,
-	rows []batchRow,
+// writeBatch makes the entries the current scores of their keys, in three statements whatever the size of the batch,
+// and returns the current row of each, in order. The caller holds the locks of the writers.
+func writeBatch(ctx context.Context, tx db.TenantTx, env db.Environment, evaluatorRunID *string,
+	settings ScoringSettingsRow, rows []batchRow,
 ) ([]Score, error) {
 	scores, err := json.Marshal(rows)
 	if err != nil {
@@ -60,26 +64,25 @@ func writeBatch(ctx context.Context, tx db.TenantTx, env db.Environment, w Write
 	q := New(db.Q(tx))
 	if err := q.SupersedeChangedScores(ctx, SupersedeChangedScoresParams{
 		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		Source: w.Source, AuthorKey: w.Author, TextAfter: settings.TextAfter, StoreText: settings.StoreText,
+		TextAfter: settings.TextAfter, StoreText: settings.StoreText,
 	}); err != nil {
 		return nil, fmt.Errorf("supersede scores: %w", err)
 	}
 	if err := q.InsertNewScores(ctx, InsertNewScoresParams{
 		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		Source: w.Source, AuthorKey: w.Author, EvaluatorRunID: w.EvaluatorRunID,
+		EvaluatorRunID: evaluatorRunID,
 	}); err != nil {
 		return nil, fmt.Errorf("insert scores: %w", err)
 	}
 	written, err := q.WrittenScores(ctx, WrittenScoresParams{
 		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		Source: w.Source, AuthorKey: w.Author,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("written scores: %w", err)
 	}
 	byKey := make(map[scoreKey]Score, len(written))
 	for _, s := range written {
-		byKey[scoreKey{Target{s.TraceID, s.SpanID, s.ItemRef}, s.ConfigID}] = s
+		byKey[scoreKey{Target{s.TraceID, s.SpanID, s.ItemRef}, s.ConfigID, s.Source, s.AuthorKey}] = s
 	}
 	if len(byKey) != len(rows) {
 		return nil, fmt.Errorf("written scores: %d of %d", len(byKey), len(rows))

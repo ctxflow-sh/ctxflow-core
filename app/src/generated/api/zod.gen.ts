@@ -627,12 +627,17 @@ export const zAnalyticsHealthRangeBody = z.object({
 export const zAnalyticsIgnoredAttributeKey = z.object({
     count: z.int(),
     key: z.string(),
-    reason: z.enum(['unknown_key', 'over_limit'])
+    reason: z.enum([
+        'unknown_key',
+        'over_limit',
+        'unusable_evaluation'
+    ])
 });
 
 export const zAnalyticsIgnoredByReason = z.object({
     over_limit: z.int(),
-    unknown_key: z.int()
+    unknown_key: z.int(),
+    unusable_evaluation: z.int()
 });
 
 export const zAnalyticsIgnoredAttributesSummary = z.object({

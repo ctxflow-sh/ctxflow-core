@@ -3,6 +3,8 @@ package evals
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"hash/fnv"
 	"slices"
 	"strconv"
@@ -59,10 +61,16 @@ type ScoreInput struct {
 	Comment        string
 }
 
-// scoreKey is what a score of one writer is unique by.
+// Entry is one score with who gives it.
+type Entry struct {
+	ScoreInput
+	Source, Author string
+}
+
+// scoreKey is what a current score is unique by.
 type scoreKey struct {
 	Target
-	configID string
+	configID, source, author string
 }
 
 // scoreValue is a checked value in the form the table holds it: a number (like is 1, dislike 0) or a text.
@@ -194,6 +202,62 @@ func writerLocks(environmentID, source, author string, traceIDs []string) []stri
 	return slices.Compact(keys)
 }
 
+// entryLocks are the writer locks of the entries at the positions, every writer's in one order.
+func entryLocks(environmentID string, entries []Entry, positions []int) []string {
+	var keys []string
+	for _, i := range positions {
+		e := entries[i]
+		keys = append(keys, writerLocks(environmentID, e.Source, e.Author, []string{e.TraceID})...)
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+// Failed is an entry of a partial write that was not stored.
+type Failed struct {
+	// Index is the position of the entry.
+	Index  int
+	Reason string
+	// Summary is the reason with no text of the caller's, to count refusals by.
+	Summary string
+	// Erased is true when a pending erasure hides the trace.
+	Erased bool
+}
+
+func newFailed(index int, reason string) Failed {
+	return Failed{Index: index, Reason: reason, Summary: reason}
+}
+
+const (
+	archivedSummary   = "the field is archived"
+	repeatedMessage   = "the same field is scored twice for this target"
+	fieldLimitMessage = "the project has its maximum number of score fields"
+)
+
+// reasonOf says in one line why an entry was refused.
+func reasonOf(err error) string {
+	domain, ok := errors.AsType[*apierr.Error](err)
+	if !ok {
+		return err.Error()
+	}
+	if domain.Code == apierr.LimitExceeded {
+		return fieldLimitMessage
+	}
+	data, ok := domain.Data.(apierr.ValidationData)
+	if !ok {
+		return domain.Message
+	}
+	reasons := make([]string, len(data.Issues))
+	for i, issue := range data.Issues {
+		reasons[i] = issue.Message
+		// A path is `scores`, the position and, for one property, its name.
+		if len(issue.Path) > 2 {
+			reasons[i] = fmt.Sprint(issue.Path[len(issue.Path)-1]) + ": " + issue.Message
+		}
+	}
+	return strings.Join(reasons, "; ")
+}
+
 // RefusedError names the entries a write cannot store. Nothing is written: the caller may write the others.
 type RefusedError struct {
 	// Erased are the positions of the entries whose trace a pending erasure hides.
@@ -216,7 +280,7 @@ func (e *RefusedError) Unwrap() error {
 	}
 	var issues issueSet
 	for _, at := range e.Repeated {
-		issues.add("the same field is scored twice for this target", "scores", at)
+		issues.add(repeatedMessage, "scores", at)
 	}
 	return issues.err()
 }
