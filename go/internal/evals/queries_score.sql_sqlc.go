@@ -113,17 +113,18 @@ CROSS JOIN LATERAL (
       AND ($8::text IS NULL OR sc.author_key = $8::text)
       AND ($9::float8 IS NULL OR sc.value_num >= $9::float8)
       AND ($10::float8 IS NULL OR sc.value_num <= $10::float8)
+      AND NOT (sc.source = 'end_user' AND sc.author_key = ANY ($11::text[]))
       AND NOT EXISTS (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
             AND e.trace_id = sc.trace_id)
     ORDER BY sc.created_at DESC, sc.id DESC
-    LIMIT $11::int
+    LIMIT $12::int
 ) s
 WHERE c.tenant_id = $1 AND c.project_id = $2
-  AND ($12::text IS NULL OR c.id = $12::text)
+  AND ($13::text IS NULL OR c.id = $13::text)
 ORDER BY s.created_at DESC, s.id DESC
-LIMIT $11::int
+LIMIT $12::int
 `
 
 type ListCurrentScoreKeysParams struct {
@@ -137,6 +138,7 @@ type ListCurrentScoreKeysParams struct {
 	Author        *string
 	MinValue      *float64
 	MaxValue      *float64
+	HiddenAuthors []string
 	PageLimit     int32
 	ConfigID      *string
 }
@@ -162,6 +164,7 @@ func (q *Queries) ListCurrentScoreKeys(ctx context.Context, arg ListCurrentScore
 		arg.Author,
 		arg.MinValue,
 		arg.MaxValue,
+		arg.HiddenAuthors,
 		arg.PageLimit,
 		arg.ConfigID,
 	)
@@ -195,8 +198,9 @@ WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
   AND ($11::text IS NULL OR sc.author_key = $11)
   AND ($12::float8 IS NULL OR sc.value_num >= $12)
   AND ($13::float8 IS NULL OR sc.value_num <= $13)
+  AND NOT (sc.source = 'end_user' AND sc.author_key = ANY ($14::text[]))
 ORDER BY sc.created_at DESC, sc.id DESC
-LIMIT $14::int
+LIMIT $15::int
 `
 
 type ListTraceScoreKeysParams struct {
@@ -213,6 +217,7 @@ type ListTraceScoreKeysParams struct {
 	Author        *string
 	MinValue      *float64
 	MaxValue      *float64
+	HiddenAuthors []string
 	PageLimit     int32
 }
 
@@ -239,6 +244,7 @@ func (q *Queries) ListTraceScoreKeys(ctx context.Context, arg ListTraceScoreKeys
 		arg.Author,
 		arg.MinValue,
 		arg.MaxValue,
+		arg.HiddenAuthors,
 		arg.PageLimit,
 	)
 	if err != nil {
@@ -267,6 +273,38 @@ SELECT pg_advisory_xact_lock(hashtextextended(k.key, 0)) FROM unnest($1::text[])
 func (q *Queries) LockKeys(ctx context.Context, keys []string) error {
 	_, err := q.db.Exec(ctx, lockKeys, keys)
 	return err
+}
+
+const pendingAuthors = `-- name: PendingAuthors :many
+SELECT user_ref::text AS user_ref
+FROM end_user_erasure
+WHERE tenant_id = $1 AND project_id = $2 AND status = 'pending' AND user_ref IS NOT NULL
+`
+
+type PendingAuthorsParams struct {
+	TenantID  string
+	ProjectID string
+}
+
+// The users with a pending erasure request in the project: the scores they gave are hidden.
+func (q *Queries) PendingAuthors(ctx context.Context, arg PendingAuthorsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, pendingAuthors, arg.TenantID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_ref string
+		if err := rows.Scan(&user_ref); err != nil {
+			return nil, err
+		}
+		items = append(items, user_ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pendingErasures = `-- name: PendingErasures :many
@@ -364,6 +402,9 @@ CROSS JOIN LATERAL (
     WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
       AND sc.config_id = c.id AND sc.superseded_at IS NULL
       AND sc.created_at >= $4 AND sc.created_at < $5
+      -- No pending erasure (the usual case) folds this away, and the read stays index only: author_key is not in it.
+      AND (cardinality($6::text[]) = 0
+           OR NOT (sc.source = 'end_user' AND sc.author_key = ANY ($6::text[])))
       AND NOT EXISTS (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
@@ -380,6 +421,7 @@ type ScoreDaysParams struct {
 	EnvironmentID string
 	FromTime      time.Time
 	ToTime        time.Time
+	HiddenAuthors []string
 }
 
 type ScoreDaysRow struct {
@@ -400,6 +442,7 @@ func (q *Queries) ScoreDays(ctx context.Context, arg ScoreDaysParams) ([]ScoreDa
 		arg.EnvironmentID,
 		arg.FromTime,
 		arg.ToTime,
+		arg.HiddenAuthors,
 	)
 	if err != nil {
 		return nil, err

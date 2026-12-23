@@ -2,6 +2,7 @@ package evals
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -196,8 +197,13 @@ func deleteLocked(ctx context.Context, tx db.TenantTx, env db.Environment, s Sco
 	if err != nil {
 		return 0, err
 	}
+	authors, err := hiddenAuthors(ctx, tx, env)
+	if err != nil {
+		return 0, err
+	}
+	gone := len(hidden) > 0 || (s.Source == SourceEndUser && slices.Contains(authors, s.AuthorKey))
 	deleted, err := deleteVersions(ctx, tx, s)
-	if err == nil && (len(hidden) > 0 || deleted == 0) {
+	if err == nil && (gone || deleted == 0) {
 		return 0, apierr.NewNotFound(scoreNotFoundMessage)
 	}
 	return deleted, err

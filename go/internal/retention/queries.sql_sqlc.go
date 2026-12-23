@@ -9,6 +9,40 @@ import (
 	"context"
 )
 
+const deleteOrphanScoreBatch = `-- name: DeleteOrphanScoreBatch :execrows
+DELETE FROM score d WHERE d.id IN (
+    SELECT s.id FROM score s
+    WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+      AND s.created_at < date_trunc('day', now() AT TIME ZONE 'UTC' - make_interval(days => $4::int)) AT TIME ZONE 'UTC'
+      AND NOT EXISTS (SELECT 1 FROM evidence_event e
+                       WHERE e.tenant_id = $1 AND e.project_id = $2
+                         AND e.environment_id = $3 AND e.trace_id = s.trace_id)
+    LIMIT $5::int)
+`
+
+type DeleteOrphanScoreBatchParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Days          int32
+	Batch         int32
+}
+
+// Deletes one batch of the scores older than the ledger retention whose trace has no event: the trace never arrived.
+func (q *Queries) DeleteOrphanScoreBatch(ctx context.Context, arg DeleteOrphanScoreBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrphanScoreBatch,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Days,
+		arg.Batch,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSpanBatch = `-- name: DeleteSpanBatch :one
 WITH deleted AS (
     DELETE FROM span d WHERE d.id IN (
@@ -75,6 +109,85 @@ func (q *Queries) DeleteSpanTextBatch(ctx context.Context, arg DeleteSpanTextBat
 	return deleted, err
 }
 
+const deleteTrimmedScores = `-- name: DeleteTrimmedScores :execrows
+WITH batch AS (
+    SELECT v.trace_id FROM evidence_event v
+    WHERE v.tenant_id = $1 AND v.project_id = $2 AND v.environment_id = $3
+      AND v.seq <= $4::bigint
+    ORDER BY v.seq
+    LIMIT $5::int
+), gone AS (
+    SELECT DISTINCT b.trace_id FROM batch b
+    WHERE b.trace_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM evidence_event a
+                       WHERE a.tenant_id = $1 AND a.project_id = $2
+                         AND a.environment_id = $3 AND a.trace_id = b.trace_id AND a.seq > $4::bigint)
+)
+DELETE FROM score s USING gone g
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.trace_id = g.trace_id
+`
+
+type DeleteTrimmedScoresParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	UpTo          int64
+	Batch         int32
+}
+
+// Deletes the scores of the traces that the next ledger batch leaves with no event: the traces of the batch that
+// TrimLedger deletes (the same rows, in the same order) that have no event above the cut. It runs before TrimLedger, in
+// its transaction.
+func (q *Queries) DeleteTrimmedScores(ctx context.Context, arg DeleteTrimmedScoresParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTrimmedScores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.UpTo,
+		arg.Batch,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const expireScoreText = `-- name: ExpireScoreText :one
+WITH picked AS (
+    SELECT p.id FROM score p
+    WHERE p.tenant_id = $1 AND p.project_id = $2 AND (p.comment IS NOT NULL OR p.value_text IS NOT NULL)
+      AND p.created_at < now() - make_interval(days => $3::int)
+    LIMIT $4::int
+), expired AS (
+    UPDATE score s SET value_text = NULL, comment = NULL, text_expired_at = now()
+    WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.id IN (SELECT k.id FROM picked k)
+    RETURNING 1
+)
+SELECT count(*)::bigint AS expired FROM expired
+`
+
+type ExpireScoreTextParams struct {
+	TenantID  string
+	ProjectID string
+	Days      int32
+	Batch     int32
+}
+
+// Expires one batch of the score texts past the retention of the project, replaced versions included: the score stays
+// with its value, the text value and the comment go. Returns how many scores.
+func (q *Queries) ExpireScoreText(ctx context.Context, arg ExpireScoreTextParams) (int64, error) {
+	row := q.db.QueryRow(ctx, expireScoreText,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.Days,
+		arg.Batch,
+	)
+	var expired int64
+	err := row.Scan(&expired)
+	return expired, err
+}
+
 const expireText = `-- name: ExpireText :one
 WITH picked AS (
     SELECT p.id FROM span_text p
@@ -111,11 +224,15 @@ func (q *Queries) ExpireText(ctx context.Context, arg ExpireTextParams) (int64, 
 }
 
 const hasDueText = `-- name: HasDueText :one
-SELECT EXISTS (
-    SELECT 1 FROM span_text
-    WHERE tenant_id = $1 AND project_id = $2 AND value IS NOT NULL
-      AND received_at < now() - make_interval(days => $3::int)
-) AS due
+SELECT (EXISTS (
+    SELECT 1 FROM span_text t
+    WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.value IS NOT NULL
+      AND t.received_at < now() - make_interval(days => $3::int)
+) OR EXISTS (
+    SELECT 1 FROM score s
+    WHERE s.tenant_id = $1 AND s.project_id = $2 AND (s.comment IS NOT NULL OR s.value_text IS NOT NULL)
+      AND s.created_at < now() - make_interval(days => $3::int)
+))::boolean AS due
 `
 
 type HasDueTextParams struct {
@@ -124,8 +241,8 @@ type HasDueTextParams struct {
 	Days      int32
 }
 
-// Whether the project has live text past its retention (one probe of the partial index span_text_live_idx).
-// The transaction has app.project_id set.
+// Whether the project has live text past its retention: span text (one probe of the partial index span_text_live_idx)
+// or the text or comment of a score. The transaction has app.project_id set.
 func (q *Queries) HasDueText(ctx context.Context, arg HasDueTextParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasDueText, arg.TenantID, arg.ProjectID, arg.Days)
 	var due bool
@@ -153,7 +270,11 @@ WITH cutoff AS (
 SELECT cut.seq::bigint AS cut_seq,
        EXISTS (SELECT 1 FROM evidence_event v
                 WHERE v.tenant_id = $1 AND v.project_id = $2 AND v.environment_id = $3
-                  AND v.seq <= cut.seq) AS due
+                  AND v.seq <= cut.seq) AS due,
+       -- Old scores may be of traces that never arrived: DeleteOrphanScoreBatch looks for them.
+       EXISTS (SELECT 1 FROM score s
+                WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+                  AND s.created_at < date_trunc('day', now() AT TIME ZONE 'UTC' - make_interval(days => $4::int)) AT TIME ZONE 'UTC') AS old_scores
 FROM cut
 `
 
@@ -165,8 +286,9 @@ type LedgerCutParams struct {
 }
 
 type LedgerCutRow struct {
-	CutSeq int64
-	Due    bool
+	CutSeq    int64
+	Due       bool
+	OldScores bool
 }
 
 // The cut of an environment's ledger: the last seq before the first event received at or after the UTC day boundary
@@ -180,7 +302,7 @@ func (q *Queries) LedgerCut(ctx context.Context, arg LedgerCutParams) (LedgerCut
 		arg.Days,
 	)
 	var i LedgerCutRow
-	err := row.Scan(&i.CutSeq, &i.Due)
+	err := row.Scan(&i.CutSeq, &i.Due, &i.OldScores)
 	return i, err
 }
 
