@@ -57,10 +57,7 @@ func (s *QueueService) Conversations(ctx context.Context, c tenant.Context, ref 
 	if err != nil {
 		return QueueConversationPage{}, err
 	}
-	err = s.run(ctx, c, ref, true, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if _, err := findQueue(ctx, tx, env, ref.QueueID, false); err != nil {
-			return err
-		}
+	err = s.readQueue(ctx, c, ref, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		rows, err := conversationRows(ctx, tx, env, ref.QueueID, nil, after, limit+1)
 		if err != nil || len(rows) == 0 {
 			return err
@@ -162,7 +159,15 @@ func (w conversationWork) idsWhere(match func(LockQueueItemsRow) bool) []string 
 // conversationIn reads one conversation of the queue; NOT_FOUND when the queue has no turn of it.
 func (s *QueueService) conversationIn(ctx context.Context, tx db.TenantTx, env db.Environment, userID, queueID, id string,
 ) (QueueConversation, []string, error) {
-	rows, err := conversationRows(ctx, tx, env, queueID, &id, pageCursor{ID: uuid.Nil.String()}, 1)
+	traceIDs, err := conversationTraces(ctx, tx, env, id)
+	if err != nil {
+		return QueueConversation{}, nil, err
+	}
+	if len(traceIDs) == 0 {
+		traceIDs = []string{id} // the id of a turn without a conversation
+	}
+	only := &conversationKey{id: &id, traceIDs: traceIDs}
+	rows, err := conversationRows(ctx, tx, env, queueID, only, pageCursor{ID: uuid.Nil.String()}, 1)
 	if err != nil {
 		return QueueConversation{}, nil, err
 	}
@@ -203,10 +208,7 @@ func (s *QueueService) onConversation(ctx context.Context, c tenant.Context, ref
 	if !storable(id) {
 		return QueueConversation{}, apierr.NewNotFound(conversationNotQueuedMessage)
 	}
-	err = s.run(ctx, c, ref, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := open(holdQueue(ctx, tx, env, ref.QueueID)); err != nil {
-			return err
-		}
+	err = s.onOpenQueue(ctx, c, ref, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		out, err = s.work(ctx, tx, env, c.UserID, ref.QueueID, id, fn)
 		return err
 	})
@@ -243,16 +245,18 @@ func (s *QueueService) Next(ctx context.Context, c tenant.Context, ref QueueRef)
 	if err := person(c); err != nil {
 		return nil, err
 	}
-	err = s.run(ctx, c, ref, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := open(holdQueue(ctx, tx, env, ref.QueueID)); err != nil {
+	err = s.onOpenQueue(ctx, c, ref, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		traceID, err := pickTurn(ctx, tx, env, ref.QueueID, c.UserID)
+		if err != nil || traceID == "" {
 			return err
 		}
-		id, err := pickConversation(ctx, tx, env, ref.QueueID, c.UserID)
-		if err != nil || id == "" {
+		rows, err := conversationRows(ctx, tx, env, ref.QueueID, &conversationKey{traceIDs: []string{traceID}},
+			pageCursor{ID: uuid.Nil.String()}, 1)
+		if err != nil || len(rows) == 0 {
 			return err
 		}
 		var reserved bool
-		conversation, err := s.work(ctx, tx, env, c.UserID, ref.QueueID, id, reserve(&reserved))
+		conversation, err := s.work(ctx, tx, env, c.UserID, ref.QueueID, rows[0].ConversationID, reserve(&reserved))
 		if err != nil {
 			return err
 		}

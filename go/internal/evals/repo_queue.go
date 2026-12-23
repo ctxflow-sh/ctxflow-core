@@ -235,37 +235,45 @@ func requireAnnotator(ctx context.Context, tx db.TenantTx, tenantID, userID stri
 	return invalidAt(notAnnotatorMessage, "userId")
 }
 
-// holdQueue returns a queue held until the transaction ends, before several of its items are changed.
-func holdQueue(ctx context.Context, tx db.TenantTx, env db.Environment, id string) (AnnotationQueue, error) {
-	row, err := New(db.Q(tx)).LockQueueForWork(ctx, LockQueueForWorkParams(queueByID(env, id)))
-	return oneQueue(row, err, "lock queue for work")
+// conversationKey narrows a read of conversations to the traces that can be the turns of one; with an id, to that one.
+type conversationKey struct {
+	id       *string
+	traceIDs []string
 }
 
 // conversationRows reads a page of the conversations of a queue; with only, of that conversation.
-func conversationRows(ctx context.Context, tx db.TenantTx, env db.Environment, queueID string, only *string, after pageCursor, limit int,
+func conversationRows(ctx context.Context, tx db.TenantTx, env db.Environment, queueID string, only *conversationKey, after pageCursor, limit int,
 ) ([]ListQueueConversationsRow, error) {
+	var id *string
+	var traceIDs []string
+	if only != nil {
+		id, traceIDs = only.id, only.traceIDs
+	}
 	rows, err := New(db.Q(tx)).ListQueueConversations(ctx, ListQueueConversationsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, QueueID: queueID,
-		ReceivedFrom: env.ReceivedFrom(), Only: only, AfterAt: after.At, AfterID: after.ID, PageLimit: wire.Int32(limit),
+		ReceivedFrom: env.ReceivedFrom(), Only: id, TraceIds: traceIDs, AfterAt: after.At, AfterID: after.ID, PageLimit: wire.Int32(limit),
 	})
 	return rows, db.Wrap(err, "list queue conversations")
 }
 
-// pickConversation is the conversation the user works next, empty when none is free for them.
-func pickConversation(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string) (string, error) {
-	id, err := New(db.Q(tx)).PickQueueConversation(ctx, PickQueueConversationParams{
+// pickTurn is the trace of the turn whose conversation the user works next, empty when none is free for them.
+func pickTurn(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string) (string, error) {
+	id, err := New(db.Q(tx)).PickQueueTurn(ctx, PickQueueTurnParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, QueueID: queueID, UserID: userID,
 		ReceivedFrom: env.ReceivedFrom(), AnnotatorRoles: annotatorRoles(),
 	})
 	if errors.Is(err, db.ErrNoRows) {
 		return "", nil
 	}
-	return id, db.Wrap(err, "pick conversation")
+	return id, db.Wrap(err, "pick turn")
 }
 
 func itemsByID(ctx context.Context, tx db.TenantTx, env db.Environment, queueID string, ids []string) ([]AnnotationQueueItem, error) {
 	rows, err := New(db.Q(tx)).ListItemsByIDs(ctx, ListItemsByIDsParams{TenantID: env.TenantID, ProjectID: env.ProjectID, QueueID: queueID, Ids: ids})
-	return rows, db.Wrap(err, "list items by id")
+	if err != nil {
+		return nil, db.Wrap(err, "list items by id")
+	}
+	return rows, nil
 }
 
 func lockItems(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string, ids []string) ([]LockQueueItemsRow, error) {

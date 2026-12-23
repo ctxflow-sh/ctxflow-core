@@ -245,10 +245,7 @@ func (s *QueueService) Add(ctx context.Context, c tenant.Context, ref QueueRef, 
 	if err != nil {
 		return Added{}, err
 	}
-	err = s.run(ctx, c, ref, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := open(findQueue(ctx, tx, env, ref.QueueID, true)); err != nil {
-			return err
-		}
+	err = s.onOpenQueue(ctx, c, ref, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		var full bool
 		out, full, err = addTraces(ctx, tx, env, effective, ref.QueueID, traceIDs)
 		switch {
@@ -387,16 +384,37 @@ func (q ItemQuery) after(queueID string) (pageCursor, error) {
 	return c, err
 }
 
+// readQueue runs fn on a snapshot of the environment of a queue that exists.
+func (s *QueueService) readQueue(ctx context.Context, c tenant.Context, ref QueueRef,
+	fn func(context.Context, db.TenantTx, db.Environment) error,
+) error {
+	return s.run(ctx, c, ref, true, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		if _, err := findQueue(ctx, tx, env, ref.QueueID, false); err != nil {
+			return err
+		}
+		return fn(ctx, tx, env)
+	})
+}
+
+// onOpenQueue runs fn holding the queue, which is not archived, until the transaction ends.
+func (s *QueueService) onOpenQueue(ctx context.Context, c tenant.Context, ref QueueRef,
+	fn func(context.Context, db.TenantTx, db.Environment) error,
+) error {
+	return s.run(ctx, c, ref, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		if err := open(findQueue(ctx, tx, env, ref.QueueID, true)); err != nil {
+			return err
+		}
+		return fn(ctx, tx, env)
+	})
+}
+
 // Items returns a page of the items of a queue.
 func (s *QueueService) Items(ctx context.Context, c tenant.Context, ref QueueRef, q ItemQuery) (out ItemPage, err error) {
 	after, err := q.after(ref.QueueID)
 	if err != nil {
 		return ItemPage{}, err
 	}
-	err = s.run(ctx, c, ref, true, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if _, err := findQueue(ctx, tx, env, ref.QueueID, false); err != nil {
-			return err
-		}
+	err = s.readQueue(ctx, c, ref, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		rows, err := listItems(ctx, tx, ListQueueItemsParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, QueueID: ref.QueueID,
 			Status: ptrx.NilIfZero(q.Status), AfterAt: after.At, AfterID: after.ID, PageLimit: wire.Int32(q.Limit + 1),
