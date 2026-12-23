@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { shiftFixtureToNow } from "./support/harness.ts";
 import type { Tenant } from "./support/seed.ts";
-import { environmentPath, openTurn } from "./support/turns.ts";
+import { environmentPath, openAllScores, openTurn } from "./support/turns.ts";
 import { expect, test } from "./fixtures.ts";
 
 /** Sends one score as the customer's application does, with the ingest key. */
@@ -60,10 +60,9 @@ test("a score of the customer's application shows on its turn and filters the co
     source: "api",
   });
 
-  // The person sees the score with its source, value and comment.
+  // The side panel of Chat lists the score with its source, value and comment.
   await page.goto(disliked.url);
-  await page.getByTestId("panel-tab-scores").click();
-  const row = page.getByTestId("turn-scores").getByTestId("score-row");
+  const row = (await openAllScores(page)).getByTestId("score-row");
   await expect(row).toHaveCount(1);
   await expect(row).toHaveAttribute("data-source", "end_user");
   await expect(row).toHaveAttribute("data-field", "rating");
@@ -72,6 +71,20 @@ test("a score of the customer's application shows on its turn and filters the co
   await expect(row.getByTestId("score-comment")).toHaveText(
     "It quoted the old policy",
   );
+
+  // The tab Scores of the conversation shows it on its answer.
+  await page.getByTestId("conversation-tab-scores").click();
+  const scored = page
+    .getByTestId("scores-answer")
+    .and(page.locator(`[data-turn^="${disliked.traceId}-"]`))
+    .locator('[data-testid="score-by-author"][data-source="end_user"]');
+  await expect(scored.getByTestId("score-value")).toHaveText("Dislike");
+  await expect(scored.getByTestId("score-author")).toHaveText("End user");
+
+  // The old view has no tab for scores any more.
+  await page.getByTestId("conversation-tab-detail").click();
+  await expect(page.getByTestId("panel-tab-timeline")).toBeVisible();
+  await expect(page.getByTestId("panel-tab-scores")).toHaveCount(0);
 
   // Filter by field, source and value: only the matching conversation is left.
   await page.goto(`${environmentPath(tenant)}/conversations`);
@@ -126,9 +139,9 @@ test("annotation follows the fields of the project and keeps the history of a co
   // A member annotates a turn: the form offers the new field and not the removed one.
   await context.clearCookies();
   await seed.signIn(context, tenant, undefined, "member");
-  await openTurn(page, tenant, 0);
-  await page.getByTestId("panel-tab-scores").click();
-  const form = page.getByTestId("annotation-form");
+  const turn = await openTurn(page, tenant, 0);
+  const panel = page.getByTestId("chat-answer-scores");
+  const form = panel.getByTestId("annotation-form");
   const input = (name: string) =>
     form.locator(`[data-testid="annotation-field"][data-field="${name}"]`);
   await expect(input("completeness")).toBeVisible();
@@ -140,22 +153,32 @@ test("annotation follows the fields of the project and keeps the history of a co
   const like = input("rating").getByTestId("annotation-like");
   const slider = input("completeness").getByTestId("annotation-number");
   const notes = input("notes").getByTestId("annotation-text");
+  /** Saves the form and waits for the server to take it. */
+  const save = async () => {
+    const saved = page.waitForResponse(
+      (res) =>
+        res.request().method() === "POST" && res.url().endsWith("/scores"),
+    );
+    await page.getByTestId("annotation-save").click();
+    expect((await saved).ok()).toBe(true);
+  };
   await like.click();
   await slider.fill("0.8");
   await notes.fill("Misses the exceptions");
-  await page.getByTestId("annotation-save").click();
-  await expect(page.getByTestId("annotation-notice")).not.toBeEmpty();
+  await save();
+  // Saving moves on to the next answer of the conversation.
+  await expect(panel).not.toHaveAttribute("data-trace", turn.traceId);
 
+  const scores = panel.getByTestId("turn-scores");
   const scoreRow = (name: string) =>
-    page
-      .getByTestId("turn-scores")
-      .locator(`[data-testid="score-row"][data-field="${name}"]`);
+    scores.locator(`[data-testid="score-row"][data-field="${name}"]`);
   const expectSaved = async (completeness: string) => {
     await page.reload();
-    await page.getByTestId("panel-tab-scores").click();
+    await expect(panel).toHaveAttribute("data-trace", turn.traceId);
     await expect(like).toHaveAttribute("aria-pressed", "true");
     await expect(slider).toHaveValue(completeness);
     await expect(notes).toHaveValue("Misses the exceptions");
+    await openAllScores(page);
     await expect(scoreRow("completeness")).toHaveCount(1);
     await expect(scoreRow("completeness")).toHaveAttribute(
       "data-source",
@@ -175,15 +198,12 @@ test("annotation follows the fields of the project and keeps the history of a co
 
   // Correcting one value keeps the earlier one in its history.
   await slider.fill("0.3");
-  await page.getByTestId("annotation-save").click();
-  await expect(page.getByTestId("annotation-notice")).not.toBeEmpty();
+  await save();
   await expectSaved("0.3");
-  const history = page
-    .getByTestId("turn-scores")
-    .getByTestId("score-history-toggle");
+  const history = scores.getByTestId("score-history-toggle");
   await expect(history).toHaveCount(1);
   await history.click();
-  await expect(
-    page.getByTestId("turn-scores").getByText("0.8", { exact: false }),
-  ).toBeVisible();
+  await expect(scores.getByTestId("score-history-row").last()).toContainText(
+    "0.8",
+  );
 });

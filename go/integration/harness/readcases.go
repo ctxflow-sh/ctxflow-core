@@ -158,6 +158,7 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listConversationTurns", env+"/conversations/{conversationRef}/turns", true,
 			readArgs(ids.Env, "conversationRef", ids.ConversationRef)),
 		get("getChat", env+"/chat", true, readArgs(ids.Env, "conversationRef", ids.ConversationRef)),
+		get("getConversationScores", env+"/chat/scores", false, readArgs(ids.Env, "conversationRef", ids.ConversationRef)),
 		get("listPipelineRuns", env+"/pipelines", true, ranged(readArgs(ids.Env))),
 		get("getPipelineFacets", env+"/pipelines/facets", false, readArgs(ids.Env)),
 		get("getPipelineRun", env+"/pipelines/{runRef}", true, readArgs(ids.Env, "runRef", ids.RunRef)),

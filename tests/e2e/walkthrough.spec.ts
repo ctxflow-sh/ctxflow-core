@@ -96,10 +96,19 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await page.emulateMedia({ reducedMotion: "reduce" });
   await row.getByTestId("conversation-link").click();
 
-  // The conversation opens on its first turn: one retrieval step with its 3 chunks.
+  // The conversation opens in Chat; its tab Detail is on the first turn: one retrieval step with
+  // its 3 chunks.
   await expect(page).toHaveURL(
-    new RegExp(`/conversations/${conversation?.ref}\\?turn=${first?.ref}$`),
+    new RegExp(`/conversations/${conversation?.ref}$`),
   );
+  await expect(page.getByTestId("chat-turn")).toHaveCount(2);
+  await page.getByTestId("conversation-tab-detail").click();
+  /** The URL of the conversation with that turn open in Detail. */
+  const turnUrlOf = (ref: string | undefined) =>
+    new RegExp(
+      `/conversations/${conversation?.ref}\\?(view=detail&)?turn=${ref}$`,
+    );
+  await expect(page).toHaveURL(turnUrlOf(first?.ref));
   await expect(page.getByTestId(`turn-tab-${first?.ref}`)).toHaveAttribute(
     "aria-current",
     "step",
@@ -193,9 +202,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
 
   // The next turn, through the tabs: a tool call and no chunks.
   await page.getByTestId(`turn-tab-${second?.ref}`).click();
-  await expect(page).toHaveURL(
-    new RegExp(`/conversations/${conversation?.ref}\\?turn=${second?.ref}$`),
-  );
+  await expect(page).toHaveURL(turnUrlOf(second?.ref));
   const tools = page.getByTestId("turn-tools");
   await expect(tools.getByTestId("call-row")).toHaveCount(1);
   await expect(tools).toContainText("write_note");
@@ -282,9 +289,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
 
     // The old turn URL redirects to the conversation with that turn selected.
     await page.goto(`${envBase}/turns/${second?.ref}`);
-    await expect(page).toHaveURL(
-      new RegExp(`/conversations/${conversation?.ref}\\?turn=${second?.ref}$`),
-    );
+    await expect(page).toHaveURL(turnUrlOf(second?.ref));
     await expect(page.getByTestId(`turn-tab-${second?.ref}`)).toHaveAttribute(
       "aria-current",
       "step",
@@ -310,9 +315,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
           and tool_name = 'write_note'
         order by span_id, seq desc) x order by span_ref`;
     expect(toolSpans.length).toBeGreaterThan(0);
-    const turnUrl = new RegExp(
-      `/conversations/${conversation?.ref}\\?turn=${second?.ref}$`,
-    );
+    const turnUrl = turnUrlOf(second?.ref);
     const selectedRow = page.locator(
       '[data-testid="trace-timeline-row"][aria-current="true"]',
     );
@@ -378,7 +381,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   });
 
   // The way back keeps the list.
-  await page.getByTestId("back-to-conversations").click();
+  await page.getByTestId("chat-conversations").click();
   await expect(page.getByTestId("conversation-row")).toHaveCount(12);
 
   // Documents: the versions column carries the label, not the declared value. The step relies on
@@ -1017,7 +1020,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     expect(callConversation?.ref).toBeTruthy();
     await page.goto(`${envPath}/turns/${trace}`);
     await expect(page).toHaveURL(
-      `${envPath}/conversations/${callConversation?.ref}?turn=${callTurn?.ref}`,
+      `${envPath}/conversations/${callConversation?.ref}?view=detail&turn=${callTurn?.ref}`,
     );
     await expect(
       page

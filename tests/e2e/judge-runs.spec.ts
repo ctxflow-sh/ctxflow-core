@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { Page } from "@playwright/test";
 import { postTraces } from "./support/harness.ts";
+import { openAllScores } from "./support/turns.ts";
 import { expect, test } from "./fixtures.ts";
 
 const VALID_REASON = "The retrieved text supports the answer";
@@ -38,6 +39,15 @@ async function startFakeModel() {
     req.setEncoding("utf8");
     req.on("data", (chunk: string) => (body += chunk));
     req.on("end", () => {
+      if (req.method === "GET" && req.url?.endsWith("/models")) {
+        res.writeHead(200, { "content-type": "application/json" }).end(
+          JSON.stringify({
+            object: "list",
+            data: [{ id: "fake-model", object: "model" }],
+          }),
+        );
+        return;
+      }
       if (!req.url?.endsWith("/chat/completions")) {
         res.writeHead(404).end();
         return;
@@ -209,7 +219,12 @@ test("a person launches a judge, sees the run end and reads the score of a turn"
       .getByTestId("judge-row-run")
       .click();
     const dialog = page.getByTestId("judge-run-dialog");
-    await dialog.getByTestId("judge-run-model").fill("fake-model");
+    // The model is picked in the list of the models of the connection.
+    await dialog.getByTestId("judge-run-model").click();
+    await page
+      .getByTestId("judge-run-model-option")
+      .filter({ hasText: "fake-model" })
+      .click();
 
     // Before the launch: how many turns, where they go and what leaves; nothing has left yet.
     await expect(dialog.getByTestId("judge-run-turns")).toContainText("6");
@@ -246,16 +261,29 @@ test("a person launches a judge, sees the run end and reads the score of a turn"
       );
     }
 
-    // One scored turn shows the value, the source judge and the reason.
+    // One scored turn shows the value, the source judge and the reason: the value in the tab
+    // Scores of its conversation, the reason in the side panel of Chat.
     await page
       .locator('[data-testid="judge-run-turn"][data-status="scored"]')
       .first()
       .getByTestId("judge-run-turn-link")
       .click();
-    await page.getByTestId("panel-tab-scores").click();
-    const score = page
-      .getByTestId("turn-scores")
-      .locator('[data-testid="score-row"][data-source="judge"]');
+    await page.getByTestId("conversation-tab-scores").click();
+    const judged = page.locator(
+      '[data-testid="score-by-author"][data-source="judge"]',
+    );
+    await expect(judged.first().getByTestId("score-value")).toContainText(
+      "0.75",
+    );
+    await page
+      .getByTestId("scores-answer")
+      .filter({ has: judged })
+      .first()
+      .getByTestId("scores-answer-link")
+      .click();
+    const score = (await openAllScores(page)).locator(
+      '[data-testid="score-row"][data-source="judge"]',
+    );
     await expect(score).toHaveCount(1);
     await expect(score.getByTestId("score-value")).toContainText("0.75");
     await expect(score.getByTestId("score-comment")).toContainText(
