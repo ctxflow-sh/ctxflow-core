@@ -26,6 +26,14 @@ const props = defineProps<{
   like: boolean | undefined | null;
   /** The person marked something on this answer that is not saved. */
   unsaved: boolean;
+  /** What the last click on a thumb did. */
+  quick?: { busy: boolean; message: string; failed: boolean; undo?: unknown };
+  /** Nothing can be saved now. */
+  frozen: boolean;
+  /** Scores of others are hidden. */
+  blind: boolean;
+  /** The panel is a sheet: a selected answer needs a way to open it. */
+  sheet: boolean;
   /** Why this answer cannot be annotated here; null when it can or when the person annotates nothing. */
   context: string | null;
   annotate: boolean;
@@ -35,6 +43,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [];
   like: [value: boolean];
+  undo: [];
   open: [what: string];
 }>();
 
@@ -75,6 +84,14 @@ const chip = (what: string): string[] => [
 const kept = (name: "question" | "answer" | "thinking"): string | null =>
   truncatedNote(texts.value[name]);
 
+/** The button that selects an answer; nothing is offered when selecting it would show nothing. */
+const selectLabel = computed(() => {
+  if (props.annotate && props.context === null)
+    return !props.selected || props.sheet ? "Annotate" : null;
+  if (props.blind) return null;
+  return !props.selected || props.sheet ? "Show scores" : null;
+});
+
 /** A click on a control or a selection of text in the answer is not a click on the answer. */
 function clicked(event: MouseEvent): void {
   const inside =
@@ -95,6 +112,7 @@ function clicked(event: MouseEvent): void {
       class="max-w-[85%] self-end rounded-2xl rounded-br-sm bg-secondary px-3.5 py-2.5 text-[15px] break-words whitespace-pre-wrap sm:max-w-[70%]"
       data-testid="chat-question"
     >
+      <span class="sr-only">Person, turn {{ turn.seq }}: </span>
       <template v-if="texts.question.text !== null">{{
         texts.question.text
       }}</template>
@@ -121,6 +139,7 @@ function clicked(event: MouseEvent): void {
       data-testid="chat-answer"
       @click="clicked"
     >
+      <span class="sr-only">Agent, turn {{ turn.seq }}: </span>
       <MarkdownText v-if="texts.answer.text" :text="texts.answer.text" />
       <p v-else class="text-muted-foreground italic">
         {{
@@ -216,7 +235,8 @@ function clicked(event: MouseEvent): void {
             size="icon-sm"
             :class="like === true && 'bg-accent'"
             :aria-pressed="like === true"
-            aria-label="Like"
+            :aria-label="`Like answer ${turn.seq}`"
+            :aria-disabled="frozen || quick?.busy"
             data-testid="chat-like"
             @click="emit('like', true)"
           >
@@ -227,7 +247,8 @@ function clicked(event: MouseEvent): void {
             size="icon-sm"
             :class="like === false && 'bg-accent'"
             :aria-pressed="like === false"
-            aria-label="Dislike"
+            :aria-label="`Dislike answer ${turn.seq}`"
+            :aria-disabled="frozen || quick?.busy"
             data-testid="chat-dislike"
             @click="emit('like', false)"
           >
@@ -246,14 +267,34 @@ function clicked(event: MouseEvent): void {
           >Annotating this answer</span
         >
         <Button
+          v-if="selectLabel !== null"
           variant="ghost"
           size="sm"
-          :class="['text-xs', selected && annotate && !context && 'lg:hidden']"
+          class="text-xs"
+          :aria-label="`${selectLabel}: answer ${turn.seq}`"
           data-testid="chat-select"
           @click="emit('select')"
-          >{{
-            annotate && context === null ? "Annotate" : "Show scores"
-          }}</Button
+          >{{ selectLabel }}</Button
+        >
+        <span
+          role="status"
+          :class="[
+            'text-xs',
+            quick?.failed ? 'text-destructive' : 'text-success',
+            !quick?.message && 'sr-only',
+          ]"
+          data-testid="chat-like-status"
+          >{{ quick?.message }}</span
+        >
+        <Button
+          v-if="quick?.undo && !quick.busy"
+          variant="link"
+          size="sm"
+          class="h-auto p-0 text-xs"
+          :aria-label="`Undo on answer ${turn.seq}`"
+          data-testid="chat-like-undo"
+          @click="emit('undo')"
+          >Undo</Button
         >
         <span
           v-if="unsaved"

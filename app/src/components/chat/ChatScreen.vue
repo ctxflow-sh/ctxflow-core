@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** The Chat tab: of a conversation, or of a turn that has none. */
 import { useTitle } from "@vueuse/core";
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import type { RouteLocationRaw } from "vue-router";
 import EdgePage from "@/components/app/EdgePage.vue";
 import QueryState from "@/components/app/QueryState.vue";
@@ -20,9 +20,13 @@ const props = defineProps<{
   /** The turn to open on. */
   startTurn: string | null;
   chatTo: RouteLocationRaw;
+  /** The conversation of the address: a chat of another one is not shown under it. */
+  expected?: string;
   /** The Detail tab, on the turn the chat was opened on or the first one. */
   detailTo: (turnRef: string | null) => RouteLocationRaw;
 }>();
+/** The turn of the address belongs to another conversation. */
+const emit = defineEmits<{ elsewhere: [] }>();
 
 const view = useEnvironmentView();
 const chat = useChat(view.environmentId, () =>
@@ -32,6 +36,19 @@ const failure = pageFailure(view, chat.query.error);
 useTitle("Conversation · ctxflow");
 
 const head = computed(() => chat.head.value);
+const elsewhere = computed(
+  () =>
+    props.expected !== undefined &&
+    head.value !== undefined &&
+    head.value.conversationRef !== props.expected,
+);
+watch(
+  elsewhere,
+  (now) => {
+    if (now) emit("elsewhere");
+  },
+  { immediate: true },
+);
 const title = computed(() => head.value?.title ?? "Conversation");
 const meta = computed(() => {
   const h = head.value;
@@ -57,7 +74,7 @@ const selection = computed(() => {
 <template>
   <EdgePage workspace>
     <QueryState
-      :pending="view.pending.value"
+      :pending="view.pending.value || elsewhere"
       :error="failure"
       @retry="view.reload()"
     >

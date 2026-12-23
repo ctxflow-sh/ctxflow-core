@@ -1,6 +1,17 @@
 /** The text of an answer, drawn from its Markdown (see `parseMarkdown`): elements only, never HTML. */
-import { createTextVNode, defineComponent, h, type VNodeChild } from "vue";
-import { parseMarkdown, type Block, type Inline } from "@/lib/markdown";
+import {
+  computed,
+  createTextVNode,
+  defineComponent,
+  h,
+  type VNodeChild,
+} from "vue";
+import {
+  asWritten,
+  parseMarkdown,
+  type Block,
+  type Inline,
+} from "@/lib/markdown";
 
 const CODE = "rounded-[5px] bg-secondary px-1 py-px font-mono text-[13px]";
 
@@ -45,6 +56,8 @@ function block(b: Block): VNodeChild {
   switch (b.type) {
     case "paragraph":
       return h("p", { class: "whitespace-pre-wrap" }, inline(b.children));
+    case "plain":
+      return h("span", { class: "whitespace-pre-wrap" }, inline(b.children));
     case "heading":
       return h("p", { class: "font-semibold" }, inline(b.children));
     case "code":
@@ -61,15 +74,20 @@ function block(b: Block): VNodeChild {
         "blockquote",
         {
           class:
-            "border-l-2 border-border pl-3 whitespace-pre-wrap text-muted-foreground",
+            "flex flex-col gap-2 border-l-2 border-border pl-3 text-muted-foreground",
         },
-        inline(b.children),
+        b.children.map(block),
       );
     case "list":
       return h(
-        b.ordered ? "ol" : "ul",
-        { class: b.ordered ? "list-decimal pl-6" : "list-disc pl-6" },
-        b.items.map((item) => h("li", inline(item))),
+        b.start === null ? "ul" : "ol",
+        {
+          class: b.start === null ? "list-disc pl-6" : "list-decimal pl-6",
+          ...(b.start === null ? {} : { start: b.start }),
+        },
+        b.items.map((item) =>
+          h("li", h("div", { class: "flex flex-col gap-1" }, item.map(block))),
+        ),
       );
     case "table":
       return h("div", { class: "overflow-x-auto" }, [
@@ -84,14 +102,24 @@ function block(b: Block): VNodeChild {
   }
 }
 
+/** The elements of a text; a fault in drawing them leaves the text as written, never the page without it. */
+function drawn(text: string): VNodeChild[] {
+  try {
+    return parseMarkdown(text).map(block);
+  } catch {
+    return asWritten(text).map(block);
+  }
+}
+
 export default defineComponent({
   props: { text: { type: String, required: true } },
   setup(props) {
+    const nodes = computed(() => drawn(props.text));
     return () =>
       h(
         "div",
         { class: "flex min-w-0 flex-col gap-2 break-words" },
-        parseMarkdown(props.text).map(block),
+        nodes.value,
       );
   },
 });

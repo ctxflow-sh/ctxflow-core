@@ -8,10 +8,12 @@ import { useRoute, useRouter } from "vue-router";
 import ChatScreen from "@/components/chat/ChatScreen.vue";
 import ConversationDetail from "@/components/views/ConversationDetail.vue";
 import { provideAnnotationDrafts } from "@/composables/useAnnotationDrafts";
+import { useLeaveWarning } from "@/composables/useLeaveWarning";
 import { useQueryParam } from "@/composables/useQueryParam";
 import { conversationView } from "@/lib/conversation-view";
 
-provideAnnotationDrafts();
+const drafts = provideAnnotationDrafts();
+useLeaveWarning(() => drafts.touched().length > 0);
 const route = useRoute();
 const router = useRouter();
 const param = useQueryParam();
@@ -43,7 +45,9 @@ const detailTo = (turnRef: string | null) => ({
     :key="conversationRef"
     :source="source"
     :start-turn="answer"
+    :expected="conversationRef"
     :chat-to="{ query: route.query }"
     :detail-to="detailTo"
+    @elsewhere="router.replace({ query: {} })"
   />
 </template>

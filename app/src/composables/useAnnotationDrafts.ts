@@ -7,16 +7,28 @@ export interface AnnotationDraft extends Filled {
   commenting: Record<string, boolean>;
   /** A save or a removal of this target is on its way. */
   saving: boolean;
+  /** False once its form found that what it holds is what is saved. */
+  dirty?: boolean;
 }
 
 /** The drafts of a page, by trace id or conversation ref. */
 export interface Drafts {
   of: (key: string) => AnnotationDraft;
-  /** The keys that hold something typed or chosen. */
+  /** The keys that hold something typed or chosen and not saved. */
   touched: () => string[];
+  /** Forgets what a person accepted to lose. */
+  discard: (key: string) => void;
 }
 
 const DRAFTS: InjectionKey<Drafts> = Symbol("annotation-drafts");
+
+function holds(draft: AnnotationDraft): boolean {
+  return (
+    draft.dirty !== false &&
+    (Object.keys(draft.values).length > 0 ||
+      Object.values(draft.comments).some((c) => c.trim() !== ""))
+  );
+}
 
 function createDrafts(): Drafts {
   const byKey = reactive(new Map<string, AnnotationDraft>());
@@ -32,14 +44,8 @@ function createDrafts(): Drafts {
       });
       return byKey.get(key) ?? createDrafts().of(key);
     },
-    touched: () =>
-      [...byKey]
-        .filter(
-          ([, d]) =>
-            Object.keys(d.values).length > 0 ||
-            Object.values(d.comments).some((c) => c.trim() !== ""),
-        )
-        .map(([key]) => key),
+    touched: () => [...byKey].filter(([, d]) => holds(d)).map(([key]) => key),
+    discard: (key) => void byKey.delete(key),
   };
 }
 
@@ -50,12 +56,12 @@ export function provideAnnotationDrafts(): Drafts {
   return drafts;
 }
 
-/** The draft of a target, kept by the page; a form with no such page keeps its own. */
-export function useAnnotationDraft(key: string): AnnotationDraft {
-  return inject(DRAFTS, createDrafts, true).of(key);
-}
-
 /** The drafts of the page this component is on. */
 export function useAnnotationDrafts(): Drafts {
   return inject(DRAFTS, createDrafts, true);
+}
+
+/** The draft of a target, kept by the page; a form with no such page keeps its own. */
+export function useAnnotationDraft(key: string): AnnotationDraft {
+  return useAnnotationDrafts().of(key);
 }

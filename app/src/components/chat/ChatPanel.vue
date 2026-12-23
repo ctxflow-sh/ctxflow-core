@@ -64,7 +64,13 @@ defineEmits<{ back: []; saved: [] }>();
       >
         {{ context }}
       </p>
-      <section data-testid="chat-answer-scores" :data-trace="turn.traceId">
+      <section
+        tabindex="-1"
+        class="rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        :aria-label="`Annotation of answer ${turn.seq}`"
+        data-testid="chat-answer-scores"
+        :data-trace="turn.traceId"
+      >
         <ChatScores
           :key="turn.traceId"
           :project-id="projectId"

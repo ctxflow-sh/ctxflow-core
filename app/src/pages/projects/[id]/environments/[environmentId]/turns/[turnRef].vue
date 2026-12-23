@@ -18,10 +18,12 @@ import {
   useEnvironmentView,
 } from "@/composables/useEnvironmentView";
 import { provideAnnotationDrafts } from "@/composables/useAnnotationDrafts";
+import { useLeaveWarning } from "@/composables/useLeaveWarning";
 import { useTurnDetail } from "@/composables/useTurnDetail";
 
 const view = useEnvironmentView();
-provideAnnotationDrafts();
+const drafts = provideAnnotationDrafts();
+useLeaveWarning(() => drafts.touched().length > 0);
 const route = useRoute();
 const router = useRouter();
 const turnRef = String(route.params.turnRef);

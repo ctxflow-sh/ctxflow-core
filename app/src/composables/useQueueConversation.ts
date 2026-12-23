@@ -89,9 +89,10 @@ export function useQueueConversation(options: {
       if (reserved) await reservation.hold(id);
     } catch (e) {
       if (turn !== asked) return;
-      conversation.value = null;
-      phase.value = errorStatus(e) === 404 ? "missing" : "failed";
       failure.value = errorMessage(e, "Could not open the conversation.");
+      // What is already on screen stays, with what was typed on it.
+      if (conversation.value === null)
+        phase.value = errorStatus(e) === 404 ? "missing" : "failed";
     }
     await options.changed();
   }

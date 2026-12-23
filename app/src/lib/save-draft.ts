@@ -10,7 +10,13 @@ import {
 import { createScore, listScores } from "@/generated/api/sdk.gen";
 import type { EvalsFieldBody } from "@/generated/api/types.gen";
 
-/** What is left unsaved stays in the draft; true when a comment was not kept by the server. */
+export interface Saved {
+  /** Names of the fields that were saved. */
+  names: string[];
+  commentDropped: boolean;
+}
+
+/** What is left unsaved stays in the draft. */
 export async function saveDraft(input: {
   path: { projectId: string; environmentId: string };
   target: ScoreTarget;
@@ -19,7 +25,7 @@ export async function saveDraft(input: {
   fields: readonly EvalsFieldBody[];
   author: string;
   noText: boolean;
-}): Promise<boolean> {
+}): Promise<Saved> {
   const { path, target, draft, fields, author, noText } = input;
   const { data } = await listScores({
     path,
@@ -39,16 +45,14 @@ export async function saveDraft(input: {
     dropSent(draft, changes);
   }
   // What was typed back to what is saved is not something to lose.
+  const sent = new Set(changes.map((c) => c.score.fieldId));
   for (const id of new Set([
     ...Object.keys(draft.values),
     ...Object.keys(draft.comments),
   ]))
-    if (
-      !isUnsaved(draft, saved, id) &&
-      !changes.some((c) => c.score.fieldId === id)
-    ) {
+    if (!sent.has(id) && !isUnsaved(draft, saved, id)) {
       Reflect.deleteProperty(draft.values, id);
       Reflect.deleteProperty(draft.comments, id);
     }
-  return commentDropped;
+  return { names: changes.map((c) => c.name), commentDropped };
 }

@@ -7,7 +7,7 @@
  * after a save that leaves nothing unsaved, for a page that moves on to the next answer.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, nextTick, ref, useId } from "vue";
+import { computed, nextTick, ref, useId, watchEffect } from "vue";
 import { RouterLink } from "vue-router";
 import { ThumbsDown, ThumbsUp } from "@lucide/vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useAnnotationDraft } from "@/composables/useAnnotationDrafts";
+import { useRereadScores } from "@/composables/useRereadScores";
 import { useSession } from "@/composables/useSession";
 import {
   byField,
@@ -146,6 +147,12 @@ const unsavedCount = computed(
   () => offered.value.filter((f) => unsaved(saved.value, f.id)).length,
 );
 
+// The page keeps the draft: it says there whether something in it is still to be saved.
+watchEffect(() => {
+  if (mine.data.value !== undefined && offered.value.length > 0)
+    draft.dirty = unsavedCount.value > 0;
+});
+
 const changes = computed(() =>
   changesOver(draft, saved.value, offered.value, noText.value),
 );
@@ -193,18 +200,7 @@ const notice = ref("");
 const failure = ref("");
 const create = useMutation(createScoreMutation());
 const remove = useMutation(deleteScoreMutation());
-
-/** Reads again everything that shows the scores of the trace. */
-async function reread(): Promise<void> {
-  await Promise.all(
-    [
-      listScoresQueryKey({ path: path.value }),
-      [{ _id: "getTurn" }],
-      [{ _id: "getTrace" }],
-      [{ _id: "getChat" }],
-    ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-  );
-}
+const reread = useRereadScores(path.value);
 
 /** Reads again what shows the scores, and drops from the draft what was sent. */
 async function send(sent: readonly Change[]): Promise<void> {
@@ -323,7 +319,6 @@ async function removeValue(): Promise<void> {
     removeOpen.value = false;
   }
 }
-defineExpose({ unsavedCount });
 </script>
 
 <template>

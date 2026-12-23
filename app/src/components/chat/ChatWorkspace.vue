@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /**
  * A chat with its annotation panel, the same on a conversation, on a turn that has none and in a queue. The
- * chat loads in pages as it is scrolled; the first answer that can be annotated is selected on open. Below
- * `lg` the panel is a sheet from below. The page provides the drafts (see `useAnnotationDrafts`).
+ * chat loads in pages as it is scrolled; the first answer that can be annotated is selected on open. Where
+ * it would leave the chat too narrow, the panel is a sheet from below. The page provides the drafts (see `useAnnotationDrafts`).
  */
 import { useQuery } from "@tanstack/vue-query";
 import {
+  useElementSize,
   useEventListener,
   useIntersectionObserver,
-  useMediaQuery,
 } from "@vueuse/core";
 import { computed, nextTick, ref, watch } from "vue";
 import ChatPanel from "@/components/chat/ChatPanel.vue";
@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAnnotationDrafts } from "@/composables/useAnnotationDrafts";
 import type { Chat } from "@/composables/useChat";
 import { useOrgRole } from "@/composables/useOrgRole";
+import { useQuickLike } from "@/composables/useQuickLike";
 import { useSession } from "@/composables/useSession";
 import { listScoreConfigsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import type { AnalyticsChatTurn } from "@/generated/api/types.gen";
@@ -72,18 +73,12 @@ const selected = computed(
     turns.value.find(isAnswerable) ??
     turns.value[0],
 );
-// The answers to annotate can be past the pages read so far.
-watch(
-  [turns, () => props.answerable, () => props.chat.query.isFetching.value],
-  ([loaded, wanted, busy]) => {
-    if (busy || !wanted?.length || loaded.some(isAnswerable)) return;
-    if (props.chat.query.hasNextPage.value)
-      void props.chat.query.fetchNextPage();
-  },
-  { immediate: true },
-);
-
-const small = useMediaQuery("(max-width: 1023px)");
+const root = ref<HTMLElement | null>(null);
+/** The width the chat needs beside the panel, in pixels: under it, the panel is a sheet. */
+const BESIDE_FROM = 800;
+const grid = ref<HTMLElement | null>(null);
+const { width } = useElementSize(grid);
+const small = computed(() => width.value > 0 && width.value < BESIDE_FROM);
 const sheet = ref(false);
 const opened = ref<{ traceId: string; what: string } | null>(null);
 const openedWhat = computed(() =>
@@ -92,17 +87,42 @@ const openedWhat = computed(() =>
     : null,
 );
 
-function select(turn: AnalyticsChatTurn): void {
-  picked.value = turn.traceId;
-  opened.value = null;
+/** The control that asked for the panel: the focus goes back to it when the sheet closes. */
+let asker: HTMLElement | null = null;
+const panelElement = ref<HTMLElement | null>(null);
+function show(traceId: string): void {
+  asker =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+  picked.value = traceId;
   sheet.value = true;
+}
+/** Puts the focus where the annotation of the selected answer starts. */
+async function focusPanel(): Promise<void> {
+  await nextTick();
+  panelElement.value
+    ?.querySelector<HTMLElement>('[data-testid="chat-answer-scores"]')
+    ?.focus({ preventScroll: true });
+}
+function select(turn: AnalyticsChatTurn): void {
+  opened.value = null;
+  show(turn.traceId);
+  if (!small.value) void focusPanel();
 }
 function open(turn: AnalyticsChatTurn, what: string): void {
-  picked.value = turn.traceId;
   opened.value = { traceId: turn.traceId, what };
-  sheet.value = true;
+  show(turn.traceId);
 }
-const root = ref<HTMLElement | null>(null);
+function returnFocus(event: Event): void {
+  event.preventDefault();
+  const fallback = selected.value
+    ? turnElement(selected.value.traceId)?.querySelector<HTMLElement>(
+        '[data-testid="chat-select"]',
+      )
+    : null;
+  (asker?.isConnected ? asker : fallback)?.focus({ preventScroll: true });
+}
 const turnElement = (traceId: string): HTMLElement | null =>
   root.value?.querySelector(`[data-trace="${CSS.escape(traceId)}"]`) ?? null;
 /** Leaves what was opened; the keyboard goes back to the chip it came from. */
@@ -133,8 +153,10 @@ async function next(): Promise<void> {
     turns.value
       .slice(turns.value.findIndex((t) => t.traceId === from.traceId) + 1)
       .find(isAnswerable);
-  if (after() === undefined && props.chat.query.hasNextPage.value)
-    await props.chat.query.fetchNextPage();
+  const { query } = props.chat;
+  let failed = false;
+  while (after() === undefined && query.hasNextPage.value && !failed)
+    failed = (await query.fetchNextPage()).isError;
   const found = after();
   if (found === undefined) return;
   picked.value = found.traceId;
@@ -143,7 +165,25 @@ async function next(): Promise<void> {
     block: "start",
     behavior: "smooth",
   });
+  await focusPanel();
 }
+
+/** Reads the turns before the first one, and leaves what is on screen where it was. */
+async function earlier(): Promise<void> {
+  const first = turns.value[0];
+  if (first === undefined) return;
+  const top = (): number =>
+    turnElement(first.traceId)?.getBoundingClientRect().top ?? 0;
+  const before = top();
+  await props.chat.query.fetchPreviousPage();
+  await nextTick();
+  const moved = top() - before;
+  const scroller = scroll.value;
+  if (scroller && scroller.scrollHeight > scroller.clientHeight)
+    scroller.scrollTop += moved;
+  else window.scrollBy(0, moved);
+}
+const scroll = ref<HTMLElement | null>(null);
 
 // The thumbs under an answer fill the first like field that is asked.
 const configs = useQuery(
@@ -164,6 +204,10 @@ const likeField = computed(() => {
     ? all.find((f) => f.annotatable)
     : all.find((f) => asked.includes(f.id));
 });
+const { states: quick, set: quickSave } = useQuickLike(
+  { projectId: props.projectId, environmentId: props.environmentId },
+  () => userId.value,
+);
 function savedLike(turn: AnalyticsChatTurn): boolean | undefined {
   return (
     turn.scores.find(
@@ -178,22 +222,18 @@ function savedLike(turn: AnalyticsChatTurn): boolean | undefined {
 }
 /** What the thumbs of an answer show; null when it has none. */
 function likeOf(turn: AnalyticsChatTurn): boolean | undefined | null {
-  const field = likeField.value;
-  if (!annotate.value || field === undefined || !isAnswerable(turn))
+  if (!annotate.value || likeField.value === undefined || !isAnswerable(turn))
     return null;
-  const typed = drafts.of(turn.traceId).values[field.id];
-  return typeof typed === "boolean" ? typed : savedLike(turn);
+  return quick.get(turn.traceId)?.value ?? savedLike(turn);
 }
+/** One click on a thumb is the whole action: it saves. */
 function setLike(turn: AnalyticsChatTurn, value: boolean): void {
   const field = likeField.value;
-  const shown = likeOf(turn);
-  if (field === undefined || shown === null) return;
+  if (field === undefined || likeOf(turn) === null) return;
   picked.value = turn.traceId;
   opened.value = null;
-  const { values } = drafts.of(turn.traceId);
-  if (shown === value || savedLike(turn) === value)
-    Reflect.deleteProperty(values, field.id);
-  else values[field.id] = value;
+  if (props.blocked !== undefined) return;
+  void quickSave(turn.traceId, field.id, value);
 }
 const unsaved = computed(() => new Set(drafts.touched()));
 
@@ -270,11 +310,18 @@ defineExpose({ like, save });
 
 <template>
   <div
-    class="grid min-w-0 flex-1 content-start lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[minmax(0,1fr)] lg:content-stretch"
+    ref="grid"
+    :class="[
+      'grid min-w-0 flex-1 content-start lg:min-h-0 lg:grid-rows-[minmax(0,1fr)] lg:content-stretch',
+      !small && 'grid-cols-[minmax(0,1fr)_20rem]',
+    ]"
     data-testid="chat-workspace"
   >
     <div ref="root" class="flex min-w-0 flex-col lg:min-h-0">
-      <div class="min-w-0 flex-1 px-4 pt-5 pb-8 sm:px-6 lg:overflow-y-auto">
+      <div
+        ref="scroll"
+        class="min-w-0 flex-1 px-4 pt-5 pb-8 sm:px-6 lg:overflow-y-auto"
+      >
         <ViewError
           v-if="chat.query.isError.value && turns.length === 0"
           what="the chat"
@@ -296,7 +343,7 @@ defineExpose({ like, save });
             class="self-center"
             :disabled="chat.query.isFetchingPreviousPage.value"
             data-testid="chat-earlier"
-            @click="void chat.query.fetchPreviousPage()"
+            @click="earlier"
             >Show earlier turns</Button
           >
           <p
@@ -305,6 +352,14 @@ defineExpose({ like, save });
             data-testid="chat-empty"
           >
             There is nothing to show: no turn is stored.
+          </p>
+          <p
+            v-if="chat.query.isFetchPreviousPageError.value"
+            role="alert"
+            class="self-center text-sm text-destructive"
+            data-testid="chat-earlier-failed"
+          >
+            Could not load the earlier turns. Try again.
           </p>
           <ChatTurn
             v-for="t in turns"
@@ -318,12 +373,25 @@ defineExpose({ like, save });
             :like="likeOf(t)"
             :unsaved="unsaved.has(t.traceId)"
             :context="contextOf(t)"
+            :quick="quick.get(t.traceId)"
+            :frozen="blocked !== undefined"
+            :blind="blind"
+            :sheet="small"
             :annotate="annotate"
             :others="others(t)"
             @select="select(t)"
             @like="(v) => setLike(t, v)"
+            @undo="void quick.get(t.traceId)?.undo?.()"
             @open="(what) => open(t, what)"
           />
+          <p
+            v-if="chat.query.isFetchNextPageError.value"
+            role="alert"
+            class="self-center text-sm text-destructive"
+            data-testid="chat-more-failed"
+          >
+            Could not load more turns. Try again.
+          </p>
           <div ref="bottom" aria-hidden="true" />
           <Button
             v-if="chat.query.hasNextPage.value"
@@ -346,6 +414,7 @@ defineExpose({ like, save });
 
     <aside
       v-if="!small"
+      ref="panelElement"
       class="min-w-0 border-l border-border bg-card p-4 lg:overflow-y-auto"
       aria-label="Annotation"
     >
@@ -357,6 +426,7 @@ defineExpose({ like, save });
         class="max-h-[80dvh] gap-0 overflow-y-auto p-4"
         data-testid="chat-sheet"
         @escape-key-down="sheetEscape"
+        @close-auto-focus="returnFocus"
       >
         <SheetTitle class="sr-only">Annotation</SheetTitle>
         <SheetDescription class="sr-only"

@@ -1,149 +1,155 @@
 /**
- * The part of Markdown an answer uses, as a tree the chat draws with real elements. Nothing is ever read as
- * HTML, and an image is only its alternative text: no address in an answer is loaded.
+ * The part of Markdown an answer uses, as a tree the chat draws with real elements. `marked` only cuts the
+ * text into tokens; its HTML output is never used. Nothing is read as HTML, and an image is only its
+ * alternative text: no address in an answer is loaded.
  */
+import { marked, type Token, type Tokens } from "marked";
 
 export type Inline =
   | { type: "text"; text: string }
   | { type: "code"; text: string }
-  | { type: "strong" | "em"; children: Inline[] }
+  | { type: "strong" | "em" | "del"; children: Inline[] }
   | { type: "link"; href: string; children: Inline[] };
 
 export type Block =
   | { type: "paragraph"; children: Inline[] }
+  | { type: "plain"; children: Inline[] }
   | { type: "heading"; children: Inline[] }
   | { type: "code"; text: string }
-  | { type: "quote"; children: Inline[] }
-  | { type: "list"; ordered: boolean; items: Inline[][] }
+  | { type: "quote"; children: Block[] }
+  | { type: "list"; start: number | null; items: Block[][] }
   | { type: "table"; head: Inline[][]; rows: Inline[][][] };
+
+/** Over these, a text (or what is nested past them) is shown as it was written. */
+const MAX_CHARS = 60_000;
+const MAX_DEPTH = 8;
 
 /** Only addresses that open a page or a mail; anything else stays as its text. */
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
 
-/** The inline marks, and the node each match stands for. */
-const MARKS: readonly [RegExp, (match: RegExpExecArray) => Inline][] = [
-  [/`([^`\n]+)`/, (m) => ({ type: "code", text: m[1] ?? "" })],
-  [/!\[([^\]\n]*)\]\([^)\n]*\)/, (m) => ({ type: "text", text: m[1] ?? "" })],
-  [/\[([^[\]\n]+)\]\(([^()\n]+)\)/, link],
-  [/\*\*([^*\n]+)\*\*/, (m) => marked("strong", m[1])],
-  [/__([^_\n]+)__/, (m) => marked("strong", m[1])],
-  [/\*([^*\s][^*\n]*)\*/, (m) => marked("em", m[1])],
-];
-
-function marked(type: "strong" | "em", text = ""): Inline {
-  return { type, children: parseInline(text) };
-}
-
-function link(match: RegExpExecArray): Inline {
-  const [all, label = "", target = ""] = match;
-  const href = target.trim().split(" ")[0] ?? "";
-  return SAFE_HREF.test(href)
-    ? { type: "link", href, children: parseInline(label) }
-    : { type: "text", text: all };
-}
-
-/** Text as its marks: the one that starts first wins. */
-function parseInline(text: string): Inline[] {
-  let first: { match: RegExpExecArray; node: Inline } | null = null;
-  for (const [pattern, make] of MARKS) {
-    const match = pattern.exec(text);
-    if (match !== null && (first === null || match.index < first.match.index))
-      first = { match, node: make(match) };
-  }
-  if (first === null) return text === "" ? [] : [{ type: "text", text }];
-  const { match, node } = first;
-  return [
-    ...parseInline(text.slice(0, match.index)),
-    node,
-    ...parseInline(text.slice(match.index + match[0].length)),
-  ];
-}
-
-const FENCE = /^\s*```/;
-const HEADING = /^\s*#{1,6}\s(.*)$/;
-const BULLET = /^\s*[-*+]\s(.*)$/;
-const NUMBERED = /^\s*\d{1,9}[.)]\s(.*)$/;
-const QUOTE = /^\s*>(.*)$/;
-/** What the line under the head of a table is made of. */
-const RULE = /^[\s:|-]+$/;
-
-const isRow = (line: string): boolean => {
-  const trimmed = line.trim();
-  return trimmed.startsWith("|") && trimmed.endsWith("|");
+const ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
 };
+const decoded = (text: string): string =>
+  text.replace(/&(amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e] ?? e);
 
-const cells = (line: string): Inline[][] =>
-  line
-    .trim()
-    .slice(1, -1)
-    .split("|")
-    .map((c) => parseInline(c.trim()));
+const written = (text: string): Inline => ({ type: "text", text });
 
-const startsBlock = (line: string): boolean =>
-  isRow(line) ||
-  [FENCE, HEADING, BULLET, NUMBERED, QUOTE].some((r) => r.test(line));
+function inlineOf(token: Token, depth: number): Inline[] {
+  const inner = (): Inline[] =>
+    "tokens" in token && token.tokens !== undefined
+      ? inlines(token.tokens, depth + 1)
+      : [];
+  switch (token.type) {
+    case "strong":
+    case "em":
+    case "del":
+      return [{ type: token.type, children: inner() }];
+    case "codespan":
+      return [{ type: "code", text: String(token.text) }];
+    case "br":
+      return [written("\n")];
+    case "image":
+      return [written(decoded(String(token.text)))];
+    case "link": {
+      const href = String(token.href);
+      return SAFE_HREF.test(href)
+        ? [{ type: "link", href, children: inner() }]
+        : [written(token.raw)];
+    }
+    case "text":
+      return "tokens" in token && token.tokens !== undefined
+        ? inner()
+        : [written(decoded(String(token.text)))];
+    case "escape":
+      return [written(String(token.text))];
+    default:
+      return [written(token.raw)];
+  }
+}
 
-/** One block from the start of `lines`, and how many lines it took. */
-function blockAt(lines: readonly string[]): [Block, number] {
-  const first = lines[0] ?? "";
-  const run = (matches: (line: string) => boolean, from = 0): number => {
-    let end = from;
-    while (end < lines.length && matches(lines[end] ?? "")) end++;
-    return end;
-  };
-  if (FENCE.test(first)) {
-    const end = run((l) => !FENCE.test(l), 1);
-    return [{ type: "code", text: lines.slice(1, end).join("\n") }, end + 1];
-  }
-  const heading = HEADING.exec(first);
-  if (heading !== null)
-    return [{ type: "heading", children: parseInline(heading[1] ?? "") }, 1];
-  for (const [pattern, ordered] of [
-    [BULLET, false],
-    [NUMBERED, true],
-  ] as const) {
-    if (!pattern.test(first)) continue;
-    const end = run((l) => pattern.test(l));
-    const items = lines
-      .slice(0, end)
-      .map((l) => parseInline((pattern.exec(l)?.[1] ?? "").trim()));
-    return [{ type: "list", ordered, items }, end];
-  }
-  if (QUOTE.test(first)) {
-    const end = run((l) => QUOTE.test(l));
-    const text = lines
-      .slice(0, end)
-      .map((l) => (QUOTE.exec(l)?.[1] ?? "").trimStart());
-    return [{ type: "quote", children: parseInline(text.join("\n")) }, end];
-  }
-  if (isRow(first) && isRow(lines[1] ?? "") && RULE.test(lines[1] ?? "")) {
-    const end = run(isRow, 2);
+function inlines(tokens: readonly Token[], depth: number): Inline[] {
+  if (depth > MAX_DEPTH) return [written(tokens.map((t) => t.raw).join(""))];
+  return tokens.flatMap((t) => inlineOf(t, depth));
+}
+
+const isList = (token: Token): token is Tokens.List => token.type === "list";
+const isTable = (token: Token): token is Tokens.Table => token.type === "table";
+
+function blockOf(token: Token, depth: number): Block[] {
+  const inner = (): Inline[] =>
+    "tokens" in token && token.tokens !== undefined
+      ? inlines(token.tokens, depth)
+      : [written(token.raw)];
+  if (isList(token))
+    return [
+      {
+        type: "list",
+        start: token.ordered ? Number(token.start) : null,
+        items: token.items.map((item) => blocks(item.tokens, depth + 1)),
+      },
+    ];
+  if (isTable(token))
     return [
       {
         type: "table",
-        head: cells(first),
-        rows: lines.slice(2, end).map(cells),
+        head: token.header.map((c) => inlines(c.tokens, depth)),
+        rows: token.rows.map((r) => r.map((c) => inlines(c.tokens, depth))),
       },
-      end,
     ];
+  switch (token.type) {
+    case "space":
+    case "def":
+      return [];
+    case "paragraph":
+      return [{ type: "paragraph", children: inner() }];
+    case "heading":
+      return [{ type: "heading", children: inner() }];
+    case "text":
+      return [{ type: "plain", children: inner() }];
+    case "code":
+      return [{ type: "code", text: String(token.text) }];
+    case "blockquote":
+      return [
+        {
+          type: "quote",
+          children: blocks(
+            "tokens" in token ? (token.tokens ?? []) : [],
+            depth + 1,
+          ),
+        },
+      ];
+    default:
+      return [{ type: "paragraph", children: [written(token.raw.trimEnd())] }];
   }
-  const end = run((l) => l.trim() !== "" && !startsBlock(l), 1);
-  const text = lines.slice(0, end).join("\n");
-  return [{ type: "paragraph", children: parseInline(text) }, end];
 }
 
-/** The blocks of a text, in order. */
+function blocks(tokens: readonly Token[], depth: number): Block[] {
+  if (depth > MAX_DEPTH)
+    return [
+      {
+        type: "paragraph",
+        children: [written(tokens.map((t) => t.raw).join(""))],
+      },
+    ];
+  return tokens.flatMap((t) => blockOf(t, depth));
+}
+
+/** The whole text as one paragraph, as it was written. */
+export const asWritten = (text: string): Block[] => [
+  { type: "paragraph", children: [written(text)] },
+];
+
+/** The blocks of a text, in order. A text too long, or one the lexer cannot take, stays as it was written. */
 export function parseMarkdown(text: string): Block[] {
-  let lines = text.replace(/\r\n?/g, "\n").split("\n");
-  const blocks: Block[] = [];
-  while (lines.length > 0) {
-    if ((lines[0] ?? "").trim() === "") {
-      lines = lines.slice(1);
-      continue;
-    }
-    const [block, taken] = blockAt(lines);
-    blocks.push(block);
-    lines = lines.slice(taken);
+  if (text.length > MAX_CHARS) return asWritten(text);
+  try {
+    return blocks(marked.lexer(text), 0);
+  } catch {
+    return asWritten(text);
   }
-  return blocks;
 }

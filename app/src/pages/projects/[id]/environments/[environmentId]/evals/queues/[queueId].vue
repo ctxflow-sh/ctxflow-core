@@ -6,10 +6,11 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/vue-query";
 import { useEventListener, useTitle } from "@vueuse/core";
 import { computed, ref, shallowRef, watch } from "vue";
-import { onBeforeRouteLeave, RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import ChatWorkspace from "@/components/chat/ChatWorkspace.vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
+import KeptText from "@/components/queues/KeptText.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
@@ -17,7 +18,10 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Skeleton } from "@/components/ui/skeleton";
 import { provideAnnotationDrafts } from "@/composables/useAnnotationDrafts";
-import { useChat } from "@/composables/useChat";
+import { useChat, type ChatSource } from "@/composables/useChat";
+import { useKeptText } from "@/composables/useKeptText";
+import { useLeaveWarning } from "@/composables/useLeaveWarning";
+import { useRereadScores } from "@/composables/useRereadScores";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { usePersonName } from "@/composables/usePersonName";
@@ -112,7 +116,7 @@ const rows = computed(
   () => list.data.value?.pages.flatMap((p) => p.items) ?? [],
 );
 const progress = computed(() => list.data.value?.pages[0]);
-function reread(): Promise<unknown> {
+function refresh(): Promise<unknown> {
   return Promise.all([queues.refetch(), list.refetch()]);
 }
 
@@ -143,17 +147,9 @@ const {
   path,
   ready: () => role.value !== null && found.value !== undefined,
   canWork: () => canWork.value,
-  changed: reread,
+  changed: refresh,
 });
 useTitle(() => `${queue.value?.name ?? "Queue"} · ctxflow`);
-
-const chat = useChat(env.environmentId, () => {
-  const now = conversation.value;
-  if (now === null) return null;
-  return now.conversationRef === null
-    ? { traceId: now.id }
-    : { conversationRef: now.conversationRef };
-});
 
 const mine = computed(
   () =>
@@ -173,11 +169,38 @@ const answerable = computed(() =>
 const finished = computed(
   () => conversation.value?.pending === 0 && mine.value.length > 0,
 );
+/**
+ * What the chat of the open conversation reads: from the first answer to annotate, so that no page is read for
+ * nothing. Decided once per conversation: a later change of what can be annotated moves nothing on screen.
+ */
+const source = shallowRef<{ id: string; from: ChatSource } | null>(null);
+watch(
+  conversation,
+  (now) => {
+    if (now === null) {
+      source.value = null;
+      return;
+    }
+    if (source.value?.id === now.id) return;
+    const first = now.turns.find((t) => answerable.value.includes(t.traceId));
+    let from: ChatSource = { traceId: now.id };
+    if (first !== undefined) from = { traceId: first.traceId };
+    else if (now.conversationRef !== null)
+      from = { conversationRef: now.conversationRef };
+    source.value = { id: now.id, from };
+  },
+  { immediate: true },
+);
+const chat = useChat(env.environmentId, () => source.value?.from ?? null);
+
 const blind = computed(() => canAnnotate.value && !finished.value);
-/** The targets of the open conversation something can be typed on. */
+/** Every target of the open conversation, whether or not it can be annotated now. */
 const targets = computed(() => {
   const ref = conversation.value?.conversationRef;
-  return [...answerable.value, ...(ref == null ? [] : [ref])];
+  return [
+    ...(conversation.value?.turns.map((t) => t.traceId) ?? []),
+    ...(ref == null ? [] : [ref]),
+  ];
 });
 const unsaved = (): boolean =>
   drafts.touched().some((key) => targets.value.includes(key));
@@ -190,31 +213,77 @@ watch(wanted, () => (moveFailure.value = ""));
 const configs = useQuery(
   listScoreConfigsOptions({ path: { projectId: env.projectId } }),
 );
-/** Saves what is typed on the conversation and its answers, before it is closed. */
-async function saveAll(): Promise<void> {
+const reread = useRereadScores({
+  projectId: env.projectId,
+  environmentId: env.environmentId,
+});
+const kept = useKeptText({
+  projectId: env.projectId,
+  drafts,
+  chat,
+  inForm: () => {
+    const now = conversation.value;
+    if (now === null || deleted.value) return [];
+    const ref = now.conversationRef;
+    return [
+      ...answerable.value,
+      ...(ref !== null && (held.value || mine.value.length > 0) ? [ref] : []),
+    ];
+  },
+});
+
+/**
+ * Saves what is typed on the conversation and its answers, before it is closed. What was saved is told in
+ * `saved`, one entry per answer or conversation, also when a later one fails.
+ */
+async function saveAll(saved: string[]): Promise<void> {
   const all = configs.data.value ?? (await configs.refetch()).data ?? [];
   const noText = chat.head.value?.storeText === false;
   const asked = all.filter(
     (f) => f.archivedAt === null && (!noText || f.valueType !== "text"),
   );
-  for (const key of drafts.touched().filter((k) => targets.value.includes(k))) {
-    const ofConversation = key === conversation.value?.conversationRef;
-    const commentDropped = await saveDraft({
-      path: { projectId: env.projectId, environmentId: env.environmentId },
-      target: ofConversation ? { conversationRef: key } : { traceId: key },
-      draft: drafts.of(key),
-      fields: asked.filter((f) =>
-        ofConversation
-          ? f.appliesTo === "conversation" && f.annotatable
-          : fieldIds.value.includes(f.id),
-      ),
-      author: userId.value,
-      noText,
-    });
-    if (commentDropped)
-      notice.value =
-        "A comment was not kept: this project does not store text.";
+  const open = [...answerable.value, conversation.value?.conversationRef];
+  try {
+    for (const key of drafts.touched().filter((k) => open.includes(k))) {
+      const ofConversation = key === conversation.value?.conversationRef;
+      const done = await saveDraft({
+        path: { projectId: env.projectId, environmentId: env.environmentId },
+        target: ofConversation ? { conversationRef: key } : { traceId: key },
+        draft: drafts.of(key),
+        fields: asked.filter((f) =>
+          ofConversation
+            ? f.appliesTo === "conversation" && f.annotatable
+            : fieldIds.value.includes(f.id),
+        ),
+        author: userId.value,
+        noText,
+      });
+      if (done.names.length > 0)
+        saved.push(
+          `${kept.nameOf(key).split(",")[0]}: ${done.names.join(", ")}`,
+        );
+      if (done.commentDropped)
+        notice.value =
+          "A comment was not kept: this project does not store text.";
+    }
+  } finally {
+    // The forms show what the server now has.
+    await reread();
   }
+}
+
+/** What is true of each value after a move that did not happen. */
+function outcome(saved: readonly string[]): string {
+  const left = drafts
+    .touched()
+    .filter((k) => targets.value.includes(k))
+    .map((k) => kept.nameOf(k).split(",")[0]);
+  return [
+    saved.length > 0 ? `Saved: ${saved.join("; ")}.` : "",
+    left.length > 0 ? `Not saved: ${left.join("; ")}.` : "",
+  ]
+    .filter((part) => part !== "")
+    .join(" ");
 }
 
 type Move = "done" | "skip" | "release";
@@ -263,18 +332,27 @@ const DISCARD: Record<Move, { title: string; text: string; label: string }> = {
   },
 };
 
-async function apply(wantedMove: Move, id: string): Promise<void> {
+async function apply(
+  wantedMove: Move,
+  id: string,
+  saved: readonly string[] = [],
+): Promise<void> {
   moveFailure.value = "";
   try {
     await move.mutateAsync({ move: wantedMove, conversationId: id });
   } catch (e) {
     if (conversation.value?.id !== id) return;
     if (isNotHeld(e)) lost.value = true;
-    moveFailure.value = errorMessage(e, "Could not do that.");
+    moveFailure.value = [
+      `${errorMessage(e, "Could not do that.")} The conversation is not closed.`,
+      outcome(saved),
+    ].join(" ");
     if (errorStatus(e) === 404) await queues.refetch();
     return;
   }
-  if (conversation.value?.id !== id) return void reread();
+  if (conversation.value?.id !== id) return void refresh();
+  // What the person accepted to lose is gone; a release keeps it for when it comes back.
+  if (wantedMove !== "release") targets.value.forEach(drafts.discard);
   ended();
   notice.value = {
     done: "Done. Open it in the list to see how others scored it.",
@@ -283,7 +361,7 @@ async function apply(wantedMove: Move, id: string): Promise<void> {
   }[wantedMove];
   if (wantedMove === "release") released();
   else await next();
-  await reread();
+  await refresh();
 }
 
 /** Done saves what is typed first; every move asks before it leaves something behind. */
@@ -292,15 +370,16 @@ async function ask(wantedMove: Move): Promise<void> {
   if (id === undefined || !movable.value) return;
   notice.value = "";
   moveFailure.value = "";
+  const saved: string[] = [];
   if (wantedMove === "done") {
     saving.value = true;
     try {
-      await saveAll();
+      await saveAll(saved);
     } catch (e) {
-      moveFailure.value = errorMessage(
-        e,
-        "Could not save what you wrote: the conversation is not done.",
-      );
+      moveFailure.value = [
+        `${errorMessage(e, "Could not save.")} The conversation is not closed.`,
+        outcome(saved),
+      ].join(" ");
       return;
     } finally {
       saving.value = false;
@@ -308,7 +387,7 @@ async function ask(wantedMove: Move): Promise<void> {
     if (conversation.value?.id !== id) return;
   }
   if (unsaved()) asked.value = { move: wantedMove, id };
-  else await apply(wantedMove, id);
+  else await apply(wantedMove, id, saved);
 }
 function confirmMove(): void {
   const waiting = asked.value;
@@ -321,6 +400,7 @@ function confirmMove(): void {
 async function reserveAgain(): Promise<void> {
   const id = conversation.value?.id;
   if (id === undefined) return;
+  moveFailure.value = "";
   await open(id);
   if (conversation.value?.id === id && !held.value && !finished.value)
     moveFailure.value =
@@ -330,9 +410,9 @@ async function reserveAgain(): Promise<void> {
 /** Why nothing can be saved now. */
 const blocked = computed(() => {
   if (deleted.value)
-    return "This queue was deleted. What you wrote is not saved: copy what you need.";
+    return "This queue was deleted: nothing can be saved in it.";
   if (queue.value?.archivedAt !== null)
-    return "This queue is archived. What you wrote is not saved: copy what you need.";
+    return "This queue is archived: nothing can be saved in it.";
   if (lost.value)
     return "Your reservation ran out: reserve the conversation again to save.";
   if (busy.value) return "Wait: the conversation is being closed.";
@@ -365,14 +445,7 @@ const emptyText = computed(() => {
   return "No conversation can be taken: they are reserved or assigned to other people, or their spans are no longer stored.";
 });
 
-// What is written and not saved lives on this page only.
-const leaving = "Some of what you wrote is not saved. Leave anyway?";
-onBeforeRouteLeave(
-  () => drafts.touched().length === 0 || window.confirm(leaving),
-);
-useEventListener(window, "beforeunload", (event) => {
-  if (drafts.touched().length > 0) event.preventDefault();
-});
+useLeaveWarning(() => drafts.touched().length > 0);
 
 /** An open dialog, menu or list takes the keys for itself. */
 const OVERLAYS =
@@ -482,6 +555,7 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
         >
           Your role can read the queue, not annotate.
         </p>
+        <KeptText v-if="kept.text.value" :text="kept.text.value" />
         <p
           v-if="nothingToAsk"
           class="border-b border-border px-4 py-2 text-sm text-warning"
@@ -553,6 +627,14 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
               @click="void list.fetchNextPage()"
               >Load more</Button
             >
+            <p
+              v-if="list.isFetchNextPageError.value"
+              role="alert"
+              class="px-3.5 pb-3 text-sm text-destructive"
+              data-testid="queue-items-more-failed"
+            >
+              Could not load more. Try again.
+            </p>
           </nav>
 
           <div
@@ -579,7 +661,7 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
                   data-testid="queue-actions"
                 >
                   <div
-                    v-if="lost"
+                    v-if="lost && canWork"
                     role="alert"
                     class="flex flex-wrap items-center gap-2 text-warning"
                     data-testid="queue-notice-lost"
@@ -603,7 +685,7 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
                     >
                   </div>
                   <div
-                    v-else-if="held"
+                    v-else-if="held && canWork"
                     class="flex flex-wrap items-center gap-2"
                   >
                     <Button
