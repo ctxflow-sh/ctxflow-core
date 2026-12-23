@@ -89,6 +89,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         label: "Context quality",
         icon: Gauge,
       },
+      { id: "evals", segment: "evals", label: "Evals", icon: ClipboardCheck },
     ],
   },
   {
