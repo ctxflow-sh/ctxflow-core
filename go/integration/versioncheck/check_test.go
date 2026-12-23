@@ -19,10 +19,7 @@ var storedID = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 func (f *suite) olderVersion(t *testing.T) {
 	f.reset(t)
 	s := f.start(t, oldVersion)
-	admin := f.w.A.As(harness.RoleOwner)
-	instanceID := harness.GetJSON[struct {
-		InstanceID string `json:"instanceId"`
-	}](t, s, admin, "/api/v1/license").InstanceID
+	instanceID := f.instanceID(t, s)
 	if instanceID == "" {
 		t.Fatal("the instance has no license instance id to compare with")
 	}
@@ -64,6 +61,22 @@ func (f *suite) olderVersion(t *testing.T) {
 	got.CheckedAt = nil
 	harness.Equal(t, "status (AC-5)", got, outdatedStatus())
 	harness.Equal(t, "version checks after the reads (AC-5: the read calls nobody)", len(f.pings(t)), 1)
+
+	// Deleting the row makes a new id. One computed from the instance id, which stays, would come back the same.
+	harness.Exec(t, `delete from version_check`)
+	run(t, s)
+	if renewed := row(t).PingID; renewed == stored.PingID {
+		t.Errorf("ping_id %q is the same after the row was deleted (AC-3: not derived from the instance id)", renewed)
+	}
+	harness.Equal(t, "license instance id", f.instanceID(t, s), instanceID)
+}
+
+// instanceID is the license instance id, as the instance admin reads it.
+func (f *suite) instanceID(t *testing.T, s *harness.Server) string {
+	t.Helper()
+	return harness.GetJSON[struct {
+		InstanceID string `json:"instanceId"`
+	}](t, s, f.w.A.As(harness.RoleOwner), "/api/v1/license").InstanceID
 }
 
 func (f *suite) runsInARow(t *testing.T) {
@@ -97,7 +110,7 @@ func (f *suite) runsInARow(t *testing.T) {
 	assertNextTurn(t, before, 24*time.Hour, 25*time.Hour)
 }
 
-// runAtOnce runs the job several times on every server at the same moment.
+// runAtOnce asks every server several times, at the same moment, to run the job.
 func runAtOnce(t *testing.T, servers ...*harness.Server) {
 	t.Helper()
 	var wg sync.WaitGroup
@@ -116,6 +129,7 @@ func runAtOnce(t *testing.T, servers ...*harness.Server) {
 	wg.Wait()
 }
 
+// twoServers shows the visible result of AC-2 with two servers, one request per turn, not how the turn is taken.
 func (f *suite) twoServers(t *testing.T) {
 	f.reset(t)
 	first, second := f.start(t, oldVersion), f.start(t, oldVersion)
