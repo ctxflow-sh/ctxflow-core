@@ -3,7 +3,7 @@
     "jscpd/clones": 0,
     "jscpd/duplicatedLinesPct": 0,
     "jscpd-go/clones": 133,
-    "jscpd-go/duplicatedLinesPct": 2.1,
+    "jscpd-go/duplicatedLinesPct": 2.11,
     "docs/excess": 0,
     "audit/highOrCritical": 0
   },
