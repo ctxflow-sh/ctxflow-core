@@ -284,8 +284,15 @@ JOIN LATERAL (
   LIMIT 1) AS r ON true;
 
 -- name: TextValues :many
--- The values of live text rows, by id.
-SELECT t.id, t.value::text AS value
+-- The values of live text rows, by id, each cut to what its reader sends. limits is {"id": characters}: an id with no
+-- limit comes whole, and so does a value that can be messages in JSON when its limit is negative. size is the bytes of
+-- the start a reader sends, counted in the database; with sizes_only no value is read out.
+SELECT t.id,
+       (CASE WHEN @sizes_only::bool THEN ''
+             WHEN (@limits::jsonb ->> t.id::text) IS NULL THEN t.value
+             WHEN (@limits::jsonb ->> t.id::text)::int < 0 AND t.value ~ '^\s*[\[{]' THEN t.value
+             ELSE left(t.value, abs((@limits::jsonb ->> t.id::text)::int)) END)::text AS value,
+       coalesce(octet_length(left(t.value, abs((@limits::jsonb ->> t.id::text)::int))), 0)::int AS size
 FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
   AND t.id = ANY(@ids::bigint[]) AND t.value IS NOT NULL AND t.received_at >= @live_from AND t.received_at >= @floor;

@@ -1743,13 +1743,20 @@ func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) 
 }
 
 const textValues = `-- name: TextValues :many
-SELECT t.id, t.value::text AS value
+SELECT t.id,
+       (CASE WHEN $1::bool THEN ''
+             WHEN ($2::jsonb ->> t.id::text) IS NULL THEN t.value
+             WHEN ($2::jsonb ->> t.id::text)::int < 0 AND t.value ~ '^\s*[\[{]' THEN t.value
+             ELSE left(t.value, abs(($2::jsonb ->> t.id::text)::int)) END)::text AS value,
+       coalesce(octet_length(left(t.value, abs(($2::jsonb ->> t.id::text)::int))), 0)::int AS size
 FROM span_text t
-WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
-  AND t.id = ANY($4::bigint[]) AND t.value IS NOT NULL AND t.received_at >= $5 AND t.received_at >= $6
+WHERE t.tenant_id = $3 AND t.project_id = $4 AND t.environment_id = $5
+  AND t.id = ANY($6::bigint[]) AND t.value IS NOT NULL AND t.received_at >= $7 AND t.received_at >= $8
 `
 
 type TextValuesParams struct {
+	SizesOnly     bool
+	Limits        []byte
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
@@ -1761,11 +1768,16 @@ type TextValuesParams struct {
 type TextValuesRow struct {
 	ID    int64
 	Value string
+	Size  int32
 }
 
-// The values of live text rows, by id.
+// The values of live text rows, by id, each cut to what its reader sends. limits is {"id": characters}: an id with no
+// limit comes whole, and so does a value that can be messages in JSON when its limit is negative. size is the bytes of
+// the start a reader sends, counted in the database; with sizes_only no value is read out.
 func (q *Queries) TextValues(ctx context.Context, arg TextValuesParams) ([]TextValuesRow, error) {
 	rows, err := q.db.Query(ctx, textValues,
+		arg.SizesOnly,
+		arg.Limits,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -1780,7 +1792,7 @@ func (q *Queries) TextValues(ctx context.Context, arg TextValuesParams) ([]TextV
 	var items []TextValuesRow
 	for rows.Next() {
 		var i TextValuesRow
-		if err := rows.Scan(&i.ID, &i.Value); err != nil {
+		if err := rows.Scan(&i.ID, &i.Value, &i.Size); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

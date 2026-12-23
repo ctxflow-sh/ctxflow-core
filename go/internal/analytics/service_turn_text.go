@@ -122,7 +122,7 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	}
 	f := all[0]
 	fetched := withinBudget(liveRows(f.rows()))
-	values, err := scope.values(ctx, tx, sortedIDs(fetched))
+	values, _, err := scope.values(ctx, tx, sortedIDs(fetched), nil, false)
 	if err != nil {
 		return TurnText{}, false, err
 	}
