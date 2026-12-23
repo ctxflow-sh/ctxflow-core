@@ -71,12 +71,13 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	}
 	shownCalls := foundCalls(calls, shown, rows)
 	candidates := textCandidates(prompt, answer, shownCalls)
-	fetched := withinBudget(liveRows(candidates))
+	fetched, left := fitBudget(liveRows(candidates), maxResponseTextBytes)
 	values, err := scope.values(ctx, tx, sortedIDs(fetched))
 	if err != nil {
 		return TurnText{}, false, err
 	}
-	if err := scope.modelCallFallback(ctx, tx, view, every, &prompt, &answer, values, fetched); err != nil {
+	loaded := &textLoad{values: values, fetched: fetched, left: left}
+	if err := scope.modelCallFallback(ctx, tx, view, every, &prompt, &answer, loaded); err != nil {
 		return TurnText{}, false, err
 	}
 	show := func(f found) TextValue { return textView(f, values, fetched) }
@@ -258,54 +259,65 @@ func callSpanIDs(calls []*DetailSpan) map[string]bool {
 // maxModelCallTries is how many model calls are tried, last first, to find one whose output has text.
 const maxModelCallTries = 8
 
+// textLoad is the values read for a response so far: the values by row id, the ids of the rows read and the bytes of the
+// response budget left.
+type textLoad struct {
+	values  map[int64]string
+	fetched map[int64]bool
+	left    int64
+}
+
+// add reads the values of rows that fit in the budget left.
+func (s textScope) add(ctx context.Context, tx db.TenantTx, l *textLoad, rows []*textRow) error {
+	ids, left := fitBudget(liveRows(rows), l.left)
+	more, err := s.values(ctx, tx, sortedIDs(ids))
+	if err != nil {
+		return err
+	}
+	l.left = left
+	maps.Copy(l.values, more)
+	maps.Copy(l.fetched, ids)
+	return nil
+}
+
 // useModelCalls replaces the prompt and the answer that hold no user or assistant text with those of the turn's model calls
-// (the first call's input; the output of the last call that has text), and adds the values of the new texts to values. It
-// returns the ids of the rows it fetched.
-func (s textScope) useModelCalls(ctx context.Context, tx db.TenantTx, own []string, prompt, answer *found, values map[int64]string) (map[int64]bool, error) {
-	fetched := map[int64]bool{}
+// (the first call's input; the output of the last call that has text), when those hold the text. The values of what it
+// reads are added to l.
+func (s textScope) useModelCalls(ctx context.Context, tx db.TenantTx, own []string, prompt, answer *found, l *textLoad) error {
 	for _, t := range []struct {
 		f     *found
 		role  semconv.TextRole
 		end   pickEnd
 		tries int
 	}{{prompt, semconv.TextInput, pickFirst, 1}, {answer, semconv.TextOutput, pickLast, maxModelCallTries}} {
-		if !t.f.ownSpans || holdsPlain(*t.f, values) {
+		if !t.f.ownSpans || holdsPlain(*t.f, l.values) {
 			continue
 		}
-		next, err := s.callWithText(ctx, tx, own, t.role, t.end, t.tries, t.f.plain, values, fetched)
+		next, err := s.callWithText(ctx, tx, own, t.role, t.end, t.tries, t.f.plain, l)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if next.row != nil || len(next.parts) > 0 {
 			*t.f = next
 		}
 	}
-	return fetched, nil
+	return nil
 }
 
 // callWithText is the text of a role of the model calls own that holds the text of kind: the first call's (or the last
-// one's), or, when it holds none, the next one's, up to tries calls. When none does it is the first one found. The values it
-// reads are added to values and fetched.
-func (s textScope) callWithText(ctx context.Context, tx db.TenantTx, own []string, role semconv.TextRole, end pickEnd, tries int, kind plainKind, values map[int64]string, fetched map[int64]bool) (found, error) {
-	var first found
+// one's), or, when it holds none, the next one's, up to tries calls; empty when none does.
+func (s textScope) callWithText(ctx context.Context, tx db.TenantTx, own []string, role semconv.TextRole, end pickEnd, tries int, kind plainKind, l *textLoad) (found, error) {
 	remaining := slices.Clone(own)
 	for range tries {
 		next, err := s.modelCallText(ctx, tx, role, remaining, end)
 		if err != nil || (next.row == nil && len(next.parts) == 0) {
-			return first, err
+			return found{}, err
 		}
 		next.plain = kind
-		ids := withinBudget(liveRows(next.rows()))
-		more, err := s.values(ctx, tx, sortedIDs(ids))
-		if err != nil {
-			return first, err
+		if err := s.add(ctx, tx, l, next.rows()); err != nil {
+			return found{}, err
 		}
-		maps.Copy(values, more)
-		maps.Copy(fetched, ids)
-		if first.row == nil && len(first.parts) == 0 {
-			first = next
-		}
-		if holdsPlain(next, values) {
+		if holdsPlain(next, l.values) {
 			return next, nil
 		}
 		span := next.row
@@ -314,19 +326,16 @@ func (s textScope) callWithText(ctx context.Context, tx db.TenantTx, own []strin
 		}
 		remaining = slices.DeleteFunc(remaining, func(id string) bool { return id == span.SpanID })
 	}
-	return first, nil
+	return found{}, nil
 }
 
 // modelCallFallback is useModelCalls when the turn span's own prompt or answer holds no user or assistant text (an empty
-// object, empty args, null): the turn's model calls hold it. The ids of the rows it fetched are added to fetched.
-func (s textScope) modelCallFallback(ctx context.Context, tx db.TenantTx, view TurnView, every []*DetailSpan, prompt, answer *found, values map[int64]string, fetched map[int64]bool) error {
-	if (!prompt.ownSpans || holdsPlain(*prompt, values)) && (!answer.ownSpans || holdsPlain(*answer, values)) {
+// object, empty args, null): the turn's model calls hold it.
+func (s textScope) modelCallFallback(ctx context.Context, tx db.TenantTx, view TurnView, every []*DetailSpan, prompt, answer *found, l *textLoad) error {
+	if (!prompt.ownSpans || holdsPlain(*prompt, l.values)) && (!answer.ownSpans || holdsPlain(*answer, l.values)) {
 		return nil
 	}
-	own := ownLlmSpans(view.Trace, view.SpanID, callSpanIDs(every))
-	extra, err := s.useModelCalls(ctx, tx, own, prompt, answer, values)
-	maps.Copy(fetched, extra)
-	return err
+	return s.useModelCalls(ctx, tx, ownLlmSpans(view.Trace, view.SpanID, callSpanIDs(every)), prompt, answer, l)
 }
 
 // textCandidates is every row the shown texts need a value of.

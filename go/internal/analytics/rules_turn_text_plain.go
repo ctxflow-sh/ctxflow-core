@@ -24,10 +24,27 @@ const (
 type chatMessage struct {
 	role string
 	text string
+	// result is set when the message carries the result of a tool.
+	result bool
 }
 
-// preferredInputKeys are the names an object of named inputs gives its question, in priority order.
-var preferredInputKeys = []string{"question", "prompt", "query", "input", "message", "user_input", "text", "content"}
+// The names an object of named values gives its question and its answer, in priority order. Any other name is not read.
+var (
+	questionKeys = []string{"question", "prompt", "query", "input", "message", "user_input", "text", "content"}
+	answerKeys   = []string{"output", "answer", "result", "response", "text", "content"}
+)
+
+// normalizeRole is a role in lower case, with the names libraries give the user and the assistant mapped to those two.
+func normalizeRole(role string) string {
+	switch r := strings.ToLower(strings.TrimSpace(role)); r {
+	case "human":
+		return "user"
+	case "ai", "model":
+		return "assistant"
+	default:
+		return r
+	}
+}
 
 // textTypes are the types of a content part that holds text.
 var textTypes = []string{"", "text", "input_text", "output_text"}
@@ -48,12 +65,13 @@ func decodeStructured(raw string) (any, bool) {
 
 // parseMessages is the messages a stored text holds, and whether it has a structure. speaker is the role the text is
 // stored under (an event or an indexed message), empty when the text says it itself.
-func parseMessages(raw, speaker string) ([]chatMessage, bool) {
+func parseMessages(raw, speaker string, kind plainKind) ([]chatMessage, bool) {
+	speaker = normalizeRole(speaker)
 	v, ok := decodeStructured(raw)
 	if !ok {
 		return []chatMessage{{role: speaker, text: raw}}, false
 	}
-	msgs := messagesOf(v, speaker)
+	msgs := messagesOf(v, speaker, kind)
 	if msgs == nil {
 		return []chatMessage{{role: speaker, text: raw}}, false
 	}
@@ -61,7 +79,7 @@ func parseMessages(raw, speaker string) ([]chatMessage, bool) {
 }
 
 // messagesOf reads the shapes of messages; nil when v is none of them.
-func messagesOf(v any, speaker string) []chatMessage {
+func messagesOf(v any, speaker string, kind plainKind) []chatMessage {
 	switch t := v.(type) {
 	case string:
 		return []chatMessage{{role: speaker, text: t}}
@@ -73,7 +91,7 @@ func messagesOf(v any, speaker string) []chatMessage {
 			return []chatMessage{{role: speaker, text: text}}
 		}
 	case map[string]any:
-		return messagesOfObject(t, speaker)
+		return messagesOfObject(t, speaker, kind)
 	}
 	return nil
 }
@@ -105,7 +123,7 @@ func messageList(list []any) ([]chatMessage, bool) {
 		if !ok {
 			return nil, false
 		}
-		out = append(out, chatMessage{role: role, text: text})
+		out = append(out, chatMessage{role: normalizeRole(role), text: text, result: hasResultPart(content)})
 	}
 	return out, len(out) > 0
 }
@@ -116,10 +134,22 @@ var langChainRoles = map[string]string{"human": "user", "ai": "assistant", "syst
 // langChainClassRoles maps the class name of a constructor-serialized LangChain message to a role.
 var langChainClassRoles = map[string]string{"HumanMessage": "user", "AIMessage": "assistant", "AIMessageChunk": "assistant", "SystemMessage": "system", "ToolMessage": "tool"}
 
+// hasResultPart reports whether a content has the result of a tool among its parts.
+func hasResultPart(content any) bool {
+	list, _ := content.([]any)
+	return slices.ContainsFunc(list, func(e any) bool {
+		p, _ := e.(map[string]any)
+		typ, _ := p["type"].(string)
+		_, result := p["toolResult"]
+		return result || slices.Contains([]string{"tool_call_response", "tool-result", "tool_result"}, typ)
+	})
+}
+
 // langChainMessage reads a serialized LangChain message: `{type, data: {content}}`, or the constructor form
 // `{lc, type: "constructor", id: [..., class], kwargs: {content}}`.
 func langChainMessage(m map[string]any) (chatMessage, bool) {
 	typ, _ := m["type"].(string)
+	typ = strings.ToLower(typ)
 	if data, ok := m["data"].(map[string]any); ok {
 		if role, known := langChainRoles[typ]; known {
 			text, ok := contentText(data["content"], false)
@@ -141,7 +171,7 @@ func langChainMessage(m map[string]any) (chatMessage, bool) {
 
 // messagesOfObject reads the objects that hold messages: one message, `{messages}` (with an optional `system` and
 // `prompt`), a chat completion `{choices}`, a call `{args, kwargs}` and named inputs.
-func messagesOfObject(m map[string]any, speaker string) []chatMessage {
+func messagesOfObject(m map[string]any, speaker string, kind plainKind) []chatMessage {
 	if list, ok := messageList([]any{m}); ok {
 		return list
 	}
@@ -165,10 +195,10 @@ func messagesOfObject(m map[string]any, speaker string) []chatMessage {
 	if choices, ok := m["choices"].([]any); ok {
 		return choiceMessages(choices)
 	}
-	if text, ok := callText(m); ok {
+	if text, ok := callText(m); ok && kind != plainAnswer {
 		return []chatMessage{{role: speaker, text: text}}
 	}
-	if text, ok := namedText(m); ok {
+	if text, ok := namedText(m, kind); ok {
 		return []chatMessage{{role: speaker, text: text}}
 	}
 	return nil
@@ -208,24 +238,21 @@ func callText(m map[string]any) (string, bool) {
 			texts = append(texts, s)
 		}
 	}
-	if s, ok := namedText(kwargs); ok {
+	if s, ok := namedText(kwargs, plainQuestion); ok {
 		texts = append(texts, s)
 	}
 	return strings.Join(texts, "\n"), len(texts) > 0
 }
 
-// namedText is the text of an object of named inputs: the value of a name that stands for the question, or the only
-// value of an object with one entry.
-func namedText(m map[string]any) (string, bool) {
-	for _, k := range preferredInputKeys {
+// namedText is the text of an object of named values: the value of a name that stands for the question (or the answer).
+func namedText(m map[string]any, kind plainKind) (string, bool) {
+	keys := questionKeys
+	if kind == plainAnswer {
+		keys = answerKeys
+	}
+	for _, k := range keys {
 		if s, ok := m[k].(string); ok && s != "" {
 			return s, true
-		}
-	}
-	if len(m) == 1 {
-		for _, v := range m {
-			s, ok := v.(string)
-			return s, ok && s != ""
 		}
 	}
 	return "", false
@@ -295,19 +322,35 @@ func lastText(msgs []chatMessage, match func(role string) bool) (string, bool) {
 	return "", false
 }
 
+// lastUserText is the text of the last user message. A user message with no text is skipped only when it carries tool
+// results (a transcript of a tool loop); otherwise there is no question: it is not an earlier turn's.
+func lastUserText(msgs []chatMessage) (string, bool) {
+	for _, m := range slices.Backward(msgs) {
+		if m.role != "user" {
+			continue
+		}
+		if text := strings.TrimSpace(m.text); text != "" {
+			return text, true
+		}
+		if !m.result {
+			return "", false
+		}
+	}
+	return "", false
+}
+
 // pickMessage is the text a kind shows from the messages of a turn text.
 func pickMessage(kind plainKind, msgs []chatMessage) (string, bool) {
 	if kind == plainAnswer {
-		return lastText(msgs, func(role string) bool { return !slices.Contains([]string{"user", "system", "developer", "tool"}, role) })
+		return lastText(msgs, func(role string) bool {
+			return !slices.Contains([]string{"user", "system", "developer", "tool", "function", "ipython"}, role)
+		})
 	}
 	if kind != plainQuestion {
 		return "", false
 	}
-	if text, ok := lastText(msgs, func(role string) bool { return role == "user" }); ok {
-		return text, true
-	}
 	if slices.ContainsFunc(msgs, func(m chatMessage) bool { return m.role != "" }) {
-		return "", false
+		return lastUserText(msgs)
 	}
 	return lastText(msgs, func(string) bool { return true })
 }
@@ -325,7 +368,7 @@ func plainText(kind plainKind, raw string) string {
 
 // plainValue is the user or assistant text of a stored value; false when it has none: no recognised structure, or no text in it.
 func plainValue(kind plainKind, raw string) (string, bool) {
-	msgs, structured := parseMessages(raw, "")
+	msgs, structured := parseMessages(raw, "", kind)
 	if !structured {
 		return "", false
 	}
@@ -338,7 +381,7 @@ func hasPlainText(kind plainKind, raw string) bool {
 	if _, ok := plainValue(kind, raw); ok {
 		return true
 	}
-	if _, structured := parseMessages(raw, ""); structured {
+	if _, structured := parseMessages(raw, "", kind); structured {
 		return false
 	}
 	switch strings.TrimSpace(raw) {
@@ -380,7 +423,8 @@ func toolText(raw string) string {
 	return raw
 }
 
-// isResultPart reports whether a list element is a part that holds the text of a tool result.
+// isResultPart reports whether a list element is a part that holds the text of a tool result: `{text}`, `{type: "text",
+// text}` or `{toolResult}`, with no other key.
 func isResultPart(e any) bool {
 	p, ok := e.(map[string]any)
 	if !ok {
@@ -388,7 +432,13 @@ func isResultPart(e any) bool {
 	}
 	_, text := p["text"].(string)
 	_, result := p["toolResult"]
-	return text || result
+	switch len(p) {
+	case 1:
+		return text || result
+	case 2:
+		return text && p["type"] == "text"
+	}
+	return false
 }
 
 // plainAssembledHas reports whether the parts of an assembled text hold the text of a kind.
@@ -397,7 +447,7 @@ func plainAssembledHas(kind plainKind, speakers, contents []string) bool {
 		return true
 	}
 	for i, c := range contents {
-		if _, structured := parseMessages(c, speakers[i]); structured || speakers[i] != "" {
+		if _, structured := parseMessages(c, speakers[i], kind); structured || speakers[i] != "" {
 			return false
 		}
 	}
@@ -417,7 +467,7 @@ func assembledPlain(kind plainKind, speakers, contents []string) (string, bool) 
 	var msgs []chatMessage
 	recognised := false
 	for i, c := range contents {
-		parsed, structured := parseMessages(c, speakers[i])
+		parsed, structured := parseMessages(c, speakers[i], kind)
 		msgs = append(msgs, parsed...)
 		recognised = recognised || structured || speakers[i] != ""
 	}

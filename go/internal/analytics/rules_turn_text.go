@@ -118,7 +118,8 @@ type found struct {
 	incomplete bool
 	// plain is the text of the stored value that is shown (see plainKind); the stored value when plainNone.
 	plain plainKind
-	// ownSpans is set when the text is the turn span's own: the turn's model calls hold another one.
+	// ownSpans is set when the text is the turn span's own (not one of its model calls): when it holds no user or assistant
+	// text, the model calls of the turn are read for it.
 	ownSpans bool
 }
 
@@ -351,10 +352,10 @@ func ownLlmSpans(t *DetailTrace, root string, calls map[string]bool) []string {
 	return out
 }
 
-// withinBudget is the ids of the rows whose values fit in the response, in order (each value counted once).
-func withinBudget(rows []*textRow) map[int64]bool {
+// fitBudget is the ids of the rows whose values fit in budget bytes, in order (each value counted once), and the budget
+// left.
+func fitBudget(rows []*textRow, budget int64) (map[int64]bool, int64) {
 	ids := map[int64]bool{}
-	budget := int64(maxResponseTextBytes)
 	for _, r := range rows {
 		if ids[r.ID] {
 			continue
@@ -366,7 +367,7 @@ func withinBudget(rows []*textRow) map[int64]bool {
 		budget -= size
 		ids[r.ID] = true
 	}
-	return ids
+	return ids, budget
 }
 
 // itemPair is an item shown: the call that returned it, its rank and the seq of that call's span version.
