@@ -47,9 +47,17 @@ func textOf(v *anyValue) (string, bool) {
 	return *v.String, true
 }
 
+// conditionText is the text a condition compares: a non-empty string, or a bool as `true` or `false`.
+func conditionText(v *anyValue) (string, bool) {
+	if v != nil && v.Bool != nil {
+		return strconv.FormatBool(*v.Bool), true
+	}
+	return textOf(v)
+}
+
 // holds is true when the condition holds on the attributes of the span.
 func holds(c semconv.Condition, attributes *Attributes) bool {
-	value, ok := textOf(attributes.raw(c.Key))
+	value, ok := conditionText(attributes.raw(c.Key))
 	switch {
 	case c.Equals != nil:
 		return ok && value == *c.Equals
