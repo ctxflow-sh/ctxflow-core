@@ -147,7 +147,7 @@ func fixtureCases() []fixtureCase {
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
 			contentKeys: spanEventContent,
 
-			question: question, answer: answer + "\n", system: "Answer briefly.", toolInputPlain: true,
+			question: question, answer: answer, system: "Answer briefly.", toolInputPlain: true,
 		},
 		{
 			name: "F12 Strands agent with the latest GenAI conventions", file: "strands__strands-agents-1.70.0__agent-tool-genai-latest",
@@ -155,7 +155,7 @@ func fixtureCases() []fixtureCase {
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
 			contentKeys: append([]string{"gen_ai.system_instructions"}, toolContent...),
 
-			question: question, answer: answer + "\n", system: "Answer briefly.", toolInputPlain: true,
+			question: question, answer: answer, system: "Answer briefly.", toolInputPlain: true,
 		},
 		{
 			name: "F13 AgentCore shape: Strands with the AgentCore resource and a session id", file: "agentcore-shape__strands-agents-1.70.0__agent-tool-baggage",
@@ -163,7 +163,7 @@ func fixtureCases() []fixtureCase {
 			tool: "get_capital", callID: "call_fake_1", toolStatus: "ok", turnAdapter: "otel-genai", toolAdapter: "otel-genai", text: true,
 			contentKeys: spanEventContent,
 
-			question: question, answer: answer + "\n", system: "Answer briefly.", toolInputPlain: true,
+			question: question, answer: answer, system: "Answer briefly.", toolInputPlain: true,
 		},
 		{
 			name: "F14 Semantic Kernel function call: structure only", file: "semantic-kernel__semantic-kernel-1.48.0__function-call",
