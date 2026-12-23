@@ -264,15 +264,21 @@ func ownRole(rows []textRow, role semconv.TextRole) found {
 	return pickRole(bySpan(mine)[span], role)
 }
 
-// latestRows keeps the latest copy of each (span, key), in the order each first appears.
+// latestRows keeps the rows of the latest copy of each (span, key), in the order they come. An event text has many rows
+// in a copy; all of them are kept.
 func latestRows(rows []textRow) []*textRow {
-	latest := bySpan(rows)
-	seen := map[*textRow]bool{}
-	var out []*textRow
+	newest := map[string]int64{}
 	for _, r := range rows {
-		if l := latest[r.SpanID].keyed[semconv.NormalizeKey(r.Key)]; l != nil && !seen[l] {
-			seen[l] = true
-			out = append(out, l)
+		k := r.SpanID + "|" + semconv.NormalizeKey(r.Key)
+		if seq, ok := newest[k]; !ok || r.Seq > seq {
+			newest[k] = r.Seq
+		}
+	}
+	var out []*textRow
+	for i := range rows {
+		r := &rows[i]
+		if r.Seq == newest[r.SpanID+"|"+semconv.NormalizeKey(r.Key)] {
+			out = append(out, r)
 		}
 	}
 	return out

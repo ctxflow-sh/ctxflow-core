@@ -40,7 +40,8 @@ func callLine(name string, args any, hasArgs bool) (string, bool) {
 
 // callLinesOf reads the tool calls of a message, each shape only in its own format: `tool_call` parts in an OTel GenAI
 // `parts` message, `tool_calls` entries (`type: "function"`) in a chat `content` message. bad is true when a tool call is
-// in the other format's place, when an entry is not valid or when a call cannot be encoded.
+// in the other format's place, when an entry is not valid or when a call cannot be encoded. The lines are those of the valid
+// calls.
 func callLinesOf(o map[string]any) (lines []string, bad bool) {
 	// A missing key, null and an empty list mean no calls; any other value that is not a list is not read.
 	calls, isList := o["tool_calls"].([]any)
@@ -82,11 +83,12 @@ func partCallLines(list []any) (lines []string, bad bool) {
 		args, hasArgs := p["arguments"]
 		line, ok := callLine(name, args, hasArgs)
 		if name == "" || !ok {
-			return nil, true
+			bad = true
+			continue
 		}
 		lines = append(lines, line)
 	}
-	return lines, false
+	return lines, bad
 }
 
 // chatCallLines is the lines of a chat `tool_calls` list.
@@ -102,11 +104,12 @@ func chatCallLines(list []any) (lines []string, bad bool) {
 		args, hasArgs := fn["arguments"]
 		line, ok := callLine(name, args, true)
 		if c["type"] != "function" || name == "" || !hasArgs || !ok {
-			return nil, true
+			bad = true
+			continue
 		}
 		lines = append(lines, line)
 	}
-	return lines, false
+	return lines, bad
 }
 
 // decodeStructured is the JSON value of a stored text when it is an object, a list or a string; anything else (a number,
