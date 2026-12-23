@@ -39,6 +39,10 @@ func TestIngest(t *testing.T) {
 		t.Run("accepts the span, stores no text, drops the gated keys, keeps the derived attributes; with text on the same span stores both", f.textOff)
 		t.Run("answers 400 to a NUL in content when text is on, accepts it when text is off", f.nulInContent)
 	})
+	t.Run("POST /v1/traces: content gate", func(t *testing.T) {
+		t.Run("takes the content keys of the supported instrumentations off the ledger span: text store with text on, nowhere with text off; bare generic keys stay", f.contentGate)
+		t.Run("keeps the ai.telemetry.metadata. identifier keys on the ledger span and gates any other key under it", f.userMetadata)
+	})
 	t.Run("POST /v1/traces: duplicate span", func(t *testing.T) {
 		t.Run("appends the span again, keeps both copies, reads the latest, counts both", f.duplicateSpan)
 	})
