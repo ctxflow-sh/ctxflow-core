@@ -10,14 +10,20 @@ import (
 // cutKey marks, in a decoded object, that the value was cut before the object ended.
 const cutKey = "\x00cut"
 
+// looksJSON is whether a text starts as a JSON object or list.
+func looksJSON(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	return strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")
+}
+
 // decodeJSON is the value a text holds. With cut, a text that ends early gives what it holds complete: every member and
 // item read to its end, and the containers that were still open, their objects marked with cutKey. ok is false when the
 // text is no JSON.
 func decodeJSON(text string, cut bool) (v any, ok bool) {
-	trimmed := strings.TrimSpace(text)
-	if !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") {
+	if !looksJSON(text) {
 		return nil, false
 	}
+	trimmed := strings.TrimSpace(text)
 	if err := json.Unmarshal([]byte(trimmed), &v); err == nil {
 		return v, true
 	}

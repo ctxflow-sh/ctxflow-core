@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -8,14 +9,18 @@ import (
 // The plain text of a question or an answer that was recorded as chat messages in JSON: the last message of the person
 // is the question, the text of the model is the answer and its reasoning is the thinking.
 //
-// There are two levels of certainty. A value is certainly messages when its attribute holds messages by definition or it
-// carries a mark only a chat format writes (see isFormatMark): then keys and items that are not known are ignored.
-// Without a mark, it is read as messages only when all of it has the form of a known format: the GenAI conventions
-// (`parts`), the chat, responses and messages APIs, Gemini, Vercel and the frameworks that wrap them. Anything else stays
-// as it came, except an answer that holds reasoning and cannot be read, which is not shown.
+// An attribute that holds messages by definition and starts as JSON is always read as them, leniently, as far as it can
+// be decoded: what is not known is skipped, and with no text for the role the text is empty. It is never shown raw.
 //
-// Limit: data of an application that is only `{"messages": [...]}`, or a list of objects with a chat role and content,
-// cannot be told from messages and is read as messages. Pure.
+// Any other value (output.value, input.value) is read only when its root is a known envelope (see isEnvelope), leniently,
+// or when all of it has the exact form of messages: a list of messages or typed parts, a request with `messages` or
+// `contents`, or one message. Even then it is messages only when the read skipped nothing and gives text for the role, or
+// a tool call in the replies. Anything else stays as it came and gives no thinking.
+//
+// Accepted limits: data of an application with the form of messages (only `{"messages": [...]}`, or a list of chat roles
+// and contents) is read as messages. Some dumps of SDKs stay raw: a Gemini reply blocked for safety, a LlamaIndex one
+// without `delta` or with no `blocks`, an Anthropic one with no content, a value past the size cap whose marks were cut.
+// A role outside the convention gives no text. A reasoning part beside a text part is the thinking. Pure.
 
 const stateNoText, stateTruncated = "no_text", "truncated"
 
@@ -27,24 +32,38 @@ func messageKey(key string) bool {
 // messageValue is a stored value read as messages.
 type messageValue struct {
 	messages []message
-	// reasoning is true when the value holds reasoning, read or not.
-	reasoning bool
 	// cut is true when the value ends before its JSON does.
 	cut bool
+	// generic is true for the value of an attribute that only may hold messages, and unknown when its read skipped
+	// something.
+	generic, unknown bool
 }
 
 // readMessageValue is the messages of the value of an attribute; ok is false when it holds none. truncated says the value
 // was cut when it was stored.
 func readMessageValue(key, value string, truncated bool) (out messageValue, ok bool) {
-	parsed, ok := decodeJSON(value, truncated)
-	if !ok {
-		// A value that by definition holds messages and was cut before any of them is still no text to show.
-		return messageValue{cut: true}, truncated && messageKey(key)
+	named := messageKey(key)
+	if !looksJSON(value) {
+		return messageValue{}, false
 	}
-	strict := !messageKey(key) && !holds(parsed, isFormatMark)
-	messages, ok := readDocument(parsed, strict)
-	out = messageValue{messages: messages, cut: truncated, reasoning: holds(parsed, isReasoning)}
-	return out, ok && (len(messages) > 0 || truncated)
+	out = messageValue{cut: truncated, generic: !named}
+	parsed, decoded := decodeJSON(value, truncated || named)
+	if !decoded {
+		return out, named
+	}
+	messages, ok := readDocument(parsed, !named && !isEnvelope(parsed))
+	if ok {
+		out.messages = messages
+	}
+	out.unknown = slices.ContainsFunc(out.messages, func(m message) bool { return m.unknown })
+	return out, named || (ok && len(messages) > 0)
+}
+
+// stands is whether a text read for a role is that of the value: always for an attribute of messages; for any other,
+// only when nothing was skipped and there is a text, or the model called a tool.
+func (v messageValue) stands(text string) bool {
+	called := func() bool { return slices.ContainsFunc(v.replies(), func(m message) bool { return m.calls }) }
+	return !v.generic || (!v.unknown && (text != "" || called()))
 }
 
 // question is the text of the last message of the person; ok is false when the value stays as it is.
@@ -54,12 +73,12 @@ func (v messageValue) question() (text string, ok bool) {
 			continue
 		}
 		// In a cut history, a final reply after the message shows that a later one was lost with the end.
-		if v.cut && slices.ContainsFunc(v.messages[i+1:], func(r message) bool { return r.fromModel() && !r.calls && len(r.text) > 0 }) {
-			return "", true
+		if !v.cut || !slices.ContainsFunc(v.messages[i+1:], func(r message) bool { return r.fromModel() && !r.calls && len(r.text) > 0 }) {
+			text = strings.Join(m.text, "\n")
 		}
-		return strings.Join(m.text, "\n"), true
+		break
 	}
-	return "", v.cut
+	return text, v.stands(text)
 }
 
 // replies is the messages of the model after the last message of the person.
@@ -78,16 +97,19 @@ func (v messageValue) replies() []message {
 
 // answer is what the model wrote for the person, which can be nothing; ok is false when the value stays as it is.
 func (v messageValue) answer() (text string, ok bool) {
-	replies := v.replies()
 	var texts []string
-	for _, m := range replies {
+	for _, m := range v.replies() {
 		texts = append(texts, m.text...)
 	}
-	return strings.Join(texts, "\n"), len(replies) > 0 || v.cut
+	text = strings.Join(texts, "\n")
+	return text, v.stands(text)
 }
 
 // thinking is the reasoning of the model, part by part.
 func (v messageValue) thinking() []string {
+	if _, ok := v.answer(); !ok {
+		return nil
+	}
 	var out []string
 	for _, m := range v.replies() {
 		out = append(out, m.thinking...)
@@ -95,33 +117,17 @@ func (v messageValue) thinking() []string {
 	return out
 }
 
-// readQuestion is the question in the value of an attribute: the value itself when it stays as it is.
-func readQuestion(key, value string, truncated bool) string {
+// readRole is the text of a role in the value of an attribute: the value itself when it stays as it is.
+func readRole(key, value string, truncated bool, role func(messageValue) (string, bool)) string {
 	if messages, ok := readMessageValue(key, value, truncated); ok {
-		if text, ok := messages.question(); ok {
+		if text, ok := role(messages); ok {
 			return text
 		}
 	}
 	return value
 }
 
-// readAnswer is the answer in the value of an attribute: the value itself when it stays as it is. shown is false for a
-// value that holds reasoning and cannot be read: showing it would show the reasoning as the answer.
-func readAnswer(key, value string, truncated bool) (text string, shown bool) {
-	messages, ok := readMessageValue(key, value, truncated)
-	if ok {
-		if text, ok := messages.answer(); ok {
-			return text, true
-		}
-	}
-	if messages.reasoning {
-		return "", false
-	}
-	return value, true
-}
-
-// The envelopes: the objects that hold messages, each with the keys its format has. A value that names its format with
-// `object` can have any other key.
+// The keys a request can have besides its messages, and a call item of the responses API.
 var (
 	requestKeys = []string{
 		"messages", "model", "system", "temperature", "top_p", "top_k", "max_tokens", "max_completion_tokens", "n", "stream",
@@ -129,13 +135,8 @@ var (
 		"user", "tools", "tool_choice", "parallel_tool_calls", "response_format", "seed", "reasoning_effort", "reasoning", "metadata",
 		"store", "thinking", "service_tier", "modalities", "audio", "prediction",
 	}
-	completionKeys = []string{"choices", "id", "object", "created", "model", "usage", "system_fingerprint", "service_tier"}
-	choiceKeys     = []string{"message", "index", "finish_reason", "logprobs", "content_filter_results"}
-	candidatesKeys = []string{"candidates", "usageMetadata", "usage_metadata", "modelVersion", "model_version", "responseId", "response_id", "promptFeedback", "prompt_feedback", "sdk_http_response", "create_time", "automatic_function_calling_history"}
-	candidateKeys  = []string{"content", "index", "finishReason", "finish_reason", "safetyRatings", "safety_ratings", "citationMetadata", "avgLogprobs", "groundingMetadata", "tokenCount"}
-	contentsKeys   = []string{"contents", "model", "systemInstruction", "system_instruction", "generationConfig", "generation_config", "config", "tools", "toolConfig", "tool_config", "safetySettings", "safety_settings"}
-	wrapperKeys    = []string{"message", "raw", "delta", "logprobs", "additional_kwargs"}
-	agentKeys      = []string{"response", "structured_response", "current_agent_name", "raw", "tool_calls", "retry_messages"}
+	contentsKeys = []string{"contents", "model", "systemInstruction", "system_instruction", "generationConfig", "generation_config", "config", "tools", "toolConfig", "tool_config", "safetySettings", "safety_settings"}
+	callItemKeys = []string{"type", "id", "call_id", "name", "arguments", "output", "status"}
 )
 
 // readDocument is the messages a whole value is; ok is false when it is something else.
@@ -163,7 +164,7 @@ func readBlocks(list []any, strict bool) ([]message, bool) {
 			return nil, false
 		}
 		switch partKind(part) {
-		case "text", "thinking", "redacted_thinking", "tool_use":
+		case "text", "reasoning", "thinking", "redacted_thinking", "tool_use":
 			known++
 		default:
 			if strict {
@@ -200,57 +201,56 @@ func readItem(o map[string]any, role string, strict bool) (message, bool) {
 	if arguments, ok := o["kwargs"].(map[string]any); ok && o["type"] == "constructor" {
 		o = arguments
 	}
-	if o["role"] == nil {
+	if o["role"] == nil && typeRole(o) == "" {
 		switch partKind(o) {
 		case "reasoning":
 			m := message{role: "assistant"}
 			if !isCut(o) {
 				m.addThinkingPart(o)
 			}
-			return m, true
+			return m, !strict || onlyKeys(o, thinkingPartKeys)
 		case "function_call", "function_call_output":
-			return message{role: "assistant", calls: true}, true
+			return message{role: "assistant", calls: true}, !strict || onlyKeys(o, callItemKeys)
+		}
+		// Read leniently, a message with no role is one of the model, so that its reasoning is not shown as text.
+		if !strict && (o["parts"] != nil || o["content"] != nil || o["blocks"] != nil) {
+			role = cmp.Or(role, "assistant")
 		}
 	}
 	return readMessage(o, role, strict)
 }
 
-// readEnvelope reads an object: one that holds messages, or one message.
+// readEnvelope reads an object: a request that holds messages or one message, and leniently any envelope.
 func readEnvelope(o map[string]any, strict bool) ([]message, bool) {
 	fits := func(keys []string) bool { return !strict || onlyKeys(o, keys) }
 	if list, ok := o["messages"].([]any); ok && fits(requestKeys) {
 		return readList(list, "", strict)
 	}
-	if list, ok := o["choices"].([]any); ok && fits(completionKeys) {
-		return readEach(list, "message", "assistant", choiceKeys, strict)
-	}
-	if list, ok := o["candidates"].([]any); ok && fits(candidatesKeys) {
-		return readEach(list, "content", "model", candidateKeys, strict)
-	}
 	if list, ok := o["contents"].([]any); ok && fits(contentsKeys) {
 		return readList(list, "user", strict)
 	}
-	if list, ok := o["output"].([]any); ok && fits([]string{"output"}) {
-		return readList(list, "", strict)
+	if strict {
+		m, ok := readMessage(o, "", true)
+		return []message{m}, ok
 	}
-	if lists, ok := o["generations"].([]any); ok && !strict {
+	if list, ok := o["choices"].([]any); ok {
+		return readEach(list, "message", "assistant"), true
+	}
+	if list, ok := o["candidates"].([]any); ok {
+		return readEach(list, "content", "model"), true
+	}
+	if list, ok := o["output"].([]any); ok {
+		return readList(list, "", false)
+	}
+	if lists, ok := o["generations"].([]any); ok {
 		return readGenerations(lists), true
 	}
-	return readOne(o, strict)
-}
-
-// readOne reads an object that holds one message, or is one.
-func readOne(o map[string]any, strict bool) ([]message, bool) {
-	fits := func(keys []string) bool { return !strict || onlyKeys(o, keys) }
-	if response, ok := o["response"].(map[string]any); ok && fits(agentKeys) {
-		m, ok := readItem(response, "", strict)
-		return []message{m}, ok
+	for _, key := range []string{"response", "message"} {
+		if inner, ok := o[key].(map[string]any); ok {
+			o = inner
+		}
 	}
-	if inner, ok := o["message"].(map[string]any); ok && fits(wrapperKeys) {
-		m, ok := readMessage(inner, "", strict)
-		return []message{m}, ok
-	}
-	m, ok := readItem(o, "", strict)
+	m, ok := readItem(o, "", false)
 	return []message{m}, ok
 }
 
@@ -259,34 +259,20 @@ func readGenerations(lists []any) []message {
 	var out []message
 	for _, list := range lists {
 		generations, _ := list.([]any)
-		messages, _ := readEach(generations, "message", "assistant", nil, false)
-		out = append(out, messages...)
+		out = append(out, readEach(generations, "message", "assistant")...)
 	}
 	return out
 }
 
-// readEach reads the message under member of every choice or candidate.
-func readEach(list []any, member, role string, keys []string, strict bool) ([]message, bool) {
+// readEach reads, leniently, the message under member of every choice, candidate or generation.
+func readEach(list []any, member, role string) []message {
 	out := []message{}
 	for _, item := range list {
-		o, isObject := item.(map[string]any)
-		if strict && (!isObject || !onlyKeys(o, keys)) {
-			return nil, false
-		}
-		inner, ok := o[member].(map[string]any)
-		if !ok {
-			if strict && !isCut(o) {
-				return nil, false
-			}
-			continue
-		}
-		m, ok := readItem(inner, role, strict)
-		switch {
-		case ok:
+		o, _ := item.(map[string]any)
+		inner, _ := o[member].(map[string]any)
+		if m, ok := readItem(inner, role, false); ok {
 			out = append(out, m)
-		case strict && !isCut(inner):
-			return nil, false
 		}
 	}
-	return out, true
+	return out
 }
