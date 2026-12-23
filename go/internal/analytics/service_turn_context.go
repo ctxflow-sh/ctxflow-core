@@ -48,15 +48,21 @@ func (d turnDelivery) returnedItems(c *DetailSpan) bool {
 	return slices.ContainsFunc(d.rows[c.SpanID], func(r deliveryRow) bool { return !r.Dropped })
 }
 
-// repeatsItems is whether a retrieval that recorded no item is inside or around one that did: an instrumentation can make
-// a span for the public call and one for its implementation, and both hold the same output.
-func (d turnDelivery) repeatsItems(c *DetailSpan) bool {
+// hasChunks is whether some of these items is a chunk of a document.
+func hasChunks(rows []deliveryRow) bool {
+	return slices.ContainsFunc(rows, func(r deliveryRow) bool { return r.Key.Kind == chunkKind })
+}
+
+// repeatsChunks is whether a retrieval that recorded no item is inside or around one that recorded chunks: an
+// instrumentation can make a span for the public call and one for its implementation, and both hold the same output. One
+// that recorded records is another read.
+func (d turnDelivery) repeatsChunks(c *DetailSpan) bool {
 	if len(d.rows[c.SpanID]) > 0 {
 		return false
 	}
 	above := ancestorsOf(d.in.trace, c)
 	return slices.ContainsFunc(d.spans, func(s deliverySpan) bool {
-		return len(s.Rows) > 0 && callKindOf(d.in.trace.ByID[s.SpanID]) == semconv.ToolKindRetrieval &&
+		return hasChunks(s.Rows) && callKindOf(d.in.trace.ByID[s.SpanID]) == semconv.ToolKindRetrieval &&
 			(above[s.SpanID] || s.Ancestors[c.SpanID])
 	})
 }

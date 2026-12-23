@@ -69,33 +69,36 @@ func partOf(v TextValue) evals.Part {
 		return evals.Part{Text: *v.Text}
 	case v.State == "expired":
 		return evals.Part{Missing: evals.SkipTextExpired}
-	case v.State == "not_received":
+	case v.State == stateNotReceived:
 		return evals.Part{Missing: evals.SkipTextNotKept}
 	}
 	return evals.Part{Missing: evals.SkipTextCut}
 }
 
 // judgedCalls splits the calls of a turn into its retrievals and its tool calls, each in order. A tool that read records
-// is both: it is stored as a retrieval. A selection step is neither.
-func judgedCalls(d turnDelivery, calls []*DetailSpan) (retrievals, tools []*DetailSpan) {
+// is both: it is stored as a retrieval. A tool call is its span, then the other spans of the same call that read the
+// records. A selection step is neither.
+func judgedCalls(d turnDelivery, calls []*DetailSpan) (retrievals []*DetailSpan, tools [][]*DetailSpan) {
 	keys := logicalKeys(calls)
 	keyOf := func(c *DetailSpan) string { return cmp.Or(keys[c.SpanID], c.SpanID) }
-	// The two sides of one call are one tool call: the side that read the records adds none to the other.
-	listed := map[string]bool{}
+	readers := map[string][]*DetailSpan{}
+	plain := map[string]bool{}
 	for _, c := range calls {
-		if callKindOf(c) == semconv.ToolKindTool {
-			listed[keyOf(c)] = true
+		switch {
+		case callKindOf(c) == semconv.ToolKindTool:
+			plain[keyOf(c)] = true
+		case callKindOf(c) == semconv.ToolKindRetrieval && d.isRecordTool(c):
+			readers[keyOf(c)] = append(readers[keyOf(c)], c)
 		}
 	}
 	for _, c := range calls {
-		switch callKindOf(c) {
+		switch key := keyOf(c); callKindOf(c) {
 		case semconv.ToolKindTool:
-			tools = append(tools, c)
+			tools = append(tools, append([]*DetailSpan{c}, readers[key]...))
 		case semconv.ToolKindRetrieval:
 			retrievals = append(retrievals, c)
-			if d.isRecordTool(c) && !listed[keyOf(c)] {
-				listed[keyOf(c)] = true
-				tools = append(tools, c)
+			if same := readers[key]; !plain[key] && len(same) > 0 && same[0] == c {
+				tools = append(tools, same)
 			}
 		}
 	}
@@ -130,14 +133,14 @@ func judgedItems(d turnDelivery, retrievals []*DetailSpan) []sourcedItem {
 
 // outputOf is the output text of a retrieval that stands for what it gave the model; false when there is none: it failed,
 // it recorded chunks, a step received from it, as then the model got what the step passed on, or it is a part of a
-// retrieval that recorded the items, or the other way round. A missing text is no gap when the retrieval recorded records, which have none, or beside the chunks that the steps of a turn delivered.
+// retrieval that recorded the chunks, or the other way round. A missing text is no gap when the retrieval recorded records, which have none, or beside the chunks that the steps of a turn delivered.
 func outputOf(ctx turnContext, c *DetailSpan, text ToolCallText) (evals.Chunk, bool) {
 	rows := ctx.delivery.rows[c.SpanID]
-	if callFailed(c) || ctx.delivery.result.Taken[c.SpanID] || ctx.delivery.repeatsItems(c) ||
-		slices.ContainsFunc(rows, func(r deliveryRow) bool { return r.Key.Kind == chunkKind }) {
+	if callFailed(c) || ctx.delivery.result.Taken[c.SpanID] || ctx.delivery.repeatsChunks(c) ||
+		hasChunks(rows) {
 		return evals.Chunk{}, false
 	}
-	if text.Output.State == "not_received" && (len(rows) > 0 || ctx.delivery.hasSteps() && len(ctx.items) > 0) {
+	if text.Output.State == stateNotReceived && (len(rows) > 0 || ctx.delivery.hasSteps() && len(ctx.items) > 0) {
 		return evals.Chunk{}, false
 	}
 	return evals.Chunk{Source: quoted(shownCallName(c)), Part: partOf(text.Output)}, true
@@ -226,7 +229,11 @@ func materialOf(w turnWant, f turnFound, items []shownItem, show shownTexts) eva
 		out.Context = append(out.Context, c.chunk)
 	}
 	for _, c := range tools {
-		out.Tools = append(out.Tools, toolUseOf(callNameOf(c), byCall[c.SpanID]))
+		texts := make([]ToolCallText, len(c))
+		for i, span := range c {
+			texts[i] = byCall[span.SpanID]
+		}
+		out.Tools = append(out.Tools, toolUseOf(callNameOf(c[0]), texts))
 	}
 	return out
 }
@@ -237,15 +244,28 @@ type placedChunk struct {
 	chunk evals.Chunk
 }
 
-// toolUseOf is one tool call: its input when one was recorded, and its result, or else its error.
-func toolUseOf(name string, text ToolCallText) evals.ToolUse {
-	out := evals.ToolUse{Name: name, Output: partOf(text.Output)}
-	if text.Output.State == "not_received" && text.Error.State != "not_received" {
-		out.Output = partOf(text.Error)
+// toolUseOf is one tool call from the texts of its spans: its input when one was recorded, and its result, or else its
+// error.
+func toolUseOf(name string, texts []ToolCallText) evals.ToolUse {
+	inputs, results := make([]TextValue, len(texts)), make([]TextValue, len(texts))
+	for i, text := range texts {
+		inputs[i], results[i] = text.Input, text.Output
+		if text.Output.State == stateNotReceived && text.Error.State != stateNotReceived {
+			results[i] = text.Error
+		}
 	}
-	if text.Input.State != "not_received" {
-		in := partOf(text.Input)
-		out.Input = &in
+	out := evals.ToolUse{Name: quoted(name), Output: partOf(bestText(results))}
+	if input := bestText(inputs); input.State != stateNotReceived {
+		out.Input = new(partOf(input))
 	}
 	return out
+}
+
+// bestText is the first of these values that is whole, else the first that was received, else the first.
+func bestText(values []TextValue) TextValue {
+	at := slices.IndexFunc(values, func(v TextValue) bool { return partOf(v).Missing == "" })
+	if at < 0 {
+		at = max(0, slices.IndexFunc(values, func(v TextValue) bool { return v.State != stateNotReceived }))
+	}
+	return values[at]
 }
