@@ -1,0 +1,97 @@
+<script setup lang="ts">
+/** The Chat tab: of a conversation, or of a turn that has none. */
+import { useTitle } from "@vueuse/core";
+import { computed } from "vue";
+import type { RouteLocationRaw } from "vue-router";
+import EdgePage from "@/components/app/EdgePage.vue";
+import QueryState from "@/components/app/QueryState.vue";
+import ChatBar from "@/components/chat/ChatBar.vue";
+import ChatWorkspace from "@/components/chat/ChatWorkspace.vue";
+import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import { useChat, type ChatSource } from "@/composables/useChat";
+import {
+  pageFailure,
+  useEnvironmentView,
+} from "@/composables/useEnvironmentView";
+
+const props = defineProps<{
+  source: ChatSource;
+  /** The turn to open on. */
+  startTurn: string | null;
+  chatTo: RouteLocationRaw;
+  /** The Detail tab, on the turn the chat was opened on or the first one. */
+  detailTo: (turnRef: string | null) => RouteLocationRaw;
+}>();
+
+const view = useEnvironmentView();
+const chat = useChat(view.environmentId, () =>
+  view.ready.value ? props.source : null,
+);
+const failure = pageFailure(view, chat.query.error);
+useTitle("Conversation · ctxflow");
+
+const head = computed(() => chat.head.value);
+const title = computed(() => head.value?.title ?? "Conversation");
+const meta = computed(() => {
+  const h = head.value;
+  if (h === undefined) return "";
+  return [
+    h.principalRef,
+    h.agent === null ? null : (h.agent.name ?? h.agent.serviceName),
+    `${h.turnCount} ${h.turnCount === 1 ? "turn" : "turns"}`,
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+});
+const selection = computed(() => {
+  const h = head.value;
+  if (h === undefined) return null;
+  const ref = h.conversationRef;
+  if (ref !== null) return () => ({ conversationRef: ref });
+  const traceIds = chat.turns.value.map((t) => t.traceId);
+  return () => ({ traceIds });
+});
+</script>
+
+<template>
+  <EdgePage workspace>
+    <QueryState
+      :pending="view.pending.value"
+      :error="failure"
+      @retry="view.reload()"
+    >
+      <EnvironmentGate
+        :state="view.state.value"
+        :caps="view.caps.value"
+        :keys-href="view.keysHref"
+        :keys="view.keys.value"
+        @check="view.recheck"
+      >
+        <ViewHeader :title="title" />
+        <ChatBar
+          current="chat"
+          :chat-to="chatTo"
+          :detail-to="
+            detailTo(startTurn ?? chat.turns.value[0]?.turnRef ?? null)
+          "
+          :selection="selection"
+          :what="
+            head?.conversationRef === null
+              ? 'this turn'
+              : 'every turn of this conversation'
+          "
+          :meta="meta"
+        />
+        <ChatWorkspace
+          :project-id="view.projectId"
+          :environment-id="view.environmentId"
+          :chat="chat"
+          conversation-open
+          :blind="false"
+          :start-turn="startTurn"
+        />
+      </EnvironmentGate>
+    </QueryState>
+  </EdgePage>
+</template>

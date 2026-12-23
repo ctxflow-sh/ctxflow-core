@@ -1,0 +1,106 @@
+<script setup lang="ts">
+/**
+ * What stands beside a chat: the annotation of the selected answer and, below it, of the whole conversation;
+ * or, in their place, the chunk or tool call that was opened. The forms stay mounted while something is
+ * open, so what was typed is there on the way back.
+ */
+import ChatOpened from "@/components/chat/ChatOpened.vue";
+import ChatScores from "@/components/chat/ChatScores.vue";
+import type { AnalyticsChatTurn } from "@/generated/api/types.gen";
+
+defineProps<{
+  projectId: string;
+  environmentId: string;
+  /** The selected answer. */
+  turn: AnalyticsChatTurn;
+  conversationRef: string | null;
+  storeText: boolean;
+  retentionDays: number;
+  /** `chunk-<i>` or `tool-<i>` of the selected answer; null shows the annotation. */
+  opened: string | null;
+  /** The person's role can annotate. */
+  annotate: boolean;
+  /** The selected answer and the whole conversation can be annotated here. */
+  answerOpen: boolean;
+  conversationOpen: boolean;
+  /** Why the answer cannot be annotated here. */
+  context: string | null;
+  fieldIds?: readonly string[];
+  blocked?: string;
+  /** Scores of others are hidden. */
+  blind: boolean;
+}>();
+defineEmits<{ back: []; saved: [] }>();
+</script>
+
+<template>
+  <div class="flex min-w-0 flex-col gap-3" data-testid="chat-panel">
+    <ChatOpened
+      v-if="opened !== null"
+      :key="`${turn.traceId}:${opened}`"
+      :turn="turn"
+      :what="opened"
+      :store-text="storeText"
+      :retention-days="retentionDays"
+      @back="$emit('back')"
+    />
+    <div v-show="opened === null" class="flex min-w-0 flex-col gap-3">
+      <h2 class="text-base font-semibold">
+        {{ annotate ? "Your annotation" : "Scores" }}
+      </h2>
+      <p
+        class="line-clamp-2 text-[13px] break-words text-muted-foreground"
+        data-testid="chat-panel-for"
+      >
+        Answer to: {{ turn.question.text ?? "a question with no stored text" }}
+      </p>
+      <p v-if="blind" class="text-[13px] text-muted-foreground">
+        Scores of other people and of judges stay hidden until you finish.
+      </p>
+      <p
+        v-if="context !== null"
+        class="text-sm text-muted-foreground"
+        data-testid="chat-panel-context"
+      >
+        {{ context }}
+      </p>
+      <section data-testid="chat-answer-scores" :data-trace="turn.traceId">
+        <ChatScores
+          :key="turn.traceId"
+          :project-id="projectId"
+          :environment-id="environmentId"
+          :target="{ traceId: turn.traceId }"
+          :trace-ref="turn.traceRef"
+          title="This answer"
+          submit-label="Save and next answer"
+          :form="annotate && answerOpen"
+          :field-ids="fieldIds"
+          :blocked="blocked"
+          :scores="!blind"
+          @saved="$emit('saved')"
+        />
+      </section>
+      <section
+        v-if="conversationRef !== null"
+        class="flex flex-col gap-2 border-t border-border pt-3"
+        data-testid="chat-conversation-scores"
+      >
+        <ChatScores
+          :key="conversationRef"
+          :project-id="projectId"
+          :environment-id="environmentId"
+          :target="{ conversationRef }"
+          title="Whole conversation"
+          submit-label="Save for the conversation"
+          :form="annotate && conversationOpen"
+          :blocked="blocked"
+          :scores="!blind"
+        />
+        <p class="text-xs text-muted-foreground">
+          About the conversation as a whole: it does not change with the answer
+          you select.
+        </p>
+      </section>
+    </div>
+  </div>
+</template>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * "Your annotation" of one trace: the annotatable fields of the project in their order, filled with what the
- * signed-in person already gave. Saving sends only what changed, in one request; a saved value can be removed.
- * Every field is optional. `Ctrl` or `⌘` + `Enter` saves from any control. What is not saved yet is kept by
- * the page (see `useAnnotationDrafts`). Give it a `key` of the trace; `saved` fires after a save that leaves
- * nothing unsaved, for a page that moves on to the next trace. A page with `handOver` writes the scores itself.
+ * The annotation of one answer or of a whole conversation: the fields of the project that apply to it, in their
+ * order, filled with what the signed-in person already gave. Saving sends only what changed, in one request; a
+ * saved value can be removed. Every field is optional. `Ctrl` or `⌘` + `Enter` saves from any control. What is
+ * not saved yet is kept by the page (see `useAnnotationDrafts`). Give it a `key` of the target; `saved` fires
+ * after a save that leaves nothing unsaved, for a page that moves on to the next answer.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, nextTick, ref, useId } from "vue";
@@ -18,6 +18,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useAnnotationDraft } from "@/composables/useAnnotationDrafts";
 import { useSession } from "@/composables/useSession";
+import {
+  byField,
+  changesOver,
+  dropSent,
+  isUnsaved,
+  targetKey,
+  valueIn,
+  type Change,
+  type ScoreTarget,
+  type Value,
+} from "@/lib/annotation";
 import { errorMessage } from "@/lib/errors";
 import { evalsSettingsPath } from "@/lib/evals";
 import { scoreErrorMessage } from "@/lib/scores";
@@ -29,29 +40,18 @@ import {
   listScoresQueryKey,
 } from "@/generated/api/@tanstack/vue-query.gen";
 import { listScores } from "@/generated/api/sdk.gen";
-import type {
-  EvalsFieldBody,
-  EvalsNewScore,
-  ScoreBody,
-} from "@/generated/api/types.gen";
+import type { EvalsFieldBody, ScoreBody } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   projectId: string;
   environmentId: string;
-  traceId: string;
+  target: ScoreTarget;
+  title: string;
   /** Only these fields, in this order; by default every annotatable field of the project. */
   fieldIds?: readonly string[];
-  /** Save also works with nothing to send, and fires `saved`: the trace is done as it is. */
-  allowUnchanged?: boolean;
+  submitLabel: string;
   /** Why nothing can be saved now; said next to the button, which does nothing. */
   blocked?: string;
-  /**
-   * Writes the scores in place of the form, for a page that does more in the same request. It gets every filled
-   * value, changed or not. Null when nothing was written: the form keeps what it has.
-   */
-  handOver?: (
-    scores: EvalsNewScore[],
-  ) => Promise<{ scores: ScoreBody[]; commentDropped: boolean } | null>;
 }>();
 const emit = defineEmits<{ saved: [] }>();
 
@@ -81,17 +81,16 @@ function offeredOf(active: readonly EvalsFieldBody[]): EvalsFieldBody[] {
     props.fieldIds === undefined
       ? active.filter((f) => f.annotatable)
       : props.fieldIds.flatMap((id) => active.filter((f) => f.id === id));
-  // This form scores a trace: fields of conversations are not for it.
+  const applies = "traceId" in props.target ? "answer" : "conversation";
   return wanted.filter(
-    (f) =>
-      f.appliesTo === "answer" && (!noText.value || f.valueType !== "text"),
+    (f) => f.appliesTo === applies && (!noText.value || f.valueType !== "text"),
   );
 }
 const offered = computed(() => offeredOf(fields.data.value ?? []));
 
-/** The current scores this person gave to the whole trace, every page. */
+/** The current scores this person gave to the whole target, every page. */
 const mineInput = computed(() => ({
-  traceId: props.traceId,
+  ...props.target,
   source: "human" as const,
   author: userId.value,
   limit: 100,
@@ -124,22 +123,10 @@ const mine = useQuery(
     };
   }),
 );
-const onTrace = (s: ScoreBody): boolean =>
-  s.spanId === null && s.itemRef === null;
-const byField = (scores: readonly ScoreBody[]) =>
-  new Map(scores.filter(onTrace).map((s) => [s.fieldId, s]));
 const saved = computed(() => byField(mine.data.value ?? []));
 
-type Value = number | boolean | string;
-const draft = useAnnotationDraft(props.traceId);
+const draft = useAnnotationDraft(targetKey(props.target));
 
-function valueIn(
-  scores: Map<string, ScoreBody>,
-  id: string,
-): Value | undefined {
-  const s = scores.get(id);
-  return s?.number ?? s?.like ?? s?.text ?? undefined;
-}
 const valueOf = (id: string): Value | undefined =>
   draft.values[id] ?? valueIn(saved.value, id);
 const commentOf = (id: string): string =>
@@ -153,55 +140,18 @@ const textOf = (id: string): string => {
   return typeof v === "string" ? v : "";
 };
 
-/** A value or comment of the draft that is not what is saved. */
-function unsaved(scores: Map<string, ScoreBody>, id: string): boolean {
-  const value = draft.values[id];
-  const comment = draft.comments[id];
-  return (
-    (value !== undefined && value !== valueIn(scores, id)) ||
-    (comment !== undefined &&
-      comment.trim() !== (scores.get(id)?.comment ?? ""))
-  );
-}
+const unsaved = (scores: Map<string, ScoreBody>, id: string): boolean =>
+  isUnsaved(draft, scores, id);
 const unsavedCount = computed(
   () => offered.value.filter((f) => unsaved(saved.value, f.id)).length,
 );
 
-/**
- * The scores a save sends over `scores`: what was changed here, on a field that has a value; with `all`, every
- * field that has one.
- */
-function changesOver(scores: Map<string, ScoreBody>, all = false) {
-  return offered.value.flatMap((f) => {
-    const value = draft.values[f.id] ?? valueIn(scores, f.id);
-    if (value === undefined || value === "" || !(all || unsaved(scores, f.id)))
-      return [];
-    // What was not touched here goes as it is saved now, so it is not cleared.
-    const comment = (
-      draft.comments[f.id] ??
-      scores.get(f.id)?.comment ??
-      ""
-    ).trim();
-    return [
-      {
-        name: f.name,
-        score: {
-          fieldId: f.id,
-          ...(typeof value === "number" ? { number: value } : {}),
-          ...(typeof value === "boolean" ? { like: value } : {}),
-          ...(typeof value === "string" ? { text: value } : {}),
-          ...(comment === "" || noText.value ? {} : { comment }),
-        },
-      },
-    ];
-  });
-}
-const changes = computed(() => changesOver(saved.value));
+const changes = computed(() =>
+  changesOver(draft, saved.value, offered.value, noText.value),
+);
 const canSave = computed(
   () =>
-    !draft.saving &&
-    props.blocked === undefined &&
-    (changes.value.length > 0 || props.allowUnchanged === true),
+    !draft.saving && props.blocked === undefined && changes.value.length > 0,
 );
 
 const form = ref<HTMLFormElement | null>(null);
@@ -251,48 +201,30 @@ async function reread(): Promise<void> {
       listScoresQueryKey({ path: path.value }),
       [{ _id: "getTurn" }],
       [{ _id: "getTrace" }],
+      [{ _id: "getChat" }],
     ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
   );
 }
 
-type Change = ReturnType<typeof changesOver>[number];
-
-/** Drops from the draft what was sent; what was changed meanwhile stays, unsaved. */
-function drop(sent: readonly Change[]): void {
-  for (const { score } of sent) {
-    const { fieldId: id } = score;
-    if (draft.values[id] === (score.number ?? score.like ?? score.text))
-      Reflect.deleteProperty(draft.values, id);
-    if (draft.comments[id]?.trim() === (score.comment ?? ""))
-      Reflect.deleteProperty(draft.comments, id);
-  }
-}
-
-/** False when nothing was written. */
-async function send(sent: readonly Change[]): Promise<boolean> {
-  const scores = sent.map((c) => c.score);
-  const written =
-    props.handOver === undefined
-      ? await create.mutateAsync({
-          path: path.value,
-          body: { traceId: props.traceId, scores },
-        })
-      : await props.handOver(scores);
-  if (written === null) return false;
+/** Reads again what shows the scores, and drops from the draft what was sent. */
+async function send(sent: readonly Change[]): Promise<void> {
+  const written = await create.mutateAsync({
+    path: path.value,
+    body: { ...props.target, scores: sent.map((c) => c.score) },
+  });
   const ids = new Set(written.scores.map((s) => s.fieldId));
   queryClient.setQueryData<ScoreBody[]>(mineKey.value, (old) => [
-    ...(old ?? []).filter((s) => !onTrace(s) || !ids.has(s.fieldId)),
+    ...(old ?? []).filter((s) => !byField([s]).size || !ids.has(s.fieldId)),
     ...written.scores,
   ]);
   await reread();
-  drop(sent);
+  dropSent(draft, sent);
   if (written.commentDropped)
     notice.value =
       "Saved. The comment was not kept: this project does not store text.";
   else if (unsavedCount.value > 0)
     notice.value = "Saved. Some changes are not saved yet.";
   else notice.value = "Annotation saved.";
-  return true;
 }
 
 /** A failed save may mean the fields changed: reads them again and says which one is gone. */
@@ -325,23 +257,17 @@ async function save(): Promise<void> {
     // Another tab may have saved since: what was not touched here is sent as it is now.
     const fresh = await mine.refetch({ throwOnError: true });
     const now = byField(fresh.data ?? []);
-    const whole = props.handOver !== undefined;
-    sent = changesOver(now, whole);
+    sent = changesOver(draft, now, offered.value, noText.value);
     const ids = new Set(sent.map((c) => c.score.fieldId));
-    // A page that closes the trace with this save must not leave anything behind.
     const left = offered.value.some(
       (f) => !ids.has(f.id) && unsaved(now, f.id),
     );
-    if (left && (whole || sent.length === 0))
+    if (left && sent.length === 0)
       notice.value =
         "Nothing was saved: a comment needs a value, and a text cannot be emptied.";
-    else if (sent.length > 0) {
-      if (!(await send(sent))) return;
-    } else if (whole) {
-      notice.value = "Fill at least one field, or skip the turn.";
-      return;
-    } else notice.value = "Nothing to save.";
-    // Only a trace with nothing left unsaved is done: a page may leave it.
+    else if (sent.length > 0) await send(sent);
+    else notice.value = "Nothing to save.";
+    // Only with nothing left unsaved may the page move on.
     if (unsavedCount.value === 0) emit("saved");
   } catch (e) {
     failure.value = await explain(e, sent);
@@ -397,12 +323,7 @@ async function removeValue(): Promise<void> {
     removeOpen.value = false;
   }
 }
-const saving = computed(() => draft.saving);
-/** For a page that has put right what a save failed on: what was typed stays. */
-function clearFailure(): void {
-  failure.value = "";
-}
-defineExpose({ unsavedCount, saving, clearFailure });
+defineExpose({ unsavedCount });
 </script>
 
 <template>
@@ -411,7 +332,7 @@ defineExpose({ unsavedCount, saving, clearFailure });
     :aria-labelledby="`${uid}-title`"
     data-testid="annotation-form"
   >
-    <h2 :id="`${uid}-title`" class="text-sm font-semibold">Your annotation</h2>
+    <h3 :id="`${uid}-title`" class="text-sm font-semibold">{{ title }}</h3>
     <div
       v-if="
         fields.isPending.value ||
@@ -438,11 +359,11 @@ defineExpose({ unsavedCount, saving, clearFailure });
       "
     />
     <p
-      v-else-if="offered.length === 0 && !allowUnchanged"
+      v-else-if="offered.length === 0"
       class="text-sm text-muted-foreground"
       data-testid="annotation-empty"
     >
-      This project has no field to fill.
+      This project has no field to fill here.
       <RouterLink
         :to="evalsSettingsPath(projectId)"
         class="text-primary underline-offset-2 hover:underline"
@@ -653,13 +574,10 @@ defineExpose({ unsavedCount, saving, clearFailure });
           type="submit"
           class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           :aria-disabled="!canSave"
-          :data-testid="handOver ? 'queue-save-next' : 'annotation-save'"
-          >{{ handOver ? "Save and next" : "Save annotation" }}</Button
+          data-testid="annotation-save"
+          >{{ submitLabel }}</Button
         >
-        <slot name="actions" />
-        <span v-if="!handOver" class="text-xs text-muted-foreground"
-          >Ctrl or ⌘ + Enter</span
-        >
+        <span class="text-xs text-muted-foreground">Ctrl or ⌘ + Enter</span>
       </div>
       <p
         v-if="blocked !== undefined"

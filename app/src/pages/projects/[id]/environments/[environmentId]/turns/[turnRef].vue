@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /**
- * A turn by its ref. A turn of a conversation redirects to the conversation with that turn selected
- * (`conversations/:ref?turn=`). A turn with no conversation (a pipeline step's agent run, a lone call)
- * has no list of turns to show, so it keeps this URL and renders the same turn and panel blocks
- * without the list.
+ * A turn by its ref. A turn of a conversation redirects to the conversation: to its Detail tab on that turn,
+ * or to its Chat tab on that answer for `?view=chat` and links to the scores. A turn with no conversation (a
+ * pipeline step's agent run, a lone call) keeps this URL, with the same two tabs.
  */
 import EdgePage from "@/components/app/EdgePage.vue";
 import { computed, watch } from "vue";
 import { useRoute, useRouter, type LocationQueryRaw } from "vue-router";
+import ChatBar from "@/components/chat/ChatBar.vue";
+import ChatScreen from "@/components/chat/ChatScreen.vue";
 import QueryState from "@/components/app/QueryState.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import TurnBlocks from "@/components/views/TurnBlocks.vue";
@@ -27,12 +28,18 @@ const turnRef = String(route.params.turnRef);
 const { data: detail, error, isPending } = useTurnDetail(turnRef);
 const failure = pageFailure(view, error);
 const conversationRef = computed(() => detail.value?.conversationRef ?? null);
+const chat = computed(
+  () => route.query.view === "chat" || route.query.panel === "scores",
+);
 
 /** The query of the new URL: the old `?chain=` link opens the lineage panel on that item. */
 function redirectQuery(): LocationQueryRaw {
-  const { chain, ...rest } = route.query;
+  const { chain, view: _view, panel, ...rest } = route.query;
+  if (chat.value) return { ...rest, answer: turnRef };
   return {
     ...rest,
+    ...(panel === undefined ? {} : { panel }),
+    view: "detail",
     turn: turnRef,
     ...(typeof chain === "string" ? { panel: "lineage", item: chain } : {}),
   };
@@ -51,7 +58,14 @@ watch(
 </script>
 
 <template>
-  <EdgePage workspace>
+  <ChatScreen
+    v-if="chat && detail && conversationRef === null"
+    :source="{ turnRef }"
+    :start-turn="turnRef"
+    :chat-to="{ query: { view: 'chat' } }"
+    :detail-to="() => ({ query: {} })"
+  />
+  <EdgePage v-else workspace>
     <QueryState
       :pending="
         view.pending.value ||
@@ -77,6 +91,15 @@ watch(
         :keys="view.keys.value"
         @check="view.recheck"
       >
+        <ChatBar
+          current="detail"
+          :chat-to="{ query: { view: 'chat' } }"
+          :detail-to="{ query: route.query }"
+          :selection="
+            detail ? () => ({ traceIds: [detail?.traceId ?? ''] }) : null
+          "
+          what="this turn"
+        />
         <TurnBlocks :turn-ref="turnRef" />
       </EnvironmentGate>
     </QueryState>

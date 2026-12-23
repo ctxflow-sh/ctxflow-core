@@ -3,7 +3,7 @@
  * The turn itself and the panel under it, the two blocks of the conversation screen that are not the
  * list of turns. Above: the conversation strip, the turn (its context, tools and answer) and a row
  * of chips with what it read. Below, in a dock that resizes: the multifunction panel with the tabs
- * Timeline, Lineage, Detail and Scores. The selection (`panel`, `item`, `span`) lives in the URL.
+ * Timeline, Lineage and Detail. The selection (`panel`, `item`, `span`) lives in the URL.
  */
 
 import { computed, nextTick, ref, watch } from "vue";
@@ -21,6 +21,7 @@ import { useTurnDetail } from "@/composables/useTurnDetail";
 import { useTurnSelection } from "@/composables/useTurnSelection";
 import { isAbort } from "@/lib/errors";
 import QueryState from "@/components/app/QueryState.vue";
+import SendToQueue from "@/components/queues/SendToQueue.vue";
 import TurnConversationHeader from "@/components/views/TurnConversationHeader.vue";
 import ResizableDock from "@/components/views/ResizableDock.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
@@ -55,7 +56,6 @@ const PANEL_LABELS = {
   timeline: "Timeline",
   lineage: "Lineage",
   detail: "Detail",
-  scores: "Scores",
 } as const;
 
 const view = useEnvironmentView();
@@ -225,6 +225,15 @@ const itemName = computed(() => {
         >
           <ChevronLeft class="size-4" /> Conversations
         </RouterLink>
+        <span class="ml-auto">
+          <SendToQueue
+            :key="turn.traceId"
+            :project-id="view.projectId"
+            :environment-id="view.environmentId"
+            :selection="() => ({ traceIds: [turn?.traceId ?? ''] })"
+            what="this turn"
+          />
+        </span>
       </div>
       <TurnConversationHeader :turn="turn" />
       <slot name="after-header" />
@@ -316,7 +325,6 @@ const itemName = computed(() => {
           ref="dock"
           storage-key="ctxflow.conversation-panel"
           label="Turn details"
-          :tall="selection.panel.value === 'scores'"
         >
           <template #header>
             <TabsList variant="underline" class="h-9" aria-label="Turn details">
@@ -327,17 +335,10 @@ const itemName = computed(() => {
                 :data-testid="`panel-tab-${id}`"
               >
                 {{ label }}
-                <span
-                  v-if="id === 'scores' && turn.scores.length > 0"
-                  class="text-muted-foreground tabular-nums"
-                  >{{ turn.scores.length
-                  }}{{ turn.scoresTruncated ? "+" : "" }}</span
-                >
               </TabsTrigger>
             </TabsList>
           </template>
           <TurnPanel
-            :project-id="view.projectId"
             :environment-id="view.environmentId"
             :turn="turn"
             :calls="calls"

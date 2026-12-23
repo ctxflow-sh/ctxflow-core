@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The scores of one trace, read only: one group per field (and per scored span or document) with its track,
+ * The scores of one trace or one conversation, read only: one group per field (and per scored span or document) with its track,
  * and one row per current score with its value, author, comment and time. A corrected score keeps its
  * earlier values under it.
  */
@@ -31,9 +31,11 @@ import type { EvalsScorePageBody, ScoreBody } from "@/generated/api/types.gen";
 const props = defineProps<{
   projectId: string;
   environmentId: string;
-  traceId: string;
+  /** The trace whose scores are read; not with `conversationRef`. */
+  traceId?: string;
+  conversationRef?: string;
   /** The trace as `getTrace` names it, to name the spans that are scored. */
-  traceRef: string;
+  traceRef?: string;
 }>();
 
 const query = useInfiniteQuery(
@@ -43,7 +45,10 @@ const query = useInfiniteQuery(
       environmentId: props.environmentId,
     };
     const input = {
-      traceId: props.traceId,
+      ...(props.traceId === undefined ? {} : { traceId: props.traceId }),
+      ...(props.conversationRef === undefined
+        ? {}
+        : { conversationRef: props.conversationRef }),
       includeHistory: true,
       limit: 100,
     };
@@ -123,7 +128,7 @@ const spans = useQuery(
     ...getTraceOptions({
       path: {
         environmentId: props.environmentId,
-        traceRef: props.traceRef,
+        traceRef: props.traceRef ?? "",
       },
     }),
     enabled: rows.value.some((r) => r.spanId !== null),
