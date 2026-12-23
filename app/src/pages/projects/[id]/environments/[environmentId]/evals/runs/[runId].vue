@@ -39,7 +39,7 @@ import {
   reasonRows,
   SETTLE_MS,
 } from "@/lib/judges";
-import { projectPath } from "@/lib/nav";
+import { evalsSettingsPath } from "@/lib/evals";
 import {
   cancelEvaluatorRunMutation,
   getEvaluatorRunOptions,
@@ -270,7 +270,6 @@ async function stop(): Promise<void> {
   }
 }
 
-const settings = projectPath(env.projectId, "settings/evals");
 const scoresLink = computed(() =>
   fieldId.value === null
     ? null
@@ -425,7 +424,9 @@ const scoresLink = computed(() =>
             <p class="mt-1">
               {{ stopText(run.stopReason).action }}
               <RouterLink
-                :to="settings"
+                :to="
+                  evalsSettingsPath(env.projectId, stopText(run.stopReason).tab)
+                "
                 class="text-primary underline-offset-4 hover:underline"
                 >Open Evals settings</RouterLink
               >

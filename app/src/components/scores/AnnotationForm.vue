@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAnnotationDraft } from "@/composables/useAnnotationDrafts";
 import { useSession } from "@/composables/useSession";
 import { errorMessage } from "@/lib/errors";
+import { evalsSettingsPath } from "@/lib/evals";
 import { scoreErrorMessage } from "@/lib/scores";
 import {
   createScoreMutation,
@@ -439,7 +440,7 @@ defineExpose({ unsavedCount, saving, clearFailure });
     >
       This project has no field to fill.
       <RouterLink
-        :to="`/projects/${encodeURIComponent(projectId)}/settings/evals`"
+        :to="evalsSettingsPath(projectId)"
         class="text-primary underline-offset-2 hover:underline"
         >See the annotation fields</RouterLink
       >
