@@ -232,3 +232,19 @@ sql:
         <<: *gogen
         package: runs
         out: internal/platform/runs
+  - <<: *module
+    queries: internal/versioncheck/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: versioncheck
+        out: internal/versioncheck
+        overrides:
+          - db_type: "timestamptz"
+            go_type: time.Time
+          - db_type: "timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }

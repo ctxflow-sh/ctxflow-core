@@ -56,6 +56,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/versioncheck"
 )
 
 // shutdownGrace is the whole budget of a stop: from the signal, the HTTP server, the jobs, the background work, the
@@ -102,8 +103,11 @@ func closePool(logger *slog.Logger, pool *db.Pool, clock *stopClock) {
 	}
 }
 
+// devVersion is the version of a build that was given none.
+const devVersion = "0.0.0-dev"
+
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
-var version = "0.0.0-dev"
+var version = devVersion
 
 const usage = `usage: ctxflow <command> [options]
 
@@ -216,6 +220,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	versioncheck.LogStart(logger, st.versions, len(st.license.InstanceAdmins) == 0)
 	if err := upgradeSchema(ctx, logger, os.Getenv, os.Stdout); errors.Is(err, errStoppedInUpgrade) {
 		return nil
 	} else if err != nil {
@@ -261,6 +266,7 @@ type settings struct {
 	accounts auth.AccountsConfig
 	mailer   *mail.Mailer
 	oauth    oauth.Config
+	versions versioncheck.Config
 }
 
 // loadSettings parses the configuration of the modules. serve calls it before it opens the database, so a bad
@@ -292,6 +298,11 @@ func loadSettings(cfg config.Serve, logger *slog.Logger) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("invalid configuration:\n%w", err)
 	}
+
+	st.versions, err = versioncheck.ConfigFromEnv(os.Getenv, version, devVersion)
+	if err != nil {
+		return settings{}, fmt.Errorf("invalid configuration:\n%w", err)
+	}
 	return st, nil
 }
 
@@ -318,14 +329,9 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	license.Register(contract, licenses)
 	runner := jobs.New(pool, logger)
 	trigger := jobclaim.NewTrigger(ctx, pool, runner, bg, logger, cfg.JobsEnabled())
-	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
+	executions, err := newExecutions(ctx, pool, bg, logger, cfg, offline)
 	if err != nil {
 		return nil, err
-	}
-	if !offline { // the offline build has no configuration: it registers no kind
-		if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
-			return nil, err
-		}
 	}
 	activity := func() {
 		trigger.Kick()
@@ -348,6 +354,9 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		return nil, err
 	}
 	authenticator.SetBearerResolver(oauthSvc.ResolveOAuthBearer)
+	if err := registerVersionCheck(contract, pool, runner, st.versions, logger); err != nil {
+		return nil, err
+	}
 	orgs := organizations.NewService(pool, licenses, st.mailer, cfg.BaseURL, logger)
 	organizations.RegisterAuth(contract, orgs, authenticator, logger)
 	organizations.Register(contract, orgs, purger)
@@ -582,6 +591,13 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := oauth.NewService(pool, oauthCfg, oauth.Identity{}, "", nil, logger).RegisterJob(runner); err != nil {
 		return err
 	}
+	versions, err := versioncheck.ConfigFromEnv(os.Getenv, version, devVersion)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	if err := versioncheck.NewService(pool, versions, logger).RegisterJob(runner); err != nil {
+		return err
+	}
 	return sweepNamed(ctx, runner, executions, names)
 }
 
@@ -618,6 +634,24 @@ func registerOAuth(ctx context.Context, contract *api.API, pool *db.Pool, runner
 	}
 	oauth.Register(contract, svc, sessions, logger)
 	return svc, svc.RegisterJob(runner)
+}
+
+// newExecutions builds the runner of the background executions with the kinds of the process. The offline build has no
+// configuration: it registers no kind.
+func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, logger *slog.Logger, cfg config.Serve, offline bool) (*runs.Runner, error) {
+	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
+	if err != nil || offline {
+		return executions, err
+	}
+	_, err = runs.RegisterHistory(executions, cfg.JobsHistoryDays)
+	return executions, err
+}
+
+// registerVersionCheck declares the version check operation and, when the check is on, its job.
+func registerVersionCheck(contract *api.API, pool *db.Pool, runner *jobs.Runner, cfg versioncheck.Config, logger *slog.Logger) error {
+	svc := versioncheck.NewService(pool, cfg, logger)
+	versioncheck.Register(contract, svc)
+	return svc.RegisterJob(runner)
 }
 
 // tenancy is what registerTenancy built and other modules use: the purge service (which also runs the sweep), the

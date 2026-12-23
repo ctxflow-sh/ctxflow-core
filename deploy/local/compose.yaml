@@ -81,6 +81,8 @@ services:
       CTXFLOW_BASE_URL: http://localhost:${CTXFLOW_PORT:-3000}
       CTXFLOW_AUTH_METHODS: password
       CTXFLOW_INSTANCE_ADMINS: ${CTXFLOW_ADMIN_EMAIL:-admin@ctxflow.local}
+      # Daily check for a newer or unsafe version (sends the version and a random id); "off" sends nothing.
+      CTXFLOW_VERSION_CHECK: ${CTXFLOW_VERSION_CHECK:-}
     depends_on:
       bootstrap-roles:
         condition: service_completed_successfully

@@ -1,0 +1,132 @@
+// Package versioncheck asks the license server, at most once a day, whether the running version is outdated,
+// unsupported or affected by a security advisory, and keeps the answer for the instance administrators. It sends the
+// version of the build and a random id of the instance, nothing else. The license server decides: this package never
+// compares versions.
+package versioncheck
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
+)
+
+// JobName is the job that runs the check.
+const JobName = "version:check"
+
+// Service holds the use cases of the version check.
+type Service struct {
+	pool   *db.Pool
+	cfg    Config
+	client client
+	log    *slog.Logger
+}
+
+// NewService returns a Service that works on pool.
+func NewService(pool *db.Pool, cfg Config, log *slog.Logger) *Service {
+	return &Service{pool: pool, cfg: cfg, client: newClient(cfg.ServerURL), log: log}
+}
+
+// RegisterJob adds the check to runner, to run at most once an hour (the turn in the database allows one request a day).
+// A check that is off adds nothing.
+func (s *Service) RegisterJob(runner *jobs.Runner) error {
+	if !s.cfg.Enabled() {
+		return nil
+	}
+	return runner.Register(jobs.Job{Name: JobName, Interval: time.Hour, Run: s.check})
+}
+
+// check asks the license server when a request is due. An answer that cannot be used is logged and keeps the last valid
+// one; only a database failure is returned.
+func (s *Service) check(ctx context.Context) error {
+	pingID, due, err := s.takeTurn(ctx)
+	if err != nil || !due {
+		return err
+	}
+	// The request runs outside any transaction.
+	body, refused := s.client.check(ctx, request{PingID: pingID, Version: s.cfg.Version})
+	if refused != nil {
+		s.log.Info("version_check.failed", "reason", refused.reason)
+		if refused.retryAfter <= 0 {
+			return nil
+		}
+		return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+			return postpone(ctx, tx, pingID, refused.retryAfter)
+		})
+	}
+	a, err := parseAnswer(body)
+	if err != nil {
+		s.log.Info("version_check.failed", "reason", err.Error())
+		return nil
+	}
+	stored, err := json.Marshal(a)
+	if err != nil {
+		return fmt.Errorf("encode the version check answer: %w", err)
+	}
+	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		return saveAnswer(ctx, tx, pingID, s.cfg.Version, stored)
+	})
+}
+
+// takeTurn returns the id to send when a request is due.
+func (s *Service) takeTurn(ctx context.Context) (pingID string, due bool, err error) {
+	fresh, err := newPingID()
+	if err != nil {
+		return "", false, err
+	}
+	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		pingID, due, err = takeTurn(ctx, tx, fresh)
+		return err
+	})
+	return pingID, due, err
+}
+
+func (s *Service) write(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
+	return db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, fn)
+}
+
+// newPingID is 32 random bytes in base64url.
+func newPingID() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("random ping id: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// status is what the instance knows about its version. With no valid answer about the running version checkedAt,
+// latest, outdated and supported are nil and advisories is empty.
+type status struct {
+	enabled        bool
+	currentVersion string
+	checkedAt      *time.Time
+	answer         answer
+}
+
+// status reads the database only.
+func (s *Service) status(ctx context.Context) (status, error) {
+	out := status{enabled: s.cfg.Enabled(), currentVersion: s.cfg.Version}
+	if !out.enabled {
+		return out, nil
+	}
+	var stored state
+	err := db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (err error) {
+		stored, err = readState(ctx, tx)
+		return err
+	})
+	if err != nil || stored.checkedVersion == nil || *stored.checkedVersion != s.cfg.Version {
+		return out, err
+	}
+	if err := json.Unmarshal(stored.answer, &out.answer); err != nil {
+		return status{}, fmt.Errorf("decode the stored version check answer: %w", err)
+	}
+	out.checkedAt = stored.checkedAt
+	return out, nil
+}
