@@ -76,7 +76,6 @@ CREATE TABLE public.evaluator_run_item (
     trace_id text NOT NULL,
     status text DEFAULT 'pending'::text NOT NULL,
     reason text,
-    claimed_until timestamp with time zone,
     attempts integer DEFAULT 0 NOT NULL,
     input_tokens bigint DEFAULT 0 NOT NULL,
     output_tokens bigint DEFAULT 0 NOT NULL,

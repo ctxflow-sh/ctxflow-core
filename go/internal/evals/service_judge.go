@@ -29,8 +29,6 @@ const (
 	callTimeout = 40 * time.Second
 	// judgeStepTimeout bounds a step: the two calls a turn may take, and the writes.
 	judgeStepTimeout = 100 * time.Second
-	// judgeClaimSeconds is how long a turn is reserved: as long as the step is.
-	judgeClaimSeconds = int32((judgeStepTimeout + 10*time.Second) / time.Second)
 )
 
 type judgeStep = runs.StepResult[judgeCursor, struct{}]
@@ -119,7 +117,7 @@ func (j *Judge) prepareStep(ctx context.Context, t runs.Tx, _ judgeInput) (stepJ
 	default:
 		job.connectionID = *run.LlmConnectionID
 	}
-	claimed, err := judgeQueries(tx).ClaimItems(ctx, ClaimItemsParams{RunID: run.ID, Batch: judgeBatch, ClaimSeconds: judgeClaimSeconds})
+	claimed, err := judgeQueries(tx).ClaimItems(ctx, ClaimItemsParams{RunID: run.ID, Batch: judgeBatch})
 	if err != nil {
 		return stepJob{}, fmt.Errorf("claim turns: %w", err)
 	}

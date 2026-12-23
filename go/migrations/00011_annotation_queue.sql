@@ -41,6 +41,9 @@ CREATE TABLE public.annotation_queue_item (
     CONSTRAINT annotation_queue_item_queue_fk FOREIGN KEY (tenant_id, project_id, environment_id, queue_id) REFERENCES public.annotation_queue(tenant_id, project_id, environment_id, id) ON DELETE CASCADE
 );
 
+-- The turns of traces in any queue of an environment: what goes with a trace.
+CREATE INDEX annotation_queue_item_trace_idx ON public.annotation_queue_item USING btree (tenant_id, project_id, environment_id, trace_id);
+
 ALTER TABLE ONLY public.annotation_queue FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.annotation_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY public.annotation_queue_item FORCE ROW LEVEL SECURITY;

@@ -61,8 +61,11 @@ CREATE UNIQUE INDEX score_current_uq ON public.score USING btree (tenant_id, pro
 -- The current scores of one field over time.
 CREATE INDEX score_config_created_idx ON public.score USING btree (tenant_id, project_id, environment_id, config_id, created_at) INCLUDE (value_num, source, trace_id) WHERE (superseded_at IS NULL);
 
--- The free text still stored, oldest first.
-CREATE INDEX score_text_created_idx ON public.score USING btree (created_at) WHERE ((comment IS NOT NULL) OR (value_text IS NOT NULL));
+-- Every version of the scores of a trace, the replaced ones included: what goes with the trace.
+CREATE INDEX score_trace_idx ON public.score USING btree (tenant_id, project_id, environment_id, trace_id, created_at);
+
+-- The free text a project still stores, oldest first.
+CREATE INDEX score_text_created_idx ON public.score USING btree (tenant_id, project_id, created_at) WHERE ((comment IS NOT NULL) OR (value_text IS NOT NULL));
 
 ALTER TABLE ONLY public.score_config FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.score_config ENABLE ROW LEVEL SECURITY;

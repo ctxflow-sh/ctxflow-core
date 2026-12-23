@@ -35,18 +35,17 @@ func (q *Queries) CancelRun(ctx context.Context, arg CancelRunParams) error {
 
 const claimItems = `-- name: ClaimItems :many
 UPDATE evaluator_run_item i
-SET status = 'claimed', claimed_until = now() + make_interval(secs => $1::int), attempts = i.attempts + 1
-WHERE i.run_id = $2 AND i.trace_id IN (
+SET status = 'claimed', attempts = i.attempts + 1
+WHERE i.run_id = $1 AND i.trace_id IN (
   SELECT p.trace_id FROM evaluator_run_item p
-  WHERE p.run_id = $2 AND p.status IN ('pending', 'claimed')
-  ORDER BY p.trace_id LIMIT $3::int)
+  WHERE p.run_id = $1 AND p.status IN ('pending', 'claimed')
+  ORDER BY p.trace_id LIMIT $2::int)
 RETURNING i.trace_id, i.attempts, coalesce(i.reason, '')::text AS reason
 `
 
 type ClaimItemsParams struct {
-	ClaimSeconds int32
-	RunID        string
-	Batch        int32
+	RunID string
+	Batch int32
 }
 
 type ClaimItemsRow struct {
@@ -57,7 +56,7 @@ type ClaimItemsRow struct {
 
 // Reserves the next turns of a run, the ones an interrupted step had reserved included.
 func (q *Queries) ClaimItems(ctx context.Context, arg ClaimItemsParams) ([]ClaimItemsRow, error) {
-	rows, err := q.db.Query(ctx, claimItems, arg.ClaimSeconds, arg.RunID, arg.Batch)
+	rows, err := q.db.Query(ctx, claimItems, arg.RunID, arg.Batch)
 	if err != nil {
 		return nil, err
 	}
@@ -941,7 +940,7 @@ func (q *Queries) ShareConnectionURL(ctx context.Context, arg ShareConnectionURL
 
 const storeItem = `-- name: StoreItem :exec
 UPDATE evaluator_run_item
-SET status = $1, reason = $2, claimed_until = NULL, attempts = attempts - $3,
+SET status = $1, reason = $2, attempts = attempts - $3,
     input_tokens = input_tokens + $4, output_tokens = output_tokens + $5
 WHERE run_id = $6 AND trace_id = $7
 `

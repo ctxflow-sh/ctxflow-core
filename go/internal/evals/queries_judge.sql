@@ -178,7 +178,7 @@ LIMIT 1;
 -- name: ClaimItems :many
 -- Reserves the next turns of a run, the ones an interrupted step had reserved included.
 UPDATE evaluator_run_item i
-SET status = 'claimed', claimed_until = now() + make_interval(secs => @claim_seconds::int), attempts = i.attempts + 1
+SET status = 'claimed', attempts = i.attempts + 1
 WHERE i.run_id = @run_id AND i.trace_id IN (
   SELECT p.trace_id FROM evaluator_run_item p
   WHERE p.run_id = @run_id AND p.status IN ('pending', 'claimed')
@@ -187,7 +187,7 @@ RETURNING i.trace_id, i.attempts, coalesce(i.reason, '')::text AS reason;
 
 -- name: StoreItem :exec
 UPDATE evaluator_run_item
-SET status = @status, reason = sqlc.narg('reason'), claimed_until = NULL, attempts = attempts - @untried,
+SET status = @status, reason = sqlc.narg('reason'), attempts = attempts - @untried,
     input_tokens = input_tokens + @input_tokens, output_tokens = output_tokens + @output_tokens
 WHERE run_id = @run_id AND trace_id = @trace_id;
 

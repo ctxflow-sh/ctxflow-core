@@ -132,10 +132,9 @@ WITH batch AS (
                        WHERE a.tenant_id = @tenant_id AND a.project_id = @project_id
                          AND a.environment_id = @environment_id AND a.trace_id = b.trace_id AND a.seq > @up_to::bigint)
 ), dequeued AS (
-    DELETE FROM annotation_queue_item i USING annotation_queue q, gone g
-    WHERE q.tenant_id = @tenant_id AND q.project_id = @project_id AND q.environment_id = @environment_id
-      AND i.tenant_id = q.tenant_id AND i.project_id = q.project_id AND i.environment_id = q.environment_id
-      AND i.queue_id = q.id AND i.trace_id = g.trace_id
+    DELETE FROM annotation_queue_item i USING gone g
+    WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_id = @environment_id
+      AND i.trace_id = g.trace_id
 )
 DELETE FROM score s USING gone g
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
