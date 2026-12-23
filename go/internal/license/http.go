@@ -36,10 +36,8 @@ type StatusBody struct {
 	ClockSkewSeconds *int32 `json:"clockSkewSeconds" nullable:"true"`
 	ClockSkewWarning bool   `json:"clockSkewWarning"`
 	// KeyFromEnv is true when CTXFLOW_LICENSE_KEY is set: the key comes from the environment (the value is never sent).
-	KeyFromEnv bool `json:"keyFromEnv"`
-	// PurchaseURL is the account page of the license server for this instance (and the active organization, when
-	// there is one), to buy or manage a plan; null before the instance has an id.
-	PurchaseURL *string `json:"purchaseUrl" nullable:"true"`
+	KeyFromEnv  bool    `json:"keyFromEnv"`
+	PurchaseURL *string `json:"purchaseUrl" nullable:"true" doc:"Account page of the license server for this instance, to buy or manage a plan. GET /license adds the active organization (org_id); activate, cert and renew answer without it. Null before the instance has an id."`
 }
 
 // adminStatusBody is the full status an instance admin gets.
@@ -137,7 +135,7 @@ func registerStatus(a *api.API, svc *Service) {
 		Description: "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an " +
 			"instance admin). An admin also gets `purchaseUrl`, the account page of the license server for this instance and the active organization. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
-	}, guard.OptionalTenant(), func(ctx context.Context, s guard.SessionTenant, _ *struct{}) (*statusResponse, error) {
+	}, guard.SessionWithOrganization(), func(ctx context.Context, s guard.SessionTenant, _ *struct{}) (*statusResponse, error) {
 		u := s.User
 		status, err := svc.LicenseStatus(ctx)
 		if err != nil {

@@ -121,10 +121,8 @@ type entitlementsBody struct {
 	License api.Nullable[entitlementLicenseBody] `json:"license"`
 	// LicenseSource says whether a license source is configured (a license key or server URL in the environment, or a
 	// cert of the instance or of this organization): the UI shows the license page and the plan only then.
-	LicenseSource bool `json:"licenseSource"`
-	// PurchaseURL is the account page of the license server for this instance and organization, to upgrade or manage
-	// the plan. Only the owner of the organization gets it: null for any other member, and before the instance has an id.
-	PurchaseURL *string `json:"purchaseUrl" nullable:"true"`
+	LicenseSource bool    `json:"licenseSource"`
+	PurchaseURL   *string `json:"purchaseUrl" nullable:"true" doc:"Account page of the license server for this instance and the active organization, to upgrade or manage the plan. Null for anyone who is not the owner of the active organization, and before the instance has an id."`
 }
 
 type entitlementsOutput struct{ Body entitlementsBody }

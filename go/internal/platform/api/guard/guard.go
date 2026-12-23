@@ -8,6 +8,7 @@ package guard
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 
@@ -97,6 +98,31 @@ func Session() Guard[SessionUser] {
 		kind:  KindSession,
 		errs:  []apierr.Code{apierr.Unauthorized},
 		check: func(a Authenticator, c Call) (SessionUser, error) { return a.Session(c.Request) },
+	}
+}
+
+// SessionWithOrganization requires a signed-in user, like Session, and also gives the active organization of an
+// instance administrator. It never refuses for the organization: a session with none, or with one the user no longer
+// belongs to, gets an empty TenantID. Other users always get an empty TenantID.
+func SessionWithOrganization() Guard[SessionTenant] {
+	return Guard[SessionTenant]{
+		kind: KindSession,
+		errs: []apierr.Code{apierr.Unauthorized},
+		check: func(a Authenticator, c Call) (SessionTenant, error) {
+			user, err := a.Session(c.Request)
+			if err != nil {
+				return SessionTenant{}, err
+			}
+			if _, err := a.InstanceAdmin(c.Request); err != nil {
+				return SessionTenant{User: user}, nil
+			}
+			st, err := a.SessionTenant(c.Request)
+			var refusal *apierr.Error
+			if errors.As(err, &refusal) && (refusal.Code == apierr.Forbidden || refusal.Code == apierr.NoActiveOrganization) {
+				return SessionTenant{User: user}, nil
+			}
+			return st, err
+		},
 	}
 }
 

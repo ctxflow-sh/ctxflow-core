@@ -10882,6 +10882,7 @@
             "type": "string"
           },
           "purchaseUrl": {
+            "description": "Account page of the license server for this instance and the active organization, to upgrade or manage the plan. Null for anyone who is not the owner of the active organization, and before the instance has an id.",
             "type": [
               "string",
               "null"
@@ -11780,6 +11781,7 @@
             ]
           },
           "purchaseUrl": {
+            "description": "Account page of the license server for this instance, to buy or manage a plan. GET /license adds the active organization (org_id); activate, cert and renew answer without it. Null before the instance has an id.",
             "type": [
               "string",
               "null"
@@ -12119,6 +12121,7 @@
             ]
           },
           "purchaseUrl": {
+            "description": "Account page of the license server for this instance, to buy or manage a plan. GET /license adds the active organization (org_id); activate, cert and renew answer without it. Null before the instance has an id.",
             "type": [
               "string",
               "null"
@@ -29141,40 +29144,6 @@
               }
             },
             "description": "401"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "403"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NoActiveOrganizationError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "409"
           }
         },
         "summary": "License status of the instance",
@@ -29183,11 +29152,9 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "FORBIDDEN",
-          "NO_ACTIVE_ORGANIZATION",
           "UNAUTHORIZED"
         ],
-        "x-guard": "session-tenant",
+        "x-guard": "session",
         "x-status": "done"
       }
     },
