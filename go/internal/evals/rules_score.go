@@ -52,6 +52,8 @@ const (
 	conversationNotFound       = "Conversation not found"
 	conversationHeldMessage    = "This conversation cannot be scored: an end user who took part in it has a pending erasure. " +
 		"Its scores are hidden until the erasure is cancelled, and are deleted when it closes."
+	erasureStartedMessage = "No conversation of this environment can be scored while an end-user erasure is being carried out. " +
+		"Try again when it has closed."
 	oneTargetMessage  = "give exactly one of traceId and conversationRef"
 	unstorableMessage = "must be valid UTF-8 text without U+0000"
 )

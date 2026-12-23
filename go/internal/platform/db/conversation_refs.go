@@ -27,15 +27,15 @@ var conversationKeys = func() []string {
 }()
 
 // The conversation key of every span event of some traces, as the projection takes it: the first of the keys that has a
-// value, which names a conversation when it is a text. Each trace probes evidence_event_chain_trace_seq_idx.
+// value, which names a conversation when it is a text. Each trace must probe evidence_event_chain_trace_seq_idx.
 const conversationValuesSelect = `select distinct k.value
 from %s
 cross join lateral (
-    -- offset 0 keeps the traces as the outer side: statistics taken during a large erasure must not turn the read with no
-    -- trace into a scan of the ledger.
+    -- offset 0 keeps the traces as the outer side. The order makes the planner take the index of the trace: with many
+    -- tenants an environment looks tiny to it, and it would else scan the whole environment once for each trace.
     select e.payload from evidence_event e
     where e.tenant_id = $1 and e.project_id = $2 and e.environment_id = $3 and e.trace_id = h.trace_id and e.kind = 'span'
-    offset 0) as e
+    order by e.trace_id, e.seq offset 0) as e
 cross join lateral (
     select a.item -> 'value' ->> 'stringValue' as value
     from jsonb_array_elements(e.payload -> 'span' -> 'attributes') as a(item)
@@ -48,6 +48,12 @@ where k.value is not null`
 // during a large erasure, that read would cost the compilation of a big plan even with no trace left.
 const pendingTracesSQL = `select exists (select 1 from end_user_erasure_trace h
     where h.tenant_id = $1 and h.project_id = $2 and h.environment_id = $3)`
+
+// A request is marked "scanned" by the transaction of its first step.
+const startedErasureSQL = `select exists (select 1 from end_user_erasure x
+    join end_user_erasure_trace h on h.erasure_id = x.id
+    where x.tenant_id = $1 and x.project_id = $2 and x.status = 'pending' and x.counts ? 'scanned'
+      and h.environment_id = $3)`
 
 var (
 	conversationsOfTracesSQL = fmt.Sprintf(conversationValuesSelect, `unnest($5::text[]) as h(trace_id)`)
@@ -75,6 +81,17 @@ func PendingConversations(ctx context.Context, tx TenantTx, env Environment) ([]
 	}
 	return conversationRefs(ctx, tx, env, conversationsPendingSQL,
 		env.TenantID, env.ProjectID, env.EnvironmentID, conversationKeys)
+}
+
+// ErasureStarted says whether a pending erasure with traces in the environment has begun to delete. From then on the
+// ledger no longer tells every conversation of its user. The transaction is in the project.
+func ErasureStarted(ctx context.Context, tx TenantTx, env Environment) (bool, error) {
+	var started bool
+	err := Q(tx).QueryRow(ctx, startedErasureSQL, env.TenantID, env.ProjectID, env.EnvironmentID).Scan(&started)
+	if err != nil {
+		return false, fmt.Errorf("db: started erasure: %w", err)
+	}
+	return started, nil
 }
 
 func conversationRefs(ctx context.Context, tx TenantTx, env Environment, sql string, args ...any) ([]string, error) {

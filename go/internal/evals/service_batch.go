@@ -169,23 +169,39 @@ func unwritable(ctx context.Context, tx db.TenantTx, env db.Environment, entries
 	if len(refs) == 0 {
 		return hidden, nil, nil
 	}
+	missing, err = unscorableConversations(ctx, tx, env, refs)
+	return hidden, missing, err
+}
+
+// unscorableConversations returns the refs among refs of the conversations with no turn to show. It refuses the write
+// when a pending erasure holds one of the others.
+func unscorableConversations(ctx context.Context, tx db.TenantTx, env db.Environment, refs []string) ([]string, error) {
 	if err := holdProject(ctx, tx, env); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	visible, err := visibleRefs(ctx, tx, env, refs)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	held, err := heldConversations(ctx, tx, env)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	// A score of such a conversation would be hidden at once and deleted when the erasure closes.
 	if slices.ContainsFunc(visible, func(ref string) bool { return slices.Contains(held, ref) }) {
-		return nil, nil, apierr.NewConflict(conversationHeldMessage)
+		return nil, apierr.NewConflict(conversationHeldMessage)
 	}
-	missing = slices.DeleteFunc(refs, func(ref string) bool { return slices.Contains(visible, ref) })
-	return hidden, missing, nil
+	// Asked after the read above: a step that commits in between is seen here.
+	if len(visible) > 0 {
+		started, err := erasureStarted(ctx, tx, env)
+		if err != nil {
+			return nil, err
+		}
+		if started {
+			return nil, apierr.NewConflict(erasureStartedMessage)
+		}
+	}
+	return slices.DeleteFunc(refs, func(ref string) bool { return slices.Contains(visible, ref) }), nil
 }
 
 // check resolves the field of the entry at position i and checks its value. A refusal of the entry is kept in the
