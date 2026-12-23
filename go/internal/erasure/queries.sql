@@ -51,8 +51,14 @@ SELECT erasure_id::text AS erasure_id, environment_id::text AS environment_id
 FROM ctxflow_erasure_request(@tenant_id::text, @project_id::text, @user_ref::text, @requested_by::text);
 
 -- name: ListErasureTraces :many
--- The traces of an erasure, per environment.
-SELECT environment_id, trace_id FROM end_user_erasure_trace WHERE erasure_id = @erasure_id;
+-- The traces of a request, per environment. with_arrivals adds the traces of its user that arrived since and that the
+-- next step will list.
+SELECT t.environment_id, t.trace_id FROM end_user_erasure_trace t
+WHERE t.erasure_id = @erasure_id
+UNION
+SELECT u.environment_id, u.trace_id FROM end_user_erasure x
+JOIN end_user_trace u ON u.tenant_id = x.tenant_id AND u.project_id = x.project_id AND u.user_ref = x.user_ref
+WHERE @with_arrivals::boolean AND x.id = @erasure_id;
 
 -- name: CancelErasure :many
 -- ctxflow_erasure_cancel: cancels the pending erasure. One row per environment it covered.
@@ -77,15 +83,16 @@ SELECT ctxflow_erasure_finish(@id::text, @conversation_scores::bigint)::boolean 
 -- taken before any row lock, and blocks neither the ingest nor the writers of scores.
 SELECT pg_advisory_xact_lock(hashtextextended('ctxflow:erasure:' || @project_id::text, 0));
 
--- name: ListEndedConversations :many
--- The scored conversations of the environments that have no span left.
+-- name: ListScoredConversations :many
+-- The scored conversations of the environments; only_ended keeps the ones that have no span left.
 WITH scored AS (
     SELECT DISTINCT c.environment_id, c.conversation_ref FROM score c
     WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = ANY(@environment_ids::text[])
       AND c.conversation_ref IS NOT NULL
 )
 SELECT d.environment_id, d.conversation_ref::text AS conversation_ref FROM scored d
-WHERE NOT EXISTS (SELECT 1 FROM span p
+WHERE NOT @only_ended::boolean
+   OR NOT EXISTS (SELECT 1 FROM span p
                    WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
                      AND p.environment_id = d.environment_id AND p.conversation_ref = d.conversation_ref);
 
@@ -100,7 +107,7 @@ WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.status = 'pe
 ORDER BY t.trace_id;
 
 -- name: DeleteConversationScores :execrows
--- The condition of ListEndedConversations is repeated: a turn can have arrived since the list was read. A score is only
+-- The only_ended condition of ListScoredConversations is repeated: a turn can have arrived since the list was read. A score is only
 -- written for a conversation with a committed span, so every score this statement sees has its turn in sight of it.
 DELETE FROM score s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
@@ -108,20 +115,6 @@ WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_
   AND NOT EXISTS (SELECT 1 FROM span p
                    WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
                      AND p.environment_id = @environment_id AND p.conversation_ref = s.conversation_ref);
-
--- name: ListUserTraces :many
--- The traces of the user of a request: the ones it lists and the ones that arrived since and the next step will list.
-SELECT t.environment_id, t.trace_id FROM end_user_erasure_trace t
-WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.erasure_id = @erasure_id
-UNION
-SELECT u.environment_id, u.trace_id FROM end_user_erasure x
-JOIN end_user_trace u ON u.tenant_id = x.tenant_id AND u.project_id = x.project_id AND u.user_ref = x.user_ref
-WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.id = @erasure_id;
-
--- name: ListScoredConversations :many
-SELECT DISTINCT c.environment_id, c.conversation_ref::text AS conversation_ref FROM score c
-WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = ANY(@environment_ids::text[])
-  AND c.conversation_ref IS NOT NULL;
 
 -- name: DeleteScoresOfUserConversations :execrows
 -- Every version of every score of conversations the erased user took part in, whoever else did.

@@ -102,3 +102,13 @@ func First[T any](s []T, err error) (T, error) {
 	}
 	return s[0], nil
 }
+
+// Group collects the values of the rows under their keys, in the order of the rows.
+func Group[T any, K comparable, V any](rows []T, pair func(T) (K, V)) map[K][]V {
+	out := map[K][]V{}
+	for _, r := range rows {
+		k, v := pair(r)
+		out[k] = append(out[k], v)
+	}
+	return out
+}

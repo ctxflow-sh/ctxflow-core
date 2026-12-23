@@ -202,7 +202,7 @@ func (s *Service) Cancel(ctx context.Context, scope Scope, userID, cancelledBy s
 		var traces map[string][]string
 		if pending != nil {
 			// Read before the cancel forgets them.
-			if traces, err = readErasureTraces(ctx, tx, pending.id); err != nil {
+			if traces, err = readErasureTraces(ctx, tx, pending.id, false); err != nil {
 				return err
 			}
 		}
@@ -234,7 +234,7 @@ func (s *Service) restore(ctx context.Context, tx db.TenantTx, scope Scope, envi
 // and its closing deletes and counts them. The spans of those turns are gone, so they are read from the ledger.
 // closingID is the request being closed, "" for none. The transaction holds the lock of the erasures.
 func (s *Service) deleteEndedScores(ctx context.Context, tx db.TenantTx, scope Scope, environments []string, closingID string) (int64, error) {
-	ended, err := readEndedConversations(ctx, tx, scope, environments)
+	ended, err := readScoredConversations(ctx, tx, scope, environments, true)
 	if err != nil {
 		return 0, err
 	}
@@ -274,11 +274,11 @@ func (s *Service) inSweep(ctx context.Context, pending due, fn func(context.Cont
 // userConversations returns, by environment, the scored conversations that the user of the request took part in. The
 // request took their spans away, so they are read from the ledger, before a step blanks its events. Nothing keeps them.
 func (s *Service) userConversations(ctx context.Context, tx db.TenantTx, scope Scope, id string) (map[string][]string, error) {
-	traces, err := readUserTraces(ctx, tx, scope, id)
+	traces, err := readErasureTraces(ctx, tx, id, true)
 	if err != nil {
 		return nil, err
 	}
-	scored, err := readScoredConversations(ctx, tx, scope, slices.Sorted(maps.Keys(traces)))
+	scored, err := readScoredConversations(ctx, tx, scope, slices.Sorted(maps.Keys(traces)), false)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +319,7 @@ func (s *Service) firstStep(ctx context.Context, pending due) (rows int64, compl
 // close closes an erasure whose steps are over, and in the same transaction deletes the scores of the conversations
 // left with no turn. False when a span arrived since the last step.
 func (s *Service) close(ctx context.Context, tx db.TenantTx, scope Scope, id string) (bool, error) {
-	traces, err := readErasureTraces(ctx, tx, id)
+	traces, err := readErasureTraces(ctx, tx, id, false)
 	if err != nil {
 		return false, err
 	}
