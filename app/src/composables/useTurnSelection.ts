@@ -2,7 +2,7 @@ import { computed } from "vue";
 import { useRoute, useRouter, type LocationQueryRaw } from "vue-router";
 
 /** The tabs of the panel under a turn. */
-const TURN_PANELS = ["timeline", "lineage", "detail"] as const;
+const TURN_PANELS = ["timeline", "lineage", "detail", "scores"] as const;
 export type TurnPanelName = (typeof TURN_PANELS)[number];
 
 /** The item of a lineage selection: the tool call that delivered it and its rank. */
