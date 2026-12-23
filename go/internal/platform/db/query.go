@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -50,6 +51,43 @@ func (q scoped) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 	}
 	return q.s.x.QueryRow(ctx, sql, args...)
 }
+
+// Each is Q for a :many statement whose result is too large to collect: pass it to the generated New and call the
+// method. Every row goes to row, in order, as it arrives, and the method returns none. row scans the columns of the
+// statement in their order; its error ends the read and is the error of the method. The statement stays the sqlc one: no
+// SQL text reaches the caller. No other statement can run in the transaction until the method returns.
+func Each(h Handle, row func(scan func(dest ...any) error) error) Queryer {
+	return each{scoped{h.scope()}, row}
+}
+
+type each struct {
+	scoped
+	row func(scan func(dest ...any) error) error
+}
+
+func (e each) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	rows, err := e.scoped.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return &drainedRows{Rows: rows, row: e.row}, nil
+}
+
+// drainedRows gives every row away on the first Next, so that the caller of the statement collects nothing.
+type drainedRows struct {
+	pgx.Rows
+	row func(scan func(dest ...any) error) error
+	err error
+}
+
+func (r *drainedRows) Next() bool {
+	for r.err == nil && r.Rows.Next() {
+		r.err = r.row(r.Scan)
+	}
+	return false
+}
+
+func (r *drainedRows) Err() error { return cmp.Or(r.err, r.Rows.Err()) }
 
 // noConnRows hides the *pgx.Conn that pgx.Rows would hand out.
 type noConnRows struct{ pgx.Rows }

@@ -20,5 +20,5 @@ export const HEALTH_FIGURE_LABEL = {
   "failed-tools": "Failed tools",
   "failed-retrievals": "Failed retrieval calls",
   "context-delivered": "Items per turn",
-  "index-lag": "Index lag",
+  "index-lag": "Lag from source change",
 } as const;

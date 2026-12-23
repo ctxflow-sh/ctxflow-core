@@ -44,16 +44,47 @@ func trimKeys(list []KeyValue, tally *Tally, dropKeys map[string]struct{}) trimm
 	return trimmed{kept: kept, dropped: len(list) - len(kept)}
 }
 
-// capCount keeps the first attributesPerList attributes. It runs after the content check, the text split and the
-// semantic conventions, so content past the cap is still refused (or stored as text) and every known value checked.
+// isIndexedKey is true for a key with a numeric segment (`retrieval.documents.3.document.id`): one member of a list that
+// a client writes as an attribute per member.
+func isIndexedKey(key string) bool {
+	for segment := range strings.SplitSeq(key, ".") {
+		if segment != "" && strings.Trim(segment, "0123456789") == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// capCount keeps attributesPerList attributes: the first ones that are no member of a list, then the first members, in
+// the order received. So a long list never takes the place of what says the kind of the span. It runs after the content
+// check, the text split and the semantic conventions, so content past the cap is still refused (or stored as text) and
+// every known value checked.
 func capCount(list []KeyValue, tally *Tally) trimmed {
 	if len(list) <= attributesPerList {
 		return trimmed{kept: list}
 	}
-	for _, a := range list[attributesPerList:] {
-		tally.Add(ReasonOverLimit, a.Key, 1)
+	single := 0
+	for _, a := range list {
+		if !isIndexedKey(a.Key) {
+			single++
+		}
 	}
-	return trimmed{kept: list[:attributesPerList], dropped: len(list) - attributesPerList}
+	single = min(single, attributesPerList)
+	members := attributesPerList - single
+	kept := make([]KeyValue, 0, attributesPerList)
+	for _, a := range list {
+		room := &single
+		if isIndexedKey(a.Key) {
+			room = &members
+		}
+		if *room == 0 {
+			tally.Add(ReasonOverLimit, a.Key, 1)
+			continue
+		}
+		*room--
+		kept = append(kept, a)
+	}
+	return trimmed{kept: kept, dropped: len(list) - len(kept)}
 }
 
 // fits is true when no string of v is over valueChars and no list over listItems.

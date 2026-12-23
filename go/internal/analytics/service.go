@@ -2,23 +2,26 @@ package analytics
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // Service holds the reads of the analytics module. Every read runs in one read-only snapshot of one environment.
 type Service struct {
-	pool *db.Pool
-	now  func() time.Time
+	pool   *db.Pool
+	scores scoring.Reader
+	now    func() time.Time
 }
 
 // NewService returns a Service that reads through pool.
-func NewService(pool *db.Pool) *Service {
-	return &Service{pool: pool, now: time.Now}
+func NewService(pool *db.Pool, scores scoring.Reader) *Service {
+	return &Service{pool: pool, scores: scores, now: time.Now}
 }
 
 // Range is the window of a view: `from` inclusive, `to` exclusive.
@@ -53,23 +56,23 @@ func invalidCursor() error {
 }
 
 // IndexHealth is the health of the index of the environment: declared-source coverage of the live chunks, ID stability, changes
-// per day and lag from the source, over `r`.
+// per day and the index lag, over `r`.
 func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environmentID string, r Range) (out IndexHealth, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
+		if err := tx.SetLocal(ctx, db.JIT(false), db.WorkMem(64)); err != nil {
 			return err
 		}
-		pipeline, err := loadPipelineWins(ctx, tx, env)
+		present, parses, err := documentSignalsOf(ctx, tx, env)
 		if err != nil {
 			return err
 		}
-		present, err := documentSignalsOf(ctx, tx, env)
+		lag, err := readIndexLag(ctx, tx, env, present, parses, r)
 		if err != nil {
 			return err
 		}
 		out = IndexHealth{
 			EnvironmentID: env.EnvironmentID, AsOf: wire.ISO(r.To), Range: windowRange(&r.From, &r.To, r.Defaulted),
-			IDStability: idStabilityFigure(), Lag: lagFigure(present, pipeline),
+			Lag: lag,
 		}
 		if noIndex := missingWhy([]Signal{SignalIndexWrites}, present); noIndex != nil {
 			out.Coverage = CoverageSection{Indexes: []IndexCoverage{}, Total: na[Ratio](*noIndex)}
@@ -88,22 +91,49 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 			return err
 		}
 		out.Daily = dailyFigure(daily, from, to, capped)
+		comparisons, err := loadIDComparisons(ctx, tx, env, r.From, r.To)
+		if err != nil {
+			return err
+		}
+		out.IDStability = idStabilityFigure(comparisons)
 		return nil
 	})
 	return out, err
 }
 
-// documentSignalsOf reads the signals as the document views see them.
-func documentSignalsOf(ctx context.Context, tx db.TenantTx, env db.Environment) (map[Signal]bool, error) {
-	present, err := loadSignals(ctx, tx, env)
+// readIndexLag is the index lag of the range over the snapshot of tx.
+func readIndexLag(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, parses bool, r Range) (Figure[IndexLag], error) {
+	if !present[SignalIndexWrites] {
+		// The signal needs chunk ids; an upsert that names its source is a write without them.
+		named, err := loadHasNamedUpsert(ctx, tx, env)
+		if err != nil {
+			return Figure[IndexLag]{}, err
+		}
+		present = maps.Clone(present)
+		present[SignalIndexWrites] = named
+	}
+	if why := lagBlocked(present, parses); why != nil {
+		return na[IndexLag](*why), nil
+	}
+	in, err := loadIndexLag(ctx, tx, env, r.From, r.To)
 	if err != nil {
-		return nil, err
+		return Figure[IndexLag]{}, err
+	}
+	return indexLagFigure(in), nil
+}
+
+// documentSignalsOf reads the signals as the document views see them; parses says whether a parse names a source and
+// a version.
+func documentSignalsOf(ctx context.Context, tx db.TenantTx, env db.Environment) (present map[Signal]bool, parses bool, err error) {
+	arms, err := loadSignalArms(ctx, tx, env)
+	if err != nil {
+		return nil, false, err
 	}
 	hasDocument, hasRecord, err := loadEventKinds(ctx, tx, env)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return documentSignals(present, hasDocument, hasRecord), nil
+	return documentSignals(arms.present(), hasDocument, hasRecord), arms.SourceReadsParse, nil
 }
 
 // SourceFreshness is the freshness of the sources: the totals over every source and one page of rows. The cursor
@@ -129,7 +159,7 @@ func (s *Service) SourceFreshness(ctx context.Context, c tenant.Context, environ
 
 // readSources is the totals and the page of source rows over the snapshot of tx.
 func readSources(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, p Page, cursor *offsetCursor) (SourceFreshness, error) {
-	present, err := documentSignalsOf(ctx, tx, env)
+	present, _, err := documentSignalsOf(ctx, tx, env)
 	if err != nil {
 		return SourceFreshness{}, err
 	}
@@ -251,8 +281,10 @@ func deliveredIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Rang
 	if err != nil {
 		return out, err
 	}
-	if m := missing([]Signal{SignalRetrievalIDs}, present); len(m) > 0 {
-		out.Result = unavailable[DeliveredContent](missingSignalsReason(m), new(missingSignalsUnlockedBy(m)), firstGuidePath(m))
+	needs := []Signal{SignalRetrievalIDs}
+	if why := unavailableWithout(needs, present); why != nil {
+		why.docsPath = firstGuidePath(needs)
+		out.Result = na[DeliveredContent](*why)
 		return out, nil
 	}
 	totals, docs, err := loadDelivered(ctx, tx, env, r.From, r.To)

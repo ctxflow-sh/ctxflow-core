@@ -7,6 +7,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
@@ -29,6 +30,7 @@ type ContextItemView struct {
 	Version        *VersionFacts
 	SourceTitle    *string
 	Lineage        ItemLineage
+	Delivery       itemDelivery
 }
 
 // ToolCallView is a tool call of the turn with its items and its activity.
@@ -63,6 +65,14 @@ type TurnDetail struct {
 	ModelTransport  []ModelTransport
 	Omissions       []Omission
 	Unavailable     []UnavailableOmissionKind
+	Scores          scoring.List
+	Selections      []SelectionView
+	// Delivered are the delivered items of a turn with selection steps. RetrievedItems and DeliveredItems count the
+	// distinct items of the turn; RetrievedComplete is false when the first may fall short.
+	Delivered         cappedList[ContextItemView]
+	RetrievedItems    int
+	DeliveredItems    int
+	RetrievedComplete bool
 }
 
 // ReadTurn is one turn with its tool calls and the items they returned; NOT_FOUND when the environment has no such turn.
@@ -75,7 +85,10 @@ func (s *Service) ReadTurn(ctx context.Context, c tenant.Context, environmentID,
 		if view == nil {
 			return apierr.New(apierr.NotFound, "Turn not found")
 		}
-		out, err = readTurnDetail(ctx, tx, env, *view)
+		if out, err = readTurnDetail(ctx, tx, env, *view); err != nil {
+			return err
+		}
+		out.Scores, err = s.scores.TraceScores(ctx, tx, env, view.TraceID)
 		return err
 	})
 	return out, err
@@ -103,6 +116,10 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	if err != nil {
 		return TurnDetail{}, err
 	}
+	delivery, err := loadDelivery(ctx, tx, env, in, calls, items)
+	if err != nil {
+		return TurnDetail{}, err
+	}
 	omissions, err := omissionsOfTurns(ctx, tx, env, newRetrievesMemo(), []TurnView{view}, kinds)
 	if err != nil {
 		return TurnDetail{}, err
@@ -115,13 +132,13 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	views, err := itemViews(ctx, tx, env, view, read.Calls, items)
+	views, err := turnItemViews(ctx, tx, env, view, read.Calls, items, delivery)
 	if err != nil {
 		return TurnDetail{}, err
 	}
 	toolCalls := make([]ToolCallView, len(read.Calls))
 	for i, c := range read.Calls {
-		shown := views[c.ID]
+		shown := views.byCall[c.ID]
 		if shown == nil {
 			shown = []ContextItemView{}
 		}
@@ -136,7 +153,9 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 		Span:        turnSpanLink(env.EnvironmentID, view), Step: step, Conversation: context,
 		ConversationKey: view.ConversationKey, Agent: agentRefOfTurn(view), PrincipalRef: view.Turn.EndUser, Closed: view.Turn.EndedAt != nil,
 		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: nonNilTransport(read.ModelTransport),
-		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable,
+		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable, Selections: views.selections,
+		Delivered: views.delivered, RetrievedItems: delivery.result.Retrieved, DeliveredItems: len(delivery.result.Delivered),
+		RetrievedComplete: delivery.result.Complete,
 	}
 	return detail, nil
 }
@@ -334,9 +353,8 @@ func itemViewOf(f flatItem, facts itemFacts, item LineageItem, ev EvaluatedItem)
 	return v
 }
 
-// itemViews are the items of each call (the first maxItemsPerCall) with their titles, versions, numbers and lineage.
-func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, calls []ToolCall, items map[string][]ItemRow) (map[string][]ContextItemView, error) {
-	flat := shownItems(calls, items)
+// viewsOfItems are these items with their titles, versions, numbers, lineage and delivery, in the order given.
+func viewsOfItems(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, flat []flatItem, delivery deliveryResult) ([]ContextItemView, error) {
 	facts, err := loadItemFacts(ctx, tx, env, flat)
 	if err != nil {
 		return nil, err
@@ -349,9 +367,10 @@ func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view Tur
 	if err != nil {
 		return nil, err
 	}
-	out := map[string][]ContextItemView{}
+	out := make([]ContextItemView, len(flat))
 	for i, f := range flat {
-		out[f.call.ID] = append(out[f.call.ID], itemViewOf(f, facts, lineage[i], evaluated[i]))
+		out[i] = itemViewOf(f, facts, lineage[i], evaluated[i])
+		out[i].Delivery = delivery.of(itemKey{Kind: f.row.Kind, Ref: f.row.ItemRef})
 	}
 	return out, nil
 }

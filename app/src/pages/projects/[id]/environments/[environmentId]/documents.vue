@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQuery } from "@tanstack/vue-query";
 /**
  * What the agent consulted: the project catalog filtered by this environment. A row opens its
  * document (`doc` in the query) in a panel with its chunks and versions.
@@ -68,13 +69,44 @@ const loading = useViewLoading(reads);
 
 const available = computed(() => env.missing(["retrieval-ids"]).length === 0);
 
-/** The document of the panel: `doc` in the query, when the page of documents lists it. */
-const selected = computed(() => {
+/** The range params of the URL; without them the other views keep the same remembered range. */
+const urlRange = computed<Record<string, string>>(() =>
+  Object.fromEntries(
+    ["range", "from", "to"].flatMap((key) => {
+      const v = route.query[key];
+      return typeof v === "string" ? [[key, v]] : [];
+    }),
+  ),
+);
+/** `doc` of the query. */
+const wanted = computed(() => {
   const key = route.query.doc;
-  return typeof key === "string" && key !== ""
-    ? (page.value?.items.find((d) => docKey(d) === key) ?? null)
-    : null;
+  return typeof key === "string" ? key : "";
 });
+const listed = computed(
+  () => page.value?.items.find((d) => docKey(d) === wanted.value) ?? null,
+);
+/** A linked document that the page on screen does not list is read by itself. */
+const sought = useQuery(
+  computed(() => ({
+    ...listCatalogDocumentsOptions({
+      path: { projectId: env.projectId },
+      query: { source: wanted.value, ...slice.value },
+    }),
+    enabled:
+      wanted.value !== "" &&
+      page.value !== null &&
+      page.value !== undefined &&
+      listed.value === null,
+  })),
+);
+/** The document of the panel: the one `doc` names, when the range holds it. */
+const selected = computed(
+  () =>
+    listed.value ??
+    sought.data.value?.items.find((d) => docKey(d) === wanted.value) ??
+    null,
+);
 /** Chunks of the open document, accumulated over their pages. */
 const open = ref<CatalogDoc | null>(null);
 const chunks = ref<{
@@ -161,15 +193,22 @@ watch(
   () => expand(selected.value),
   { immediate: true },
 );
-// A `doc` that the loaded page does not list is no selection: it leaves the URL.
-watch(page, (p) => {
-  if (p && typeof route.query.doc === "string" && selected.value === null) {
+// A `doc` that the range does not hold is no selection: it leaves the URL.
+watch([page, sought.data], ([p, found]) => {
+  if (p && found && wanted.value !== "" && selected.value === null) {
     select(null);
   }
 });
+/** Another page of documents closes the panel: its document belongs to the page that is left. */
 function older(): void {
   const next = page.value?.nextCursor;
-  if (next) pager.older(next);
+  if (!next) return;
+  select(null);
+  pager.older(next);
+}
+function newer(): void {
+  select(null);
+  pager.newer();
 }
 /** A new range starts from the newest page. */
 watch(env.rangeKey, () => {
@@ -190,7 +229,7 @@ env.refreshWhenReady(refresh);
       />
       <ViewHeader
         title="Documents"
-        info="Which documents and chunks the agent was handed, and how often."
+        info="Which documents and chunks the agent retrieved, and how often."
       />
       <EnvironmentGate
         :state="env.state.value"
@@ -241,6 +280,12 @@ env.refreshWhenReady(refresh);
             class="flex min-h-0 flex-1 flex-col"
             v-bind="loading.region.value"
           >
+            <ViewError
+              v-if="listed === null && sought.isError.value"
+              class="m-3"
+              what="the document"
+              @retry="void sought.refetch()"
+            />
             <SplitView
               :open="selected !== null"
               storage-key="catalog-document"
@@ -269,6 +314,7 @@ env.refreshWhenReady(refresh);
                         :page="page"
                         :selected="selected === null ? null : docKey(selected)"
                         :conversations-path="env.pathOf('conversations')"
+                        :range="urlRange"
                         @select="select"
                       />
                     </template>
@@ -282,7 +328,7 @@ env.refreshWhenReady(refresh);
                     :has-newer="pager.hasNewer.value"
                     :has-older="page.nextCursor !== null"
                     :busy="loading.busy.value"
-                    @newer="pager.newer"
+                    @newer="newer"
                     @older="older"
                   />
                 </div>
@@ -315,6 +361,7 @@ env.refreshWhenReady(refresh);
                   :loading-more="loadingChunks"
                   :error="chunksError"
                   :conversations-path="env.pathOf('conversations')"
+                  :range="urlRange"
                   @more-chunks="moreChunks"
                   @retry="retryChunks"
                 />

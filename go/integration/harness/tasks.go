@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -43,6 +45,30 @@ func RunTaskUntil(t testing.TB, s *Server, name SweepTask, done func() bool, max
 		}
 	}
 	t.Fatalf("%s did not finish in %d runs", name, maxRuns)
+}
+
+// StartTask starts one run of the job name and returns at once, for a case that acts while the job runs (for example
+// while it waits for a lock that the case holds). The channel gets the outcome when the run ends.
+func StartTask(s *Server, name SweepTask) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		req, err := http.NewRequest(http.MethodPost, s.BaseURL+"/api/_test/tasks/"+url.PathEscape(string(name)), nil)
+		if err != nil {
+			done <- err
+			return
+		}
+		req.Header.Set("Origin", s.BaseURL)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			done <- err
+			return
+		}
+		if res.StatusCode/100 != 2 {
+			err = fmt.Errorf("task %s -> %d", name, res.StatusCode)
+		}
+		done <- errors.Join(err, res.Body.Close())
+	}()
+	return done
 }
 
 // WaitPurgeIdle waits until the background purge:sweep kicked by a delete has finished (nothing running, nothing

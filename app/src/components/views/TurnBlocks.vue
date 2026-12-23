@@ -21,6 +21,7 @@ import { useTurnDetail } from "@/composables/useTurnDetail";
 import { useTurnSelection } from "@/composables/useTurnSelection";
 import { isAbort } from "@/lib/errors";
 import QueryState from "@/components/app/QueryState.vue";
+import SendToQueue from "@/components/queues/SendToQueue.vue";
 import TurnConversationHeader from "@/components/views/TurnConversationHeader.vue";
 import ResizableDock from "@/components/views/ResizableDock.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
@@ -38,6 +39,8 @@ import { stoppedSignals } from "@/lib/signals";
 import {
   callRows,
   callSpanRef,
+  chipCalls,
+  itemRows,
   lowNoRetrieval,
   summaryOf,
 } from "@/lib/turn-view";
@@ -160,8 +163,8 @@ function queryString(v: unknown): string | null {
 /** Visible name of the item of the lineage panel, until the graph names it. */
 const itemName = computed(() => {
   const picked = selection.item.value;
-  if (picked === null) return "the item";
-  const row = calls.value
+  if (picked === null || turn.value === null) return "the item";
+  const row = itemRows(turn.value, calls.value)
     .filter((r) => callSpanRef(r) === picked.call)
     .flatMap((r) => r.chunks)
     .find((x) => x.item.rank === picked.rank);
@@ -224,6 +227,15 @@ const itemName = computed(() => {
         >
           <ChevronLeft class="size-4" /> Conversations
         </RouterLink>
+        <span class="ml-auto">
+          <SendToQueue
+            :key="turn.traceId"
+            :project-id="view.projectId"
+            :environment-id="view.environmentId"
+            :selection="() => ({ traceIds: [turn?.traceId ?? ''] })"
+            what="this turn"
+          />
+        </span>
       </div>
       <TurnConversationHeader :turn="turn" />
       <slot name="after-header" />
@@ -291,7 +303,7 @@ const itemName = computed(() => {
         </header>
         <TurnReadChips
           class="mt-2 border-t"
-          :calls="calls"
+          :calls="chipCalls(turn, calls)"
           @item="selection.pickItem"
           @span="selection.pickSpan"
         />

@@ -1,5 +1,6 @@
 // Package erasure is the erasure of an end user's data by user id. The user is matched by trace: every trace where any
 // span names the user (`user.id`, or a compat source) is erased whole, so the spans of third parties inside it go too.
+// The scores the user gave (source end_user or api, the user as author) go as well, on any trace.
 //
 // A request hides the data at once (the database function deletes the `span` rows of the traces, and the projection
 // skips a pending erasure's traces), so nothing depends on a job. The physical erase (tombstones in the ledger, the text
@@ -12,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
@@ -90,8 +93,8 @@ func (s *Service) ListPending(ctx context.Context, scope Scope) (out []PendingEr
 	return out, err
 }
 
-// Search is what exists for the user per environment: the traces found (or, while an erasure is pending, the traces it
-// hides) and, per turn, the user's own spans, turns and conversations. The turns of other users in the same traces,
+// Search is what exists for the user per environment: the scores the user gave, the traces found (or, while an erasure
+// is pending, the traces it hides) and, per turn, the user's own spans, turns and conversations. The turns of other users in the same traces,
 // turns that resolve to no user and spans outside any turn are reported apart (`Shared`): the erasure takes them too.
 // While an erasure is pending there is nothing left to count.
 func (s *Service) Search(ctx context.Context, scope Scope, userID string) (out SearchResult, err error) {
@@ -134,6 +137,7 @@ func (s *Service) searchEnvironments(ctx context.Context, tx db.TenantTx, scope 
 		}
 		rows = append(rows, SearchRow{
 			Environment: f.name, Traces: len(f.traceIDs), Spans: mine.Spans, Conversations: mine.Conversations, Turns: mine.Turns,
+			Scores: f.scores,
 		})
 		unresolved += mine.UnresolvedTurns
 		partial = partial || mine.Partial
@@ -167,6 +171,9 @@ func (s *Service) Request(ctx context.Context, scope Scope, userID, requestedBy 
 	var environments []string
 	var requestedAt time.Time
 	err := s.inProject(ctx, scope, false, func(ctx context.Context, tx db.TenantTx) (err error) {
+		if err := lockErasures(ctx, tx, scope.ProjectID); err != nil {
+			return err
+		}
 		environments, requestedAt, err = callRequest(ctx, tx, scope, userID, requestedBy)
 		return err
 	})
@@ -183,6 +190,9 @@ func (s *Service) Request(ctx context.Context, scope Scope, userID, requestedBy 
 func (s *Service) Cancel(ctx context.Context, scope Scope, userID, cancelledBy string) (Result, error) {
 	var environments []string
 	err := s.inProject(ctx, scope, false, func(ctx context.Context, tx db.TenantTx) error {
+		if err := lockErasures(ctx, tx, scope.ProjectID); err != nil {
+			return err
+		}
 		pending, err := readPending(ctx, tx, scope, userID)
 		if err != nil {
 			return err
@@ -190,24 +200,146 @@ func (s *Service) Cancel(ctx context.Context, scope Scope, userID, cancelledBy s
 		var traces map[string][]string
 		if pending != nil {
 			// Read before the cancel forgets them.
-			if traces, err = readErasureTraces(ctx, tx, pending.id); err != nil {
+			if traces, err = readErasureTraces(ctx, tx, pending.id, false); err != nil {
 				return err
 			}
 		}
 		if environments, err = callCancel(ctx, tx, scope, userID, cancelledBy); err != nil {
 			return err
 		}
-		for _, id := range environments {
-			if err := s.projector.Reproject(ctx, tx, chainOf(scope, id), traces[id]); err != nil {
-				return fmt.Errorf("project the traces again: %w", err)
-			}
-		}
-		return nil
+		return s.restore(ctx, tx, scope, environments, traces)
 	})
 	if err != nil {
 		return Result{}, err
 	}
 	return Result{UserID: userID, Status: "cancelled", Environments: len(environments)}, nil
+}
+
+// restore projects the traces of a cancelled request again, and then deletes the conversation scores that only that
+// request was keeping.
+func (s *Service) restore(ctx context.Context, tx db.TenantTx, scope Scope, environments []string, traces map[string][]string) error {
+	for _, id := range environments {
+		if err := s.projector.Reproject(ctx, tx, chainOf(scope, id), traces[id]); err != nil {
+			return fmt.Errorf("project the traces again: %w", err)
+		}
+	}
+	_, err := s.deleteEndedScores(ctx, tx, scope, environments, "")
+	return err
+}
+
+// deleteEndedScores deletes the scores of the conversations of the environments that have no turn left, and returns how
+// many. A conversation with turns that another pending request hides keeps them: its cancellation brings the turns back,
+// and its closing deletes and counts them. The spans of those turns are gone, so they are read from the ledger.
+// closingID is the request being closed, "" for none. The transaction holds the lock of the erasures.
+func (s *Service) deleteEndedScores(ctx context.Context, tx db.TenantTx, scope Scope, environments []string, closingID string) (int64, error) {
+	ended, err := readScoredConversations(ctx, tx, scope, environments, true)
+	if err != nil {
+		return 0, err
+	}
+	var deleted int64
+	for environmentID, refs := range ended {
+		traces, err := readPendingTraces(ctx, tx, scope, environmentID, closingID)
+		if err != nil {
+			return 0, err
+		}
+		held, err := readTraceConversations(ctx, tx, scope, environmentID, traces)
+		if err != nil {
+			return 0, fmt.Errorf("read the hidden conversations from the ledger: %w", err)
+		}
+		n, err := deleteScoresOf(ctx, tx, scope, environmentID, slices.DeleteFunc(refs, func(ref string) bool {
+			return slices.Contains(held, ref)
+		}))
+		if err != nil {
+			return 0, err
+		}
+		deleted += n
+	}
+	return deleted, nil
+}
+
+// inSweep runs fn in one transaction of the project of the request, holding the lock of its erasures.
+func (s *Service) inSweep(ctx context.Context, pending due, fn func(context.Context, db.TenantTx, Scope) error) error {
+	scope := Scope{TenantID: pending.tenantID, ProjectID: pending.projectID}
+	return db.WithTenant(ctx, s.pool, scope.TenantID, db.Options{ProjectID: scope.ProjectID},
+		func(ctx context.Context, tx db.TenantTx) error {
+			if err := lockErasures(ctx, tx, scope.ProjectID); err != nil {
+				return err
+			}
+			return fn(ctx, tx, scope)
+		})
+}
+
+// userConversations returns, by environment, the scored conversations that the user of the request took part in. The
+// request took their spans away, so they are read from the ledger, before a step blanks its events. Nothing keeps them.
+func (s *Service) userConversations(ctx context.Context, tx db.TenantTx, scope Scope, id string) (map[string][]string, error) {
+	traces, err := readErasureTraces(ctx, tx, id, true)
+	if err != nil {
+		return nil, err
+	}
+	scored, err := readScoredConversations(ctx, tx, scope, slices.Sorted(maps.Keys(traces)), false)
+	if err != nil {
+		return nil, err
+	}
+	for environmentID, refs := range scored {
+		taken, err := readTraceConversations(ctx, tx, scope, environmentID, traces[environmentID])
+		if err != nil {
+			return nil, fmt.Errorf("read the conversations of the user from the ledger: %w", err)
+		}
+		scored[environmentID] = slices.DeleteFunc(refs, func(ref string) bool { return !slices.Contains(taken, ref) })
+	}
+	return scored, nil
+}
+
+// firstStep is the first step of a run. In the same transaction it deletes every score of the conversations the user
+// took part in, after the step so that the lock order holds, and closes the request when the step left nothing: then a
+// score written before the closing is gone and one written after it stays.
+func (s *Service) firstStep(ctx context.Context, pending due) (rows int64, complete, closed bool, err error) {
+	err = s.inSweep(ctx, pending, func(ctx context.Context, tx db.TenantTx, scope Scope) error {
+		conversations, err := s.userConversations(ctx, tx, scope, pending.id)
+		if err != nil {
+			return err
+		}
+		if rows, complete, err = runStep(ctx, tx, pending.id, stepRows); err != nil {
+			return err
+		}
+		deleted, err := deleteUserConversationScores(ctx, tx, scope, conversations)
+		if err != nil {
+			return err
+		}
+		if err := addScores(ctx, tx, pending.id, deleted); err != nil || !complete {
+			return err
+		}
+		closed, err = s.close(ctx, tx, scope, pending.id)
+		return err
+	})
+	return rows, complete, closed, err
+}
+
+// close closes an erasure whose steps are over, and in the same transaction deletes the scores of the conversations
+// left with no turn. False when a span arrived since the last step.
+func (s *Service) close(ctx context.Context, tx db.TenantTx, scope Scope, id string) (bool, error) {
+	traces, err := readErasureTraces(ctx, tx, id, false)
+	if err != nil {
+		return false, err
+	}
+	deleted, err := s.deleteEndedScores(ctx, tx, scope, slices.Sorted(maps.Keys(traces)), id)
+	if err != nil {
+		return false, err
+	}
+	done, err := finish(ctx, tx, id, deleted)
+	if err != nil || done {
+		return done, err
+	}
+	return false, addScores(ctx, tx, id, deleted)
+}
+
+// closeOne is close in its own transaction, for a request that took more than one step.
+func (s *Service) closeOne(ctx context.Context, pending due) (closed bool, err error) {
+	err = s.inSweep(ctx, pending, func(ctx context.Context, tx db.TenantTx, scope Scope) error {
+		closed, err = s.close(ctx, tx, scope, pending.id)
+		return err
+	})
+	return closed, err
 }
 
 // SweepResult is what one erasure sweep run did (the same counters as the purge sweep).
@@ -248,32 +380,32 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 
 // eraseOne steps one erasure until the database says nothing is left (or the budget ends the run) and closes it.
 func (s *Service) eraseOne(ctx context.Context, pending due, res *SweepResult) error {
-	complete := false
-	for !complete && ctx.Err() == nil && res.Steps < maxSteps {
+	complete, closed := false, false
+	for first := true; !complete && ctx.Err() == nil && res.Steps < maxSteps; first = false {
 		res.Steps++
 		var rows int64
-		err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
-			rows, complete, err = runStep(ctx, tx, pending.id, stepRows)
-			return err
-		})
+		var err error
+		if first {
+			rows, complete, closed, err = s.firstStep(ctx, pending)
+		} else {
+			err = db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
+				rows, complete, err = runStep(ctx, tx, pending.id, stepRows)
+				return err
+			})
+		}
 		if err != nil {
 			return err
 		}
 		res.Rows += rows
 	}
-	if !complete {
-		return nil
+	// Not closed although complete: a span arrived since the last step, or the steps ended without the closing.
+	if complete && !closed {
+		var err error
+		if closed, err = s.closeOne(ctx, pending); err != nil {
+			return err
+		}
 	}
-	var done bool
-	err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
-		done, err = finish(ctx, tx, pending.id)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	// False: a span arrived since the last step; the next run steps again.
-	if done {
+	if closed {
 		res.Finished++
 	}
 	return nil

@@ -1,5 +1,6 @@
-// Package export is the project export: the ledger rows and the text rows of every environment of a project, as
-// NDJSON or CSV, read page by page. The span tables are not exported; the ledger is the source of truth.
+// Package export is the project export: the score fields of a project and the ledger rows, the text rows and the scores
+// of every environment, as NDJSON or CSV, read page by page. The span tables are not exported; the ledger is the source
+// of truth.
 package export
 
 import (

@@ -65,6 +65,10 @@ type DetailSpan struct {
 	AppProtocolCall    *bool
 	ObsKind            *string
 	ObsDataSource      *string
+	// The columns of a selection step (a rerank or a select); nil on any other span.
+	SelectionName     *string
+	SelectionReason   *string
+	SelectionReceived *int32
 }
 
 // DetailTrace is a trace of latest span versions with the labels the per-trace rules give them.
@@ -311,7 +315,10 @@ type ItemRow struct {
 	Identified  bool
 }
 
-const declaredSourceID = "ctxflow.source_id"
+const (
+	declaredSourceID   = "ctxflow.source_id"
+	declaredDataSource = "ctxflow.data.source"
+)
 
 // turnCalls is a turn with its tool call spans.
 type turnCalls struct {

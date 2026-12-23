@@ -3,7 +3,7 @@
  * App navigation: organization switcher (with the organization pages), one project and
  * environment switcher with its status glyph (and the project pages), the views of that
  * environment in two groups, and a one-row user menu in the footer (account, the environment
- * settings, docs, theme, sign out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
+ * settings, the evals settings, docs, theme, sign out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
  * opened from the context bar.
  */
 import type { Shell } from "@/composables/useShell";
@@ -37,6 +37,7 @@ import {
   DEMO_NAV,
   ENVIRONMENT_NAV_GROUPS,
   ENVIRONMENT_SETTINGS_NAV,
+  EVALS_SETTINGS_NAV,
   PROJECT_NAV,
   environmentPath,
   projectPath,
@@ -89,6 +90,10 @@ watch(
 
 const { isDark, toggle: toggleTheme } = useThemeToggle();
 const { can } = useOrgRole();
+/** The project pages the role may open. */
+const projectItems = computed(() =>
+  PROJECT_NAV.filter((item) => can(item.permission)),
+);
 const demoStatus = useDemoAgentStatus();
 const environmentId = computed(() => props.shell.environmentId.value);
 const projectId = computed(() => props.shell.projectId.value);
@@ -142,7 +147,10 @@ function hrefOf(segment: string): string | null {
   return environmentPath(projectId.value, environmentId.value, segment);
 }
 
-/** Entries of the user menu: the settings of the environment (keys included) go after Account, only inside an environment. */
+/**
+ * Entries of the user menu. After Account go the settings: of the environment (keys included), only inside one,
+ * and of the evals of the project, on every page that has a project and for a role that may read them.
+ */
 const userMenuItems = computed(() => {
   const [account, ...rest] = ACCOUNT_NAV;
   const settingsHref = hrefOf(ENVIRONMENT_SETTINGS_NAV.segment);
@@ -151,9 +159,23 @@ const userMenuItems = computed(() => {
     ...(settingsHref === null
       ? []
       : [{ ...ENVIRONMENT_SETTINGS_NAV, href: settingsHref }]),
+    ...(projectId.value === null || !can(EVALS_SETTINGS_NAV.permission)
+      ? []
+      : [
+          {
+            ...EVALS_SETTINGS_NAV,
+            href: projectPath(projectId.value, EVALS_SETTINGS_NAV.segment),
+          },
+        ]),
     ...rest,
   ];
 });
+/** The settings entry of the user menu that is the active one, if any: the menu button stands in for it. */
+const activeSettings = computed(() =>
+  [ENVIRONMENT_SETTINGS_NAV, EVALS_SETTINGS_NAV].find(
+    (item) => item.id === props.shell.activeId.value,
+  ),
+);
 
 async function signOut(): Promise<void> {
   const { error } = await signOutRequest();
@@ -313,7 +335,7 @@ async function signOut(): Promise<void> {
         </SidebarGroup>
       </template>
       <SidebarGroup
-        v-if="projectId !== null && can({ project: ['erase'] })"
+        v-if="projectId !== null && projectItems.length > 0"
         class="py-0"
       >
         <SidebarGroupLabel
@@ -322,7 +344,7 @@ async function signOut(): Promise<void> {
         >
         <SidebarGroupContent>
           <SidebarMenu class="gap-0.5">
-            <SidebarMenuItem v-for="item in PROJECT_NAV" :key="item.id">
+            <SidebarMenuItem v-for="item in projectItems" :key="item.id">
               <SidebarMenuButton
                 as-child
                 :is-active="item.id === shell.activeId.value"
@@ -353,14 +375,14 @@ async function signOut(): Promise<void> {
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton
                 :tooltip="
-                  shell.activeId.value === ENVIRONMENT_SETTINGS_NAV.id
-                    ? ENVIRONMENT_SETTINGS_NAV.label
+                  activeSettings
+                    ? `${activeSettings.label} settings`
                     : 'Account'
                 "
                 data-testid="user-menu"
                 :is-active="
                   shell.activeId.value === 'account' ||
-                  shell.activeId.value === ENVIRONMENT_SETTINGS_NAV.id
+                  activeSettings !== undefined
                 "
               >
                 <Avatar class="size-5 shrink-0">

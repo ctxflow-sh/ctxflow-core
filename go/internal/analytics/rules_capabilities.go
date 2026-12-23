@@ -169,15 +169,18 @@ type ignoredKey struct{ reason, key string }
 
 // addIgnoredDay adds the counts of one stored day to the summary being built.
 func addIgnoredDay(out *IgnoredAttributesSummary, counts map[ignoredKey]int, bucket map[string]storedReason) {
-	for _, reason := range []string{"unknown_key", "over_limit"} {
+	for _, reason := range []string{"unknown_key", "over_limit", "unusable_evaluation"} {
 		r, ok := bucket[reason]
 		if !ok {
 			continue
 		}
-		if reason == "unknown_key" {
+		switch reason {
+		case "unknown_key":
 			out.ByReason.UnknownKey += r.Count
-		} else {
+		case "over_limit":
 			out.ByReason.OverLimit += r.Count
+		default:
+			out.ByReason.UnusableEvaluation += r.Count
 		}
 		for key, n := range r.Keys {
 			counts[ignoredKey{reason, key}] += n
@@ -203,7 +206,7 @@ func summarizeIgnored(raw []byte, now time.Time) IgnoredAttributesSummary {
 			addIgnoredDay(&out, counts, bucket)
 		}
 	}
-	out.Total = out.ByReason.UnknownKey + out.ByReason.OverLimit
+	out.Total = out.ByReason.UnknownKey + out.ByReason.OverLimit + out.ByReason.UnusableEvaluation
 	for id, n := range counts {
 		out.TopKeys = append(out.TopKeys, IgnoredAttributeKey{Key: id.key, Reason: id.reason, Count: n})
 	}

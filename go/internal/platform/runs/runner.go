@@ -22,6 +22,8 @@ import (
 const (
 	// queueName is the gue queue of the steps of this library.
 	queueName = "runs"
+	// ownQueueName is the queue of the kinds with OwnQueue. It is worked after the other one.
+	ownQueueName = "runs_own"
 	// unknownKindDelay is how long a step of a kind this process does not know waits: another process (a newer
 	// version during a rolling deploy) may know it.
 	unknownKindDelay = 5 * time.Minute
@@ -60,13 +62,13 @@ type Config struct {
 
 // Runner holds the kinds and works the queue on demand.
 type Runner struct {
-	pool   *db.Pool
-	bg     *background.Group
-	base   context.Context
-	log    *slog.Logger
-	cfg    Config
-	client *gue.Client
-	worker *gue.Worker
+	pool              *db.Pool
+	bg                *background.Group
+	base              context.Context
+	log               *slog.Logger
+	cfg               Config
+	client            *gue.Client
+	worker, ownWorker *gue.Worker
 	// stuck is set when a step could not be committed or rescheduled, so the drain stops instead of taking it again at once.
 	stuck atomic.Bool
 
@@ -79,6 +81,10 @@ type Runner struct {
 	wake    time.Time
 	// scanned is when this process last looked at the queue.
 	scanned time.Time
+	// claimed is set while the queue holds a row that covers external work; wakeClaim then looks at the queue when it
+	// expires, with no need of activity.
+	claimed   bool
+	wakeClaim *time.Timer
 }
 
 // NewRunner returns a Runner on pool. base is the context of the process: the work it starts outlives the request that
@@ -96,9 +102,25 @@ func NewRunner(base context.Context, pool *db.Pool, bg *background.Group, log *s
 		return nil, fmt.Errorf("runs: queue client: %w", err)
 	}
 	r.client = client
-	// Every step goes to one handler (the unknown-type function): the kind is the job type and is looked up there.
-	r.worker, err = gue.NewWorker(client, gue.WorkMap{},
-		gue.WithWorkerQueue(queueName),
+	context.AfterFunc(r.base, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.setClaimWake(nil)
+	})
+	if r.worker, err = r.newWorker(client, queueName, log); err != nil {
+		return nil, err
+	}
+	if r.ownWorker, err = r.newWorker(client, ownQueueName, log); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// newWorker builds the worker of a queue. Every step goes to one handler (the unknown-type function): the kind is the
+// job type and is looked up there.
+func (r *Runner) newWorker(client *gue.Client, queue string, log *slog.Logger) (*gue.Worker, error) {
+	w, err := gue.NewWorker(client, gue.WorkMap{},
+		gue.WithWorkerQueue(queue),
 		gue.WithWorkerPollStrategy(gue.RunAtPollStrategy),
 		gue.WithWorkerLogger(log),
 		gue.WithWorkerUnknownJobWorkFunc(r.work),
@@ -110,7 +132,7 @@ func NewRunner(base context.Context, pool *db.Pool, bg *background.Group, log *s
 	if err != nil {
 		return nil, fmt.Errorf("runs: queue worker: %w", err)
 	}
-	return r, nil
+	return w, nil
 }
 
 func (r *Runner) add(e *entry) error {
@@ -209,52 +231,127 @@ func (r *Runner) drain() {
 		r.again = false
 		r.mu.Unlock()
 		stuck := r.workAll(r.base)
-		pending, wake := r.nextWake(stuck)
+		next := r.nextWake(stuck)
 		r.mu.Lock()
 		if r.again && !stuck && r.base.Err() == nil {
 			r.mu.Unlock()
 			continue
 		}
-		r.pending, r.wake, r.draining, r.scanned = pending, wake, false, time.Now()
+		r.pending, r.wake, r.draining, r.scanned = next.pending, next.wake, false, time.Now()
+		r.setClaimWake(next.claim)
 		r.mu.Unlock()
 		return
 	}
+}
+
+// setClaimWake replaces the timer of the next claim expiry (nil for none). The caller holds mu.
+func (r *Runner) setClaimWake(at *time.Time) {
+	if r.wakeClaim != nil {
+		r.wakeClaim.Stop()
+		r.wakeClaim = nil
+	}
+	r.claimed = at != nil
+	if at == nil || r.base.Err() != nil {
+		return
+	}
+	// A row that is due and still there is held by another process: not at once again.
+	r.wakeClaim = time.AfterFunc(max(time.Until(*at), retryWhenBusy), r.Kick)
 }
 
 // workAll works steps until none is due, or base ends, or a step could not be committed (stuck).
 func (r *Runner) workAll(base context.Context) (stuck bool) {
 	r.stuck.Store(false)
 	for base.Err() == nil {
-		ctx, _ := r.pool.Capture(base)
-		if !r.worker.WorkOne(ctx) {
+		slot := &claimSlot{}
+		ctx, _ := r.pool.Capture(context.WithValue(base, claimSlotKey{}, slot))
+		worked := r.worker.WorkOne(ctx)
+		if !worked && r.hasOwnQueue() {
+			worked = r.ownWorker.WorkOne(ctx)
+		}
+		if slot.claim != nil { // known from here on: the next read of the queue may fail
+			r.mu.Lock()
+			r.claimed = true
+			r.mu.Unlock()
+		}
+		if !worked {
 			return false
 		}
 		if r.stuck.Load() {
+			return true
+		}
+		if slot.claim == nil {
+			continue
+		}
+		// The transaction of the step is committed and its connection released: now the external work.
+		if _, err := r.external(base, slot.claim); err != nil {
+			r.log.Error("external step not saved", "kind", slot.claim.w.e.name, "execution", slot.claim.w.id, "error", err.Error())
 			return true
 		}
 	}
 	return false
 }
 
+// hasOwnQueue reports whether a registered kind keeps its steps in the queue apart.
+func (r *Runner) hasOwnQueue() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.kinds {
+		if e.queue == ownQueueName {
+			return true
+		}
+	}
+	return false
+}
+
+// queues is the queues this process works.
+func (r *Runner) queues() []string {
+	if r.hasOwnQueue() {
+		return []string{queueName, ownQueueName}
+	}
+	return []string{queueName}
+}
+
+// wakeUp is what a look at the queue leaves to remember.
+type wakeUp struct {
+	// pending says the queue may hold work, due at wake.
+	pending bool
+	wake    time.Time
+	// claim is when the first claim on external work expires, nil when there is none.
+	claim *time.Time
+}
+
 // nextWake reads when the earliest queued step is due. After a failure it asks to look again later.
-func (r *Runner) nextWake(stuck bool) (pending bool, wake time.Time) {
-	var next *time.Time
+func (r *Runner) nextWake(stuck bool) wakeUp {
+	var next, claim *time.Time
+	queues := r.queues()
 	err := db.WithoutTenant(r.base, r.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (err error) {
-		next, err = dueQueueRun(ctx, tx)
+		if next, err = dueQueueRun(ctx, tx, queues); err != nil || next == nil {
+			return err
+		}
+		claim, err = claimExpiry(ctx, tx, queues)
 		return err
 	})
+	later := time.Now().Add(retryAfterFailure)
 	switch {
 	case err != nil:
 		r.log.Error("queue not read", "error", err.Error())
-		return true, time.Now().Add(retryAfterFailure)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if !r.claimed { // no claim known: activity looks again
+			return wakeUp{pending: true, wake: later}
+		}
+		return wakeUp{pending: true, wake: later, claim: &later}
 	case next == nil:
-		return false, time.Time{}
-	case stuck && next.Before(time.Now().Add(retryAfterFailure)):
-		return true, time.Now().Add(retryAfterFailure)
+		return wakeUp{}
+	case stuck && next.Before(later):
+		if claim != nil && claim.Before(later) { // the same wait after a failure
+			claim = &later
+		}
+		return wakeUp{pending: true, wake: later, claim: claim}
 	case !next.After(time.Now()):
-		return true, time.Now().Add(retryWhenBusy)
+		return wakeUp{pending: true, wake: time.Now().Add(retryWhenBusy), claim: claim}
 	}
-	return true, *next
+	return wakeUp{pending: true, wake: *next, claim: claim}
 }
 
 // queueArgs is all that a queued step carries: the state is in the execution.
@@ -263,12 +360,12 @@ type queueArgs struct {
 }
 
 // queued is the queue row of the next step of an execution.
-func queued(kind, executionID string, runAt time.Time) (*gue.Job, error) {
+func queued(queue, kind, executionID string, runAt time.Time) (*gue.Job, error) {
 	args, err := json.Marshal(queueArgs{ExecutionID: executionID})
 	if err != nil {
 		return nil, fmt.Errorf("runs: encode queue arguments: %w", err)
 	}
-	return &gue.Job{Queue: queueName, Type: kind, Args: args, RunAt: runAt}, nil
+	return &gue.Job{Queue: queue, Type: kind, Args: args, RunAt: runAt}, nil
 }
 
 // enqueueFunc puts a step in the queue in the transaction the caller works in.
@@ -356,7 +453,7 @@ func queueExecution(ctx context.Context, h db.Handle, enqueue enqueueFunc, e *en
 		}
 		return row, false, err
 	}
-	job, err := queued(e.name, id, runAt)
+	job, err := queued(e.queue, e.name, id, runAt)
 	if err != nil {
 		return JobExecution{}, false, err
 	}
@@ -434,7 +531,7 @@ func (r *Runner) paused(ex Execution) bool {
 		return false
 	}
 	due := *ex.HeartbeatAt
-	if e := r.entry(ex.Kind); e != nil && ex.Attempts > 0 {
+	if e := r.entry(ex.Kind); e != nil && ex.Attempts > 0 && ex.Error != "" { // no error: its work is running
 		due = due.Add(e.retry.Backoff(ex.Attempts))
 	}
 	return time.Since(due) > r.cfg.PausedAfter
@@ -487,13 +584,16 @@ func (r *Runner) RunNow(ctx context.Context, kind string, scope Scope, input jso
 // does not queue a successor). more is set while the execution is not over; retry is
 // the wait before the step is tried again after a failure (zero after a step that went through).
 func (r *Runner) directStep(ctx context.Context, e *entry, scope Scope, id string, fresh bool, more *bool) (retry time.Duration, err error) {
-	err = r.pool.WithSQLTx(ctx, func(ctx context.Context, c *db.Capture) error {
+	var res stepResult
+	err = r.pool.WithSQLTx(ctx, func(ctx context.Context, c *db.Capture) (err error) {
 		w := &stepWork{r: r, c: c, e: e, id: id, enqueue: func(ctx context.Context, job *gue.Job) error { return r.client.EnqueueTx(ctx, job, c.SQLTx()) }, inline: true, direct: fresh}
-		var res stepResult
-		res, err := w.run(ctx, scope)
-		retry, *more = res.retryIn, res.more
+		res, err = w.run(ctx, scope)
 		return err
 	})
+	if err == nil && res.claim != nil {
+		res, err = r.external(ctx, res.claim)
+	}
+	retry, *more = res.retryIn, res.more
 	return retry, err
 }
 

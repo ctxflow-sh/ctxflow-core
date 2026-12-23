@@ -29,6 +29,7 @@ import { useAfterDelay } from "@/composables/useAfterDelay";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useQueryParam } from "@/composables/useQueryParam";
 import { useUrlCursor } from "@/composables/useUrlCursor";
+import { toolLabel } from "@/lib/turn-view";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import {
@@ -57,6 +58,8 @@ const user = computed(() =>
 const unattributed = computed(
   () => userEnabled.value && param("unattributed") === "1",
 );
+/** The tool a link points at: its row is read, marked and brought into view. */
+const linkedTool = computed(() => param("tool"));
 const userInput = ref(user.value ?? "");
 watch(user, (v) => (userInput.value = v ?? ""));
 
@@ -180,6 +183,24 @@ async function loadMoreTools(): Promise<void> {
     loadingTools.value = false;
   }
 }
+
+/** Whether the window has no call of the linked tool: every tool of it was read and none is that one. */
+const linkedToolMissing = computed(
+  () =>
+    linkedTool.value !== "" &&
+    shownToolStats.value !== null &&
+    toolsNextOffset.value === null &&
+    !shownToolStats.value.items.some((t) => t.toolName === linkedTool.value),
+);
+// The linked tool can be past the first page: the pages are read until it is there.
+watch([shownToolStats, toolsNextOffset, linkedTool], () => {
+  if (
+    linkedTool.value !== "" &&
+    !toolsMoreFailed.value &&
+    !shownToolStats.value?.items.some((t) => t.toolName === linkedTool.value)
+  )
+    void loadMoreTools();
+});
 
 /** The summary only comes with the first page of users: later pages keep the one seen. */
 const summary = ref<ActionUsersPage["summary"] | null>(null);
@@ -320,7 +341,15 @@ const conversationTo = (row: { conversationRef: string | null }) =>
                   v-if="shownToolStats && shownToolStats.items.length > 0"
                   :page="shownToolStats"
                   :environment-id="env.environmentId"
+                  :linked="linkedTool"
                 />
+                <p
+                  v-if="linkedToolMissing"
+                  class="border-t border-border px-3 py-2 text-sm text-muted-foreground"
+                  data-testid="tool-stats-linked-missing"
+                >
+                  No call of {{ toolLabel(linkedTool) }} in the window.
+                </p>
                 <div
                   v-if="
                     shownToolStats &&

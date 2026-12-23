@@ -1,5 +1,7 @@
 package projection
 
+import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+
 // artifactRef is an artifact version a step names: its identity `(kind, ref)` and what tells its version (label, else
 // hash). kind is `document`, `chunk`, `record`, a kind a client declared, or "" for a plain value, matched at read
 // time.
@@ -17,13 +19,13 @@ type artifactRef struct {
 // boundRef is the artifact reference with every text that is part of an index bounded: the id (as `span_artifact_ref`
 // stores it), the kind (a client declares it) and the hash and label of the version.
 func boundRef(r artifactRef) artifactRef {
-	r.Kind = boundKey(r.Kind)
-	r.Ref = boundKey(r.Ref)
+	r.Kind = wire.BoundKey(r.Kind)
+	r.Ref = wire.BoundKey(r.Ref)
 	if r.Hash != nil {
-		r.Hash = new(boundKey(*r.Hash))
+		r.Hash = new(wire.BoundKey(*r.Hash))
 	}
 	if r.VersionLabel != nil {
-		r.VersionLabel = new(boundKey(*r.VersionLabel))
+		r.VersionLabel = new(wire.BoundKey(*r.VersionLabel))
 	}
 	return r
 }

@@ -27,6 +27,12 @@ type CatalogFilter struct {
 	PageQuery
 }
 
+// CatalogDocumentsInput is the filter of a documents read and, optionally, the one document it asks for.
+type CatalogDocumentsInput struct {
+	CatalogFilter
+	Source api.Optional[string] `query:"source" minLength:"1" maxLength:"4096"`
+}
+
 // CatalogChunksInput is the filter of a chunks read and the document it asks for.
 type CatalogChunksInput struct {
 	CatalogFilter
@@ -64,18 +70,20 @@ func registerCatalog(a *api.API, svc *Service) {
 		ID: "listCatalogDocuments", Method: http.MethodGet, Path: "/projects/{projectId}/catalog/documents", Tags: []string{catalogTag},
 		Summary: "Documents the agents retrieved in a project",
 		Description: "Grouped by declared `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the " +
-			"last page. Only ids, versions and counts: never content.",
+			"last page. With `source`, only the row of that document. Only ids, versions and counts: never content.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true},
 		Errors: []apierr.Code{apierr.NotFound, apierr.Validation},
-	}, guard.Permission(readProject), func(ctx context.Context, t guard.Tenant, in *CatalogFilter) (*catalogDocumentsOutput, error) {
-		out, err := svc.CatalogDocuments(ctx, tenant.From(t), in.ProjectID, in.query())
+	}, guard.Permission(readProject), func(ctx context.Context, t guard.Tenant, in *CatalogDocumentsInput) (*catalogDocumentsOutput, error) {
+		q := in.query()
+		q.Source = optionalText(in.Source)
+		out, err := svc.CatalogDocuments(ctx, tenant.From(t), in.ProjectID, q)
 		return &catalogDocumentsOutput{Body: catalogDocumentsBody(out)}, err
 	})
 	api.Register(a, api.Operation{
 		ID: "listCatalogChunks", Method: http.MethodGet, Path: "/projects/{projectId}/catalog/chunks", Tags: []string{catalogTag},
 		Summary: "Chunks of one document of the catalog",
 		Description: "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. " +
-			"Never content.",
+			"`retrieved` counts the turns in which a search or a step gave the chunk; a discard counts in `filteredOut` only in those turns, once per turn, when a reranker, filter or decision step reported receiving the chunk and did not pass it on. Never content.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP:    &api.MCP{Expose: true, Description: "Takes a `source` id from listCatalogDocuments."},
 		Errors: []apierr.Code{apierr.NotFound, apierr.Validation},

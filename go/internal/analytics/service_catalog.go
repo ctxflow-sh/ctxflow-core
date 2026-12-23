@@ -14,12 +14,14 @@ import (
 type CatalogQuery struct {
 	Environment *string
 	From, To    *time.Time
+	// Source keeps the documents read to the one of this source_id; the other reads of the catalog ignore it.
+	Source *string
 	Page
 }
 
 // catalogScopeOf is the scope of a read of the project: the window cut to the millisecond, as the instants the spans keep.
 func catalogScopeOf(c tenant.Context, projectID string, q CatalogQuery) catalogScope {
-	scope := catalogScope{TenantID: c.TenantID, ProjectID: projectID}
+	scope := catalogScope{TenantID: c.TenantID, ProjectID: projectID, Source: q.Source}
 	if q.From != nil {
 		from := q.From.Truncate(time.Millisecond)
 		scope.From = &from
@@ -169,12 +171,19 @@ func (s *Service) CatalogChunks(ctx context.Context, c tenant.Context, projectID
 		}
 		page := rows[:min(len(rows), q.Limit)]
 		out.Items = make([]CatalogChunk, len(page))
+		refs := make([]string, len(page))
 		for i, r := range page {
+			refs[i] = r.ItemRef
 			out.Items[i] = CatalogChunk{
 				CatalogCounts: catalogCounts(r.Retrieved, r.Turns, r.LastRetrievedAt, r.Versions, r.VersionsCount),
 				ItemRef:       r.ItemRef, Kind: r.Kind,
 			}
 		}
+		filtered, err := loadCatalogFiltered(ctx, tx, scope, document, refs)
+		if err != nil {
+			return err
+		}
+		addFiltered(out.Items, filtered)
 		if len(page) > 0 {
 			last := page[len(page)-1]
 			out.NextCursor = catalogNextCursor(len(rows), q.Limit, last.Retrieved, last.KeyHash, last.AsOf, scope.After)

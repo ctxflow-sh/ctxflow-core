@@ -118,7 +118,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
                s.trace_id, s.span_id, d.item_ref, d.kind AS doc_kind, d.content_hash, d.text_hash
       FROM span_document d JOIN span s ON s.id = d.span_id
       WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
-        AND s.received_at >= $4 AND d.item_ref = ANY($5::text[])
+        AND s.received_at >= $4 AND d.item_ref = ANY($5::text[]) AND NOT d.dropped
       ORDER BY s.trace_id, s.span_id, d.item_ref, s.seq DESC, d.rank) n
   ORDER BY n.trace_id, n.span_id, n.item_ref
   LIMIT $6::bigint) x
@@ -260,7 +260,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
   SELECT d.kind, d.item_ref, d.content_hash, d.text_hash, d.declared ->> 'ctxflow.source_version' AS version
   FROM span_document d JOIN span s ON s.id = d.span_id AND s.received_at >= $1
   WHERE d.tenant_id = $2 AND d.project_id = $3 AND d.environment_id = $4
-    AND d.span_id = $5::bigint AND d.rank = $6::bigint) x
+    AND d.span_id = $5::bigint AND d.rank = $6::bigint AND NOT d.dropped) x
 `
 
 type ProvenanceItemParams struct {

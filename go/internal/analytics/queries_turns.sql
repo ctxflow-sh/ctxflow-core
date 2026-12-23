@@ -9,7 +9,8 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.llm_tokens_in, s.llm_tokens_out, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
-  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source
+  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
+  s.selection_name, s.selection_reason, s.selection_received
 FROM span s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND s.trace_id = ANY(@trace_ids::text[]) AND s.received_at >= @floor
@@ -23,10 +24,26 @@ FROM (
          row_number() OVER (PARTITION BY d.span_id ORDER BY d.rank) AS pos
   FROM span_document d
   WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
-    AND d.span_id = ANY(@span_ids::bigint[])
+    AND d.span_id = ANY(@span_ids::bigint[]) AND NOT d.dropped
 ) x
 WHERE x.pos <= @per_call::int
 ORDER BY x.span_id, x.rank;
+
+-- name: ItemKeys :many
+-- What the delivery rule reads of every item row of these spans (span row ids of one turn), the left-out ones included.
+SELECT d.span_id, d.rank, d.item_ref, d.kind, d.text_hash, d.dropped
+FROM span_document d
+WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
+  AND d.span_id = ANY(@span_ids::bigint[])
+ORDER BY d.span_id, d.rank;
+
+-- name: ItemsAt :many
+-- The item rows at these positions (a span row id and a rank each): the ones a page shows and CallItems does not read.
+SELECT d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash, d.declared, d.verifiable, d.identified
+FROM span_document d
+WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
+  AND d.span_id = ANY(@span_ids::bigint[])
+  AND (d.span_id, d.rank) IN (SELECT unnest(@span_ids::bigint[]), unnest(@ranks::int[]));
 
 -- name: ConversationCandidates :many
 -- The candidate conversations of the filters, newest first start first: the spans of each key group by key (index
@@ -42,6 +59,7 @@ FROM (
     FROM span s
     WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
       AND s.conversation_key IS NOT NULL
+      AND (sqlc.narg('keys')::text[] IS NULL OR s.conversation_key = ANY(sqlc.narg('keys')::text[]))
       AND (NOT @has_floor::bool OR s.received_at >= @floor)
       AND (NOT @has_agent::bool OR s.trace_id IN (
         SELECT m.trace_id FROM span m
@@ -54,7 +72,7 @@ FROM (
       AND (NOT @has_document::bool OR s.trace_id IN (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
-          AND c.received_at >= @floor AND d.kind = 'chunk' AND d.declared ->> 'ctxflow.source_id' = @document::text))
+          AND c.received_at >= @floor AND d.kind = 'chunk' AND NOT d.dropped AND d.declared ->> 'ctxflow.source_id' = @document::text))
     GROUP BY s.conversation_key) k
   GROUP BY k.conversation_key
   HAVING CASE WHEN @active::bool THEN max(k.last_seen) >= @from_at::timestamptz ELSE min(k.first_seen) >= @from_at::timestamptz END
@@ -63,6 +81,13 @@ FROM (
 WHERE (NOT @has_after::bool OR (c.first_seen, c.conversation_key) < (@after_first::timestamptz, @after_key::text))
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
 LIMIT @max_rows::int;
+
+-- name: TraceConversationKeys :many
+-- The conversation keys of the spans of the traces given (span_identity_idx).
+SELECT DISTINCT s.conversation_key::text AS conversation_key
+FROM span s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.trace_id = ANY(@trace_ids::text[]) AND s.conversation_key IS NOT NULL AND s.received_at >= @floor;
 
 -- name: ConversationTraces :many
 -- The trace ids that carry each conversation key.
@@ -161,7 +186,7 @@ SELECT w.source_id::text AS source_id, w.item_ref::text AS item_ref, w.ordinal::
       WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id
         AND r.artifact_kind = 'document' AND r.artifact_ref = ANY(@source_ids::text[])) k
     JOIN span_document d ON d.item_ref = k.chunk_id AND d.tenant_id = @tenant_id AND d.project_id = @project_id
-      AND d.environment_id = @environment_id AND d.identified AND d.kind = 'chunk'
+      AND d.environment_id = @environment_id AND d.identified AND d.kind = 'chunk' AND NOT d.dropped
     JOIN span sp ON sp.id = d.span_id AND sp.received_at >= @floor AND NOT EXISTS (
       SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @floor
         AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)
@@ -186,59 +211,105 @@ FROM project p
 WHERE p.tenant_id = @tenant_id AND p.id = @project_id;
 
 -- name: TextRowsBySpan :many
--- The own text rows (span and status locations) of some spans of one trace, by key, with their omitted markers. A row
+-- The own text rows (span and status locations) of some spans of some traces, by key, with their omitted markers. A row
 -- is live when it holds a value received inside the text retention (live_from); a row past it, or already swept, is
 -- expired.
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+SELECT t.id, t.seq, t.trace_id, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
        (t.value IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
 FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
-  AND t.trace_id = @trace_id::text AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
+  AND t.trace_id = ANY(@trace_ids::text[]) AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
   AND t.location IN ('span', 'status') AND t.key = ANY(@keys::text[])
 ORDER BY t.seq, t.id;
 
 -- name: TextRowsByPair :many
 -- The text rows of the items shown, by (span version seq, key); one more row than the cap tells the cap cut.
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+SELECT t.id, t.seq, t.trace_id, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
        (t.value IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
 FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
-  AND t.trace_id = @trace_id::text AND t.location = 'span' AND t.received_at >= @floor
+  AND t.trace_id = ANY(@trace_ids::text[]) AND t.location = 'span' AND t.received_at >= @floor
   AND t.seq = ANY(@seqs::bigint[]) AND (t.seq::text || '|' || t.key) = ANY(@pairs::text[])
 ORDER BY t.seq, t.id
 LIMIT @row_limit;
 
 -- name: TextOmittedMarkers :many
 -- The omitted-texts marker of each span version that returned items.
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+SELECT t.id, t.seq, t.trace_id, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
        (t.value IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
 FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
-  AND t.trace_id = @trace_id::text AND t.seq = ANY(@seqs::bigint[]) AND t.key = @omitted_key::text AND t.received_at >= @floor
+  AND t.trace_id = ANY(@trace_ids::text[]) AND t.seq = ANY(@seqs::bigint[]) AND t.key = @omitted_key::text AND t.received_at >= @floor
   AND t.location IN ('span', 'status');
 
 -- name: TextFallbackRows :many
--- The text rows of one role of the turn's own spans, first start (or last) first; at most row_limit.
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
-       (t.value IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
-       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
-FROM span_text t
-WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
-  AND t.trace_id = @trace_id::text AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
-  AND t.location = 'span' AND t.key = ANY(@keys::text[])
-ORDER BY CASE WHEN @first::bool THEN t.started_at END ASC NULLS LAST,
-         CASE WHEN NOT @first::bool THEN t.started_at END DESC NULLS LAST,
-         CASE WHEN @first::bool THEN t.seq END ASC,
-         CASE WHEN NOT @first::bool THEN t.seq END DESC,
-         t.id
-LIMIT @row_limit;
+-- For each of some turns, the text rows of one role of its own spans, first start (or last) first, at most row_limit.
+-- With thinking, only the rows whose live value is or names reasoning. wanted is [{"turn", "trace_id", "span_ids"}].
+SELECT w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.key, r.bytes, r.truncated, r.received_at, r.omitted_keys,
+       r.live, r.expired
+FROM jsonb_to_recordset(@wanted::jsonb) AS w(turn text, trace_id text, span_ids text[])
+JOIN LATERAL (
+  SELECT t.id, t.seq, t.trace_id, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys, t.started_at,
+         (t.value IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
+         (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
+  FROM span_text t
+  WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+    AND t.trace_id = w.trace_id AND t.span_id = ANY(w.span_ids) AND t.received_at >= @floor
+    AND t.location = 'span' AND t.key = ANY(@keys::text[])
+    AND (NOT @thinking::bool
+         OR (t.received_at >= @live_from AND (t.key = 'ai.response.reasoning' OR t.value ILIKE '%reasoning%'
+                                              OR t.value ILIKE '%thinking%' OR t.value ILIKE '%thought%')))
+  ORDER BY CASE WHEN @first::bool THEN t.started_at END ASC NULLS LAST,
+           CASE WHEN NOT @first::bool THEN t.started_at END DESC NULLS LAST,
+           CASE WHEN @first::bool THEN t.seq END ASC,
+           CASE WHEN NOT @first::bool THEN t.seq END DESC,
+           t.id
+  LIMIT @row_limit) AS r ON true
+ORDER BY w.turn,
+         CASE WHEN @first::bool THEN r.started_at END ASC NULLS LAST,
+         CASE WHEN NOT @first::bool THEN r.started_at END DESC NULLS LAST,
+         CASE WHEN @first::bool THEN r.seq END ASC,
+         CASE WHEN NOT @first::bool THEN r.seq END DESC,
+         r.id;
+
+-- name: QuestionRows :many
+-- For each of some traces, the one input row a question comes from among some of its spans (the turn span, or the turn's
+-- own LLM spans): of the span that starts first, the first key of keys, in its latest copy. Only that value is read, with
+-- the start of a plain one and the whole of one that can be messages in JSON. wanted is [{"trace_id", "span_ids"}].
+SELECT r.trace_id, r.span_id, r.key, r.seq, r.truncated, r.omitted_keys, r.value
+FROM jsonb_to_recordset(@wanted::jsonb) AS w(trace_id text, span_ids text[])
+JOIN LATERAL (
+  SELECT t.span_id
+  FROM span_text t
+  WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+    AND t.trace_id = w.trace_id AND t.span_id = ANY(w.span_ids) AND t.received_at >= @floor
+    AND t.location = 'span' AND t.key = ANY(@keys::text[])
+  ORDER BY t.started_at ASC NULLS LAST, t.seq, t.id
+  LIMIT 1) AS f ON true
+JOIN LATERAL (
+  SELECT t.trace_id, t.span_id, t.key, t.seq, t.truncated, t.omitted_keys,
+         coalesce(CASE WHEN t.received_at >= @live_from THEN
+           CASE WHEN t.value ~ '^\s*[\[{]' THEN t.value ELSE left(t.value, @max_chars::int) END END, '')::text AS value
+  FROM span_text t
+  WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+    AND t.trace_id = w.trace_id AND t.span_id = f.span_id AND t.received_at >= @floor
+    AND t.location = 'span' AND t.key = ANY(@keys::text[])
+  ORDER BY array_position(@keys::text[], t.key), t.seq DESC, t.id DESC
+  LIMIT 1) AS r ON true;
 
 -- name: TextValues :many
--- The values of live text rows, by id.
-SELECT t.id, t.value::text AS value
+-- The values of live text rows, by id, each cut to what its reader sends. limits is {"id": characters}: an id with no
+-- limit comes whole, and so does a value that can be messages in JSON when its limit is negative. size is the bytes of
+-- the start a reader sends, counted in the database; with sizes_only no value is read out.
+SELECT t.id,
+       (CASE WHEN @sizes_only::bool THEN ''
+             WHEN (@limits::jsonb ->> t.id::text) IS NULL THEN t.value
+             WHEN (@limits::jsonb ->> t.id::text)::int < 0 AND t.value ~ '^\s*[\[{]' THEN t.value
+             ELSE left(t.value, abs((@limits::jsonb ->> t.id::text)::int)) END)::text AS value,
+       coalesce(octet_length(left(t.value, abs((@limits::jsonb ->> t.id::text)::int))), 0)::int AS size
 FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
   AND t.id = ANY(@ids::bigint[]) AND t.value IS NOT NULL AND t.received_at >= @live_from AND t.received_at >= @floor;
@@ -275,12 +346,13 @@ select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) 
            max(case when @active::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
     where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id and s.conversation_key is not null and s.received_at >= @received_floor
+      and (sqlc.narg('keys')::text[] is null or s.conversation_key = any(sqlc.narg('keys')::text[]))
       and (not @has_agent::bool or s.trace_id in (select trace_id from ag_traces))
       and (not @has_user::bool or s.trace_id in (select m.trace_id from span m
         where m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.end_user_ref = @end_user::text))
       and (not @has_document::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id and c.received_at >= @received_floor
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = @document::text))
+          and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = @document::text))
     group by s.conversation_key) k
   group by k.conversation_key
   having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end
@@ -454,12 +526,13 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
            max(case when @active::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
     where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id and s.conversation_key is not null and s.received_at >= @received_floor
+      and (sqlc.narg('keys')::text[] is null or s.conversation_key = any(sqlc.narg('keys')::text[]))
       and (not @has_agent::bool or s.trace_id in (select trace_id from ag_traces))
       and (not @has_user::bool or s.trace_id in (select m.trace_id from span m
         where m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.end_user_ref = @end_user::text))
       and (not @has_document::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id and c.received_at >= @received_floor
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = @document::text))
+          and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = @document::text))
     group by s.conversation_key) k
   group by k.conversation_key
   having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end
@@ -634,12 +707,13 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
            max(case when @active::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
     where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id and s.conversation_key is not null and s.received_at >= @received_floor
+      and (sqlc.narg('keys')::text[] is null or s.conversation_key = any(sqlc.narg('keys')::text[]))
       and (not @has_agent::bool or s.trace_id in (select trace_id from ag_traces))
       and (not @has_user::bool or s.trace_id in (select m.trace_id from span m
         where m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.end_user_ref = @end_user::text))
       and (not @has_document::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id and c.received_at >= @received_floor
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = @document::text))
+          and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = @document::text))
     group by s.conversation_key) k
   group by k.conversation_key
   having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end

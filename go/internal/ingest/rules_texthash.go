@@ -24,8 +24,8 @@ const (
 // whiteSpaceRun is Unicode White_Space as an explicit class.
 var whiteSpaceRun = regexp.MustCompile("[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+")
 
-// hashedContentKey is the content attributes whose text hash the core derives: the documents a retrieval or a rerank returned.
-var hashedContentKey = regexp.MustCompile(`^(?:retrieval\.documents|reranker\.output_documents)\.\d+\.document\.content$`)
+// hashedContentKey is the content attributes whose text hash the core derives: the documents a retrieval returned and those a rerank received and returned.
+var hashedContentKey = regexp.MustCompile(`^(?:retrieval\.documents|reranker\.(?:input|output)_documents)\.\d+\.document\.content$`)
 
 // normalizeText is Unicode NFC, every run of Unicode whitespace as one space, trimmed. Case is kept.
 func normalizeText(text string) string {

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -24,6 +25,7 @@ type Service struct {
 	pool   *db.Pool
 	ledger *ledger.Service
 	texts  *spantext.Service
+	scorer Scorer
 	hooks  []HookFactory
 	cap    HardCapSource
 	log    *slog.Logger
@@ -46,8 +48,8 @@ type HookFactory func(ledger.Context) ledger.AppendHook
 
 // NewService returns a Service; hardCap says the monthly hard cap of an organization, hooks the extra append hooks. The
 // writes that follow a response go through bg, so shutdown can wait for them.
-func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, hardCap HardCapSource, log *slog.Logger, bg *background.Group, hooks ...HookFactory) *Service {
-	return &Service{pool: pool, ledger: l, texts: t, hooks: hooks, cap: hardCap, log: log, now: time.Now, bg: bg, pending: map[string]*pendingIgnored{}}
+func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, scorer Scorer, hardCap HardCapSource, log *slog.Logger, bg *background.Group, hooks ...HookFactory) *Service {
+	return &Service{pool: pool, ledger: l, texts: t, scorer: scorer, hooks: hooks, cap: hardCap, log: log, now: time.Now, bg: bg, pending: map[string]*pendingIgnored{}}
 }
 
 // StoresText is the "Store text" setting of the project of the chain.
@@ -67,11 +69,36 @@ func (s *Service) Ingest(ctx context.Context, c ledger.Context, request *TraceRe
 		if err := s.checkHardCap(ctx, c); err != nil {
 			return err
 		}
-		if _, err := s.ledger.Append(ctx, c, batch.Batch, s.hookOf(c, batch.Texts)); err != nil {
+		if err := s.append(ctx, c, batch); err != nil {
 			return err
 		}
 	}
 	s.recordIgnored(c, batch.Ignored)
+	return nil
+}
+
+// append appends the spans of a request with their texts and the scores of their evaluation events, and counts in the
+// ignored ones the scores that could not be stored.
+func (s *Service) append(ctx context.Context, c ledger.Context, batch Result) error {
+	hook := s.hookOf(c, batch.Texts)
+	var failed []evals.Failed
+	if len(batch.Evaluations) > 0 {
+		o, err := s.scoreOptions(ctx, c)
+		if err != nil {
+			// A trace is not dropped because the limits could not be read.
+			s.log.Error("limits: could not read the limits, the default score field limit applies", "error", err)
+		}
+		hook = ledger.ComposeHooks(hook, s.scoreHook(c, o, batch.Evaluations, &failed))
+	}
+	if _, err := s.ledger.Append(ctx, c, batch.Batch, hook); err != nil {
+		return err
+	}
+	for _, f := range failed {
+		// A trace under a pending erasure keeps nothing, which is not a problem of the data.
+		if !f.Erased {
+			batch.Ignored.Add(ReasonUnusableEvaluation, evaluationEventName+": "+f.Summary, 1)
+		}
+	}
 	return nil
 }
 

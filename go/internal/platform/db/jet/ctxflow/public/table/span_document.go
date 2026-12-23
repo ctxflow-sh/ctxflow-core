@@ -31,6 +31,7 @@ type spanDocumentTable struct {
 	Declared      postgres.ColumnString
 	Verifiable    postgres.ColumnBool
 	Identified    postgres.ColumnBool
+	Dropped       postgres.ColumnBool
 
 	AllColumns     postgres.ColumnList
 	MutableColumns postgres.ColumnList
@@ -86,9 +87,10 @@ func newSpanDocumentTableImpl(schemaName, tableName, alias string) spanDocumentT
 		DeclaredColumn      = postgres.StringColumn("declared")
 		VerifiableColumn    = postgres.BoolColumn("verifiable")
 		IdentifiedColumn    = postgres.BoolColumn("identified")
-		allColumns          = postgres.ColumnList{IDColumn, TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SpanIDColumn, RankColumn, ItemRefColumn, ScoreColumn, KindColumn, ContentHashColumn, TextHashColumn, DeclaredColumn, VerifiableColumn, IdentifiedColumn}
-		mutableColumns      = postgres.ColumnList{TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SpanIDColumn, RankColumn, ItemRefColumn, ScoreColumn, KindColumn, ContentHashColumn, TextHashColumn, DeclaredColumn, VerifiableColumn, IdentifiedColumn}
-		defaultColumns      = postgres.ColumnList{VerifiableColumn, IdentifiedColumn}
+		DroppedColumn       = postgres.BoolColumn("dropped")
+		allColumns          = postgres.ColumnList{IDColumn, TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SpanIDColumn, RankColumn, ItemRefColumn, ScoreColumn, KindColumn, ContentHashColumn, TextHashColumn, DeclaredColumn, VerifiableColumn, IdentifiedColumn, DroppedColumn}
+		mutableColumns      = postgres.ColumnList{TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SpanIDColumn, RankColumn, ItemRefColumn, ScoreColumn, KindColumn, ContentHashColumn, TextHashColumn, DeclaredColumn, VerifiableColumn, IdentifiedColumn, DroppedColumn}
+		defaultColumns      = postgres.ColumnList{VerifiableColumn, IdentifiedColumn, DroppedColumn}
 	)
 
 	return spanDocumentTable{
@@ -109,6 +111,7 @@ func newSpanDocumentTableImpl(schemaName, tableName, alias string) spanDocumentT
 		Declared:      DeclaredColumn,
 		Verifiable:    VerifiableColumn,
 		Identified:    IdentifiedColumn,
+		Dropped:       DroppedColumn,
 
 		AllColumns:     allColumns,
 		MutableColumns: mutableColumns,
