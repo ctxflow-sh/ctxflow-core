@@ -1247,7 +1247,6 @@ test("the Tools section of a turn with no tool call says so, in an environment t
   context,
   seed,
   admin,
-  baseURL,
 }) => {
   const tenant = await seed.ingestedTenant("ctxobs", {
     transform: shiftFixtureToNow,
@@ -1285,8 +1284,26 @@ test("the Tools section of a turn with no tool call says so, in an environment t
   );
   await expect(page.getByTestId("unavailable-tools")).toHaveCount(0);
 
-  // AC-4: a turn that names no agent (no agent name, no service name) shows "Unknown agent" in the header.
-  const anonymous = await postTraces({ baseUrl: baseURL! }, tenant.secret, {
+  // State B (AC-2): a turn with a call still lists it, with no notice.
+  await page.goto(turnPath(withCall?.ref));
+  const tools = page.getByTestId("turn-tools");
+  await expect(tools.getByTestId("call-row").first()).toBeVisible();
+  await expect(page.getByTestId("turn-tools-none")).toHaveCount(0);
+  await expect(page.getByTestId("unavailable-tools")).toHaveCount(0);
+});
+
+test("the turn header of a turn with no agent shows Unknown agent", async ({
+  page,
+  context,
+  seed,
+  baseURL,
+}) => {
+  const tenant = await seed.emptyTenant("no-agent");
+  const traceId = "5b".repeat(16);
+  const spanId = "5b00000000000001";
+  const now = BigInt(Date.now());
+  // No agent name and no service name: the turn names no agent.
+  const sent = await postTraces({ baseUrl: baseURL! }, tenant.secret, {
     resourceSpans: [
       {
         resource: { attributes: [] },
@@ -1294,16 +1311,12 @@ test("the Tools section of a turn with no tool call says so, in an environment t
           {
             spans: [
               {
-                traceId: "5b".repeat(16),
-                spanId: "5b00000000000001",
+                traceId,
+                spanId,
                 name: "agent.turn",
                 kind: 1,
-                startTimeUnixNano: String(
-                  BigInt(Date.now() - 60_000) * 1_000_000n,
-                ),
-                endTimeUnixNano: String(
-                  BigInt(Date.now() - 50_000) * 1_000_000n,
-                ),
+                startTimeUnixNano: String((now - 60_000n) * 1_000_000n),
+                endTimeUnixNano: String((now - 50_000n) * 1_000_000n),
                 attributes: [
                   {
                     key: "openinference.span.kind",
@@ -1322,16 +1335,13 @@ test("the Tools section of a turn with no tool call says so, in an environment t
       },
     ],
   });
-  expect(anonymous.status).toBe(200);
-  await page.goto(turnPath(`${"5b".repeat(16)}-5b00000000000001`));
-  await expect(page.getByTestId("conversation-header")).toContainText(
+  expect(sent.status).toBe(200);
+  await seed.signIn(context, tenant);
+  await page.goto(
+    `/projects/${tenant.projectId}/environments/${tenant.environmentId}/turns/${traceId}-${spanId}`,
+  );
+  // AC-4
+  await expect(page.getByTestId("conversation-meta")).toContainText(
     "Unknown agent",
   );
-
-  // State B (AC-2): a turn with a call still lists it, with no notice.
-  await page.goto(turnPath(withCall?.ref));
-  const tools = page.getByTestId("turn-tools");
-  await expect(tools.getByTestId("call-row").first()).toBeVisible();
-  await expect(page.getByTestId("turn-tools-none")).toHaveCount(0);
-  await expect(page.getByTestId("unavailable-tools")).toHaveCount(0);
 });

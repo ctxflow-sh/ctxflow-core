@@ -903,10 +903,7 @@ func (f *dialectSuite) notReadShapesStayUnchanged(t *testing.T) {
 			}
 		})
 		t.Run(tc.name+" as answer", func(t *testing.T) {
-			run, turns := f.editedRun(t, mlflowFixture, attrEdit{"mlflow.spanOutputs", `"` + replied + `"`, tc.stored})
-			for _, u := range turns {
-				harness.Equal(t, "answer of turn "+u.Ref, textOf(f.turnText(t, run, u).Answer), tc.stored)
-			}
+			f.assertStoredAnswer(t, tc.stored, tc.stored)
 		})
 	}
 }
@@ -991,6 +988,15 @@ func (f *dialectSuite) toolResultShapes(t *testing.T) {
 	}
 }
 
+// assertStoredAnswer stores the value as the answer of the mlflow fixture and checks that every turn shows want.
+func (f *dialectSuite) assertStoredAnswer(t *testing.T, stored, want string) {
+	t.Helper()
+	run, turns := f.editedRun(t, mlflowFixture, attrEdit{"mlflow.spanOutputs", `"` + replied + `"`, stored})
+	for _, u := range turns {
+		harness.Equal(t, "answer of turn "+u.Ref, textOf(f.turnText(t, run, u).Answer), want)
+	}
+}
+
 // toolCallOnlyAnswers is RR-01: an assistant message with no text and tool calls in a documented shape (OTel GenAI
 // `tool_call` parts, OpenAI chat `tool_calls`) shows one line per call; any other value shows as stored.
 func (f *dialectSuite) toolCallOnlyAnswers(t *testing.T) {
@@ -1018,16 +1024,18 @@ func (f *dialectSuite) toolCallOnlyAnswers(t *testing.T) {
 			`[{"role":"assistant","parts":[{"type":"function_call_x","name":"get_weather","arguments":{"city":"Paris"}}]}]`,
 		},
 		{
+			"AC-3b a tool_call part inside a chat content list is not a documented shape",
+			`[{"role":"assistant","content":[{"type":"tool_call","name":"get_weather","arguments":{"city":"Paris"}}]}]`,
+			`[{"role":"assistant","content":[{"type":"tool_call","name":"get_weather","arguments":{"city":"Paris"}}]}]`,
+		},
+		{
 			"AC-3 text wins over tool calls",
 			`[{"role":"assistant","content":"` + replied + `","tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]}]`,
 			replied,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			run, turns := f.editedRun(t, mlflowFixture, attrEdit{"mlflow.spanOutputs", `"` + replied + `"`, tc.stored})
-			for _, u := range turns {
-				harness.Equal(t, "RR-01 answer of turn "+u.Ref, textOf(f.turnText(t, run, u).Answer), tc.want)
-			}
+			f.assertStoredAnswer(t, tc.stored, tc.want)
 		})
 	}
 }
