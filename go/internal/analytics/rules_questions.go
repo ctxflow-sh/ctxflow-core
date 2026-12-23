@@ -57,7 +57,7 @@ func pickQuestion(rows []questionRow) (question string, found bool) {
 	case picked.Key == ingest.OmittedTextKey:
 		return "", true
 	}
-	return readQuestion(r.Key, r.Value, r.Truncated), true
+	return readRole(r.Key, r.Value, r.Truncated, messageValue.question), true
 }
 
 // shortQuestion is text on one line, at most maxQuestionRunes long, with an ellipsis when it was cut.

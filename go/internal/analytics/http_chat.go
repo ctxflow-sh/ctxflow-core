@@ -15,7 +15,7 @@ type chatInput struct {
 	TraceID         string `query:"traceId" pattern:"^[0-9a-f]{32}$" doc:"Opens the chat of the first turn of the trace at that turn."`
 	Limit           int    `query:"limit" minimum:"1" maximum:"50" default:"20"`
 	Cursor          string `query:"cursor" minLength:"1" maxLength:"232" doc:"A prevCursor or nextCursor of the same chat."`
-	OwnScores       bool   `query:"ownScores" doc:"Send only the scores the person who asks gave: none for a service key. Accepts true/false, on/off."`
+	OwnScores       bool   `query:"ownScores" doc:"Send only the scores the person who asks gave: none for a service key. Accepts true or false."`
 }
 
 // ChatBody is a chat page on the wire.

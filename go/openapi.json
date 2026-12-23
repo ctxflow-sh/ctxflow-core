@@ -23032,12 +23032,12 @@
             }
           },
           {
-            "description": "Send only the scores the person who asks gave: none for a service key. Accepts true/false, on/off.",
+            "description": "Send only the scores the person who asks gave: none for a service key. Accepts true or false.",
             "explode": false,
             "in": "query",
             "name": "ownScores",
             "schema": {
-              "description": "Send only the scores the person who asks gave: none for a service key. Accepts true/false, on/off.",
+              "description": "Send only the scores the person who asks gave: none for a service key. Accepts true or false.",
               "type": "boolean"
             }
           }

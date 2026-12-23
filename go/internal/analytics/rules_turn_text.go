@@ -255,31 +255,23 @@ type shownTexts struct {
 func (s shownTexts) text(f found) TextValue { return textView(f, s.values, s.fetched) }
 
 // question is the text of a question, read out of the messages that hold it.
-func (s shownTexts) question(f found) TextValue {
-	v := s.text(f)
-	if v.Text != nil {
-		text := readQuestion(*v.Key, *v.Text, v.State == stateTruncated)
-		v.Text = &text
-	}
-	return v
-}
+func (s shownTexts) question(f found) TextValue { return plainText(s.text(f), messageValue.question) }
 
 // answer is the text of an answer, read out of the messages that hold it. Messages with no text for the person are an
-// empty answer that says so; a value with reasoning that cannot be read is not shown.
+// empty answer that says so.
 func (s shownTexts) answer(f found) TextValue {
-	v := s.text(f)
-	if v.Text == nil {
-		return v
+	out := plainText(s.text(f), messageValue.answer)
+	if out.Text != nil && *out.Text == "" && out.State == "stored" {
+		out.State = stateNoText
 	}
-	text, shown := readAnswer(*v.Key, *v.Text, v.State == stateTruncated)
-	switch {
-	case !shown:
-		v.State, v.Text = "not_shown", nil
-		return v
-	case text == "" && v.State == "stored":
-		v.State = stateNoText
+	return out
+}
+
+func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
+	if v.Text != nil {
+		text := readRole(*v.Key, *v.Text, v.State == stateTruncated, role)
+		v.Text = &text
 	}
-	v.Text = &text
 	return v
 }
 

@@ -28,7 +28,7 @@ var (
 	messageKeys = []string{
 		"role", "content", "parts", "blocks", "name", "id", "status", "tool_calls", "tool_call_id", "function_call", "refusal",
 		"reasoning_content", "reasoning", "annotations", "audio", "finish_reason", "additional_kwargs", "response_metadata",
-		"usage_metadata", "invalid_tool_calls", "providerOptions", "providerMetadata",
+		"usage_metadata", "invalid_tool_calls", "providerOptions", "providerMetadata", "reasoning_details",
 	}
 	// responseKeys are those a message that is a whole response has besides.
 	responseKeys = []string{"type", "model", "stop_reason", "stop_sequence", "usage", "container", "context_management"}
