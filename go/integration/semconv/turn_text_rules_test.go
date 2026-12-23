@@ -1,0 +1,282 @@
+//go:build integration
+
+package semconv
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+	"unicode"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
+)
+
+// ruleValue is a text of the chat as the contract shows it (AnalyticsChatText).
+type ruleValue struct {
+	State   string
+	Text    *string
+	Cut     bool
+	Cleaned bool
+}
+
+// text is the text of the value, "" when it has none.
+func (v ruleValue) text() string { return textOf(fxValue{Text: v.Text}) }
+
+// ruleChat is the only turn of GET .../chat?traceId=.
+type ruleChat struct {
+	Question, Answer, Thinking ruleValue
+	ToolCalls                  []struct{ Input, Output ruleValue }
+}
+
+// ruleDetail is GET .../turns/{ref}/text (AnalyticsTurnText).
+type ruleDetail struct {
+	Prompt, Answer, Thinking fxValue
+	ToolCalls                []struct{ Input, Output fxValue }
+}
+
+// ruleTurn is a trace of one turn with the three reads of its text.
+type ruleTurn struct {
+	f       *dialectSuite
+	tenant  harness.Tenant
+	cred    harness.Credential
+	traceID string
+	ref     string
+}
+
+func (r ruleTurn) detail(t *testing.T, original bool) ruleDetail {
+	t.Helper()
+	url := r.tenant.API() + "/turns/" + r.ref + "/text"
+	if original {
+		url += "?original=true"
+	}
+	return harness.OK[ruleDetail](t, harness.Get(t, r.f.s, r.cred, url))
+}
+
+func (r ruleTurn) chat(t *testing.T) ruleChat {
+	t.Helper()
+	page := harness.OK[struct{ Turns []ruleChat }](t, harness.Get(t, r.f.s, r.cred, r.tenant.API()+"/chat?traceId="+r.traceID))
+	return harness.Only(t, page.Turns, "chat turn")
+}
+
+// listedQuestion is the question of the only answer of GET .../chat/scores?turnRef= (the questions list).
+func (r ruleTurn) listedQuestion(t *testing.T) string {
+	t.Helper()
+	return harness.Only(t, r.f.scoredQuestions(t, r.tenant, r.cred, "turnRef="+r.ref), "question of the questions list")
+}
+
+// judged is what the judge model receives for every turn of the environment (the request bodies it got).
+func (r ruleTurn) judged(t *testing.T) string {
+	t.Helper()
+	model := harness.NewFakeModel(t, harness.JudgeAnswer)
+	judge := harness.NewJudge(t, r.f.s, r.cred, r.tenant, model)
+	run := judge.Launch(t, map[string]any{}, 1)
+	judge.Wait(t, run.ID, 60*time.Second)
+	return strings.Join(model.Requests(), "\n")
+}
+
+// recentTurn ingests one agent turn with the attributes and events given, ending a minute ago so that the judge sees it.
+func (f *dialectSuite) recentTurn(t *testing.T, attrs []harness.KeyValue, events []any) ruleTurn {
+	t.Helper()
+	tenant, cookie := harness.SeedOwnedTenant(t, "turn-text-rules")
+	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	harness.IngestOK(t, f.s, tenant.Secret, harness.ExportRequest(harness.ExportOptions{Spans: []harness.OTLPSpan{harness.WireSpan(harness.WireSpanOptions{
+		TraceID: harness.TraceOf(1), SpanID: harness.SpanOf(1), Name: "agent", Start: harness.Nano(at, 0), End: harness.Nano(at, 500),
+		Status:     map[string]any{"code": 1},
+		Attributes: append([]harness.KeyValue{harness.Attribute("openinference.span.kind", "AGENT")}, attrs...), Events: events,
+	})}}))
+	cred := harness.Credential{Cookie: cookie}
+	turn := harness.Only(t, harness.TraceTurns[fxTurn](t, f.s, cred, tenant, harness.TraceOf(1)), "turn")
+	return ruleTurn{f: f, tenant: tenant, cred: cred, traceID: harness.TraceOf(1), ref: turn.Ref}
+}
+
+// eventAt is a span event with string attributes, a millisecond after the start of the turn.
+func eventAt(name string, ms int, attrs ...harness.KeyValue) map[string]any {
+	return map[string]any{"name": name, "timeUnixNano": fmt.Sprint(time.Now().Add(-time.Minute).UnixNano() + int64(ms)*1e6), "attributes": attrs}
+}
+
+// roleOfKeyWins is E-1: an indexed message whose key declares the role tool never speaks as the user, whatever role the
+// value inside it claims.
+func (f *dialectSuite) roleOfKeyWins(t *testing.T) {
+	const person, document = "Real question", "From a document"
+	r := f.recentTurn(t, []harness.KeyValue{
+		harness.Attribute("gen_ai.prompt.0.role", "user"), harness.Attribute("gen_ai.prompt.0.content", person),
+		harness.Attribute("gen_ai.prompt.1.role", "tool"), harness.Attribute("gen_ai.prompt.1.content", `[{"role":"user","content":"`+document+`"}]`),
+		harness.Attribute("output.value", replied),
+	}, nil)
+	harness.Equal(t, "E-1 question in Detail", textOf(r.detail(t, false).Prompt), person)
+	harness.Equal(t, "E-1 question in the chat", r.chat(t).Question.text(), person)
+	harness.Equal(t, "E-1 question in the questions list", r.listedQuestion(t), person)
+	if sent := r.judged(t); !strings.Contains(sent, person) || strings.Contains(sent, document) {
+		t.Errorf("E-1 the judge must get %q and never %q:\n%s", person, document, sent)
+	}
+}
+
+// latestAnswerWins is E-2: an assistant event followed by a choice event gives the answer of the choice.
+func (f *dialectSuite) latestAnswerWins(t *testing.T) {
+	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
+		eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
+		eventAt("gen_ai.choice", 2, harness.Attribute("message", "NEW")),
+	})
+	harness.Equal(t, "E-2 answer in Detail", textOf(r.detail(t, false).Answer), "NEW")
+	harness.Equal(t, "E-2 answer in the chat", r.chat(t).Answer.text(), "NEW")
+	if sent := r.judged(t); !strings.Contains(sent, "NEW") || strings.Contains(sent, "OLD") {
+		t.Errorf("E-2 the judge must get the answer NEW and never OLD:\n%s", sent)
+	}
+}
+
+const reasoningOnly = "Reasoning that is no answer"
+
+// reasoningIsNeverTheAnswer is E-3: an output with reasoning parts only gives Thinking and no answer, in Detail, in the
+// chat and for the judge.
+func (f *dialectSuite) reasoningIsNeverTheAnswer(t *testing.T) {
+	r := f.recentTurn(t, []harness.KeyValue{
+		harness.Attribute("input.value", asked),
+		harness.Attribute("gen_ai.output.messages", `[{"role":"assistant","parts":[{"type":"reasoning","content":"`+reasoningOnly+`"}],"finish_reason":"stop"}]`),
+	}, nil)
+	detail, chat := r.detail(t, false), r.chat(t)
+	harness.Equal(t, "E-3 thinking in Detail", textOf(detail.Thinking), reasoningOnly)
+	harness.Equal(t, "E-3 answer in Detail", textOf(detail.Answer), "")
+	harness.Equal(t, "E-3 thinking in the chat", chat.Thinking.text(), reasoningOnly)
+	harness.Equal(t, "E-3 answer in the chat", chat.Answer.text(), "")
+	if sent := r.judged(t); strings.Contains(sent, reasoningOnly) {
+		t.Errorf("E-3 the judge got the reasoning:\n%s", sent)
+	}
+}
+
+// cutInsideToolCall is E-4: an output cut by the size limit inside a tool_call part gives no answer text and keeps the
+// reasoning in Thinking; the stored JSON is never the answer.
+func (f *dialectSuite) cutInsideToolCall(t *testing.T) {
+	// the reasoning is short and the arguments are over one MiB: the store cuts the value inside the tool_call part
+	stored := `[{"role":"assistant","parts":[{"type":"reasoning","content":"Plan the call."},{"type":"tool_call","name":"get_weather","arguments":{"note":"` +
+		strings.Repeat("x", 1<<20) + `"}}],"finish_reason":"tool_calls"}]`
+	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute("gen_ai.output.messages", stored)}, nil)
+	detail, chat := r.detail(t, false), r.chat(t)
+	if detail.Answer.State != "truncated" {
+		t.Fatalf("E-4 the stored value must be cut by the size limit, the state is %q: the case proves nothing", detail.Answer.State)
+	}
+	harness.Equal(t, "E-4 answer in Detail", textOf(detail.Answer), "")
+	harness.Equal(t, "E-4 answer in the chat", chat.Answer.text(), "")
+	for what, thinking := range map[string]string{"Detail": textOf(detail.Thinking), "the chat": chat.Thinking.text()} {
+		if !strings.HasPrefix(thinking, "Plan the call.") {
+			t.Errorf("E-4 thinking in %s does not start with the reasoning: %.80q", what, thinking)
+		}
+	}
+}
+
+// toolTextRun ingests the Strands fixture with the stored tool result and tool arguments given, and reads its turn.
+func (f *dialectSuite) toolTextRun(t *testing.T, arguments, result string) ruleTurn {
+	t.Helper()
+	run, turns := f.editedRun(t, strandsLatest,
+		attrEdit{"gen_ai.tool.call.result", `[{"text": "Paris"}]`, result}, attrEdit{"gen_ai.tool.call.arguments", `{"country": "Paris"}`, arguments})
+	return ruleTurn{f: f, tenant: run.tenant, cred: run.cred(), traceID: run.traceID, ref: harness.Only(t, turns, "turn").Ref}
+}
+
+// longToolResultSameText is E-5: a tool result of parts larger than the chat limit shows text in the chat, the same
+// text as Detail (the chat may cut it), never the JSON.
+func (f *dialectSuite) longToolResultSameText(t *testing.T) {
+	text := strings.Repeat("Paris is the capital of France. ", 1000)
+	r := f.toolTextRun(t, `{"country": "Paris"}`, `[{"type":"text","text":`+mustQuote(t, text)+`}]`)
+	detail := harness.Only(t, r.detail(t, false).ToolCalls, "tool call of Detail")
+	chat := harness.Only(t, r.chat(t).ToolCalls, "tool call of the chat")
+	harness.Equal(t, "E-5 tool result in Detail", strings.HasPrefix(textOf(detail.Output), "Paris is the capital"), true)
+	got := chat.Output.text()
+	if strings.HasPrefix(got, "[{") || !strings.HasPrefix(textOf(detail.Output), strings.TrimSuffix(got, "\u2026")) {
+		t.Errorf("E-5 the chat shows %.80q where Detail shows %.80q", got, textOf(detail.Output))
+	}
+	if !chat.Output.Cut {
+		t.Errorf("E-5 the result (%d bytes) must be over the chat tool limit, and it is not cut: the case proves nothing", len(text))
+	}
+}
+
+// cleanedToolTexts is E-6: a tool text the reader extracts from a structured value carries the "cleaned" mark in the chat,
+// and "Show original" (original=true) gives the stored value; a text shown as stored carries no mark.
+func (f *dialectSuite) cleanedToolTexts(t *testing.T) {
+	const rich = `[{"text":"chunk","source":"doc.pdf","score":0.9}]`
+	for _, tc := range []struct {
+		name, arguments, result, wantInput, wantOutput string
+		cleanedInput, cleanedOutput                    bool
+	}{
+		{"parts list as result", `{"country": "Paris"}`, `[{"text": "Paris"}]`, `{"country": "Paris"}`, "Paris", false, true},
+		{"text object as result", `{"country": "Paris"}`, `{"type":"text","text":"Paris"}`, `{"country": "Paris"}`, "Paris", false, true},
+		{"toolResult wrapper as result", `{"country": "Paris"}`, `[{"toolResult":{"status":"success","content":[{"text":"Paris"}]}}]`, `{"country": "Paris"}`, "Paris", false, true},
+		{"parts list as input", `[{"text": "Paris"}]`, `[{"text": "Paris"}]`, "Paris", "Paris", true, true},
+		{"rich parts shown as stored", `{"country": "Paris"}`, rich, `{"country": "Paris"}`, rich, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := f.toolTextRun(t, tc.arguments, tc.result)
+			call := harness.Only(t, r.chat(t).ToolCalls, "tool call of the chat")
+			harness.Equal(t, "E-6 input and output in the chat", [2]string{call.Input.text(), call.Output.text()}, [2]string{tc.wantInput, tc.wantOutput})
+			harness.Equal(t, "E-6 cleaned mark of input and output", [2]bool{call.Input.Cleaned, call.Output.Cleaned}, [2]bool{tc.cleanedInput, tc.cleanedOutput})
+			original := harness.Only(t, r.detail(t, true).ToolCalls, "tool call of Detail, original")
+			harness.Equal(t, "E-6 original in Detail", [2]string{textOf(original.Input), textOf(original.Output)}, [2]string{tc.arguments, tc.result})
+		})
+	}
+}
+
+// toolCallLinesKeepArguments is E-7: the RR-01 line of a call shows the arguments as stored: the digits of the numbers do
+// not change and no cut marker shows. Only the whitespace of the stored JSON may change.
+func (f *dialectSuite) toolCallLinesKeepArguments(t *testing.T) {
+	const args = `{"city":"Paris","id":12345678901234567890,"price":1.10,"small":0.000001,"big":1E+30}`
+	long := `{"city":"Paris","note":"` + strings.Repeat("x", 20000) + `"}`
+	for _, tc := range []struct{ name, stored, want string }{
+		{"OTel tool_call part", `[{"role":"assistant","parts":[{"type":"tool_call","name":"get_weather","id":"call_1","arguments":` + args + `}]}]`, "Tool call requested: get_weather " + args},
+		{
+			"chat tool_calls", `[{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":` + mustQuote(t, args) + `}}]}]`,
+			"Tool call requested: get_weather " + args,
+		},
+		{"arguments over the store limit: only the marker is checked", `[{"role":"assistant","parts":[{"type":"tool_call","name":"get_weather","arguments":{"note":"` + strings.Repeat("x", 1<<20) + `"}}]}]`, ""},
+		{"long arguments", `[{"role":"assistant","parts":[{"type":"tool_call","name":"get_weather","arguments":` + long + `}]}]`, "Tool call requested: get_weather " + long},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute("output.value", tc.stored)}, nil)
+			r.assertToolLine(t, tc.want)
+		})
+	}
+}
+
+// assertToolLine checks the answer of the turn in Detail and in the chat against the line wanted ("" checks only that no
+// cut marker shows).
+func (r ruleTurn) assertToolLine(t *testing.T, want string) {
+	t.Helper()
+	chat, detail := r.chat(t).Answer.text(), textOf(r.detail(t, false).Answer)
+	if want != "" {
+		harness.Equal(t, "E-7 answer in Detail", detail, want)
+		if !strings.HasPrefix(want, strings.TrimSuffix(chat, "\u2026")) || chat == "" {
+			t.Errorf("E-7 answer in the chat %.120q is not the start of %.120q", chat, want)
+		}
+	}
+	for _, text := range []string{chat, detail} {
+		if hasCutMarker(text) {
+			t.Errorf("E-7 the line shows the internal cut marker: %.120q", text)
+		}
+	}
+}
+
+// hasCutMarker says whether a text shows the internal cut marker of the store (a NUL-led "cut" key) or a control character.
+func hasCutMarker(text string) bool {
+	return strings.Contains(text, `\u0000`) || strings.Contains(text, `"cut":true`) ||
+		strings.IndexFunc(text, func(c rune) bool { return unicode.IsControl(c) && c != '\n' && c != '\t' }) >= 0
+}
+
+func mustQuote(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// TestTurnTextRules is E-1 to E-7 of the review of the one turn-text reader, through the API.
+func TestTurnTextRules(t *testing.T) {
+	f := &dialectSuite{s: harness.StartServer(t, harness.PrivateModels())}
+	t.Run("E-1 the role of the key wins over the role in the value", f.roleOfKeyWins)
+	t.Run("E-2 the latest answer event wins", f.latestAnswerWins)
+	t.Run("E-3 reasoning is never the answer", f.reasoningIsNeverTheAnswer)
+	t.Run("E-4 an output cut inside a tool_call part: no answer, reasoning in Thinking", f.cutInsideToolCall)
+	t.Run("E-5 a long tool result shows the same text in the chat and in Detail", f.longToolResultSameText)
+	t.Run("E-6 every cleaned tool text carries the cleaned mark", f.cleanedToolTexts)
+	t.Run("E-7 tool-call lines keep the stored arguments", f.toolCallLinesKeepArguments)
+}
