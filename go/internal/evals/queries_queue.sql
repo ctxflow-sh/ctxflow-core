@@ -30,11 +30,12 @@ FROM annotation_queue
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND id = @id;
 
 -- name: GetQueueForUpdate :one
--- A queue held until the transaction ends: the writers that add items to it take their turn.
+-- A queue held until the transaction ends by the writers that add items to it and by the changes of several of its
+-- items. It conflicts with the key share of the deletions, which lock the queue before its items.
 SELECT *
 FROM annotation_queue
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND id = @id
-FOR NO KEY UPDATE;
+FOR UPDATE;
 
 -- name: SetQueueName :one
 UPDATE annotation_queue SET name = @name
@@ -131,47 +132,6 @@ WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_
         AND e.trace_id = i.trace_id)
 FOR UPDATE OF i;
 
--- name: HeldQueueItem :one
--- The item the user holds in the queue now: at most one, as taking the next one gives it again.
-SELECT i.*
-FROM annotation_queue_item i
-WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_id = @environment_id
-  AND i.queue_id = @queue_id AND i.status = 'pending' AND i.claimed_by = @user_id::text
-  AND i.claimed_until > clock_timestamp()
-  AND NOT EXISTS (
-      SELECT 1 FROM end_user_erasure_trace e
-      WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
-        AND e.trace_id = i.trace_id)
-LIMIT 1;
-
--- name: ClaimNextQueueItem :one
--- Reserves the first free item for the user: the ones assigned to them, then the ones of nobody. An assignee who is no
--- longer a member who can annotate counts as nobody. An item another transaction is taking is skipped, so two users never get the same one. A trace with no span left to show is passed over.
-UPDATE annotation_queue_item SET claimed_by = @user_id::text,
-    claimed_until = clock_timestamp() + make_interval(secs => @seconds::int)
-WHERE id = (
-    SELECT i.id
-    FROM annotation_queue_item i
-    WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_id = @environment_id
-      AND i.queue_id = @queue_id AND i.status = 'pending'
-      AND (i.claimed_until IS NULL OR i.claimed_until <= clock_timestamp())
-      AND (i.assigned_to IS NULL OR i.assigned_to = @user_id::text OR NOT EXISTS (
-          SELECT 1 FROM member m
-          WHERE m.organization_id = i.tenant_id AND m.user_id = i.assigned_to
-            AND string_to_array(m.role, ',') && @annotator_roles::text[]))
-      AND NOT EXISTS (
-          SELECT 1 FROM end_user_erasure_trace e
-          WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
-            AND e.trace_id = i.trace_id)
-      AND EXISTS (
-          SELECT 1 FROM span s
-          WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-            AND s.trace_id = i.trace_id AND s.received_at >= @received_from)
-    ORDER BY (i.assigned_to IS DISTINCT FROM @user_id::text), i.created_at, i.id
-    LIMIT 1
-    FOR UPDATE SKIP LOCKED)
-RETURNING *;
-
 -- name: RenewQueueItem :one
 UPDATE annotation_queue_item SET claimed_until = clock_timestamp() + make_interval(secs => @seconds::int)
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
@@ -198,3 +158,140 @@ SELECT EXISTS (
     SELECT 1 FROM member
     WHERE organization_id = @organization_id AND user_id = @user_id AND string_to_array(role, ',') && @annotator_roles::text[]
 ) AS found;
+
+-- name: ListQueueConversations :many
+-- A keyset page of the conversations of the turns of a queue, in the order their first turn was added, with the totals of
+-- the queue. A conversation is named by its ref, a turn without one by its trace. It narrows to the items of the queue
+-- (of the traces of one conversation when asked), probes span_identity_idx once for each, and only then groups.
+WITH turn AS (
+    SELECT i.id, i.status, i.created_at, coalesce(c.conversation_ref, i.trace_id) AS conversation_id,
+           c.conversation_ref, c.started_at
+    FROM annotation_queue_item i
+    LEFT JOIN LATERAL (
+        SELECT s.conversation_ref, s.started_at FROM span s
+        WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+          AND s.trace_id = i.trace_id AND s.received_at >= @received_from AND s.conversation_ref IS NOT NULL
+        ORDER BY s.started_at, s.span_id
+        LIMIT 1) c ON true
+    WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_id = @environment_id
+      AND i.queue_id = @queue_id
+      AND (sqlc.narg('trace_ids')::text[] IS NULL OR i.trace_id = ANY(sqlc.narg('trace_ids')::text[]))
+      AND NOT EXISTS (
+          SELECT 1 FROM end_user_erasure_trace e
+          WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
+            AND e.trace_id = i.trace_id)
+), conversation AS (
+    SELECT t.conversation_id, max(t.conversation_ref)::text AS conversation_ref,
+           min(t.created_at)::timestamptz AS first_added,
+           ((array_agg(t.id ORDER BY t.created_at, t.id))[1])::uuid AS first_id,
+           array_agg(t.id ORDER BY t.started_at, t.created_at, t.id)::uuid[] AS item_ids,
+           bool_and(t.status <> 'pending') AS closed
+    FROM turn t
+    WHERE sqlc.narg('only')::text IS NULL OR t.conversation_id = sqlc.narg('only')::text
+    GROUP BY t.conversation_id
+)
+SELECT c.conversation_id::text AS conversation_id, coalesce(c.conversation_ref, '')::text AS conversation_ref,
+       c.first_added, c.first_id, c.item_ids,
+       (SELECT count(*) FROM conversation) AS total,
+       (SELECT count(*) FROM conversation a WHERE a.closed) AS done
+FROM conversation c
+WHERE (c.first_added, c.first_id) > (@after_at::timestamptz, @after_id::uuid)
+ORDER BY c.first_added, c.first_id
+LIMIT @page_limit::int;
+
+-- name: PickQueueTurn :one
+-- The trace of the turn whose conversation the user works next: one they hold, else a free one for them of a
+-- conversation where nobody else holds a turn, in the order they were added. It reads the held turns first (few) and
+-- then walks the pending ones until one fits.
+WITH busy AS MATERIALIZED (
+    SELECT DISTINCT s.conversation_ref
+    FROM annotation_queue_item h
+    JOIN span s ON s.tenant_id = h.tenant_id AND s.project_id = h.project_id AND s.environment_id = h.environment_id
+        AND s.trace_id = h.trace_id
+    WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id
+      AND h.queue_id = @queue_id AND h.claimed_by <> @user_id::text AND h.claimed_until > clock_timestamp()
+      AND s.received_at >= @received_from AND s.conversation_ref IS NOT NULL
+)
+SELECT i.trace_id
+FROM annotation_queue_item i
+WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_id = @environment_id
+  AND i.queue_id = @queue_id AND i.status = 'pending'
+  AND NOT EXISTS (
+      SELECT 1 FROM end_user_erasure_trace e
+      WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
+        AND e.trace_id = i.trace_id)
+  AND (coalesce(i.claimed_by = @user_id::text AND i.claimed_until > clock_timestamp(), false) OR (
+      coalesce(i.claimed_until <= clock_timestamp(), true)
+      AND (i.assigned_to IS NULL OR i.assigned_to = @user_id::text OR NOT EXISTS (
+          SELECT 1 FROM member m
+          WHERE m.organization_id = @tenant_id AND m.user_id = i.assigned_to
+            AND string_to_array(m.role, ',') && @annotator_roles::text[]))
+      AND EXISTS (
+          SELECT 1 FROM span s
+          WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+            AND s.trace_id = i.trace_id AND s.received_at >= @received_from)
+      AND NOT EXISTS (
+          SELECT 1 FROM span s
+          WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+            AND s.trace_id = i.trace_id AND s.conversation_ref IN (SELECT b.conversation_ref FROM busy b))))
+ORDER BY coalesce(i.claimed_by = @user_id::text AND i.claimed_until > clock_timestamp(), false) DESC,
+    (i.assigned_to IS DISTINCT FROM @user_id::text), i.created_at, i.id
+LIMIT 1;
+
+-- name: ListItemsByIDs :many
+SELECT *
+FROM annotation_queue_item
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND queue_id = @queue_id AND id = ANY(@ids::uuid[]);
+
+-- name: LockQueueItems :many
+-- Items of one queue, locked in id order until the transaction ends. held: the user has the reservation now; taken:
+-- another user has it; free: nobody has it and it is not kept for another annotator.
+SELECT i.id, i.trace_id, i.status, i.completed_by,
+    coalesce(i.claimed_by = @user_id::text AND i.claimed_until > clock_timestamp(), false)::boolean AS held,
+    coalesce(i.claimed_by <> @user_id::text AND i.claimed_until > clock_timestamp(), false)::boolean AS taken,
+    (coalesce(i.claimed_until <= clock_timestamp(), true) AND (i.assigned_to IS NULL OR i.assigned_to = @user_id::text
+        OR NOT EXISTS (
+            SELECT 1 FROM member m
+            WHERE m.organization_id = i.tenant_id AND m.user_id = i.assigned_to
+              AND string_to_array(m.role, ',') && @annotator_roles::text[])))::boolean AS free
+FROM annotation_queue_item i
+WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.queue_id = @queue_id AND i.id = ANY(@ids::uuid[])
+ORDER BY i.id
+FOR UPDATE OF i;
+
+-- name: ClaimItemsByID :exec
+UPDATE annotation_queue_item SET claimed_by = @user_id::text,
+    claimed_until = clock_timestamp() + make_interval(secs => @seconds::int)
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = ANY(@ids::uuid[]);
+
+-- name: ReleaseItemsByID :exec
+UPDATE annotation_queue_item SET claimed_by = NULL, claimed_until = NULL
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = ANY(@ids::uuid[]);
+
+-- name: CloseItemsByID :exec
+UPDATE annotation_queue_item SET status = @status, completed_by = @user_id::text, completed_at = clock_timestamp(),
+    claimed_by = NULL, claimed_until = NULL
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = ANY(@ids::uuid[]);
+
+-- name: ReleaseOtherClaims :exec
+-- A user holds the turns of one conversation of a queue at a time.
+UPDATE annotation_queue_item SET claimed_by = NULL, claimed_until = NULL
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND queue_id = @queue_id AND claimed_by = @user_id::text
+  AND id <> ALL(@kept::uuid[]);
+
+-- name: ListScoredTraces :many
+-- The traces among the given ones with a current score of the person. A score of no trace matches none.
+SELECT DISTINCT s.trace_id::text AS trace_id
+FROM score s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.trace_id = ANY(@trace_ids::text[]) AND s.superseded_at IS NULL
+  AND s.source = 'human' AND s.author_key = @user_id::text;
+
+-- name: ListConversationTraces :many
+-- The traces of a conversation, oldest first: span_conversation_ref_idx.
+SELECT s.trace_id
+FROM span s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.conversation_ref = @conversation_ref::text AND s.received_at >= @received_from
+GROUP BY s.trace_id
+ORDER BY min(s.started_at), s.trace_id;

@@ -258,6 +258,20 @@ project.text_retention_days)`. A reader shows a row past it as expired (the stat
 - **Deleted environments, projects and organizations** are hidden by the row policies (RLS hides the `environment` row,
   not the rows under it: a read that spans a whole project joins `environment` with `deleted_at IS NULL`).
 
+## Lock order
+
+Saving on an annotation queue locks the items first and then writes the scores of their traces. Everything that changes
+or deletes them in one transaction locks in that order: **annotation queues (by id), then queue items (by id when more
+than one is locked), then scores, then the turns of the evaluator runs** (a judge step writes its scores before it
+stores its turns).
+
+- A deletion that reaches several queues (ledger retention, erasure, purge) locks the queues first (`FOR KEY SHARE`, or
+  `FOR UPDATE` in a purge), then deletes the items, then the scores, in separate statements: two data-modifying
+  statements in one `WITH` have no defined order.
+- A change of several items of a queue (a whole conversation) locks the queue `FOR UPDATE`, then its items by id. It
+  waits for a deletion, a deletion waits for it, and two people never reserve the same turn.
+- A change of one item locks only that item: it takes nothing that comes before it in the order.
+
 ## Account flows (`internal/auth`, `/api/v1/auth/*` and `/api/auth/*`)
 
 The routes the app calls are operations of the API contract under `/api/v1/auth/` (`getSession` on `session`, `sign-in/email`, `sign-up`, `sign-out`, `change-password`, `sign-in/magic-link`, `delete-user`, `sign-in/social`, `request-password-reset`, `reset-password`, `send-verification-email`, and the `organization/*` operations of the organizations module); they are declared with `api.RegisterWire`, which documents the request and the answer in `openapi.json` while the handler writes the cookies and redirects itself. The routes a browser or a provider follows stay under `/api/auth/`: `magic-link/verify`, `delete-user/callback`, `verify-email`, `callback/{provider}` and `error`, and the OAuth server. These routes answer failures with the error envelope of the API (`{ defined: false, code, status, message, data? }`, written by `api.WriteError`): the code of the rule, or the code of the status when the rule has none; each operation lists the statuses it answers (`Operation.Statuses`) as the undefined error of the document. The routes that stay under `/api/auth/` keep their own shapes. The session cookies are `ctxflow.session_token` and `ctxflow.dont_remember` (with `__Secure-` over https). The account entry points of the contract are `getAuthProviders`, `createFirstAdmin`, `joinWithInvitation`, `signUp` (only with `CTXFLOW_SIGNUP=open`, mail and password sign-in) and `getPasswordStatus`. Every other account route is not served: the sign-up routes (`/sign-up/email`, `/verify-password`) stay closed (404), and the raw `/api/auth/` paths of the reset and verification operations too.

@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // queueCount is the queues of the live environments of the project that are not archived.
@@ -193,33 +194,6 @@ func lockItem(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, 
 	return item, row.Held, err
 }
 
-// heldItem returns the item the user holds in the queue, or nil.
-func heldItem(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string) (*AnnotationQueueItem, error) {
-	row, err := New(db.Q(tx)).HeldQueueItem(ctx, HeldQueueItemParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, QueueID: queueID, UserID: userID,
-	})
-	return maybeItem(row, err, "held queue item")
-}
-
-// claimNext reserves the next free item of the queue for the user, or returns nil when there is none.
-func claimNext(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string) (*AnnotationQueueItem, error) {
-	row, err := New(db.Q(tx)).ClaimNextQueueItem(ctx, ClaimNextQueueItemParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, QueueID: queueID, UserID: userID,
-		Seconds: claimSeconds, ReceivedFrom: env.ReceivedFrom(), AnnotatorRoles: annotatorRoles(),
-	})
-	return maybeItem(row, err, "claim queue item")
-}
-
-func maybeItem(row AnnotationQueueItem, err error, what string) (*AnnotationQueueItem, error) {
-	if errors.Is(err, db.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, db.Wrap(err, what)
-	}
-	return &row, nil
-}
-
 func renewItem(ctx context.Context, tx db.TenantTx, item AnnotationQueueItem) (AnnotationQueueItem, error) {
 	row, err := New(db.Q(tx)).RenewQueueItem(ctx, RenewQueueItemParams{
 		TenantID: item.TenantID, ProjectID: item.ProjectID, ID: item.ID, Seconds: claimSeconds,
@@ -259,4 +233,101 @@ func requireAnnotator(ctx context.Context, tx db.TenantTx, tenantID, userID stri
 		return nil
 	}
 	return invalidAt(notAnnotatorMessage, "userId")
+}
+
+// conversationKey narrows a read of conversations to the traces that can be the turns of one; with an id, to that one.
+type conversationKey struct {
+	id       *string
+	traceIDs []string
+}
+
+// conversationRows reads a page of the conversations of a queue; with only, of that conversation.
+func conversationRows(ctx context.Context, tx db.TenantTx, env db.Environment, queueID string, only *conversationKey, after pageCursor, limit int,
+) ([]ListQueueConversationsRow, error) {
+	var id *string
+	var traceIDs []string
+	if only != nil {
+		id, traceIDs = only.id, only.traceIDs
+	}
+	rows, err := New(db.Q(tx)).ListQueueConversations(ctx, ListQueueConversationsParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, QueueID: queueID,
+		ReceivedFrom: env.ReceivedFrom(), Only: id, TraceIds: traceIDs, AfterAt: after.At, AfterID: after.ID, PageLimit: wire.Int32(limit),
+	})
+	return rows, db.Wrap(err, "list queue conversations")
+}
+
+// pickTurn is the trace of the turn whose conversation the user works next, empty when none is free for them.
+func pickTurn(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string) (string, error) {
+	id, err := New(db.Q(tx)).PickQueueTurn(ctx, PickQueueTurnParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, QueueID: queueID, UserID: userID,
+		ReceivedFrom: env.ReceivedFrom(), AnnotatorRoles: annotatorRoles(),
+	})
+	if errors.Is(err, db.ErrNoRows) {
+		return "", nil
+	}
+	return id, db.Wrap(err, "pick turn")
+}
+
+func itemsByID(ctx context.Context, tx db.TenantTx, env db.Environment, queueID string, ids []string) ([]AnnotationQueueItem, error) {
+	rows, err := New(db.Q(tx)).ListItemsByIDs(ctx, ListItemsByIDsParams{TenantID: env.TenantID, ProjectID: env.ProjectID, QueueID: queueID, Ids: ids})
+	if err != nil {
+		return nil, db.Wrap(err, "list items by id")
+	}
+	return rows, nil
+}
+
+func lockItems(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string, ids []string) ([]LockQueueItemsRow, error) {
+	rows, err := New(db.Q(tx)).LockQueueItems(ctx, LockQueueItemsParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, QueueID: queueID, UserID: userID, Ids: ids, AnnotatorRoles: annotatorRoles(),
+	})
+	return rows, db.Wrap(err, "lock queue items")
+}
+
+// reserveItems reserves the items for the user and releases the other ones they hold in the queue.
+func reserveItems(ctx context.Context, tx db.TenantTx, env db.Environment, queueID, userID string, ids, fresh []string) error {
+	q := New(db.Q(tx))
+	err := q.ReleaseOtherClaims(ctx, ReleaseOtherClaimsParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, QueueID: queueID, UserID: userID, Kept: ids,
+	})
+	if err != nil {
+		return db.Wrap(err, "release other claims")
+	}
+	return db.Wrap(q.ClaimItemsByID(ctx, ClaimItemsByIDParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, UserID: userID, Seconds: claimSeconds, Ids: fresh,
+	}), "claim items")
+}
+
+func releaseItems(ctx context.Context, tx db.TenantTx, env db.Environment, ids []string) error {
+	err := New(db.Q(tx)).ReleaseItemsByID(ctx, ReleaseItemsByIDParams{TenantID: env.TenantID, ProjectID: env.ProjectID, Ids: ids})
+	return db.Wrap(err, "release items")
+}
+
+func closeItems(ctx context.Context, tx db.TenantTx, env db.Environment, userID, status string, ids []string) error {
+	err := New(db.Q(tx)).CloseItemsByID(ctx, CloseItemsByIDParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, UserID: userID, Status: status, Ids: ids,
+	})
+	return db.Wrap(err, "close items")
+}
+
+// renewItems extends the reservation of the items the user holds.
+func renewItems(ctx context.Context, tx db.TenantTx, env db.Environment, userID string, ids []string) error {
+	err := New(db.Q(tx)).ClaimItemsByID(ctx, ClaimItemsByIDParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, UserID: userID, Seconds: claimSeconds, Ids: ids,
+	})
+	return db.Wrap(err, "renew items")
+}
+
+func scoredTraces(ctx context.Context, tx db.TenantTx, env db.Environment, userID string, traceIDs []string) ([]string, error) {
+	ids, err := New(db.Q(tx)).ListScoredTraces(ctx, ListScoredTracesParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, UserID: userID, TraceIds: traceIDs,
+	})
+	return ids, db.Wrap(err, "scored traces")
+}
+
+func conversationTraces(ctx context.Context, tx db.TenantTx, env db.Environment, ref string) ([]string, error) {
+	ids, err := New(db.Q(tx)).ListConversationTraces(ctx, ListConversationTracesParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ConversationRef: ref,
+		ReceivedFrom: env.ReceivedFrom(),
+	})
+	return ids, db.Wrap(err, "conversation traces")
 }

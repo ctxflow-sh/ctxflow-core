@@ -185,6 +185,30 @@ func deleteSeqBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut,
 	return spans.Deleted, scores, nil
 }
 
+// deleteTrimmed deletes what hangs from the traces that the next ledger batch leaves with no event, the queue items
+// before the scores (the lock order of a save), and returns how many scores.
+func deleteTrimmed(ctx context.Context, q *Queries, tenantID string, c cut, limit int32) (int64, error) {
+	traces, err := q.ListTrimmedTraces(ctx, ListTrimmedTracesParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("list trimmed traces: %w", err)
+	}
+	err = q.DeleteTrimmedQueueItems(ctx, DeleteTrimmedQueueItemsParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, TraceIds: traces,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete the queue items of trimmed traces: %w", err)
+	}
+	scores, err := q.DeleteTrimmedScores(ctx, DeleteTrimmedScoresParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, TraceIds: traces,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete the scores of trimmed traces: %w", err)
+	}
+	return scores, nil
+}
+
 // trimBatch deletes one batch of the ledger events of the cut, with the scores and the end-user lookup rows of the
 // traces the cut removed, in the same transaction. It returns the events and the scores deleted.
 func trimBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut, limit int32) (int32, int64, error) {
@@ -193,11 +217,12 @@ func trimBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut, limi
 	if days, err := presentRetention(ctx, q, tenantID, c); err != nil || days == 0 {
 		return 0, 0, err
 	}
-	scores, err := q.DeleteTrimmedScores(ctx, DeleteTrimmedScoresParams{
-		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
-	})
+	if err := q.LockEnvironmentQueues(ctx, LockEnvironmentQueuesParams{TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID}); err != nil {
+		return 0, 0, fmt.Errorf("lock annotation queues: %w", err)
+	}
+	scores, err := deleteTrimmed(ctx, q, tenantID, c, limit)
 	if err != nil {
-		return 0, 0, fmt.Errorf("delete the scores of trimmed traces: %w", err)
+		return 0, 0, err
 	}
 	n, err := q.TrimLedger(ctx, TrimLedgerParams{
 		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,

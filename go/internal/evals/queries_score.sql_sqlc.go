@@ -367,8 +367,8 @@ type ListTargetScoreKeysRow struct {
 }
 
 // The same page for one trace or one conversation (the other argument is empty, and its branch is not scanned); with
-// history, of the replaced versions too. Without it a trace narrows on score_current_uq; the replaced versions have no
-// index by trace. A conversation narrows on score_conversation_uq, replaced versions included.
+// history, of the replaced versions too. Without it a trace narrows on score_current_uq, with it on score_trace_idx.
+// A conversation narrows on score_conversation_uq.
 func (q *Queries) ListTargetScoreKeys(ctx context.Context, arg ListTargetScoreKeysParams) ([]ListTargetScoreKeysRow, error) {
 	rows, err := q.db.Query(ctx, listTargetScoreKeys,
 		arg.History,

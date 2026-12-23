@@ -2621,6 +2621,24 @@ export const zEvalsQueueItemBody = z.object({
     traceRef: z.string()
 });
 
+export const zEvalsQueueConversationBody = z.object({
+    conversationRef: z.string().nullable(),
+    done: z.int(),
+    heldBy: z.string().nullable(),
+    id: z.string(),
+    pending: z.int(),
+    question: z.string().nullable(),
+    skipped: z.int(),
+    turns: z.array(zEvalsQueueItemBody)
+});
+
+export const zConversationsOutputBody = z.object({
+    done: z.int(),
+    items: z.array(zEvalsQueueConversationBody),
+    nextCursor: z.string().nullable(),
+    total: z.int()
+});
+
 export const zEvalsReasonCountBody = z.object({
     count: z.int(),
     reason: z.string(),
@@ -2779,6 +2797,7 @@ export const zEvalsTraceFilterBody = z.object({
 });
 
 export const zEvalsTurnSelectionBody = z.object({
+    conversationRef: z.string().max(200).optional(),
     conversations: zEvalsConversationFilterBody.optional(),
     cursor: z.string().max(2048).optional(),
     traceIds: z.array(z.string()).min(1).max(500).optional(),
@@ -3206,6 +3225,7 @@ export const zLlmconnectionsTestBody = z.object({
 });
 
 export const zNextOutputBody = z.object({
+    conversation: zEvalsQueueConversationBody.nullable(),
     item: zEvalsQueueItemBody.nullable()
 });
 
@@ -3673,6 +3693,11 @@ export const zSortWindowTooLongError = z.object({
     defined: z.literal(true),
     message: z.string().default('This sort needs a window of at most 1 day'),
     status: z.literal(400)
+});
+
+export const zTakenOutputBody = z.object({
+    conversation: zEvalsQueueConversationBody,
+    reserved: z.boolean()
 });
 
 export const zTraceIndexing = z.object({
@@ -5276,6 +5301,64 @@ export const zArchiveAnnotationQueuePath = z.object({
 });
 
 export const zArchiveAnnotationQueueResponse = zEvalsQueueBody;
+
+export const zListAnnotationQueueConversationsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zListAnnotationQueueConversationsQuery = z.object({
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListAnnotationQueueConversationsResponse = zConversationsOutputBody;
+
+export const zCompleteAnnotationQueueConversationPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    conversationId: z.string().min(1)
+});
+
+export const zCompleteAnnotationQueueConversationResponse = zEvalsQueueConversationBody;
+
+export const zReleaseAnnotationQueueConversationPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    conversationId: z.string().min(1)
+});
+
+export const zReleaseAnnotationQueueConversationResponse = zEvalsQueueConversationBody;
+
+export const zRenewAnnotationQueueConversationPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    conversationId: z.string().min(1)
+});
+
+export const zRenewAnnotationQueueConversationResponse = zEvalsQueueConversationBody;
+
+export const zSkipAnnotationQueueConversationPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    conversationId: z.string().min(1)
+});
+
+export const zSkipAnnotationQueueConversationResponse = zEvalsQueueConversationBody;
+
+export const zTakeAnnotationQueueConversationPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    conversationId: z.string().min(1)
+});
+
+export const zTakeAnnotationQueueConversationResponse = zTakenOutputBody;
 
 export const zListAnnotationQueueItemsPath = z.object({
     projectId: z.string().min(1),

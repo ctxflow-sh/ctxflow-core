@@ -169,8 +169,8 @@ LIMIT @page_limit::int;
 
 -- name: ListTargetScoreKeys :many
 -- The same page for one trace or one conversation (the other argument is empty, and its branch is not scanned); with
--- history, of the replaced versions too. Without it a trace narrows on score_current_uq; the replaced versions have no
--- index by trace. A conversation narrows on score_conversation_uq, replaced versions included.
+-- history, of the replaced versions too. Without it a trace narrows on score_current_uq, with it on score_trace_idx.
+-- A conversation narrows on score_conversation_uq.
 WITH of_target AS (
   SELECT t.id FROM score t
   WHERE @trace_id::text <> ''

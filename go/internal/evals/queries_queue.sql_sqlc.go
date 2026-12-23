@@ -69,74 +69,54 @@ func (q *Queries) AssignQueueItem(ctx context.Context, arg AssignQueueItemParams
 	return i, err
 }
 
-const claimNextQueueItem = `-- name: ClaimNextQueueItem :one
+const claimItemsByID = `-- name: ClaimItemsByID :exec
 UPDATE annotation_queue_item SET claimed_by = $1::text,
     claimed_until = clock_timestamp() + make_interval(secs => $2::int)
-WHERE id = (
-    SELECT i.id
-    FROM annotation_queue_item i
-    WHERE i.tenant_id = $3 AND i.project_id = $4 AND i.environment_id = $5
-      AND i.queue_id = $6 AND i.status = 'pending'
-      AND (i.claimed_until IS NULL OR i.claimed_until <= clock_timestamp())
-      AND (i.assigned_to IS NULL OR i.assigned_to = $1::text OR NOT EXISTS (
-          SELECT 1 FROM member m
-          WHERE m.organization_id = i.tenant_id AND m.user_id = i.assigned_to
-            AND string_to_array(m.role, ',') && $7::text[]))
-      AND NOT EXISTS (
-          SELECT 1 FROM end_user_erasure_trace e
-          WHERE e.tenant_id = $3 AND e.project_id = $4 AND e.environment_id = $5
-            AND e.trace_id = i.trace_id)
-      AND EXISTS (
-          SELECT 1 FROM span s
-          WHERE s.tenant_id = $3 AND s.project_id = $4 AND s.environment_id = $5
-            AND s.trace_id = i.trace_id AND s.received_at >= $8)
-    ORDER BY (i.assigned_to IS DISTINCT FROM $1::text), i.created_at, i.id
-    LIMIT 1
-    FOR UPDATE SKIP LOCKED)
-RETURNING id, tenant_id, project_id, environment_id, queue_id, trace_id, status, assigned_to, claimed_by, claimed_until, completed_by, completed_at, created_at
+WHERE tenant_id = $3 AND project_id = $4 AND id = ANY($5::uuid[])
 `
 
-type ClaimNextQueueItemParams struct {
-	UserID         string
-	Seconds        int32
-	TenantID       string
-	ProjectID      string
-	EnvironmentID  string
-	QueueID        string
-	AnnotatorRoles []string
-	ReceivedFrom   time.Time
+type ClaimItemsByIDParams struct {
+	UserID    string
+	Seconds   int32
+	TenantID  string
+	ProjectID string
+	Ids       []string
 }
 
-// Reserves the first free item for the user: the ones assigned to them, then the ones of nobody. An assignee who is no
-// longer a member who can annotate counts as nobody. An item another transaction is taking is skipped, so two users never get the same one. A trace with no span left to show is passed over.
-func (q *Queries) ClaimNextQueueItem(ctx context.Context, arg ClaimNextQueueItemParams) (AnnotationQueueItem, error) {
-	row := q.db.QueryRow(ctx, claimNextQueueItem,
+func (q *Queries) ClaimItemsByID(ctx context.Context, arg ClaimItemsByIDParams) error {
+	_, err := q.db.Exec(ctx, claimItemsByID,
 		arg.UserID,
 		arg.Seconds,
 		arg.TenantID,
 		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.QueueID,
-		arg.AnnotatorRoles,
-		arg.ReceivedFrom,
+		arg.Ids,
 	)
-	var i AnnotationQueueItem
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.ProjectID,
-		&i.EnvironmentID,
-		&i.QueueID,
-		&i.TraceID,
-		&i.Status,
-		&i.AssignedTo,
-		&i.ClaimedBy,
-		&i.ClaimedUntil,
-		&i.CompletedBy,
-		&i.CompletedAt,
-		&i.CreatedAt,
+	return err
+}
+
+const closeItemsByID = `-- name: CloseItemsByID :exec
+UPDATE annotation_queue_item SET status = $1, completed_by = $2::text, completed_at = clock_timestamp(),
+    claimed_by = NULL, claimed_until = NULL
+WHERE tenant_id = $3 AND project_id = $4 AND id = ANY($5::uuid[])
+`
+
+type CloseItemsByIDParams struct {
+	Status    string
+	UserID    string
+	TenantID  string
+	ProjectID string
+	Ids       []string
+}
+
+func (q *Queries) CloseItemsByID(ctx context.Context, arg CloseItemsByIDParams) error {
+	_, err := q.db.Exec(ctx, closeItemsByID,
+		arg.Status,
+		arg.UserID,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.Ids,
 	)
-	return i, err
+	return err
 }
 
 const closeQueueItem = `-- name: CloseQueueItem :one
@@ -357,7 +337,7 @@ const getQueueForUpdate = `-- name: GetQueueForUpdate :one
 SELECT id, tenant_id, project_id, environment_id, name, score_config_ids, created_by, created_at, archived_at
 FROM annotation_queue
 WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND id = $4
-FOR NO KEY UPDATE
+FOR UPDATE
 `
 
 type GetQueueForUpdateParams struct {
@@ -367,7 +347,8 @@ type GetQueueForUpdateParams struct {
 	ID            string
 }
 
-// A queue held until the transaction ends: the writers that add items to it take their turn.
+// A queue held until the transaction ends by the writers that add items to it and by the changes of several of its
+// items. It conflicts with the key share of the deletions, which lock the queue before its items.
 func (q *Queries) GetQueueForUpdate(ctx context.Context, arg GetQueueForUpdateParams) (AnnotationQueue, error) {
 	row := q.db.QueryRow(ctx, getQueueForUpdate,
 		arg.TenantID,
@@ -386,55 +367,6 @@ func (q *Queries) GetQueueForUpdate(ctx context.Context, arg GetQueueForUpdatePa
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.ArchivedAt,
-	)
-	return i, err
-}
-
-const heldQueueItem = `-- name: HeldQueueItem :one
-SELECT i.id, i.tenant_id, i.project_id, i.environment_id, i.queue_id, i.trace_id, i.status, i.assigned_to, i.claimed_by, i.claimed_until, i.completed_by, i.completed_at, i.created_at
-FROM annotation_queue_item i
-WHERE i.tenant_id = $1 AND i.project_id = $2 AND i.environment_id = $3
-  AND i.queue_id = $4 AND i.status = 'pending' AND i.claimed_by = $5::text
-  AND i.claimed_until > clock_timestamp()
-  AND NOT EXISTS (
-      SELECT 1 FROM end_user_erasure_trace e
-      WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
-        AND e.trace_id = i.trace_id)
-LIMIT 1
-`
-
-type HeldQueueItemParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	QueueID       string
-	UserID        string
-}
-
-// The item the user holds in the queue now: at most one, as taking the next one gives it again.
-func (q *Queries) HeldQueueItem(ctx context.Context, arg HeldQueueItemParams) (AnnotationQueueItem, error) {
-	row := q.db.QueryRow(ctx, heldQueueItem,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.QueueID,
-		arg.UserID,
-	)
-	var i AnnotationQueueItem
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.ProjectID,
-		&i.EnvironmentID,
-		&i.QueueID,
-		&i.TraceID,
-		&i.Status,
-		&i.AssignedTo,
-		&i.ClaimedBy,
-		&i.ClaimedUntil,
-		&i.CompletedBy,
-		&i.CompletedAt,
-		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -523,6 +455,50 @@ func (q *Queries) ItemSources(ctx context.Context, arg ItemSourcesParams) ([]Ite
 	return items, nil
 }
 
+const listConversationTraces = `-- name: ListConversationTraces :many
+SELECT s.trace_id
+FROM span s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.conversation_ref = $4::text AND s.received_at >= $5
+GROUP BY s.trace_id
+ORDER BY min(s.started_at), s.trace_id
+`
+
+type ListConversationTracesParams struct {
+	TenantID        string
+	ProjectID       string
+	EnvironmentID   string
+	ConversationRef string
+	ReceivedFrom    time.Time
+}
+
+// The traces of a conversation, oldest first: span_conversation_ref_idx.
+func (q *Queries) ListConversationTraces(ctx context.Context, arg ListConversationTracesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listConversationTraces,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ConversationRef,
+		arg.ReceivedFrom,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var trace_id string
+		if err := rows.Scan(&trace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, trace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEnvironmentQueues = `-- name: ListEnvironmentQueues :many
 SELECT id, tenant_id, project_id, environment_id, name, score_config_ids, created_by, created_at, archived_at
 FROM annotation_queue
@@ -563,6 +539,58 @@ func (q *Queries) ListEnvironmentQueues(ctx context.Context, arg ListEnvironment
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listItemsByIDs = `-- name: ListItemsByIDs :many
+SELECT id, tenant_id, project_id, environment_id, queue_id, trace_id, status, assigned_to, claimed_by, claimed_until, completed_by, completed_at, created_at
+FROM annotation_queue_item
+WHERE tenant_id = $1 AND project_id = $2 AND queue_id = $3 AND id = ANY($4::uuid[])
+`
+
+type ListItemsByIDsParams struct {
+	TenantID  string
+	ProjectID string
+	QueueID   string
+	Ids       []string
+}
+
+func (q *Queries) ListItemsByIDs(ctx context.Context, arg ListItemsByIDsParams) ([]AnnotationQueueItem, error) {
+	rows, err := q.db.Query(ctx, listItemsByIDs,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.QueueID,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AnnotationQueueItem
+	for rows.Next() {
+		var i AnnotationQueueItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.QueueID,
+			&i.TraceID,
+			&i.Status,
+			&i.AssignedTo,
+			&i.ClaimedBy,
+			&i.ClaimedUntil,
+			&i.CompletedBy,
+			&i.CompletedAt,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -615,6 +643,109 @@ func (q *Queries) ListPresentTraces(ctx context.Context, arg ListPresentTracesPa
 			return nil, err
 		}
 		items = append(items, trace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listQueueConversations = `-- name: ListQueueConversations :many
+WITH turn AS (
+    SELECT i.id, i.status, i.created_at, coalesce(c.conversation_ref, i.trace_id) AS conversation_id,
+           c.conversation_ref, c.started_at
+    FROM annotation_queue_item i
+    LEFT JOIN LATERAL (
+        SELECT s.conversation_ref, s.started_at FROM span s
+        WHERE s.tenant_id = $4 AND s.project_id = $5 AND s.environment_id = $6
+          AND s.trace_id = i.trace_id AND s.received_at >= $7 AND s.conversation_ref IS NOT NULL
+        ORDER BY s.started_at, s.span_id
+        LIMIT 1) c ON true
+    WHERE i.tenant_id = $4 AND i.project_id = $5 AND i.environment_id = $6
+      AND i.queue_id = $8
+      AND ($9::text[] IS NULL OR i.trace_id = ANY($9::text[]))
+      AND NOT EXISTS (
+          SELECT 1 FROM end_user_erasure_trace e
+          WHERE e.tenant_id = $4 AND e.project_id = $5 AND e.environment_id = $6
+            AND e.trace_id = i.trace_id)
+), conversation AS (
+    SELECT t.conversation_id, max(t.conversation_ref)::text AS conversation_ref,
+           min(t.created_at)::timestamptz AS first_added,
+           ((array_agg(t.id ORDER BY t.created_at, t.id))[1])::uuid AS first_id,
+           array_agg(t.id ORDER BY t.started_at, t.created_at, t.id)::uuid[] AS item_ids,
+           bool_and(t.status <> 'pending') AS closed
+    FROM turn t
+    WHERE $10::text IS NULL OR t.conversation_id = $10::text
+    GROUP BY t.conversation_id
+)
+SELECT c.conversation_id::text AS conversation_id, coalesce(c.conversation_ref, '')::text AS conversation_ref,
+       c.first_added, c.first_id, c.item_ids,
+       (SELECT count(*) FROM conversation) AS total,
+       (SELECT count(*) FROM conversation a WHERE a.closed) AS done
+FROM conversation c
+WHERE (c.first_added, c.first_id) > ($1::timestamptz, $2::uuid)
+ORDER BY c.first_added, c.first_id
+LIMIT $3::int
+`
+
+type ListQueueConversationsParams struct {
+	AfterAt       time.Time
+	AfterID       string
+	PageLimit     int32
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ReceivedFrom  time.Time
+	QueueID       string
+	TraceIds      []string
+	Only          *string
+}
+
+type ListQueueConversationsRow struct {
+	ConversationID  string
+	ConversationRef string
+	FirstAdded      time.Time
+	FirstID         string
+	ItemIds         []string
+	Total           int64
+	Done            int64
+}
+
+// A keyset page of the conversations of the turns of a queue, in the order their first turn was added, with the totals of
+// the queue. A conversation is named by its ref, a turn without one by its trace. It narrows to the items of the queue
+// (of the traces of one conversation when asked), probes span_identity_idx once for each, and only then groups.
+func (q *Queries) ListQueueConversations(ctx context.Context, arg ListQueueConversationsParams) ([]ListQueueConversationsRow, error) {
+	rows, err := q.db.Query(ctx, listQueueConversations,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageLimit,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFrom,
+		arg.QueueID,
+		arg.TraceIds,
+		arg.Only,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListQueueConversationsRow
+	for rows.Next() {
+		var i ListQueueConversationsRow
+		if err := rows.Scan(
+			&i.ConversationID,
+			&i.ConversationRef,
+			&i.FirstAdded,
+			&i.FirstID,
+			&i.ItemIds,
+			&i.Total,
+			&i.Done,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -731,6 +862,49 @@ func (q *Queries) ListQueuedTraces(ctx context.Context, arg ListQueuedTracesPara
 	return items, nil
 }
 
+const listScoredTraces = `-- name: ListScoredTraces :many
+SELECT DISTINCT s.trace_id::text AS trace_id
+FROM score s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.trace_id = ANY($4::text[]) AND s.superseded_at IS NULL
+  AND s.source = 'human' AND s.author_key = $5::text
+`
+
+type ListScoredTracesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceIds      []string
+	UserID        string
+}
+
+// The traces among the given ones with a current score of the person. A score of no trace matches none.
+func (q *Queries) ListScoredTraces(ctx context.Context, arg ListScoredTracesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listScoredTraces,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceIds,
+		arg.UserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var trace_id string
+		if err := rows.Scan(&trace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, trace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockQueueItem = `-- name: LockQueueItem :one
 SELECT i.id, i.tenant_id, i.project_id, i.environment_id, i.queue_id, i.trace_id, i.status, i.assigned_to, i.claimed_by, i.claimed_until, i.completed_by, i.completed_at, i.created_at,
     coalesce(i.status = 'pending' AND i.claimed_by = $1::text AND i.claimed_until > clock_timestamp(), false)::boolean AS held
@@ -789,6 +963,142 @@ func (q *Queries) LockQueueItem(ctx context.Context, arg LockQueueItemParams) (L
 	return i, err
 }
 
+const lockQueueItems = `-- name: LockQueueItems :many
+SELECT i.id, i.trace_id, i.status, i.completed_by,
+    coalesce(i.claimed_by = $1::text AND i.claimed_until > clock_timestamp(), false)::boolean AS held,
+    coalesce(i.claimed_by <> $1::text AND i.claimed_until > clock_timestamp(), false)::boolean AS taken,
+    (coalesce(i.claimed_until <= clock_timestamp(), true) AND (i.assigned_to IS NULL OR i.assigned_to = $1::text
+        OR NOT EXISTS (
+            SELECT 1 FROM member m
+            WHERE m.organization_id = i.tenant_id AND m.user_id = i.assigned_to
+              AND string_to_array(m.role, ',') && $2::text[])))::boolean AS free
+FROM annotation_queue_item i
+WHERE i.tenant_id = $3 AND i.project_id = $4 AND i.queue_id = $5 AND i.id = ANY($6::uuid[])
+ORDER BY i.id
+FOR UPDATE OF i
+`
+
+type LockQueueItemsParams struct {
+	UserID         string
+	AnnotatorRoles []string
+	TenantID       string
+	ProjectID      string
+	QueueID        string
+	Ids            []string
+}
+
+type LockQueueItemsRow struct {
+	ID          string
+	TraceID     string
+	Status      string
+	CompletedBy *string
+	Held        bool
+	Taken       bool
+	Free        bool
+}
+
+// Items of one queue, locked in id order until the transaction ends. held: the user has the reservation now; taken:
+// another user has it; free: nobody has it and it is not kept for another annotator.
+func (q *Queries) LockQueueItems(ctx context.Context, arg LockQueueItemsParams) ([]LockQueueItemsRow, error) {
+	rows, err := q.db.Query(ctx, lockQueueItems,
+		arg.UserID,
+		arg.AnnotatorRoles,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.QueueID,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockQueueItemsRow
+	for rows.Next() {
+		var i LockQueueItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TraceID,
+			&i.Status,
+			&i.CompletedBy,
+			&i.Held,
+			&i.Taken,
+			&i.Free,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pickQueueTurn = `-- name: PickQueueTurn :one
+WITH busy AS MATERIALIZED (
+    SELECT DISTINCT s.conversation_ref
+    FROM annotation_queue_item h
+    JOIN span s ON s.tenant_id = h.tenant_id AND s.project_id = h.project_id AND s.environment_id = h.environment_id
+        AND s.trace_id = h.trace_id
+    WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3
+      AND h.queue_id = $4 AND h.claimed_by <> $5::text AND h.claimed_until > clock_timestamp()
+      AND s.received_at >= $7 AND s.conversation_ref IS NOT NULL
+)
+SELECT i.trace_id
+FROM annotation_queue_item i
+WHERE i.tenant_id = $1 AND i.project_id = $2 AND i.environment_id = $3
+  AND i.queue_id = $4 AND i.status = 'pending'
+  AND NOT EXISTS (
+      SELECT 1 FROM end_user_erasure_trace e
+      WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
+        AND e.trace_id = i.trace_id)
+  AND (coalesce(i.claimed_by = $5::text AND i.claimed_until > clock_timestamp(), false) OR (
+      coalesce(i.claimed_until <= clock_timestamp(), true)
+      AND (i.assigned_to IS NULL OR i.assigned_to = $5::text OR NOT EXISTS (
+          SELECT 1 FROM member m
+          WHERE m.organization_id = $1 AND m.user_id = i.assigned_to
+            AND string_to_array(m.role, ',') && $6::text[]))
+      AND EXISTS (
+          SELECT 1 FROM span s
+          WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+            AND s.trace_id = i.trace_id AND s.received_at >= $7)
+      AND NOT EXISTS (
+          SELECT 1 FROM span s
+          WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+            AND s.trace_id = i.trace_id AND s.conversation_ref IN (SELECT b.conversation_ref FROM busy b))))
+ORDER BY coalesce(i.claimed_by = $5::text AND i.claimed_until > clock_timestamp(), false) DESC,
+    (i.assigned_to IS DISTINCT FROM $5::text), i.created_at, i.id
+LIMIT 1
+`
+
+type PickQueueTurnParams struct {
+	TenantID       string
+	ProjectID      string
+	EnvironmentID  string
+	QueueID        string
+	UserID         string
+	AnnotatorRoles []string
+	ReceivedFrom   time.Time
+}
+
+// The trace of the turn whose conversation the user works next: one they hold, else a free one for them of a
+// conversation where nobody else holds a turn, in the order they were added. It reads the held turns first (few) and
+// then walks the pending ones until one fits.
+func (q *Queries) PickQueueTurn(ctx context.Context, arg PickQueueTurnParams) (string, error) {
+	row := q.db.QueryRow(ctx, pickQueueTurn,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.QueueID,
+		arg.UserID,
+		arg.AnnotatorRoles,
+		arg.ReceivedFrom,
+	)
+	var trace_id string
+	err := row.Scan(&trace_id)
+	return trace_id, err
+}
+
 const projectQueueCounts = `-- name: ProjectQueueCounts :one
 SELECT count(*) FILTER (WHERE q.archived_at IS NULL) AS active, count(*) AS total
 FROM annotation_queue q
@@ -813,6 +1123,48 @@ func (q *Queries) ProjectQueueCounts(ctx context.Context, arg ProjectQueueCounts
 	var i ProjectQueueCountsRow
 	err := row.Scan(&i.Active, &i.Total)
 	return i, err
+}
+
+const releaseItemsByID = `-- name: ReleaseItemsByID :exec
+UPDATE annotation_queue_item SET claimed_by = NULL, claimed_until = NULL
+WHERE tenant_id = $1 AND project_id = $2 AND id = ANY($3::uuid[])
+`
+
+type ReleaseItemsByIDParams struct {
+	TenantID  string
+	ProjectID string
+	Ids       []string
+}
+
+func (q *Queries) ReleaseItemsByID(ctx context.Context, arg ReleaseItemsByIDParams) error {
+	_, err := q.db.Exec(ctx, releaseItemsByID, arg.TenantID, arg.ProjectID, arg.Ids)
+	return err
+}
+
+const releaseOtherClaims = `-- name: ReleaseOtherClaims :exec
+UPDATE annotation_queue_item SET claimed_by = NULL, claimed_until = NULL
+WHERE tenant_id = $1 AND project_id = $2 AND queue_id = $3 AND claimed_by = $4::text
+  AND id <> ALL($5::uuid[])
+`
+
+type ReleaseOtherClaimsParams struct {
+	TenantID  string
+	ProjectID string
+	QueueID   string
+	UserID    string
+	Kept      []string
+}
+
+// A user holds the turns of one conversation of a queue at a time.
+func (q *Queries) ReleaseOtherClaims(ctx context.Context, arg ReleaseOtherClaimsParams) error {
+	_, err := q.db.Exec(ctx, releaseOtherClaims,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.QueueID,
+		arg.UserID,
+		arg.Kept,
+	)
+	return err
 }
 
 const releaseQueueItem = `-- name: ReleaseQueueItem :one
