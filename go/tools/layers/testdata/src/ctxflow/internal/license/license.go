@@ -23,3 +23,15 @@ func FeatureOperation(a *api.API, feature, id string) {}
 
 // VerifyCert is a function of the license package that the wrapper does not expose.
 func VerifyCert() {}
+
+// StateOf is a function of the license package that the wrapper does not expose.
+func StateOf() string { return "" }
+
+// EntitlementReader is the part of the license package that enterprise code may name.
+type EntitlementReader interface{ Reader() }
+
+// TenantPrincipal is the principal type of the wrapper.
+type TenantPrincipal struct{}
+
+// TestFeature is the feature-name constant of the test build.
+const TestFeature = "ctxflow_test_paid_feature"

@@ -57,9 +57,18 @@ func (es *entSuite) pushOrgCert(t *testing.T, cert string) harness.Resp {
 	return harness.Raw(t, es.licensed, http.MethodPost, "/api/license/org-cert", map[string]string{"Content-Type": "application/json"}, body)
 }
 
+// paid reads the paid route; the paid operation (huma) must answer the same status and body.
 func (es *entSuite) paid(t *testing.T, cred harness.Credential) harness.Resp {
 	t.Helper()
-	return harness.Get(t, es.licensed, cred, paidRoute)
+	route := harness.Get(t, es.licensed, cred, paidRoute)
+	op := harness.Get(t, es.licensed, cred, paidOperation)
+	harness.Equal(t, "paid operation status", op.Status, route.Status)
+	if op.Status == http.StatusOK {
+		harness.Equal(t, "paid operation body", op.Map(t), map[string]any{"ok": true})
+	} else {
+		assertRefusal(t, op, http.StatusForbidden, notLicensed)
+	}
+	return route
 }
 
 func (es *entSuite) expectNotLicensed(t *testing.T, cred harness.Credential) {
@@ -150,7 +159,7 @@ func (es *entSuite) certGrace(t *testing.T) {
 }
 
 func (es *entSuite) certRequiresSession(t *testing.T) {
-	for _, path := range []string{paidRoute, "/api/v1/entitlements"} {
+	for _, path := range []string{paidRoute, paidOperation, "/api/v1/entitlements"} {
 		harness.Equal(t, path, harness.Raw(t, es.licensed, http.MethodGet, path, nil, nil).Status, http.StatusUnauthorized)
 	}
 }
