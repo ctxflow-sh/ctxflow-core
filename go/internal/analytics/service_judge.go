@@ -75,17 +75,38 @@ func partOf(v TextValue) evals.Part {
 	return evals.Part{Missing: evals.SkipTextCut}
 }
 
-// judgedCalls splits the calls of a turn into its retrievals, in order, and its tool calls. A selection step is neither.
-func judgedCalls(calls []*DetailSpan) (retrievals, tools []*DetailSpan) {
+// judgedCalls splits the calls of a turn into its retrievals and its tool calls, each in order. A tool that read records
+// is both: it is stored as a retrieval. A selection step is neither.
+func judgedCalls(d turnDelivery, calls []*DetailSpan) (retrievals, tools []*DetailSpan) {
+	keys := logicalKeys(calls)
+	keyOf := func(c *DetailSpan) string { return cmp.Or(keys[c.SpanID], c.SpanID) }
+	// The two sides of one call are one tool call: the side that read the records adds none to the other.
+	listed := map[string]bool{}
 	for _, c := range calls {
-		switch {
-		case callKindOf(c) == semconv.ToolKindRetrieval:
-			retrievals = append(retrievals, c)
-		case isToolCallSpan(c) && callKindOf(c) == semconv.ToolKindTool:
+		if callKindOf(c) == semconv.ToolKindTool {
+			listed[keyOf(c)] = true
+		}
+	}
+	for _, c := range calls {
+		switch callKindOf(c) {
+		case semconv.ToolKindTool:
 			tools = append(tools, c)
+		case semconv.ToolKindRetrieval:
+			retrievals = append(retrievals, c)
+			if d.isRecordTool(c) && !listed[keyOf(c)] {
+				listed[keyOf(c)] = true
+				tools = append(tools, c)
+			}
 		}
 	}
 	return retrievals, tools
+}
+
+// isRecordTool is whether a retrieval is a call of a named tool that returned something else than chunks: records, or
+// nothing. The text of one that returned chunks also holds those that a step left out.
+func (d turnDelivery) isRecordTool(c *DetailSpan) bool {
+	rows := d.rows[c.SpanID]
+	return isToolCallSpan(c) && (len(rows) == 0 || slices.ContainsFunc(rows, func(r deliveryRow) bool { return r.Key.Kind != chunkKind }))
 }
 
 // judgedItems are the chunks of a turn that reached the model through a retrieval or a selection step. A record has no
@@ -108,18 +129,18 @@ func judgedItems(d turnDelivery, retrievals []*DetailSpan) []sourcedItem {
 }
 
 // outputOf is the output text of a retrieval that stands for what it gave the model; false when there is none: it failed,
-// it recorded chunks, or a step received from it, as then the model got what the step passed on. A missing text is no gap
-// when the retrieval recorded records, which have none, or beside the chunks that the steps of a turn delivered.
+// it recorded chunks, a step received from it, as then the model got what the step passed on, or it is a part of a
+// retrieval that recorded the items, or the other way round. A missing text is no gap when the retrieval recorded records, which have none, or beside the chunks that the steps of a turn delivered.
 func outputOf(ctx turnContext, c *DetailSpan, text ToolCallText) (evals.Chunk, bool) {
 	rows := ctx.delivery.rows[c.SpanID]
-	if callFailed(c) || ctx.delivery.result.Taken[c.SpanID] ||
+	if callFailed(c) || ctx.delivery.result.Taken[c.SpanID] || ctx.delivery.repeatsItems(c) ||
 		slices.ContainsFunc(rows, func(r deliveryRow) bool { return r.Key.Kind == chunkKind }) {
 		return evals.Chunk{}, false
 	}
 	if text.Output.State == "not_received" && (len(rows) > 0 || ctx.delivery.hasSteps() && len(ctx.items) > 0) {
 		return evals.Chunk{}, false
 	}
-	return evals.Chunk{Source: quoted(callNameOf(c)), Part: partOf(text.Output)}, true
+	return evals.Chunk{Source: quoted(shownCallName(c)), Part: partOf(text.Output)}, true
 }
 
 // quoted is a name written by the application: quoted, it cannot break out of its line.
@@ -147,7 +168,7 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	wants := make([]turnWant, len(views))
 	for i, v := range views {
 		wants[i] = wantOf(v, nil)
-		retrievals, _ := judgedCalls(wants[i].calls)
+		retrievals, _ := judgedCalls(deliveries[i], wants[i].calls)
 		wants[i].context = deliveries[i].contextOf(judgedItems(deliveries[i], retrievals), contextLimits{maxItemRows, maxItemRows})
 	}
 	scope := textScope{env: env, liveFrom: liveFrom}
@@ -184,7 +205,7 @@ func materialOf(w turnWant, f turnFound, items []shownItem, show shownTexts) eva
 	for _, c := range f.calls {
 		byCall[c.id] = show.call(c)
 	}
-	retrievals, tools := judgedCalls(w.calls)
+	retrievals, tools := judgedCalls(w.context.delivery, w.calls)
 	// Without steps the chunks go in the order of the calls; an output that stands for one has its place among them.
 	var chunks []placedChunk
 	first := w.context.delivery.firstCalls(retrievals)

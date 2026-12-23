@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // What reached the model in a turn: the items the chat shows and a judge reads. Which ones they are is the delivery rule
@@ -45,6 +46,19 @@ func (d turnDelivery) hasSteps() bool { return len(d.result.Steps) > 0 }
 // returnedItems is whether a call passed on some item.
 func (d turnDelivery) returnedItems(c *DetailSpan) bool {
 	return slices.ContainsFunc(d.rows[c.SpanID], func(r deliveryRow) bool { return !r.Dropped })
+}
+
+// repeatsItems is whether a retrieval that recorded no item is inside or around one that did: an instrumentation can make
+// a span for the public call and one for its implementation, and both hold the same output.
+func (d turnDelivery) repeatsItems(c *DetailSpan) bool {
+	if len(d.rows[c.SpanID]) > 0 {
+		return false
+	}
+	above := ancestorsOf(d.in.trace, c)
+	return slices.ContainsFunc(d.spans, func(s deliverySpan) bool {
+		return len(s.Rows) > 0 && callKindOf(d.in.trace.ByID[s.SpanID]) == semconv.ToolKindRetrieval &&
+			(above[s.SpanID] || s.Ancestors[c.SpanID])
+	})
 }
 
 // received are the items that reached the model. Without a selection step they are all those of calls, each at the place

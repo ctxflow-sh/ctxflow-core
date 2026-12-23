@@ -269,7 +269,7 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items []shownItem
 		named := c.rows[0]
 		out.ToolCalls = append(out.ToolCalls, ChatToolCall{
 			ToolCallID: named.SpanID, SpanRef: wire.StableRef(environmentID, v.TraceID, named.SpanID),
-			ReceivedAt: wire.ISO(named.ReceivedAt), Name: callNameOf(named), InTools: slices.ContainsFunc(c.rows, isToolCallSpan),
+			ReceivedAt: wire.ISO(named.ReceivedAt), Name: shownCallName(named), InTools: slices.ContainsFunc(c.rows, isToolCallSpan),
 			Status: shownStatus(named.ToolStatus, named.EndedAt),
 			Input:  tool(c.rows, func(t callFound) found { return t.in }),
 			Output: tool(c.rows, func(t callFound) found { return t.out }),
