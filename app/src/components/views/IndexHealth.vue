@@ -494,7 +494,6 @@ const baselineDays = computed(
             <p
               v-if="newDefaultIds"
               class="mt-1.5 text-xs text-muted-foreground"
-              data-testid="stability-hint"
             >
               {{ newDefaultIds.changed }} of {{ newDefaultIds.of }} chunks in
               <strong class="font-medium">default</strong> got a new id. Turn on

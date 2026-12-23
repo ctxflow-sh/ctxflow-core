@@ -130,7 +130,6 @@ const conversations = (): RouteLocationRaw | null =>
                 :key="c.itemRef"
                 :class="[CARD_ROW, 'max-md:grid-cols-1']"
                 data-testid="catalog-chunk-row"
-                :data-item-ref="c.itemRef"
               >
                 <TableCell
                   class="whitespace-normal max-md:block"
@@ -149,21 +148,18 @@ const conversations = (): RouteLocationRaw | null =>
                   :class="[CARD_CELL, CARD_LABELLED]"
                   class="text-right tabular-nums"
                   data-label="Retrieved"
-                  data-testid="chunk-retrieved"
                   >{{ c.retrieved }}</TableCell
                 >
                 <TableCell
                   :class="[CARD_CELL, CARD_LABELLED]"
                   class="text-right tabular-nums"
                   data-label="Filtered out"
-                  data-testid="chunk-filtered-out"
                   >{{ c.filteredOut }}</TableCell
                 >
                 <TableCell
                   :class="[CARD_CELL, CARD_LABELLED]"
                   class="break-words whitespace-normal"
                   data-label="Filtered mostly by"
-                  data-testid="chunk-filtered-by"
                 >
                   <span
                     v-if="c.filteredMostlyBy !== null"
@@ -178,10 +174,7 @@ const conversations = (): RouteLocationRaw | null =>
               </TableRow>
             </TableBody>
           </Table>
-          <p
-            class="px-3.5 py-2 text-xs text-muted-foreground"
-            data-testid="catalog-chunks-note"
-          >
+          <p class="px-3.5 py-2 text-xs text-muted-foreground">
             Retrieved counts the turns in which a search or a step gave the
             chunk. Filtered out counts only those turns where a step reports
             that it received the chunk and left it out.

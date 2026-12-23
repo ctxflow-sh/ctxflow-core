@@ -64,7 +64,6 @@ const stops = computed(() => [
       v-for="w in trail.warnings"
       :key="w"
       class="px-3.5 pb-2 text-sm wrap-anywhere text-muted-foreground"
-      data-testid="selection-warning"
     >
       {{ w }}
     </p>
@@ -95,11 +94,7 @@ const stops = computed(() => [
         <span class="sr-only">: {{ s.spoken }}</span>
       </li>
     </ol>
-    <p
-      v-if="trail.uncounted"
-      class="px-3.5 pb-2 text-xs text-muted-foreground"
-      data-testid="uncounted-items"
-    >
+    <p v-if="trail.uncounted" class="px-3.5 pb-2 text-xs text-muted-foreground">
       {{ trail.uncounted }}
     </p>
 
@@ -115,14 +110,12 @@ const stops = computed(() => [
       <p
         v-if="trail.keptTruncated"
         class="border-b border-border px-3.5 py-2 text-xs text-muted-foreground"
-        data-testid="delivered-truncated"
       >
         {{ trail.keptTruncated }}
       </p>
       <p
         v-if="trail.nothingDelivered"
         class="border-y border-border px-3.5 py-2 text-sm text-muted-foreground"
-        data-testid="nothing-delivered"
       >
         Nothing was delivered.
       </p>
@@ -134,8 +127,6 @@ const stops = computed(() => [
       :aria-label="g.title"
       data-testid="selection-group"
       :data-step="g.id"
-      :data-basis="g.basis"
-      :data-status="g.status"
     >
       <div
         class="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border bg-muted px-3.5 py-2 text-sm"
@@ -151,10 +142,7 @@ const stops = computed(() => [
           v-if="g.basis === 'inferred'"
           class="inline-flex items-center gap-1"
         >
-          <Badge
-            variant="outline"
-            class="text-muted-foreground"
-            data-testid="selection-inferred"
+          <Badge variant="outline" class="text-muted-foreground"
             >Inferred</Badge
           >
           <InfoPopover
@@ -171,7 +159,6 @@ const stops = computed(() => [
               ? 'text-destructive'
               : 'text-muted-foreground',
           ]"
-          data-testid="selection-note"
         >
           {{ g.note }}
         </p>
@@ -189,7 +176,7 @@ const stops = computed(() => [
         </button>
       </div>
       <div v-if="g.count > 0" :id="listId(g.id)">
-        <div v-if="isOpen(g)" data-testid="discarded-list">
+        <div v-if="isOpen(g)">
           <ChunkRows
             discarded
             :rows="g.rows"
@@ -201,7 +188,6 @@ const stops = computed(() => [
           <p
             v-if="g.truncated"
             class="px-3.5 py-2 text-xs text-muted-foreground"
-            data-testid="discarded-truncated"
           >
             Only the first {{ g.countText }} that were discarded are listed.
           </p>

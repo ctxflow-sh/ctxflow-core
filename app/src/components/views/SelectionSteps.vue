@@ -96,7 +96,7 @@ const notes = computed(() =>
     <p class="px-3.5 py-2 text-xs text-muted-foreground">
       Items each step received and did not pass on, highest rate first.
     </p>
-    <Table size="dense" :class="CARD_TABLE" data-testid="selection-table">
+    <Table size="dense" :class="CARD_TABLE">
       <TableHeader :class="CARD_HEAD">
         <TableRow>
           <TableHead>Step</TableHead>
@@ -112,35 +112,28 @@ const notes = computed(() =>
           v-for="r in list?.items ?? []"
           :key="rowKey(r)"
           :class="CARD_ROW"
-          data-testid="selection-step"
-          :data-step="r.step"
-          :data-reason="r.reason ?? undefined"
         >
           <TableCell
             :class="CARD_CELL"
             class="font-medium whitespace-normal [overflow-wrap:anywhere] max-md:col-span-2"
-            data-testid="selection-step-name"
             >{{ r.step }}</TableCell
           >
           <TableCell
             :class="[CARD_CELL, CARD_LABELLED]"
             class="whitespace-normal text-muted-foreground [overflow-wrap:anywhere] max-md:col-span-2"
             data-label="Reason"
-            data-testid="selection-step-reason"
             >{{ r.reason ?? "not given" }}</TableCell
           >
           <TableCell
             :class="[CARD_CELL, CARD_LABELLED]"
             class="text-right tabular-nums"
             data-label="Calls"
-            data-testid="selection-step-calls"
             >{{ count(r.calls) }}</TableCell
           >
           <TableCell
             :class="[CARD_CELL, CARD_LABELLED]"
             class="text-right tabular-nums"
             data-label="Received"
-            data-testid="selection-step-received"
           >
             <template v-if="counted(r)">{{ count(r.received) }}</template>
             <template v-else>
@@ -152,7 +145,6 @@ const notes = computed(() =>
             :class="[CARD_CELL, CARD_LABELLED]"
             class="text-right tabular-nums"
             data-label="Discarded"
-            data-testid="selection-step-discarded"
           >
             <template v-if="counted(r)">{{ count(r.discarded) }}</template>
             <template v-else>
@@ -167,7 +159,6 @@ const notes = computed(() =>
           >
             <span
               class="inline-flex items-center justify-end gap-2.5 align-middle"
-              data-testid="selection-step-rate"
             >
               <template v-if="r.rate !== null">
                 <span
@@ -193,7 +184,6 @@ const notes = computed(() =>
     <ul
       v-if="notes.length > 0"
       class="border-t border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]"
-      data-testid="selection-notes"
     >
       <li v-for="(n, i) in notes" :key="i">{{ n }}</li>
     </ul>

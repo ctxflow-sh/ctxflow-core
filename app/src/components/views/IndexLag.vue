@@ -115,7 +115,6 @@ const sections = computed(() => [
       <p
         v-if="s.note && s.figure.value && s.figure.value.medianSeconds !== null"
         class="mt-2 text-xs text-muted-foreground"
-        data-testid="lag-pipeline-note"
       >
         {{ s.note }}
       </p>

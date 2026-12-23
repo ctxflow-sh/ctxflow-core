@@ -158,7 +158,6 @@ const highEvidenceIds = computed(
         <span
           v-if="trail?.heading && missing.retrieval.length === 0"
           class="font-normal text-muted-foreground tabular-nums"
-          data-testid="selection-heading"
           >{{ trail.heading }}</span
         >
         <span
