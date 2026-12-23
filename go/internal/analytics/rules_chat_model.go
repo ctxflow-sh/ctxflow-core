@@ -35,6 +35,9 @@ type ChatChunk struct {
 	// ToolCallID and Rank name the item in the text of the turn: the call of the turn that stored its text.
 	ToolCallID string `json:"toolCallId"`
 	Rank       int    `json:"rank"`
+	// Position is the place of the item among the CallItems that call passed on, from 1.
+	Position  int `json:"position" doc:"Place of the item among the callItems of its call, from 1."`
+	CallItems int `json:"callItems" doc:"How many items the call toolCallId passed on."`
 	// SpanRef names the span of that call in the trace explorer and in the provenance of the item.
 	SpanRef string `json:"spanRef"`
 	// ReceivedAt is when that span arrived.

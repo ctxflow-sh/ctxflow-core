@@ -1397,6 +1397,10 @@
       },
       "AnalyticsChatChunk": {
         "properties": {
+          "callItems": {
+            "description": "How many items the call toolCallId passed on.",
+            "type": "integer"
+          },
           "dataSource": {
             "type": [
               "string",
@@ -1408,6 +1412,10 @@
           },
           "kind": {
             "type": "string"
+          },
+          "position": {
+            "description": "Place of the item among the callItems of its call, from 1.",
+            "type": "integer"
           },
           "rank": {
             "type": "integer"
@@ -1445,6 +1453,8 @@
         "required": [
           "toolCallId",
           "rank",
+          "position",
+          "callItems",
           "spanRef",
           "receivedAt",
           "kind",

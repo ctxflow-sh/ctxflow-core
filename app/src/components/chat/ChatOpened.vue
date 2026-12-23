@@ -42,16 +42,6 @@ const tool = computed(() =>
     ? props.turn.toolCalls[index.value]
     : undefined,
 );
-/** Where a chunk stands among those shown of its call. */
-const position = computed(() => {
-  const picked = chunk.value;
-  if (picked === undefined) return "";
-  const same = props.turn.chunks.filter(
-    (c) => c.toolCallId === picked.toolCallId,
-  );
-  return `${same.indexOf(picked) + 1} of ${same.length}`;
-});
-
 const related = computed(() => {
   if (chunk.value !== undefined)
     return chunkLinks(props.links, props.turn, chunk.value);
@@ -151,7 +141,7 @@ onMounted(() => {
       />
       <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]">
         <dt class="text-muted-foreground">Position</dt>
-        <dd>{{ position }}</dd>
+        <dd>{{ chunk.position }} of {{ chunk.callItems }}</dd>
         <template v-if="chunk.score !== null">
           <dt class="text-muted-foreground">Similarity</dt>
           <dd class="tabular-nums">{{ chunk.score.toFixed(2) }}</dd>

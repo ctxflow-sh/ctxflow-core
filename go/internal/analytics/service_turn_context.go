@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -22,9 +23,10 @@ func (p itemPlace) pair() itemPair {
 	return itemPair{callID: p.call.SpanID, rank: p.rank, seq: p.call.Seq}
 }
 
-// contextItem is an item that reached the model: the row that describes it, and every row of the turn that may hold its
-// text, that one first.
+// contextItem is an item that reached the model: the row that describes it, and the rows of the turn that hold the text
+// that reached the model, the best one to show first.
 type contextItem struct {
+	key    itemKey
 	source itemPlace
 	copies []itemPlace
 }
@@ -46,25 +48,28 @@ func (d turnDelivery) returnedItems(c *DetailSpan) bool {
 	return slices.ContainsFunc(d.rows[c.SpanID], func(r deliveryRow) bool { return !r.Dropped })
 }
 
-// received are the items that reached the model. Without a selection step they are all those of calls, in their order, an
-// item that several of them returned at its first place.
+// received are the items that reached the model. Without a selection step they are all those of calls, each at the place
+// where it first came.
 func (d turnDelivery) received(calls []*DetailSpan) []sourcedItem {
 	if d.hasSteps() {
 		return d.result.Received
 	}
-	var out []sourcedItem
-	at := map[itemKey]int{}
+	first := d.firstCalls(calls)
+	items := slices.DeleteFunc(slices.Clone(d.result.Received), func(item sourcedItem) bool { return first[item.Key].call == nil })
+	slices.SortFunc(items, func(a, b sourcedItem) int {
+		x, y := first[a.Key], first[b.Key]
+		return cmp.Or(compareCalls(x.call, y.call), cmp.Compare(x.rank, y.rank))
+	})
+	return items
+}
+
+// firstCalls is where each item of these calls first came.
+func (d turnDelivery) firstCalls(calls []*DetailSpan) map[itemKey]itemPlace {
+	out := map[itemKey]itemPlace{}
 	for _, c := range calls {
-		for i, row := range d.rows[c.SpanID] {
-			key, source := d.result.canonical(row.Key), rowRef{SpanID: c.SpanID, Row: i}
-			first, seen := at[key]
-			switch {
-			case !seen:
-				at[key] = len(out)
-				out = append(out, sourcedItem{Key: key, Source: source})
-			// A row with the id of the item describes it better than one that has only its hash.
-			case row.Key == key && d.rowAt(out[first].Source).Key != key:
-				out[first].Source = source
+		for _, row := range d.rows[c.SpanID] {
+			if key := d.result.canonical(row.Key); !row.Dropped && out[key].call == nil {
+				out[key] = itemPlace{call: c, rank: row.Rank}
 			}
 		}
 	}
@@ -75,6 +80,20 @@ func (d turnDelivery) rowAt(at rowRef) deliveryRow { return d.rows[at.SpanID][at
 
 func (d turnDelivery) place(at rowRef) itemPlace {
 	return itemPlace{call: d.in.trace.ByID[at.SpanID], rank: d.rowAt(at).Rank}
+}
+
+// placeInCall is the position of an item among those its call passed on, from 1, and how many these are.
+func (d turnDelivery) placeInCall(p itemPlace) (position, total int) {
+	for _, row := range d.rows[p.call.SpanID] {
+		if row.Dropped {
+			continue
+		}
+		total++
+		if row.Rank <= p.rank {
+			position++
+		}
+	}
+	return position, total
 }
 
 // outputs are the rows that passed on each item: those of the retrievals and reads, then those of the selection steps,
@@ -108,21 +127,39 @@ func (d turnDelivery) contextOf(items []sourcedItem, limits contextLimits) turnC
 			continue
 		}
 		perCall[item.Source.SpanID]++
-		source := d.rowAt(item.Source)
-		copies := []itemPlace{d.place(item.Source)}
-		// A copy with another text (another version of the item) comes after those with the same one.
-		var others []itemPlace
-		for _, at := range outputs[item.Key] {
-			row := d.rowAt(at)
-			switch {
-			case at == item.Source:
-			case source.TextHash != nil && row.TextHash != nil && *row.TextHash != *source.TextHash:
-				others = append(others, d.place(at))
-			default:
-				copies = append(copies, d.place(at))
-			}
+		out.items = append(out.items, contextItem{key: item.Key, source: d.place(item.Source), copies: d.textCopies(item, outputs[item.Key])})
+	}
+	return out
+}
+
+// textCopies are the outputs of an item that hold the text that reached the model: that of the copy that was passed on last.
+// Its text hash says which; when it has none, that of the row that describes the item does. A copy with another hash holds
+// another version. A copy with no hash counts only when the item has one version in the turn, as then nothing says that
+// they differ.
+func (d turnDelivery) textCopies(item sourcedItem, outputs []rowRef) []itemPlace {
+	versions := map[string]bool{}
+	for _, at := range outputs {
+		if hash := d.rowAt(at).TextHash; hash != nil {
+			versions[*hash] = true
 		}
-		out.items = append(out.items, contextItem{source: copies[0], copies: append(copies, others...)})
+	}
+	passed := d.rowAt(item.Passed).TextHash
+	wanted := cmp.Or(passed, d.rowAt(item.Source).TextHash)
+	var out []itemPlace
+	for _, at := range outputs {
+		hash := d.rowAt(at).TextHash
+		same := len(versions) <= 1
+		if hash != nil && wanted != nil {
+			same = *hash == *wanted
+		}
+		if !same && at != item.Passed && (at != item.Source || passed != nil) {
+			continue
+		}
+		if at == item.Source {
+			out = slices.Insert(out, 0, d.place(at))
+		} else {
+			out = append(out, d.place(at))
+		}
 	}
 	return out
 }
@@ -137,7 +174,7 @@ type contextFound struct {
 func foundContext(items []contextItem, rows turnTextRows) []contextFound {
 	out := make([]contextFound, len(items))
 	for i, item := range items {
-		best := contextFound{source: item.source, at: item.source, f: rows.item(item.source.pair())}
+		best := contextFound{source: item.source, at: item.copies[0], f: rows.item(item.copies[0].pair())}
 		for _, p := range item.copies[1:] {
 			if f := rows.item(p.pair()); textRank(f) > textRank(best.f) {
 				best.at, best.f = p, f
@@ -169,8 +206,8 @@ func textRank(f found) int {
 // what that one does not declare is taken from the row with its text.
 type shownItem struct {
 	ItemRow
-	source, at itemPlace
-	f          found
+	at itemPlace
+	f  found
 }
 
 // loadShownItems reads the rows of the items found, turn by turn, at once.
@@ -196,7 +233,7 @@ func loadShownItems(ctx context.Context, tx db.TenantTx, env db.Environment, tur
 			if text := rows[item.at.position()]; row.Declared[declaredSourceID] == "" && text.Declared[declaredSourceID] != "" {
 				row.Declared = text.Declared
 			}
-			out[i][j] = shownItem{ItemRow: row, source: item.source, at: item.at, f: item.f}
+			out[i][j] = shownItem{ItemRow: row, at: item.at, f: item.f}
 		}
 	}
 	return out, nil

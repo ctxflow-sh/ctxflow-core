@@ -75,11 +75,11 @@ func partOf(v TextValue) evals.Part {
 	return evals.Part{Missing: evals.SkipTextCut}
 }
 
-// judgedCalls splits the calls of a turn into its retrievals and reranks, in order, and its tool calls.
+// judgedCalls splits the calls of a turn into its retrievals, in order, and its tool calls. A selection step is neither.
 func judgedCalls(calls []*DetailSpan) (retrievals, tools []*DetailSpan) {
 	for _, c := range calls {
 		switch {
-		case callKindOf(c) == semconv.ToolKindRerank || callKindOf(c) == semconv.ToolKindRetrieval:
+		case callKindOf(c) == semconv.ToolKindRetrieval:
 			retrievals = append(retrievals, c)
 		case isToolCallSpan(c) && callKindOf(c) == semconv.ToolKindTool:
 			tools = append(tools, c)
@@ -107,23 +107,16 @@ func judgedItems(d turnDelivery, retrievals []*DetailSpan) []sourcedItem {
 	})
 }
 
-// saysOutputOnly is whether the output text of a retrieval or a rerank stands for what it gave the model: it did not
-// fail, and it recorded no chunk. The output of a retrieval of records counts only when no step left one of them out.
-func saysOutputOnly(d turnDelivery, c *DetailSpan) bool {
-	rows := d.rows[c.SpanID]
-	if callFailed(c) || isSelectionStep(c) && len(rows) > 0 {
-		return false
-	}
-	return !slices.ContainsFunc(rows, func(r deliveryRow) bool {
-		return r.Key.Kind == chunkKind || d.result.of(r.Key).State == deliveryDiscarded
-	})
-}
-
-// outputOf is the output of a call whose output stands for its items; false when it has none and that is no gap: a rerank
-// or a retrieval of records that recorded no text, or a retrieval beside delivered chunks of a turn with steps.
+// outputOf is the output text of a retrieval that stands for what it gave the model; false when there is none: it failed,
+// it recorded chunks, or a step received from it, as then the model got what the step passed on. A missing text is no gap
+// when the retrieval recorded records, which have none, or beside the chunks that the steps of a turn delivered.
 func outputOf(ctx turnContext, c *DetailSpan, text ToolCallText) (evals.Chunk, bool) {
-	silent := text.Output.State == "not_received"
-	if silent && (isSelectionStep(c) || ctx.delivery.returnedItems(c) || ctx.delivery.hasSteps() && len(ctx.items) > 0) {
+	rows := ctx.delivery.rows[c.SpanID]
+	if callFailed(c) || ctx.delivery.result.Taken[c.SpanID] ||
+		slices.ContainsFunc(rows, func(r deliveryRow) bool { return r.Key.Kind == chunkKind }) {
+		return evals.Chunk{}, false
+	}
+	if text.Output.State == "not_received" && (len(rows) > 0 || ctx.delivery.hasSteps() && len(ctx.items) > 0) {
 		return evals.Chunk{}, false
 	}
 	return evals.Chunk{Source: quoted(callNameOf(c)), Part: partOf(text.Output)}, true
@@ -155,7 +148,7 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	for i, v := range views {
 		wants[i] = wantOf(v, nil)
 		retrievals, _ := judgedCalls(wants[i].calls)
-		wants[i].context = deliveries[i].contextOf(judgedItems(deliveries[i], retrievals), contextLimits{maxItemsPerCall, maxItemRows})
+		wants[i].context = deliveries[i].contextOf(judgedItems(deliveries[i], retrievals), contextLimits{maxItemRows, maxItemRows})
 	}
 	scope := textScope{env: env, liveFrom: liveFrom}
 	texts, err := scope.findTexts(ctx, tx, wants)
@@ -194,15 +187,13 @@ func materialOf(w turnWant, f turnFound, items []shownItem, show shownTexts) eva
 	retrievals, tools := judgedCalls(w.calls)
 	// Without steps the chunks go in the order of the calls; an output that stands for one has its place among them.
 	var chunks []placedChunk
-	for _, item := range items {
-		chunks = append(chunks, placedChunk{item.source.call, evals.Chunk{
+	first := w.context.delivery.firstCalls(retrievals)
+	for i, item := range items {
+		chunks = append(chunks, placedChunk{first[w.context.items[i].key].call, evals.Chunk{
 			Source: quoted(cmp.Or(item.Declared[declaredSourceID], item.ItemRef)), Part: partOf(show.text(item.f)),
 		}})
 	}
 	for _, c := range retrievals {
-		if !saysOutputOnly(w.context.delivery, c) {
-			continue
-		}
 		if chunk, ok := outputOf(w.context, c, byCall[c.SpanID]); ok {
 			chunks = append(chunks, placedChunk{c, chunk})
 		}

@@ -278,8 +278,9 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items []shownItem
 	}
 	for i, item := range items {
 		c := item.at.call
+		position, total := w.context.delivery.placeInCall(item.at)
 		out.Chunks[i] = ChatChunk{
-			ToolCallID: c.SpanID, Rank: item.at.rank, SpanRef: wire.StableRef(environmentID, v.TraceID, c.SpanID),
+			ToolCallID: c.SpanID, Rank: item.at.rank, Position: position, CallItems: total, SpanRef: wire.StableRef(environmentID, v.TraceID, c.SpanID),
 			ReceivedAt: wire.ISO(c.ReceivedAt), Kind: item.Kind, ItemRef: item.ItemRef,
 			SourceID: declaredValue(item.Declared, declaredSourceID), DataSource: declaredValue(item.Declared, declaredDataSource),
 			SourceName: chunkSourceName(item.ItemRow, titles), Score: item.Score,
