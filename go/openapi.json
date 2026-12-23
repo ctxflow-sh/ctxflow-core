@@ -11015,11 +11015,16 @@
             "$ref": "#/components/schemas/InstanceExportsBody"
           },
           "hardCap": {
+            "description": "Spans per month at or over which ingest answers 429 (spans.per_month times spans.hard_cap_factor, rounded up); null when either is unset, and always null when metered: a metered organization has no hard cap.",
             "exclusiveMinimum": 0,
             "type": [
               "integer",
               "null"
             ]
+          },
+          "metered": {
+            "description": "True when the organization is on a metered plan: usage over the quota is billed, ingest is never refused for volume and hardCap and warnAt are null.",
+            "type": "boolean"
           },
           "month": {
             "pattern": "^\\d{4}-\\d{2}$",
@@ -11039,6 +11044,14 @@
           "spans": {
             "minimum": 0,
             "type": "integer"
+          },
+          "warnAt": {
+            "description": "Spans at which the early warning of the quota starts (quota times spans.warn_percent over 100, rounded up); null when there is no quota, the organization is metered or the warning is off.",
+            "exclusiveMinimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -11046,6 +11059,8 @@
           "spans",
           "quota",
           "hardCap",
+          "metered",
+          "warnAt",
           "resetsAt",
           "exports"
         ],
@@ -36976,7 +36991,7 @@
     },
     "/usage": {
       "get": {
-        "description": "Counted against its effective limits (license first, then configuration). Any member may read it.",
+        "description": "Counted against its effective limits (license first, then configuration). Any member may read it. `metered` is true on a metered plan: usage over the quota is billed, ingest is never refused for volume, and `hardCap` and `warnAt` are null. Otherwise `hardCap` is the spans at which ingest answers 429 (null for no cap) and `warnAt` is the spans at which the early warning of the quota starts (null for no warning).",
         "operationId": "getUsage",
         "responses": {
           "200": {

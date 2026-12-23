@@ -17,7 +17,7 @@ import (
 
 // freeLicensed is the free plan of the server with a license source: its limits come from the environment.
 var freeLicensed = entitlementsBody{
-	Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"export.per_day": 7, "verify.per_day": 20}, LicenseSource: true,
+	Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"export.per_day": 7, "verify.per_day": 20, "spans.warn_percent": 80}, LicenseSource: true,
 }
 
 var paidFeatures = []featureBody{{Name: feature, Label: "Test paid feature"}}
@@ -139,7 +139,7 @@ func (es *entSuite) instanceCert(t *testing.T) {
 	harness.Equal(t, "paid route", [2]any{res.Status, res.Map(t)}, [2]any{200, map[string]any{"ok": true}})
 	harness.Equal(t, "paid route of another org", es.paid(t, es.cookieB).Status, http.StatusOK)
 	// The cert's value for a name it sets, the configured one (or the default) for the rest.
-	harness.Equal(t, "paid", es.licensedBody(t, es.cookieA), paidBody(map[string]float64{"spans.per_month": 5000, "export.per_day": 7, "verify.per_day": 20}, "instance"))
+	harness.Equal(t, "paid", es.licensedBody(t, es.cookieA), paidBody(map[string]float64{"spans.per_month": 5000, "export.per_day": 7, "verify.per_day": 20, "spans.warn_percent": 80}, "instance"))
 }
 
 // certGrace moves exp into the 14 days of grace, then past them: the paid route follows the entitlements read back.
@@ -178,7 +178,7 @@ func (es *entSuite) orgCertPushed(t *testing.T) {
 	harness.Equal(t, "push", pushed, map[string]any{"status": float64(200)})
 	harness.Equal(t, "paid route of A", es.paid(t, es.cookieA).Status, http.StatusOK)
 	es.expectNotLicensed(t, es.cookieB)
-	harness.Equal(t, "A", es.licensedBody(t, es.cookieA), paidBody(map[string]float64{"export.per_day": 3, "verify.per_day": 20}, "org"))
+	harness.Equal(t, "A", es.licensedBody(t, es.cookieA), paidBody(map[string]float64{"export.per_day": 3, "verify.per_day": 20, "spans.warn_percent": 80}, "org"))
 	harness.Equal(t, "B", es.licensedBody(t, es.cookieB), freeLicensed)
 }
 

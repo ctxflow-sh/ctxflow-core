@@ -2487,10 +2487,12 @@ export const zInstanceLegalBody = z.object({
 export const zInstanceUsageBody = z.object({
     exports: zInstanceExportsBody,
     hardCap: z.int().gt(0).nullable(),
+    metered: z.boolean(),
     month: z.string().regex(/^\d{4}-\d{2}$/),
     quota: z.int().gt(0).nullable(),
     resetsAt: z.iso.datetime(),
-    spans: z.int().gte(0)
+    spans: z.int().gte(0),
+    warnAt: z.int().gt(0).nullable()
 });
 
 export const zLedgerEventBody = z.object({

@@ -2392,10 +2392,12 @@ export type InstanceLegalBody = {
 export type InstanceUsageBody = {
     exports: InstanceExportsBody;
     hardCap: number | null;
+    metered: boolean;
     month: string;
     quota: number | null;
     resetsAt: string;
     spans: number;
+    warnAt: number | null;
 };
 
 export type LedgerEventBody = {
