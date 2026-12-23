@@ -102,6 +102,8 @@ const pendingRebuild = computed(() =>
 );
 // A newer, unsupported or vulnerable version of the server: told to instance admins only.
 const version = useVersionNotice(canManageLicense);
+/** A high or critical vulnerability goes above every other banner; any other notice goes after them. */
+const versionIsUrgent = computed(() => version.value?.tone === "destructive");
 /** The Keys section of the settings of the environment on screen (or the last one), else the projects. */
 const keysTo = computed(() =>
   shell.projectId.value === null || shell.environmentId.value === null
@@ -140,6 +142,7 @@ const barEnvironmentId = computed(() =>
         :keys-to="keysTo"
         @refresh-environments="shell.refreshEnvironments()"
       />
+      <VersionBanner v-if="version && versionIsUrgent" :notice="version" />
       <VerifyBanner
         v-if="session?.user.emailVerified === false && !currentNotice"
         :email="session.user.email"
@@ -161,7 +164,7 @@ const barEnvironmentId = computed(() =>
         :org-id="usageOrgId ?? null"
         @action="router.push('/license')"
       />
-      <VersionBanner v-if="version" :notice="version" />
+      <VersionBanner v-if="version && !versionIsUrgent" :notice="version" />
       <!--
         Below lg the page scrolls with the window. From lg the main area is height-locked (h-svh)
         and the page root (EdgePage) fills this region and scrolls inside it.

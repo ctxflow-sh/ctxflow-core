@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * App-wide notice about the version of the server. Shown to instance admins only; the parent decides
- * who. Only the plain "newer version" notice can be closed, until there is a newer one.
+ * who. Only the plain "newer version" notice can be closed, until there is a newer one. The
+ * destructive tone (a high or critical vulnerability) also colors the border and the title.
  */
 import { X } from "@lucide/vue";
 import { useStorage } from "@vueuse/core";
@@ -31,9 +32,13 @@ function dismiss(): void {
 <template>
   <Alert
     v-if="visible"
+    :variant="notice.tone === 'destructive' ? 'destructive' : 'default'"
     :status="notice.tone"
     :role="notice.state === 'outdated' ? 'status' : 'alert'"
-    class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-0 rounded-none border-x-0 border-t-0 px-4 py-1 text-[13px]"
+    :class="[
+      'flex min-h-8 flex-wrap items-center gap-x-3 gap-y-0 rounded-none border-x-0 border-t-0 px-4 py-1 text-[13px]',
+      notice.tone === 'destructive' ? 'border-destructive/50' : '',
+    ]"
     :data-testid="`version-banner-${notice.state}`"
   >
     <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
