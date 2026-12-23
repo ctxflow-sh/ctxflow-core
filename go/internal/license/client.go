@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -13,14 +12,13 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/licenseserver"
 )
 
 // callTimeout is the longest a call to the license server may take: far below the lease on those calls (2 minutes),
 // so a slow server ends as unreachable.
 const callTimeout = 15 * time.Second
-
-// maxResponseBytes caps what is read from the license server.
-const maxResponseBytes = 1 << 20
 
 // callFields is what the license server needs to know about this deployment, besides the credential.
 type callFields struct {
@@ -64,24 +62,15 @@ type orgCertCall struct {
 
 // client calls the license server.
 type client struct {
-	baseURL string
-	http    *http.Client
-	log     *slog.Logger
-	now     func() time.Time
+	server *licenseserver.Client
+	log    *slog.Logger
+	now    func() time.Time
 }
 
 // newClient returns a client of the license server at serverURL. With an empty serverURL there is no default server:
 // every call ends as unreachable without a request, and only an offline cert can license the instance.
 func newClient(serverURL string, log *slog.Logger) *client {
-	return &client{
-		baseURL: strings.TrimRight(strings.TrimSpace(serverURL), "/"),
-		http: &http.Client{
-			Timeout:       callTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("the license server redirected") },
-		},
-		log: log,
-		now: time.Now,
-	}
+	return &client{server: licenseserver.New(serverURL, callTimeout), log: log, now: time.Now}
 }
 
 // instanceFailure is why a key, token or renewal call failed, from its HTTP status; empty for a success status.
@@ -114,38 +103,24 @@ func orgCertFailure(status int) Reason {
 
 // do sends the request and reads the answer; the reason is Unreachable when it cannot be done.
 func (c *client) do(ctx context.Context, method, path string, body any) (int, []byte, bool) {
-	if c.baseURL == "" {
+	if !c.server.Configured() {
 		c.log.Warn("license.server_not_configured", "path", path)
 		return 0, nil, false
 	}
-	var reader io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			c.log.Error("license.request_encode_failed", "path", path, "error", err.Error())
-			return 0, nil, false
-		}
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
-	if err != nil {
+	res, err := c.server.Do(ctx, method, path, body)
+	var encode *licenseserver.EncodeError
+	switch {
+	case errors.As(err, &encode):
+		c.log.Error("license.request_encode_failed", "path", path, "error", err.Error())
+		return 0, nil, false
+	case err != nil:
 		c.log.Error("license.server_unreachable", "path", path, "error", err.Error())
 		return 0, nil, false
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if res.ReadErr != nil && instanceFailure(res.Status) == "" {
+		return res.Status, nil, false
 	}
-	res, err := c.http.Do(req)
-	if err != nil {
-		c.log.Error("license.server_unreachable", "path", path, "error", err.Error())
-		return 0, nil, false
-	}
-	defer func() { _ = res.Body.Close() }() // the answer is read; nothing to report on close
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
-	if err != nil && instanceFailure(res.StatusCode) == "" {
-		return res.StatusCode, nil, false
-	}
-	return res.StatusCode, data, true
+	return res.Status, res.Body, true
 }
 
 // post POSTs body (already cut to the closed field list of the contract) to the license server.

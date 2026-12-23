@@ -16,6 +16,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/licenseserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
@@ -708,15 +709,12 @@ func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *
 	})
 }
 
-// defaultAccountServerURL is the public license server. It only builds the account link: calls to the license server
-// still need CTXFLOW_LICENSE_SERVER_URL.
-const defaultAccountServerURL = "https://license.ctxflow.sh"
-
-// accountBase is the base of the account links: the configured license server, else the public one.
+// accountBase is the base of the account links: the configured license server, else the public one. The public one only
+// builds these links: the license calls still need CTXFLOW_LICENSE_SERVER_URL.
 func accountBase(configured string) string {
 	base := strings.TrimRight(strings.TrimSpace(configured), "/")
 	if base == "" {
-		return defaultAccountServerURL
+		return licenseserver.PublicURL
 	}
 	return base
 }
