@@ -413,22 +413,31 @@ async function ask(wantedMove: Move): Promise<void> {
   notice.value = "";
   moveFailure.value = "";
   const saved: string[] = [];
-  if (wantedMove === "done") {
-    saving.value = true;
-    try {
-      await saveAll(saved);
-    } catch (e) {
-      moveFailure.value = [
-        `${sentence(errorMessage(e, "Could not save."))} The conversation is not closed.`,
-        outcome(saved),
-      ].join(" ");
-      await queues.refetch();
-      return;
-    } finally {
-      saving.value = false;
-    }
+  // With nothing to wait for or to save, the buttons stay as they are and keep the focus.
+  saving.value = wantedMove === "done" || drafts.writing();
+  try {
+    // What is on its way can change what the move records: it is waited for.
+    const failed = (await drafts.settled()).filter((key) =>
+      targets.value.includes(key),
+    );
     if (conversation.value?.id !== id) return;
+    if (failed.length > 0) {
+      const names = failed.map((key) => kept.nameOf(key).split(",")[0]);
+      moveFailure.value = `Not saved: ${names.join("; ")}. The conversation is not closed.`;
+      return;
+    }
+    if (wantedMove === "done") await saveAll(saved);
+  } catch (e) {
+    moveFailure.value = [
+      `${sentence(errorMessage(e, "Could not save."))} The conversation is not closed.`,
+      outcome(saved),
+    ].join(" ");
+    await queues.refetch();
+    return;
+  } finally {
+    saving.value = false;
   }
+  if (conversation.value?.id !== id) return;
   if (unsaved()) asked.value = { move: wantedMove, id };
   else await apply(wantedMove, id, saved);
 }
@@ -503,6 +512,7 @@ function rate(value: boolean): void {
     ?.querySelector<HTMLElement>(
       `[data-testid="annotation-${value ? "like" : "dislike"}"]`,
     );
+  if (workspace.value?.busy()) return;
   if (focused) focused.click();
   else workspace.value?.like(value);
 }
@@ -705,6 +715,11 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
               :blind="blind"
               :has="env.has"
               new-tab
+              :after-last="
+                held && canWork
+                  ? 'This is the last answer. Use “Done, next conversation” when you finish.'
+                  : undefined
+              "
             >
               <template #footer>
                 <div

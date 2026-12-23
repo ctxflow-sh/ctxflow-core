@@ -27,14 +27,12 @@ const saved = (like: boolean): string => `Saved: ${like ? "like" : "dislike"}.`;
 export function useQuickLike(
   path: { projectId: string; environmentId: string },
   author: () => string,
-  /** Something can be saved now. */
+  /** Something can be undone now. */
   allowed: () => boolean,
 ) {
   const reread = useRereadScores(path);
   const drafts = useAnnotationDrafts();
   const states = reactive(new Map<string, QuickLike>());
-  /** The answers with a thumb that was not saved. */
-  const unsent = reactive(new Set<string>());
   /** The last choice made while a write of the same answer was on its way. */
   const waiting = new Map<string, () => Promise<void>>();
 
@@ -56,34 +54,46 @@ export function useQuickLike(
   ): Promise<void> {
     if (states.get(traceId)?.busy) return;
     const before = states.get(traceId);
+    drafts.of(traceId).failed = undefined;
     states.set(traceId, {
       busy: true,
       message: "Saving…",
       failed: false,
       value: shown,
     });
-    try {
-      const done = await run(before);
-      await reread();
-      states.set(traceId, {
-        busy: false,
-        failed: false,
-        message: "",
-        ...done,
-        value: undefined,
-      });
-    } catch (e) {
-      states.set(traceId, {
-        busy: false,
-        failed: true,
-        message: errorMessage(e, "Not saved."),
-        scoreId: before?.scoreId,
-        undo: before?.undo,
-      });
-    }
-    const then = waiting.get(traceId);
-    waiting.delete(traceId);
-    await then?.();
+    await drafts.track(
+      traceId,
+      (async () => {
+        let ok = true;
+        try {
+          const done = await run(before);
+          await reread();
+          states.set(traceId, {
+            busy: false,
+            failed: false,
+            message: "",
+            ...done,
+            value: undefined,
+          });
+        } catch (e) {
+          const message = errorMessage(e, "Not saved.");
+          states.set(traceId, {
+            busy: false,
+            failed: true,
+            message,
+            scoreId: before?.scoreId,
+            undo: before?.undo,
+          });
+          // A choice made meanwhile takes the place of the one that failed.
+          ok = waiting.has(traceId);
+          if (!ok) drafts.of(traceId).failed = message;
+        }
+        const then = waiting.get(traceId);
+        waiting.delete(traceId);
+        await then?.();
+        return ok;
+      })(),
+    );
   }
 
   /** Puts back what was there before the click that made `scoreId`. */
@@ -129,7 +139,6 @@ export function useQuickLike(
     const draft = drafts.of(traceId);
     draft.values[fieldId] = like;
     draft.dirty = undefined;
-    unsent.add(traceId);
   }
 
   /** Writes a thumb, and says what can be undone. */
@@ -184,11 +193,8 @@ export function useQuickLike(
     await write(
       traceId,
       async (before) => {
+        // A click that was accepted is sent, also when the page blocks new ones meanwhile.
         try {
-          if (!allowed()) {
-            keep(traceId, fieldId, like);
-            return { message: "Nothing can be saved now.", failed: true };
-          }
           return await rate(traceId, fieldId, like, before);
         } catch (e) {
           keep(traceId, fieldId, like);
@@ -199,5 +205,5 @@ export function useQuickLike(
     );
   }
 
-  return { states, unsent, set };
+  return { states, set };
 }

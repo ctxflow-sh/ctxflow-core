@@ -17,7 +17,10 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useAnnotationDraft } from "@/composables/useAnnotationDrafts";
+import {
+  useAnnotationDraft,
+  useAnnotationDrafts,
+} from "@/composables/useAnnotationDrafts";
 import { useRereadScores } from "@/composables/useRereadScores";
 import { useSession } from "@/composables/useSession";
 import {
@@ -56,8 +59,8 @@ const props = defineProps<{
    * For a form a person moves on from: what the button says with nothing to save, when it only moves on.
    */
   nextLabel?: string;
-  /** There is nothing to move on to. */
-  last?: boolean;
+  /** There is nothing to move on to: with nothing to save, this is said in place of the button. */
+  lastHint?: string;
   /** Why nothing can be saved now; said next to the button, which does nothing. */
   blocked?: string;
 }>();
@@ -133,6 +136,7 @@ const mine = useQuery(
 );
 const saved = computed(() => byField(mine.data.value ?? []));
 
+const drafts = useAnnotationDrafts();
 const draft = useAnnotationDraft(targetKey(props.target));
 
 const valueOf = (id: string): Value | undefined =>
@@ -170,7 +174,7 @@ const canSubmit = computed(
   () =>
     !draft.saving &&
     props.blocked === undefined &&
-    (changes.value.length > 0 || (nothingPending.value && props.last !== true)),
+    (changes.value.length > 0 || nothingPending.value),
 );
 
 const form = ref<HTMLFormElement | null>(null);
@@ -263,7 +267,13 @@ async function save(): Promise<void> {
     emit("saved");
     return;
   }
+  await drafts.track(targetKey(props.target), write());
+}
+
+/** Sends what changed; false when it was not saved. */
+async function write(): Promise<boolean> {
   draft.saving = true;
+  draft.failed = undefined;
   let sent: Change[] = [];
   try {
     // Another tab may have saved since: what was not touched here is sent as it is now.
@@ -281,8 +291,11 @@ async function save(): Promise<void> {
     else notice.value = "Nothing to save.";
     // Only with nothing left unsaved may the page move on.
     if (unsavedCount.value === 0) emit("saved");
+    return true;
   } catch (e) {
     failure.value = await explain(e, sent);
+    draft.failed = failure.value;
+    return false;
   } finally {
     draft.saving = false;
   }
@@ -316,10 +329,14 @@ async function removeValue(): Promise<void> {
   }
   notice.value = "";
   failure.value = "";
+  await drafts.track(targetKey(props.target), erase(field, score.id));
+}
+
+async function erase(field: EvalsFieldBody, scoreId: string): Promise<boolean> {
   draft.saving = true;
   const before = [draft.values[field.id], draft.comments[field.id]];
   try {
-    await remove.mutateAsync({ path: { ...path.value, scoreId: score.id } });
+    await remove.mutateAsync({ path: { ...path.value, scoreId } });
     await reread();
     if (
       draft.values[field.id] === before[0] &&
@@ -328,8 +345,10 @@ async function removeValue(): Promise<void> {
       forget(field.id);
     notice.value = `Removed your value of ${field.name} and its earlier values.`;
     removed = field.name;
+    return true;
   } catch (e) {
     failure.value = errorMessage(e, "Could not remove the value.");
+    return false;
   } finally {
     draft.saving = false;
     removeOpen.value = false;
@@ -581,14 +600,26 @@ async function removeValue(): Promise<void> {
         {{ failure }}
       </p>
       <div class="flex flex-wrap items-center gap-3">
+        <p
+          v-if="nothingPending && lastHint !== undefined"
+          class="text-sm text-muted-foreground"
+          data-testid="annotation-last"
+        >
+          {{ lastHint }}
+        </p>
         <Button
+          v-else
           type="submit"
           class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           :aria-disabled="!canSubmit"
           data-testid="annotation-save"
           >{{ nothingPending ? nextLabel : submitLabel }}</Button
         >
-        <span class="text-xs text-muted-foreground">Ctrl or ⌘ + Enter</span>
+        <span
+          v-if="!nothingPending || lastHint === undefined"
+          class="text-xs text-muted-foreground"
+          >Ctrl or ⌘ + Enter</span
+        >
       </div>
       <p
         v-if="blocked !== undefined"

@@ -20,7 +20,7 @@ const { copy, copied, isSupported } = useClipboard({ legacy: true });
   >
     <p class="text-warning">
       Not saved. It stays while this page is open.<template v-if="left">
-        The conversation you wrote it on is free again for others.</template
+        You wrote it on a conversation that you have left.</template
       >
     </p>
     <textarea

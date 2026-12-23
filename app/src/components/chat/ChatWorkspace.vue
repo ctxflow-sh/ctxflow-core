@@ -54,6 +54,8 @@ const props = defineProps<{
   has: (needs: readonly SignalId[]) => boolean;
   /** The links of the panel open in a new tab, so that the place here is kept. */
   newTab?: boolean;
+  /** What comes after the last answer to annotate. */
+  afterLast?: string;
   /** A person who cannot annotate can open the panel of an answer where it is a sheet. */
   readerButton?: boolean;
 }>();
@@ -102,7 +104,10 @@ const openedWhat = computed(() =>
 /** The control that asked for the panel: the focus goes back to it when the sheet closes. */
 let asker: HTMLElement | null = null;
 const panelElement = ref<HTMLElement | null>(null);
+/** Counts what the person picked: a move that had to wait gives way to it. */
+let choices = 0;
 function show(traceId: string): void {
+  choices++;
   asker =
     document.activeElement instanceof HTMLElement
       ? document.activeElement
@@ -171,25 +176,31 @@ function reveal(turn: AnalyticsChatTurn): void {
   });
 }
 
+/** The next page is being read to move on. */
+const moving = ref(false);
+/** Reads pages until there is an answer after this one; false when the person did something else meanwhile. */
+async function readOn(from: AnalyticsChatTurn): Promise<boolean> {
+  const { query } = props.chat;
+  const chosen = choices;
+  let failed = false;
+  moving.value = true;
+  while (answerAfter(from) === undefined && query.hasNextPage.value && !failed)
+    failed = (await query.fetchNextPage({ cancelRefetch: false })).isError;
+  moving.value = false;
+  return choices === chosen && !drafts.touched().includes(from.traceId);
+}
+
 /** Moves to the next answer to annotate, in view; after the last one, stays. */
 async function next(): Promise<void> {
   const from = selected.value;
-  if (from === undefined) return;
-  const after = (): AnalyticsChatTurn | undefined => answerAfter(from);
-  const { query } = props.chat;
-  let failed = false;
-  while (after() === undefined && query.hasNextPage.value && !failed)
-    failed = (await query.fetchNextPage()).isError;
-  const found = after();
+  if (from === undefined || moving.value) return;
+  if (answerAfter(from) === undefined && !(await readOn(from))) return;
+  const found = answerAfter(from);
   if (found === undefined) return;
   picked.value = found.traceId;
   await nextTick();
   reveal(found);
   await focusPanel();
-}
-let moving = Promise.resolve();
-function moveOn(): void {
-  moving = next();
 }
 
 /** Reads the turns before the first one, and leaves what is on screen where it was. */
@@ -228,11 +239,7 @@ const likeField = computed(() => {
     ? all.find((f) => f.annotatable)
     : all.find((f) => asked.includes(f.id));
 });
-const {
-  states: quick,
-  unsent,
-  set: quickSave,
-} = useQuickLike(
+const { states: quick, set: quickSave } = useQuickLike(
   { projectId: props.projectId, environmentId: props.environmentId },
   () => userId.value,
   () => props.blocked === undefined,
@@ -257,6 +264,7 @@ function likeOf(turn: AnalyticsChatTurn): boolean | undefined | null {
 function setLike(turn: AnalyticsChatTurn, value: boolean): void {
   const field = likeField.value;
   if (field === undefined || likeOf(turn) === null) return;
+  choices++;
   picked.value = turn.traceId;
   opened.value = null;
   if (props.blocked !== undefined) return;
@@ -358,8 +366,10 @@ const panel = computed(() => {
     opened: openedWhat.value,
     annotate: annotate.value,
     answerOpen: isAnswerable(turn),
-    last:
-      answerAfter(turn) === undefined && !props.chat.query.hasNextPage.value,
+    lastHint:
+      answerAfter(turn) === undefined && !props.chat.query.hasNextPage.value
+        ? (props.afterLast ?? "This is the last answer.")
+        : undefined,
     conversationOpen: props.conversationOpen,
     context:
       annotate.value && !isAnswerable(turn)
@@ -373,34 +383,17 @@ const panel = computed(() => {
   };
 });
 
-/** Keys typed while the save of an answer is on its way: they are for what comes after it. */
-const typed: (() => void)[] = [];
-/** Keeps a key for later when the selected answer is being saved; false when it can act now. */
-function keptForLater(action: () => void): boolean {
+/**
+ * A key acts on the answer seen as selected when it is pressed, and on nothing while that answer is being
+ * saved or the next one is read: it is never kept for later.
+ */
+function busy(): boolean {
   const turn = selected.value;
-  if (turn === undefined) return false;
-  const draft = drafts.of(turn.traceId);
-  if (!draft.saving) return false;
-  typed.push(action);
-  if (typed.length > 1) return true;
-  const stop = watch(
-    () => draft.saving,
-    async (saving) => {
-      if (saving) return;
-      stop();
-      await moving;
-      const keys = typed.splice(0);
-      // A save that did not move on failed or has to be looked at: the keys were not meant for this answer.
-      if (selected.value?.traceId !== turn.traceId)
-        for (const key of keys) key();
-    },
-  );
-  return true;
+  return moving.value || (turn !== undefined && drafts.of(turn.traceId).saving);
 }
 /** For the keys of a page: like or dislike of the selected answer. */
 function like(value: boolean): void {
-  if (keptForLater(() => like(value))) return;
-  if (selected.value !== undefined) setLike(selected.value, value);
+  if (!busy() && selected.value !== undefined) setLike(selected.value, value);
 }
 /**
  * As the button of the form of the selected answer: saves what is pending and moves on. With nothing pending
@@ -409,8 +402,8 @@ function like(value: boolean): void {
 function save(): void {
   const turn = selected.value;
   if (turn === undefined || !annotate.value || !isAnswerable(turn)) return;
-  if (props.blocked !== undefined || keptForLater(save)) return;
-  if (!drafts.touched().includes(turn.traceId)) return moveOn();
+  if (props.blocked !== undefined || busy()) return;
+  if (!drafts.touched().includes(turn.traceId)) return void next();
   document
     .querySelector<HTMLElement>(
       '[data-testid="chat-answer-scores"] [data-testid="annotation-save"]',
@@ -418,22 +411,22 @@ function save(): void {
     ?.click();
 }
 
-/** Thumbs that were not saved: said wherever the person is by then. */
+/** Answers whose save failed: said wherever the person is by then. */
 const notSaved = computed(() =>
-  turns.value.filter(
-    (t) =>
-      unsent.has(t.traceId) &&
-      quick.get(t.traceId)?.failed === true &&
-      unsaved.value.has(t.traceId),
-  ),
+  turns.value.flatMap((t) => {
+    if (!unsaved.value.has(t.traceId)) return [];
+    const message = drafts.of(t.traceId).failed;
+    return message === undefined ? [] : [{ turn: t, message }];
+  }),
 );
 function goTo(turn: AnalyticsChatTurn): void {
+  choices++;
   opened.value = null;
   picked.value = turn.traceId;
   reveal(turn);
   void focusPanel();
 }
-defineExpose({ like, save });
+defineExpose({ like, save, busy });
 </script>
 
 <template>
@@ -539,20 +532,27 @@ defineExpose({ like, save });
       </div>
       <div class="sticky bottom-0 z-10">
         <p
-          v-for="t in notSaved"
-          :key="t.traceId"
+          v-if="moving"
+          role="status"
+          class="border-t border-border bg-background px-4 py-2 text-sm text-muted-foreground"
+          data-testid="chat-next-loading"
+        >
+          Loading the next answer…
+        </p>
+        <p
+          v-for="{ turn, message } in notSaved"
+          :key="turn.traceId"
           role="alert"
           class="flex flex-wrap items-center gap-x-2 border-t border-border bg-background px-4 py-2 text-sm text-destructive"
           data-testid="chat-save-failed"
         >
-          Your rating of answer {{ t.seq }} was not saved:
-          {{ quick.get(t.traceId)?.message }}
+          Your annotation of answer {{ turn.seq }} was not saved: {{ message }}
           <Button
             variant="link"
             size="sm"
             class="h-auto min-h-6 p-0"
-            @click="goTo(t)"
-            >Show answer {{ t.seq }}</Button
+            @click="goTo(turn)"
+            >Show answer {{ turn.seq }}</Button
           >
         </p>
         <slot name="footer" />
@@ -565,7 +565,7 @@ defineExpose({ like, save });
       class="min-w-0 border-l border-border bg-card p-4 lg:overflow-y-auto"
       :aria-label="panelName"
     >
-      <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="moveOn" />
+      <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="next" />
     </aside>
     <Sheet v-else v-model:open="sheet">
       <SheetContent
@@ -581,7 +581,7 @@ defineExpose({ like, save });
           answer.</SheetDescription
         >
         <div ref="panelElement">
-          <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="moveOn" />
+          <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="next" />
         </div>
       </SheetContent>
     </Sheet>
