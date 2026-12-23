@@ -105,48 +105,50 @@ func (q *Queries) DeleteSpanTextBatch(ctx context.Context, arg DeleteSpanTextBat
 	return deleted, err
 }
 
+const deleteTrimmedQueueItems = `-- name: DeleteTrimmedQueueItems :exec
+DELETE FROM annotation_queue_item
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
+  AND trace_id = ANY($4::text[])
+`
+
+type DeleteTrimmedQueueItemsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceIds      []string
+}
+
+// The annotation queue items of trimmed traces. They go before the scores of the traces, in a statement of their own:
+// the order in which a save on an item locks them.
+func (q *Queries) DeleteTrimmedQueueItems(ctx context.Context, arg DeleteTrimmedQueueItemsParams) error {
+	_, err := q.db.Exec(ctx, deleteTrimmedQueueItems,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceIds,
+	)
+	return err
+}
+
 const deleteTrimmedScores = `-- name: DeleteTrimmedScores :execrows
-WITH batch AS (
-    SELECT v.trace_id FROM evidence_event v
-    WHERE v.tenant_id = $1 AND v.project_id = $2 AND v.environment_id = $3
-      AND v.seq <= $4::bigint
-    ORDER BY v.seq
-    LIMIT $5::int
-), gone AS (
-    SELECT DISTINCT b.trace_id FROM batch b
-    WHERE b.trace_id IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM evidence_event a
-                       WHERE a.tenant_id = $1 AND a.project_id = $2
-                         AND a.environment_id = $3 AND a.trace_id = b.trace_id AND a.seq > $4::bigint)
-), dequeued AS (
-    DELETE FROM annotation_queue_item i USING gone g
-    WHERE i.tenant_id = $1 AND i.project_id = $2 AND i.environment_id = $3
-      AND i.trace_id = g.trace_id
-)
-DELETE FROM score s USING gone g
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-  AND s.trace_id = g.trace_id
+DELETE FROM score
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
+  AND trace_id = ANY($4::text[])
 `
 
 type DeleteTrimmedScoresParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	UpTo          int64
-	Batch         int32
+	TraceIds      []string
 }
 
-// Deletes the scores and the annotation queue items of the traces that the next ledger batch leaves with no event, and
-// returns how many scores. They are the traces of the batch that
-// TrimLedger deletes (the same rows, in the same order) that have no event above the cut. It runs before TrimLedger, in
-// its transaction.
 func (q *Queries) DeleteTrimmedScores(ctx context.Context, arg DeleteTrimmedScoresParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteTrimmedScores,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.UpTo,
-		arg.Batch,
+		arg.TraceIds,
 	)
 	if err != nil {
 		return 0, err
@@ -435,6 +437,57 @@ func (q *Queries) ListTextRetentions(ctx context.Context, tenantID string) ([]Li
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrimmedTraces = `-- name: ListTrimmedTraces :many
+WITH batch AS (
+    SELECT v.trace_id FROM evidence_event v
+    WHERE v.tenant_id = $1 AND v.project_id = $2 AND v.environment_id = $3
+      AND v.seq <= $4::bigint
+    ORDER BY v.seq
+    LIMIT $5::int
+)
+SELECT DISTINCT b.trace_id::text AS trace_id FROM batch b
+WHERE b.trace_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM evidence_event a
+                   WHERE a.tenant_id = $1 AND a.project_id = $2
+                     AND a.environment_id = $3 AND a.trace_id = b.trace_id AND a.seq > $4::bigint)
+`
+
+type ListTrimmedTracesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	UpTo          int64
+	Batch         int32
+}
+
+// The traces that the next ledger batch leaves with no event: the traces of the batch that TrimLedger deletes (the same
+// rows, in the same order) that have no event above the cut. It runs before TrimLedger, in its transaction.
+func (q *Queries) ListTrimmedTraces(ctx context.Context, arg ListTrimmedTracesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTrimmedTraces,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.UpTo,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var trace_id string
+		if err := rows.Scan(&trace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, trace_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

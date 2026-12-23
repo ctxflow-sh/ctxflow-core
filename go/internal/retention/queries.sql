@@ -122,31 +122,33 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @
 ORDER BY id
 FOR KEY SHARE;
 
--- name: DeleteTrimmedScores :execrows
--- Deletes the scores and the annotation queue items of the traces that the next ledger batch leaves with no event, and
--- returns how many scores. They are the traces of the batch that
--- TrimLedger deletes (the same rows, in the same order) that have no event above the cut. It runs before TrimLedger, in
--- its transaction.
+-- name: ListTrimmedTraces :many
+-- The traces that the next ledger batch leaves with no event: the traces of the batch that TrimLedger deletes (the same
+-- rows, in the same order) that have no event above the cut. It runs before TrimLedger, in its transaction.
 WITH batch AS (
     SELECT v.trace_id FROM evidence_event v
     WHERE v.tenant_id = @tenant_id AND v.project_id = @project_id AND v.environment_id = @environment_id
       AND v.seq <= @up_to::bigint
     ORDER BY v.seq
     LIMIT @batch::int
-), gone AS (
-    SELECT DISTINCT b.trace_id FROM batch b
-    WHERE b.trace_id IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM evidence_event a
-                       WHERE a.tenant_id = @tenant_id AND a.project_id = @project_id
-                         AND a.environment_id = @environment_id AND a.trace_id = b.trace_id AND a.seq > @up_to::bigint)
-), dequeued AS (
-    DELETE FROM annotation_queue_item i USING gone g
-    WHERE i.tenant_id = @tenant_id AND i.project_id = @project_id AND i.environment_id = @environment_id
-      AND i.trace_id = g.trace_id
 )
-DELETE FROM score s USING gone g
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-  AND s.trace_id = g.trace_id;
+SELECT DISTINCT b.trace_id::text AS trace_id FROM batch b
+WHERE b.trace_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM evidence_event a
+                   WHERE a.tenant_id = @tenant_id AND a.project_id = @project_id
+                     AND a.environment_id = @environment_id AND a.trace_id = b.trace_id AND a.seq > @up_to::bigint);
+
+-- name: DeleteTrimmedQueueItems :exec
+-- The annotation queue items of trimmed traces. They go before the scores of the traces, in a statement of their own:
+-- the order in which a save on an item locks them.
+DELETE FROM annotation_queue_item
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
+  AND trace_id = ANY(@trace_ids::text[]);
+
+-- name: DeleteTrimmedScores :execrows
+DELETE FROM score
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
+  AND trace_id = ANY(@trace_ids::text[]);
 
 -- name: ListOldScoreIDs :many
 -- One page of the scores older than the retention of the environment, in id order: what one step of the search for the
