@@ -5,6 +5,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
 type chatInput struct {
@@ -33,7 +34,7 @@ func registerChat(a *api.API, svc *Service) {
 			"Without `cursor` the page starts at the named turn, or at the first one. A page may hold fewer turns than `limit` "+
 			"when its texts are large. Long texts are cut (`cut`); `getTurnText` has them whole.", true,
 		func(ctx context.Context, t guard.Tenant, in *chatInput) (*chatOutput, error) {
-			out, err := svc.ReadChat(ctx, ctxOf(t), in.EnvironmentID, ChatQuery{
+			out, err := svc.ReadChat(ctx, tenant.From(t), in.EnvironmentID, ChatQuery{
 				ConversationRef: in.ConversationRef, TurnRef: in.TurnRef, TraceID: in.TraceID, Limit: in.Limit, Cursor: in.Cursor,
 				OwnScores: in.OwnScores,
 			})
