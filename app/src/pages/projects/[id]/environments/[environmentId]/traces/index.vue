@@ -26,6 +26,16 @@ import {
   zListSpansQuery,
   zListTracesQuery,
 } from "@/generated/api/zod.gen";
+import ScoreFilter from "@/components/scores/ScoreFilter.vue";
+import SearchingOlder from "@/components/scores/SearchingOlder.vue";
+import { useContinuedPage } from "@/composables/useContinuedPage";
+import {
+  SCORE_FILTER_KEYS,
+  parseScoreFilter,
+  scoreFilterQuery,
+  type ScoreFilterValue,
+} from "@/lib/scores";
+import { listTraces } from "@/generated/api/sdk.gen";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -87,7 +97,9 @@ const queryKeys = [
   "sort",
   "limit",
   "cursor",
+  ...SCORE_FILTER_KEYS,
 ] as const;
+const NUMERIC: readonly string[] = ["limit", "scoreMin", "scoreMax"];
 function validSortOrFilter(
   key: (typeof queryKeys)[number],
   value: string,
@@ -97,8 +109,9 @@ function validSortOrFilter(
     key === "sort" && tab === "spans"
       ? zListSpansQuery.shape.sort
       : zListTracesQuery.shape[key];
-  // The URL holds text; `limit` is a number in the contract.
-  return schema.safeParse(key === "limit" ? Number(value) : value).success;
+  // The URL holds text; some params are numbers in the contract.
+  return schema.safeParse(NUMERIC.includes(key) ? Number(value) : value)
+    .success;
 }
 /** The range params that stay in the URL: a preset, or a pair of bounds the picker accepts (else both go, with a notice). */
 function rangeParams(raw: Record<string, string>): Record<string, string> {
@@ -124,6 +137,9 @@ function canonicalFilters(raw: Record<string, string>) {
       next[key] = value;
     else if (value !== undefined && key !== "cursor") changedBinding = true;
   }
+  // The other score params mean nothing without their field.
+  if (next.scoreFieldId === undefined)
+    for (const key of SCORE_FILTER_KEYS) Reflect.deleteProperty(next, key);
   return { next, changedBinding };
 }
 /** A time in the URL: ISO 8601, with a `Z` or an offset (the API takes both; the generated schema allows `Z` only). */
@@ -273,6 +289,16 @@ function reset() {
     ...(tab.value === "spans" ? { tab: "spans" } : {}),
   });
 }
+const scoreFilter = computed({
+  get: () => parseScoreFilter((key) => validQuery.value[key] ?? ""),
+  set: (filter: ScoreFilterValue | null) => {
+    const next: Record<string, string> = { ...validQuery.value };
+    delete next.cursor;
+    for (const key of SCORE_FILTER_KEYS) Reflect.deleteProperty(next, key);
+    sheetOpen.value = false;
+    replaceQuery({ ...next, ...scoreFilterQuery(filter) });
+  },
+});
 function change(key: string, value: string) {
   const next: Record<string, string> = {
     ...validQuery.value,
@@ -336,8 +362,11 @@ const reads = useViewReads("Traces", view);
 /** The query of the URL as the contract takes it; a URL that is not valid yet reads nothing (it is being normalized). */
 const readQuery = computed(() => ({
   ...query.value,
-  limit:
-    query.value.limit === undefined ? undefined : Number(query.value.limit),
+  ...Object.fromEntries(
+    NUMERIC.flatMap((key) =>
+      query.value[key] === undefined ? [] : [[key, Number(query.value[key])]],
+    ),
+  ),
 }));
 const traceInput = computed(() => zListTracesQuery.safeParse(readQuery.value));
 const spanInput = computed(() => zListSpansQuery.safeParse(readQuery.value));
@@ -360,8 +389,27 @@ const spanRead = useWindowRead(reads, {
   enabled: () =>
     tab.value === "spans" && !windowTooLong.value && spanInput.value.success,
 });
+/** A filtered page of traces with nothing on it yet is read on until it has some. */
+const continued = useContinuedPage<TracePage>(traceRead.data, {
+  key: () => JSON.stringify(readQuery.value),
+  read: async (cursor, signal) =>
+    (
+      await listTraces({
+        path: { environmentId: view.environmentId },
+        query: {
+          ...(traceInput.value.success ? traceInput.value.data : {}),
+          cursor,
+        },
+        signal,
+        throwOnError: true,
+      })
+    ).data,
+});
 const page = computed<TracePage | SpanPage | null | undefined>(() =>
-  tab.value === "spans" ? spanRead.data.value : traceRead.data.value,
+  tab.value === "spans" ? spanRead.data.value : continued.page.value,
+);
+const searchingOlder = computed(
+  () => tab.value === "traces" && continued.pending.value,
 );
 const error = computed(() =>
   tab.value === "spans" ? spanRead.error.value : traceRead.error.value,
@@ -434,8 +482,14 @@ const traceRows = computed(() =>
 const spanRows = computed(() =>
   (page.value?.items ?? []).filter((item) => "spanRef" in item),
 );
+/** The filters in use on the open tab (spans have no score filter). */
+const filterKeys = computed(() =>
+  tab.value === "spans"
+    ? ["q", "service", "status"]
+    : ["q", "service", "status", "scoreFieldId"],
+);
 const filtered = computed(() =>
-  ["q", "service", "status"].some((k) => Boolean(validQuery.value[k])),
+  filterKeys.value.some((k) => Boolean(validQuery.value[k])),
 );
 const sortOptions = computed(() =>
   tab.value === "spans" ? SPAN_SORT_OPTIONS : TRACE_SORT_OPTIONS,
@@ -508,9 +562,7 @@ function closeTrace() {
   void router.push({ query: withoutOpen() });
 }
 const filterCount = computed(
-  () =>
-    ["q", "service", "status"].filter((k) => Boolean(validQuery.value[k]))
-      .length,
+  () => filterKeys.value.filter((k) => Boolean(validQuery.value[k])).length,
 );
 </script>
 
@@ -562,6 +614,12 @@ const filterCount = computed(
               :in-sheet="inSheet"
               @apply="apply"
               @reset="reset"
+            />
+            <ScoreFilter
+              v-if="tab === 'traces'"
+              v-model="scoreFilter"
+              :project-id="view.projectId"
+              :in-sheet="inSheet"
             />
           </template>
           <template #trailing>
@@ -617,6 +675,8 @@ const filterCount = computed(
               "
               :failure="view.error.value ?? detail.failure.value"
               :error="detail.error.value"
+              :project-id="view.projectId"
+              :environment-id="view.environmentId"
               :span="openSpan"
               @select="selectSpan"
               @retry="detail.error.value ? detail.refetch() : view.reload()"
@@ -695,7 +755,23 @@ const filterCount = computed(
                 v-else
                 class="flex flex-1 flex-col"
                 v-bind="loading.region.value"
-                ><template v-if="page.items.length"
+                ><template v-if="searchingOlder"
+                  ><SearchingOlder
+                    noun="traces"
+                    :searching="continued.searching.value"
+                    :failed="continued.error.value !== null"
+                    @stop="continued.stop()"
+                    @resume="continued.resume()" /><PaginationBar
+                    v-if="pager.hasNewer.value"
+                    docked
+                    class="mt-auto"
+                    :shown="0"
+                    noun="traces"
+                    :order="order"
+                    has-newer
+                    :has-older="false"
+                    @newer="newer" /></template
+                ><template v-else-if="page.items.length"
                   ><TraceList
                     v-if="tab === 'traces'"
                     :rows="traceRows"

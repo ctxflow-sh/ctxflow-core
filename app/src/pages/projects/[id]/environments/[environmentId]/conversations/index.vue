@@ -34,7 +34,18 @@ import {
   listConversationsOptions,
   listEnvironmentAgentsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
-import type { AnalyticsConversationSummaryBody as ConversationSummary } from "@/generated/api/types.gen";
+import SearchingOlder from "@/components/scores/SearchingOlder.vue";
+import { useContinuedPage } from "@/composables/useContinuedPage";
+import {
+  parseScoreFilter,
+  scoreFilterParams,
+  scoreFilterQuery,
+} from "@/lib/scores";
+import { listConversations } from "@/generated/api/sdk.gen";
+import type {
+  AnalyticsConversationPageBody as ConversationPage,
+  AnalyticsConversationSummaryBody as ConversationSummary,
+} from "@/generated/api/types.gen";
 
 const PAGE_SIZE = 20;
 
@@ -54,6 +65,7 @@ function fromQuery(): Filters {
     dateMode: param("dateMode") === "active" ? "active" : "started",
     issue: issueSlugOf(param("issue")),
     document: param("document"),
+    score: parseScoreFilter(param),
   };
 }
 /** The range params of the URL: a filter change keeps the range of the page. */
@@ -73,7 +85,7 @@ function toQuery(f: Filters): Record<string, string> {
   if (f.dateMode !== "started") q.dateMode = f.dateMode;
   if (f.issue !== null) q.issue = f.issue;
   if (f.document !== "") q.document = f.document;
-  return q;
+  return { ...q, ...scoreFilterQuery(f.score) };
 }
 /** The string params of the URL query: what the way back from a turn restores. */
 function stringParams(): Record<string, string> {
@@ -150,26 +162,40 @@ const sliceQuery = computed(() => ({
   ...view.range.value,
   dateMode: filters.value.dateMode,
   document: filters.value.document === "" ? undefined : filters.value.document,
+  ...scoreFilterParams(filters.value.score),
+}));
+/** The list's query: the slice, its page size and the issue. */
+const listParams = computed(() => ({
+  limit: PAGE_SIZE,
+  kind:
+    filters.value.issue === null ? undefined : ISSUES[filters.value.issue].kind,
+  ...sliceQuery.value,
 }));
 const {
-  data: page,
+  data: firstPage,
   error,
   refresh,
 } = useWindowRead(reads, {
   query: () =>
     listConversationsOptions({
       path: { environmentId: view.environmentId },
-      query: {
-        limit: PAGE_SIZE,
-        cursor: cursor.value,
-        kind:
-          filters.value.issue === null
-            ? undefined
-            : ISSUES[filters.value.issue].kind,
-        ...sliceQuery.value,
-      },
+      query: { ...listParams.value, cursor: cursor.value },
     }),
 });
+/** A filtered page with nothing on it yet is read on until it has some. */
+const continued = useContinuedPage<ConversationPage>(firstPage, {
+  key: () => JSON.stringify([listParams.value, cursor.value]),
+  read: async (next, signal) =>
+    (
+      await listConversations({
+        path: { environmentId: view.environmentId },
+        query: { ...listParams.value, cursor: next },
+        signal,
+        throwOnError: true,
+      })
+    ).data,
+});
+const page = continued.page;
 const {
   data: issueCounts,
   error: countsError,
@@ -195,7 +221,8 @@ const otherFilters = computed(
   () =>
     filters.value.principalRef !== "" ||
     filters.value.agentId !== null ||
-    filters.value.document !== "",
+    filters.value.document !== "" ||
+    filters.value.score !== null,
 );
 const filtered = computed(
   () => otherFilters.value || filters.value.issue !== null,
@@ -231,6 +258,7 @@ const showPagination = computed(
     page.value !== null &&
     page.value !== undefined &&
     !(issueSpec.value && issueUnavailable.value) &&
+    !(continued.pending.value && !pager.hasNewer.value) &&
     (rows.value.length > 0 ||
       ((filtered.value || pager.hasNewer.value) &&
         missingIdentity.value.length === 0)),
@@ -274,6 +302,7 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
               :issue-counts="issueCounts ?? null"
               :agents="agents ?? []"
               :disabled="{ user: userDisabled }"
+              :project-id="view.projectId"
               :in-sheet="inSheet"
             />
           </template>
@@ -312,6 +341,14 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
               v-else-if="rows.length > 0"
               :rows="rows"
               :row-to="(r) => view.pathOf(`conversations/${r.ref}`)"
+            />
+            <SearchingOlder
+              v-else-if="continued.pending.value"
+              noun="conversations"
+              :searching="continued.searching.value"
+              :failed="continued.error.value !== null"
+              @stop="continued.stop()"
+              @resume="continued.resume()"
             />
             <PlainUnavailable
               v-else-if="missingIdentity.length > 0"
@@ -364,7 +401,7 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
             noun="conversations"
             :shown="rows.length"
             :has-newer="pager.hasNewer.value"
-            :has-older="nextCursor !== null"
+            :has-older="!continued.pending.value && nextCursor !== null"
             :busy="loading.busy.value"
             @newer="newerPage"
             @older="older"

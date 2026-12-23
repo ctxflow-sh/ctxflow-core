@@ -9,6 +9,7 @@ import QueryState from "@/components/app/QueryState.vue";
 import SpanMetadata from "@/components/traces/SpanMetadata.vue";
 import TraceTimeline from "@/components/traces/TraceTimeline.vue";
 import TraceTree from "@/components/traces/TraceTree.vue";
+import TraceScores from "@/components/scores/TraceScores.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { formatDateTime } from "@/lib/format";
 import type { TraceDetail } from "@/generated/api/types.gen";
@@ -24,6 +25,8 @@ const props = defineProps<{
   error: unknown;
   /** Ref of the span the URL selects. */
   span?: string;
+  projectId: string;
+  environmentId: string;
 }>();
 const emit = defineEmits<{ select: [spanRef: string]; retry: [] }>();
 const selected = computed(() => {
@@ -76,6 +79,29 @@ const selected = computed(() => {
             missing parents.</span
           >
         </div>
+        <details
+          :key="data.summary.traceId"
+          class="shrink-0 border-b border-border"
+          data-testid="trace-scores"
+        >
+          <summary
+            class="cursor-pointer px-3 py-1.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            data-testid="trace-scores-toggle"
+          >
+            Scores
+            <span class="text-muted-foreground tabular-nums"
+              >{{ data.scores.length
+              }}{{ data.scoresTruncated ? "+" : "" }}</span
+            >
+          </summary>
+          <div class="max-h-64 overflow-auto px-3">
+            <TraceScores
+              :project-id="projectId"
+              :environment-id="environmentId"
+              :trace-id="data.summary.traceId"
+            />
+          </div>
+        </details>
         <div
           class="grid min-w-0 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
         >
