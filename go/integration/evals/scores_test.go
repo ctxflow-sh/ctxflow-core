@@ -4,6 +4,7 @@ package evals
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ type score struct {
 	TextExpired  bool     `json:"textExpired"`
 	Source       string   `json:"source"`
 	Author       string   `json:"author"`
+	AuthorName   *string  `json:"authorName"`
 	CreatedAt    string   `json:"createdAt"`
 	SupersededAt *string  `json:"supersededAt"`
 }
@@ -208,6 +210,12 @@ func (f *scoreSuite) twoAuthors(t *testing.T) {
 		harness.Equal(t, "row value", r.ValueNum, &c.value)
 		harness.Equal(t, "row current", r.SupersededAt, nil)
 	}
+	// a named member is shown by their display name
+	name := harness.One[string](t, `select name from "user" where id = $1`, mine.Author)
+	if name == "" || strings.Contains(name, "@") {
+		t.Fatalf("the seeded owner has no display name to assert: %q", name)
+	}
+	harness.Equal(t, "authorName", mine.AuthorName, &name)
 	harness.Equal(t, "rows", len(scoreRows(t, g.env)), 2)
 	listed := f.scores(t, f.owner(), g, "")
 	harness.Equal(t, "listed", len(listed), 2)
@@ -376,6 +384,7 @@ func (f *scoreSuite) deletes(t *testing.T) {
 	member := f.cred(t, "cookie:member")
 	ofOwner := f.one(t, f.owner(), g, body(7, like(true)))
 	ofKey := f.one(t, f.cred(t, "service-key:admin"), g, body(7, like(true)))
+	harness.Equal(t, "authorName of a key", ofKey.AuthorName, nil)
 	f.one(t, member, g, body(7, like(true)))
 	own := f.one(t, member, g, body(7, like(false)))
 
