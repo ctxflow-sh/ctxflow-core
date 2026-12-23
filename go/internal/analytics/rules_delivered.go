@@ -125,8 +125,10 @@ type labelledTrace struct {
 	// counted are the turns of the trace that the totals have.
 	counted map[string]bool
 	spans   map[string]trace.LabelSpan
-	labels  *trace.Labels
-	turns   map[string]*deliveredTurn
+	// active are the LLM and tool spans received in the window.
+	active map[string]bool
+	labels *trace.Labels
+	turns  map[string]*deliveredTurn
 }
 
 func newDeliveredRead() *deliveredRead {
@@ -180,8 +182,9 @@ func (d *deliveredRead) addCounted(turnSpan string) {
 // addSpan takes one span of a trace to label.
 func (d *deliveredRead) addSpan(r deliveredRow) {
 	if d.labelled.spans == nil {
-		d.labelled.spans = map[string]trace.LabelSpan{}
+		d.labelled.spans, d.labelled.active = map[string]trace.LabelSpan{}, map[string]bool{}
 	}
+	d.labelled.active[r.spanID] = r.inRange && (r.llmOperation != nil || r.toolKind != nil)
 	d.parents[r.spanID] = r.parentSpanID
 	d.labelled.spans[r.spanID] = trace.LabelSpan{
 		TraceID: d.traceID, SpanID: r.spanID, ParentSpanID: r.parentSpanID, StartedAt: r.startedAt, EndedAt: r.endedAt,
@@ -192,11 +195,7 @@ func (d *deliveredRead) addSpan(r deliveredRow) {
 // addLabelled takes one row of a call into the turn that the labels give it; a call with no turn is in none.
 func (d *deliveredRead) addLabelled(r deliveredRow) {
 	l := &d.labelled
-	if l.labels == nil {
-		labels := trace.LabelTrace(slices.Collect(maps.Values(l.spans)))
-		l.labels, l.turns = &labels, map[string]*deliveredTurn{}
-	}
-	turnSpan := l.labels.Spans[r.spanID].Turn.Value
+	turnSpan := l.label().Spans[r.spanID].Turn.Value
 	if turnSpan == nil {
 		return
 	}
@@ -206,6 +205,41 @@ func (d *deliveredRead) addLabelled(r deliveredRow) {
 		l.turns[*turnSpan] = turn
 	}
 	turn.add(r)
+}
+
+// label labels the trace, once all its spans are in.
+func (l *labelledTrace) label() *trace.Labels {
+	if l.labels == nil {
+		labels := trace.LabelTrace(slices.Collect(maps.Values(l.spans)))
+		l.labels, l.turns = &labels, map[string]*deliveredTurn{}
+	}
+	return l.labels
+}
+
+// uncounted is the number of turns that the totals do not have: those with a call, and the steps that are a turn and
+// have activity in the window.
+func (l *labelledTrace) uncounted() int {
+	labels := l.label()
+	found := map[string]bool{}
+	for turnSpan := range l.turns {
+		found[turnSpan] = true
+	}
+	steps := map[string]bool{}
+	for _, t := range labels.Turns {
+		steps[t.TurnSpanID] = t.StepTurn
+	}
+	for spanID, active := range l.active {
+		if turnSpan := labels.Spans[spanID].Turn.Value; active && turnSpan != nil && steps[*turnSpan] {
+			found[*turnSpan] = true
+		}
+	}
+	n := 0
+	for turnSpan := range found {
+		if !l.counted[turnSpan] {
+			n++
+		}
+	}
+	return n
 }
 
 // count counts one turn.
@@ -226,11 +260,9 @@ func (d *deliveredRead) endTurn() {
 // endTrace counts what is left of the trace being read.
 func (d *deliveredRead) endTrace() {
 	d.endTurn()
-	if l := d.labelled.labels; l != nil {
-		for turnSpan, turn := range d.labelled.turns {
-			if !d.labelled.counted[turnSpan] {
-				d.sum.turns++
-			}
+	if d.labelled.spans != nil {
+		d.sum.turns += d.labelled.uncounted()
+		for _, turn := range d.labelled.turns {
 			d.count(turn)
 		}
 	}
@@ -247,7 +279,7 @@ func (d *deliveredRead) figures() (deliveredTotals, []deliveredDoc) {
 
 // deliveredSum adds up the figures of turns.
 type deliveredSum struct {
-	// turns are those that a label gives a call to and the totals of the read do not have (a step that is a turn).
+	// turns are those of the labelled traces that the totals of the read do not have (a step that is a turn).
 	turns   int
 	chunks  int
 	buckets []int

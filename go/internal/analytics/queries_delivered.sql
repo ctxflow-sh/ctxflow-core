@@ -5,8 +5,9 @@
 -- figures of every document, for the caller to add the rest before it takes the top ones). A trace with a selection step,
 -- with an item known only by the hash of its text, or with a call that several agent turns contain, is left to
 -- rules_delivery.go: its calls come one row per item (part 'call'), those of a turn together, after the parents of the
--- spans between them and their turn (part 'parent'). A trace with overlapping agent turns comes with all its spans instead
--- (part 'span', latest version last), to be labelled, and with the turns that the totals count for it (part 'turn').
+-- spans between them and their turn (part 'parent'). A trace with overlapping agent turns, or with agent turns and several
+-- pipeline steps, comes with all its spans instead (part 'span', latest version last), to be labelled, and with the turns
+-- that the totals count for it (part 'turn').
 -- The rows are read one at a time (db.Each).
 with recursive 
 act as materialized (
@@ -51,6 +52,17 @@ turns as materialized (
          null::text, null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
+-- A trace with agent turns that two or more pipeline steps split: a step can be a turn of its own, so the rules of the
+-- turn view label it whole. A step span has a step kind, and can be received a while after the calls inside it.
+stepped as materialized (
+  select s.trace_id
+  from span s
+  where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
+    and s.received_at >= @steps_from::timestamptz and s.received_at < @steps_to::timestamptz
+    and s.step_kind is not null and s.step_name is not null
+    and s.trace_id in (select t.trace_id from turns t where not t.trace_turn)
+  group by s.trace_id
+  having count(distinct s.span_id) > 1),
 -- The calls of the window with their turn. A call sent again after the window is left out. They are in the order in which
 -- they arrived, so that the probes per call below read their rows where they are stored together.
 calls as materialized (
@@ -68,7 +80,7 @@ calls as materialized (
     order by a.trace_id, a.span_id,
       (t.started_at <= a.started_at and t.ended_at >= a.ended_at) desc nulls last) x
   order by x.id offset 0) c
-  where not c.outside and not exists (select 1 from span l where l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id
+  where (not c.outside or c.trace_id in (select p.trace_id from stepped p)) and not exists (select 1 from span l where l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id
     AND l.received_at >= @received_floor AND l.trace_id = c.trace_id AND l.span_id = c.span_id AND l.seq > c.seq offset 0)),
 items as materialized (
   select c.trace_id, c.turn_span, c.span_id, c.started_at, d.rank, d.item_ref, d.kind, d.text_hash, d.dropped,
@@ -80,8 +92,12 @@ items as materialized (
     from span_document x
     where x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.environment_id = @environment_id AND x.span_id = c.id
     offset 0) d),
--- A trace with a call that several turns contain is labelled whole by the rules of the turn view (trace.LabelTrace).
-relabelled as materialized (select distinct c.trace_id from calls c where c.unsure),
+-- The traces that the rules of the turn view (trace.LabelTrace) label whole: those of the steps above, and those with a
+-- call that several turns contain.
+relabelled as materialized (
+  select c.trace_id from calls c where c.unsure
+  union
+  select p.trace_id from stepped p),
 ruled as materialized (
   select s.trace_id
   from span s
@@ -149,35 +165,36 @@ chain as (
   where h.parent_span_id <> h.turn_span)
 select u.part, u.body, u.trace_id, u.turn_span, u.span_id, u.parent_span_id, u.seq, u.started_at, u.ended_at, u.tool_kind,
   u.failed, u.selection_received, u.rank, u.item_ref, u.kind, u.text_hash, u.dropped, u.source_id, u.title,
-  u.turn_kind, u.step_name, u.llm_operation
+  u.turn_kind, u.step_name, u.llm_operation, u.in_range
 from (
   select 'call'::text as part, null::jsonb as body, c.trace_id, c.turn_span, c.span_id, c.parent_span_id, c.seq, c.started_at,
     c.ended_at, c.tool_kind, c.failed, c.selection_received, i.rank, i.item_ref, i.kind, i.text_hash, i.dropped, i.source_id, i.title,
-    null::text as turn_kind, null::text as step_name, null::text as llm_operation
+    null::text as turn_kind, null::text as step_name, null::text as llm_operation, false as in_range
   from ruled_calls c
   left join items i on i.trace_id = c.trace_id and i.span_id = c.span_id
   union all
   select 'parent', null, h.trace_id, '', h.span_id, h.parent_span_id, 0, null, null, null,
-    false, null, null, null, null, null, null, null, null, null, null, null
+    false, null, null, null, null, null, null, null, null, null, null, null, false
   from chain h
   union all
   select 'turn', null, t.trace_id, coalesce(t.turn_span, ''), coalesce(t.turn_span, ''), null, 0, null, null, null,
-    false, null, null, null, null, null, null, null, null, null, null, null
+    false, null, null, null, null, null, null, null, null, null, null, null, false
   from turns t where t.trace_id in (select r.trace_id from relabelled r)
   union all
   select 'span', null, r.trace_id, '', s.span_id, s.parent_span_id, s.seq, s.started_at, s.ended_at, s.tool_kind,
-    false, null, null, null, null, null, null, null, null, s.turn_kind, s.step_name, s.llm_operation
+    false, null, null, null, null, null, null, null, null, s.turn_kind, s.step_name, s.llm_operation, s.in_range
   from relabelled r
   cross join lateral (
-    select p.span_id, p.parent_span_id, p.seq, p.started_at, p.ended_at, p.tool_kind, p.turn_kind, p.step_name, p.llm_operation
+    select p.span_id, p.parent_span_id, p.seq, p.started_at, p.ended_at, p.tool_kind, p.turn_kind, p.step_name, p.llm_operation,
+      p.received_at >= @range_from::timestamptz and p.received_at < @range_to::timestamptz as in_range
     from span p
     where p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_id = @environment_id AND p.received_at >= @received_floor
       and p.trace_id = r.trace_id
     offset 0) s
   union all
-  select 'totals', to_jsonb(totals), null, '', '', null, 0, null, null, null, false, null, null, null, null, null, null, null, null, null, null, null
+  select 'totals', to_jsonb(totals), null, '', '', null, 0, null, null, null, false, null, null, null, null, null, null, null, null, null, null, null, false
   from totals
   union all
-  select 'doc', to_jsonb(docs), null, '', '', null, 0, null, null, null, false, null, null, null, null, null, null, null, null, null, null, null
+  select 'doc', to_jsonb(docs), null, '', '', null, 0, null, null, null, false, null, null, null, null, null, null, null, null, null, null, null, false
   from docs) u
 order by u.trace_id, (u.part = 'call'), u.turn_span, u.seq, u.span_id, u.rank;
