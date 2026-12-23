@@ -630,17 +630,23 @@ const (
 	jobsRel    = "internal/platform/jobs"
 	runsRel    = "internal/platform/runs"
 	licenseRel = "internal/license"
+	limitsRel  = "internal/limits"
 )
 
 // routeRegistrars are the identifiers of platform/api that mount a route or an operation.
 var routeRegistrars = setOf("Register", "RegisterWire", "Raw")
 
-// entitlementReads are the identifiers of the license package that read what an organization may use. Enterprise
-// code never reads them: the checks live in the core and wrap the enterprise code (license.FeatureRoute).
-var entitlementReads = setOf("Entitlements", "HasFeature", "Limits", "OrgLimit", "CheckLimit", "CapToLimit", "CheckCeiling")
+// licenseAllowed is what enterprise code may use of the license package: the wrapper and what it takes, and the
+// name of a feature. Everything else in that package is the core's business.
+var licenseAllowed = setOf("FeatureRoute", "FeatureOperation", "EntitlementReader", "TenantPrincipal", "TestFeature")
+
+// entitlementMethods are the methods that read what an organization may use, on any receiver (an interface a module
+// declares for the license service included).
+var entitlementMethods = setOf("Entitlements", "HasFeature", "Limits")
 
 // checkEnterpriseUse reports what enterprise code may not do: paid code never decides its own license. It registers
-// routes only through the wrapper of the license package, registers no job directly, and reads no entitlement.
+// routes only through the wrapper of the license package, registers no job directly, and uses nothing else of the
+// license package nor of limits.
 func (c *checker) checkEnterpriseUse(id *ast.Ident, obj types.Object) {
 	pkg, name := pkgPath(obj), obj.Name()
 	fn, isFunc := obj.(*types.Func)
@@ -649,15 +655,9 @@ func (c *checker) checkEnterpriseUse(id *ast.Ident, obj types.Object) {
 		c.reportf(id.Pos(), "enterprise code registers routes only through license.FeatureRoute or license.FeatureOperation, not api.%s", name)
 	case (pkg == modPath(jobsRel) || pkg == modPath(runsRel)) && isFunc && strings.HasPrefix(name, "Register"):
 		c.reportf(id.Pos(), "enterprise code does not register jobs directly (%s): no wrapper exists yet that checks the license first", name)
-	case pkg == modPath(licenseRel) && isFunc && entitlementReads[name],
-		isFunc && name == "Entitlements" && fn.Type().(*types.Signature).Recv() != nil,
-		pkg == modPath(licenseRel) && isEntitlementField(obj):
+	case pkg == modPath(licenseRel) && !licenseAllowed[name],
+		pkg == modPath(limitsRel),
+		isFunc && entitlementMethods[name] && fn.Type().(*types.Signature).Recv() != nil:
 		c.reportf(id.Pos(), "enterprise code does not read entitlements (%s): the license check lives in the core, around the enterprise code", name)
 	}
-}
-
-// isEntitlementField is true for a field of a license type (Entitlements.Features, Entitlements.Limits, ...).
-func isEntitlementField(obj types.Object) bool {
-	v, ok := obj.(*types.Var)
-	return ok && v.IsField()
 }

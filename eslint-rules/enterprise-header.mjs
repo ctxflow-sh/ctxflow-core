@@ -1,5 +1,9 @@
 // @ts-check
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** The repository root: this file is in eslint-rules/, so the paths do not depend on where ESLint runs. */
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 const SPDX = "SPDX-License-Identifier: LicenseRef-ctxflow-SUL";
 
@@ -38,7 +42,7 @@ const rule = {
    */
   create(context) {
     const rel = path
-      .relative(context.cwd, context.filename)
+      .relative(REPO_ROOT, context.filename)
       .split(path.sep)
       .join("/");
     const enterprise = isEnterprisePath(rel);
