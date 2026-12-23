@@ -1,15 +1,34 @@
 <script setup lang="ts">
-/** Evaluation settings of one project. Each block is a section of its own, one under the other. */
+/** Evaluation settings of one project, one tab per block, each at its own address. */
 import { useTitle } from "@vueuse/core";
+import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import AnnotationFields from "@/components/app/AnnotationFields.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import JudgePrompts from "@/components/app/JudgePrompts.vue";
 import ModelConnections from "@/components/app/ModelConnections.vue";
+import LinkTabs from "@/components/views/LinkTabs.vue";
+import Toolbar from "@/components/views/Toolbar.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { useOrgRole } from "@/composables/useOrgRole";
+import { EVALS_SETTINGS_TABS, evalsSettingsPath } from "@/lib/evals";
 
-const id = String(useRoute().params.id);
+const route = useRoute();
+const id = String(route.params.id);
 useTitle("Evals settings · ctxflow");
+
+const { can } = useOrgRole();
+const tabs = computed(() =>
+  EVALS_SETTINGS_TABS.filter((t) => can(t.permission)).map((t) => ({
+    ...t,
+    to: evalsSettingsPath(id, t.id),
+  })),
+);
+/** The tab of the address; the first one the role has when it names none, or one the role does not have. */
+const current = computed(
+  () =>
+    (tabs.value.find((t) => t.id === route.params.tab) ?? tabs.value[0])?.id,
+);
 </script>
 
 <template>
@@ -21,8 +40,22 @@ useTitle("Evals settings · ctxflow");
         >Back to project</RouterLink
       >
     </ViewHeader>
-    <AnnotationFields :key="`fields-${id}`" :project-id="id" />
-    <JudgePrompts :key="`judges-${id}`" :project-id="id" />
-    <ModelConnections :key="id" :project-id="id" />
+    <Toolbar>
+      <template #leading>
+        <LinkTabs
+          :tabs="tabs"
+          :current="current ?? ''"
+          label="Evals settings"
+          testid="evals-settings-tabs"
+          item-testid="evals-settings-tab-"
+        />
+      </template>
+    </Toolbar>
+    <AnnotationFields v-if="current === 'fields'" :project-id="id" />
+    <JudgePrompts v-else-if="current === 'judge-prompts'" :project-id="id" />
+    <ModelConnections
+      v-else-if="current === 'model-connections'"
+      :project-id="id"
+    />
   </EdgePage>
 </template>

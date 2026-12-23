@@ -1,4 +1,5 @@
 /** Judges and their runs: the people-facing words for statuses, reasons, prompt codes and providers. */
+import type { EvalsSettingsTab } from "@/lib/evals";
 import { VALUE_TYPE_LABELS } from "@/lib/scores";
 import type {
   EvalsPromptVersionBody,
@@ -94,28 +95,36 @@ const REASONS: Record<string, string> = {
   score_refused: "The score could not be saved",
 };
 
-/** Why a whole run stopped, and what to do about it. */
-const STOPS: Record<string, { reason: string; action: string }> = {
+/** Why a whole run stopped, what to do about it and the tab of the evals settings where that is done, if it is there. */
+const STOPS: Record<
+  string,
+  { reason: string; action: string; tab?: EvalsSettingsTab }
+> = {
   key_rejected: {
+    tab: "model-connections",
     reason: "The provider rejected the key of the connection",
     action:
       "Replace the key of the connection in Evals settings, then run again.",
   },
   needs_new_key: {
+    tab: "model-connections",
     reason: "The stored key of the connection cannot be opened any more",
     action:
       "Replace the key of the connection in Evals settings, then run again.",
   },
   model_not_found: {
+    tab: "model-connections",
     reason: "The provider has no model with this name",
     action: "Check the model name and run again.",
   },
   address_refused: {
+    tab: "model-connections",
     reason: "The server does not allow the address of the connection",
     action:
       "Use a connection with another base URL, or ask who runs the server to allow this one.",
   },
   connection_deleted: {
+    tab: "model-connections",
     reason: "The model connection was deleted",
     action: "Run again with another connection.",
   },
@@ -125,10 +134,12 @@ const STOPS: Record<string, { reason: string; action: string }> = {
       "A judge reads stored text. Turn text storage on in the project, then run again.",
   },
   field_archived: {
+    tab: "fields",
     reason: "The field this judge fills was removed",
     action: "Restore the field in Evals settings, then run again.",
   },
   model_timeout: {
+    tab: "model-connections",
     reason: "The model did not answer in time",
     action:
       "Use a faster model, or check the server of the connection, then run again.",
@@ -144,8 +155,12 @@ export function reasonText(reason: string): string {
   return REASONS[reason] ?? STOPS[reason]?.reason ?? reason;
 }
 
-/** Why a run stopped and what to do about it. */
-export function stopText(reason: string): { reason: string; action: string } {
+/** Why a run stopped, what to do about it and where. */
+export function stopText(reason: string): {
+  reason: string;
+  action: string;
+  tab?: EvalsSettingsTab;
+} {
   return (
     STOPS[reason] ?? { reason: reasonText(reason), action: "Run again later." }
   );

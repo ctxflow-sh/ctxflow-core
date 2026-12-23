@@ -40,8 +40,7 @@ import {
   RUN_POLL_MS,
   RUN_STATUS_LABELS,
 } from "@/lib/judges";
-import { evalsTabs } from "@/lib/evals";
-import { projectPath } from "@/lib/nav";
+import { evalsSettingsPath, evalsTabs } from "@/lib/evals";
 import {
   CARD_BODY,
   CARD_CELL,
@@ -98,7 +97,7 @@ function openDialog(evaluatorId: string): void {
   picked.value = evaluatorId;
   dialogOpen.value = true;
 }
-const settings = `${projectPath(env.projectId, "settings/evals")}#judge-prompts`;
+const settings = evalsSettingsPath(env.projectId, "judge-prompts");
 </script>
 
 <template>

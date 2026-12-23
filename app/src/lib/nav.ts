@@ -134,7 +134,7 @@ interface ProjectNavItem {
   permission: Permissions;
 }
 
-/** Pages of a project that are not an environment view. */
+/** Pages of a project that are not an environment view, listed in the sidebar. */
 export const PROJECT_NAV: readonly ProjectNavItem[] = [
   {
     id: "end-users",
@@ -143,13 +143,21 @@ export const PROJECT_NAV: readonly ProjectNavItem[] = [
     icon: UserX,
     permission: { project: ["erase"] },
   },
-  {
-    id: "evals-settings",
-    segment: "settings/evals",
-    label: "Evals settings",
-    icon: ClipboardCheck,
-    permission: { llmConnection: ["read"] },
-  },
+];
+
+/** Evaluation settings of the project: listed in the user menu, next to the environment settings. */
+export const EVALS_SETTINGS_NAV: ProjectNavItem = {
+  id: "evals-settings",
+  segment: "settings/evals",
+  label: "Evals settings",
+  icon: ClipboardCheck,
+  permission: { llmConnection: ["read"] },
+};
+
+/** Every page of a project that the sidebar can mark. */
+const PROJECT_PAGES: readonly ProjectNavItem[] = [
+  ...PROJECT_NAV,
+  EVALS_SETTINGS_NAV,
 ];
 
 /** Path of a project page. */
@@ -230,7 +238,7 @@ export function environmentKeysPath(
 
 /**
  * The one active item of the sidebar for `path`: the environment view whose segment it is under,
- * else the project page (End-user data), else the organization, account or demo page, else "projects"
+ * else the project page (End-user data, Evals settings), else the organization, account or demo page, else "projects"
  * (the list and the project pages), else null. Turns belong to Conversations, unless the page says
  * otherwise with `override` (the turn of a pipeline step belongs to Pipelines).
  */
@@ -246,8 +254,12 @@ export function activeNavId(
     if (segment === "turns") return override ?? "conversations";
     return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
   }
-  const projectPage = /^\/projects\/[^/]+\/(.+?)\/?$/.exec(path);
-  const projectItem = PROJECT_NAV.find((i) => i.segment === projectPage?.[1]);
+  const projectPage = /^\/projects\/[^/]+\/(.+?)\/?$/.exec(path)?.[1];
+  // A page with tabs has an address for each, under its own.
+  const projectItem = PROJECT_PAGES.find(
+    (i) =>
+      projectPage === i.segment || projectPage?.startsWith(`${i.segment}/`),
+  );
   if (projectItem !== undefined) return projectItem.id;
   if (path === "/organization") return "organization";
   if (path === "/account") return "account";
