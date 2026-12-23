@@ -22,6 +22,7 @@ import { errorMessage } from "@/lib/errors";
 import { evalsTabs } from "@/lib/evals";
 import {
   archiveAnnotationQueueMutation,
+  deleteAnnotationQueueMutation,
   listAnnotationQueuesOptions,
   listAnnotationQueuesQueryKey,
 } from "@/generated/api/@tanstack/vue-query.gen";
@@ -33,6 +34,7 @@ const route = useRoute();
 const path = { projectId: env.projectId, environmentId: env.environmentId };
 const { can } = useOrgRole();
 const canManage = computed(() => can({ score: ["annotate"] }));
+const canDelete = computed(() => can({ score: ["configure"] }));
 
 const queues = useQuery({
   ...listAnnotationQueuesOptions({ path }),
@@ -61,40 +63,55 @@ function openDialog(queue: Queue | null): void {
 }
 
 const archive = useMutation(archiveAnnotationQueueMutation());
+const remove = useMutation(deleteAnnotationQueueMutation());
+/** What is being confirmed: the queue stays while its dialog closes, so that the text does not change. */
 const target = ref<Queue | null>(null);
+const archiveOpen = ref(false);
+const deleteOpen = ref(false);
+function confirmOn(queue: Queue, verb: "archive" | "delete"): void {
+  notice.value = "";
+  target.value = queue;
+  (verb === "archive" ? archiveOpen : deleteOpen).value = true;
+}
 const createButton = ref<InstanceType<typeof Button> | null>(null);
-/** The row of an archived queue is gone, so its button cannot take the focus back: Create queue does. */
-let archived = false;
+/** The row of an archived or deleted queue is gone, so its button cannot take the focus back: Create queue does. */
+let gone = false;
 function restoreFocus(event: Event): void {
-  if (!archived) return;
-  archived = false;
+  if (!gone) return;
+  gone = false;
   const el: unknown = createButton.value?.$el;
   if (!(el instanceof HTMLElement)) return;
   event.preventDefault();
   el.focus();
 }
-const archiveOpen = computed({
-  get: () => target.value !== null,
-  set: (open) => {
-    if (!open) target.value = null;
-  },
-});
-async function confirmArchive(): Promise<void> {
+/** Takes the confirmed queue off the list, closes its dialog and says how it went. */
+async function takeOff(
+  write: (at: { path: typeof path & { queueId: string } }) => Promise<unknown>,
+  verb: "archive" | "delete",
+): Promise<void> {
   const queue = target.value;
   if (queue === null) return;
+  const close = (): void => {
+    archiveOpen.value = false;
+    deleteOpen.value = false;
+  };
   notice.value = "";
   failure.value = "";
   try {
-    await archive.mutateAsync({ path: { ...path, queueId: queue.id } });
-    archived = true;
-    target.value = null;
-    await done(`Queue "${queue.name}" archived.`);
+    await write({ path: { ...path, queueId: queue.id } });
+    gone = true;
+    close();
+    await done(`Queue "${queue.name}" ${verb}d.`);
   } catch (e) {
-    target.value = null;
-    failure.value = errorMessage(e, "Could not archive the queue.");
+    close();
+    failure.value = errorMessage(e, `Could not ${verb} the queue.`);
     await reread();
   }
 }
+const pending = computed(() => {
+  const n = target.value?.counts.pending ?? 0;
+  return n === 1 ? "1 turn is pending" : `${n} turns are pending`;
+});
 </script>
 
 <template>
@@ -208,8 +225,17 @@ async function confirmArchive(): Promise<void> {
               size="sm"
               :aria-label="`Archive ${q.name}`"
               data-testid="queue-archive"
-              @click="target = q"
+              @click="confirmOn(q, 'archive')"
               >Archive</Button
+            >
+            <Button
+              v-if="canDelete"
+              variant="outline"
+              size="sm"
+              :aria-label="`Delete ${q.name}`"
+              data-testid="queue-delete"
+              @click="confirmOn(q, 'delete')"
+              >Delete</Button
             >
           </div>
         </li>
@@ -227,7 +253,18 @@ async function confirmArchive(): Promise<void> {
         confirm-label="Archive"
         :loading="archive.isPending.value"
         testid="queue-archive"
-        @confirm="confirmArchive"
+        @confirm="takeOff(archive.mutateAsync, 'archive')"
+        @close-auto-focus="restoreFocus"
+      />
+      <ConfirmDialog
+        v-model:open="deleteOpen"
+        :title="`Delete &quot;${target?.name ?? ''}&quot;?`"
+        :description="`${pending}. The queue and its list of turns are deleted. The scores given in it stay. This cannot be undone.`"
+        confirm-label="Delete"
+        loading-label="Deleting…"
+        :loading="remove.isPending.value"
+        testid="queue-delete"
+        @confirm="takeOff(remove.mutateAsync, 'delete')"
         @close-auto-focus="restoreFocus"
       />
     </EdgePage>
