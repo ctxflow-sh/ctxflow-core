@@ -163,9 +163,9 @@ jobs:
           cache-to: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,mode=max,scope=ctxflow-core' || '' }}
 
   # Upgrade test: a database with data, created by the image of the previous release, is upgraded by the
-  # image of this commit (migrations, rebuild, reads). Needs Docker, so it builds the image here. It only runs
-  # when PREVIOUS_VERSION is 0.7.0 or later (the Go core): no earlier release has a path to the Go core, so
-  # with an earlier PREVIOUS_VERSION every step below is skipped and the job passes.
+  # image of this commit (migrations, rebuild, reads). Needs Docker, so it builds the image here. The previous
+  # release is derived from the repository tags: the latest `vX.Y.Z` tag that is not this commit. That release is
+  # always a Go-core release (0.7.0 or later), so the test always runs.
   upgrade:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
@@ -174,9 +174,6 @@ jobs:
       # Reads the previous release image (a package of this repository) with the workflow token.
       packages: read
     env:
-      # The previous release (tag v$PREVIOUS_VERSION, image ghcr.io/ctxflow-sh/ctxflow-core:$PREVIOUS_VERSION). Update it when a release is cut.
-      # Below 0.7.0 (or empty) the job skips its steps; it runs when this is 0.7.0 or later.
-      PREVIOUS_VERSION: 0.6.0
       # Prefix of the containers and networks of the test: the cleanup step removes what a cancelled run left.
       CTXFLOW_UPGRADE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
       # Local tag of the previous image when it is built from its release tag (see "Previous release image").
@@ -185,18 +182,24 @@ jobs:
       CURRENT_IMAGE: ctxflow-core:upgrade-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7
-      # The test needs a previous release that is already the Go core.
-      - name: Gate on the previous release
-        id: gate
+      # The previous release: the latest `vX.Y.Z` tag of the repository whose commit is not this one (on a release
+      # commit, the tag of that release is the current one, not the previous one).
+      - name: Derive the previous release
+        id: release
         run: |
-          if [ -n "$PREVIOUS_VERSION" ] && [ "$(printf '%s\n0.7.0\n' "$PREVIOUS_VERSION" | sort -V | head -n1)" = "0.7.0" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Upgrade test skipped: PREVIOUS_VERSION='$PREVIOUS_VERSION' is below 0.7.0, the first release of the Go core. It runs when PREVIOUS_VERSION is 0.7.0 or later."
+          # Without --refs, an annotated tag also prints its peeled line (`^{}`) with the commit sha: it wins over the tag object.
+          refs=$(git ls-remote --tags origin 'v*')
+          tag=$(printf '%s\n' "$refs" \
+            | awk -v sha="$GITHUB_SHA" '{ n = $2; sub("refs/tags/", "", n); sub(/\^\{\}$/, "", n); c[n] = $1 } END { for (n in c) if (c[n] != sha) print n }' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ -z "$tag" ]; then
+            echo "::error::No release tag vX.Y.Z found in origin (other than this commit): there is no previous release to upgrade from."
+            exit 1
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "::notice::Previous release: $tag"
       - uses: actions/setup-go@v6
-        if: steps.gate.outputs.run == 'true'
         with:
           go-version-file: go/go.mod
           # Same rule as the other Go jobs: a self-hosted runner keeps its own Go caches.
@@ -204,12 +207,10 @@ jobs:
           cache-dependency-path: go/integration/go.sum
       # Same builder choice as the `image` job.
       - uses: docker/setup-buildx-action@v3
-        if: steps.gate.outputs.run == 'true'
         with:
           driver: ${{ vars.CI_RUNNER == 'self-hosted' && 'docker' || 'docker-container' }}
       # Builds the image of this commit (amd64) into the local Docker store; nothing is pushed.
       - uses: docker/build-push-action@v6
-        if: steps.gate.outputs.run == 'true'
         with:
           context: .
           push: false
@@ -220,7 +221,6 @@ jobs:
           cache-to: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,mode=max,scope=ctxflow-core' || '' }}
       # A failed login must not block the fallback below.
       - uses: docker/login-action@v3
-        if: steps.gate.outputs.run == 'true'
         continue-on-error: true
         with:
           registry: ghcr.io
@@ -229,8 +229,10 @@ jobs:
       # Pulls the previous release image. When the pull fails (no read access to the package), builds the image
       # from the release tag instead. The `image` output is the image the test uses.
       - name: Previous release image
-        if: steps.gate.outputs.run == 'true'
         id: previous
+        env:
+          PREVIOUS_TAG: ${{ steps.release.outputs.tag }}
+          PREVIOUS_VERSION: ${{ steps.release.outputs.version }}
         run: |
           image="ghcr.io/ctxflow-sh/ctxflow-core:$PREVIOUS_VERSION"
           if docker pull "$image"; then
@@ -238,22 +240,21 @@ jobs:
           else
             tmp=$(mktemp -d)
             echo "PREVIOUS_SRC=$tmp" >> "$GITHUB_ENV"
-            git fetch --depth=1 origin tag "v$PREVIOUS_VERSION"
-            git archive "v$PREVIOUS_VERSION" | tar -x -C "$tmp"
+            git fetch --depth=1 origin tag "$PREVIOUS_TAG"
+            git archive "$PREVIOUS_TAG" | tar -x -C "$tmp"
             docker buildx build --load -t "$BUILT_PREVIOUS_IMAGE" "$tmp"
             image="$BUILT_PREVIOUS_IMAGE"
-            echo "::notice::Previous release image: pull failed, built from tag v$PREVIOUS_VERSION"
+            echo "::notice::Previous release image: pull failed, built from tag $PREVIOUS_TAG"
           fi
           echo "image=$image" >> "$GITHUB_OUTPUT"
       # Starts the previous image, ingests the agent-traces fixtures, upgrades to the current image and reads them back.
       - run: make -C go upgrade
-        if: steps.gate.outputs.run == 'true'
         env:
           CTXFLOW_UPGRADE_FROM_IMAGE: ${{ steps.previous.outputs.image }}
           CTXFLOW_UPGRADE_TO_IMAGE: ${{ env.CURRENT_IMAGE }}
       # A self-hosted runner keeps what a timed-out or cancelled run left (the test dies before its teardown): remove the
       # containers and networks of this run by their name prefix, then its images and files.
-      - if: always() && steps.gate.outputs.run == 'true'
+      - if: always()
         run: |
           docker ps -aq --filter "name=^/ctxflow-upgrade-$CTXFLOW_UPGRADE_RUN_ID-" | xargs -r docker rm -f -v
           docker network ls -q --filter "name=^ctxflow-upgrade-$CTXFLOW_UPGRADE_RUN_ID-" | xargs -r docker network rm

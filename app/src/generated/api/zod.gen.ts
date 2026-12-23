@@ -1984,6 +1984,7 @@ export const zAuthMagicLinkBody = z.object({
     callbackURL: z.string().optional(),
     email: z.string().nullable(),
     errorCallbackURL: z.string().optional(),
+    intent: z.enum(['signin', 'signup']).optional(),
     name: z.string().optional(),
     newUserCallbackURL: z.string().optional()
 });
@@ -2011,8 +2012,25 @@ export const zAuthProvidersBody = z.object({
     magicLink: z.boolean(),
     mail: z.boolean(),
     password: z.boolean(),
+    passwordReset: z.boolean(),
+    passwordSignup: z.boolean(),
     setupAdminConfigured: z.boolean(),
-    setupOpen: z.boolean()
+    setupOpen: z.boolean(),
+    signupOpen: z.boolean()
+});
+
+export const zAuthRequestPasswordResetBody = z.object({
+    email: z.string().nullable()
+});
+
+export const zAuthResetLinkBody = z.object({
+    expiresAt: z.iso.datetime(),
+    url: z.string()
+});
+
+export const zAuthResetPasswordBody = z.object({
+    newPassword: z.string().nullable(),
+    token: z.string().nullable()
 });
 
 export const zAuthSessionJson = z.object({
@@ -2038,8 +2056,15 @@ export const zAuthSignInSocialBody = z.object({
     callbackURL: z.string().optional(),
     disableRedirect: z.boolean().optional(),
     errorCallbackURL: z.string().optional(),
+    intent: z.enum(['signin', 'signup']).optional(),
     newUserCallbackURL: z.string().optional(),
     provider: z.string().nullable()
+});
+
+export const zAuthSignUpBody = z.object({
+    email: z.string().nullable(),
+    name: z.string().nullable(),
+    password: z.string().nullable()
 });
 
 export const zAuthSocialStartBody = z.object({
@@ -2107,6 +2132,13 @@ export const zCreateServiceKeyInputBody = z.object({
         'member',
         'admin'
     ])
+});
+
+export const zCredentialAccountNotFoundError = z.object({
+    code: z.literal('CREDENTIAL_ACCOUNT_NOT_FOUND'),
+    defined: z.literal(true),
+    message: z.string().default('This user has no password.'),
+    status: z.literal(409)
 });
 
 export const zCredentialsCreatedPersonalToken = z.object({
@@ -3825,6 +3857,16 @@ export const zUpdateMemberRoleResponse = zOrganizationsMemberJson;
 
 export const zGetPasswordStatusResponse = zAuthPasswordStatusBody;
 
+export const zRequestPasswordResetBody = zAuthRequestPasswordResetBody;
+
+export const zRequestPasswordResetResponse = zAuthStatusBody;
+
+export const zResetPasswordBody = zAuthResetPasswordBody;
+
+export const zResetPasswordResponse = zAuthTokenBody;
+
+export const zSendVerificationEmailResponse = zAuthStatusBody;
+
 export const zGetSessionResponse = zAuthSessionBody.nullable();
 
 export const zCreateFirstAdminBody = zAuthNewAccountBody;
@@ -3844,6 +3886,10 @@ export const zSignInWithProviderBody = zAuthSignInSocialBody;
 export const zSignInWithProviderResponse = zAuthSocialStartBody;
 
 export const zSignOutResponse = zAuthSuccessBody;
+
+export const zSignUpBody = zAuthSignUpBody;
+
+export const zSignUpResponse = zAuthStatusBody;
 
 export const zGetDemoAgentStatusResponse = zDemoAgentOutputBody;
 
@@ -4750,3 +4796,9 @@ export const zUpdateProjectSettingsResponse = zProjectsSettingsBody;
 export const zGetRebuildStatusResponse = zRebuildOutputBody;
 
 export const zGetUsageResponse = zInstanceUsageBody;
+
+export const zCreatePasswordResetLinkPath = z.object({
+    userId: z.string().min(1)
+});
+
+export const zCreatePasswordResetLinkResponse = zAuthResetLinkBody;

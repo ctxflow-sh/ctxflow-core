@@ -500,15 +500,15 @@ func TestDefaultSignInMethods(t *testing.T) {
 		transport string
 		want      authProviders
 	}{
-		{"are password and email links when mail is configured", "log", authProviders{Password: true, MagicLink: true, Mail: true}},
+		{"are password and email links when mail is configured", "log", authProviders{Password: true, MagicLink: true, Mail: true, PasswordReset: true}},
 		{"are password alone when no mail is configured", "", authProviders{Password: true}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s := harness.StartServer(t, harness.WithEnv("CTXFLOW_AUTH_METHODS", ""), harness.WithEnv("CTXFLOW_MAIL_TRANSPORT", c.transport))
 			got := providersOf(t, s)
-			if got.Password != c.want.Password || got.MagicLink != c.want.MagicLink || got.Mail != c.want.Mail {
-				t.Errorf("providers %+v, want password %v, magicLink %v, mail %v", got, c.want.Password, c.want.MagicLink, c.want.Mail)
+			if got.Password != c.want.Password || got.MagicLink != c.want.MagicLink || got.Mail != c.want.Mail || got.PasswordReset != c.want.PasswordReset {
+				t.Errorf("providers %+v, want password %v, magicLink %v, mail %v, passwordReset %v", got, c.want.Password, c.want.MagicLink, c.want.Mail, c.want.PasswordReset)
 			}
 		})
 	}

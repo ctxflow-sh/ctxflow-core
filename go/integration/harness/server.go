@@ -28,6 +28,7 @@ type Server struct {
 	// Port is the port the server was told to listen on.
 	Port int
 
+	cfg    *serverConfig
 	cmd    *exec.Cmd
 	out    *tailBuffer
 	exited chan struct{}
@@ -226,7 +227,7 @@ func spawn(c *serverConfig) (*Server, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	s := &Server{BaseURL: fmt.Sprintf("http://127.0.0.1:%d", port), Port: port, cmd: cmd, out: out, exited: make(chan struct{})}
+	s := &Server{BaseURL: fmt.Sprintf("http://127.0.0.1:%d", port), Port: port, cfg: c, cmd: cmd, out: out, exited: make(chan struct{})}
 	go func() {
 		err := cmd.Wait()
 		s.code = cmd.ProcessState.ExitCode()
@@ -416,14 +417,11 @@ func drain(r io.ReadCloser) { _, _ = io.Copy(io.Discard, r); _ = r.Close() }
 // returns its standard output. It fails the test when the command fails.
 func (s *Server) cli(t testing.TB, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(context.Background(), testBinary)
-	cmd.Args = append(cmd.Args, args...)
-	cmd.Env = serverEnv(newConfig(nil), s.Port)
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("ctxflow %s: %v\n%s", strings.Join(args, " "), err, out)
+	res := runCLI(t, newConfig(nil), s.Port, args...)
+	if res.ExitCode != 0 {
+		t.Fatalf("ctxflow %s: exit %d\n%s%s", strings.Join(args, " "), res.ExitCode, res.Stdout, res.Stderr)
 	}
-	return string(out)
+	return res.Stdout
 }
 
 // OAuthClient runs `ctxflow oauth-client <args>` as an operator does and returns its standard output.
@@ -437,4 +435,39 @@ func (s *Server) OAuthClient(t testing.TB, args ...string) string {
 func (s *Server) SpanRebuild(t testing.TB, environmentID string, args ...string) {
 	t.Helper()
 	s.cli(t, append([]string{"span", "rebuild", "--environment", environmentID}, args...)...)
+}
+
+// CLIResult is the outcome of a command of the binary: its exit code and what it wrote.
+type CLIResult struct {
+	ExitCode       int
+	Stdout, Stderr string
+}
+
+// CLIAsServer runs `ctxflow <args>` with the exact configuration of s (database, base URL, auth methods) as an operator
+// does, and returns the outcome whatever the exit code. It fails the test only when the process cannot run.
+func (s *Server) CLIAsServer(t testing.TB, args ...string) CLIResult {
+	t.Helper()
+	return runCLI(t, s.cfg, s.Port, args...)
+}
+
+// runCLI is the one way to launch the binary for a command: it runs it with the environment of cfg on port.
+func runCLI(t testing.TB, cfg *serverConfig, port int, args ...string) CLIResult {
+	t.Helper()
+	cmd := exec.CommandContext(context.Background(), testBinary)
+	cmd.Args = append(cmd.Args, args...)
+	cmd.Env = serverEnv(cfg, port)
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatalf("ctxflow %s: %v", strings.Join(args, " "), err)
+	}
+	return CLIResult{ExitCode: cmd.ProcessState.ExitCode(), Stdout: stdout.String(), Stderr: stderr.String()}
+}
+
+// ResetPassword runs `ctxflow reset-password --email <email> <args>` as an operator does (see CLIAsServer).
+func (s *Server) ResetPassword(t testing.TB, email string, args ...string) CLIResult {
+	t.Helper()
+	return s.CLIAsServer(t, append([]string{"reset-password", "--email", email}, args...)...)
 }
