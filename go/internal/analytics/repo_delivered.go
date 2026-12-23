@@ -39,9 +39,14 @@ type deliveredRow struct {
 	textHash             *string
 	dropped              *bool
 	sourceID, sourceName *string
-	// The columns that label a span; only on a span row.
+	// The columns that label a span, and whether it was received in the window; only on a span row.
 	turnKind, stepName, llmOperation *string
+	inRange                          bool
 }
+
+// stepMargin is how long around the window the step spans of its traces are looked for: a step ends, and so arrives,
+// after the calls inside it.
+const stepMargin = 24 * time.Hour
 
 // readDelivered reads the delivered context of [from, to), one row at a time. The planner cannot count the rows of the
 // CTEs, so nested loops are off, and it sorts the item rows of the window.
@@ -51,7 +56,7 @@ func readDelivered(ctx context.Context, tx db.TenantTx, env db.Environment, from
 		r = deliveredRow{}
 		if err := scan(&r.part, &r.body, &r.traceID, &r.turnSpan, &r.spanID, &r.parentSpanID, &r.seq, &r.startedAt, &r.endedAt,
 			&r.toolKind, &r.failed, &r.received, &r.rank, &r.itemRef, &r.kind, &r.textHash, &r.dropped, &r.sourceID, &r.sourceName,
-			&r.turnKind, &r.stepName, &r.llmOperation); err != nil {
+			&r.turnKind, &r.stepName, &r.llmOperation, &r.inRange); err != nil {
 			return err
 		}
 		return row(r)
@@ -68,6 +73,7 @@ func readDelivered(ctx context.Context, tx db.TenantTx, env db.Environment, from
 			ReceivedFloor: env.ReceivedFrom(),
 			TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 			RangeFrom: env.RaiseToFloor(from), RangeTo: to,
+			StepsFrom: env.RaiseToFloor(from.Add(-stepMargin)), StepsTo: to.Add(stepMargin),
 		})
 		return err
 	})
