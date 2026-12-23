@@ -2,6 +2,7 @@
 /** Evaluation settings of one project. Each block is a section of its own, one under the other. */
 import { useTitle } from "@vueuse/core";
 import { RouterLink, useRoute } from "vue-router";
+import AnnotationFields from "@/components/app/AnnotationFields.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import ModelConnections from "@/components/app/ModelConnections.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
@@ -19,6 +20,7 @@ useTitle("Evals settings · ctxflow");
         >Back to project</RouterLink
       >
     </ViewHeader>
+    <AnnotationFields :key="`fields-${id}`" :project-id="id" />
     <ModelConnections :key="id" :project-id="id" />
   </EdgePage>
 </template>
