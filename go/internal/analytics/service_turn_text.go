@@ -234,7 +234,8 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 	if err != nil {
 		return err
 	}
-	thinking, err := s.fallback(ctx, tx, all, outputKeys, fallbackRead{first: true, thinking: true})
+	thinkingKeys := append(slices.Clone(outputKeys), reasoningKey)
+	thinking, err := s.fallback(ctx, tx, all, thinkingKeys, fallbackRead{first: true, thinking: true})
 	if err != nil {
 		return err
 	}

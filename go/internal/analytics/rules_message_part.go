@@ -1,0 +1,222 @@
+package analytics
+
+import (
+	"slices"
+	"strings"
+)
+
+// One message and its parts, as the known chat formats write them. strict is for a value that only may hold messages:
+// a role, a part type or a key the formats do not have means it holds something else. Pure.
+
+// message is one chat message: who wrote it, what it says to a person, what it reasoned and whether it calls a tool.
+type message struct {
+	role     string
+	text     []string
+	thinking []string
+	calls    bool
+}
+
+func (m message) fromPerson() bool { return (m.role == "user" || m.role == "human") && len(m.text) > 0 }
+
+func (m message) fromModel() bool {
+	return m.role == "assistant" || m.role == "model" || m.role == "ai"
+}
+
+var (
+	knownRoles = []string{"user", "human", "assistant", "model", "ai", "system", "developer", "tool", "function"}
+	// messageKeys are the keys a message of a chat format can have.
+	messageKeys = []string{
+		"role", "content", "parts", "blocks", "name", "id", "status", "tool_calls", "tool_call_id", "function_call", "refusal",
+		"reasoning_content", "reasoning", "annotations", "audio", "finish_reason", "additional_kwargs",
+	}
+	// responseKeys are those a message that is a whole response has besides.
+	responseKeys = []string{"type", "model", "stop_reason", "stop_sequence", "usage", "container", "context_management"}
+	payloadKeys  = []string{"content", "parts", "blocks", "tool_calls", "function_call", "reasoning_content", "reasoning", "refusal"}
+)
+
+// onlyKeys is whether o has no key outside the lists.
+func onlyKeys(o map[string]any, lists ...[]string) bool {
+	for key := range o {
+		if key != cutKey && !slices.ContainsFunc(lists, func(list []string) bool { return slices.Contains(list, key) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func isCut(o map[string]any) bool { return o[cutKey] == true }
+
+// readMessage is the message an object is; role is that of one that names none. ok is false when it is no message.
+func readMessage(o map[string]any, role string, strict bool) (m message, ok bool) {
+	if named, isText := o["role"].(string); isText {
+		role = strings.ToLower(named)
+	}
+	if role == "" || (strict && !strictMessage(o, role)) {
+		return message{}, false
+	}
+	m = message{role: role, calls: o["tool_calls"] != nil || o["function_call"] != nil}
+	for _, key := range []string{"reasoning_content", "reasoning"} {
+		if text, isText := o[key].(string); isText {
+			add(&m.thinking, text)
+		}
+	}
+	if text, isText := o["refusal"].(string); isText {
+		add(&m.text, text)
+	}
+	for _, key := range []string{"parts", "content", "blocks"} {
+		if !m.addContent(o[key], strict) {
+			return message{}, false
+		}
+	}
+	return m, true
+}
+
+// strictMessage is whether the role and the keys of an object are those of a chat message.
+func strictMessage(o map[string]any, role string) bool {
+	if !slices.Contains(knownRoles, role) {
+		return false
+	}
+	extra := []string{}
+	if o["type"] == "message" {
+		extra = responseKeys
+	}
+	if !onlyKeys(o, messageKeys, extra) {
+		return false
+	}
+	return isCut(o) || slices.ContainsFunc(payloadKeys, func(key string) bool { _, has := o[key]; return has })
+}
+
+// addContent adds the content of a message: nothing, a text or a list of parts.
+func (m *message) addContent(v any, strict bool) bool {
+	switch v := v.(type) {
+	case nil:
+	case string:
+		add(&m.text, v)
+	case []any:
+		for _, item := range v {
+			part, isObject := item.(map[string]any)
+			switch {
+			case isObject:
+				if !m.addPart(part, strict) {
+					return false
+				}
+			case strict:
+				return false
+			}
+		}
+	default:
+		return !strict
+	}
+	return true
+}
+
+// The kinds of part that are not a text of the message, and the keys a part that is one can have.
+var (
+	toolParts = []string{
+		"tool_call", "tool_call_response", "tool_use", "tool_result", "function_call", "function_call_output",
+		"server_tool_use", "server_tool_call", "server_tool_call_response", "web_search_tool_result", "redacted_thinking",
+	}
+	mediaParts = map[string]string{
+		"image": "image", "image_url": "image", "input_image": "image", "audio": "audio", "input_audio": "audio",
+		"video": "video", "file": "file", "input_file": "file", "document": "file", "blob": "attachment", "uri": "attachment",
+	}
+	textPartKeys     = []string{"type", "block_type", "text", "content", "annotations", "citations", "cache_control", "logprobs", "thought", "thoughtSignature", "thought_signature"}
+	thinkingPartKeys = []string{"type", "block_type", "thinking", "content", "text", "summary", "signature", "id", "encrypted_content", "status"}
+	// untypedCalls and untypedMedia are the members that say what a part without a type is.
+	untypedCalls = []string{"functionCall", "function_call", "functionResponse", "function_response", "executableCode", "codeExecutionResult"}
+	untypedMedia = []string{"inlineData", "inline_data", "fileData", "file_data"}
+)
+
+func partKind(part map[string]any) string {
+	if kind, ok := part["type"].(string); ok {
+		return kind
+	}
+	kind, _ := part["block_type"].(string)
+	return kind
+}
+
+// addPart adds one part by its kind; false when a strict read does not know it. A part cut before its end says nothing:
+// what it is may be in what is missing.
+func (m *message) addPart(part map[string]any, strict bool) bool {
+	if isCut(part) {
+		return true
+	}
+	kind := partKind(part)
+	switch {
+	case kind == "":
+		return m.addUntypedPart(part, strict)
+	case kind == "text" || kind == "input_text" || kind == "output_text":
+		return m.addTextPart(part, strict)
+	case kind == "reasoning" || kind == "thinking":
+		m.addThinkingPart(part)
+		return !strict || onlyKeys(part, thinkingPartKeys)
+	case kind == "refusal":
+		addString(&m.text, part, "refusal", "content")
+	case slices.Contains(toolParts, kind):
+		m.calls = true
+	case mediaParts[kind] != "":
+		mark := mediaParts[kind]
+		if modality, ok := part["modality"].(string); ok {
+			mark = modality
+		}
+		m.text = append(m.text, "["+mark+"]")
+	default:
+		return !strict
+	}
+	return true
+}
+
+// addUntypedPart adds a part that names no type: a text, which may be a thought, a call or a file.
+func (m *message) addUntypedPart(part map[string]any, strict bool) bool {
+	has := func(key string) bool { _, ok := part[key]; return ok }
+	switch {
+	case has("text"):
+		return m.addTextPart(part, strict)
+	case slices.ContainsFunc(untypedCalls, has):
+		m.calls = true
+	case slices.ContainsFunc(untypedMedia, has):
+		m.text = append(m.text, "[file]")
+	default:
+		return !strict
+	}
+	return true
+}
+
+func (m *message) addTextPart(part map[string]any, strict bool) bool {
+	to := &m.text
+	if part["thought"] == true {
+		to = &m.thinking
+	}
+	_, hasText := part["text"].(string)
+	_, hasContent := part["content"].(string)
+	addString(to, part, "text", "content")
+	return !strict || ((hasText || hasContent) && onlyKeys(part, textPartKeys))
+}
+
+func (m *message) addThinkingPart(part map[string]any) {
+	if summary, ok := part["summary"].([]any); ok {
+		for _, s := range summary {
+			if block, ok := s.(map[string]any); ok {
+				addString(&m.thinking, block, "text")
+			}
+		}
+		return
+	}
+	addString(&m.thinking, part, "thinking", "content", "text")
+}
+
+// addString adds the first of the keys that holds a text.
+func addString(to *[]string, o map[string]any, keys ...string) {
+	for _, key := range keys {
+		if text, ok := o[key].(string); ok {
+			add(to, text)
+			return
+		}
+	}
+}
+
+func add(to *[]string, text string) {
+	if strings.TrimSpace(text) != "" {
+		*to = append(*to, text)
+	}
+}

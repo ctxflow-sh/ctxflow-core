@@ -230,64 +230,58 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
 
 -- name: TextFallbackRows :many
 -- For each of some turns, the text rows of one role of its own spans, first start (or last) first, at most row_limit.
--- With thinking, only the rows whose live value names reasoning. wanted is [{"turn", "trace_id", "span_ids"}].
-SELECT w.turn::text AS turn, v.id, v.seq, v.trace_id, v.span_id, v.key, v.bytes, v.truncated, v.received_at, v.omitted_keys,
-       (v.value IS NOT NULL AND v.received_at >= @live_from)::bool AS live,
-       (v.expired_at IS NOT NULL OR (v.value IS NOT NULL AND v.received_at < @live_from))::bool AS expired
+-- With thinking, only the rows whose live value is or names reasoning. wanted is [{"turn", "trace_id", "span_ids"}].
+SELECT w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.key, r.bytes, r.truncated, r.received_at, r.omitted_keys,
+       r.live, r.expired
 FROM jsonb_to_recordset(@wanted::jsonb) AS w(turn text, trace_id text, span_ids text[])
 JOIN LATERAL (
-  SELECT t.id
+  SELECT t.id, t.seq, t.trace_id, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys, t.started_at,
+         (t.value IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
+         (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
   FROM span_text t
   WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
     AND t.trace_id = w.trace_id AND t.span_id = ANY(w.span_ids) AND t.received_at >= @floor
     AND t.location = 'span' AND t.key = ANY(@keys::text[])
     AND (NOT @thinking::bool
-         OR (t.received_at >= @live_from AND (t.value ILIKE '%reasoning%' OR t.value ILIKE '%thinking%')))
+         OR (t.received_at >= @live_from AND (t.key = 'ai.response.reasoning' OR t.value ILIKE '%reasoning%'
+                                              OR t.value ILIKE '%thinking%' OR t.value ILIKE '%thought%')))
   ORDER BY CASE WHEN @first::bool THEN t.started_at END ASC NULLS LAST,
            CASE WHEN NOT @first::bool THEN t.started_at END DESC NULLS LAST,
            CASE WHEN @first::bool THEN t.seq END ASC,
            CASE WHEN NOT @first::bool THEN t.seq END DESC,
            t.id
   LIMIT @row_limit) AS r ON true
-JOIN span_text v ON v.tenant_id = @tenant_id AND v.project_id = @project_id AND v.environment_id = @environment_id
-  AND v.id = r.id
 ORDER BY w.turn,
-         CASE WHEN @first::bool THEN v.started_at END ASC NULLS LAST,
-         CASE WHEN NOT @first::bool THEN v.started_at END DESC NULLS LAST,
-         CASE WHEN @first::bool THEN v.seq END ASC,
-         CASE WHEN NOT @first::bool THEN v.seq END DESC,
-         v.id;
+         CASE WHEN @first::bool THEN r.started_at END ASC NULLS LAST,
+         CASE WHEN NOT @first::bool THEN r.started_at END DESC NULLS LAST,
+         CASE WHEN @first::bool THEN r.seq END ASC,
+         CASE WHEN NOT @first::bool THEN r.seq END DESC,
+         r.id;
 
 -- name: QuestionRows :many
--- The input rows of the turn spans of a page of traces, with their omitted markers and, for a live one, the start of
--- its value: whole when it can be messages in JSON, which are read to the end. Narrowed by trace and span (span_text_span_idx).
-SELECT t.trace_id, t.span_id, t.key, t.seq, t.omitted_keys, t.started_at,
-       coalesce(CASE WHEN t.received_at >= @live_from THEN
-           CASE WHEN t.value ~ '^\s*[\[{]' THEN t.value ELSE left(t.value, @max_chars::int) END END, '')::text AS value
-FROM span_text t
-WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
-  AND t.trace_id = ANY(@trace_ids::text[]) AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
-  AND t.location = 'span' AND t.key = ANY(@keys::text[])
-ORDER BY t.trace_id, t.started_at ASC NULLS LAST, t.seq, t.id;
-
--- name: OwnQuestionRows :many
--- For each of some traces, the first input rows of the turn's own LLM spans (at most row_limit, in the order of
--- TextFallbackRows) with the start of each live value. wanted is [{"trace_id", "span_ids"}].
-SELECT v.trace_id, v.span_id, v.key, v.seq, v.omitted_keys, v.started_at,
-       coalesce(CASE WHEN v.received_at >= @live_from THEN
-         CASE WHEN v.value ~ '^\s*[\[{]' THEN v.value ELSE left(v.value, @max_chars::int) END END, '')::text AS value
+-- For each of some traces, the one input row a question comes from among some of its spans (the turn span, or the turn's
+-- own LLM spans): of the span that starts first, the first key of keys, in its latest copy. Only that value is read, with
+-- the start of a plain one and the whole of one that can be messages in JSON. wanted is [{"trace_id", "span_ids"}].
+SELECT r.trace_id, r.span_id, r.key, r.seq, r.truncated, r.omitted_keys, r.value
 FROM jsonb_to_recordset(@wanted::jsonb) AS w(trace_id text, span_ids text[])
 JOIN LATERAL (
-  SELECT t.id
+  SELECT t.span_id
   FROM span_text t
   WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
     AND t.trace_id = w.trace_id AND t.span_id = ANY(w.span_ids) AND t.received_at >= @floor
     AND t.location = 'span' AND t.key = ANY(@keys::text[])
   ORDER BY t.started_at ASC NULLS LAST, t.seq, t.id
-  LIMIT @row_limit) AS r ON true
-JOIN span_text v ON v.tenant_id = @tenant_id AND v.project_id = @project_id AND v.environment_id = @environment_id
-  AND v.id = r.id
-ORDER BY v.trace_id, v.started_at ASC NULLS LAST, v.seq, v.id;
+  LIMIT 1) AS f ON true
+JOIN LATERAL (
+  SELECT t.trace_id, t.span_id, t.key, t.seq, t.truncated, t.omitted_keys,
+         coalesce(CASE WHEN t.received_at >= @live_from THEN
+           CASE WHEN t.value ~ '^\s*[\[{]' THEN t.value ELSE left(t.value, @max_chars::int) END END, '')::text AS value
+  FROM span_text t
+  WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+    AND t.trace_id = w.trace_id AND t.span_id = f.span_id AND t.received_at >= @floor
+    AND t.location = 'span' AND t.key = ANY(@keys::text[])
+  ORDER BY array_position(@keys::text[], t.key), t.seq DESC, t.id DESC
+  LIMIT 1) AS r ON true;
 
 -- name: TextValues :many
 -- The values of live text rows, by id.

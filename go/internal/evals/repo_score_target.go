@@ -11,26 +11,37 @@ import (
 // The reads of this file leave out what listing the scores leaves out: the scores older than the ledger retention, and
 // the ones of a user whose erasure is pending.
 
-// newestTraceScores returns the newest current scores of one trace, within maxRows rows and maxTextBytes of text;
-// truncated is true when the trace has more.
-func newestTraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string, maxRows int32, maxTextBytes int64) (scores []Score, truncated bool, err error) {
-	hidden, err := db.HiddenScoreAuthors(ctx, tx, env.TenantID, env.ProjectID)
+// tracedScores is the newest current scores of one trace; truncated is true when the trace has more.
+type tracedScores struct {
+	scores    []Score
+	truncated bool
+}
+
+// newestTraceScores returns the newest current scores of each trace that has any, by trace id, within maxRows rows and
+// maxTextBytes of text per trace.
+func newestTraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, maxRows int32, maxTextBytes int64) (map[string]tracedScores, error) {
+	params := LatestTraceScoresParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs,
+		MaxRows: maxRows + 1, MaxTextBytes: maxTextBytes, CreatedFloor: env.ReceivedFrom(),
+	}
+	var err error
+	if params.HiddenAuthors, err = db.HiddenScoreAuthors(ctx, tx, env.TenantID, env.ProjectID); err != nil {
+		return nil, err
+	}
+	rows, err := New(db.Q(tx)).LatestTraceScores(ctx, params)
 	if err != nil {
-		return nil, false, err
+		return nil, db.Wrap(err, "latest trace scores")
 	}
-	rows, err := New(db.Q(tx)).LatestTraceScores(ctx, LatestTraceScoresParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceID: traceID,
-		MaxRows: maxRows + 1, MaxTextBytes: maxTextBytes, CreatedFloor: env.ReceivedFrom(), HiddenAuthors: hidden,
-	})
-	if err != nil || len(rows) == 0 {
-		return nil, false, db.Wrap(err, "latest trace scores")
+	out := map[string]tracedScores{}
+	for _, row := range rows {
+		t := out[row.Score.TraceID]
+		if len(t.scores) < int(maxRows) {
+			t.scores = append(t.scores, row.Score)
+		}
+		t.truncated = row.Found > int64(len(t.scores))
+		out[row.Score.TraceID] = t
 	}
-	kept := min(len(rows), int(maxRows))
-	scores = make([]Score, kept)
-	for i := range scores {
-		scores[i] = rows[i].Score
-	}
-	return scores, rows[0].Found > int64(kept), nil
+	return out, nil
 }
 
 // scoredTraceIDs returns the trace id of each current score of the filter, at most maxRows of them (0: all).

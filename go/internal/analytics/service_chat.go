@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -141,7 +142,7 @@ func (s *Service) readChatPage(ctx context.Context, tx db.TenantTx, env db.Envir
 	}
 	sizes := make([]int, len(page.found))
 	for i, f := range page.found {
-		sizes[i] = storedBytes(f)
+		_, sizes[i] = turnBudget(f)
 	}
 	first, end := pageWithinBytes(sizes, backward)
 	from, to = from+first, from+end
@@ -173,25 +174,35 @@ func (s textScope) readPage(ctx context.Context, tx db.TenantTx, views []TurnVie
 	if err != nil {
 		return chatPage{}, err
 	}
-	shown := make(map[string][]ItemRow, len(items))
-	for id, rows := range items {
-		shown[id] = rows[:min(len(rows), chatChunksPerCall)]
-	}
 	page := chatPage{wants: make([]turnWant, len(views)), items: items}
 	for i, v := range views {
-		page.wants[i] = wantOf(v, shown)
+		_, retrievals := chatCalls(wantOf(v, nil).calls, items)
+		page.wants[i] = wantOf(v, shownOfTurn(retrievals, items))
 	}
 	page.found, err = s.findTexts(ctx, tx, page.wants)
 	return page, err
 }
 
+// shownOfTurn is the items of one turn the chat shows: of each call whose items the model received the first ones, and
+// no more than chatChunksPerTurn in all, so that no turn of a page takes the place of another.
+func shownOfTurn(retrievals []*DetailSpan, items map[string][]ItemRow) map[string][]ItemRow {
+	out := map[string][]ItemRow{}
+	room := chatChunksPerTurn
+	for _, c := range retrievals {
+		rows := items[c.SpanID]
+		out[c.SpanID] = rows[:min(len(rows), chatChunksPerCall, room)]
+		room -= len(out[c.SpanID])
+	}
+	return out
+}
+
 // chatTurns reads the values of the page and draws its turns; from is the place of the first in the conversation.
 func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope, page chatPage, from int) ([]ChatTurn, error) {
-	var rows []*textRow
+	fetched := map[int64]bool{}
 	for _, f := range page.found {
-		rows = append(rows, f.rows()...)
+		rows, _ := turnBudget(f)
+		maps.Copy(fetched, rows)
 	}
-	fetched := withinBudget(liveRows(rows))
 	values, err := scope.values(ctx, tx, sortedIDs(fetched))
 	if err != nil {
 		return nil, err
@@ -201,15 +212,19 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 		return nil, err
 	}
 	show := shownTexts{values: values, fetched: fetched}
+	traceIDs := make([]string, len(page.wants))
+	for i, w := range page.wants {
+		traceIDs[i] = w.view.TraceID
+	}
+	scores, err := s.scores.TracesScores(ctx, tx, scope.env, traceIDs)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ChatTurn, len(page.wants))
 	for i, w := range page.wants {
 		out[i] = chatTurnOf(scope.env.EnvironmentID, w, page.found[i], page.items, titles, show)
 		out[i].Seq = from + i + 1
-		scores, err := s.scores.TraceScores(ctx, tx, scope.env, w.view.TraceID)
-		if err != nil {
-			return nil, err
-		}
-		out[i].Scores, out[i].ScoresTruncated = scores.Items, scores.Truncated
+		out[i].Scores, out[i].ScoresTruncated = scores[w.view.TraceID].Items, scores[w.view.TraceID].Truncated
 	}
 	return out, nil
 }
@@ -262,8 +277,8 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items map[string]
 		})
 	}
 	for _, c := range retrievals {
-		out.ChunksTruncated = out.ChunksTruncated || len(items[c.SpanID]) > chatChunksPerCall
 		found := texts[c.SpanID].items
+		out.ChunksTruncated = out.ChunksTruncated || len(items[c.SpanID]) > len(found)
 		// The items found are the first of the call, in the order they were read.
 		for i, item := range items[c.SpanID][:len(found)] {
 			out.Chunks = append(out.Chunks, ChatChunk{
@@ -275,17 +290,37 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items map[string]
 	return out
 }
 
-// storedBytes is the size of the live texts of one turn, as they are read.
-func storedBytes(f turnFound) int {
-	seen := map[int64]bool{}
-	size := 0
-	for _, r := range liveRows(f.rows()) {
-		if !seen[r.ID] {
-			seen[r.ID] = true
-			size += int(min(r.Bytes, maxValueBytes))
+// turnBudget is the rows of one turn whose values the chat reads, and the bytes the turn adds to a response: each text
+// counts what is sent of it, not what is stored, and past chatPageBytes the texts of a turn are not shown.
+func turnBudget(f turnFound) (fetched map[int64]bool, size int) {
+	fetched = map[int64]bool{}
+	take := func(r *textRow, limit int) {
+		if r == nil || !r.Live || fetched[r.ID] {
+			return
+		}
+		if sent := int(min(r.Bytes, wire.Int32(limit))); size+sent <= chatPageBytes {
+			size += sent
+			fetched[r.ID] = true
 		}
 	}
-	return size
+	take(f.prompt.row, chatMessageRunes)
+	take(f.answer.row, chatMessageRunes)
+	for _, r := range f.thinking {
+		take(r, chatThinkingRunes)
+	}
+	// The question, the answer and the thinking.
+	texts := 3
+	for _, c := range f.calls {
+		take(c.in.row, chatToolRunes)
+		take(c.out.row, chatToolRunes)
+		take(c.errText.row, chatToolRunes)
+		for _, it := range c.items {
+			take(it.f.row, chatChunkRunes)
+		}
+		texts += 3 + len(c.items)
+	}
+	// What a text costs on the wire besides its value.
+	return fetched, size + texts*chatTextOverhead
 }
 
 // chatCall is one logical tool call of a turn: its rows, the one that names it first.

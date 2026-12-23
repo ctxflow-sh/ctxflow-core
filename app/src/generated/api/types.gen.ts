@@ -292,7 +292,7 @@ export type AnalyticsChatText = {
     cut: boolean;
     key: string | null;
     receivedAt: string | null;
-    state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown';
+    state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text';
     text: string | null;
 };
 
@@ -1778,7 +1778,7 @@ export type AnalyticsTextValue = {
     bytes: number | null;
     key: string | null;
     receivedAt: string | null;
-    state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown';
+    state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text';
     text: string | null;
 };
 

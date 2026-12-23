@@ -15,6 +15,11 @@ const (
 	chatChunkRunes    = 2_000
 	// chatChunksPerCall is the items of one call the chat shows.
 	chatChunksPerCall = 50
+	// chatChunksPerTurn is the items of one turn the chat shows.
+	chatChunksPerTurn = 200
+	// chatPageBytes is the size a page aims at, and chatTextOverhead what each text adds besides its value.
+	chatPageBytes    = 1 << 20
+	chatTextOverhead = 200
 
 	cursorAfter  = "after"
 	cursorBefore = "before"
@@ -71,7 +76,7 @@ func chatCursors(refs []string, from, to int) (prev, next *string) {
 // pageWithinBytes narrows the turns [0, len(sizes)) of a page to those whose texts fit in one response, keeping at least
 // one: from the start, or with backward from the end.
 func pageWithinBytes(sizes []int, backward bool) (from, to int) {
-	budget := maxResponseTextBytes
+	budget := chatPageBytes
 	for n := range sizes {
 		i := n
 		if backward {
