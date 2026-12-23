@@ -8,6 +8,7 @@ import ContextBar from "@/components/app/ContextBar.vue";
 import LicenseBanner from "@/components/app/LicenseBanner.vue";
 import SuccessBar from "@/components/app/SuccessBar.vue";
 import VerifyBanner from "@/components/app/VerifyBanner.vue";
+import VersionBanner from "@/components/app/VersionBanner.vue";
 import RebuildBanner from "@/components/app/RebuildBanner.vue";
 import VolumeBanner from "@/components/app/VolumeBanner.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -19,6 +20,7 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
 import { useUsage } from "@/composables/useUsage";
 import { useVerifyWatcher } from "@/composables/useVerifyWatcher";
+import { useVersionNotice } from "@/composables/useVersionNotice";
 import { useShell } from "@/composables/useShell";
 import { currentNotice } from "@/lib/notice";
 import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
@@ -98,6 +100,8 @@ const pendingRebuild = computed(() =>
     ? (rebuild.value ?? null)
     : null,
 );
+// A newer, unsupported or vulnerable version of the server: told to instance admins only.
+const version = useVersionNotice(canManageLicense);
 /** The Keys section of the settings of the environment on screen (or the last one), else the projects. */
 const keysTo = computed(() =>
   shell.projectId.value === null || shell.environmentId.value === null
@@ -157,6 +161,7 @@ const barEnvironmentId = computed(() =>
         :org-id="usageOrgId ?? null"
         @action="router.push('/license')"
       />
+      <VersionBanner v-if="version" :notice="version" />
       <!--
         Below lg the page scrolls with the window. From lg the main area is height-locked (h-svh)
         and the page root (EdgePage) fills this region and scrolls inside it.
