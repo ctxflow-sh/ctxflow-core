@@ -65,6 +65,8 @@ const (
 	// maxTimeoutAttempt is the last attempt after which a call that timed out is not sent again: every such call may
 	// be billed.
 	maxTimeoutAttempt = 2
+	// maxTimeoutSteps is how many steps in a row may have every call time out before the run ends.
+	maxTimeoutSteps = 3
 	// maxPrepareAttempts is the attempts of a turn after which a preparation that fails ends the run.
 	maxPrepareAttempts = 3
 	// maxModelLength is the longest model name.

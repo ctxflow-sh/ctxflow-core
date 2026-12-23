@@ -136,6 +136,21 @@ func (q *Queries) CountTurnTraces(ctx context.Context, arg CountTurnTracesParams
 	return i, err
 }
 
+const failUnanswered = `-- name: FailUnanswered :exec
+UPDATE evaluator_run_item i SET reason = 'model_timeout'
+WHERE i.run_id = $1 AND i.status = 'failed' AND i.reason = 'timeout' AND NOT EXISTS (
+  SELECT 1 FROM evaluator_run_item o
+  WHERE o.run_id = i.run_id AND (o.status IN ('pending', 'claimed', 'scored')
+    OR o.reason IN ('invalid_answer', 'model_refused', 'score_refused')))
+`
+
+// A run with nothing left to try in which no turn was answered and some timed out: its timeouts take the reason that
+// makes the run a failed one.
+func (q *Queries) FailUnanswered(ctx context.Context, runID string) error {
+	_, err := q.db.Exec(ctx, failUnanswered, runID)
+	return err
+}
+
 const filterTurnTraces = `-- name: FilterTurnTraces :many
 SELECT t.trace_id::text AS trace_id
 FROM unnest($1::text[]) AS t(trace_id)

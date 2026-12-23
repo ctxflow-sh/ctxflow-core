@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -33,12 +32,18 @@ const (
 	judgeClaimSeconds = int32((judgeStepTimeout + 10*time.Second) / time.Second)
 )
 
-type judgeStep = runs.StepResult[struct{}, struct{}]
+type judgeStep = runs.StepResult[judgeCursor, struct{}]
 
-type judgeInput = runs.StepInput[struct{}, struct{}]
+// judgeCursor is what a step hands to the next: how many steps in a row, of one run, had every call time out.
+type judgeCursor struct {
+	RunID    string `json:"runId,omitempty"`
+	Timeouts int    `json:"timeouts,omitempty"`
+}
 
-func (j *Judge) kindDef() runs.Kind[struct{}, struct{}, struct{}] {
-	return runs.Kind[struct{}, struct{}, struct{}]{
+type judgeInput = runs.StepInput[struct{}, judgeCursor]
+
+func (j *Judge) kindDef() runs.Kind[struct{}, judgeCursor, struct{}] {
+	return runs.Kind[struct{}, judgeCursor, struct{}]{
 		Name: judgeKind, Level: runs.Environment, OwnQueue: true, StepTimeout: judgeStepTimeout,
 		External: runs.External(j.prepareStep, j.work, j.save),
 	}
@@ -79,6 +84,8 @@ type stepJob struct {
 	done                                                                                             []outcome
 	// stop is the reason that ends the run, "" while it goes on.
 	stop string
+	// timedOut is set when every call of the step timed out.
+	timedOut bool
 }
 
 // prepareStep reserves the next turns of the oldest unfinished run and builds their prompts.
@@ -128,7 +135,7 @@ func (j *Judge) prepareStep(ctx context.Context, t runs.Tx, _ judgeInput) (stepJ
 	if ctx.Err() != nil {
 		return stepJob{}, err
 	}
-	slog.WarnContext(ctx, "turns of an evaluator run not read", "run", run.ID, "error", err.Error())
+	j.log.WarnContext(ctx, "turns of an evaluator run not read", "run", run.ID, "error", err.Error())
 	return unread(job, claimed), nil
 }
 
@@ -243,7 +250,7 @@ func (j *Judge) work(ctx context.Context, job stepJob) (stepJob, error) {
 	if err := ctx.Err(); err != nil {
 		return job, err
 	}
-	stopOnTimeouts(answers)
+	job.timedOut = allTimedOut(answers)
 	for _, a := range answers {
 		if a.status == RunItemFailed && job.stop == "" && slices.Contains(stopReasons, a.reason) {
 			job.stop = a.reason
@@ -273,22 +280,36 @@ func (j *Judge) unopened(job stepJob, err error) (stepJob, error) {
 	return job, nil
 }
 
-// stopOnTimeouts fails every turn of a step with the reason that ends the run when none was answered in time and one
-// of them had already timed out or been tried: a slow model is not paid for the whole run.
-func stopOnTimeouts(answers []outcome) {
-	again := false
-	for _, a := range answers {
-		if a.reason != FailTimeout {
-			return
+// allTimedOut reports whether no call of a step was answered in time.
+func allTimedOut(answers []outcome) bool {
+	return !slices.ContainsFunc(answers, func(a outcome) bool { return a.reason != FailTimeout })
+}
+
+// countTimeouts follows the steps in a row of a run in which every call timed out, and ends the run at
+// maxTimeoutSteps: a model that answers no turn is not paid for the whole run. A step without calls changes nothing.
+func countTimeouts(before *judgeCursor, job *stepJob) judgeCursor {
+	out := judgeCursor{RunID: job.runID}
+	if before != nil && before.RunID == job.runID {
+		out.Timeouts = before.Timeouts
+	}
+	switch {
+	case len(job.calls) == 0:
+		return out
+	case !job.timedOut:
+		out.Timeouts = 0
+		return out
+	}
+	out.Timeouts++
+	if out.Timeouts < maxTimeoutSteps || job.stop != "" {
+		return out
+	}
+	job.stop = StopModelTimeout
+	for i, o := range job.done {
+		if o.reason == FailTimeout {
+			job.done[i].status, job.done[i].reason, job.done[i].wait = RunItemFailed, StopModelTimeout, 0
 		}
-		again = again || a.attempt >= maxTimeoutAttempt
 	}
-	if !again {
-		return
-	}
-	for i := range answers {
-		answers[i].status, answers[i].reason, answers[i].wait = RunItemFailed, StopModelTimeout, 0
-	}
+	return out
 }
 
 // stillWanted reports, in a short read, whether the turn may be sent once more: its trace is not under an erasure and
@@ -310,7 +331,7 @@ func (j *Judge) stillWanted(ctx context.Context, job stepJob, traceID string) (b
 		return err
 	})
 	if err != nil {
-		slog.WarnContext(ctx, "turn of an evaluator run not checked", "run", job.runID, "error", err.Error())
+		j.log.WarnContext(ctx, "turn of an evaluator run not checked", "run", job.runID, "error", err.Error())
 		return false, ""
 	}
 	return wanted, skip
@@ -387,13 +408,14 @@ func answered(out outcome, valueType string, res llm.Response) outcome {
 }
 
 // save writes the scores and the states of the turns of a step, and ends the run and the execution when nothing is left.
-func (j *Judge) save(ctx context.Context, t runs.Tx, _ judgeInput, job stepJob) (judgeStep, error) {
+func (j *Judge) save(ctx context.Context, t runs.Tx, in judgeInput, job stepJob) (judgeStep, error) {
 	tx, env, err := t.Environment()
 	if err != nil {
 		return judgeStep{}, err
 	}
 	out := judgeStep{}
 	if job.runID != "" {
+		out.Cursor = countTimeouts(in.Cursor, &job)
 		if err := j.store(ctx, tx, env, &job); err != nil {
 			return out, err
 		}
@@ -437,6 +459,9 @@ func (j *Judge) store(ctx context.Context, tx db.TenantTx, env db.Environment, j
 		if err := judgeQueries(tx).StoreItem(ctx, p); err != nil {
 			return fmt.Errorf("store turn: %w", err)
 		}
+	}
+	if err := failUnansweredRun(ctx, tx, job.runID); err != nil {
+		return err
 	}
 	return closeRunIfDone(ctx, tx, job.runID, job.stop != "")
 }

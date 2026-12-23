@@ -187,6 +187,15 @@ SET status = @status, reason = sqlc.narg('reason'), claimed_until = NULL, attemp
     input_tokens = input_tokens + @input_tokens, output_tokens = output_tokens + @output_tokens
 WHERE run_id = @run_id AND trace_id = @trace_id;
 
+-- name: FailUnanswered :exec
+-- A run with nothing left to try in which no turn was answered and some timed out: its timeouts take the reason that
+-- makes the run a failed one.
+UPDATE evaluator_run_item i SET reason = 'model_timeout'
+WHERE i.run_id = @run_id AND i.status = 'failed' AND i.reason = 'timeout' AND NOT EXISTS (
+  SELECT 1 FROM evaluator_run_item o
+  WHERE o.run_id = i.run_id AND (o.status IN ('pending', 'claimed', 'scored')
+    OR o.reason IN ('invalid_answer', 'model_refused', 'score_refused')));
+
 -- name: FinishRunIfDone :exec
 UPDATE evaluator_run r SET finished_at = now()
 WHERE r.id = @id AND r.finished_at IS NULL AND (@stopped::boolean OR NOT EXISTS (

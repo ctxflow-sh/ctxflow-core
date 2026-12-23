@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -62,7 +63,8 @@ type Judge struct {
 	turns  TurnReader
 	models Models
 	runner *runs.Runner
-	kind   *runs.Registered[struct{}, struct{}, struct{}]
+	log    *slog.Logger
+	kind   *runs.Registered[struct{}, judgeCursor, struct{}]
 	now    func() time.Time
 	// fromCommand is set by FromCommand.
 	fromCommand bool
@@ -76,8 +78,8 @@ func (j *Judge) FromCommand() { j.fromCommand = true }
 const commandStepGap = time.Minute
 
 // NewJudge returns a Judge and registers its background kind on runner.
-func NewJudge(s *Service, turns TurnReader, models Models, runner *runs.Runner) (*Judge, error) {
-	j := &Judge{svc: s, turns: turns, models: models, runner: runner, now: time.Now}
+func NewJudge(s *Service, turns TurnReader, models Models, runner *runs.Runner, logger *slog.Logger) (*Judge, error) {
+	j := &Judge{svc: s, turns: turns, models: models, runner: runner, log: logger, now: time.Now}
 	kind, err := runs.Register(runner, j.kindDef())
 	if err != nil {
 		return nil, err
@@ -277,7 +279,7 @@ func (j *Judge) Estimate(ctx context.Context, c tenant.Context, projectID, envir
 		if err != nil {
 			return err
 		}
-		out.Matching, out.Partial = counted.Traces, counted.Spans >= maxScannedSpans
+		out.Matching, out.Partial = counted.Traces, counted.Spans > maxScannedSpans
 		unscored, err := unscoredOf(ctx, tx, env, filter, v)
 		if err != nil {
 			return err
