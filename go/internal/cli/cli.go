@@ -22,9 +22,9 @@ const (
 	flagJSON   = "json"
 	flagData   = "data"
 
-	// envAccess and apiURLVar are the variables of the client. The ingest key of the SDKs and the base URL of the server
+	// accessVar and apiURLVar are the variables of the client. The ingest key of the SDKs and the base URL of the server
 	// have their own and are never read here.
-	envAccess     = "CTXFLOW_TOKEN"
+	accessVar     = "CTXFLOW_TOKEN"
 	apiURLVar     = "CTXFLOW_API_URL"
 	defaultAPIURL = "https://app.ctxflow.sh"
 
@@ -47,12 +47,8 @@ type Program struct {
 // Run runs args, the arguments of the program, as an API command (or help or completion) and returns the exit status:
 // 0 success, 1 API or network error, 2 usage error, 3 no credential or one the server does not accept.
 func Run(ctx context.Context, p Program, args []string) int {
-	return run(ctx, p, publicDocument, args)
-}
-
-func run(ctx context.Context, p Program, doc []byte, args []string) int {
-	p.Stderr = redact(p.Stderr, args, p.Getenv(envAccess))
-	basePath, endpoints, err := load(doc, append([]string{cmdHelp, cmdCompletion}, p.Reserved...))
+	p.Stderr = redact(p.Stderr, args, p.Getenv(accessVar))
+	basePath, endpoints, err := load(publicDocument, append([]string{cmdHelp, cmdCompletion}, p.Reserved...))
 	if err != nil {
 		p.printError("the API commands cannot be built: " + err.Error())
 		return exitFailed
@@ -91,7 +87,7 @@ func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 	root.SetOut(p.Stdout)
 	root.SetErr(p.Stderr)
 	flags := root.PersistentFlags()
-	flags.String(flagToken, "", "access token (default: $"+envAccess+")")
+	flags.String(flagToken, "", "access token (default: $"+accessVar+")")
 	flags.String(flagAPIURL, "", "URL of the server (default: $"+apiURLVar+", then "+defaultAPIURL+")")
 	flags.Bool(flagJSON, false, "print the answer as JSON (the only format today)")
 
@@ -142,7 +138,7 @@ func (p Program) overview(endpoints []endpoint) string {
   completion <shell>  print a completion script (%s)
 
   "ctxflow <group> --help" lists the commands of a group, "ctxflow <group> <command> --help" the flags of a command.
-`, envAccess, apiURLVar, defaultAPIURL, strings.Join(shells, ", "))
+`, accessVar, apiURLVar, defaultAPIURL, strings.Join(shells, ", "))
 	return text.String()
 }
 
@@ -221,9 +217,9 @@ func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (s
 	if err != nil {
 		return server{}, err
 	}
-	to.token = strings.TrimSpace(cmp.Or(token, p.Getenv(envAccess)))
+	to.token = strings.TrimSpace(cmp.Or(token, p.Getenv(accessVar)))
 	if to.token == "" {
-		return server{}, &failure{exitCredential, "this command needs a token: pass --" + flagToken + " or set " + envAccess}
+		return server{}, &failure{exitCredential, "this command needs a token: pass --" + flagToken + " or set " + accessVar}
 	}
 	if strings.ContainsFunc(to.token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return server{}, errors.New("the token has white space or a control character inside")
