@@ -31,16 +31,24 @@ const FENCE = /^ {0,3}(`{3,})([^`]*)$/;
 /** A run of backticks up to the next run of the same length, on one line. */
 const CODE_SPAN = /(?<![\\`])(`+)[^`]+\1(?!`)/g;
 
+/** The fence of the code block that is open after `line`; empty outside one. */
+function fenceAfter(open: string, line: string): string {
+  const match = FENCE.exec(line);
+  const run = match?.[1];
+  if (run === undefined) return open;
+  if (open === "") return run;
+  return run.startsWith(open) && match?.[2]?.trim() === "" ? "" : open;
+}
+
 /** The marks the lexer has to pair: what is in a code block or inline code costs it nothing. */
 function marks(text: string): number {
   let fence = "";
   let count = 0;
   for (const line of text.split("\n")) {
-    const [, run = "", info = ""] = FENCE.exec(line) ?? [];
-    if (fence !== "") {
-      if (run.startsWith(fence) && info.trim() === "") fence = "";
-    } else if (run !== "") fence = run;
-    else count += line.replace(CODE_SPAN, "").match(/[*_[]/g)?.length ?? 0;
+    const after = fenceAfter(fence, line);
+    if (fence === "" && after === "")
+      count += line.replace(CODE_SPAN, "").match(/[*_[]/g)?.length ?? 0;
+    fence = after;
   }
   return count;
 }

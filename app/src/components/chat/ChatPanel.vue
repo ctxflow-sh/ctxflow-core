@@ -27,7 +27,7 @@ defineProps<{
   context: string | null;
   fieldIds?: readonly string[];
   blocked?: string;
-  /** Scores of others are hidden. */
+  /** The scores of others cannot be consulted yet. */
   blind: boolean;
 }>();
 defineEmits<{ back: []; saved: [] }>();

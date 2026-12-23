@@ -5,12 +5,8 @@ import { getChat } from "@/generated/api/sdk.gen";
 import type { AnalyticsChatBody } from "@/generated/api/types.gen";
 
 /** What a chat is of: exactly one of the three. */
-export type ChatSource = (
-  { conversationRef: string } | { turnRef: string } | { traceId: string }
-) & {
-  /** Only the scores of the person reading: for who has not finished annotating. Part of the cache key. */
-  ownScores?: boolean;
-};
+export type ChatSource =
+  { conversationRef: string } | { turnRef: string } | { traceId: string };
 
 /** Turns per page of a chat. */
 const PAGE = 20;
@@ -29,7 +25,7 @@ export function useChat(
       return {
         queryKey: getChatInfiniteQueryKey({
           path: { environmentId },
-          query: { ...from, limit: PAGE },
+          query: { ...from, limit: PAGE, ownScores: true },
         }),
         queryFn: async ({
           pageParam,
@@ -44,6 +40,8 @@ export function useChat(
               query: {
                 ...from,
                 limit: PAGE,
+                // A chat shows the annotations of the person who reads it; the others are asked for apart.
+                ownScores: true,
                 ...(pageParam === undefined ? {} : { cursor: pageParam }),
               },
               signal,

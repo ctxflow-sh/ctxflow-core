@@ -27,12 +27,16 @@ useLeaveWarning(() => drafts.touched().length > 0);
 const route = useRoute();
 const router = useRouter();
 const turnRef = String(route.params.turnRef);
-const { data: detail, error, isPending } = useTurnDetail(turnRef);
-const failure = pageFailure(view, error);
-const conversationRef = computed(() => detail.value?.conversationRef ?? null);
 const chat = computed(
   () => route.query.view === "chat" || route.query.panel === "scores",
 );
+// The chat does not read the turn: that read brings the scores of everyone, the chat only the person's.
+const {
+  data: detail,
+  error,
+  isPending,
+} = useTurnDetail(() => (chat.value ? null : turnRef));
+const failure = pageFailure(view, error);
 
 /** The query of the new URL: the old `?chain=` link opens the lineage panel on that item. */
 function redirectQuery(): LocationQueryRaw {
@@ -51,26 +55,26 @@ function redirectQuery(): LocationQueryRaw {
     ...(typeof chain === "string" ? { panel: "lineage", item: chain } : {}),
   };
 }
-watch(
-  conversationRef,
-  (ref) => {
-    if (ref === null) return;
-    void router.replace({
-      path: view.pathOf(`conversations/${ref}`),
-      query: redirectQuery(),
-    });
-  },
-  { immediate: true },
-);
+const conversationRef = computed(() => detail.value?.conversationRef ?? null);
+function redirect(ref: string | null): void {
+  if (ref === null) return;
+  void router.replace({
+    path: view.pathOf(`conversations/${ref}`),
+    query: redirectQuery(),
+  });
+}
+watch(conversationRef, redirect, { immediate: true });
 </script>
 
 <template>
   <ChatScreen
-    v-if="chat && detail && conversationRef === null"
+    v-if="chat"
     :source="{ turnRef }"
     :start-turn="turnRef"
     :chat-to="{ query: { view: 'chat' } }"
     :detail-to="() => ({ query: {} })"
+    :expected="null"
+    @elsewhere="redirect"
   />
   <EdgePage v-else workspace>
     <QueryState

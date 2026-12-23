@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Work on one annotation queue (route `/evals/queues/:queueId`): the list of its conversations, the chat of the
- * one that is open and the annotation beside it. Scores of others stay hidden until the person finishes it.
+ * one that is open and the annotation beside it. The scores of others can be consulted once the person finishes it.
  */
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/vue-query";
 import { useEventListener, useTitle } from "@vueuse/core";
@@ -177,36 +177,25 @@ const finished = computed(
   () => conversation.value?.pending === 0 && mine.value.length > 0,
 );
 const blind = computed(() => canAnnotate.value && !finished.value);
-// Until the role is known, the server is asked for the person's own scores only.
-const ownScores = computed(
-  () => role.value === null || (canAnnotate.value && !finished.value),
-);
 /**
  * What the chat of the open conversation reads: from the first answer to annotate, so that no page is read for
- * nothing. That turn is decided once per conversation: a later change of what can be annotated moves nothing on
- * screen. Whose scores are asked for changes in the same step, so no conversation is read with another's.
+ * nothing. Decided once per conversation: a later change of what can be annotated moves nothing on screen.
  */
 const source = shallowRef<{ id: string; from: ChatSource } | null>(null);
 watch(
-  [conversation, ownScores],
-  ([now, own]) => {
+  conversation,
+  (now) => {
     if (now === null) {
       source.value = null;
       return;
     }
-    let from = source.value?.id === now.id ? source.value.from : undefined;
-    if (from !== undefined && (from.ownScores ?? false) === own) return;
-    if (from === undefined) {
-      const first = now.turns.find((t) => answerable.value.includes(t.traceId));
-      if (first !== undefined) from = { traceId: first.traceId };
-      else if (now.conversationRef !== null)
-        from = { conversationRef: now.conversationRef };
-      else from = { traceId: now.id };
-    }
-    source.value = {
-      id: now.id,
-      from: { ...from, ownScores: own ? true : undefined },
-    };
+    if (source.value?.id === now.id) return;
+    const first = now.turns.find((t) => answerable.value.includes(t.traceId));
+    let from: ChatSource = { traceId: now.id };
+    if (first !== undefined) from = { traceId: first.traceId };
+    else if (now.conversationRef !== null)
+      from = { conversationRef: now.conversationRef };
+    source.value = { id: now.id, from };
   },
   { immediate: true },
 );
@@ -379,7 +368,7 @@ async function apply(
   if (wantedMove !== "release") targets.value.forEach(drafts.discard);
   ended();
   notice.value = {
-    done: "Done. Open it in the list to see how others scored it.",
+    done: "Done. Open it in the list to compare under All scores and history.",
     skip: "Skipped.",
     release: "Released. The conversation is free again.",
   }[wantedMove];
@@ -770,8 +759,7 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
                     >
                     <span class="text-xs text-muted-foreground"
                       >Done saves what you marked. Skip closes it with no score;
-                      Release gives it back. Scores of other people stay hidden
-                      until you finish.</span
+                      Release gives it back.</span
                     >
                   </div>
                   <div v-else class="flex flex-wrap items-center gap-2">

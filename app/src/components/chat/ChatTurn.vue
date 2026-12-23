@@ -4,15 +4,12 @@ import { ThumbsDown, ThumbsUp } from "@lucide/vue";
 import { computed } from "vue";
 import CutText from "@/components/chat/CutText.vue";
 import MarkdownText from "@/components/chat/MarkdownText";
-import ScoreMark from "@/components/scores/ScoreMark.vue";
 import { Button } from "@/components/ui/button";
 import { useWholeText } from "@/composables/useWholeText";
-import { scoreAuthor, scoreValueText } from "@/lib/scores";
 import { textReason, truncatedNote } from "@/lib/turn-text";
 import type {
   AnalyticsChatText,
   AnalyticsChatTurn,
-  ScoreBody,
 } from "@/generated/api/types.gen";
 
 const props = defineProps<{
@@ -30,15 +27,13 @@ const props = defineProps<{
   quick?: { busy: boolean; message: string; failed: boolean; undo?: unknown };
   /** Nothing can be saved now. */
   frozen: boolean;
-  /** Scores of others are hidden. */
-  blind: boolean;
   /** The panel is a sheet: a selected answer needs a way to open it. */
   sheet: boolean;
   /** Why this answer cannot be annotated here; null when it can or when the person annotates nothing. */
   context: string | null;
   annotate: boolean;
-  /** Current scores of others, to show under the answer. */
-  others: ScoreBody[];
+  /** What else the person scored on this answer, in short words. */
+  own: string[];
 }>();
 const emit = defineEmits<{
   select: [];
@@ -84,13 +79,13 @@ const chip = (what: string): string[] => [
 const kept = (name: "question" | "answer" | "thinking"): string | null =>
   truncatedNote(texts.value[name]);
 
-/** The button that selects an answer; nothing is offered when selecting it would show nothing. */
-const selectLabel = computed(() => {
-  if (props.annotate && props.context === null)
-    return !props.selected || props.sheet ? "Annotate" : null;
-  if (props.blind) return null;
-  return !props.selected || props.sheet ? "Show scores" : null;
-});
+/** The button that selects an answer to annotate; in a sheet it also opens the panel. */
+const annotatable = computed(
+  () =>
+    props.annotate &&
+    props.context === null &&
+    (!props.selected || props.sheet),
+);
 
 /** A click on a control or a selection of text in the answer is not a click on the answer. */
 function clicked(event: MouseEvent): void {
@@ -267,14 +262,14 @@ function clicked(event: MouseEvent): void {
           >Annotating this answer</span
         >
         <Button
-          v-if="selectLabel !== null"
+          v-if="annotatable"
           variant="ghost"
           size="sm"
           class="text-xs"
-          :aria-label="`${selectLabel}: answer ${turn.seq}`"
+          :aria-label="`Annotate: answer ${turn.seq}`"
           data-testid="chat-select"
           @click="emit('select')"
-          >{{ selectLabel }}</Button
+          >Annotate</Button
         >
         <span
           role="status"
@@ -303,14 +298,11 @@ function clicked(event: MouseEvent): void {
           >Not saved yet</span
         >
         <span
-          v-for="s in others"
-          :key="s.id"
-          class="flex items-center gap-1 text-xs text-muted-foreground"
-          data-testid="chat-score"
+          v-if="own.length > 0"
+          class="text-xs break-words text-muted-foreground"
+          data-testid="chat-own-scores"
+          >You: {{ own.join(", ") }}</span
         >
-          <ScoreMark :source="s.source" />{{ scoreAuthor(s) }}: {{ s.field }}
-          {{ s.valueType === "text" ? "note" : scoreValueText(s) }}
-        </span>
       </div>
     </div>
   </div>
