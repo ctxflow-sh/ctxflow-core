@@ -36,8 +36,10 @@ type StatusBody struct {
 	ClockSkewSeconds *int32 `json:"clockSkewSeconds" nullable:"true"`
 	ClockSkewWarning bool   `json:"clockSkewWarning"`
 	// KeyFromEnv is true when CTXFLOW_LICENSE_KEY is set: the key comes from the environment (the value is never sent).
-	KeyFromEnv  bool    `json:"keyFromEnv"`
-	PurchaseURL *string `json:"purchaseUrl" nullable:"true" doc:"Account page of the license server for this instance, to buy or manage a plan. GET /license adds the active organization (org_id); activate, cert and renew answer without it. Null before the instance has an id."`
+	KeyFromEnv bool `json:"keyFromEnv"`
+	// PurchaseURL and AccountURL are the pages of the license server for an instance admin.
+	PurchaseURL *string `json:"purchaseUrl" nullable:"true" doc:"Purchase form of the license server, where an instance admin buys a license. It carries no query values."`
+	AccountURL  *string `json:"accountUrl" nullable:"true" doc:"Account page of the license server, where the buyer manages licenses."`
 }
 
 // adminStatusBody is the full status an instance admin gets.
@@ -58,11 +60,11 @@ type reducedStatusBody struct {
 	CanManage        bool     `json:"canManage" enum:"false"`
 }
 
-func statusBodyOf(s Status, purchaseURL *string) StatusBody {
+func statusBodyOf(s Status, svc *Service) StatusBody {
 	return StatusBody{
 		State: string(s.State), InstanceID: s.InstanceID, Plan: s.Plan, Features: s.Features, Exp: s.Exp, SubEnd: s.SubEnd,
 		SubEndWarning: s.SubEndWarning, LastRenewedAt: s.LastRenewedAt, ClockSkewSeconds: s.ClockSkewSeconds,
-		ClockSkewWarning: s.ClockSkewWarning, KeyFromEnv: s.KeyFromEnvironment, PurchaseURL: purchaseURL,
+		ClockSkewWarning: s.ClockSkewWarning, KeyFromEnv: s.KeyFromEnvironment, PurchaseURL: svc.BuyURL(), AccountURL: svc.AccountURL(),
 	}
 }
 
@@ -133,10 +135,9 @@ func registerStatus(a *api.API, svc *Service) {
 		ID: "getLicenseStatus", Method: http.MethodGet, Path: "/license", Tags: []string{licenseTag},
 		Summary: "License status of the instance",
 		Description: "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an " +
-			"instance admin). An admin also gets `purchaseUrl`, the account page of the license server for this instance and the active organization. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
+			"instance admin). An admin also gets `purchaseUrl` and `accountUrl`, the purchase and account pages of the license server. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
-	}, guard.SessionWithAdminOrganization(), func(ctx context.Context, s guard.SessionTenant, _ *struct{}) (*statusResponse, error) {
-		u := s.User
+	}, guard.Session(), func(ctx context.Context, u guard.SessionUser, _ *struct{}) (*statusResponse, error) {
 		status, err := svc.LicenseStatus(ctx)
 		if err != nil {
 			return nil, err
@@ -151,7 +152,7 @@ func registerStatus(a *api.API, svc *Service) {
 				return nil, err
 			}
 		}
-		return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{A: &adminStatusBody{StatusBody: statusBodyOf(status, svc.PurchaseURL(status.InstanceID, s.TenantID)), CanManage: true}}}, nil
+		return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{A: &adminStatusBody{StatusBody: statusBodyOf(status, svc), CanManage: true}}}, nil
 	})
 }
 
@@ -234,8 +235,7 @@ func statusOutputOf(svc *Service, status Status, err error) (*statusOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	link := svc.PurchaseURL(status.InstanceID, "")
-	return &statusOutput{Body: statusBodyOf(status, link)}, nil
+	return &statusOutput{Body: statusBodyOf(status, svc)}, nil
 }
 
 // orgCertPushPath is where the license server pushes the cert of one organization. It is outside the /api/v1

@@ -2350,6 +2350,7 @@ export type InstanceEntitlementLicenseBody = {
 };
 
 export type InstanceEntitlementsBody = {
+    accountUrl: string | null;
     features: Array<InstanceFeatureBody>;
     license: InstanceEntitlementLicenseBody | null;
     licenseSource: boolean;
@@ -2525,6 +2526,7 @@ export type LedgerVerifyErrorBody = {
 };
 
 export type LicenseAdminStatusBody = {
+    accountUrl: string | null;
     canManage: true;
     clockSkewSeconds: number | null;
     clockSkewWarning: boolean;
@@ -2596,6 +2598,7 @@ export type LicenseServerUnreachableError = {
 };
 
 export type LicenseStatusBody = {
+    accountUrl: string | null;
     clockSkewSeconds: number | null;
     clockSkewWarning: boolean;
     exp: number | null;

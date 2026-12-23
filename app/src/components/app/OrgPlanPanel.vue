@@ -94,13 +94,17 @@ const barLabel = computed(() => {
   return `${nf.format(v.spans)} spans this month · ${v.metered ? "included" : "quota"} ${nf.format(v.quota)}`;
 });
 const state = computed(() => license.value?.state ?? "unlicensed");
-const purchaseUrl = computed(() => props.entitlements.purchaseUrl);
 /** The plan link: nothing when the license of the instance covers the organization (the admin buys there). */
 const planAction = computed(() => {
-  if (!purchaseUrl.value || license.value?.scope === "instance") return null;
-  return license.value === null || license.value.state === "expired"
-    ? ({ kind: "buy", label: "Upgrade" } as const)
-    : ({ kind: "manage", label: "Manage plan" } as const);
+  if (license.value?.scope === "instance") return null;
+  const buy = license.value === null || license.value.state === "expired";
+  const href = buy
+    ? props.entitlements.purchaseUrl
+    : props.entitlements.accountUrl;
+  if (!href) return null;
+  return buy
+    ? ({ kind: "buy", label: "Upgrade", href } as const)
+    : ({ kind: "manage", label: "Manage plan", href } as const);
 });
 </script>
 
@@ -164,13 +168,13 @@ const planAction = computed(() => {
               : "This organization"
           }}</Badge>
           <Button
-            v-if="planAction && purchaseUrl"
+            v-if="planAction"
             as-child
             size="sm"
             :variant="planAction.kind === 'buy' ? 'default' : 'outline'"
             :data-testid="`org-plan-${planAction.kind}`"
           >
-            <a :href="purchaseUrl" target="_blank" rel="noopener noreferrer"
+            <a :href="planAction.href" target="_blank" rel="noopener noreferrer"
               >{{ planAction.label }} <ExternalLink
             /></a>
           </Button>
