@@ -35,15 +35,11 @@ const {
   refresh: refreshStatus,
 } = useLicenseStatus();
 const { entitlements, refresh: refreshEntitlements } = useEntitlements();
-const {
-  usage,
-  isError: usageError,
-  isPending: usagePending,
-  refresh: refreshUsage,
-} = useUsage();
+const { usage, isFetching: usageFetching, refresh: refreshUsage } = useUsage();
 const usageState = computed(() => {
   if (usage.value) return "ready";
-  return usagePending.value && !usageError.value ? "loading" : "error";
+  // A disabled query (no active organization) never fetches: it reads as unavailable, not loading.
+  return usageFetching.value ? "loading" : "error";
 });
 const canManage = useCanManageLicense();
 // Org action: the owner of the active organization (what `org-cert/refresh` checks), not an instance admin.

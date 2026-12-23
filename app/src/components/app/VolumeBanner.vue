@@ -35,7 +35,14 @@ const state = computed<State>(() => {
 const dismissed = useStorage(
   () => `volume-overage-dismissed:${props.orgId ?? ""}:${props.usage.month}`,
   false,
+  undefined,
+  { writeDefaults: false },
 );
+/** Closes the metered notice and gives focus to the main region, as the skip link does. */
+function dismiss(): void {
+  dismissed.value = true;
+  document.getElementById("main-content")?.focus();
+}
 const visible = computed(
   () => state.value !== "ok" && !(state.value === "overage" && dismissed.value),
 );
@@ -124,6 +131,15 @@ const borderClass = computed(
           {{ nf.format(usage.quota) }} included this month are billed as
           overage. Ingest keeps running.</template
         >
+        <template v-else-if="state === 'warn'"
+          >{{ nf.format(usage.spans) }} of {{ nf.format(usage.quota) }} spans
+          used. The quota resets on {{ formatDay(usage.resetsAt) }}.<template
+            v-if="usage.hardCap !== null"
+          >
+            At {{ nf.format(usage.hardCap) }} spans, ingest answers
+            429.</template
+          ></template
+        >
         <template v-else
           >Data is still stored.
           <template v-if="usage.hardCap !== null"
@@ -167,7 +183,7 @@ const borderClass = computed(
         class="size-6"
         aria-label="Dismiss until next month"
         data-testid="volume-banner-overage-dismiss"
-        @click="dismissed = true"
+        @click="dismiss"
       >
         <X />
       </Button>

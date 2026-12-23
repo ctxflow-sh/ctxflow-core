@@ -3,13 +3,13 @@
 import { RefreshCw } from "@lucide/vue";
 import { computed } from "vue";
 import UsageBar from "@/components/app/UsageBar.vue";
-import { Skeleton } from "@/components/ui/skeleton";
-import { formatDay } from "@/lib/format";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import SettingsRow from "@/components/views/SettingsRow.vue";
 import SettingsSection from "@/components/views/SettingsSection.vue";
+import { formatDay } from "@/lib/format";
 import { STATE_DOT, STATE_LABEL, formatEpochDay } from "@/lib/license-view";
 import type {
   InstanceEntitlementsBody as EntitlementsResponse,
@@ -65,11 +65,28 @@ const barScale = computed(() => {
   if (v.metered) return Math.max(v.spans, v.quota);
   return v.hardCap ?? v.quota;
 });
+/** Not metered, `warnAt` reached and still below the quota: the early warning. */
+const nearCap = computed(() => {
+  const v = u.value;
+  return (
+    v !== null &&
+    !v.metered &&
+    v.quota !== null &&
+    v.warnAt !== null &&
+    v.spans >= v.warnAt &&
+    v.spans <= v.quota
+  );
+});
 const barTone = computed(() => {
   const v = u.value;
   if (v === null || v.quota === null || v.metered) return "primary";
   if (capped.value) return "destructive";
-  return v.spans > v.quota ? "warning" : "primary";
+  return v.spans > v.quota || nearCap.value ? "warning" : "primary";
+});
+const usageMode = computed(() => {
+  if (capped.value) return "capped";
+  if (overage.value > 0) return "overage";
+  return nearCap.value ? "warn" : "normal";
 });
 const barLabel = computed(() => {
   const v = u.value;
@@ -156,7 +173,11 @@ const state = computed(() => license.value?.state ?? "unlicensed");
           }}</span>
         </SettingsRow>
       </template>
-      <SettingsRow label="Spans this month" data-testid="org-plan-usage">
+      <SettingsRow
+        label="Spans this month"
+        data-testid="org-plan-usage"
+        :data-state="usageMode"
+      >
         <Skeleton v-if="usageState === 'loading'" class="h-4 w-48" />
         <p
           v-else-if="usageState === 'error' || u === null"

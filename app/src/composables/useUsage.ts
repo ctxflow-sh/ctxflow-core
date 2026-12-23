@@ -23,7 +23,7 @@ export function useUsage() {
   return {
     usage: query.data,
     isError: query.isError,
-    isPending: query.isPending,
+    isFetching: query.isFetching,
     orgId,
     refresh: () => query.refetch(),
   };
