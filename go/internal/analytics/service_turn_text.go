@@ -70,16 +70,18 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 		return TurnText{}, false, err
 	}
 	shownCalls := foundCalls(calls, shown, rows)
-	candidates := textCandidates(prompt, answer, shownCalls)
-	fetched, left := fitBudget(liveRows(candidates), maxResponseTextBytes)
-	values, err := scope.values(ctx, tx, sortedIDs(fetched))
-	if err != nil {
+	// The question and the answer take the response budget first (and the model calls they may come from), then the tools.
+	loaded := &textLoad{values: map[int64]string{}, fetched: map[int64]bool{}, left: maxResponseTextBytes}
+	if err := scope.add(ctx, tx, loaded, append(prompt.rows(), answer.rows()...)); err != nil {
 		return TurnText{}, false, err
 	}
-	loaded := &textLoad{values: values, fetched: fetched, left: left}
 	if err := scope.modelCallFallback(ctx, tx, view, every, &prompt, &answer, loaded); err != nil {
 		return TurnText{}, false, err
 	}
+	if err := scope.add(ctx, tx, loaded, callCandidates(shownCalls)); err != nil {
+		return TurnText{}, false, err
+	}
+	values, fetched := loaded.values, loaded.fetched
 	show := func(f found) TextValue { return textView(f, values, fetched) }
 	out := TurnText{
 		StoreText: store, RetentionDays: days, Prompt: show(prompt), Answer: show(answer),
@@ -338,9 +340,9 @@ func (s textScope) modelCallFallback(ctx context.Context, tx db.TenantTx, view T
 	return s.useModelCalls(ctx, tx, ownLlmSpans(view.Trace, view.SpanID, callSpanIDs(every)), prompt, answer, l)
 }
 
-// textCandidates is every row the shown texts need a value of.
-func textCandidates(prompt, answer found, calls []callFound) []*textRow {
-	candidates := append(prompt.rows(), answer.rows()...)
+// callCandidates is every row the shown tool calls need a value of.
+func callCandidates(calls []callFound) []*textRow {
+	var candidates []*textRow
 	for _, c := range calls {
 		candidates = append(candidates, c.in.rows()...)
 		candidates = append(candidates, c.out.rows()...)

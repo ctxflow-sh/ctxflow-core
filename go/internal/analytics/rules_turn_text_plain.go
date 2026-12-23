@@ -87,7 +87,7 @@ func messagesOf(v any, speaker string, kind plainKind) []chatMessage {
 		if msgs, ok := messageList(t); ok {
 			return msgs
 		}
-		if text, ok := contentText(t, false); ok {
+		if text, ok := contentText(t); ok {
 			return []chatMessage{{role: speaker, text: text}}
 		}
 	case map[string]any:
@@ -119,7 +119,7 @@ func messageList(list []any) ([]chatMessage, bool) {
 		if !has {
 			return nil, false
 		}
-		text, ok := contentText(content, false)
+		text, ok := contentText(content)
 		if !ok {
 			return nil, false
 		}
@@ -152,7 +152,7 @@ func langChainMessage(m map[string]any) (chatMessage, bool) {
 	typ = strings.ToLower(typ)
 	if data, ok := m["data"].(map[string]any); ok {
 		if role, known := langChainRoles[typ]; known {
-			text, ok := contentText(data["content"], false)
+			text, ok := contentText(data["content"])
 			return chatMessage{role: role, text: text}, ok
 		}
 	}
@@ -163,7 +163,7 @@ func langChainMessage(m map[string]any) (chatMessage, bool) {
 	}
 	class, _ := ids[len(ids)-1].(string)
 	if role, known := langChainClassRoles[class]; known {
-		text, ok := contentText(kwargs["content"], false)
+		text, ok := contentText(kwargs["content"])
 		return chatMessage{role: role, text: text}, ok
 	}
 	return chatMessage{}, false
@@ -213,7 +213,7 @@ func choiceMessages(choices []any) []chatMessage {
 		if !ok {
 			return nil
 		}
-		text, _ := contentText(message["content"], false)
+		text, _ := contentText(message["content"])
 		out = append(out, chatMessage{role: "assistant", text: text})
 	}
 	return out
@@ -259,15 +259,15 @@ func namedText(m map[string]any, kind plainKind) (string, bool) {
 }
 
 // contentText is the text of the content of a message: a string, or a list of parts of which the text ones are joined
-// with a newline. Parts of another kind (tool calls) have no text. With results, the result of a tool is text too.
-func contentText(v any, results bool) (string, bool) {
+// with a newline. Parts of another kind (tool calls) have no text.
+func contentText(v any) (string, bool) {
 	switch t := v.(type) {
 	case nil:
 		return "", true
 	case string:
 		return t, true
 	case map[string]any:
-		return partText(t, results)
+		return partText(t)
 	case []any:
 		var texts []string
 		for _, e := range t {
@@ -279,7 +279,7 @@ func contentText(v any, results bool) (string, bool) {
 			if !ok {
 				return "", false
 			}
-			if s, ok := partText(part, results); ok && s != "" {
+			if s, ok := partText(part); ok && s != "" {
 				texts = append(texts, s)
 			}
 		}
@@ -289,15 +289,9 @@ func contentText(v any, results bool) (string, bool) {
 }
 
 // partText is the text of one part of a content, ok when it is a part.
-func partText(p map[string]any, results bool) (string, bool) {
-	if typ, _ := p["type"].(string); results && typ == "tool_call_response" {
-		return contentText(p["response"], true)
-	}
-	if result, ok := p["toolResult"].(map[string]any); ok {
-		if !results {
-			return "", true
-		}
-		return contentText(result["content"], true)
+func partText(p map[string]any) (string, bool) {
+	if _, ok := p["toolResult"]; ok {
+		return "", true
 	}
 	typ, _ := p["type"].(string)
 	if !slices.Contains(textTypes, typ) {
@@ -403,49 +397,81 @@ func isEmptyCall(m map[string]any) bool {
 	return hasArgs && !ok
 }
 
-// toolText is the input or result of a tool call: a JSON-quoted string without its quotes, a list of text parts (or one) as its
-// text; any other value (the arguments) as stored.
+// toolText is the input or result of a tool call: a JSON-quoted string without its quotes, or the text of a result given as
+// text parts (a list, or one part; a part may be wrapped in a toolResult). Any other value (the arguments, a result with
+// other fields) as stored, and so is a result whose text is empty.
 func toolText(raw string) string {
 	v, ok := decodeStructured(raw)
 	if !ok {
 		return raw
 	}
+	var parts []any
 	switch t := v.(type) {
 	case string:
 		return t
 	case []any:
-		if len(t) > 0 && slices.IndexFunc(t, func(e any) bool { return !isResultPart(e) }) < 0 {
-			if text, ok := contentText(t, true); ok {
-				return text
-			}
-		}
+		parts = t
 	case map[string]any:
-		// One part is read like a list of one.
-		if isResultPart(t) {
-			if text, ok := contentText([]any{t}, true); ok {
-				return text
-			}
+		parts = []any{t}
+	}
+	var texts []string
+	for _, e := range parts {
+		text, ok := resultPartText(e)
+		if !ok {
+			return raw
 		}
+		texts = append(texts, text)
+	}
+	if text := strings.Join(texts, "\n"); strings.TrimSpace(text) != "" {
+		return text
 	}
 	return raw
 }
 
-// isResultPart reports whether a list element is a part that holds the text of a tool result: `{text}`, `{type: "text",
-// text}` or `{toolResult}`, with no other key.
-func isResultPart(e any) bool {
+// resultPartText is the text of a part of a tool result: `{text}`, `{type: "text", text}`, or a `{toolResult}` whose
+// content is a list of those (next to `status` and `toolUseId`), with no other key.
+func resultPartText(e any) (string, bool) {
 	p, ok := e.(map[string]any)
 	if !ok {
-		return false
+		return "", false
 	}
-	_, text := p["text"].(string)
-	_, result := p["toolResult"]
-	switch len(p) {
-	case 1:
-		return text || result
-	case 2:
-		return text && p["type"] == "text"
+	if result, ok := p["toolResult"].(map[string]any); ok && len(p) == 1 {
+		content, isList := result["content"].([]any)
+		if !isList || !onlyKeys(result, "content", "status", "toolUseId") {
+			return "", false
+		}
+		var texts []string
+		for _, c := range content {
+			text, ok := strictTextPart(c)
+			if !ok {
+				return "", false
+			}
+			texts = append(texts, text)
+		}
+		return strings.Join(texts, "\n"), len(texts) > 0
 	}
-	return false
+	return strictTextPart(e)
+}
+
+// strictTextPart is the text of `{text}` or `{type: "text", text}`, with no other key.
+func strictTextPart(e any) (string, bool) {
+	p, ok := e.(map[string]any)
+	if !ok {
+		return "", false
+	}
+	text, ok := p["text"].(string)
+	typed := len(p) == 2 && p["type"] == "text"
+	return text, ok && (len(p) == 1 || typed)
+}
+
+// onlyKeys reports whether m has no key but keys.
+func onlyKeys(m map[string]any, keys ...string) bool {
+	for k := range m {
+		if !slices.Contains(keys, k) {
+			return false
+		}
+	}
+	return true
 }
 
 // plainAssembledHas reports whether the parts of an assembled text hold the text of a kind.
