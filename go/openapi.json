@@ -11256,6 +11256,22 @@
         },
         "type": "object"
       },
+      "EvalsDefaultModelBody": {
+        "properties": {
+          "connectionId": {
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectionId",
+          "model"
+        ],
+        "type": "object"
+      },
       "EvalsEstimateBody": {
         "properties": {
           "examined": {
@@ -11315,6 +11331,18 @@
           "builtIn": {
             "type": "boolean"
           },
+          "defaultConnectionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "defaultModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "field": {
             "type": "string"
           },
@@ -11364,7 +11392,9 @@
           "valueType",
           "fieldArchived",
           "promptSource",
-          "instructions"
+          "instructions",
+          "defaultConnectionId",
+          "defaultModel"
         ],
         "type": "object"
       },
@@ -14088,7 +14118,8 @@
             "enum": [
               "openai",
               "anthropic",
-              "openai_compatible"
+              "openai_compatible",
+              "anthropic_compatible"
             ],
             "type": "string"
           }
@@ -14193,7 +14224,8 @@
             "enum": [
               "openai",
               "anthropic",
-              "openai_compatible"
+              "openai_compatible",
+              "anthropic_compatible"
             ],
             "type": "string"
           }
@@ -45534,6 +45566,196 @@
           }
         },
         "summary": "Change the prompt of an evaluator",
+        "tags": [
+          "Evaluators"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "evaluator": [
+            "configure"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/evaluators/{evaluatorId}/default-model": {
+      "put": {
+        "description": "The connection and the model a run is offered; a run can use others. Two empty texts remove the default. Deleting the connection removes it too. Owner and admin.",
+        "operationId": "setEvaluatorDefaultModel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evaluatorId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalsDefaultModelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalsEvaluatorBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Set the default model of an evaluator",
         "tags": [
           "Evaluators"
         ],

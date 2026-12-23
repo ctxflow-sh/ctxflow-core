@@ -17,9 +17,9 @@ import (
 type ConnectionBody struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Provider is "openai", "anthropic" or "openai_compatible". It never changes.
-	Provider string `json:"provider" enum:"openai,anthropic,openai_compatible"`
-	// BaseURL is the URL of an OpenAI-compatible server; empty for the other providers.
+	// Provider is "openai", "anthropic", "openai_compatible" or "anthropic_compatible". It never changes.
+	Provider string `json:"provider" enum:"openai,anthropic,openai_compatible,anthropic_compatible"`
+	// BaseURL is the URL of a compatible server; empty for the other providers.
 	BaseURL string `json:"baseUrl"`
 	// KeyState is "set", "none" (a compatible server with no key) or "needs_new_key" (the stored key can no longer be
 	// opened and has to be entered again).
@@ -42,9 +42,9 @@ func toBody(c Connection) ConnectionBody {
 type NewConnectionBody struct {
 	// Name is trimmed: 1 to 80 characters, unique in the project.
 	Name     string `json:"name"`
-	Provider string `json:"provider" enum:"openai,anthropic,openai_compatible"`
-	// BaseURL is required for "openai_compatible" (with its version path, such as https://models.example.com/v1) and
-	// not accepted for the others.
+	Provider string `json:"provider" enum:"openai,anthropic,openai_compatible,anthropic_compatible"`
+	// BaseURL is required for "openai_compatible" (the OpenAI API) and "anthropic_compatible" (the Messages API of
+	// Anthropic), with its version path, such as https://models.example.com/v1; not accepted for the others.
 	BaseURL string `json:"baseUrl,omitempty" maxLength:"2048"`
 	// APIKey is required for "openai" and "anthropic". It is stored encrypted and never returned.
 	APIKey string `json:"apiKey,omitempty" maxLength:"2048" writeOnly:"true"`

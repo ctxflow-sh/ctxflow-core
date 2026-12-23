@@ -48,12 +48,15 @@ func (c *Client) send(ctx context.Context, method, path string, body []byte, out
 }
 
 func (c *Client) authorize(h http.Header) {
-	if c.provider == Anthropic {
-		h.Set("X-Api-Key", c.key())
+	key := c.key()
+	if c.provider.messagesAPI() {
 		h.Set("Anthropic-Version", anthropicVersion)
+		if key != "" {
+			h.Set("X-Api-Key", key)
+		}
 		return
 	}
-	if key := c.key(); key != "" {
+	if key != "" {
 		h.Set("Authorization", "Bearer "+key)
 	}
 }

@@ -128,7 +128,8 @@ const settings = evalsSettingsPath(env.projectId, "judge-prompts");
         <p
           class="border-b border-border px-4 py-2 text-sm text-muted-foreground"
         >
-          The model is chosen when the judge runs.
+          A run starts with the default model of the judge, if it has one, and
+          it can be changed for that run.
         </p>
         <ViewError
           v-if="evaluators.isError.value"

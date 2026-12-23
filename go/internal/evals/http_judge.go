@@ -55,12 +55,17 @@ type EvaluatorBody struct {
 	Instructions string `json:"instructions"`
 	// Version is the version of the project's prompt in use; absent for the ctxflow prompt.
 	Version *PromptVersionBody `json:"version,omitempty"`
+	// DefaultConnectionID and DefaultModel are what a run is offered; both null when none was set. A model with a null
+	// connection is a default whose connection was deleted: it is not used.
+	DefaultConnectionID *string `json:"defaultConnectionId" nullable:"true"`
+	DefaultModel        *string `json:"defaultModel" nullable:"true"`
 }
 
 func toEvaluatorBody(v EvaluatorView) EvaluatorBody {
 	out := EvaluatorBody{
 		ID: v.ID, Name: v.Name, BuiltIn: v.BuiltIn, FieldID: ptrx.NilIfZero(v.FieldID), Field: v.FieldName,
 		ValueType: v.FieldType, FieldArchived: v.FieldArchived, PromptSource: promptBuiltIn, Instructions: v.Instructions,
+		DefaultConnectionID: v.Default.ConnectionID, DefaultModel: v.Default.Model,
 	}
 	if v.Version != nil {
 		body := toVersionBody(*v.Version)
@@ -82,6 +87,13 @@ type NewEvaluatorBody struct {
 type PromptBody struct {
 	// Instructions is the new prompt; empty goes back to the ctxflow prompt.
 	Instructions string `json:"instructions" maxLength:"32768"`
+}
+
+// DefaultModelBody is the body of the default-model route; two empty texts remove the default.
+type DefaultModelBody struct {
+	// ConnectionID is a model connection of the project.
+	ConnectionID string `json:"connectionId"`
+	Model        string `json:"model" maxLength:"200"`
 }
 
 // RunFilterBody is which turns a run judges.
@@ -276,6 +288,11 @@ type (
 		EvaluatorID string `path:"evaluatorId" minLength:"1"`
 		Body        PromptBody
 	}
+	defaultModelInput struct {
+		ProjectID   string `path:"projectId" minLength:"1"`
+		EvaluatorID string `path:"evaluatorId" minLength:"1"`
+		Body        DefaultModelBody
+	}
 	evaluatorsOutput struct{ Body []EvaluatorBody }
 	evaluatorOutput  struct{ Body EvaluatorBody }
 	versionsOutput   struct{ Body []PromptVersionBody }
@@ -336,6 +353,7 @@ func readable(op api.Operation) api.Operation {
 func RegisterJudge(a *api.API, j *Judge) {
 	registerEvaluators(a, j.svc)
 	registerEvaluatorChanges(a, j.svc)
+	registerDefaultModel(a, j.svc)
 	registerPlanning(a, j)
 	registerRuns(a, j)
 	registerRunReads(a, j)
@@ -376,6 +394,16 @@ func registerEvaluatorChanges(a *api.API, s *Service) {
 		apierr.NotFound),
 		guard.Can(evaluatorRes, "configure"), func(ctx context.Context, t guard.Tenant, in *editEvaluatorInput) (*evaluatorOutput, error) {
 			return answerEvaluator(s.EditPrompt(ctx, tenant.From(t), in.ProjectID, in.EvaluatorID, in.Body.Instructions))
+		})
+}
+
+// registerDefaultModel declares the change of the model a run of an evaluator is offered.
+func registerDefaultModel(a *api.API, s *Service) {
+	api.Register(a, evaluatorOperation("setEvaluatorDefaultModel", http.MethodPut, evaluatorsPath+"/{evaluatorId}/default-model",
+		"Set the default model of an evaluator", "The connection and the model a run is offered; a run can use others. Two "+
+			"empty texts remove the default. Deleting the connection removes it too. Owner and admin.", apierr.NotFound),
+		guard.Can(evaluatorRes, "configure"), func(ctx context.Context, t guard.Tenant, in *defaultModelInput) (*evaluatorOutput, error) {
+			return answerEvaluator(s.SetDefaultModel(ctx, tenant.From(t), in.ProjectID, in.EvaluatorID, in.Body.ConnectionID, in.Body.Model))
 		})
 }
 

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
  * The prompt of one judge: the text in use, saving it as a new version, going back to the ctxflow prompt, its earlier
- * versions and the preview with a turn. Without the permission it only reads.
+ * versions and the preview with a turn; and its default model. Without the permission it only reads.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onUnmounted, ref, watch } from "vue";
+import JudgeDefaultModel from "@/components/app/JudgeDefaultModel.vue";
 import PromptEditor from "@/components/app/PromptEditor.vue";
 import PromptPreview from "@/components/app/PromptPreview.vue";
 import { Button } from "@/components/ui/button";
@@ -57,8 +58,9 @@ const versionsNote = computed(() =>
 const update = useMutation(updateEvaluatorMutation());
 const blank = computed(() => text.value.trim() === "");
 const changed = computed(() => text.value !== props.judge.instructions);
+const modelChanged = ref(false);
 watch(
-  () => props.canConfigure && changed.value,
+  () => (props.canConfigure && changed.value) || modelChanged.value,
   (dirty) => emit("dirty", dirty),
   { immediate: true },
 );
@@ -180,6 +182,12 @@ const previewing = ref(false);
         >
       </div>
     </PromptEditor>
+
+    <JudgeDefaultModel
+      :project-id="projectId"
+      :judge="judge"
+      @dirty="modelChanged = $event"
+    />
 
     <PromptPreview
       v-if="previewing"

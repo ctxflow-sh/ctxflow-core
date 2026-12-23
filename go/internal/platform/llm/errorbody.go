@@ -52,7 +52,7 @@ func (b errorBody) usage() Usage {
 }
 
 // formatWords are how an error names the structured response format.
-var formatWords = []string{"response_format", "response format", "json_schema", "json schema", "structured output", "grammar"}
+var formatWords = []string{"response_format", "response format", "json_schema", "json schema", "structured output", "output_config", "grammar"}
 
 // aboutFormat reports whether the error is about the response format. It reads the messages and the place of the error,
 // never the echo of the request that a validation detail may hold.

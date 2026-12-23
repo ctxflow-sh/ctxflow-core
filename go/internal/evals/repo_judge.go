@@ -114,6 +114,24 @@ func useVersion(ctx context.Context, tx db.TenantTx, e Evaluator, versionID *str
 	}), "set version")
 }
 
+// requireConnection is NOT_FOUND when the project has no such model connection.
+func requireConnection(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) error {
+	exists, err := judgeQueries(tx).ConnectionExists(ctx, ConnectionExistsParams{TenantID: tenantID, ProjectID: projectID, ID: id})
+	if err != nil {
+		return db.Wrap(err, "find connection")
+	}
+	if !exists {
+		return apierr.NewNotFound(connectionNotFoundMessage)
+	}
+	return nil
+}
+
+func setDefaultModel(ctx context.Context, tx db.TenantTx, e Evaluator, d DefaultModel) error {
+	return db.Wrap(judgeQueries(tx).SetEvaluatorModel(ctx, SetEvaluatorModelParams{
+		TenantID: e.TenantID, ProjectID: e.ProjectID, ID: e.ID, ConnectionID: d.ConnectionID, Model: d.Model,
+	}), "set default model")
+}
+
 func versions(ctx context.Context, tx db.TenantTx, p ListVersionsParams) ([]EvaluatorVersion, error) {
 	rows, err := judgeQueries(tx).ListVersions(ctx, p)
 	return rows, db.Wrap(err, "list versions")

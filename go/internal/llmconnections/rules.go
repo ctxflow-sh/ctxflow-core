@@ -41,7 +41,7 @@ const (
 	keyRequired        = "An API key is required for this provider"
 	keyAgainRequired   = "Enter the API key again to change the base URL"
 	keyHasSpaces       = "The API key may not contain spaces or line breaks"
-	baseURLRequired    = "A base URL is required for an OpenAI-compatible server"
+	baseURLRequired    = "A base URL is required for a compatible server"
 	baseURLNotAccepted = "This provider takes no base URL"
 	baseURLRefused     = "This address is not allowed: use https and a public address"
 	baseURLInvalid     = "Enter an absolute URL without credentials, query or fragment"
@@ -83,7 +83,7 @@ func lastCharacters(key string) string {
 
 // checkShape refuses a base URL or a missing key that the provider does not allow.
 func checkShape(provider llm.Provider, baseURL string, hasKey bool) error {
-	compatible := provider == llm.OpenAICompatible
+	compatible := provider.Compatible()
 	switch {
 	case compatible && baseURL == "":
 		return invalid(fieldBaseURL, baseURLRequired)

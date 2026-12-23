@@ -21,7 +21,7 @@ type messagesRequest struct {
 	Model        string        `json:"model"`
 	MaxTokens    int           `json:"max_tokens"`
 	Messages     []chatMessage `json:"messages"`
-	OutputConfig outputConfig  `json:"output_config"`
+	OutputConfig *outputConfig `json:"output_config,omitempty"`
 }
 
 type messagesResponse struct {
@@ -38,23 +38,30 @@ type messagesResponse struct {
 	} `json:"usage"`
 }
 
-// askAnthropic returns the text of the answer: the last text block, after any thinking.
-func (c *Client) askAnthropic(ctx context.Context, req Request) (string, Usage, error) {
-	raw, err := json.Marshal(messagesRequest{
+// anthropicBody is the request body of a question.
+func anthropicBody(provider Provider, req Request) messagesRequest {
+	prompt := req.Prompt
+	if provider == AnthropicCompatible {
+		prompt = withSchema(req)
+	}
+	return messagesRequest{
 		Model:        req.Model,
 		MaxTokens:    req.MaxOutputTokens,
-		Messages:     []chatMessage{{Role: "user", Content: req.Prompt}},
-		OutputConfig: outputConfig{Format: outputFormat{Type: "json_schema", Schema: req.Schema}},
-	})
-	if err != nil {
-		return "", Usage{}, &Error{Kind: ErrRejected}
+		Messages:     []chatMessage{{Role: "user", Content: prompt}},
+		OutputConfig: &outputConfig{Format: outputFormat{Type: "json_schema", Schema: req.Schema}},
 	}
-	var answer messagesResponse
-	if err := c.send(ctx, http.MethodPost, "/messages", raw, &answer); err != nil {
+}
+
+// askAnthropic returns the text of the answer: the last text block, after any thinking.
+func (c *Client) askAnthropic(ctx context.Context, req Request) (string, Usage, error) {
+	body := anthropicBody(c.provider, req)
+	answer, spent, err := ask[messagesResponse](ctx, c, "/messages", &body, c.provider == AnthropicCompatible,
+		func() { body.OutputConfig = nil })
+	if err != nil {
 		return "", Usage{}, err
 	}
 	u := answer.Usage
-	usage := Usage{InputTokens: u.InputTokens + u.CacheCreationTokens + u.CacheReadTokens, OutputTokens: u.OutputTokens}
+	usage := spent.plus(Usage{InputTokens: u.InputTokens + u.CacheCreationTokens + u.CacheReadTokens, OutputTokens: u.OutputTokens})
 	if answer.StopReason == "refusal" {
 		return "", usage, &Error{Kind: ErrRefusal, Status: http.StatusOK, Usage: usage}
 	}
