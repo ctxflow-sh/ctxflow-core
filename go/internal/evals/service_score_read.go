@@ -111,9 +111,7 @@ func (q ScoreQuery) resume(environmentID string) (pageRead, error) {
 	}
 	differs := func(given, carried time.Time) bool { return !given.IsZero() && wire.ISO(given) != wire.ISO(carried) }
 	if c.Filters != q.filters(environmentID) || differs(q.From, c.From) || differs(q.To, c.To) {
-		var issues issueSet
-		issues.add("the cursor is of another query", "cursor")
-		return pageRead{}, issues.err()
+		return pageRead{}, invalidAt("the cursor is of another query", "cursor")
 	}
 	// A position after the window would read scores created past its end.
 	if c.At.After(c.To) {

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
 )
 
 // The sources of a score.
@@ -93,16 +94,31 @@ func (s issueSet) err() error {
 	return apierr.NewValidation(s)
 }
 
+// invalidAt is a VALIDATION error with one issue.
+func invalidAt(message string, path ...any) error {
+	var issues issueSet
+	issues.add(message, path...)
+	return issues.err()
+}
+
+// trimName is the name trimmed and checked: not too long, and one the database can hold.
+func trimName(name string) (string, error) {
+	name, err := names.Trim(name, maxNameLength)
+	if err != nil {
+		return "", err
+	}
+	return name, checkStorable("name", name)
+}
+
 // storable reports whether the database can hold s: valid UTF-8 without U+0000.
 func storable(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s, 0) }
 
 // checkStorable is VALIDATION on the field name when the database cannot hold value.
 func checkStorable(name, value string) error {
-	var issues issueSet
 	if !storable(value) {
-		issues.add(unstorableMessage, name)
+		return invalidAt(unstorableMessage, name)
 	}
-	return issues.err()
+	return nil
 }
 
 // checkRef adds an issue when a key of a score (trace id, span id, item ref, author) cannot be stored.
@@ -353,11 +369,7 @@ func parseUUID(id string) bool {
 	return true
 }
 
-func invalidCursor() error {
-	var issues issueSet
-	issues.add("invalid cursor", "cursor")
-	return issues.err()
-}
+func invalidCursor() error { return invalidAt("invalid cursor", "cursor") }
 
 func decodePageCursor(text string) (pageCursor, error) {
 	var c pageCursor

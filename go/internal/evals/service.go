@@ -2,7 +2,6 @@ package evals
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/google/uuid"
@@ -11,7 +10,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -101,11 +99,11 @@ type NewField struct {
 
 // CreateField adds a field at the end of the list. A name the project has, archived or not, is a CONFLICT.
 func (s *Service) CreateField(ctx context.Context, c tenant.Context, projectID string, f NewField) (out ScoreConfig, err error) {
-	name, err := names.Trim(f.Name, maxNameLength)
+	name, err := trimName(f.Name)
 	if err != nil {
 		return ScoreConfig{}, err
 	}
-	if err := errors.Join(checkStorable("name", name), checkStorable("description", f.Description)); err != nil {
+	if err := checkStorable("description", f.Description); err != nil {
 		return ScoreConfig{}, err
 	}
 	ent, err := s.ent.Entitlements(ctx, c.TenantID)

@@ -19,6 +19,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/llm"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/runs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
@@ -230,9 +231,7 @@ func usable(v EvaluatorView) error {
 	if !v.FieldArchived && v.FieldType != TypeText {
 		return nil
 	}
-	var issues issueSet
-	issues.add("the field "+v.FieldName+" is archived", "evaluatorId")
-	return issues.err()
+	return invalidAt("the field "+v.FieldName+" is archived", "evaluatorId")
 }
 
 // unscoredOf is the field whose scored turns the filter leaves out, or "". A built-in evaluator with no field yet takes
@@ -302,10 +301,7 @@ func (j *Judge) weigh(ctx context.Context, tx db.TenantTx, env db.Environment, v
 	skipped := map[string]int64{}
 	var tokens int64
 	for batch := range slices.Chunk(examined, materialBatch) {
-		keys := make([]TurnKey, len(batch))
-		for i, id := range batch {
-			keys[i] = TurnKey{TraceID: id}
-		}
+		keys := slicesx.Map(batch, func(id string) TurnKey { return TurnKey{TraceID: id} })
 		materials, err := j.turns.ReadTurns(ctx, tx, env, keys)
 		if err != nil {
 			return err
@@ -366,9 +362,7 @@ func (j *Judge) PreviewPrompt(ctx context.Context, c tenant.Context, projectID, 
 ) (out Preview, err error) {
 	key, ok := parseRef(turnRef)
 	if instructions != nil && !isBlank(*instructions) {
-		var issues issueSet
-		checkInstructions(&issues, *instructions)
-		if err := issues.err(); err != nil {
+		if err := checkInstructions(*instructions); err != nil {
 			return out, err
 		}
 	}
@@ -481,9 +475,7 @@ func (j *Judge) choose(ctx context.Context, c tenant.Context, projectID, environ
 		if err != nil || len(traces) > 0 {
 			return err
 		}
-		var issues issueSet
-		issues.add(noTurnMessage, "filter")
-		return issues.err()
+		return invalidAt(noTurnMessage, "filter")
 	})
 	return traces, err
 }
@@ -656,10 +648,7 @@ func runsParams(env db.Environment, limit int32) ListRunsParams {
 
 // runsOf turns rows into runs and counts their turns.
 func runsOf(ctx context.Context, tx db.TenantTx, env db.Environment, rows []ListRunsRow) ([]Run, error) {
-	ids := make([]string, len(rows))
-	for i, r := range rows {
-		ids[i] = r.ID
-	}
+	ids := slicesx.Map(rows, func(r ListRunsRow) string { return r.ID })
 	counted, err := judgeQueries(tx).RunCounts(ctx, RunCountsParams{TenantID: env.TenantID, ProjectID: env.ProjectID, RunIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("count turns of runs: %w", err)

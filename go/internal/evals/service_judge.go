@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/llm"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/runs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -163,17 +164,9 @@ func unread(job stepJob, claimed []ClaimItemsRow) stepJob {
 func (j *Judge) fill(ctx context.Context, tx db.TenantTx, env db.Environment, job stepJob, instructions string, field fieldOf,
 	claimed []ClaimItemsRow,
 ) (stepJob, error) {
-	traces := make([]string, len(claimed))
-	for i, c := range claimed {
-		traces[i] = c.TraceID
-	}
-	hiddenIDs, err := hiddenTraces(ctx, tx, env, traces)
+	hidden, err := hiddenTraces(ctx, tx, env, slicesx.Map(claimed, func(c ClaimItemsRow) string { return c.TraceID }))
 	if err != nil {
 		return job, err
-	}
-	hidden := make(map[string]bool, len(hiddenIDs))
-	for _, id := range hiddenIDs {
-		hidden[id] = true
 	}
 	var keys []TurnKey
 	attempts := map[string]int{}
@@ -183,7 +176,7 @@ func (j *Judge) fill(ctx context.Context, tx db.TenantTx, env db.Environment, jo
 			job.done = append(job.done, outcome{traceID: c.TraceID, status: status, reason: reason, attempt: attempt})
 		}
 		switch {
-		case hidden[c.TraceID]:
+		case slices.Contains(hidden, c.TraceID):
 			settle(RunItemSkipped, SkipUnderErasure)
 		case job.stop != "":
 			settle(RunItemFailed, job.stop)

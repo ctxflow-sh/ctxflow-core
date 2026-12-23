@@ -235,7 +235,7 @@ func assignItem(ctx context.Context, tx db.TenantTx, item AnnotationQueueItem, a
 	return oneItem(row, err, "assign queue item")
 }
 
-// requireMember is VALIDATION on userId when the user is no member of the organization.
+// requireAnnotator is VALIDATION on userId when the user is no member of the organization.
 func requireAnnotator(ctx context.Context, tx db.TenantTx, tenantID, userID string) error {
 	found, err := New(db.Q(tx)).AnnotatorExists(ctx, AnnotatorExistsParams{
 		OrganizationID: tenantID, UserID: userID, AnnotatorRoles: annotatorRoles(),
@@ -246,7 +246,5 @@ func requireAnnotator(ctx context.Context, tx db.TenantTx, tenantID, userID stri
 	if found {
 		return nil
 	}
-	var issues issueSet
-	issues.add(notAnnotatorMessage, "userId")
-	return issues.err()
+	return invalidAt(notAnnotatorMessage, "userId")
 }

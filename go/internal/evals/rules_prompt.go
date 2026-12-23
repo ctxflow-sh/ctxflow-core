@@ -92,9 +92,11 @@ const (
 	noTools = "none"
 )
 
-// checkInstructions adds the issues of a prompt a project wrote: an unknown code, or no {{answer}}.
-func checkInstructions(issues *issueSet, text string) {
-	checkText(issues, text, "instructions")
+// checkInstructions is VALIDATION on a prompt a project wrote that has an unknown code or no {{answer}}, or cannot be
+// stored.
+func checkInstructions(text string) error {
+	var issues issueSet
+	checkText(&issues, text, "instructions")
 	if len(text) > maxInstructionBytes {
 		issues.add(fmt.Sprintf("expected at most %d bytes", maxInstructionBytes), "instructions")
 	}
@@ -108,6 +110,7 @@ func checkInstructions(issues *issueSet, text string) {
 	if !answer {
 		issues.add("the prompt needs {{answer}}", "instructions")
 	}
+	return issues.err()
 }
 
 // isBlank reports whether a prompt is empty.

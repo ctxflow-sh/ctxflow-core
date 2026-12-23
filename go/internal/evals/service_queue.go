@@ -11,7 +11,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
@@ -109,11 +108,8 @@ func (s *QueueService) List(ctx context.Context, c tenant.Context, ref QueueRef,
 
 // Create adds a queue that asks for the fields.
 func (s *QueueService) Create(ctx context.Context, c tenant.Context, ref QueueRef, name string, fieldIDs []string) (out QueueView, err error) {
-	name, err = names.Trim(name, maxNameLength)
+	name, err = trimName(name)
 	if err != nil {
-		return QueueView{}, err
-	}
-	if err := checkStorable("name", name); err != nil {
 		return QueueView{}, err
 	}
 	effective, err := s.scores.FieldLimits(ctx, c.TenantID)
@@ -162,11 +158,8 @@ func checkQueueRoom(effective limits.Effective, n ProjectQueueCountsRow) error {
 
 // Rename changes the name of a queue.
 func (s *QueueService) Rename(ctx context.Context, c tenant.Context, ref QueueRef, name string) (QueueView, error) {
-	name, err := names.Trim(name, maxNameLength)
+	name, err := trimName(name)
 	if err != nil {
-		return QueueView{}, err
-	}
-	if err := checkStorable("name", name); err != nil {
 		return QueueView{}, err
 	}
 	return s.change(ctx, c, ref, func(ctx context.Context, tx db.TenantTx, env db.Environment) (AnnotationQueue, error) {
@@ -301,14 +294,10 @@ func checkSelection(sel Selection) error {
 		}
 	}
 	if given != 1 {
-		var issues issueSet
-		issues.add(oneSelectionMessage)
-		return issues.err()
+		return invalidAt(oneSelectionMessage)
 	}
 	if sel.Cursor != "" && sel.TraceIDs != nil {
-		var issues issueSet
-		issues.add(cursorNeedsFilter, "cursor")
-		return issues.err()
+		return invalidAt(cursorNeedsFilter, "cursor")
 	}
 	return checkTraceIDs(sel.TraceIDs)
 }

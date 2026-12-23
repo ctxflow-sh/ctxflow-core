@@ -2,14 +2,13 @@ package evals
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -105,10 +104,7 @@ func createBuiltInEvaluators(ctx context.Context, tx db.TenantTx, tenantID, proj
 func (s *Service) ListEvaluators(ctx context.Context, c tenant.Context, projectID string) (out []EvaluatorView, err error) {
 	err = s.inProject(ctx, c, projectID, db.Options{Snapshot: true}, func(ctx context.Context, tx db.TenantTx) error {
 		rows, err := evaluators(ctx, tx, c.TenantID, projectID, nil)
-		out = make([]EvaluatorView, len(rows))
-		for i, r := range rows {
-			out[i] = evaluatorView(r)
-		}
+		out = slicesx.Map(rows, evaluatorView)
 		return err
 	})
 	return out, err
@@ -129,13 +125,11 @@ type NewEvaluator struct{ Name, FieldID, Instructions string }
 
 // CreateEvaluator adds an evaluator with its first prompt.
 func (s *Service) CreateEvaluator(ctx context.Context, c tenant.Context, projectID string, n NewEvaluator) (out EvaluatorView, err error) {
-	name, err := names.Trim(n.Name, maxNameLength)
+	name, err := trimName(n.Name)
 	if err != nil {
 		return out, err
 	}
-	var issues issueSet
-	checkInstructions(&issues, n.Instructions)
-	if err := errors.Join(checkStorable("name", name), issues.err()); err != nil {
+	if err := checkInstructions(n.Instructions); err != nil {
 		return out, err
 	}
 	createdBy := c.AuditRef()
@@ -148,9 +142,7 @@ func (s *Service) CreateEvaluator(ctx context.Context, c tenant.Context, project
 			return err
 		}
 		if f.ArchivedAt != nil || f.ValueType == TypeText {
-			var issues issueSet
-			issues.add(judgeFieldMessage, "fieldId")
-			return issues.err()
+			return invalidAt(judgeFieldMessage, "fieldId")
 		}
 		row, err := addEvaluator(ctx, tx, InsertEvaluatorParams{
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, ConfigID: &f.ID,
@@ -189,9 +181,7 @@ func writeVersion(ctx context.Context, tx db.TenantTx, e Evaluator, instructions
 func (s *Service) EditPrompt(ctx context.Context, c tenant.Context, projectID, evaluatorID, instructions string) (out EvaluatorView, err error) {
 	empty := isBlank(instructions)
 	if !empty {
-		var issues issueSet
-		checkInstructions(&issues, instructions)
-		if err := issues.err(); err != nil {
+		if err := checkInstructions(instructions); err != nil {
 			return out, err
 		}
 	}
@@ -207,9 +197,7 @@ func (s *Service) EditPrompt(ctx context.Context, c tenant.Context, projectID, e
 		}
 		switch {
 		case empty && !current.BuiltIn:
-			var issues issueSet
-			issues.add("this evaluator has no built-in prompt: write one", "instructions")
-			return issues.err()
+			return invalidAt("this evaluator has no built-in prompt: write one", "instructions")
 		case empty:
 			err = useVersion(ctx, tx, row, nil)
 		case current.Version == nil || current.Instructions != instructions:
