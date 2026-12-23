@@ -10,7 +10,7 @@ import {
   useQueryClient,
 } from "@tanstack/vue-query";
 import { useEventListener, useTitle } from "@vueuse/core";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave, RouterLink, useRoute } from "vue-router";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
@@ -132,7 +132,7 @@ const notice = ref("");
 /** The turn saved last, to show how others scored it. */
 const previous = ref<{ traceId: string; name: string } | null>(null);
 /** Items this page completed: a further save of one goes to the scores alone. */
-const completed = new Set<string>();
+const completed = reactive(new Set<string>());
 const alreadyDone = ref(false);
 /** The server dropped a comment in the save under way. */
 let commentDropped = false;
@@ -168,6 +168,8 @@ async function claim(): Promise<Item | null> {
 async function take(): Promise<void> {
   if (phase.value === "taking") return;
   phase.value = "taking";
+  // Emptied, so that the same turn taken again is announced again.
+  announcement.value = "";
   failure.value = "";
   alreadyDone.value = false;
   reservation.forget();
@@ -236,6 +238,12 @@ async function reserveAgain(): Promise<void> {
   await reread();
 }
 
+/** Says how the save of a turn the person has already left ended. */
+function lateAnswer(of: Item, outcome: string): void {
+  previous.value = null;
+  notice.value = `Turn ${shortTrace(of.traceId)}, which you left, ${outcome}`;
+}
+
 /** Saves the values of the form and closes the item, in one request. */
 async function handOver(scores: EvalsNewScore[]) {
   const current = item.value;
@@ -262,6 +270,12 @@ async function handOver(scores: EvalsNewScore[]) {
       throwOnError: true,
     });
     if (!isCurrent(current)) {
+      lateAnswer(
+        current,
+        data.scores.length > 0
+          ? "was saved."
+          : "was already completed: nothing was written by this save.",
+      );
       await reread();
       return null;
     }
@@ -275,7 +289,16 @@ async function handOver(scores: EvalsNewScore[]) {
     commentDropped = data.commentDropped;
     return data;
   } catch (e) {
-    if (!isCurrent(current)) return null;
+    if (!isCurrent(current)) {
+      lateAnswer(
+        current,
+        isNotHeld(e)
+          ? "was not saved: it was no longer yours."
+          : "may not have been saved: the request failed.",
+      );
+      await reread();
+      return null;
+    }
     if (isNotHeld(e)) lost.value = true;
     throw e;
   }
@@ -302,6 +325,10 @@ const skip = useMutation(skipAnnotationQueueItemMutation());
 const release = useMutation(releaseAnnotationQueueItemMutation());
 const busy = computed(() => skip.isPending.value || release.isPending.value);
 const saving = computed(() => form.value?.saving ?? false);
+/** The turn on screen is closed by this page: it stays only for what was written after the save. */
+const done = computed(
+  () => item.value !== null && completed.has(item.value.id),
+);
 type Move = "skip" | "release" | "next";
 /** The move that waits for the person to accept losing sight of unsaved text, and the turn it was asked on. */
 const asked = ref<{ move: Move; itemId: string } | null>(null);
@@ -325,6 +352,7 @@ const movable = computed(
     !busy.value &&
     !saving.value &&
     !lost.value &&
+    !done.value &&
     !alreadyDone.value,
 );
 function ask(move: "skip" | "release"): void {
@@ -363,7 +391,14 @@ const DISCARD: Record<Move, { title: string; text: string; label: string }> = {
     label: "Take the next turn",
   },
 };
-const discard = computed(() => DISCARD[asked.value?.move ?? "skip"]);
+const discard = computed(() => {
+  const move = asked.value?.move ?? "skip";
+  if (move !== "next" || !saving.value) return DISCARD[move];
+  return {
+    ...DISCARD.next,
+    text: "The save of this turn has no answer yet, so it is not known whether it is saved. Copy what you need first.",
+  };
+});
 /** Why the form cannot save now. */
 const blocked = computed(() => {
   if (!canWork.value)
@@ -669,7 +704,11 @@ const emptyText = computed(() => {
                 class="flex flex-col gap-2 text-sm text-warning"
                 data-testid="queue-notice-lost"
               >
-                <p>
+                <p v-if="saving">
+                  Your reservation of this turn ran out while the save was on
+                  its way. It is not known yet whether it is saved.
+                </p>
+                <p v-else>
                   Your reservation of this turn ran out or was lost. What you
                   wrote stays here and is not saved.
                 </p>
@@ -688,6 +727,24 @@ const emptyText = computed(() => {
                     >Take the next turn</Button
                   >
                 </div>
+              </div>
+              <div
+                v-if="done && !saving && unsavedCount > 0"
+                role="alert"
+                class="flex flex-col gap-2 text-sm text-warning"
+                data-testid="queue-notice-done-unsaved"
+              >
+                <p>
+                  This turn is done. What you wrote after the save was sent is
+                  not saved: save it, or take the next turn.
+                </p>
+                <Button
+                  size="sm"
+                  class="w-fit"
+                  data-testid="queue-next"
+                  @click="next"
+                  >Take the next turn</Button
+                >
               </div>
               <div
                 v-if="alreadyDone"

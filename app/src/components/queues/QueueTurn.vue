@@ -43,6 +43,16 @@ const missing = computed(() => {
   return `The turn of this trace was not found: ${data.tried} of its spans were tried and none is a turn.`;
 });
 
+/** Names the turn shown among the several of its trace: its span and when it started. */
+const which = computed(() => {
+  const data = turn.data.value;
+  const span = data?.spans.get(data.ref?.split("-")[1] ?? "");
+  if (span === undefined) return "not the others";
+  if (span.startedAt === null) return `the one of “${span.name}”`;
+  const at = new Date(span.startedAt).toLocaleTimeString("en-GB");
+  return `the one of “${span.name}” started at ${at}`;
+});
+
 interface Block {
   key: string;
   label: string;
@@ -139,7 +149,7 @@ const context = computed(() => {
       >
         {{
           turn.data.value?.further === "yes"
-            ? "This trace has more than one turn. Only the first is shown here"
+            ? `This trace has more than one turn. Only one is shown here, ${which}`
             : "This trace may have more turns than the one shown here"
         }}, and your score is for the complete trace.
       </p>

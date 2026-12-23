@@ -9,12 +9,12 @@ import type {
 } from "@/generated/api/types.gen";
 
 const DAY_MS = 86_400_000;
-/** Spans read of a trace, spans tried as its turn, and spans tried as a further turn. */
+/** Pages of spans read of a trace, spans tried as its turn, and spans tried as a further turn. */
 const MAX_SPAN_PAGES = 5;
 const MAX_TRIES = 25;
-const MAX_FURTHER_TRIES = 10;
+const MAX_FURTHER_TRIES = 25;
 
-/** The first turn of a trace with its texts. */
+/** A turn of a trace with its texts: the only one, or one of several. */
 export interface TraceTurn {
   text: AnalyticsTurnText | null;
   /** Ref of the turn found. */
@@ -23,7 +23,7 @@ export interface TraceTurn {
   spans: Map<string, TraceSpanSummary>;
   /** Spans tried when no turn was found. */
   tried: number;
-  /** Whether the trace has turns after the one shown; `unknown` when not every span could be tried. */
+  /** Whether the trace has turns besides the one shown; `unknown` when not every span could be tried. */
   further: "yes" | "no" | "unknown";
 }
 
