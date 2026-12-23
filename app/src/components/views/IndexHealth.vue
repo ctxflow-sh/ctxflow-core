@@ -35,6 +35,8 @@ const props = defineProps<{ data: IndexHealth }>();
 const lagText = (seconds: number | null): string =>
   seconds === null ? "not measured" : formatSeconds(seconds);
 const state = computed(() => viewStateOf(props.data));
+const lag = computed(() => props.data.lag.value);
+const fromChange = computed(() => lag.value?.fromChange.value);
 
 /** The three change types of the daily chart: label, bar colour and legend swatch (theme tokens). */
 const CHANGE_TYPES = [
@@ -87,7 +89,7 @@ const missing = computed(() => [
           key: "lag",
           label: "Lag",
           definition:
-            "Time from a source change to the first index event that carries its source_hash. Resync baselines do not count.",
+            "Time from a source change (ctxflow.source_modified_at) to the first index write of that version.",
           figure: props.data.lag,
         },
       ]
@@ -489,17 +491,19 @@ const baselineDays = computed(
             :reason="data.lag.reason"
             :unlocked-by="data.lag.unlockedBy"
             :docs-path="data.lag.docsPath"
-            definition="Time from a source change to the first index event that carries its source_hash. Resync baselines do not count."
+            definition="Time from a source change (ctxflow.source_modified_at) to the first index write of that version."
             testid="figure-lag"
           >
-            <template v-if="data.lag.value">
+            <template v-if="lag">
               <p
-                v-if="data.lag.value.medianSeconds === null"
+                v-if="!fromChange || fromChange.medianSeconds === null"
                 class="text-xs text-muted-foreground"
                 data-testid="lag-none"
               >
-                No source change reached the index in this range: the lag is
-                measured from a source change to its index write.
+                {{
+                  lag.fromChange.reason ??
+                  "No source change reached the index in this range."
+                }}
               </p>
               <dl
                 class="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5"
@@ -511,7 +515,7 @@ const baselineDays = computed(
                     class="text-2xl font-semibold tabular-nums"
                     data-testid="lag-median"
                   >
-                    {{ lagText(data.lag.value.medianSeconds) }}
+                    {{ lagText(fromChange?.medianSeconds ?? null) }}
                   </dd>
                   <dt class="text-xs text-muted-foreground">median</dt>
                 </div>
@@ -520,7 +524,7 @@ const baselineDays = computed(
                     class="text-2xl font-semibold tabular-nums"
                     data-testid="lag-p95"
                   >
-                    {{ lagText(data.lag.value.p95Seconds) }}
+                    {{ lagText(fromChange?.p95Seconds ?? null) }}
                   </dd>
                   <dt class="text-xs text-muted-foreground">p95</dt>
                 </div>
@@ -529,7 +533,7 @@ const baselineDays = computed(
                     class="text-2xl font-semibold tabular-nums"
                     data-testid="lag-max"
                   >
-                    {{ lagText(data.lag.value.maxS) }}
+                    {{ lagText(fromChange?.maxS ?? null) }}
                   </dd>
                   <dt class="text-xs text-muted-foreground">max</dt>
                 </div>
@@ -537,18 +541,17 @@ const baselineDays = computed(
                   <dd
                     :class="[
                       'text-2xl font-semibold tabular-nums',
-                      data.lag.value.pending.count > 0 ? 'text-warning' : '',
+                      lag.pending.count > 0 ? 'text-warning' : '',
                     ]"
                     data-testid="lag-pending"
                   >
-                    {{ data.lag.value.pending.count }}
+                    {{ lag.pending.count }}
                   </dd>
                   <dt class="text-xs text-muted-foreground">
-                    pending<template
-                      v-if="data.lag.value.pending.oldestAgeS !== null"
+                    pending<template v-if="lag.pending.oldestAgeS !== null"
                       >,
                       <span data-testid="lag-oldest-pending">{{
-                        formatSeconds(data.lag.value.pending.oldestAgeS)
+                        formatSeconds(lag.pending.oldestAgeS)
                       }}</span>
                       oldest</template
                     >
@@ -559,18 +562,9 @@ const baselineDays = computed(
                     class="text-2xl font-semibold text-muted-foreground tabular-nums"
                     data-testid="lag-measured"
                   >
-                    {{ data.lag.value.measured }}
+                    {{ fromChange?.measured ?? 0 }}
                   </dd>
-                  <dt
-                    class="flex items-center gap-1 text-xs text-muted-foreground"
-                  >
-                    measured
-                    <InfoPopover
-                      label="lag uncertainty"
-                      :text="`Each lag can be off by up to ±${formatSeconds(data.lag.value.uncertaintyS)} (the timing uncertainty of the two events). Pending changes are not in the median.`"
-                      testid="lag-uncertainty"
-                    />
-                  </dt>
+                  <dt class="text-xs text-muted-foreground">measured</dt>
                 </div>
               </dl>
             </template>
