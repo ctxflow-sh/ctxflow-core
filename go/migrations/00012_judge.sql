@@ -135,7 +135,7 @@ SET LOCAL ROLE ctxflow_purger;
 
 DROP FUNCTION public.ctxflow_erasure_finish(text);
 
-CREATE FUNCTION public.ctxflow_erasure_finish(p_id text, p_conversation_scores bigint DEFAULT 0) RETURNS boolean
+CREATE FUNCTION public.ctxflow_erasure_finish(p_id text, p_conversation_scores bigint) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$

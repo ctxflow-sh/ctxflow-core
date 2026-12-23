@@ -100,6 +100,11 @@ WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.status = 'pe
 ORDER BY t.trace_id;
 
 -- name: DeleteConversationScores :execrows
+-- The condition of ListEndedConversations is repeated: a turn can have arrived since the list was read. A score is only
+-- written for a conversation with a committed span, so every score this statement sees has its turn in sight of it.
 DELETE FROM score s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-  AND s.conversation_ref = ANY(@conversation_refs::text[]);
+  AND s.conversation_ref = ANY(@conversation_refs::text[])
+  AND NOT EXISTS (SELECT 1 FROM span p
+                   WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
+                     AND p.environment_id = @environment_id AND p.conversation_ref = s.conversation_ref);

@@ -52,6 +52,9 @@ const deleteConversationScores = `-- name: DeleteConversationScores :execrows
 DELETE FROM score s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND s.conversation_ref = ANY($4::text[])
+  AND NOT EXISTS (SELECT 1 FROM span p
+                   WHERE p.tenant_id = $1 AND p.project_id = $2
+                     AND p.environment_id = $3 AND p.conversation_ref = s.conversation_ref)
 `
 
 type DeleteConversationScoresParams struct {
@@ -61,6 +64,8 @@ type DeleteConversationScoresParams struct {
 	ConversationRefs []string
 }
 
+// The condition of ListEndedConversations is repeated: a turn can have arrived since the list was read. A score is only
+// written for a conversation with a committed span, so every score this statement sees has its turn in sight of it.
 func (q *Queries) DeleteConversationScores(ctx context.Context, arg DeleteConversationScoresParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteConversationScores,
 		arg.TenantID,
