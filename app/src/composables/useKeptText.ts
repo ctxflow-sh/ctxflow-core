@@ -66,5 +66,5 @@ export function useKeptText(options: {
       .join("\n\n"),
   );
 
-  return { text, left, nameOf, fieldName };
+  return { text, left, nameOf };
 }
