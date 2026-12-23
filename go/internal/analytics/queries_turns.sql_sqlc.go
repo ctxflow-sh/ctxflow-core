@@ -779,18 +779,18 @@ act_ag_up(trace_id, span_id, next, state, depth) as (
 act_ag_roots as (select distinct trace_id, span_id from act_ag_up where state = 1),
 agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
-         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
+         false as trace_turn, a.span_id as ref_span, a.agent_name
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
   where a.turn_kind = 'agent' and p.span_id is null
     and not exists (select 1 from act_ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
 turns as materialized (
-  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name, agent_service from agent_turn
+  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name from agent_turn
   union all
   select a.trace_id, null::text, min(a.started_at), null::text, true,
          (array_agg(a.span_id order by (a.parent_span_id is not null), a.started_at nulls last, a.span_id))[1],
-         null::text, null::text
+         null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 raw_calls as (
@@ -848,7 +848,7 @@ trace_facts as materialized (
   select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
   from act a group by a.trace_id),
 tstat as (
-  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
+  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
          coalesce(bool_or(c.kind = 'retrieval'), false) as has_retrieval,
          coalesce(bool_or(c.is_tool), false) as has_action,
          coalesce(bool_or(c.side = 'client'), false) as has_client,
@@ -859,7 +859,7 @@ tstat as (
   left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-           t.agent_service, f.conv, f.has_user),
+           f.conv, f.has_user),
 conv as (select conversation_key from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
   from (
     select s.conversation_key, min(s.started_at) as first_seen,
@@ -1031,18 +1031,18 @@ act_ag_up(trace_id, span_id, next, state, depth) as (
 act_ag_roots as (select distinct trace_id, span_id from act_ag_up where state = 1),
 agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
-         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
+         false as trace_turn, a.span_id as ref_span, a.agent_name
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
   where a.turn_kind = 'agent' and p.span_id is null
     and not exists (select 1 from act_ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
 turns as materialized (
-  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name, agent_service from agent_turn
+  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name from agent_turn
   union all
   select a.trace_id, null::text, min(a.started_at), null::text, true,
          (array_agg(a.span_id order by (a.parent_span_id is not null), a.started_at nulls last, a.span_id))[1],
-         null::text, null::text
+         null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 raw_calls as (
@@ -1100,7 +1100,7 @@ trace_facts as materialized (
   select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
   from act a group by a.trace_id),
 tstat as (
-  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
+  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
          coalesce(bool_or(c.kind = 'retrieval'), false) as has_retrieval,
          coalesce(bool_or(c.is_tool), false) as has_action,
          coalesce(bool_or(c.side = 'client'), false) as has_client,
@@ -1111,7 +1111,7 @@ tstat as (
   left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-           t.agent_service, f.conv, f.has_user),
+           f.conv, f.has_user),
 conv as (select conversation_key from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
   from (
     select s.conversation_key, min(s.started_at) as first_seen,

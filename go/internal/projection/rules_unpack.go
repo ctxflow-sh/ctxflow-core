@@ -370,21 +370,17 @@ func declaredStatus(a *Attributes, key string) string {
 	return ""
 }
 
-// agentKeyOf is the agent key: `ctxflow.agent.id`, else on an agent invocation the agent name, else the service
-// (never `unknown_service*`).
-func agentKeyOf(a *Attributes, isInvocation bool, serviceName *string) *string {
+// agentKeyOf is the agent key: `ctxflow.agent.id`, else on an agent invocation the agent name. The service is never an
+// agent: a span that declares neither has no agent.
+func agentKeyOf(a *Attributes, isInvocation bool) *string {
 	if id := a.keyPtr(semconv.AgentID); id != nil || !isInvocation {
 		return id
 	}
-	var service *string
-	if serviceName != nil && *serviceName != "" && !strings.HasPrefix(*serviceName, "unknown_service") {
-		service = serviceName
-	}
-	key := firstOf(a.textPtr(semconv.AgentName), service)
-	if key == nil {
+	name := a.textPtr(semconv.AgentName)
+	if name == nil {
 		return nil
 	}
-	return new(boundKey(*key))
+	return new(boundKey(*name))
 }
 
 // boundNameOf is a name attribute, bounded like a mark; nil when it is absent or empty.
@@ -465,7 +461,7 @@ func unpack(c canonical, s structure) unpacked {
 
 	col := columns{
 		ConversationKey: a.keyPtr(semconv.ConversationID), EndUserRef: a.keyPtr(semconv.EndUserID),
-		AgentKey: agentKeyOf(a, isInvocation, s.serviceName), AgentName: boundNameOf(a, semconv.AgentName),
+		AgentKey: agentKeyOf(a, isInvocation), AgentName: boundNameOf(a, semconv.AgentName),
 		Runtime: a.textPtr(semconv.AgentBackend), LlmOperation: llmOperation,
 		LlmProvider: a.textPtr(semconv.LlmProvider), LlmModel: a.textPtr(semconv.LlmModel),
 		LlmTokensIn: tokensOf(a, semconv.LlmUsageInput), LlmTokensOut: tokensOf(a, semconv.LlmUsageOutput),

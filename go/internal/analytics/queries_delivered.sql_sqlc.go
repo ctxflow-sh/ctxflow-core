@@ -41,17 +41,17 @@ sub_up(trace_id, span_id, next, state, depth) as (
 sub_roots as (select distinct trace_id, span_id from sub_up where state = 1),
 agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, a.ended_at, coalesce(a.agent_name, a.agent_key) as agent,
-         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
+         false as trace_turn, a.span_id as ref_span, a.agent_name
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
   where a.turn_kind = 'agent' and p.span_id is null and not exists (select 1 from sub_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
 turns as materialized (
-  select trace_id, turn_span, started_at, ended_at, agent, trace_turn, ref_span, agent_name, agent_service from agent_turn
+  select trace_id, turn_span, started_at, ended_at, agent, trace_turn, ref_span, agent_name from agent_turn
   union all
   select a.trace_id, null::text, min(a.started_at), null::timestamptz, null::text, true,
          (array_agg(a.span_id order by (a.parent_span_id is not null), a.started_at nulls last, a.span_id))[1],
-         null::text, null::text
+         null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 stepped as materialized (
