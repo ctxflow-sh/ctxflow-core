@@ -1438,12 +1438,12 @@ func (q *Queries) ResolveConversationRef(ctx context.Context, arg ResolveConvers
 
 const textFallbackRows = `-- name: TextFallbackRows :many
 WITH picked AS (
-  SELECT t.span_id
+  SELECT t.span_id, max(t.seq) AS latest
   FROM span_text t
   WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
     AND t.trace_id = $5::text AND t.span_id = ANY($11::text[]) AND t.received_at >= $6
-    AND ((t.location = 'span' AND (t.key = ANY($7::text[]) OR t.key ~ $8::text))
-         OR (t.location = 'event' AND t.key = ANY($9::text[])))
+    AND ((t.location = 'span' AND (lower(t.key) = ANY($7::text[]) OR (lower(t.key) ~ $8::text AND lower(t.key) !~ '[.]role$')))
+         OR (t.location = 'event' AND lower(t.key) = ANY($9::text[])))
   GROUP BY t.span_id
   ORDER BY CASE WHEN $12::bool THEN min(t.started_at) END ASC NULLS LAST,
            CASE WHEN NOT $12::bool THEN max(t.started_at) END DESC NULLS LAST,
@@ -1456,9 +1456,9 @@ SELECT t.id, t.seq, t.span_id, t.location, t.position, t.key, t.bytes, t.truncat
        (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
 FROM span_text t
 WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
-  AND t.trace_id = $5::text AND t.span_id IN (SELECT span_id FROM picked) AND t.received_at >= $6
-  AND ((t.location = 'span' AND (t.key = ANY($7::text[]) OR t.key ~ $8::text))
-       OR (t.location = 'event' AND t.key = ANY($9::text[])))
+  AND t.trace_id = $5::text AND (t.span_id, t.seq) IN (SELECT span_id, latest FROM picked) AND t.received_at >= $6
+  AND ((t.location = 'span' AND (lower(t.key) = ANY($7::text[]) OR lower(t.key) ~ $8::text))
+       OR (t.location = 'event' AND lower(t.key) = ANY($9::text[])))
 ORDER BY t.seq, t.id
 LIMIT $10
 `
@@ -1493,8 +1493,9 @@ type TextFallbackRowsRow struct {
 	Expired     bool
 }
 
-// The text rows of one role of the turn's own spans: all the role rows of the span that starts first (or last) among those
-// that have one, at most row_limit. A role row is a whole-text key, an indexed message or an event text.
+// The text rows of one role of the turn's own spans: the role rows of the latest copy of the span that starts first (or
+// last) among those that have a text, at most row_limit. A role row is a whole-text key, an indexed message or an event
+// text; only a content key (not an indexed role) makes a span have one.
 func (q *Queries) TextFallbackRows(ctx context.Context, arg TextFallbackRowsParams) ([]TextFallbackRowsRow, error) {
 	rows, err := q.db.Query(ctx, textFallbackRows,
 		arg.LiveFrom,
@@ -1710,8 +1711,8 @@ SELECT t.id, t.seq, t.span_id, t.location, t.position, t.key, t.bytes, t.truncat
 FROM span_text t
 WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
   AND t.trace_id = $5::text AND t.span_id = ANY($6::text[]) AND t.received_at >= $7
-  AND ((t.location IN ('span', 'status') AND (t.key = ANY($8::text[]) OR t.key ~ ANY($9::text[])))
-       OR (t.location = 'event' AND t.key = ANY($10::text[])))
+  AND ((t.location IN ('span', 'status') AND (lower(t.key) = ANY($8::text[]) OR lower(t.key) ~ ANY($9::text[])))
+       OR (t.location = 'event' AND lower(t.key) = ANY($10::text[])))
 ORDER BY t.seq, t.id
 `
 

@@ -6,8 +6,6 @@ import (
 	"strings"
 	"unicode"
 
-	"golang.org/x/text/unicode/norm"
-
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
@@ -36,7 +34,7 @@ func show(key string) string {
 func filterKeyAllowed(key string) bool { return semconv.FilterAllowedKey(key) }
 
 // normalizeKey is the NFKC-normalized, lower-cased key, the form the content patterns are tested on.
-func normalizeKey(key string) string { return strings.ToLower(norm.NFKC.String(key)) }
+func normalizeKey(key string) string { return semconv.NormalizeKey(key) }
 
 // kindOf is the content kind of an attribute: every suffix of its key path is tested, so a wrapper key cannot hide
 // `input.value`. drop wins over filter. An exact exception path is not content.

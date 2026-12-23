@@ -126,10 +126,10 @@ func textPriority(r rawText) int {
 	switch {
 	case r.location == LocationStatus:
 		return 0
+	case (r.location == LocationSpan || r.location == LocationEvent) && semconv.IsTurnTextKey(r.location == LocationEvent, r.attribute.Key):
+		return 0
 	case r.location != LocationSpan:
 		return 2
-	case semconv.IsTurnTextKey(r.location, r.attribute.Key):
-		return 0
 	case isItemTextKey(r.attribute.Key):
 		return 1
 	}

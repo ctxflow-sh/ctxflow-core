@@ -213,8 +213,8 @@ SELECT t.id, t.seq, t.span_id, t.location, t.position, t.key, t.bytes, t.truncat
 FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
   AND t.trace_id = @trace_id::text AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
-  AND ((t.location IN ('span', 'status') AND (t.key = ANY(@keys::text[]) OR t.key ~ ANY(@key_patterns::text[])))
-       OR (t.location = 'event' AND t.key = ANY(@event_keys::text[])))
+  AND ((t.location IN ('span', 'status') AND (lower(t.key) = ANY(@keys::text[]) OR lower(t.key) ~ ANY(@key_patterns::text[])))
+       OR (t.location = 'event' AND lower(t.key) = ANY(@event_keys::text[])))
 ORDER BY t.seq, t.id;
 
 -- name: TextRowsByPair :many
@@ -240,15 +240,16 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
   AND t.location IN ('span', 'status');
 
 -- name: TextFallbackRows :many
--- The text rows of one role of the turn's own spans: all the role rows of the span that starts first (or last) among those
--- that have one, at most row_limit. A role row is a whole-text key, an indexed message or an event text.
+-- The text rows of one role of the turn's own spans: the role rows of the latest copy of the span that starts first (or
+-- last) among those that have a text, at most row_limit. A role row is a whole-text key, an indexed message or an event
+-- text; only a content key (not an indexed role) makes a span have one.
 WITH picked AS (
-  SELECT t.span_id
+  SELECT t.span_id, max(t.seq) AS latest
   FROM span_text t
   WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
     AND t.trace_id = @trace_id::text AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
-    AND ((t.location = 'span' AND (t.key = ANY(@keys::text[]) OR t.key ~ @key_pattern::text))
-         OR (t.location = 'event' AND t.key = ANY(@event_keys::text[])))
+    AND ((t.location = 'span' AND (lower(t.key) = ANY(@keys::text[]) OR (lower(t.key) ~ @key_pattern::text AND lower(t.key) !~ '[.]role$')))
+         OR (t.location = 'event' AND lower(t.key) = ANY(@event_keys::text[])))
   GROUP BY t.span_id
   ORDER BY CASE WHEN @first::bool THEN min(t.started_at) END ASC NULLS LAST,
            CASE WHEN NOT @first::bool THEN max(t.started_at) END DESC NULLS LAST,
@@ -261,9 +262,9 @@ SELECT t.id, t.seq, t.span_id, t.location, t.position, t.key, t.bytes, t.truncat
        (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
 FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
-  AND t.trace_id = @trace_id::text AND t.span_id IN (SELECT span_id FROM picked) AND t.received_at >= @floor
-  AND ((t.location = 'span' AND (t.key = ANY(@keys::text[]) OR t.key ~ @key_pattern::text))
-       OR (t.location = 'event' AND t.key = ANY(@event_keys::text[])))
+  AND t.trace_id = @trace_id::text AND (t.span_id, t.seq) IN (SELECT span_id, latest FROM picked) AND t.received_at >= @floor
+  AND ((t.location = 'span' AND (lower(t.key) = ANY(@keys::text[]) OR lower(t.key) ~ @key_pattern::text))
+       OR (t.location = 'event' AND lower(t.key) = ANY(@event_keys::text[])))
 ORDER BY t.seq, t.id
 LIMIT @row_limit;
 
