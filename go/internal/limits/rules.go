@@ -37,6 +37,10 @@ const (
 	ScoreFieldsMax Name = "score_fields.max"
 	// ModelTestsPerDay is the model connection tests an organization may run per UTC day.
 	ModelTestsPerDay Name = "model_tests.per_day"
+	// AnnotationQueuesMax is the annotation queues, archived ones aside, a project may hold.
+	AnnotationQueuesMax Name = "annotation_queues.max"
+	// AnnotationQueueItemsMax is the turns one annotation queue may hold.
+	AnnotationQueueItemsMax Name = "annotation_queue_items.max"
 )
 
 // spec says where a limit is configured and which values it accepts.
@@ -64,6 +68,13 @@ const defaultScoreFieldsMax = 50
 // unlimited by default.
 const defaultModelTestsPerDay = 100
 
+// defaultAnnotationQueuesMax and defaultAnnotationQueueItemsMax bound the queues when they are not configured: a list of
+// queues counts the items of every one of them.
+const (
+	defaultAnnotationQueuesMax     = 50
+	defaultAnnotationQueueItemsMax = 5000
+)
+
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
 	name Name
@@ -78,6 +89,8 @@ var specs = []struct {
 	{RetentionMaxDays, spec{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, 1, positiveInteger, 0}},
 	{ScoreFieldsMax, spec{"CTXFLOW_LIMITS_SCORE_FIELDS_MAX", true, 1, positiveInteger, defaultScoreFieldsMax}},
 	{ModelTestsPerDay, spec{"CTXFLOW_LIMITS_MODEL_TESTS_PER_DAY", true, 1, positiveInteger, defaultModelTestsPerDay}},
+	{AnnotationQueuesMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUES_MAX", true, 1, positiveInteger, defaultAnnotationQueuesMax}},
+	{AnnotationQueueItemsMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUE_ITEMS_MAX", true, 1, positiveInteger, defaultAnnotationQueueItemsMax}},
 }
 
 // Names lists the limit names.

@@ -1965,6 +1965,10 @@ export const zAnalyticsSourceFreshnessBody = z.object({
     totals: zAnalyticsSourcesTotalsBody
 });
 
+export const zAssignInputBody = z.object({
+    userId: z.string().max(256).nullable()
+});
+
 export const zAuthChangePasswordBody = z.object({
     currentPassword: z.string().nullable(),
     newPassword: z.string().nullable()
@@ -2380,6 +2384,28 @@ export const zErasureUserBody = z.object({
     userId: z.string().min(1).max(1024)
 });
 
+export const zEvalsAddedTurnsBody = z.object({
+    added: z.int(),
+    alreadyThere: z.int(),
+    leftOut: z.int(),
+    more: z.boolean()
+});
+
+export const zEvalsConversationFilterBody = z.object({
+    agent: z.string().max(1024).optional(),
+    dateMode: z.enum(['started', 'active']).optional(),
+    document: z.string().max(4096).optional(),
+    from: z.iso.datetime().optional(),
+    kind: z.enum([
+        'no_retrieval',
+        'tool_failed',
+        'retrieval_failed',
+        'stale_context'
+    ]).optional(),
+    to: z.iso.datetime().optional(),
+    user: z.string().max(256).optional()
+});
+
 export const zEvalsFieldBody = z.object({
     annotatable: z.boolean(),
     archivedAt: z.iso.datetime().nullable(),
@@ -2412,6 +2438,11 @@ export const zEvalsNewFieldBody = z.object({
     ])
 });
 
+export const zEvalsNewQueueBody = z.object({
+    fieldIds: z.array(z.string()).min(1).max(50),
+    name: z.string()
+});
+
 export const zEvalsNewScore = z.object({
     comment: z.string().optional(),
     field: z.string().optional(),
@@ -2421,12 +2452,54 @@ export const zEvalsNewScore = z.object({
     text: z.string().optional()
 });
 
+export const zCompleteInputBody = z.object({
+    scores: z.array(zEvalsNewScore).min(1).max(50)
+});
+
 export const zEvalsNewScoresBody = z.object({
     author: z.string().max(256).optional(),
     itemRef: z.string().max(256).optional(),
     scores: z.array(zEvalsNewScore).min(1).max(100),
     spanId: z.string().regex(/^[0-9a-f]{16}$/).optional(),
     traceId: z.string().regex(/^[0-9a-f]{32}$/)
+});
+
+export const zEvalsQueueCountsBody = z.object({
+    done: z.int(),
+    pending: z.int(),
+    skipped: z.int()
+});
+
+export const zEvalsQueueBody = z.object({
+    archivedAt: z.iso.datetime().nullable(),
+    counts: zEvalsQueueCountsBody,
+    createdAt: z.iso.datetime(),
+    fields: z.array(zEvalsFieldBody),
+    id: z.string(),
+    name: z.string()
+});
+
+export const zEvalsQueueItemBody = z.object({
+    assignedTo: z.string().nullable(),
+    claimedBy: z.string().nullable(),
+    claimedUntil: z.iso.datetime().nullable(),
+    completedAt: z.iso.datetime().nullable(),
+    completedBy: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    id: z.string(),
+    otherSources: z.array(z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ])).nullable(),
+    status: z.enum([
+        'pending',
+        'done',
+        'skipped'
+    ]),
+    traceId: z.string(),
+    traceRef: z.string()
 });
 
 export const zEvalsScoreBody = z.object({
@@ -2455,6 +2528,12 @@ export const zEvalsScoreBody = z.object({
         'like',
         'text'
     ])
+});
+
+export const zCompletedOutputBody = z.object({
+    commentDropped: z.boolean(),
+    item: zEvalsQueueItemBody,
+    scores: z.array(zEvalsScoreBody)
 });
 
 export const zEvalsScoreDayBody = z.object({
@@ -2497,6 +2576,25 @@ export const zEvalsScorePageBody = z.object({
 export const zEvalsScoreSummaryBody = z.object({
     items: z.array(zEvalsScoreFieldSummaryBody),
     window: zEvalsScoreWindowBody
+});
+
+export const zEvalsTraceFilterBody = z.object({
+    from: z.iso.datetime().optional(),
+    q: z.string().max(200).optional(),
+    service: z.string().max(200).optional(),
+    status: z.enum([
+        'unset',
+        'ok',
+        'error'
+    ]).optional(),
+    to: z.iso.datetime().optional(),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/).optional()
+});
+
+export const zEvalsTurnSelectionBody = z.object({
+    conversations: zEvalsConversationFilterBody.optional(),
+    traceIds: z.array(z.string()).min(1).max(500).optional(),
+    traces: zEvalsTraceFilterBody.optional()
 });
 
 export const zEvalsWrittenScoresBody = z.object({
@@ -2593,6 +2691,11 @@ export const zInstanceUsageBody = z.object({
     quota: z.int().gt(0).nullable(),
     resetsAt: z.iso.datetime(),
     spans: z.int().gte(0)
+});
+
+export const zItemsOutputBody = z.object({
+    items: z.array(zEvalsQueueItemBody),
+    nextCursor: z.string().nullable()
 });
 
 export const zLedgerEventBody = z.object({
@@ -2917,6 +3020,10 @@ export const zLlmconnectionsTestBody = z.object({
         'rejected'
     ]).nullable(),
     ok: z.boolean()
+});
+
+export const zNextOutputBody = z.object({
+    item: zEvalsQueueItemBody.nullable()
 });
 
 export const zNoActiveOrganizationError = z.object({
@@ -3313,6 +3420,10 @@ export const zRecordsWriteTurn = z.object({
     ref: z.string(),
     seq: z.int().nullable(),
     tool: z.string().nullable()
+});
+
+export const zRenameQueueInputBody = z.object({
+    name: z.string()
 });
 
 export const zSignupClosedData = z.object({
@@ -4840,6 +4951,129 @@ export const zRenameEnvironmentPath = z.object({
 });
 
 export const zRenameEnvironmentResponse = zEnvironmentsEnvironmentBody;
+
+export const zListAnnotationQueuesPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zListAnnotationQueuesQuery = z.object({
+    includeArchived: z.boolean().optional()
+});
+
+export const zListAnnotationQueuesResponse = z.array(zEvalsQueueBody);
+
+export const zCreateAnnotationQueueBody = zEvalsNewQueueBody;
+
+export const zCreateAnnotationQueuePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zCreateAnnotationQueueResponse = zEvalsQueueBody;
+
+export const zRenameAnnotationQueueBody = zRenameQueueInputBody;
+
+export const zRenameAnnotationQueuePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zRenameAnnotationQueueResponse = zEvalsQueueBody;
+
+export const zArchiveAnnotationQueuePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zArchiveAnnotationQueueResponse = zEvalsQueueBody;
+
+export const zListAnnotationQueueItemsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zListAnnotationQueueItemsQuery = z.object({
+    status: z.enum([
+        'pending',
+        'done',
+        'skipped'
+    ]).optional(),
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListAnnotationQueueItemsResponse = zItemsOutputBody;
+
+export const zAddAnnotationQueueItemsBody = zEvalsTurnSelectionBody;
+
+export const zAddAnnotationQueueItemsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zAddAnnotationQueueItemsResponse = zEvalsAddedTurnsBody;
+
+export const zAssignAnnotationQueueItemBody = zAssignInputBody;
+
+export const zAssignAnnotationQueueItemPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    itemId: z.string().min(1)
+});
+
+export const zAssignAnnotationQueueItemResponse = zEvalsQueueItemBody;
+
+export const zCompleteAnnotationQueueItemBody = zCompleteInputBody;
+
+export const zCompleteAnnotationQueueItemPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    itemId: z.string().min(1)
+});
+
+export const zCompleteAnnotationQueueItemResponse = zCompletedOutputBody;
+
+export const zReleaseAnnotationQueueItemPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    itemId: z.string().min(1)
+});
+
+export const zReleaseAnnotationQueueItemResponse = zEvalsQueueItemBody;
+
+export const zRenewAnnotationQueueItemPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    itemId: z.string().min(1)
+});
+
+export const zRenewAnnotationQueueItemResponse = zEvalsQueueItemBody;
+
+export const zSkipAnnotationQueueItemPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1),
+    itemId: z.string().min(1)
+});
+
+export const zSkipAnnotationQueueItemResponse = zEvalsQueueItemBody;
+
+export const zTakeNextAnnotationQueueItemPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zTakeNextAnnotationQueueItemResponse = zNextOutputBody;
 
 export const zListApiKeysPath = z.object({
     projectId: z.string().min(1),

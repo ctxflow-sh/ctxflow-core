@@ -8,6 +8,34 @@ import (
 	"time"
 )
 
+type AnnotationQueue struct {
+	ID             string
+	TenantID       string
+	ProjectID      string
+	EnvironmentID  string
+	Name           string
+	ScoreConfigIds []string
+	CreatedBy      string
+	CreatedAt      time.Time
+	ArchivedAt     *time.Time
+}
+
+type AnnotationQueueItem struct {
+	ID            string
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	QueueID       string
+	TraceID       string
+	Status        string
+	AssignedTo    *string
+	ClaimedBy     *string
+	ClaimedUntil  *time.Time
+	CompletedBy   *string
+	CompletedAt   *time.Time
+	CreatedAt     time.Time
+}
+
 type Score struct {
 	ID             string
 	TenantID       string
