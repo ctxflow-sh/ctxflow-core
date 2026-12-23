@@ -8,6 +8,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
@@ -239,6 +240,7 @@ type ConversationQuery struct {
 	Document string
 	Active   bool
 	Kind     string
+	Score    scoring.Filter
 	Limit    int
 	Cursor   string
 }
@@ -313,23 +315,29 @@ func (s *Service) requireAgent(ctx context.Context, tx db.TenantTx, env db.Envir
 // ListConversations is the conversations of the environment that match q.
 func (s *Service) ListConversations(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (ConversationPage, error) {
 	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (ConversationPage, error) {
-		return listConversations(ctx, tx, env, q)
+		scope, err := s.scopeOfScores(ctx, tx, env, q.Score)
+		if err != nil {
+			return ConversationPage{}, err
+		}
+		return listConversations(ctx, tx, env, q, scope, s.scoredKeys(tx, env, q.Score))
 	})
 }
 
 // listConversations reads candidate batches of the filters and keeps the conversations whose turns pass them.
-func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery) (ConversationPage, error) {
+func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery, scores conversationScope,
+	scored scoredMatcher,
+) (ConversationPage, error) {
 	kinds, err := loadKindSet(ctx, tx, env)
 	if err != nil {
 		return ConversationPage{}, err
 	}
 	// A kind the environment cannot compute lists nothing: its rows would be false.
-	if q.Kind != "" && !kinds.Available[q.Kind] {
+	if scores.empty() || (q.Kind != "" && !kinds.Available[q.Kind]) {
 		return ConversationPage{Items: []ConversationSummary{}, OmissionKindsUnavailable: kinds.Unavailable}, nil
 	}
 	scan := &conversationScan{
-		tx: tx, env: env, q: q, kinds: kinds, firstText: map[string]string{}, items: []ConversationSummary{},
-		filters: candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document},
+		tx: tx, env: env, q: q, kinds: kinds, firstText: map[string]string{}, items: []ConversationSummary{}, scored: scored,
+		filters: candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document, Keys: scores.keys},
 	}
 	if q.Cursor != "" {
 		p, err := decodePosition(q.Cursor)
@@ -338,10 +346,8 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 		}
 		scan.after = &p
 	}
-	for batch := 0; batch < 10 && len(scan.items) <= q.Limit && !scan.exhausted; batch++ {
-		if err := scan.next(ctx); err != nil {
-			return ConversationPage{}, err
-		}
+	if err := scan.run(ctx); err != nil {
+		return ConversationPage{}, err
 	}
 	page := scan.items[:min(len(scan.items), q.Limit)]
 	var scanned *position
@@ -363,6 +369,21 @@ type conversationScan struct {
 	// firstText is the first start of each item as the database prints it: a cursor keeps its microseconds.
 	firstText map[string]string
 	exhausted bool
+	// scored, when set, tells which candidates and turns pass the score filter.
+	scored scoredMatcher
+}
+
+// run reads batches of candidates until the page is full, the candidates end or the batches are spent.
+func (c *conversationScan) run(ctx context.Context) error {
+	if c.scored != nil {
+		return c.runScored(ctx)
+	}
+	for batch := 0; batch < 10 && len(c.items) <= c.q.Limit && !c.exhausted; batch++ {
+		if err := c.next(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // next reads one batch of candidates and keeps those that pass the turn filters.
@@ -372,19 +393,58 @@ func (c *conversationScan) next(ctx context.Context) error {
 		return err
 	}
 	c.exhausted = len(cands) < c.q.Limit+1
-	if len(cands) == 0 {
-		return nil
+	return c.consider(ctx, cands, keysOf(cands), everyTurn)
+}
+
+// runScored is run with a score filter. The candidates are read once, at most maxScoreScanConversations of them, and
+// only the ones with a matching trace are loaded, in batches: the request is bounded, and the cursor continues after the
+// last candidate passed.
+func (c *conversationScan) runScored(ctx context.Context) error {
+	start := time.Now()
+	cands, err := loadCandidates(ctx, c.tx, c.env, c.filters, c.after, maxScoreScanConversations)
+	if err != nil {
+		return err
 	}
+	read, loaded := 0, 0
+	for batch := range slices.Chunk(cands, c.q.Limit+1) {
+		keys, match, err := c.scored(ctx, keysOf(batch))
+		if err != nil {
+			return err
+		}
+		if err := c.consider(ctx, batch, keys, match); err != nil {
+			return err
+		}
+		read, loaded = read+len(batch), loaded+len(keys)
+		// A page with something stops after a round of candidates; an empty one goes on while the time budget allows.
+		enough := len(c.items) > 0 && (loaded > c.q.Limit || read >= scoreScanConversations)
+		if len(c.items) > c.q.Limit || enough || time.Since(start) >= scoring.EmptyPageBudget {
+			break
+		}
+	}
+	c.exhausted = read == len(cands) && len(cands) < maxScoreScanConversations
+	return nil
+}
+
+func keysOf(cands []candidate) []string {
 	keys := make([]string, len(cands))
 	for i, cand := range cands {
 		keys[i] = cand.Key
 	}
-	facts, err := loadConversationFacts(ctx, c.tx, c.env, keys, c.kinds)
-	if err != nil {
-		return err
+	return keys
+}
+
+// consider loads the candidates of keys and moves the scan past the batch, keeping the ones that pass the turn filters.
+func (c *conversationScan) consider(ctx context.Context, cands []candidate, keys []string, match func(TurnView) bool) error {
+	var facts map[string]conversationFacts
+	if len(keys) > 0 {
+		var err error
+		if facts, err = loadConversationFacts(ctx, c.tx, c.env, keys, c.kinds); err != nil {
+			return err
+		}
 	}
 	for _, cand := range cands {
-		c.keep(cand, facts[cand.Key])
+		// A candidate that was not loaded has no turns, so it only moves the scan.
+		c.keep(cand, facts[cand.Key], match)
 		if len(c.items) > c.q.Limit {
 			break
 		}
@@ -393,12 +453,12 @@ func (c *conversationScan) next(ctx context.Context) error {
 }
 
 // keep moves the scan past the candidate and adds it to the items when its turns pass the filters.
-func (c *conversationScan) keep(cand candidate, f conversationFacts) {
+func (c *conversationScan) keep(cand candidate, f conversationFacts, match func(TurnView) bool) {
 	if cand.FirstSeen != nil {
 		c.after = &position{First: *cand.FirstSeen, Key: cand.Key}
 	}
 	counts := f.counts()
-	if !matchesTurnFilters(f, counts, c.q) {
+	if !matchesTurnFilters(f, counts, c.q) || !anyTurn(f.Turns, match) {
 		return
 	}
 	if cand.FirstSeen != nil {

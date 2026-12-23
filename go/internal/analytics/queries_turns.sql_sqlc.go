@@ -309,27 +309,28 @@ FROM (
     FROM span s
     WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4
       AND s.conversation_key IS NOT NULL
-      AND (NOT $5::bool OR s.received_at >= $6)
-      AND (NOT $7::bool OR s.trace_id IN (
+      AND ($5::text[] IS NULL OR s.conversation_key = ANY($5::text[]))
+      AND (NOT $6::bool OR s.received_at >= $7)
+      AND (NOT $8::bool OR s.trace_id IN (
         SELECT m.trace_id FROM span m
         WHERE m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
-          AND m.received_at >= $6 AND m.turn_kind = 'agent' AND coalesce(m.agent_name, m.agent_key) = $8::text))
-      AND (NOT $9::bool OR s.trace_id IN (
+          AND m.received_at >= $7 AND m.turn_kind = 'agent' AND coalesce(m.agent_name, m.agent_key) = $9::text))
+      AND (NOT $10::bool OR s.trace_id IN (
         SELECT m.trace_id FROM span m
         WHERE m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
-          AND m.received_at >= $6 AND m.end_user_ref = $10::text))
-      AND (NOT $11::bool OR s.trace_id IN (
+          AND m.received_at >= $7 AND m.end_user_ref = $11::text))
+      AND (NOT $12::bool OR s.trace_id IN (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
-          AND c.received_at >= $6 AND d.kind = 'chunk' AND d.declared ->> 'ctxflow.source_id' = $12::text))
+          AND c.received_at >= $7 AND d.kind = 'chunk' AND d.declared ->> 'ctxflow.source_id' = $13::text))
     GROUP BY s.conversation_key) k
   GROUP BY k.conversation_key
-  HAVING CASE WHEN $1::bool THEN max(k.last_seen) >= $13::timestamptz ELSE min(k.first_seen) >= $13::timestamptz END
-     AND min(k.first_seen) < $14::timestamptz
+  HAVING CASE WHEN $1::bool THEN max(k.last_seen) >= $14::timestamptz ELSE min(k.first_seen) >= $14::timestamptz END
+     AND min(k.first_seen) < $15::timestamptz
 ) c
-WHERE (NOT $15::bool OR (c.first_seen, c.conversation_key) < ($16::timestamptz, $17::text))
+WHERE (NOT $16::bool OR (c.first_seen, c.conversation_key) < ($17::timestamptz, $18::text))
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
-LIMIT $18::int
+LIMIT $19::int
 `
 
 type ConversationCandidatesParams struct {
@@ -337,6 +338,7 @@ type ConversationCandidatesParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	Keys          []string
 	HasFloor      bool
 	Floor         time.Time
 	HasAgent      bool
@@ -369,6 +371,7 @@ func (q *Queries) ConversationCandidates(ctx context.Context, arg ConversationCa
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.Keys,
 		arg.HasFloor,
 		arg.Floor,
 		arg.HasAgent,
@@ -616,8 +619,8 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 const issueCountConversations = `-- name: IssueCountConversations :one
 with recursive ag as (
   select m.trace_id, m.span_id, m.parent_span_id from span m
-  where $6::bool and m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5
-    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = $13::text),
+  where $7::bool and m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5
+    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = $14::text),
 ag_up(trace_id, span_id, next, state, depth) as (
   select a.trace_id, a.span_id, a.parent_span_id, 0, 0 from ag a where a.parent_span_id is not null
   union all
@@ -643,16 +646,17 @@ select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) 
            max(case when $1::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
     where s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 and s.conversation_key is not null and s.received_at >= $5
-      and (not $6::bool or s.trace_id in (select trace_id from ag_traces))
-      and (not $7::bool or s.trace_id in (select m.trace_id from span m
-        where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $8::text))
-      and (not $9::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
+      and ($6::text[] is null or s.conversation_key = any($6::text[]))
+      and (not $7::bool or s.trace_id in (select trace_id from ag_traces))
+      and (not $8::bool or s.trace_id in (select m.trace_id from span m
+        where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $9::text))
+      and (not $10::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $10::text))
+          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $11::text))
     group by s.conversation_key) k
   group by k.conversation_key
-  having case when $1::bool then max(k.last_seen) >= $11::timestamptz else min(k.first_seen) >= $11::timestamptz end
-     and min(k.first_seen) < $12::timestamptz) c
+  having case when $1::bool then max(k.last_seen) >= $12::timestamptz else min(k.first_seen) >= $12::timestamptz end
+     and min(k.first_seen) < $13::timestamptz) c
 `
 
 type IssueCountConversationsParams struct {
@@ -661,6 +665,7 @@ type IssueCountConversationsParams struct {
 	ProjectID     string
 	EnvironmentID string
 	ReceivedFloor time.Time
+	Keys          []string
 	HasAgent      bool
 	HasUser       bool
 	EndUser       string
@@ -680,6 +685,7 @@ func (q *Queries) IssueCountConversations(ctx context.Context, arg IssueCountCon
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.ReceivedFloor,
+		arg.Keys,
 		arg.HasAgent,
 		arg.HasUser,
 		arg.EndUser,
@@ -859,16 +865,17 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
            max(case when $9::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
     where s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 and s.conversation_key is not null and s.received_at >= $5
+      and ($10::text[] is null or s.conversation_key = any($10::text[]))
       and (not $1::bool or s.trace_id in (select trace_id from ag_traces))
-      and (not $10::bool or s.trace_id in (select m.trace_id from span m
-        where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $11::text))
-      and (not $12::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
+      and (not $11::bool or s.trace_id in (select m.trace_id from span m
+        where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $12::text))
+      and (not $13::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $13::text))
+          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $14::text))
     group by s.conversation_key) k
   group by k.conversation_key
-  having case when $9::bool then max(k.last_seen) >= $14::timestamptz else min(k.first_seen) >= $14::timestamptz end
-     and min(k.first_seen) < $15::timestamptz) c)
+  having case when $9::bool then max(k.last_seen) >= $15::timestamptz else min(k.first_seen) >= $15::timestamptz end
+     and min(k.first_seen) < $16::timestamptz) c)
 select 'no_retrieval'::text as kind, count(distinct t.conv)::bigint as n from tstat t
   where t.conv in (select conversation_key from conv)
     and not t.has_action and (not t.has_retrieval and not t.has_unlinked
@@ -894,6 +901,7 @@ type IssueCountKindsParams struct {
 	RangeFrom     time.Time
 	RangeTo       time.Time
 	Active        bool
+	Keys          []string
 	HasUser       bool
 	EndUser       string
 	HasDocument   bool
@@ -920,6 +928,7 @@ func (q *Queries) IssueCountKinds(ctx context.Context, arg IssueCountKindsParams
 		arg.RangeFrom,
 		arg.RangeTo,
 		arg.Active,
+		arg.Keys,
 		arg.HasUser,
 		arg.EndUser,
 		arg.HasDocument,
@@ -1111,16 +1120,17 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
            max(case when $10::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
     where s.tenant_id = $3 AND s.project_id = $4 AND s.environment_id = $5 and s.conversation_key is not null and s.received_at >= $6
+      and ($11::text[] is null or s.conversation_key = any($11::text[]))
       and (not $1::bool or s.trace_id in (select trace_id from ag_traces))
-      and (not $11::bool or s.trace_id in (select m.trace_id from span m
-        where m.tenant_id = $3 AND m.project_id = $4 AND m.environment_id = $5 and m.received_at >= $6 and m.end_user_ref = $12::text))
-      and (not $13::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
+      and (not $12::bool or s.trace_id in (select m.trace_id from span m
+        where m.tenant_id = $3 AND m.project_id = $4 AND m.environment_id = $5 and m.received_at >= $6 and m.end_user_ref = $13::text))
+      and (not $14::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = $3 AND c.project_id = $4 AND c.environment_id = $5 and c.received_at >= $6
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $14::text))
+          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $15::text))
     group by s.conversation_key) k
   group by k.conversation_key
-  having case when $10::bool then max(k.last_seen) >= $15::timestamptz else min(k.first_seen) >= $15::timestamptz end
-     and min(k.first_seen) < $16::timestamptz) c)
+  having case when $10::bool then max(k.last_seen) >= $16::timestamptz else min(k.first_seen) >= $16::timestamptz end
+     and min(k.first_seen) < $17::timestamptz) c)
 select count(distinct t.conv)::bigint as n from tstat t
   where t.conv in (select conversation_key from conv) and (not $1::bool or t.agent = $2::text)
 `
@@ -1136,6 +1146,7 @@ type IssueCountStaleParams struct {
 	RangeTo       time.Time
 	StaleTraces   []string
 	Active        bool
+	Keys          []string
 	HasUser       bool
 	EndUser       string
 	HasDocument   bool
@@ -1158,6 +1169,7 @@ func (q *Queries) IssueCountStale(ctx context.Context, arg IssueCountStaleParams
 		arg.RangeTo,
 		arg.StaleTraces,
 		arg.Active,
+		arg.Keys,
 		arg.HasUser,
 		arg.EndUser,
 		arg.HasDocument,
@@ -1664,6 +1676,48 @@ func (q *Queries) TextValues(ctx context.Context, arg TextValuesParams) ([]TextV
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const traceConversationKeys = `-- name: TraceConversationKeys :many
+SELECT DISTINCT s.conversation_key::text AS conversation_key
+FROM span s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.trace_id = ANY($4::text[]) AND s.conversation_key IS NOT NULL AND s.received_at >= $5
+`
+
+type TraceConversationKeysParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceIds      []string
+	Floor         time.Time
+}
+
+// The conversation keys of the spans of the traces given (span_identity_idx).
+func (q *Queries) TraceConversationKeys(ctx context.Context, arg TraceConversationKeysParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, traceConversationKeys,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceIds,
+		arg.Floor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var conversation_key string
+		if err := rows.Scan(&conversation_key); err != nil {
+			return nil, err
+		}
+		items = append(items, conversation_key)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

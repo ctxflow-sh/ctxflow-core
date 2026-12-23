@@ -26,11 +26,15 @@ type IssueCounts struct {
 // the window in SQL; stale_context comes from the lineage of the window (see staleConversations).
 func (s *Service) ConversationIssueCounts(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (IssueCounts, error) {
 	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (IssueCounts, error) {
-		return issueCountsOf(ctx, tx, env, q)
+		scores, err := s.countScope(ctx, tx, env, q)
+		if err != nil {
+			return IssueCounts{}, err
+		}
+		return issueCountsOf(ctx, tx, env, q, scores)
 	})
 }
 
-func issueCountsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery) (IssueCounts, error) {
+func issueCountsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery, scores conversationScope) (IssueCounts, error) {
 	kinds, err := loadKindSet(ctx, tx, env)
 	if err != nil {
 		return IssueCounts{}, err
@@ -47,17 +51,17 @@ func issueCountsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q Co
 	if err := tx.SetLocal(ctx, db.NestedLoops(false), db.JIT(false)); err != nil {
 		return IssueCounts{}, err
 	}
-	out.Conversations, err = countIssueConversations(ctx, tx, env, q)
+	out.Conversations, err = countIssueConversations(ctx, tx, env, q, scores)
 	if err != nil {
 		return IssueCounts{}, err
 	}
 	if len(have) > 0 {
-		if err := countIssueKinds(ctx, tx, env, q, have, counts); err != nil {
+		if err := countIssueKinds(ctx, tx, env, q, scores, have, counts); err != nil {
 			return IssueCounts{}, err
 		}
 	}
 	if kinds.Available[staleContext] {
-		stale, err := staleConversations(ctx, tx, env, q)
+		stale, err := staleConversations(ctx, tx, env, q, scores)
 		if err != nil {
 			return IssueCounts{}, err
 		}
@@ -84,7 +88,7 @@ type staleCount struct {
 
 // staleConversations is the conversations of the filters with a stale item: the lineage of the window gives the stale
 // traces, and those that hold one are counted among the conversations the filters match.
-func staleConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery) (staleCount, error) {
+func staleConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery, scores conversationScope) (staleCount, error) {
 	agg, err := staleContextAggregate(ctx, tx, env, StaleContextScope{From: &q.From, To: &q.To, Agent: nonEmpty(q.Agent)}, StaleContextOptions{StaleTurns: true})
 	if err != nil {
 		return staleCount{}, err
@@ -93,6 +97,6 @@ func staleConversations(ctx context.Context, tx db.TenantTx, env db.Environment,
 	if len(agg.StaleTurns) == 0 {
 		return out, nil
 	}
-	out.conversations, err = countStaleConversations(ctx, tx, env, q, agg.StaleTurns)
+	out.conversations, err = countStaleConversations(ctx, tx, env, q, scores, agg.StaleTurns)
 	return out, err
 }

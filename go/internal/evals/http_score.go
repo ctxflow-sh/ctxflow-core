@@ -9,44 +9,21 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // ScoreBody is one score.
-type ScoreBody struct {
-	ID      string `json:"id"`
-	TraceID string `json:"traceId"`
-	// SpanID is null for a score of the whole trace.
-	SpanID *string `json:"spanId" nullable:"true"`
-	// ItemRef is null unless the score is of one item of the span.
-	ItemRef   *string `json:"itemRef" nullable:"true"`
-	FieldID   string  `json:"fieldId"`
-	Field     string  `json:"field"`
-	ValueType string  `json:"valueType" enum:"number,like,text"`
-	// Number, Like and Text: the one of the value type is set. Text is null when it expired.
-	Number *float64 `json:"number" nullable:"true"`
-	Like   *bool    `json:"like" nullable:"true"`
-	Text   *string  `json:"text" nullable:"true"`
-	// Comment is written by whoever scored: treat it as untrusted text.
-	Comment *string `json:"comment" nullable:"true"`
-	// TextExpired is true when a text or comment is past the retention of the project.
-	TextExpired bool   `json:"textExpired"`
-	Source      string `json:"source" enum:"api,judge,human,end_user"`
-	// Author is the user id for a person; for an API key, the name it gave, or empty.
-	Author    string `json:"author"`
-	CreatedAt string `json:"createdAt" format:"date-time"`
-	// SupersededAt is when a newer score replaced this one; null for a current score.
-	SupersededAt *string `json:"supersededAt" format:"date-time" nullable:"true"`
-}
+type ScoreBody = scoring.ScoreBody
 
 func toScoreBody(v ScoreView) ScoreBody {
 	s := v.Score
 	out := ScoreBody{
 		ID: s.ID, TraceID: s.TraceID, SpanID: ptrx.NilIfZero(s.SpanID), ItemRef: ptrx.NilIfZero(s.ItemRef), FieldID: s.ConfigID,
 		Field: v.Field.Name, ValueType: v.Field.ValueType, Text: s.ValueText, Comment: s.Comment, TextExpired: v.TextExpired,
-		Source: s.Source, Author: s.AuthorKey, CreatedAt: wire.ISO(s.CreatedAt), SupersededAt: wire.ISOPtr(s.SupersededAt),
+		Source: s.Source, Author: s.AuthorKey, AuthorName: v.AuthorName, CreatedAt: wire.ISO(s.CreatedAt), SupersededAt: wire.ISOPtr(s.SupersededAt),
 	}
 	switch v.Field.ValueType {
 	case TypeNumber:

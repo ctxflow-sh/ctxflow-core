@@ -2429,34 +2429,6 @@ export const zEvalsNewScoresBody = z.object({
     traceId: z.string().regex(/^[0-9a-f]{32}$/)
 });
 
-export const zEvalsScoreBody = z.object({
-    author: z.string(),
-    comment: z.string().nullable(),
-    createdAt: z.iso.datetime(),
-    field: z.string(),
-    fieldId: z.string(),
-    id: z.string(),
-    itemRef: z.string().nullable(),
-    like: z.boolean().nullable(),
-    number: z.number().nullable(),
-    source: z.enum([
-        'api',
-        'judge',
-        'human',
-        'end_user'
-    ]),
-    spanId: z.string().nullable(),
-    supersededAt: z.iso.datetime().nullable(),
-    text: z.string().nullable(),
-    textExpired: z.boolean(),
-    traceId: z.string(),
-    valueType: z.enum([
-        'number',
-        'like',
-        'text'
-    ])
-});
-
 export const zEvalsScoreDayBody = z.object({
     average: z.number().nullable(),
     count: z.int(),
@@ -2488,20 +2460,9 @@ export const zEvalsScoreWindowBody = z.object({
     to: z.iso.datetime()
 });
 
-export const zEvalsScorePageBody = z.object({
-    items: z.array(zEvalsScoreBody),
-    nextCursor: z.string().nullable(),
-    window: zEvalsScoreWindowBody
-});
-
 export const zEvalsScoreSummaryBody = z.object({
     items: z.array(zEvalsScoreFieldSummaryBody),
     window: zEvalsScoreWindowBody
-});
-
-export const zEvalsWrittenScoresBody = z.object({
-    commentDropped: z.boolean(),
-    scores: z.array(zEvalsScoreBody)
 });
 
 export const zForbiddenError = z.object({
@@ -3315,6 +3276,46 @@ export const zRecordsWriteTurn = z.object({
     tool: z.string().nullable()
 });
 
+export const zScoreBody = z.object({
+    author: z.string(),
+    authorName: z.string().nullable(),
+    comment: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    field: z.string(),
+    fieldId: z.string(),
+    id: z.string(),
+    itemRef: z.string().nullable(),
+    like: z.boolean().nullable(),
+    number: z.number().nullable(),
+    source: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]),
+    spanId: z.string().nullable(),
+    supersededAt: z.iso.datetime().nullable(),
+    text: z.string().nullable(),
+    textExpired: z.boolean(),
+    traceId: z.string(),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ])
+});
+
+export const zEvalsScorePageBody = z.object({
+    items: z.array(zScoreBody),
+    nextCursor: z.string().nullable(),
+    window: zEvalsScoreWindowBody
+});
+
+export const zEvalsWrittenScoresBody = z.object({
+    commentDropped: z.boolean(),
+    scores: z.array(zScoreBody)
+});
+
 export const zSignupClosedData = z.object({
     code: z.literal('signup_closed')
 });
@@ -3648,6 +3649,8 @@ export const zAnalyticsTurnDetailBody = z.object({
     principalRef: z.string().nullable(),
     protocolCalls: zAnalyticsProtocolCallsBody,
     ref: z.string(),
+    scores: z.array(zScoreBody),
+    scoresTruncated: z.boolean(),
     seq: z.int().nullable(),
     span: zTraceSpanLink,
     startedAt: z.iso.datetime().nullable(),
@@ -3806,6 +3809,8 @@ export const zTraceDetail = z.object({
     links: zTraceLinks,
     missingParentCount: z.int(),
     observation: z.literal('observed'),
+    scores: z.array(zScoreBody),
+    scoresTruncated: z.boolean(),
     spans: z.array(zTraceSpanSummary),
     summary: zTraceSummary,
     truncated: z.boolean()
@@ -4149,6 +4154,15 @@ export const zListConversationsQuery = z.object({
         'retrieval_failed',
         'stale_context'
     ]).optional(),
+    scoreFieldId: z.string().min(1).max(256).optional(),
+    scoreSource: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]).optional(),
+    scoreMin: z.number().gte(0).lte(1).optional(),
+    scoreMax: z.number().gte(0).lte(1).optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
     cursor: z.string().min(1).max(232).optional()
 });
@@ -4165,7 +4179,16 @@ export const zGetConversationIssueCountsQuery = z.object({
     agent: z.string().min(1).max(1024).optional(),
     user: z.string().min(1).max(256).optional(),
     dateMode: z.enum(['started', 'active']).optional().default('started'),
-    document: z.string().min(1).max(4096).optional()
+    document: z.string().min(1).max(4096).optional(),
+    scoreFieldId: z.string().min(1).max(256).optional(),
+    scoreSource: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]).optional(),
+    scoreMin: z.number().gte(0).lte(1).optional(),
+    scoreMax: z.number().gte(0).lte(1).optional()
 });
 
 export const zGetConversationIssueCountsResponse = zAnalyticsIssueCounts;
@@ -4176,6 +4199,15 @@ export const zListConversationTurnsPath = z.object({
 });
 
 export const zListConversationTurnsQuery = z.object({
+    scoreFieldId: z.string().min(1).max(256).optional(),
+    scoreSource: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]).optional(),
+    scoreMin: z.number().gte(0).lte(1).optional(),
+    scoreMax: z.number().gte(0).lte(1).optional(),
     limit: z.int().gte(1).lte(100).optional().default(50),
     cursor: z.string().min(1).max(232).optional()
 });
@@ -4585,6 +4617,15 @@ export const zListTracesQuery = z.object({
     traceId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
     cursor: z.string().min(1).max(2000).optional(),
     limit: z.int().gte(1).lte(100).optional().default(25),
+    scoreFieldId: z.string().min(1).max(256).optional(),
+    scoreSource: z.enum([
+        'api',
+        'judge',
+        'human',
+        'end_user'
+    ]).optional(),
+    scoreMin: z.number().gte(0).lte(1).optional(),
+    scoreMax: z.number().gte(0).lte(1).optional(),
     sort: z.enum([
         'newest',
         'oldest',

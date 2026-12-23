@@ -6,6 +6,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -44,7 +45,7 @@ func loadTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref strin
 
 // ListConversationTurns is the turns of a conversation in time order. The cursor is the ref of the last turn of the
 // previous page.
-func (s *Service) ListConversationTurns(ctx context.Context, c tenant.Context, environmentID, conversationRef string, limit int, cursor string) (out TurnPage, err error) {
+func (s *Service) ListConversationTurns(ctx context.Context, c tenant.Context, environmentID, conversationRef string, f scoring.Filter, limit int, cursor string) (out TurnPage, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		notFound := apierr.New(apierr.NotFound, "Conversation not found")
 		key, ok, err := findConversationKey(ctx, tx, env, conversationRef)
@@ -65,7 +66,11 @@ func (s *Service) ListConversationTurns(ctx context.Context, c tenant.Context, e
 		if err != nil {
 			return err
 		}
-		out = turnPage(facts, kinds, start, limit)
+		match, err := s.turnsMatching(ctx, tx, env, f, facts.Turns)
+		if err != nil {
+			return err
+		}
+		out = turnPage(facts, kinds, match, start, limit)
 		return nil
 	})
 	return out, err
@@ -94,17 +99,20 @@ func pageStart(turns []TurnView, cursor string) (int, error) {
 	return 0, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"cursor"}, Message: "Invalid cursor"}})
 }
 
-// turnPage is the page of limit turns from start.
-func turnPage(facts conversationFacts, kinds kindSet, start, limit int) TurnPage {
-	page := facts.Turns[start:min(start+limit, len(facts.Turns))]
-	out := TurnPage{Items: make([]TurnSummary, len(page))}
-	for n, t := range page {
-		seq := start + n + 1
-		out.Items[n] = turnSummaryOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref])))
-	}
-	if len(page) > 0 && start+limit < len(facts.Turns) {
-		last := page[len(page)-1].Ref
-		out.NextCursor = &last
+// turnPage is the page of up to limit turns that match, from start. Each keeps its place in the whole conversation.
+func turnPage(facts conversationFacts, kinds kindSet, match func(TurnView) bool, start, limit int) TurnPage {
+	out := TurnPage{Items: []TurnSummary{}}
+	for n := start; n < len(facts.Turns); n++ {
+		t := facts.Turns[n]
+		if !match(t) {
+			continue
+		}
+		if len(out.Items) == limit {
+			out.NextCursor = &out.Items[limit-1].Ref
+			break
+		}
+		seq := n + 1
+		out.Items = append(out.Items, turnSummaryOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref]))))
 	}
 	return out
 }

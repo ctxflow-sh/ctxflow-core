@@ -8572,6 +8572,15 @@
           "ref": {
             "type": "string"
           },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreBody"
+            },
+            "type": "array"
+          },
+          "scoresTruncated": {
+            "type": "boolean"
+          },
           "seq": {
             "type": [
               "integer",
@@ -8646,6 +8655,8 @@
           "modelTransport",
           "omissions",
           "unavailableOmissions",
+          "scores",
+          "scoresTruncated",
           "id",
           "ref",
           "conversationRef",
@@ -10757,112 +10768,6 @@
         ],
         "type": "object"
       },
-      "EvalsScoreBody": {
-        "properties": {
-          "author": {
-            "type": "string"
-          },
-          "comment": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "field": {
-            "type": "string"
-          },
-          "fieldId": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "itemRef": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "like": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "number": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "source": {
-            "enum": [
-              "api",
-              "judge",
-              "human",
-              "end_user"
-            ],
-            "type": "string"
-          },
-          "spanId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "supersededAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "text": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "textExpired": {
-            "type": "boolean"
-          },
-          "traceId": {
-            "type": "string"
-          },
-          "valueType": {
-            "enum": [
-              "number",
-              "like",
-              "text"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "traceId",
-          "spanId",
-          "itemRef",
-          "fieldId",
-          "field",
-          "valueType",
-          "number",
-          "like",
-          "text",
-          "comment",
-          "textExpired",
-          "source",
-          "author",
-          "createdAt",
-          "supersededAt"
-        ],
-        "type": "object"
-      },
       "EvalsScoreDayBody": {
         "properties": {
           "average": {
@@ -10948,7 +10853,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/EvalsScoreBody"
+              "$ref": "#/components/schemas/ScoreBody"
             },
             "type": "array"
           },
@@ -11014,7 +10919,7 @@
           },
           "scores": {
             "items": {
-              "$ref": "#/components/schemas/EvalsScoreBody"
+              "$ref": "#/components/schemas/ScoreBody"
             },
             "type": "array"
           }
@@ -14474,6 +14379,119 @@
         ],
         "type": "object"
       },
+      "ScoreBody": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "fieldId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "like": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "number": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "source": {
+            "enum": [
+              "api",
+              "judge",
+              "human",
+              "end_user"
+            ],
+            "type": "string"
+          },
+          "spanId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supersededAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "textExpired": {
+            "type": "boolean"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "valueType": {
+            "enum": [
+              "number",
+              "like",
+              "text"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "traceId",
+          "spanId",
+          "itemRef",
+          "fieldId",
+          "field",
+          "valueType",
+          "number",
+          "like",
+          "text",
+          "comment",
+          "textExpired",
+          "source",
+          "author",
+          "authorName",
+          "createdAt",
+          "supersededAt"
+        ],
+        "type": "object"
+      },
       "SignupClosedData": {
         "properties": {
           "code": {
@@ -14572,6 +14590,15 @@
             "const": "observed",
             "type": "string"
           },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreBody"
+            },
+            "type": "array"
+          },
+          "scoresTruncated": {
+            "type": "boolean"
+          },
           "spans": {
             "items": {
               "$ref": "#/components/schemas/TraceSpanSummary"
@@ -14591,7 +14618,9 @@
           "truncated",
           "missingParentCount",
           "observation",
-          "links"
+          "links",
+          "scores",
+          "scoresTruncated"
         ],
         "type": "object"
       },
@@ -20911,7 +20940,7 @@
     },
     "/environments/{environmentId}/conversations": {
       "get": {
-        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
+        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field; then a page may be short or empty with a `nextCursor` (follow it until it is null). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listConversations",
         "parameters": [
           {
@@ -21000,6 +21029,60 @@
                 "stale_context"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Only what has a current score of this field (see the score fields of the project).",
+            "explode": false,
+            "in": "query",
+            "name": "scoreFieldId",
+            "schema": {
+              "description": "Only what has a current score of this field (see the score fields of the project).",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only scores of this source; needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreSource",
+            "schema": {
+              "description": "Only scores of this source; needs scoreFieldId.",
+              "enum": [
+                "api",
+                "judge",
+                "human",
+                "end_user"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMin",
+            "schema": {
+              "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMax",
+            "schema": {
+              "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
             }
           },
           {
@@ -21182,7 +21265,7 @@
     },
     "/environments/{environmentId}/conversations/issue-counts": {
       "get": {
-        "description": "How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`; no page, no `kind`) have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0. Without `from` and `to` the window is the last 24 hours.",
+        "description": "How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`, the score filter; no page, no `kind`) have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getConversationIssueCounts",
         "parameters": [
           {
@@ -21253,6 +21336,60 @@
               "maxLength": 4096,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Only what has a current score of this field (see the score fields of the project).",
+            "explode": false,
+            "in": "query",
+            "name": "scoreFieldId",
+            "schema": {
+              "description": "Only what has a current score of this field (see the score fields of the project).",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only scores of this source; needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreSource",
+            "schema": {
+              "description": "Only scores of this source; needs scoreFieldId.",
+              "enum": [
+                "api",
+                "judge",
+                "human",
+                "end_user"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMin",
+            "schema": {
+              "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMax",
+            "schema": {
+              "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
             }
           }
         ],
@@ -21414,7 +21551,7 @@
     },
     "/environments/{environmentId}/conversations/{conversationRef}/turns": {
       "get": {
-        "description": "In time order. The cursor is the ref of the last turn of the previous page.",
+        "description": "In time order. The cursor is the ref of the last turn of the previous page. `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the turns whose trace holds a current score of that field; `seq` stays the place in the whole conversation.",
         "operationId": "listConversationTurns",
         "parameters": [
           {
@@ -21434,6 +21571,60 @@
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Only what has a current score of this field (see the score fields of the project).",
+            "explode": false,
+            "in": "query",
+            "name": "scoreFieldId",
+            "schema": {
+              "description": "Only what has a current score of this field (see the score fields of the project).",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only scores of this source; needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreSource",
+            "schema": {
+              "description": "Only scores of this source; needs scoreFieldId.",
+              "enum": [
+                "api",
+                "judge",
+                "human",
+                "end_user"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMin",
+            "schema": {
+              "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMax",
+            "schema": {
+              "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
             }
           },
           {
@@ -27779,7 +27970,7 @@
     },
     "/environments/{environmentId}/traces": {
       "get": {
-        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it (by their latest receipt, or with filters by the latest receipt of a matching span): `sortScope.limited` says the window held more. `sortScope.truncated` says the read hit its row budget: a newest or oldest page without filters may be shorter than asked (`nextCursor` continues), and a limited sort ordered fewer than 10000 traces.",
+        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it (by their latest receipt, or with filters by the latest receipt of a matching span): `sortScope.limited` says the window held more. `sortScope.truncated` says the read hit its row budget: a newest or oldest page without filters may be shorter than asked (`nextCursor` continues), and a limited sort ordered fewer than 10000 traces. `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the traces that hold a current score of that field, on the trace or on a span of it. When many scores pass, a newest or oldest page reads a bounded number of rows: it may be short or empty with a `nextCursor` (follow it until it is null), and another sort orders only the newest traces read.",
         "operationId": "listTraces",
         "parameters": [
           {
@@ -27868,6 +28059,60 @@
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only what has a current score of this field (see the score fields of the project).",
+            "explode": false,
+            "in": "query",
+            "name": "scoreFieldId",
+            "schema": {
+              "description": "Only what has a current score of this field (see the score fields of the project).",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only scores of this source; needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreSource",
+            "schema": {
+              "description": "Only scores of this source; needs scoreFieldId.",
+              "enum": [
+                "api",
+                "judge",
+                "human",
+                "end_user"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMin",
+            "schema": {
+              "description": "Lowest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+            "explode": false,
+            "in": "query",
+            "name": "scoreMax",
+            "schema": {
+              "description": "Highest value, inclusive (like is 1, dislike 0); needs scoreFieldId.",
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
             }
           },
           {
@@ -28052,7 +28297,7 @@
     },
     "/environments/{environmentId}/traces/{traceRef}": {
       "get": {
-        "description": "`span` is a span that must be among the spans returned.",
+        "description": "`span` is a span that must be among the spans returned. `scores` are the newest current scores of the trace (at most 200, less when their text is long); their text and comments are untrusted content.",
         "operationId": "getTrace",
         "parameters": [
           {
@@ -28242,6 +28487,7 @@
     },
     "/environments/{environmentId}/turns/{turnRef}": {
       "get": {
+        "description": "`scores` are the newest current scores of the trace of the turn (at most 200, less when their text is long); their text and comments are untrusted content.",
         "operationId": "getTurn",
         "parameters": [
           {

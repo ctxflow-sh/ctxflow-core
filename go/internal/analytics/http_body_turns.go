@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -225,6 +226,10 @@ type TurnDetailBody struct {
 	ModelTransport      []ModelTransport                      `json:"modelTransport"`
 	Omissions           []OmissionBody                        `json:"omissions"`
 	UnavailableOmission []UnavailableOmissionKind             `json:"unavailableOmissions"`
+	// Scores are the current scores of the trace of the turn, newest first.
+	Scores []scoring.ScoreBody `json:"scores" nullable:"false"`
+	// ScoresTruncated is true when the trace has more scores than the ones listed.
+	ScoresTruncated bool `json:"scoresTruncated"`
 }
 
 func stepBodyOf(s StepSummary) StepSummaryBody {
@@ -293,6 +298,7 @@ func turnDetailBody(d TurnDetail) TurnDetailBody {
 		Closed: d.Closed, ToolCalls: make([]ToolCallBody, len(d.ToolCalls)), OutsideTool: activityBodyOf(d.OutsideTool),
 		ProtocolCalls:  ProtocolCallsBody{Count: d.ProtocolCalls.Count, Methods: d.ProtocolCalls.Methods, Operations: d.ProtocolCalls.Operations},
 		ModelTransport: d.ModelTransport, Omissions: make([]OmissionBody, len(d.Omissions)), UnavailableOmission: d.Unavailable,
+		Scores: d.Scores.Items, ScoresTruncated: d.Scores.Truncated,
 	}
 	for i, c := range d.ToolCalls {
 		out.ToolCalls[i] = toolCallBodyOf(c)

@@ -42,6 +42,7 @@ FROM (
     FROM span s
     WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
       AND s.conversation_key IS NOT NULL
+      AND (sqlc.narg('keys')::text[] IS NULL OR s.conversation_key = ANY(sqlc.narg('keys')::text[]))
       AND (NOT @has_floor::bool OR s.received_at >= @floor)
       AND (NOT @has_agent::bool OR s.trace_id IN (
         SELECT m.trace_id FROM span m
@@ -63,6 +64,13 @@ FROM (
 WHERE (NOT @has_after::bool OR (c.first_seen, c.conversation_key) < (@after_first::timestamptz, @after_key::text))
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
 LIMIT @max_rows::int;
+
+-- name: TraceConversationKeys :many
+-- The conversation keys of the spans of the traces given (span_identity_idx).
+SELECT DISTINCT s.conversation_key::text AS conversation_key
+FROM span s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.trace_id = ANY(@trace_ids::text[]) AND s.conversation_key IS NOT NULL AND s.received_at >= @floor;
 
 -- name: ConversationTraces :many
 -- The trace ids that carry each conversation key.
@@ -275,6 +283,7 @@ select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) 
            max(case when @active::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
     where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id and s.conversation_key is not null and s.received_at >= @received_floor
+      and (sqlc.narg('keys')::text[] is null or s.conversation_key = any(sqlc.narg('keys')::text[]))
       and (not @has_agent::bool or s.trace_id in (select trace_id from ag_traces))
       and (not @has_user::bool or s.trace_id in (select m.trace_id from span m
         where m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.end_user_ref = @end_user::text))
@@ -454,6 +463,7 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
            max(case when @active::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
     where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id and s.conversation_key is not null and s.received_at >= @received_floor
+      and (sqlc.narg('keys')::text[] is null or s.conversation_key = any(sqlc.narg('keys')::text[]))
       and (not @has_agent::bool or s.trace_id in (select trace_id from ag_traces))
       and (not @has_user::bool or s.trace_id in (select m.trace_id from span m
         where m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.end_user_ref = @end_user::text))
@@ -634,6 +644,7 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
            max(case when @active::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
     where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id and s.conversation_key is not null and s.received_at >= @received_floor
+      and (sqlc.narg('keys')::text[] is null or s.conversation_key = any(sqlc.narg('keys')::text[]))
       and (not @has_agent::bool or s.trace_id in (select trace_id from ag_traces))
       and (not @has_user::bool or s.trace_id in (select m.trace_id from span m
         where m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.end_user_ref = @end_user::text))

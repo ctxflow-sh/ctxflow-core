@@ -6,19 +6,21 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // Service holds the reads of the analytics module. Every read runs in one read-only snapshot of one environment.
 type Service struct {
-	pool *db.Pool
-	now  func() time.Time
+	pool   *db.Pool
+	scores scoring.Reader
+	now    func() time.Time
 }
 
 // NewService returns a Service that reads through pool.
-func NewService(pool *db.Pool) *Service {
-	return &Service{pool: pool, now: time.Now}
+func NewService(pool *db.Pool, scores scoring.Reader) *Service {
+	return &Service{pool: pool, scores: scores, now: time.Now}
 }
 
 // Range is the window of a view: `from` inclusive, `to` exclusive.
