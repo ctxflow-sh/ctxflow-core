@@ -100,6 +100,7 @@ const selection = computed(() => {
           :environment-id="view.environmentId"
           :chat="chat"
           conversation-open
+          reader-button
           :blind="false"
           :has="view.has"
           :start-turn="startTurn"

@@ -33,6 +33,8 @@ const props = defineProps<{
   /** Why this answer cannot be annotated here; null when it can or when the person annotates nothing. */
   context: string | null;
   annotate: boolean;
+  /** A person who cannot annotate gets a button to the panel, where it is a sheet. */
+  readerButton: boolean;
   /** What else the person scored on this answer, in short words. */
   own: string[];
 }>();
@@ -294,6 +296,16 @@ function clicked(event: MouseEvent): void {
           data-testid="chat-select"
           @click="emit('select')"
           >Annotate</Button
+        >
+        <Button
+          v-if="readerButton && sheet && !annotate"
+          variant="ghost"
+          size="sm"
+          class="text-xs text-muted-foreground"
+          :aria-label="`More about this answer: answer ${turn.seq}`"
+          data-testid="chat-about-answer"
+          @click="emit('select')"
+          >More about this answer</Button
         >
         <span
           role="status"
