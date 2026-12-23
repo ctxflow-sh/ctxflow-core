@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
@@ -193,31 +195,46 @@ func (f *appScoreSuite) batch(t *testing.T) {
 	gone := f.create(t, tn.owner, tn.ProjectID, map[string]any{"name": "old_field", "valueType": "number"})
 	f.act(t, tn.owner, tn.ProjectID, gone.ID, "archive")
 	half := map[string]any{"number": 0.5}
-	bad := []map[string]any{
-		entry(4, "correctness", map[string]any{"number": 1.5}),
-		entry(4, "correctness", map[string]any{"number": -0.1}),
-		entry(4, "correctness", map[string]any{"like": true}),
-		entry(4, "old_field", half),
-		entry(4, "correctness", nil),
-		entry(4, "correctness", map[string]any{"number": 0.5, "like": true}),
-		entry(4, "correctness", map[string]any{"number": 0.5, "traceId": "xyz"}),
-		entry(4, "correctness", map[string]any{"number": 0.5, "spanId": "xyz"}),
-		entry(4, "correctness", map[string]any{"number": 0.5, "itemRef": "chunk-1"}),
-		entry(4, "correctness", map[string]any{"number": 0.5, "source": "human"}),
+	// each bad entry is on a trace of its own, so that it can only be refused for its own fault; its reason names one of
+	// the words of that fault
+	faults := []struct {
+		field string
+		more  map[string]any
+		names []string
+	}{
+		{"correctness", map[string]any{"number": 1.5}, []string{"number"}},
+		{"correctness", map[string]any{"number": -0.1}, []string{"number"}},
+		{"correctness", map[string]any{"like": true}, []string{"number"}},
+		{"old_field", half, []string{"archived"}},
+		{"correctness", nil, []string{"number", "value"}},
+		{"correctness", map[string]any{"number": 0.5, "like": true}, []string{"like", "value"}},
+		{"correctness", map[string]any{"number": 0.5, "traceId": "xyz"}, []string{"traceid"}},
+		{"correctness", map[string]any{"number": 0.5, "spanId": "xyz"}, []string{"spanid"}},
+		{"correctness", map[string]any{"number": 0.5, "itemRef": "chunk-1"}, []string{"itemref", "spanid"}},
+		{"correctness", map[string]any{"number": 0.5, "source": "human"}, []string{"source"}},
 	}
-	entries := append([]map[string]any{entry(4, "correctness", half)}, bad...)
-	entries = append(entries, entry(4, "thumbs_from_app", half))
+	entries := []map[string]any{entry(4, "correctness", half)}
+	var bad []map[string]any
+	var indexes []int
+	for i, c := range faults {
+		bad = append(bad, entry(40+i, c.field, c.more))
+		indexes = append(indexes, i+1)
+	}
+	entries = append(append(entries, bad...), entry(4, "thumbs_from_app", half))
 
 	got := f.send(t, tn.Secret, entries...)
 	harness.Equal(t, "accepted", got.Accepted, 2)
-	var indexes []int
+	var named []int
 	for _, e := range got.Errors {
-		indexes = append(indexes, e.Index)
-		if e.Reason == "" {
-			t.Errorf("entry %d has no reason", e.Index)
+		named = append(named, e.Index)
+	}
+	harness.Equal(t, "indexes of the bad entries", named, indexes)
+	for i, e := range got.Errors {
+		reason := strings.ToLower(e.Reason)
+		if !slices.ContainsFunc(faults[i].names, func(word string) bool { return strings.Contains(reason, word) }) {
+			t.Errorf("entry %d: reason %q names none of %v", e.Index, e.Reason, faults[i].names)
 		}
 	}
-	harness.Equal(t, "indexes of the bad entries", indexes, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
 	stored := scoreRows(t, tn.EnvironmentID)
 	harness.Equal(t, "stored rows", len(stored), 2)
 	fields := map[string]bool{}
@@ -278,7 +295,12 @@ func (f *appScoreSuite) badKeys(t *testing.T) {
 					t.Errorf("error body without %q: %s", member, r.Body)
 				}
 			}
-			harness.AssertUnchanged(t, tn.TenantID, mine)
+			// by design, the refusal of a revoked key is recorded on its own row, in the background
+			changed := harness.ChangedTables(mine, harness.SnapshotTenant(t, tn.TenantID))
+			if name == "revoked" {
+				changed = slices.DeleteFunc(changed, func(table string) bool { return table == "api_key" })
+			}
+			harness.Equal(t, "tables changed", len(changed), 0)
 			before.AssertUnchanged(t, f.w)
 		})
 	}
