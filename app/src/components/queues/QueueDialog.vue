@@ -40,9 +40,11 @@ const fields = useQuery(
     enabled: open.value && props.queue === null,
   })),
 );
-/** A queue asks for fields that people are offered. */
+/** A queue asks for fields of an answer that people are offered. */
 const offered = computed(() =>
-  (fields.data.value ?? []).filter((f) => f.annotatable),
+  (fields.data.value ?? []).filter(
+    (f) => f.annotatable && f.appliesTo === "answer",
+  ),
 );
 
 const create = useMutation(createAnnotationQueueMutation());

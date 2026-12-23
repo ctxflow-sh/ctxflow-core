@@ -2449,6 +2449,7 @@ export type EvalsEvaluatorBody = {
 
 export type EvalsFieldBody = {
     annotatable: boolean;
+    appliesTo: 'answer' | 'conversation';
     archivedAt: string | null;
     createdAt: string;
     description: string;
@@ -2468,6 +2469,7 @@ export type EvalsListedScoreBody = {
     author: string;
     authorName: string | null;
     comment: string | null;
+    conversationRef: string | null;
     createdAt: string;
     evaluatorRunId?: string;
     field: string;
@@ -2482,7 +2484,7 @@ export type EvalsListedScoreBody = {
     supersededAt: string | null;
     text: string | null;
     textExpired: boolean;
-    traceId: string;
+    traceId: string | null;
     traceRef?: string;
     turnRef?: string;
     valueType: 'number' | 'like' | 'text';
@@ -2496,6 +2498,7 @@ export type EvalsNewEvaluatorBody = {
 
 export type EvalsNewFieldBody = {
     annotatable?: boolean;
+    appliesTo?: 'answer' | 'conversation';
     description?: string;
     name: string;
     valueType: 'number' | 'like' | 'text';
@@ -2526,10 +2529,11 @@ export type EvalsNewScore = {
 
 export type EvalsNewScoresBody = {
     author?: string;
+    conversationRef?: string;
     itemRef?: string;
     scores: Array<EvalsNewScore>;
     spanId?: string;
-    traceId: string;
+    traceId?: string;
 };
 
 export type EvalsPreviewBody = {
@@ -2658,6 +2662,7 @@ export type EvalsScoreDayBody = {
 };
 
 export type EvalsScoreFieldSummaryBody = {
+    appliesTo: 'answer' | 'conversation';
     archived: boolean;
     average: number | null;
     count: number;
@@ -3508,6 +3513,7 @@ export type ScoreBody = {
     author: string;
     authorName: string | null;
     comment: string | null;
+    conversationRef: string | null;
     createdAt: string;
     evaluatorRunId?: string;
     field: string;
@@ -3521,7 +3527,7 @@ export type ScoreBody = {
     supersededAt: string | null;
     text: string | null;
     textExpired: boolean;
-    traceId: string;
+    traceId: string | null;
     valueType: 'number' | 'like' | 'text';
 };
 
@@ -8013,6 +8019,7 @@ export type ListScoresData = {
         fieldId?: string;
         source?: 'api' | 'judge' | 'human' | 'end_user';
         traceId?: string;
+        conversationRef?: string;
         author?: string;
         minValue?: number;
         maxValue?: number;

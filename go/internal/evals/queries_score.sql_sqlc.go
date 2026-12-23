@@ -29,10 +29,43 @@ func (q *Queries) DeleteCurrentScore(ctx context.Context, arg DeleteCurrentScore
 	return result.RowsAffected(), nil
 }
 
+const deleteSupersededConversationScores = `-- name: DeleteSupersededConversationScores :execrows
+DELETE FROM score
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
+  AND conversation_ref = $4::text AND config_id = $5
+  AND source = $6 AND author_key = $7 AND superseded_at IS NOT NULL
+`
+
+type DeleteSupersededConversationScoresParams struct {
+	TenantID        string
+	ProjectID       string
+	EnvironmentID   string
+	ConversationRef string
+	ConfigID        string
+	Source          string
+	AuthorKey       string
+}
+
+func (q *Queries) DeleteSupersededConversationScores(ctx context.Context, arg DeleteSupersededConversationScoresParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSupersededConversationScores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ConversationRef,
+		arg.ConfigID,
+		arg.Source,
+		arg.AuthorKey,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSupersededScores = `-- name: DeleteSupersededScores :execrows
 DELETE FROM score
 WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
-  AND trace_id = $4 AND span_id = $5 AND item_ref = $6 AND config_id = $7
+  AND trace_id = $4::text AND span_id = $5 AND item_ref = $6 AND config_id = $7
   AND source = $8 AND author_key = $9 AND superseded_at IS NOT NULL
 `
 
@@ -64,6 +97,36 @@ func (q *Queries) DeleteSupersededScores(ctx context.Context, arg DeleteSupersed
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const insertNewConversationScores = `-- name: InsertNewConversationScores :exec
+INSERT INTO score (id, tenant_id, project_id, environment_id, config_id, conversation_ref, value_num, value_text, source,
+                   author_key, comment, created_at)
+SELECT i.id, $1, $2, $3, i.config_id, i.conversation_ref, i.value_num, i.value_text,
+       i.source, i.author_key, i.comment, clock_timestamp()
+FROM jsonb_to_recordset($4::jsonb)
+    AS i(id uuid, conversation_ref text, config_id text, source text, author_key text, value_num float8, value_text text,
+         comment text)
+ON CONFLICT (tenant_id, project_id, environment_id, conversation_ref, config_id, source, author_key, superseded_at)
+    WHERE conversation_ref IS NOT NULL DO NOTHING
+`
+
+type InsertNewConversationScoresParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Scores        []byte
+}
+
+// InsertNewScores for the scores of conversations.
+func (q *Queries) InsertNewConversationScores(ctx context.Context, arg InsertNewConversationScoresParams) error {
+	_, err := q.db.Exec(ctx, insertNewConversationScores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Scores,
+	)
+	return err
 }
 
 const insertNewScores = `-- name: InsertNewScores :exec
@@ -98,6 +161,84 @@ func (q *Queries) InsertNewScores(ctx context.Context, arg InsertNewScoresParams
 	return err
 }
 
+const listConversationScoreKeys = `-- name: ListConversationScoreKeys :many
+SELECT sc.id, sc.created_at,
+       (coalesce(octet_length(sc.value_text), 0) + coalesce(octet_length(sc.comment), 0))::int AS text_bytes
+FROM score sc
+WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
+  AND sc.conversation_ref = $4::text AND (sc.superseded_at IS NULL OR $5::boolean)
+  AND sc.created_at >= $6 AND (sc.created_at, sc.id) < ($7::timestamptz, $8::uuid)
+  AND ($9::text IS NULL OR sc.config_id = $9)
+  AND ($10::text IS NULL OR sc.source = $10)
+  AND ($11::text IS NULL OR sc.author_key = $11)
+  AND ($12::float8 IS NULL OR sc.value_num >= $12)
+  AND ($13::float8 IS NULL OR sc.value_num <= $13)
+  AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($14::text[]))
+ORDER BY sc.created_at DESC, sc.id DESC
+LIMIT $15::int
+`
+
+type ListConversationScoreKeysParams struct {
+	TenantID        string
+	ProjectID       string
+	EnvironmentID   string
+	ConversationRef string
+	History         bool
+	FromTime        time.Time
+	BeforeAt        time.Time
+	BeforeID        string
+	ConfigID        *string
+	Source          *string
+	Author          *string
+	MinValue        *float64
+	MaxValue        *float64
+	HiddenAuthors   []string
+	PageLimit       int32
+}
+
+type ListConversationScoreKeysRow struct {
+	ID        string
+	CreatedAt time.Time
+	TextBytes int32
+}
+
+// ListTraceScoreKeys for one conversation; score_conversation_uq narrows to it, replaced versions included.
+func (q *Queries) ListConversationScoreKeys(ctx context.Context, arg ListConversationScoreKeysParams) ([]ListConversationScoreKeysRow, error) {
+	rows, err := q.db.Query(ctx, listConversationScoreKeys,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ConversationRef,
+		arg.History,
+		arg.FromTime,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.ConfigID,
+		arg.Source,
+		arg.Author,
+		arg.MinValue,
+		arg.MaxValue,
+		arg.HiddenAuthors,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListConversationScoreKeysRow
+	for rows.Next() {
+		var i ListConversationScoreKeysRow
+		if err := rows.Scan(&i.ID, &i.CreatedAt, &i.TextBytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCurrentScoreKeys = `-- name: ListCurrentScoreKeys :many
 SELECT s.id, s.created_at, s.text_bytes
 FROM score_config c
@@ -118,13 +259,22 @@ CROSS JOIN LATERAL (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
             AND e.trace_id = sc.trace_id)
+      -- A pending erasure (hidden_authors is not empty then) hides a conversation that it left with no turn.
+      AND (cardinality($11::text[]) = 0 OR sc.trace_id IS NOT NULL OR EXISTS (
+          SELECT 1 FROM span p
+          WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
+            AND p.conversation_ref = sc.conversation_ref AND p.received_at >= $12
+            AND NOT EXISTS (
+                SELECT 1 FROM end_user_erasure_trace h
+                WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3
+                  AND h.trace_id = p.trace_id)))
     ORDER BY sc.created_at DESC, sc.id DESC
-    LIMIT $12::int
+    LIMIT $13::int
 ) s
 WHERE c.tenant_id = $1 AND c.project_id = $2
-  AND ($13::text IS NULL OR c.id = $13::text)
+  AND ($14::text IS NULL OR c.id = $14::text)
 ORDER BY s.created_at DESC, s.id DESC
-LIMIT $12::int
+LIMIT $13::int
 `
 
 type ListCurrentScoreKeysParams struct {
@@ -139,6 +289,7 @@ type ListCurrentScoreKeysParams struct {
 	MinValue      *float64
 	MaxValue      *float64
 	HiddenAuthors []string
+	ReceivedFrom  time.Time
 	PageLimit     int32
 	ConfigID      *string
 }
@@ -165,6 +316,7 @@ func (q *Queries) ListCurrentScoreKeys(ctx context.Context, arg ListCurrentScore
 		arg.MinValue,
 		arg.MaxValue,
 		arg.HiddenAuthors,
+		arg.ReceivedFrom,
 		arg.PageLimit,
 		arg.ConfigID,
 	)
@@ -191,7 +343,7 @@ SELECT sc.id, sc.created_at,
        (coalesce(octet_length(sc.value_text), 0) + coalesce(octet_length(sc.comment), 0))::int AS text_bytes
 FROM score sc
 WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
-  AND sc.trace_id = $4 AND (sc.superseded_at IS NULL OR $5::boolean)
+  AND sc.trace_id = $4::text AND (sc.superseded_at IS NULL OR $5::boolean)
   AND sc.created_at >= $6 AND (sc.created_at, sc.id) < ($7::timestamptz, $8::uuid)
   AND ($9::text IS NULL OR sc.config_id = $9)
   AND ($10::text IS NULL OR sc.source = $10)
@@ -316,7 +468,7 @@ func (q *Queries) PendingErasures(ctx context.Context, arg PendingErasuresParams
 }
 
 const scoreByID = `-- name: ScoreByID :one
-SELECT id, tenant_id, project_id, environment_id, config_id, trace_id, span_id, item_ref, value_num, value_text, source, author_key, evaluator_run_id, comment, text_expired_at, created_at, superseded_at
+SELECT id, tenant_id, project_id, environment_id, config_id, trace_id, conversation_ref, span_id, item_ref, value_num, value_text, source, author_key, evaluator_run_id, comment, text_expired_at, created_at, superseded_at
 FROM score
 WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND id = $4
   AND superseded_at IS NULL
@@ -345,6 +497,7 @@ func (q *Queries) ScoreByID(ctx context.Context, arg ScoreByIDParams) (Score, er
 		&i.EnvironmentID,
 		&i.ConfigID,
 		&i.TraceID,
+		&i.ConversationRef,
 		&i.SpanID,
 		&i.ItemRef,
 		&i.ValueNum,
@@ -377,6 +530,15 @@ CROSS JOIN LATERAL (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
             AND e.trace_id = sc.trace_id)
+      -- As in the list: without a pending erasure this folds away too.
+      AND (cardinality($6::text[]) = 0 OR sc.trace_id IS NOT NULL OR EXISTS (
+          SELECT 1 FROM span p
+          WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
+            AND p.conversation_ref = sc.conversation_ref AND p.received_at >= $7
+            AND NOT EXISTS (
+                SELECT 1 FROM end_user_erasure_trace h
+                WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3
+                  AND h.trace_id = p.trace_id)))
     GROUP BY 1, 2
 ) d
 WHERE c.tenant_id = $1 AND c.project_id = $2
@@ -390,6 +552,7 @@ type ScoreDaysParams struct {
 	FromTime      time.Time
 	ToTime        time.Time
 	HiddenAuthors []string
+	ReceivedFrom  time.Time
 }
 
 type ScoreDaysRow struct {
@@ -411,6 +574,7 @@ func (q *Queries) ScoreDays(ctx context.Context, arg ScoreDaysParams) ([]ScoreDa
 		arg.FromTime,
 		arg.ToTime,
 		arg.HiddenAuthors,
+		arg.ReceivedFrom,
 	)
 	if err != nil {
 		return nil, err
@@ -438,7 +602,7 @@ func (q *Queries) ScoreDays(ctx context.Context, arg ScoreDaysParams) ([]ScoreDa
 }
 
 const scoresByID = `-- name: ScoresByID :many
-SELECT id, tenant_id, project_id, environment_id, config_id, trace_id, span_id, item_ref, value_num, value_text, source, author_key, evaluator_run_id, comment, text_expired_at, created_at, superseded_at
+SELECT id, tenant_id, project_id, environment_id, config_id, trace_id, conversation_ref, span_id, item_ref, value_num, value_text, source, author_key, evaluator_run_id, comment, text_expired_at, created_at, superseded_at
 FROM score
 WHERE tenant_id = $1 AND project_id = $2 AND id = ANY($3::uuid[])
 ORDER BY created_at DESC, id DESC
@@ -467,6 +631,7 @@ func (q *Queries) ScoresByID(ctx context.Context, arg ScoresByIDParams) ([]Score
 			&i.EnvironmentID,
 			&i.ConfigID,
 			&i.TraceID,
+			&i.ConversationRef,
 			&i.SpanID,
 			&i.ItemRef,
 			&i.ValueNum,
@@ -515,6 +680,56 @@ func (q *Queries) ScoringSettings(ctx context.Context, arg ScoringSettingsParams
 	return i, err
 }
 
+const shareProject = `-- name: ShareProject :exec
+SELECT id FROM project WHERE tenant_id = $1 AND id = $2 FOR SHARE
+`
+
+type ShareProjectParams struct {
+	TenantID string
+	ID       string
+}
+
+// Held by a writer of conversation scores until it commits: an erasure request, which deletes the spans that say which
+// conversations exist, takes the row for itself and so waits for the writer or is waited for.
+func (q *Queries) ShareProject(ctx context.Context, arg ShareProjectParams) error {
+	_, err := q.db.Exec(ctx, shareProject, arg.TenantID, arg.ID)
+	return err
+}
+
+const supersedeChangedConversationScores = `-- name: SupersedeChangedConversationScores :exec
+UPDATE score s SET superseded_at = clock_timestamp()
+FROM jsonb_to_recordset($6::jsonb)
+    AS i(conversation_ref text, config_id text, source text, author_key text, value_num float8, value_text text, comment text)
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.conversation_ref = i.conversation_ref AND s.config_id = i.config_id
+  AND s.source = i.source AND s.author_key = i.author_key AND s.superseded_at IS NULL
+  AND (s.value_num, CASE WHEN s.created_at >= $4 THEN s.value_text END,
+       CASE WHEN $5::boolean AND s.created_at >= $4 THEN s.comment END)
+      IS DISTINCT FROM (i.value_num, i.value_text, i.comment)
+`
+
+type SupersedeChangedConversationScoresParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TextAfter     time.Time
+	StoreText     bool
+	Scores        []byte
+}
+
+// SupersedeChangedScores for the scores of conversations. Each entry probes score_conversation_uq.
+func (q *Queries) SupersedeChangedConversationScores(ctx context.Context, arg SupersedeChangedConversationScoresParams) error {
+	_, err := q.db.Exec(ctx, supersedeChangedConversationScores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TextAfter,
+		arg.StoreText,
+		arg.Scores,
+	)
+	return err
+}
+
 const supersedeChangedScores = `-- name: SupersedeChangedScores :exec
 UPDATE score s SET superseded_at = clock_timestamp()
 FROM jsonb_to_recordset($6::jsonb)
@@ -551,8 +766,116 @@ func (q *Queries) SupersedeChangedScores(ctx context.Context, arg SupersedeChang
 	return err
 }
 
+const visibleConversations = `-- name: VisibleConversations :many
+SELECT c.ref::text AS ref
+FROM unnest($1::text[]) AS c(ref)
+WHERE EXISTS (
+    SELECT 1 FROM span p
+    WHERE p.tenant_id = $2 AND p.project_id = $3 AND p.environment_id = $4
+      AND p.conversation_ref = c.ref AND p.received_at >= $5
+      AND NOT EXISTS (
+          SELECT 1 FROM end_user_erasure_trace h
+          WHERE h.tenant_id = $2 AND h.project_id = $3 AND h.environment_id = $4
+            AND h.trace_id = p.trace_id))
+`
+
+type VisibleConversationsParams struct {
+	Refs          []string
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ReceivedFrom  time.Time
+}
+
+// The refs among the given ones of a conversation with a span that no pending erasure hides (span_conversation_ref_idx).
+func (q *Queries) VisibleConversations(ctx context.Context, arg VisibleConversationsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, visibleConversations,
+		arg.Refs,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFrom,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const writtenConversationScores = `-- name: WrittenConversationScores :many
+SELECT s.id, s.tenant_id, s.project_id, s.environment_id, s.config_id, s.trace_id, s.conversation_ref, s.span_id, s.item_ref, s.value_num, s.value_text, s.source, s.author_key, s.evaluator_run_id, s.comment, s.text_expired_at, s.created_at, s.superseded_at
+FROM jsonb_to_recordset($1::jsonb) AS b(conversation_ref text, config_id text, source text, author_key text)
+JOIN score s ON (s.conversation_ref, s.config_id, s.source, s.author_key) = (b.conversation_ref, b.config_id, b.source, b.author_key)
+WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4
+  AND s.superseded_at IS NULL
+`
+
+type WrittenConversationScoresParams struct {
+	Scores        []byte
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+}
+
+// WrittenScores for the scores of conversations.
+func (q *Queries) WrittenConversationScores(ctx context.Context, arg WrittenConversationScoresParams) ([]Score, error) {
+	rows, err := q.db.Query(ctx, writtenConversationScores,
+		arg.Scores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Score
+	for rows.Next() {
+		var i Score
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.ConfigID,
+			&i.TraceID,
+			&i.ConversationRef,
+			&i.SpanID,
+			&i.ItemRef,
+			&i.ValueNum,
+			&i.ValueText,
+			&i.Source,
+			&i.AuthorKey,
+			&i.EvaluatorRunID,
+			&i.Comment,
+			&i.TextExpiredAt,
+			&i.CreatedAt,
+			&i.SupersededAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const writtenScores = `-- name: WrittenScores :many
-SELECT s.id, s.tenant_id, s.project_id, s.environment_id, s.config_id, s.trace_id, s.span_id, s.item_ref, s.value_num, s.value_text, s.source, s.author_key, s.evaluator_run_id, s.comment, s.text_expired_at, s.created_at, s.superseded_at
+SELECT s.id, s.tenant_id, s.project_id, s.environment_id, s.config_id, s.trace_id, s.conversation_ref, s.span_id, s.item_ref, s.value_num, s.value_text, s.source, s.author_key, s.evaluator_run_id, s.comment, s.text_expired_at, s.created_at, s.superseded_at
 FROM jsonb_to_recordset($1::jsonb)
     AS b(trace_id text, span_id text, item_ref text, config_id text, source text, author_key text)
 JOIN score s ON (s.trace_id, s.span_id, s.item_ref, s.config_id, s.source, s.author_key)
@@ -590,6 +913,7 @@ func (q *Queries) WrittenScores(ctx context.Context, arg WrittenScoresParams) ([
 			&i.EnvironmentID,
 			&i.ConfigID,
 			&i.TraceID,
+			&i.ConversationRef,
 			&i.SpanID,
 			&i.ItemRef,
 			&i.ValueNum,

@@ -141,7 +141,7 @@ func (s *Service) CreateEvaluator(ctx context.Context, c tenant.Context, project
 		if err != nil {
 			return err
 		}
-		if f.ArchivedAt != nil || f.ValueType == TypeText {
+		if f.ArchivedAt != nil || f.ValueType == TypeText || f.AppliesTo != AppliesAnswer {
 			return invalidAt(judgeFieldMessage, "fieldId")
 		}
 		row, err := addEvaluator(ctx, tx, InsertEvaluatorParams{

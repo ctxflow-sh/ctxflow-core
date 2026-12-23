@@ -81,7 +81,11 @@ function offeredOf(active: readonly EvalsFieldBody[]): EvalsFieldBody[] {
     props.fieldIds === undefined
       ? active.filter((f) => f.annotatable)
       : props.fieldIds.flatMap((id) => active.filter((f) => f.id === id));
-  return wanted.filter((f) => !noText.value || f.valueType !== "text");
+  // This form scores a trace: fields of conversations are not for it.
+  return wanted.filter(
+    (f) =>
+      f.appliesTo === "answer" && (!noText.value || f.valueType !== "text"),
+  );
 }
 const offered = computed(() => offeredOf(fields.data.value ?? []));
 

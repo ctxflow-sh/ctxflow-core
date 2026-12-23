@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
@@ -21,7 +22,7 @@ func (s *Service) Scores(ctx context.Context, c tenant.Context, projectID, envir
 		if err != nil {
 			return err
 		}
-		hidden, err := loadHidden(ctx, tx, sc, environmentID, slicesx.Distinct(rows, func(r ScoresAfterRow) string { return r.TraceID }))
+		hidden, err := loadHidden(ctx, tx, sc, environmentID, slicesx.Distinct(rows, func(r ScoresAfterRow) string { return ptrx.Or(r.TraceID) }))
 		if err != nil {
 			return err
 		}
@@ -31,11 +32,15 @@ func (s *Service) Scores(ctx context.Context, c tenant.Context, projectID, envir
 		}
 		out = Page[ScoreLine, ScorePosition]{Lines: make([]ScoreLine, 0, len(rows)), Next: after, More: len(rows) == PageSize}
 		for _, r := range rows {
-			out.Next = ScorePosition{TraceID: r.TraceID, CreatedAt: r.CreatedAt, ID: r.ID}
-			_, gone := hidden[r.TraceID]
+			out.Next = ScorePosition{Conversations: after.Conversations, TraceID: ptrx.Or(r.TraceID), CreatedAt: r.CreatedAt, ID: r.ID}
+			_, gone := hidden[ptrx.Or(r.TraceID)]
 			if !gone && !authors.Hides(r.Source, r.AuthorKey) {
 				out.Lines = append(out.Lines, scoreLine(r, cut))
 			}
+		}
+		// The scores of the conversations follow those of the traces.
+		if !out.More && !after.Conversations {
+			out.Next, out.More = ScorePosition{Conversations: true}, true
 		}
 		return nil
 	})

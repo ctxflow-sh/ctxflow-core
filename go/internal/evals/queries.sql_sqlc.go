@@ -10,7 +10,7 @@ import (
 )
 
 const getScoreConfig = `-- name: GetScoreConfig :one
-SELECT id, tenant_id, project_id, name, value_type, description, position, annotatable, created_by, created_at, archived_at
+SELECT id, tenant_id, project_id, name, value_type, applies_to, description, position, annotatable, created_by, created_at, archived_at
 FROM score_config
 WHERE tenant_id = $1 AND project_id = $2 AND id = $3
 `
@@ -30,6 +30,7 @@ func (q *Queries) GetScoreConfig(ctx context.Context, arg GetScoreConfigParams) 
 		&i.ProjectID,
 		&i.Name,
 		&i.ValueType,
+		&i.AppliesTo,
 		&i.Description,
 		&i.Position,
 		&i.Annotatable,
@@ -41,9 +42,9 @@ func (q *Queries) GetScoreConfig(ctx context.Context, arg GetScoreConfigParams) 
 }
 
 const insertScoreConfig = `-- name: InsertScoreConfig :one
-INSERT INTO score_config (id, tenant_id, project_id, name, value_type, description, position, annotatable, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, tenant_id, project_id, name, value_type, description, position, annotatable, created_by, created_at, archived_at
+INSERT INTO score_config (id, tenant_id, project_id, name, value_type, applies_to, description, position, annotatable, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, tenant_id, project_id, name, value_type, applies_to, description, position, annotatable, created_by, created_at, archived_at
 `
 
 type InsertScoreConfigParams struct {
@@ -52,6 +53,7 @@ type InsertScoreConfigParams struct {
 	ProjectID   string
 	Name        string
 	ValueType   string
+	AppliesTo   string
 	Description string
 	Position    int32
 	Annotatable bool
@@ -66,6 +68,7 @@ func (q *Queries) InsertScoreConfig(ctx context.Context, arg InsertScoreConfigPa
 		arg.ProjectID,
 		arg.Name,
 		arg.ValueType,
+		arg.AppliesTo,
 		arg.Description,
 		arg.Position,
 		arg.Annotatable,
@@ -78,6 +81,7 @@ func (q *Queries) InsertScoreConfig(ctx context.Context, arg InsertScoreConfigPa
 		&i.ProjectID,
 		&i.Name,
 		&i.ValueType,
+		&i.AppliesTo,
 		&i.Description,
 		&i.Position,
 		&i.Annotatable,
@@ -89,7 +93,7 @@ func (q *Queries) InsertScoreConfig(ctx context.Context, arg InsertScoreConfigPa
 }
 
 const listScoreConfigs = `-- name: ListScoreConfigs :many
-SELECT id, tenant_id, project_id, name, value_type, description, position, annotatable, created_by, created_at, archived_at
+SELECT id, tenant_id, project_id, name, value_type, applies_to, description, position, annotatable, created_by, created_at, archived_at
 FROM score_config
 WHERE tenant_id = $1 AND project_id = $2
   AND ($3::boolean OR archived_at IS NULL)
@@ -118,6 +122,7 @@ func (q *Queries) ListScoreConfigs(ctx context.Context, arg ListScoreConfigsPara
 			&i.ProjectID,
 			&i.Name,
 			&i.ValueType,
+			&i.AppliesTo,
 			&i.Description,
 			&i.Position,
 			&i.Annotatable,
@@ -190,7 +195,7 @@ const setScoreConfigArchived = `-- name: SetScoreConfigArchived :one
 UPDATE score_config
 SET archived_at = CASE WHEN $1::boolean THEN coalesce(archived_at, now()) END
 WHERE tenant_id = $2 AND project_id = $3 AND id = $4
-RETURNING id, tenant_id, project_id, name, value_type, description, position, annotatable, created_by, created_at, archived_at
+RETURNING id, tenant_id, project_id, name, value_type, applies_to, description, position, annotatable, created_by, created_at, archived_at
 `
 
 type SetScoreConfigArchivedParams struct {
@@ -215,6 +220,7 @@ func (q *Queries) SetScoreConfigArchived(ctx context.Context, arg SetScoreConfig
 		&i.ProjectID,
 		&i.Name,
 		&i.ValueType,
+		&i.AppliesTo,
 		&i.Description,
 		&i.Position,
 		&i.Annotatable,
@@ -231,7 +237,7 @@ SET description = coalesce($1::text, description),
     position = coalesce($2::int, position),
     annotatable = coalesce($3::boolean, annotatable)
 WHERE tenant_id = $4 AND project_id = $5 AND id = $6
-RETURNING id, tenant_id, project_id, name, value_type, description, position, annotatable, created_by, created_at, archived_at
+RETURNING id, tenant_id, project_id, name, value_type, applies_to, description, position, annotatable, created_by, created_at, archived_at
 `
 
 type UpdateScoreConfigParams struct {
@@ -243,7 +249,7 @@ type UpdateScoreConfigParams struct {
 	ID          string
 }
 
-// Applies a patch: a NULL argument leaves the column as it is. The value type is never written.
+// Applies a patch: a NULL argument leaves the column as it is. The value type and applies_to are never written.
 func (q *Queries) UpdateScoreConfig(ctx context.Context, arg UpdateScoreConfigParams) (ScoreConfig, error) {
 	row := q.db.QueryRow(ctx, updateScoreConfig,
 		arg.Description,
@@ -260,6 +266,7 @@ func (q *Queries) UpdateScoreConfig(ctx context.Context, arg UpdateScoreConfigPa
 		&i.ProjectID,
 		&i.Name,
 		&i.ValueType,
+		&i.AppliesTo,
 		&i.Description,
 		&i.Position,
 		&i.Annotatable,

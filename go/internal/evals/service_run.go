@@ -594,7 +594,7 @@ func fieldOfRun(ctx context.Context, tx db.TenantTx, env db.Environment, c tenan
 		return v, err
 	}
 	f, found := index.byName[v.Name]
-	if found && f.ValueType != v.FieldType {
+	if found && (f.ValueType != v.FieldType || f.AppliesTo != AppliesAnswer) {
 		return v, apierr.NewConflict(fieldTakenMessage)
 	}
 	if !found {
@@ -605,7 +605,7 @@ func fieldOfRun(ctx context.Context, tx db.TenantTx, env db.Environment, c tenan
 		createdBy := c.AuditRef()
 		f, err = insert(ctx, tx, InsertScoreConfigParams{
 			ID: uuid.NewString(), TenantID: env.TenantID, ProjectID: env.ProjectID, Name: v.Name, ValueType: v.FieldType,
-			Description: v.FieldDescription, Position: position, Annotatable: false, CreatedBy: &createdBy,
+			AppliesTo: AppliesAnswer, Description: v.FieldDescription, Position: position, Annotatable: false, CreatedBy: &createdBy,
 		})
 		if err != nil {
 			return v, err

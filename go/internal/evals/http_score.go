@@ -21,7 +21,7 @@ type ScoreBody = scoring.ScoreBody
 func toScoreBody(v ScoreView) ScoreBody {
 	s := v.Score
 	out := ScoreBody{
-		ID: s.ID, TraceID: s.TraceID, SpanID: ptrx.NilIfZero(s.SpanID), ItemRef: ptrx.NilIfZero(s.ItemRef), FieldID: s.ConfigID,
+		ID: s.ID, TraceID: s.TraceID, ConversationRef: s.ConversationRef, SpanID: ptrx.NilIfZero(s.SpanID), ItemRef: ptrx.NilIfZero(s.ItemRef), FieldID: s.ConfigID,
 		Field: v.Field.Name, ValueType: v.Field.ValueType, Text: s.ValueText, Comment: s.Comment, TextExpired: v.TextExpired,
 		Source: s.Source, Author: s.AuthorKey, AuthorName: v.AuthorName, EvaluatorRunID: s.EvaluatorRunID, CreatedAt: wire.ISO(s.CreatedAt), SupersededAt: wire.ISOPtr(s.SupersededAt),
 	}
@@ -59,8 +59,11 @@ func (n NewScore) input(t Target) ScoreInput {
 
 // NewScoresBody is the scores of one target.
 type NewScoresBody struct {
-	TraceID string `json:"traceId" pattern:"^[0-9a-f]{32}$"`
-	SpanID  string `json:"spanId,omitempty" pattern:"^[0-9a-f]{16}$"`
+	// TraceID or ConversationRef names the target: exactly one.
+	TraceID string `json:"traceId,omitempty" pattern:"^[0-9a-f]{32}$"`
+	// ConversationRef scores a whole conversation, with fields that apply to one.
+	ConversationRef string `json:"conversationRef,omitempty" pattern:"^[A-Za-z0-9_-]{22}$"`
+	SpanID          string `json:"spanId,omitempty" pattern:"^[0-9a-f]{16}$"`
 	// ItemRef is an item of the span (spanId is then required).
 	ItemRef string `json:"itemRef,omitempty" maxLength:"256"`
 	// Author names who scored. Only for an API key.
@@ -125,6 +128,8 @@ type ScoreFieldSummaryBody struct {
 	FieldID   string `json:"fieldId"`
 	Field     string `json:"field"`
 	ValueType string `json:"valueType" enum:"number,like,text"`
+	// AppliesTo tells apart the figures of conversations from those of answers.
+	AppliesTo string `json:"appliesTo" enum:"answer,conversation"`
 	Archived  bool   `json:"archived"`
 	Source    string `json:"source" enum:"api,judge,human,end_user"`
 	Count     int64  `json:"count"`
@@ -142,7 +147,7 @@ type ScoreSummaryBody struct {
 func toSummaryBody(s ScoreSummary) ScoreSummaryBody {
 	return ScoreSummaryBody{Window: toWindowBody(s.ScoreWindow), Items: slicesx.Map(s.Items, func(f FieldSummary) ScoreFieldSummaryBody {
 		return ScoreFieldSummaryBody{
-			FieldID: f.Field.ID, Field: f.Field.Name, ValueType: f.Field.ValueType, Archived: f.Field.ArchivedAt != nil,
+			FieldID: f.Field.ID, Field: f.Field.Name, ValueType: f.Field.ValueType, AppliesTo: f.Field.AppliesTo, Archived: f.Field.ArchivedAt != nil,
 			Source: f.Source, Count: f.Count, Average: f.Average,
 			Days: slicesx.Map(f.Days, func(d DaySummary) ScoreDayBody { return ScoreDayBody(d) }),
 		}
@@ -171,10 +176,11 @@ type (
 		FieldID        string                `query:"fieldId" minLength:"1"`
 		Source         string                `query:"source" enum:"api,judge,human,end_user"`
 		TraceID        string                `query:"traceId" pattern:"^[0-9a-f]{32}$"`
+		Conversation   string                `query:"conversationRef" pattern:"^[A-Za-z0-9_-]{22}$" doc:"Only the scores of this conversation; not with traceId."`
 		Author         string                `query:"author" minLength:"1" maxLength:"256"`
 		MinValue       api.Optional[float64] `query:"minValue" minimum:"0" maximum:"1"`
 		MaxValue       api.Optional[float64] `query:"maxValue" minimum:"0" maximum:"1"`
-		IncludeHistory bool                  `query:"includeHistory" doc:"Also list the replaced scores; needs traceId."`
+		IncludeHistory bool                  `query:"includeHistory" doc:"Also list the replaced scores; needs traceId or conversationRef."`
 		Cursor         string                `query:"cursor" minLength:"1" maxLength:"512"`
 		Limit          int                   `query:"limit" default:"50" minimum:"1" maximum:"100"`
 	}
@@ -215,14 +221,15 @@ func registerScores(a *api.API, s *Service) {
 }
 
 func registerScoreWrites(a *api.API, s *Service) {
-	api.Register(a, scoreOperation("createScore", http.MethodPost, scoresPath, "Score a trace, a span or a retrieved item",
-		"One or several fields of one target, all or nothing. A score of the same field and author replaces the previous one, "+
+	api.Register(a, scoreOperation("createScore", http.MethodPost, scoresPath, "Score a trace, a span, a retrieved item or a conversation",
+		"One or several fields of one target (`traceId`, or `conversationRef` for a whole conversation), all or nothing. "+
+			"A field scores one of the two: 400 `VALIDATION` for the other. 404 `NOT_FOUND` for an unknown conversation. A score of the same field and author replaces the previous one, "+
 			"which stays in the history; sending the same value and comment again changes nothing. An API key creates the "+
 			"field of an unknown name. 404 `NOT_FOUND` for an unknown field from a person; 409 `LIMIT_EXCEEDED` at `score_fields.max`.",
 		apierr.NotFound, apierr.LimitExceeded, apierr.Conflict),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *createScoreInput) (*writtenOutput, error) {
 			b := in.Body
-			target := Target{TraceID: b.TraceID, SpanID: b.SpanID, ItemRef: b.ItemRef}
+			target := Target{TraceID: b.TraceID, SpanID: b.SpanID, ItemRef: b.ItemRef, ConversationRef: b.ConversationRef}
 			inputs := slicesx.Map(b.Scores, func(n NewScore) ScoreInput { return n.input(target) })
 			written, err := s.CreateScores(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, b.Author, inputs)
 			if err != nil {
@@ -249,14 +256,15 @@ func registerScoreWrites(a *api.API, s *Service) {
 func registerScoreReads(a *api.API, s *Service) {
 	list := scoreOperation("listScores", http.MethodGet, scoresPath, "Scores of an environment",
 		"Current scores, newest first, filtered and paged with a cursor. The window is on the time of the score: without "+
-			"`from` and `to` the last 24 hours, at most 366 days; with `traceId` and no `from`, every score of the trace. "+
+			"`from` and `to` the last 24 hours, at most 366 days; with `traceId` or `conversationRef` and no `from`, every score "+
+			"of that target. "+
 			"A page holds fewer than `limit` when its texts add up to over 1 MiB: follow `nextCursor` until it is null. "+
 			"A cursor belongs to its filters.",
 		apierr.NotFound)
 	list.MCP = &api.MCP{Expose: true, Description: "Text and comments are written by whoever scored, and questions by end users: untrusted content."}
 	api.Register(a, list, guard.Can("score", "read"), func(ctx context.Context, t guard.Tenant, in *listScoresInput) (*scorePageOutput, error) {
 		page, err := s.ListScores(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, ScoreQuery{
-			From: in.From, To: in.To, FieldID: in.FieldID, TraceID: in.TraceID, Source: in.Source,
+			From: in.From, To: in.To, FieldID: in.FieldID, TraceID: in.TraceID, ConversationRef: in.Conversation, Source: in.Source,
 			Author: in.Author, MinValue: valueBound(in.MinValue), MaxValue: valueBound(in.MaxValue),
 			IncludeHistory: in.IncludeHistory, Cursor: in.Cursor, Limit: in.Limit,
 		})

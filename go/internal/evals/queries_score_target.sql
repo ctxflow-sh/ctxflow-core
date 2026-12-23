@@ -5,7 +5,7 @@ WITH newest AS (
     SELECT sc.id, sc.created_at, coalesce(octet_length(sc.comment), 0) + coalesce(octet_length(sc.value_text), 0) AS text_bytes
     FROM score sc
     WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
-      AND sc.trace_id = @trace_id AND sc.superseded_at IS NULL AND sc.created_at >= @created_floor
+      AND sc.trace_id = @trace_id::text AND sc.superseded_at IS NULL AND sc.created_at >= @created_floor
       AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[]))
     ORDER BY sc.created_at DESC, sc.id DESC
     LIMIT @max_rows::int
@@ -23,10 +23,10 @@ ORDER BY score.created_at DESC, score.id DESC;
 -- name: MatchingScoreTraces :many
 -- The trace id of each current score of a field that passes the filter, among the traces given or all of them, at most
 -- max_rows (0: no bound). Served by score_config_created_idx (all the traces) or score_current_uq (the ones given).
-SELECT sc.trace_id
+SELECT sc.trace_id::text AS trace_id
 FROM score sc
 WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
-  AND sc.config_id = @config_id AND sc.superseded_at IS NULL
+  AND sc.config_id = @config_id AND sc.superseded_at IS NULL AND sc.trace_id IS NOT NULL
   AND sc.created_at >= @created_floor
   -- No pending erasure (the usual case) folds this away, and the read stays index only: author_key is not in it.
   AND (cardinality(@hidden_authors::text[]) = 0

@@ -58,23 +58,24 @@ type EvaluatorVersion struct {
 }
 
 type Score struct {
-	ID             string
-	TenantID       string
-	ProjectID      string
-	EnvironmentID  string
-	ConfigID       string
-	TraceID        string
-	SpanID         string
-	ItemRef        string
-	ValueNum       *float64
-	ValueText      *string
-	Source         string
-	AuthorKey      string
-	EvaluatorRunID *string
-	Comment        *string
-	TextExpiredAt  *time.Time
-	CreatedAt      time.Time
-	SupersededAt   *time.Time
+	ID              string
+	TenantID        string
+	ProjectID       string
+	EnvironmentID   string
+	ConfigID        string
+	TraceID         *string
+	ConversationRef *string
+	SpanID          string
+	ItemRef         string
+	ValueNum        *float64
+	ValueText       *string
+	Source          string
+	AuthorKey       string
+	EvaluatorRunID  *string
+	Comment         *string
+	TextExpiredAt   *time.Time
+	CreatedAt       time.Time
+	SupersededAt    *time.Time
 }
 
 type ScoreConfig struct {
@@ -83,6 +84,7 @@ type ScoreConfig struct {
 	ProjectID   string
 	Name        string
 	ValueType   string
+	AppliesTo   string
 	Description string
 	Position    int32
 	Annotatable bool

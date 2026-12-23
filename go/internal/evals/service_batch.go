@@ -87,6 +87,9 @@ func (s *Service) WriteEach(ctx context.Context, tx db.TenantTx, env db.Environm
 	return failed, err
 }
 
+// targetNames says what a field of each kind scores.
+var targetNames = map[string]string{AppliesAnswer: "an answer, not a conversation", AppliesConversation: "a whole conversation, not an answer"}
+
 // writePlan is what a write found out before it writes: the field and value of each entry, and why some entries
 // cannot be stored.
 type writePlan struct {
@@ -119,11 +122,7 @@ func planWrite(ctx context.Context, tx db.TenantTx, env db.Environment, o BatchO
 	if err := lockAdvisory(ctx, tx, entryLocks(env.EnvironmentID, entries, positions)); err != nil {
 		return nil, err
 	}
-	traces := make([]string, len(positions))
-	for at, i := range positions {
-		traces[at] = entries[i].TraceID
-	}
-	hidden, err := hiddenTraces(ctx, tx, env, traces)
+	hidden, missing, err := unwritable(ctx, tx, env, entries, positions)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +136,8 @@ func planWrite(ctx context.Context, tx db.TenantTx, env db.Environment, o BatchO
 	}
 	seen := make(map[scoreKey]bool, len(positions))
 	for _, i := range positions {
-		if slices.Contains(hidden, entries[i].TraceID) || authors.Hides(entries[i].Source, entries[i].Author) {
+		if slices.Contains(hidden, entries[i].TraceID) || slices.Contains(missing, entries[i].ConversationRef) ||
+			authors.Hides(entries[i].Source, entries[i].Author) {
 			p.erased = append(p.erased, i)
 			// Nothing is created for it, so it is not checked against a field either.
 			continue
@@ -148,6 +148,36 @@ func planWrite(ctx context.Context, tx db.TenantTx, env db.Environment, o BatchO
 	}
 	p.created = planner.created
 	return p, nil
+}
+
+// unwritable is, of the entries at the positions, the traces that a pending erasure hides and the refs of the
+// conversations that do not exist: an erasure deletes the spans that said they did at once.
+func unwritable(ctx context.Context, tx db.TenantTx, env db.Environment, entries []Entry, positions []int) (hidden, missing []string, err error) {
+	var traces, refs []string
+	for _, i := range positions {
+		if ref := entries[i].ConversationRef; ref != "" {
+			refs = append(refs, ref)
+		} else {
+			traces = append(traces, entries[i].TraceID)
+		}
+	}
+	if len(traces) > 0 {
+		if hidden, err = hiddenTraces(ctx, tx, env, traces); err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(refs) == 0 {
+		return hidden, nil, nil
+	}
+	if err := holdProject(ctx, tx, env); err != nil {
+		return nil, nil, err
+	}
+	visible, err := visibleRefs(ctx, tx, env, refs)
+	if err != nil {
+		return nil, nil, err
+	}
+	missing = slices.DeleteFunc(refs, func(ref string) bool { return slices.Contains(visible, ref) })
+	return hidden, missing, nil
 }
 
 // check resolves the field of the entry at position i and checks its value. A refusal of the entry is kept in the
@@ -169,6 +199,8 @@ func (p *writePlan) check(planner *fieldPlanner, seen map[scoreKey]bool, e Entry
 	}
 	var issues issueSet
 	switch {
+	case f.AppliesTo != e.appliesTo():
+		issues.add("the field "+f.Name+" scores "+targetNames[f.AppliesTo], "scores", i, "field")
 	case f.ArchivedAt != nil:
 		issues.add("the field "+f.Name+" is archived", "scores", i, "field")
 	case f.ValueType == TypeText && !p.settings.StoreText:
@@ -188,7 +220,7 @@ func (p *writePlan) check(planner *fieldPlanner, seen map[scoreKey]bool, e Entry
 
 // err is the refusal of an all-or-nothing write: a missing field or a full project first, then every invalid value,
 // then the entries of a hidden trace or author, or repeated.
-func (p *writePlan) err() error {
+func (p *writePlan) err(conversation bool) error {
 	var issues issueSet
 	for _, err := range p.errs {
 		if err == nil {
@@ -208,7 +240,7 @@ func (p *writePlan) err() error {
 		return err
 	}
 	if len(p.erased)+len(p.repeated) > 0 {
-		return &RefusedError{Erased: p.erased, Repeated: p.repeated}
+		return &RefusedError{Erased: p.erased, Repeated: p.repeated, Conversation: conversation}
 	}
 	return nil
 }
@@ -234,7 +266,8 @@ func (p *writePlan) store(ctx context.Context, tx db.TenantTx, env db.Environmen
 	for at, i := range positions {
 		e := entries[i]
 		rows[at] = batchRow{
-			ID: uuid.NewString(), TraceID: e.TraceID, SpanID: e.SpanID, ItemRef: e.ItemRef, Source: e.Source, Author: e.Author,
+			ID: uuid.NewString(), TraceID: e.TraceID, SpanID: e.SpanID, ItemRef: e.ItemRef, ConversationRef: e.ConversationRef,
+			Source: e.Source, Author: e.Author,
 			ConfigID: p.fields[i].ID, ValueNum: p.values[i].number, ValueText: p.values[i].text,
 		}
 		switch {
@@ -340,7 +373,7 @@ func (p *fieldPlanner) field(in ScoreInput, i int) (f ScoreConfig, isNew bool, e
 	if err := p.options.UnknownFields.Check(limits.ScoreFieldsMax, p.now.Active+planned); err != nil {
 		return ScoreConfig{}, false, err
 	}
-	return ScoreConfig{ID: uuid.NewString(), Name: name, ValueType: valueType}, true, nil
+	return ScoreConfig{ID: uuid.NewString(), Name: name, ValueType: valueType, AppliesTo: in.appliesTo()}, true, nil
 }
 
 // add plans the creation of a new field.
@@ -348,6 +381,6 @@ func (p *fieldPlanner) add(f ScoreConfig) {
 	p.index.byID[f.ID], p.index.byName[f.Name] = f, f
 	p.created = append(p.created, InsertScoreConfigParams{
 		ID: f.ID, TenantID: p.env.TenantID, ProjectID: p.env.ProjectID, Name: f.Name, ValueType: f.ValueType,
-		Position: p.now.NextPosition + wire.Int32(len(p.created)), Annotatable: false, CreatedBy: &p.options.CreatedBy,
+		AppliesTo: f.AppliesTo, Position: p.now.NextPosition + wire.Int32(len(p.created)), Annotatable: false, CreatedBy: &p.options.CreatedBy,
 	})
 }

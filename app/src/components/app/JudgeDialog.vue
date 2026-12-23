@@ -41,7 +41,12 @@ const fields = useQuery(
 );
 const options = computed(() =>
   (fields.data.value ?? [])
-    .filter((f) => f.archivedAt === null && f.valueType !== "text")
+    .filter(
+      (f) =>
+        f.archivedAt === null &&
+        f.valueType !== "text" &&
+        f.appliesTo === "answer",
+    )
     .map((f) => ({
       value: f.id,
       label: `${f.name} (${VALUE_TYPE_LABELS[f.valueType]})`,
