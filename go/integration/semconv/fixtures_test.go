@@ -113,7 +113,7 @@ func fixtureCases() []fixtureCase {
 		},
 		{
 			name: "F10 Google ADK agent with a tool", file: "google-adk__google-adk-2.17.1__agent-tool",
-			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"fe0b0e1197439a77"}, agent: "qa_agent", conversation: "session-1", backend: "google-adk",
+			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"68b6bc3725918061"}, agent: "qa_agent", conversation: "session-1", backend: "google-adk",
 			tool: "get_capital", callID: "call_fake_1", turnAdapter: "otel-genai", toolAdapter: "otel-genai",
 		},
 		{

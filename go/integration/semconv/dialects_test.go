@@ -53,7 +53,8 @@ func TestDialects(t *testing.T) {
 	t.Run("Vercel AI SDK telemetry: gives the model, the tokens once and the tool call of a generateText with a tool", f.vercelGenerateText)
 	t.Run("Vercel AI SDK telemetry: drops the prompt, the answer and the tool arguments of an ai.* span before the ledger", f.vercelContent)
 	t.Run("Langfuse observations: names a tool and an agent by the span name, only for those observation types", f.langfuseNames)
-	t.Run("OTel GenAI workflow invocation: names the turn of an invoke_workflow root by its workflow name", f.workflowName)
+	t.Run("OTel GenAI workflow invocation: the turn is the invoke_agent child, named by its agent name, never by the workflow name", f.workflowName)
+	t.Run("OTel GenAI workflow invocation without an agent span: no agent turn", f.workflowOnly)
 	t.Run("agent nodes below a chain span of an agent turn: is one turn, an agent span another agent contains in time is no turn of its own", f.agentNodes)
 	t.Run("a child agent span whose interval contains its parent agent: is a sub-agent, one turn on the root agent, for the labels and the SQL readers", f.lateChild)
 	t.Run("conversation counts by agent: count only the conversations where the agent is a turn, not a sub-agent", f.mixedAgentCounts)
@@ -249,7 +250,25 @@ func (f *dialectSuite) workflowName(t *testing.T) {
 			"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "inner_agent",
 		}},
 	}, "adk-app")
-	harness.Equal(t, "agent", agentName(t, f.readTurn(t, read)), "support_bot")
+	got := f.readTurn(t, read)
+	harness.Equal(t, "agent", agentName(t, got), "inner_agent")
+	harness.Equal(t, "agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{"inner_agent"})
+}
+
+func (f *dialectSuite) workflowOnly(t *testing.T) {
+	read := harness.IngestTrace(t, f.s, "dialect-workflow-only", "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c6", []harness.SpanSpec{
+		{ID: root, Name: "invoke_workflow support_bot", Scope: "adk", From: 0, To: 3000, Attrs: map[string]any{
+			"gen_ai.operation.name": "invoke_workflow", "gen_ai.workflow.name": "support_bot",
+		}},
+		{ID: span(1), Parent: root, Name: "chat gpt-4o", Scope: "adk", From: 100, To: 2900, Attrs: map[string]any{
+			"gen_ai.operation.name": "chat", "gen_ai.request.model": "gpt-4o",
+		}},
+	}, "adk-app")
+	// The workflow is no agent: the usual fallback turn has no agent and the environment lists none.
+	if got := f.readTurn(t, read); got.Agent != nil {
+		t.Errorf("the turn of a workflow-only trace has agent %v, want none", got.Agent)
+	}
+	harness.Equal(t, "agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{})
 }
 
 func (f *dialectSuite) agentNodes(t *testing.T) {
