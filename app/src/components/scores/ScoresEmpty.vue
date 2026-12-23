@@ -3,7 +3,8 @@
 import { RouterLink } from "vue-router";
 import CodeBlock from "@/components/views/CodeBlock.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
-import { environmentKeysPath, environmentPath, projectPath } from "@/lib/nav";
+import { evalsSettingsPath } from "@/lib/evals";
+import { environmentKeysPath, environmentPath } from "@/lib/nav";
 
 const props = defineProps<{
   projectId: string;
@@ -85,7 +86,7 @@ const LINK =
           }}
         </p>
         <RouterLink
-          :to="projectPath(projectId, 'settings/evals')"
+          :to="evalsSettingsPath(projectId)"
           :class="LINK"
           data-testid="evals-empty-fields"
           >{{

@@ -22,6 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { ApiError, errorMessage, errorStatus } from "@/lib/errors";
+import { evalsSettingsPath } from "@/lib/evals";
 import {
   formatCount,
   isLive,
@@ -30,7 +31,6 @@ import {
   sentBy,
 } from "@/lib/judges";
 import { MODEL_PROVIDER_LABELS } from "@/lib/model-connections";
-import { projectPath } from "@/lib/nav";
 import {
   createEvaluatorRunMutation,
   getProjectOptions,
@@ -393,7 +393,9 @@ const connectionOptions = computed(() =>
     label: `${c.name} (${MODEL_PROVIDER_LABELS[c.provider]})`,
   })),
 );
-const settings = computed(() => projectPath(props.projectId, "settings/evals"));
+const settings = computed(() =>
+  evalsSettingsPath(props.projectId, "model-connections"),
+);
 </script>
 
 <template>

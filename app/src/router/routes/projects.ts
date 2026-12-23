@@ -18,7 +18,8 @@ export const projectRoutes: RouteRecordRaw[] = [
     meta: { layout: "default" },
   },
   {
-    path: "/projects/:id/settings/evals",
+    // One page with a tab per address; without one it opens the annotation fields.
+    path: "/projects/:id/settings/evals/:tab(judge-prompts|model-connections)?",
     component: () => import("@/pages/ProjectEvalsSettingsPage.vue"),
     meta: { layout: "default" },
   },
