@@ -5,8 +5,12 @@ import { getChat } from "@/generated/api/sdk.gen";
 import type { AnalyticsChatBody } from "@/generated/api/types.gen";
 
 /** What a chat is of: exactly one of the three. */
-export type ChatSource =
-  { conversationRef: string } | { turnRef: string } | { traceId: string };
+export type ChatSource = (
+  { conversationRef: string } | { turnRef: string } | { traceId: string }
+) & {
+  /** Only the scores of the person reading: for who has not finished annotating. Part of the cache key. */
+  ownScores?: boolean;
+};
 
 /** Turns per page of a chat. */
 const PAGE = 20;
