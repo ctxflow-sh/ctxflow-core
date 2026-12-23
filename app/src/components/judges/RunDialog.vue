@@ -546,6 +546,8 @@ const settings = computed(() =>
             v-model="model"
             :project-id="projectId"
             :connection-id="connection.id"
+            :base-url="connection.baseUrl"
+            :key-last4="connection.keyLast4"
           />
         </div>
 

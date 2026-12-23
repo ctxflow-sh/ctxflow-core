@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The model of a judge run: a combobox over the models that the provider of the connection lists, asked when the field
- * shows and not stored. A name that is not listed can be written, because some servers do not list every model.
+ * shows and kept by the browser for some minutes. A name that is not listed can be written, because some servers do not list every model.
  */
 import { useQuery } from "@tanstack/vue-query";
 import { ChevronDown } from "@lucide/vue";
@@ -19,33 +19,53 @@ import { computed, useId } from "vue";
 import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { errorMessage, errorStatus } from "@/lib/errors";
 import { formatCount } from "@/lib/judges";
 import { modelTestMessage } from "@/lib/model-connections";
 import { cn } from "@/lib/utils";
-import { listLlmConnectionModelsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import { listLlmConnectionModels } from "@/generated/api/sdk.gen";
 
 /** The most options drawn at once; typing narrows the rest. */
 const SHOWN = 100;
 
-const props = defineProps<{ projectId: string; connectionId: string }>();
+/** How long a list that was read stays good: opening the dialog again does not call the provider. */
+const FRESH_MS = 5 * 60_000;
+
+const props = defineProps<{
+  projectId: string;
+  connectionId: string;
+  /** The address and the end of the key: a change of either reads the list again. */
+  baseUrl: string;
+  keyLast4: string;
+}>();
 const model = defineModel<string>({ required: true });
 
 const id = useId();
 const noteId = `${id}-note`;
 
 const list = useQuery(
-  computed(() => ({
-    ...listLlmConnectionModelsOptions({
-      path: {
-        projectId: props.projectId,
-        connectionId: props.connectionId,
-      },
-    }),
-    gcTime: 0,
-    staleTime: Infinity,
-    retry: false,
-  })),
+  computed(() => {
+    const path = {
+      projectId: props.projectId,
+      connectionId: props.connectionId,
+    };
+    return {
+      queryKey: ["llm-connection-models", path, props.baseUrl, props.keyLast4],
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        (await listLlmConnectionModels({ path, signal, throwOnError: true }))
+          .data,
+      // A failed read is not kept: the next opening tries again.
+      staleTime: (query: { state: { data?: { failure: string | null } } }) =>
+        query.state.data?.failure ? 0 : FRESH_MS,
+      gcTime: FRESH_MS,
+      retry: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    };
+  }),
 );
+/** The daily limit of reads is used up: asking again does not help. */
+const limited = computed(() => errorStatus(list.error.value) === 429);
 const models = computed(() => list.data.value?.models ?? []);
 const typed = computed(() => model.value.trim());
 const listed = computed(() => models.value.some((m) => m.id === typed.value));
@@ -68,8 +88,12 @@ const note = computed(() => {
   const failure = list.data.value?.failure;
   if (failure)
     return `${modelTestMessage(failure)} You can still write the name.`;
-  if (list.isError.value)
-    return "Could not read the models. You can still write the name.";
+  if (list.isError.value) {
+    const why = limited.value
+      ? errorMessage(list.error.value, "Daily limit reached.")
+      : "Could not read the models.";
+    return `${why} You can still write the name.`;
+  }
   if (models.value.length === 0)
     return "The provider lists no model. Write the name.";
   const count = `${formatCount(models.value.length)} ${models.value.length === 1 ? "model" : "models"}`;
@@ -77,6 +101,12 @@ const note = computed(() => {
     ? `The list is cut at ${count}. Write the name if it is missing.`
     : `${count} listed. Another name can be written.`;
 });
+
+/** The button leaves while the list is read, so the focus goes to the field first. */
+function readAgain(): void {
+  document.getElementById(id)?.focus();
+  void list.refetch();
+}
 
 const option =
   "cursor-default rounded-sm px-2 py-1.5 text-sm select-none [overflow-wrap:anywhere] data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground";
@@ -163,12 +193,12 @@ const option =
       {{ note }}
     </p>
     <Button
-      v-if="failed && !list.isFetching.value"
+      v-if="failed && !limited && !list.isFetching.value"
       type="button"
       variant="outline"
       size="sm"
       data-testid="judge-run-model-retry"
-      @click="list.refetch()"
+      @click="readAgain"
       >Read the list again</Button
     >
   </div>

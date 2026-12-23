@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
+	"unicode"
 )
 
 // The bounds of a list of models.
@@ -28,11 +30,18 @@ type Model struct {
 	Name string
 }
 
-// modelPage is one page of GET /models. A list that is not paged has only data.
+// modelPage is one page of GET /models. A list that is not paged has only data. The paging fields are read as they
+// come, so that a server that writes them in another way still passes the connection test.
 type modelPage struct {
 	Data    []json.RawMessage `json:"data"`
-	HasMore bool              `json:"has_more"`
-	LastID  string            `json:"last_id"`
+	HasMore json.RawMessage   `json:"has_more"`
+	LastID  json.RawMessage   `json:"last_id"`
+}
+
+// more reports whether the page says that another one follows.
+func (p modelPage) more() bool {
+	value := string(p.HasMore)
+	return value == "true" || value == "1"
 }
 
 // listedModel is one entry of a page: Anthropic names it with display_name, some compatible servers with name.
@@ -43,7 +52,8 @@ type listedModel struct {
 }
 
 // Models returns the models the provider lists, in its order. truncated says that the provider has more than were
-// read. The deadline is the one of ctx, for all pages together, or five minutes when it has none.
+// read, also because a later page failed. The deadline is the one of ctx, for all pages together, or five minutes when
+// it has none.
 func (c *Client) Models(ctx context.Context) (models []Model, truncated bool, err error) {
 	ctx, cancel := withDeadline(ctx)
 	defer cancel()
@@ -52,12 +62,12 @@ func (c *Client) Models(ctx context.Context) (models []Model, truncated bool, er
 	for range maxModelPages {
 		page, err := c.modelPage(ctx, c.modelsQuery(cursor))
 		if err != nil {
-			return nil, false, err
+			return list.afterFailure(err)
 		}
 		if !list.add(page.Data) {
 			return list.models, true, nil
 		}
-		if !page.HasMore {
+		if !page.more() {
 			return list.models, false, nil
 		}
 		next := page.cursor()
@@ -73,6 +83,15 @@ func (c *Client) Models(ctx context.Context) (models []Model, truncated bool, er
 type modelList struct {
 	models []Model
 	seen   map[string]bool
+}
+
+// afterFailure is the answer when a page could not be read: the models read before it, as a list that was cut, or err
+// when there is none or the caller gave up.
+func (l *modelList) afterFailure(err error) ([]Model, bool, error) {
+	if len(l.models) == 0 || errors.Is(err, context.Canceled) {
+		return nil, false, err
+	}
+	return l.models, true, nil
 }
 
 // add takes the models of a page; false when the list is full and one had to be left out.
@@ -111,8 +130,15 @@ func (c *Client) modelsQuery(cursor string) string {
 
 // cursor is what names the next page: last_id, or else the identifier of the last entry.
 func (p modelPage) cursor() string {
-	if p.LastID != "" || len(p.Data) == 0 {
-		return p.LastID
+	var text string
+	var number json.Number
+	switch {
+	case json.Unmarshal(p.LastID, &text) == nil && text != "":
+		return text
+	case json.Unmarshal(p.LastID, &number) == nil && number != "":
+		return number.String()
+	case len(p.Data) == 0:
+		return ""
 	}
 	last, _ := parseModel(p.Data[len(p.Data)-1])
 	return last.ID
@@ -123,17 +149,22 @@ func parseModel(raw json.RawMessage) (Model, bool) {
 	var entry listedModel
 	// A field of an unexpected type is left empty; the other fields are still read.
 	_ = json.Unmarshal(raw, &entry)
-	if entry.ID == "" || len(entry.ID) > maxModelText {
+	if !usable(entry.ID) {
 		return Model{}, false
 	}
 	name := entry.DisplayName
 	if name == "" {
 		name = entry.Name
 	}
-	if name == entry.ID || len(name) > maxModelText {
+	if name == entry.ID || !usable(name) {
 		name = ""
 	}
 	return Model{ID: entry.ID, Name: name}, true
+}
+
+// usable reports whether an identifier or a name can be shown: not blank, not too long, with no control character.
+func usable(text string) bool {
+	return strings.TrimSpace(text) != "" && len(text) <= maxModelText && !strings.ContainsFunc(text, unicode.IsControl)
 }
 
 // modelPage reads one page of the list of models.

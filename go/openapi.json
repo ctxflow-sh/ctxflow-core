@@ -46391,7 +46391,7 @@
     },
     "/projects/{projectId}/llm-connections/{connectionId}/models": {
       "get": {
-        "description": "The models the provider lists, asked now. A failed read is a 200 with `failure`. Those who can launch a run.",
+        "description": "The models the provider lists, asked now. A failed read is a 200 with `failure`; 429 `RATE_LIMITED` at `model_lists.per_day`. Those who can launch a run.",
         "operationId": "listLlmConnectionModels",
         "parameters": [
           {

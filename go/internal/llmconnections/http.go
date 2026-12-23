@@ -220,8 +220,8 @@ func answerModels(list ModelList, err error) (*modelsOutput, error) {
 // registerModels declares the list of models of a connection, for those who can launch a judge run.
 func registerModels(a *api.API, s *Service) {
 	api.Register(a, operation("listLlmConnectionModels", http.MethodGet, connectionPathT+"/models", "Models of a connection",
-		"The models the provider lists, asked now. A failed read is a 200 with `failure`. Those who can launch a run.",
-		apierr.NotFound),
+		"The models the provider lists, asked now. A failed read is a 200 with `failure`; 429 `RATE_LIMITED` at "+
+			"`model_lists.per_day`. Those who can launch a run.", apierr.NotFound, apierr.RateLimited),
 		guard.Can("evaluator", "run"), func(ctx context.Context, t guard.Tenant, in *connectionPath) (*modelsOutput, error) {
 			return answerModels(s.Models(ctx, tenant.From(t), in.ProjectID, in.ConnectionID))
 		})
