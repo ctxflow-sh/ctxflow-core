@@ -82,7 +82,7 @@ func checkAttributes(where string, list []KeyValue, counter *attributeCounter, t
 func keptAttributes(where string, list []KeyValue, counter *attributeCounter, tally *Tally, content *[]rawText, location string, position int) (trimmed, error) {
 	var split []KeyValue
 	result, err := trimList(where, list, tally, func(kept []KeyValue) ([]KeyValue, error) {
-		parts, err := splitContent(kept, counter)
+		parts, err := splitContent(kept, counter, location == LocationSpan)
 		if err != nil {
 			return nil, err
 		}

@@ -103,10 +103,10 @@ func ContentKindFrom(keys []string, from int) Kind {
 	return kind
 }
 
-// metadataSpaces are the content patterns (Drop) that a compat identifier may sit under: a metadata space the client
-// fills with ids and labels, not with content. Reviewed by hand: an identifier under any other Drop pattern fails
+// metadataSpaces are the content patterns (drop or filter) that a compat identifier may sit under: a metadata space the client
+// fills with ids and labels, not with content. Reviewed by hand: an identifier under any other content pattern fails
 // Validate, so a new compat row cannot bypass a Drop.
-var metadataSpaces = []string{"ai.telemetry.metadata."}
+var metadataSpaces = []string{"ai.telemetry.metadata.", "traceloop.association.properties."}
 
 // derived is what the compatibility table gives to the content gate and to the end-user lookup.
 type derived struct {
@@ -131,8 +131,8 @@ var derive = sync.OnceValue(func() derived {
 	d.exceptions = map[string]bool{}
 	for _, source := range slices.Concat(endUser, conversation) {
 		normalized := NormalizeKey(source)
-		if ContentKindFrom([]string{normalized}, 0) == Drop && !slices.ContainsFunc(metadataSpaces, func(p string) bool { return strings.HasPrefix(normalized, p) }) {
-			d.err = fmt.Errorf("semconv: compat source %q is an identifier under a content (drop) pattern outside the reviewed metadata spaces", source)
+		if ContentKindFrom([]string{normalized}, 0) != None && !slices.ContainsFunc(metadataSpaces, func(p string) bool { return strings.HasPrefix(normalized, p) }) {
+			d.err = fmt.Errorf("semconv: compat source %q is an identifier under a content pattern (drop or filter) outside the reviewed metadata spaces", source)
 			return d
 		}
 		d.exceptions[source] = true
