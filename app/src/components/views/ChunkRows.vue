@@ -1,21 +1,28 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="Row extends ChunkRow">
 /**
  * One row per chunk delivered to the model: `# · document · chunk N · version · score · source mark`.
  * A record a tool read is a row of the same shape named `<source> · <id>`, with no chunk number
  * and no index row (a record has no index).
  * The reason sentence, the served → now line, the evidence ids and the chunk id live in the
  * expandable detail. An unknown source state is a quiet icon in the row; the detail says why.
+ * A list of discarded rows is muted and marked with an icon: they were not delivered.
  */
 
-import { ref, watch, nextTick, useId } from "vue";
-import { ArrowRight, ChevronRight } from "@lucide/vue";
+import { watch, nextTick, useId } from "vue";
+import { ArrowRight, ChevronRight, CircleMinus } from "@lucide/vue";
 import { DECLARED_SOURCE_HASH, DECLARED_SOURCE_ID } from "#shared/agent-read";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
-import { inChain, sourceMoved, type ChunkRow } from "@/lib/turn-view";
+import {
+  inChain,
+  itemKeyOf,
+  sourceMoved,
+  type ChunkRow,
+} from "@/lib/turn-view";
 import TextBlock from "@/components/views/TextBlock.vue";
+import { useToggleSet } from "@/composables/useToggleSet";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
 import {
   formatDateTime,
@@ -27,44 +34,53 @@ import { declaredVersion } from "#shared/version-key";
 import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
 
 const props = defineProps<{
-  rows: ChunkRow[];
+  rows: Row[];
   /** Ref of a row open on load (deep link from an issue). */
   defaultOpen?: string | null;
-  /** Text of each chunk by rank, shown in the detail; absent where text is not shown. */
-  texts?: TextsOf<Map<number, TextValue>>;
-  /** The call this list belongs to can be walked back: rows offer "Show chain". */
-  chainable?: boolean;
+  /** Texts by rank of the call of a row, shown in the detail; absent where text is not shown. */
+  textsOf: (row: Row) => TextsOf<Map<number, TextValue>> | undefined;
+  /** Whether the call of a row can be walked back: the row offers "Show chain". */
+  chainable: (row: Row) => boolean;
+  /** The rows of this list were left out by a step. */
+  discarded?: boolean;
 }>();
-const emit = defineEmits<{ chain: [rank: number] }>();
+const emit = defineEmits<{ chain: [row: Row] }>();
+
+/** The texts of the call of a chunk row, as a list of none or one; a record shows no text. */
+function chunkTextsOf(r: Row): TextsOf<Map<number, TextValue>>[] {
+  const texts = r.kind === "chunk" ? props.textsOf(r) : undefined;
+  return texts ? [texts] : [];
+}
 
 /** Text of a chunk: undefined while loading, null when it failed, else its value (or "not received"). */
-function textOf(r: ChunkRow): TextValue | null | undefined {
-  const values = props.texts?.values;
+function textOf(r: Row): TextValue | null | undefined {
+  const values = props.textsOf(r)?.values;
   if (values === undefined || values === null) return values;
   return values.get(r.item.rank) ?? NOT_RECEIVED;
 }
 
-const open = ref(new Set<string>(props.defaultOpen ? [props.defaultOpen] : []));
-function toggle(ref: string): void {
-  const next = new Set(open.value);
-  if (next.has(ref)) next.delete(ref);
-  else next.add(ref);
-  open.value = next;
-}
+const keyOf = (r: Row): string => itemKeyOf(r.item);
+/** The keys of the rows that a deep link names. */
+const keysOf = (ref: string | null | undefined): string[] =>
+  props.rows.filter((r) => r.item.ref === ref).map(keyOf);
+
+const { open, toggle } = useToggleSet(keysOf(props.defaultOpen));
 
 /** Unique per list: the same ref can appear in two retrievals of one turn. */
 const uid = useId();
-const detailId = (ref: string): string => `chunk-detail-${uid}-${ref}`;
+const detailId = (key: string): string => `chunk-detail-${uid}-${key}`;
 
 watch(
   () => props.defaultOpen,
   async (ref) => {
-    if (!ref || !props.rows.some((r) => r.item.ref === ref)) return;
-    open.value = new Set(open.value).add(ref);
+    const keys = keysOf(ref);
+    const [first] = keys;
+    if (first === undefined) return;
+    open.value = new Set([...open.value, ...keys]);
 
     await nextTick();
     document
-      .getElementById(detailId(ref))
+      .getElementById(detailId(first))
       ?.scrollIntoView({ block: "nearest" });
   },
   { immediate: true },
@@ -73,32 +89,49 @@ watch(
 
 <template>
   <ol
-    class="divide-y divide-border border-y border-border"
+    :class="[
+      'divide-y divide-border border-border',
+      discarded ? 'border-b' : 'border-y',
+    ]"
     data-testid="chunk-rows"
   >
     <li
       v-for="r in rows"
-      :key="r.item.ref"
+      :key="keyOf(r)"
       data-testid="chunk-row"
       :data-kind="r.kind"
       :data-ref="r.item.ref"
       :data-state="r.item.lineage.sourceState"
+      :data-delivery="r.item.delivery.state"
     >
       <button
         type="button"
         class="grid w-full grid-cols-[1.25rem_minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-1.5 px-3.5 py-2 text-left outline-none hover:bg-accent/30 focus-visible:bg-accent/40 sm:grid-cols-[1.25rem_minmax(0,1fr)_7.5rem_minmax(0,12.5rem)_1rem]"
-        :aria-expanded="open.has(r.item.ref)"
-        :aria-controls="detailId(r.item.ref)"
+        :aria-expanded="open.has(keyOf(r))"
+        :aria-controls="detailId(keyOf(r))"
         data-testid="chunk-toggle"
-        @click="toggle(r.item.ref)"
+        @click="toggle(keyOf(r))"
       >
         <span class="text-sm text-muted-foreground tabular-nums">{{
           r.item.rank
         }}</span>
         <span
-          class="min-w-0 truncate"
+          :class="[
+            'min-w-0',
+            discarded && r.item.delivery.state === 'delivered'
+              ? 'break-words'
+              : 'truncate',
+            discarded ? 'text-muted-foreground' : '',
+          ]"
           :title="r.item.declaredSource?.[DECLARED_SOURCE_ID] ?? undefined"
         >
+          <template v-if="discarded && r.item.delivery.state === 'discarded'">
+            <CircleMinus
+              class="mr-1.5 inline size-3.5 align-[-2px]"
+              aria-hidden="true"
+              data-testid="chunk-not-delivered"
+            /><span class="sr-only">Not delivered: </span>
+          </template>
           <span data-testid="chunk-document">{{ r.document }}</span>
           <template v-if="r.ordinal">
             <span class="text-sm text-muted-foreground" aria-hidden="true">
@@ -116,6 +149,11 @@ watch(
             :title="r.versionRaw ?? undefined"
             data-testid="chunk-version"
             >{{ r.version }}</span
+          >
+          <span
+            v-if="discarded && r.item.delivery.state === 'delivered'"
+            class="ml-1.5 text-sm text-foreground"
+            >· still delivered, from another result</span
           >
         </span>
         <span
@@ -163,20 +201,21 @@ watch(
         <ChevronRight
           :class="[
             'col-start-3 row-start-1 size-4 text-muted-foreground transition-transform sm:col-start-auto sm:row-start-auto',
-            open.has(r.item.ref) ? 'rotate-90' : '',
+            open.has(keyOf(r)) ? 'rotate-90' : '',
           ]"
           aria-hidden="true"
         />
       </button>
 
       <div
-        v-if="open.has(r.item.ref)"
-        :id="detailId(r.item.ref)"
+        v-if="open.has(keyOf(r))"
+        :id="detailId(keyOf(r))"
         class="flex flex-col gap-2 border-t border-dashed border-border bg-muted/30 px-3 py-3 text-sm sm:pr-4 sm:pl-12"
         data-testid="chunk-detail"
       >
         <TextBlock
-          v-if="texts && r.kind === 'chunk'"
+          v-for="(texts, i) in chunkTextsOf(r)"
+          :key="i"
           label="Chunk text"
           :value="textOf(r)"
           :store-text="texts.settings.storeText"
@@ -332,7 +371,7 @@ watch(
             </dd>
           </div>
         </dl>
-        <p v-if="chainable" class="text-xs" data-testid="chunk-chain">
+        <p v-if="chainable(r)" class="text-xs" data-testid="chunk-chain">
           <span class="mr-1.5 text-muted-foreground">Chain</span>
           <span
             v-if="!inChain(r.item)"
@@ -349,7 +388,7 @@ watch(
             type="button"
             class="rounded-sm text-sm text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
             data-testid="chunk-chain-open"
-            @click="emit('chain', r.item.rank)"
+            @click="emit('chain', r)"
           >
             Show chain →
           </button>

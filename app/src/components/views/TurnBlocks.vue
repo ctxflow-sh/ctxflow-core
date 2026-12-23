@@ -39,6 +39,8 @@ import { stoppedSignals } from "@/lib/signals";
 import {
   callRows,
   callSpanRef,
+  chipCalls,
+  itemRows,
   lowNoRetrieval,
   summaryOf,
 } from "@/lib/turn-view";
@@ -161,8 +163,8 @@ function queryString(v: unknown): string | null {
 /** Visible name of the item of the lineage panel, until the graph names it. */
 const itemName = computed(() => {
   const picked = selection.item.value;
-  if (picked === null) return "the item";
-  const row = calls.value
+  if (picked === null || turn.value === null) return "the item";
+  const row = itemRows(turn.value, calls.value)
     .filter((r) => callSpanRef(r) === picked.call)
     .flatMap((r) => r.chunks)
     .find((x) => x.item.rank === picked.rank);
@@ -301,7 +303,7 @@ const itemName = computed(() => {
         </header>
         <TurnReadChips
           class="mt-2 border-t"
-          :calls="calls"
+          :calls="chipCalls(turn, calls)"
           @item="selection.pickItem"
           @span="selection.pickSpan"
         />

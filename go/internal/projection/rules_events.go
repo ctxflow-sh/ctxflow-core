@@ -13,7 +13,7 @@ import (
 // projectionVersion is the version of the code that writes `span` from the ledger: the compatibility table, the
 // canonical step and the unpacker. Bump it when any of them changes what a span row holds. Chains already written
 // carry this tag, so keep the value unless the rows change.
-const projectionVersion = "3"
+const projectionVersion = "4"
 
 // ProjectionTag is `span_rebuild_cursor.projection_tag` of the running code. A chain written with another tag needs a
 // full re-projection, which the rebuild does. It also changes with the content of the semconv the core was synced

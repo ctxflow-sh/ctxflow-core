@@ -204,6 +204,20 @@ func timestampOf(nano string) (string, bool) {
 	return time.Unix(seconds.Int64(), 0).UTC().Format("2006-01-02T15:04:05") + "." + fmt.Sprintf("%06d", rest.Int64()) + "Z", true
 }
 
+// strictTime is an RFC 3339 attribute with an explicit offset and an existing date, as UTC text with microseconds; nil
+// when it is absent or anything else.
+func strictTime(a *Attributes, key string) *string {
+	value, err := observedTime(a, key)
+	if err != nil || value == nil {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, *value)
+	if err != nil || t.UTC().Year() < 1 || t.UTC().Year() > 9999 {
+		return nil
+	}
+	return new(t.UTC().Format("2006-01-02T15:04:05.000000Z"))
+}
+
 // duration is the time between two nanosecond timestamps in milliseconds. Absent when either is not a number or is
 // zero, the end is before the start, or the difference is not a safe integer.
 func duration(start, end string) (float64, bool) {

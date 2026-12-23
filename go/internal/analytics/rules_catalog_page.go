@@ -9,7 +9,7 @@ import (
 // CatalogCounts are the counters shared by the documents and the chunks of the catalog. A chunk counts once per turn,
 // however many tool calls returned it in that turn.
 type CatalogCounts struct {
-	// Retrieved is the distinct (turn, item) pairs: how many times the agent was handed the item.
+	// Retrieved is the distinct (turn, item) pairs: how many times the agent retrieved the item.
 	Retrieved int `json:"retrieved"`
 	// Turns is the distinct turns that retrieved it.
 	Turns int `json:"turns"`
@@ -38,6 +38,11 @@ type CatalogChunk struct {
 	CatalogCounts
 	ItemRef string `json:"itemRef"`
 	Kind    string `json:"kind"`
+	// FilteredOut is, of the turns Retrieved counts, those in which a selection step declared that it received the chunk
+	// and did not pass it on; only steps that report what they received are covered.
+	FilteredOut int `json:"filteredOut" doc:"Of the turns that retrieved counts, those in which a reranker, filter or decision step received the chunk and did not pass it on. Retrieved counts the turns in which a search or a step gave the chunk, and a discard counts only in those turns, so this is never more than retrieved. Steps that do not report what they received do not count."`
+	// FilteredMostlyBy is the name of the step that did it in most turns, ties by name; nil when none did.
+	FilteredMostlyBy *string `json:"filteredMostlyBy" nullable:"true" doc:"The step that filtered the chunk out in most turns, ties by name; null when it was never filtered out. A step with no selection name takes the name the turn view shows: its tool name, else its span name."`
 }
 
 // CatalogCoverage is how many retrievals declared no source, over all of them.
@@ -57,6 +62,21 @@ type CatalogDocumentsPage struct {
 type CatalogChunksPage struct {
 	Items      []CatalogChunk
 	NextCursor *string
+}
+
+// addFiltered sets on each chunk of a page in how many turns a selection step left it out.
+func addFiltered(items []CatalogChunk, filtered map[string]filteredChunk) {
+	for i := range items {
+		if f, ok := filtered[items[i].ItemRef]; ok {
+			items[i].FilteredOut, items[i].FilteredMostlyBy = f.Turns, &f.MostlyBy
+		}
+	}
+}
+
+// filteredChunk is in how many turns selection steps left one chunk out and the step that did it in most of them.
+type filteredChunk struct {
+	Turns    int
+	MostlyBy string
 }
 
 // countCursor is the position of a count-sorted page: the count and the hash key of the last row, and the highest

@@ -22,7 +22,7 @@ need AS MATERIALIZED (SELECT DISTINCT chunk_id FROM w WHERE step_kind = 'upsert'
 ch AS (
   SELECT sp.seq, c.position AS pos, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
          coalesce(nullif(sp.service_name, ''), 'pipeline') AS index_name, c.chunk_id,
-         coalesce(sp.ended_at, sp.started_at, sp.received_at) AS observed_at, nullif(c.text_hash, '') AS text_hash,
+         coalesce(greatest(sp.ended_at - interval '1 millisecond', sp.started_at), sp.received_at) AS observed_at, nullif(c.text_hash, '') AS text_hash,
          nullif(sp.step_source_id, '') AS own_source, nullif(sp.step_version_label, '') AS own_version,
          nullif(sp.step_version_hash, '') AS own_hash, sp.step_id_mode AS id_mode,
          nullif(sp.step_chunker_version, '') AS own_chunker
@@ -36,6 +36,8 @@ raw AS (SELECT * FROM w UNION ALL SELECT * FROM ch),
 keyed AS (
   -- One text per chunk row: the time (microseconds) and seq of the latest chunk span at or before it, the length of each
   -- key, then the keys (safe for any text). The window is by event time only, so a chunk span at the same time counts.
+  -- A chunk span counts from a millisecond before its end, never before its start: a client may take starts in whole
+  -- milliseconds and add finer durations, so the write that followed it can seem to end first.
   SELECT r.*, max(CASE WHEN r.step_kind = 'chunk'
                        THEN lpad((extract(epoch FROM r.observed_at) * 1000000)::bigint::text, 20, '0')
                             || lpad(r.seq::text, 20, '0')
@@ -148,7 +150,7 @@ items AS (
          d.declared, (extract(epoch FROM c.started_at) * 1000000)::float8 AS t,
          c.started_at AS started_at, c.id
   FROM newest c JOIN span_document d ON d.span_id = c.id
-  WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
+  WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id AND NOT d.dropped
   ORDER BY c.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' IS NULL), c.id)
 SELECT jsonb_build_object(
   'trace_id', items.trace_id, 'item_ref', items.item_ref, 'kind', items.kind, 'verifiable', items.verifiable,
@@ -200,6 +202,6 @@ FROM (
   SELECT DISTINCT ON (s.trace_id, d.item_ref) s.trace_id, d.item_ref, d.kind, d.verifiable, d.declared, s.started_at
   FROM tools s
   JOIN span_document d ON d.span_id = s.id
-  WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
+  WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id AND NOT d.dropped
   ORDER BY s.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' IS NULL), s.id
   LIMIT @row_limit::bigint) x;

@@ -142,7 +142,14 @@ type ItemLineageBody struct {
 	EvidenceIDs        []int64                        `json:"evidenceIds"`
 }
 
-// ContextItemBody is an item a tool call returned.
+// DeliveryBody says whether an item came out at the end of the turn.
+type DeliveryBody struct {
+	State string `json:"state" enum:"delivered,discarded" doc:"delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt. Known limits: a branch keeps its items as delivered when the step that merges it receives nothing only that branch supplies; two reranks run one after the other on searches that had both ended are read as a series; a load by id of the same items between a rerank and a later step leaves the rerank output of them delivered; and a step whose parent is a search, started within 1 ms of the end of that search, is read as nested in it."`
+	By    string `json:"by,omitempty" doc:"Span id of the last selection step that received a discarded item; it is one of selections."`
+	Basis string `json:"basis,omitempty" enum:"declared,inferred" doc:"Whether that step declared what it received, or it was inferred from what it kept."`
+}
+
+// ContextItemBody is an item a tool call returned, or a selection step left out.
 type ContextItemBody struct {
 	Rank           int                        `json:"rank"`
 	Kind           string                     `json:"kind"`
@@ -154,6 +161,24 @@ type ContextItemBody struct {
 	Version        api.Nullable[VersionFacts] `json:"version"`
 	SourceTitle    *string                    `json:"sourceTitle" nullable:"true"`
 	Lineage        ItemLineageBody            `json:"lineage"`
+	Delivery       DeliveryBody               `json:"delivery"`
+}
+
+// SelectionBody is one selection step (a rerank or a select) of a turn.
+type SelectionBody struct {
+	ID                     string            `json:"id" doc:"Span id of the step."`
+	Span                   trace.SpanLink    `json:"span"`
+	Name                   string            `json:"name"`
+	Kind                   string            `json:"kind" enum:"rerank,select"`
+	Reason                 *string           `json:"reason" nullable:"true"`
+	Status                 *string           `json:"status" nullable:"true"`
+	Basis                  string            `json:"basis" enum:"declared,inferred,unknown" doc:"How what the step received is known. declared: it said it. inferred: worked out from what it kept, for at least one earlier output. unknown: it failed, did not say what it kept, or did not say what it received and no earlier output shares an item with what it kept; it leaves nothing out. An item in the discarded list of a step can still be delivered through another output."`
+	Received               *int32            `json:"received" nullable:"true" doc:"Distinct items the step said it received."`
+	Kept                   int               `json:"kept" doc:"Distinct items the step passed on; they are the context items of its tool call."`
+	Discarded              []ContextItemBody `json:"discarded" doc:"Items the step received and did not pass on. A discarded entry of a step can still be delivered through another output: its delivery says so."`
+	DiscardedTruncated     bool              `json:"discardedTruncated"`
+	UnsureOrigins          []string          `json:"unsureOrigins" doc:"Span ids of earlier outputs that an inferred step is not known to have received: they share no item with what it kept, or other later outputs explain the ones they share."`
+	UnsureOriginsTruncated bool              `json:"unsureOriginsTruncated"`
 }
 
 // ToolCallBody is a tool call of the turn on the wire.
@@ -229,7 +254,13 @@ type TurnDetailBody struct {
 	// Scores are the current scores of the trace of the turn, newest first.
 	Scores []scoring.ScoreBody `json:"scores" nullable:"false"`
 	// ScoresTruncated is true when the trace has more scores than the ones listed.
-	ScoresTruncated bool `json:"scoresTruncated"`
+	ScoresTruncated    bool              `json:"scoresTruncated"`
+	Selections         []SelectionBody   `json:"selections" doc:"The selection steps of the turn, in the order in which they are applied: a step comes after the ones whose output it could receive, so of two nested steps the inner one is first. Start times alone do not give this order."`
+	Delivered          []ContextItemBody `json:"delivered" doc:"The delivered items of a turn with selection steps, each once, under its ref (the id, when another item of the turn gives it for the same text), in the order of the output that last passed them on; at most 200. Each is described as the last retrieval or read that returned it did, else as the step that passed it on did. The items of a failed step are neither counted nor listed, whatever their delivery says in its own context items; neither is an item with no id and no text hash, which cannot be identified. Empty when the turn has no selection steps: every context item is delivered then."`
+	DeliveredTruncated bool              `json:"deliveredTruncated"`
+	RetrievedItems     int               `json:"retrievedItems" doc:"Distinct items that any retrieval, read or selection step of the turn held: returned, received or passed on. A failed step adds none. An item with no id and no text hash cannot be identified and is not counted."`
+	DeliveredItems     int               `json:"deliveredItems" doc:"How many of retrievedItems are delivered: an output of the turn passed them on and they were not left out afterwards. With selection steps, the length of delivered when it is not truncated."`
+	RetrievedComplete  bool              `json:"retrievedComplete" doc:"False when there may have been more items than retrievedItems counts: a selection step of the turn does not say what it kept, or nothing says all it received (its basis is unknown), or an inferred step passed on an item that no earlier output returned. A failed step does not make it false, and neither does an item that cannot be identified."`
 }
 
 func stepBodyOf(s StepSummary) StepSummaryBody {
@@ -268,17 +299,22 @@ func lineageBodyOf(l ItemLineage) ItemLineageBody {
 	}
 }
 
-func toolCallBodyOf(c ToolCallView) ToolCallBody {
-	items := make([]ContextItemBody, len(c.ContextItems))
-	for i, it := range c.ContextItems {
+func contextItemBodies(views []ContextItemView) []ContextItemBody {
+	items := make([]ContextItemBody, len(views))
+	for i, it := range views {
 		items[i] = ContextItemBody{
 			Rank: it.Rank, Kind: it.Kind, Ref: it.Ref, Score: it.Score, DeclaredSource: it.DeclaredSource, HasContentHash: it.HasContentHash,
 			ChunkOrdinal: it.ChunkOrdinal, Version: nullableOf(it.Version), SourceTitle: it.SourceTitle, Lineage: lineageBodyOf(it.Lineage),
+			Delivery: DeliveryBody{State: it.Delivery.State, By: it.Delivery.By, Basis: it.Delivery.Basis},
 		}
 	}
+	return items
+}
+
+func toolCallBodyOf(c ToolCallView) ToolCallBody {
 	return ToolCallBody{
 		ID: c.ID, SpanRef: c.SpanRef, Span: c.Span, ToolName: c.ToolName, Side: c.Side, Kind: c.Kind, Tool: c.Tool, Status: c.Status,
-		PairID: c.PairID, CallKey: c.CallKey, Remote: c.Remote, StartedAt: c.StartedAt, EndedAt: c.EndedAt, ContextItems: items,
+		PairID: c.PairID, CallKey: c.CallKey, Remote: c.Remote, StartedAt: c.StartedAt, EndedAt: c.EndedAt, ContextItems: contextItemBodies(c.ContextItems),
 		ContextItemsTruncated: c.ContextItemsTruncated, ServerName: c.ServerName, Access: c.Access,
 		DeclaredOperation: c.DeclaredOperation, DeclaredMismatch: c.DeclaredMismatch, Activity: activityBodyOf(c.Activity),
 	}
@@ -298,7 +334,16 @@ func turnDetailBody(d TurnDetail) TurnDetailBody {
 		Closed: d.Closed, ToolCalls: make([]ToolCallBody, len(d.ToolCalls)), OutsideTool: activityBodyOf(d.OutsideTool),
 		ProtocolCalls:  ProtocolCallsBody{Count: d.ProtocolCalls.Count, Methods: d.ProtocolCalls.Methods, Operations: d.ProtocolCalls.Operations},
 		ModelTransport: d.ModelTransport, Omissions: make([]OmissionBody, len(d.Omissions)), UnavailableOmission: d.Unavailable,
+		Selections: make([]SelectionBody, len(d.Selections)), RetrievedItems: d.RetrievedItems, DeliveredItems: d.DeliveredItems,
+		Delivered: contextItemBodies(d.Delivered.Shown), DeliveredTruncated: d.Delivered.Truncated, RetrievedComplete: d.RetrievedComplete,
 		Scores: d.Scores.Items, ScoresTruncated: d.Scores.Truncated,
+	}
+	for i, s := range d.Selections {
+		out.Selections[i] = SelectionBody{
+			ID: s.ID, Span: s.Span, Name: s.Name, Kind: s.Kind, Reason: s.Reason, Status: s.Status, Basis: s.Basis, Received: s.Received,
+			Kept: s.Kept, Discarded: contextItemBodies(s.Discarded.Shown), DiscardedTruncated: s.Discarded.Truncated,
+			UnsureOrigins: s.UnsureOrigins.Shown, UnsureOriginsTruncated: s.UnsureOrigins.Truncated,
+		}
 	}
 	for i, c := range d.ToolCalls {
 		out.ToolCalls[i] = toolCallBodyOf(c)

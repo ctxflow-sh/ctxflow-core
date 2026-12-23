@@ -148,6 +148,7 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("getRecordDetail", env+"/data/record", true, readArgs(ids.RecordEnv, "source", "crm", "id", "c1")),
 		get("getRecordsRead", env+"/data/records", true, ranged(readArgs(ids.RecordEnv))),
 		get("listRecordVersions", env+"/data/record-versions", false, ranged(readArgs(ids.RecordEnv))),
+		get("getSelectionSteps", env+"/data/selections", true, ranged(readArgs(ids.Env))),
 		get("getSourceFreshness", env+"/data/sources", true, ranged(readArgs(ids.Env))),
 		get("listActionCalls", env+"/actions/calls", true, ranged(readArgs(ids.ActionEnv))),
 		get("listToolStats", env+"/actions/tools", true, ranged(readArgs(ids.ActionEnv))),

@@ -59,6 +59,7 @@ func detailSpanOf(r DetailSpansRow) DetailSpan {
 		AppSystem: r.AppSystem, AppServer: r.AppServer, AppStatusCode: r.AppStatusCode, AppStatus: r.AppStatus,
 		AppDeclaredOp: r.AppDeclaredOp, AppAccess: r.AppAccess, AppAccessBasis: r.AppAccessBasis, AppProtocolCall: r.AppProtocolCall,
 		ObsKind: r.ObsKind, ObsDataSource: r.ObsDataSource,
+		SelectionName: r.SelectionName, SelectionReason: r.SelectionReason, SelectionReceived: r.SelectionReceived,
 	}
 }
 
@@ -90,6 +91,64 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 			CallSpanID: spanID, Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
 			TextHash: r.TextHash, Declared: declared, Verifiable: r.Verifiable, Identified: r.Identified,
 		})
+	}
+	return out, nil
+}
+
+// loadItemKeys is what the delivery rule reads of every item row of these spans, by span id and rank.
+func loadItemKeys(ctx context.Context, tx db.TenantTx, env db.Environment, spans []*DetailSpan) (map[string][]deliveryRow, error) {
+	out := map[string][]deliveryRow{}
+	if len(spans) == 0 {
+		return out, nil
+	}
+	byRow := make(map[int64]string, len(spans))
+	ids := make([]int64, 0, len(spans))
+	for _, s := range spans {
+		byRow[s.ID] = s.SpanID
+		ids = append(ids, s.ID)
+	}
+	rows, err := New(db.Q(tx)).ItemKeys(ctx, ItemKeysParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("item keys: %w", err)
+	}
+	for _, r := range rows {
+		spanID := byRow[r.SpanID]
+		out[spanID] = append(out[spanID], deliveryRow{
+			Key: itemKey{Kind: r.Kind, Ref: r.ItemRef}, Rank: int(r.Rank), TextHash: r.TextHash, Dropped: r.Dropped,
+		})
+	}
+	return out, nil
+}
+
+// itemPosition is one item row: its span row id and its rank.
+type itemPosition struct {
+	SpanRowID int64
+	Rank      int
+}
+
+// loadItemsAt is the item rows at these positions.
+func loadItemsAt(ctx context.Context, tx db.TenantTx, env db.Environment, at []itemPosition) (map[itemPosition]ItemRow, error) {
+	out := map[itemPosition]ItemRow{}
+	if len(at) == 0 {
+		return out, nil
+	}
+	ids, ranks := make([]int64, len(at)), make([]int32, len(at))
+	for i, p := range at {
+		ids[i], ranks[i] = p.SpanRowID, wire.Int32(p.Rank)
+	}
+	rows, err := New(db.Q(tx)).ItemsAt(ctx, ItemsAtParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: ids, Ranks: ranks,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("items at: %w", err)
+	}
+	for _, r := range rows {
+		out[itemPosition{r.SpanID, int(r.Rank)}] = ItemRow{
+			Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
+			TextHash: r.TextHash, Declared: declaredOf(r.Declared), Verifiable: r.Verifiable, Identified: r.Identified,
+		}
 	}
 	return out, nil
 }

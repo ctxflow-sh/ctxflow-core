@@ -50,6 +50,10 @@ type structure struct {
 	serviceName *string
 	// isModelCall says the span is a model call (`ctxflow.llm.operation`): not a call it makes.
 	isModelCall bool
+	// name is the span name.
+	name string
+	// lostAttributes says the span arrived without some of its attributes.
+	lostAttributes bool
 }
 
 const (

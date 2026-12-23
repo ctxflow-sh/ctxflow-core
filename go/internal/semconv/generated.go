@@ -1,7 +1,7 @@
 package semconv
 
 // Attribute names and enum values of the ctxflow semantic conventions that the span projection reads. Taken from the semantic
-// conventions at semconv 0.7.0.
+// conventions at semconv 0.7.1a0.
 
 // Attribute keys.
 const (
@@ -67,8 +67,15 @@ const (
 	RetrievalItemMetadata   = "ctxflow.retrieval.item_metadata"
 	RetrievalItemScores     = "ctxflow.retrieval.item_scores"
 	RetrievalItemVerifiable = "ctxflow.retrieval.item_verifiable"
+	SelectionInputHashes    = "ctxflow.selection.input_hashes"
+	SelectionInputIDs       = "ctxflow.selection.input_ids"
+	SelectionInputMetadata  = "ctxflow.selection.input_metadata"
+	SelectionInputScores    = "ctxflow.selection.input_scores"
+	SelectionName           = "ctxflow.selection.name"
+	SelectionReason         = "ctxflow.selection.reason"
 	SourceHash              = "ctxflow.source_hash"
 	SourceID                = "ctxflow.source_id"
+	SourceModifiedAt        = "ctxflow.source_modified_at"
 	SourceTitle             = "ctxflow.source_title"
 	SourceVersion           = "ctxflow.source_version"
 	StepAttempt             = "ctxflow.step.attempt"
@@ -109,4 +116,5 @@ const (
 	ToolKindTool                = "tool"
 	ToolKindRetrieval           = "retrieval"
 	ToolKindRerank              = "rerank"
+	ToolKindSelect              = "select"
 )

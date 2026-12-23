@@ -406,6 +406,49 @@
     }
    },
    {
+    "source": "reranker.input_documents.{i}.document.id",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RERANKER"
+     }
+    ],
+    "target": "ctxflow.selection.input_ids"
+   },
+   {
+    "source": "ctxflow_core.hash.reranker.input_documents.{i}.document.content",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RERANKER"
+     }
+    ],
+    "target": "ctxflow.selection.input_hashes"
+   },
+   {
+    "source": "reranker.input_documents.{i}.document.score",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RERANKER"
+     }
+    ],
+    "target": "ctxflow.selection.input_scores"
+   },
+   {
+    "source": "reranker.input_documents.{i}.document.metadata",
+    "when": [
+     {
+      "key": "openinference.span.kind",
+      "equals": "RERANKER"
+     }
+    ],
+    "target": "ctxflow.selection.input_metadata",
+    "transform": {
+     "kind": "json_text"
+    }
+   },
+   {
     "source": "scope.name",
     "from": "scope",
     "when": [

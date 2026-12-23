@@ -66,6 +66,18 @@ func (t TenantTx) SetLocal(ctx context.Context, settings ...Setting) error {
 	return nil
 }
 
+// Current is the value that the setting of s has now in the transaction, to put it back after a read that changes it.
+func (t TenantTx) Current(ctx context.Context, s Setting) (Setting, error) {
+	if t.s.done.Load() {
+		return Setting{}, ErrClosed
+	}
+	var value string
+	if err := t.s.tx.QueryRow(ctx, "select current_setting($1)", s.name).Scan(&value); err != nil {
+		return Setting{}, fmt.Errorf("db: read setting: %w", err)
+	}
+	return setting(s.name, value), nil
+}
+
 // JITOn is whether the JIT is on for the transaction, to put it back after a read that turns it off.
 func (t TenantTx) JITOn(ctx context.Context) (bool, error) {
 	if t.s.done.Load() {

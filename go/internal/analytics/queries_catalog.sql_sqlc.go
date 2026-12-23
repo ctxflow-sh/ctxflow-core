@@ -30,7 +30,7 @@ ci as materialized (
     and s.tool_kind is not null and s.received_at >= e.floor_at
     and s.received_at >= coalesce($5::timestamptz, '-infinity') and s.received_at < coalesce($6::timestamptz, 'infinity')
   join span_document d on d.span_id = s.id and d.tenant_id = $2 and d.project_id = $3
-    and d.environment_id = e.id and d.kind = 'chunk' and d.id <= coalesce($7::bigint, 9223372036854775807)
+    and d.environment_id = e.id and d.kind = 'chunk' and not d.dropped and d.id <= coalesce($7::bigint, 9223372036854775807)
     and coalesce(nullif(d.declared ->> 'ctxflow.source_id', ''), '') = $8::text),
 g as (
   select item_ref, min(kind) as kind, md5(item_ref) as key_hash,
@@ -152,7 +152,7 @@ ci as materialized (
     and s.tool_kind is not null and s.received_at >= e.floor_at
     and s.received_at >= coalesce($5::timestamptz, '-infinity') and s.received_at < coalesce($6::timestamptz, 'infinity')
   join span_document d on d.span_id = s.id and d.tenant_id = $2 and d.project_id = $3
-    and d.environment_id = e.id and d.kind = 'chunk' and d.id <= coalesce($7::bigint, 9223372036854775807)
+    and d.environment_id = e.id and d.kind = 'chunk' and not d.dropped and d.id <= coalesce($7::bigint, 9223372036854775807)
   where $8::text is null or d.declared ->> 'ctxflow.source_id' = $8::text),
 pg as (
   select source_key, max(retrieved_at) as last_retrieved_at, max(document_id) as as_of from ci group by source_key),
@@ -258,6 +258,142 @@ func (q *Queries) CatalogDocuments(ctx context.Context, arg CatalogDocumentsPara
 			&i.Versions,
 			&i.VersionsCount,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const catalogFiltered = `-- name: CatalogFiltered :many
+with envs as (
+  select e.id,
+    coalesce($1::timestamptz,
+      case when e.ledger_retention_days is null then 'epoch'::timestamptz
+      else date_trunc('day', now() at time zone 'UTC' - make_interval(days => e.ledger_retention_days)) at time zone 'UTC' end) as floor_at
+  from environment e
+  where e.tenant_id = $2 and e.project_id = $3
+    and (e.id = $4::text or ($4::text is null and e.deleted_at is null))),
+ret as materialized (
+  select s.environment_id, s.trace_id, e.floor_at, d.item_ref, d.text_hash, coalesce(d.declared ->> 'ctxflow.source_id', '') as source
+  from envs e
+  join span_document d on d.tenant_id = $2 and d.project_id = $3 and d.environment_id = e.id
+    and d.item_ref = any($5::text[]) and d.kind = 'chunk' and not d.dropped
+    and d.id <= coalesce($6::bigint, 9223372036854775807)
+  join span s on s.id = d.span_id and s.tenant_id = $2 and s.project_id = $3 and s.environment_id = e.id
+    and s.tool_kind is not null and s.received_at >= e.floor_at
+    and s.received_at >= coalesce($7::timestamptz, '-infinity') and s.received_at < coalesce($8::timestamptz, 'infinity')),
+calls as materialized (
+  select c.id, t.environment_id, t.trace_id, c.span_id, c.tool_kind, c.step, c.at, c.failed,
+    bool_or(coalesce(c.tool_kind in ('rerank', 'select'), false)) over (partition by t.environment_id, t.trace_id) as stepped
+  from (select distinct environment_id, trace_id, floor_at from ret where source = $9::text) t
+  cross join lateral (
+    select distinct on (s.span_id) s.id, s.span_id, s.tool_kind, coalesce(s.started_at, s.ended_at) as at,
+      coalesce(s.tool_status, s.status) = 'error' as failed,
+      coalesce(nullif(s.selection_name, ''), nullif(s.tool_name, ''), s.name) as step
+    from span s
+    where s.tenant_id = $2 and s.project_id = $3 and s.environment_id = t.environment_id
+      and s.trace_id = t.trace_id and s.received_at >= t.floor_at
+    order by s.span_id, s.seq desc nulls last) c
+  where c.tool_kind is not null),
+items as materialized (
+  select c.environment_id, c.trace_id, c.id as call_id, c.span_id, c.at, c.step,
+    coalesce(c.tool_kind in ('rerank', 'select'), false) as is_step,
+    coalesce(c.tool_kind in ('rerank', 'select') and c.failed, false) as failed_step, d.rank, d.item_ref, d.text_hash, d.dropped,
+    coalesce(d.declared ->> 'ctxflow.source_id', '') as source
+  from calls c
+  join span_document d on d.span_id = c.id and d.tenant_id = $2 and d.project_id = $3
+    and d.environment_id = c.environment_id and d.kind = 'chunk'
+  where c.stepped),
+facts as (
+  select environment_id, trace_id, call_id, span_id, at, rank, step, is_step, item_ref, text_hash, dropped, source,
+    false as retrieval, failed_step or item_ref = 'hash:' || text_hash as no_id
+  from items
+  union all
+  select environment_id, trace_id, null, null, null, null, null, false, item_ref, text_hash, false, source, true, true from ret),
+named as (
+  select f.environment_id, f.trace_id, f.call_id, f.span_id, f.at, f.rank, f.step, f.is_step, f.item_ref, f.text_hash, f.dropped, f.source, f.retrieval, f.no_id,
+    case when f.item_ref = 'hash:' || f.text_hash
+      then coalesce(first_value(case when not f.no_id then f.item_ref end) over (partition by f.environment_id, f.trace_id, f.text_hash
+        order by f.no_id, f.at, f.span_id, f.rank), f.item_ref)
+      else f.item_ref end as ref
+  from facts f),
+marked as (
+  select n.environment_id, n.trace_id, n.ref, n.step, n.source,
+    n.is_step and bool_and(n.dropped) over (partition by n.call_id, n.ref) as left_out,
+    array_agg(n.source) filter (where n.retrieval) over turn_item as sources,
+    array_agg(n.item_ref) filter (where n.retrieval and n.source = $9::text) over turn_item as chunks
+  from named n
+  window turn_item as (partition by n.environment_id, n.trace_id, n.ref)),
+hits as materialized (
+  select c.item_ref, m.step, m.environment_id, m.trace_id
+  from marked m
+  cross join lateral unnest(m.chunks) c(item_ref)
+  where m.left_out and (m.source in ('', $9::text) or m.source <> all(m.sources))),
+by_step as (
+  select item_ref, step, count(distinct (environment_id, trace_id)) as turns from hits group by 1, 2),
+mostly as (
+  select distinct on (item_ref) item_ref, step from by_step order by item_ref, turns desc, step),
+total as (
+  select item_ref, count(distinct (environment_id, trace_id)) as turns from hits group by 1)
+select t.item_ref::text as item_ref, t.turns::int as filtered_out, m.step::text as filtered_mostly_by
+from total t join mostly m using (item_ref)
+`
+
+type CatalogFilteredParams struct {
+	EnvFloor      *time.Time
+	TenantID      string
+	ProjectID     string
+	EnvironmentID *string
+	ItemRefs      []string
+	AsOf          *int64
+	FromAt        *time.Time
+	ToAt          *time.Time
+	Source        string
+}
+
+type CatalogFilteredRow struct {
+	ItemRef          string
+	FilteredOut      int32
+	FilteredMostlyBy string
+}
+
+// For the chunks `item_refs` of one page of CatalogChunks: of the turns each one counts in `retrieved` (the same
+// document `source`, environments, window, retention floor and `as_of`), in how many at least one selection step
+// declared that it received the chunk and did not pass it on, and the name of the step that did it in most of them,
+// ties by name. A turn is the trace of an environment, as in `retrieved`. Never more than `retrieved`.
+// The document is the one the turn retrieved the chunk from. A discard that declares another document the turn also
+// retrieved the chunk from counts for that one only; one that declares none, or one the turn did not retrieve it from,
+// counts for every document the turn retrieved it from. The steps of a turn count whenever they were received.
+// A step's items match as in the turn view (rules_delivery.go): an item known only by the hash of its text is the first
+// item of the turn with that hash and an id (a failed step gives none), and a step leaves out what none of its own rows
+// passed on.
+// Narrow first: the rows of the page's chunks (span_document_item_idx), then the spans of the turns they are in. The
+// matching inside a turn is done with window functions over one set: the planner cannot size these sets, and a join
+// between them becomes a nested loop over all of them.
+func (q *Queries) CatalogFiltered(ctx context.Context, arg CatalogFilteredParams) ([]CatalogFilteredRow, error) {
+	rows, err := q.db.Query(ctx, catalogFiltered,
+		arg.EnvFloor,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ItemRefs,
+		arg.AsOf,
+		arg.FromAt,
+		arg.ToAt,
+		arg.Source,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CatalogFilteredRow
+	for rows.Next() {
+		var i CatalogFilteredRow
+		if err := rows.Scan(&i.ItemRef, &i.FilteredOut, &i.FilteredMostlyBy); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -47,33 +47,6 @@ func documentSignals(present map[Signal]bool, hasDocument, hasRecord bool) map[S
 	return out
 }
 
-const (
-	observerNotRead = "Computed from the polls of an observer, which no instrumentation sends today: the figure is not read from the spans."
-	pipelineLag     = "Not measured from the pipeline: it reads a source when it runs, not when the source changed, so a lag would only show the run time. Never approximated."
-)
-
-// lagFigure is the lag figure of the signals present: it needs index writes and source reads and is never measured from spans.
-func lagFigure(present map[Signal]bool, pipeline bool) Figure[LagStats] {
-	if noIndex := missingWhy([]Signal{SignalIndexWrites}, present); noIndex != nil {
-		if both := missingWhy([]Signal{SignalIndexWrites, SignalSourceReads}, present); both != nil {
-			return na[LagStats](*both)
-		}
-		return na[LagStats](*noIndex)
-	}
-	if noSource := missingWhy([]Signal{SignalSourceReads}, present); noSource != nil {
-		return na[LagStats](*noSource)
-	}
-	if pipeline {
-		return unavailable[LagStats](pipelineLag, nil, nil)
-	}
-	return unavailable[LagStats](observerNotRead, &contentHashUnlock, signalGuidePath(SignalSourceReads))
-}
-
-// idStabilityFigure is the ID stability: it needs the history of each chunk of an observer, which is not read from the spans.
-func idStabilityFigure() Figure[[]IDStabilityRow] {
-	return unavailable[[]IDStabilityRow](observerNotRead, &contentHashUnlock, signalGuidePath(SignalIndexWrites))
-}
-
 // coverageSection is the declared-source coverage per index and in total.
 func coverageSection(rows []coverageRow) CoverageSection {
 	indexes := make([]IndexCoverage, len(rows))
@@ -162,11 +135,13 @@ func versionKey(version, hash *string) *string {
 	return nil
 }
 
-// deliveredBuckets are the buckets of chunks per turn, in display order, with their inclusive bounds (max < 0: open).
-var deliveredBuckets = []struct {
+type deliveredBucket struct {
 	label    string
 	min, max int
-}{{"0", 0, 0}, {"1", 1, 1}, {"2-3", 2, 3}, {"4-6", 4, 6}, {"7+", 7, -1}}
+}
+
+// deliveredBuckets are the buckets of chunks per turn, in display order, with their inclusive bounds (max < 0: open).
+var deliveredBuckets = []deliveredBucket{{"0", 0, 0}, {"1", 1, 1}, {"2-3", 2, 3}, {"4-6", 4, 6}, {"7+", 7, -1}}
 
 // deliveredContent is the figure of the context delivered view.
 func deliveredContent(t deliveredTotals, docs []deliveredDoc) DeliveredContent {

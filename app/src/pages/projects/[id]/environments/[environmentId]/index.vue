@@ -52,7 +52,10 @@ import {
   getEnvironmentHealthOptions,
   listLedgerEventsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
-import type { AnalyticsRatio as Ratio } from "@/generated/api/types.gen";
+import type {
+  AnalyticsFigureBodyIndexLagBody,
+  AnalyticsRatio as Ratio,
+} from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Health · ${env.environmentName.value} · ctxflow`);
@@ -210,12 +213,25 @@ function whyOf(f: Figure<unknown>, empty: string): SecondaryStat["why"] {
     : null;
 }
 
+/** The (i) of the index lag: it shows the lag from the source change, never the pipeline time. */
+function indexLagWhy(f: AnalyticsFigureBodyIndexLagBody): SecondaryStat["why"] {
+  if (f.value === null) return whyOf(f, "");
+  const { fromChange } = f.value;
+  if (fromChange.value !== null && fromChange.value.medianSeconds === null)
+    return {
+      text: "No lag could be measured from a source change in this range.",
+      unlockedBy: null,
+      docsPath: null,
+    };
+  return whyOf(fromChange, "");
+}
+
 const secondary = computed((): SecondaryStat[] => {
   const h = health.value;
   if (!h) return [];
   const delivered = h.contextDelivered.value;
   const failedRetrievals = h.failedRetrievals.value;
-  const lag = h.indexLag.value;
+  const lag = h.indexLag.value?.fromChange.value;
   return [
     {
       id: "turns",
@@ -238,7 +254,7 @@ const secondary = computed((): SecondaryStat[] => {
       tone: (failedRetrievals?.numerator ?? 0) > 0 ? "failed" : "neutral",
       why: whyOf(
         h.failedRetrievals,
-        "No generic retrieval or rerank calls were seen in this range",
+        "No retrieval, rerank or select calls outside a tool call in this range",
       ),
     },
     {
@@ -256,18 +272,11 @@ const secondary = computed((): SecondaryStat[] => {
       value:
         lag?.medianSeconds == null
           ? "not measured"
-          : formatSeconds(lag.medianSeconds),
+          : `median ${formatSeconds(lag.medianSeconds)}`,
       to: env.pathOf("index-health"),
       spark: null,
       tone: "neutral",
-      why:
-        lag?.medianSeconds == null && h.indexLag.status !== "unavailable"
-          ? {
-              text: "No source change reached the index in this range: the lag is measured from the pipeline's source reads to its index writes.",
-              unlockedBy: null,
-              docsPath: null,
-            }
-          : whyOf(h.indexLag, ""),
+      why: indexLagWhy(h.indexLag),
     },
     {
       id: "data-received",
