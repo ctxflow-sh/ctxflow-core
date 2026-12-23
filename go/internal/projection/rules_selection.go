@@ -2,6 +2,7 @@ package projection
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -76,7 +77,7 @@ func selectionOf(a *Attributes, spanID, kind, status string, kept []documentRow)
 	if !said || !allReceived(a, kept, received) {
 		return c, kept
 	}
-	c.SelectionReceived = countOf(received)
+	c.SelectionReceived = new(wire.Int32(len(received)))
 	if status == "error" || !keptIsSaid(a, kind) {
 		return c, kept
 	}
@@ -113,13 +114,4 @@ func allReceived(a *Attributes, kept, received []documentRow) bool {
 		}
 	}
 	return true
-}
-
-// countOf is the number of items as the integer column holds it.
-func countOf(items []documentRow) *int32 {
-	var n int32
-	for range items {
-		n++
-	}
-	return &n
 }

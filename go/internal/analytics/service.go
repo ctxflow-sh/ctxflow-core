@@ -279,8 +279,10 @@ func deliveredIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Rang
 	if err != nil {
 		return out, err
 	}
-	if m := missing([]Signal{SignalRetrievalIDs}, present); len(m) > 0 {
-		out.Result = unavailable[DeliveredContent](missingSignalsReason(m), new(missingSignalsUnlockedBy(m)), firstGuidePath(m))
+	needs := []Signal{SignalRetrievalIDs}
+	if why := unavailableWithout(needs, present); why != nil {
+		why.docsPath = firstGuidePath(needs)
+		out.Result = na[DeliveredContent](*why)
 		return out, nil
 	}
 	totals, docs, err := loadDelivered(ctx, tx, env, r.From, r.To)
