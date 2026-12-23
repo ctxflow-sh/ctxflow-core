@@ -9,6 +9,13 @@ const (
 	TypeText   = "text"   // free text
 )
 
+// The targets a field applies to: one answer (a trace, or a part of it) or a whole conversation. A field keeps its
+// target for good.
+const (
+	AppliesAnswer       = "answer"
+	AppliesConversation = "conversation"
+)
+
 // maxNameLength is the longest field name, in characters.
 const maxNameLength = 80
 
@@ -21,9 +28,10 @@ const (
 )
 
 // defaultFields are the fields every new project starts with, in the order they are listed.
-var defaultFields = []struct{ name, valueType, description string }{
-	{"rating", TypeLike, "Was the answer good?"},
-	{"correctness", TypeNumber, "Is the answer true?"},
-	{"groundedness", TypeNumber, "Does the context support the answer?"},
-	{"notes", TypeText, "Anything the team should know"},
+var defaultFields = []struct{ name, valueType, appliesTo, description string }{
+	{"rating", TypeLike, AppliesAnswer, "Was the answer good?"},
+	{"correctness", TypeNumber, AppliesAnswer, "Is the answer true?"},
+	{"groundedness", TypeNumber, AppliesAnswer, "Does the context support the answer?"},
+	{"notes", TypeText, AppliesAnswer, "Anything the team should know"},
+	{"resolved", TypeLike, AppliesConversation, "Did the conversation solve what the user asked for?"},
 }

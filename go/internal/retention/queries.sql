@@ -98,14 +98,31 @@ SELECT count(*)::bigint AS deleted FROM deleted;
 
 -- name: DeleteSpanBatch :one
 -- Deletes one batch of the span rows of the ledger events at or below the cut (the child tables go with their span).
+-- conversations is the refs of the conversations those rows were of.
 WITH deleted AS (
     DELETE FROM span d WHERE d.id IN (
         SELECT t.id FROM span t
         WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id AND t.seq <= @up_to::bigint
         LIMIT @batch::int)
-    RETURNING 1
+    RETURNING d.conversation_ref
 )
-SELECT count(*)::bigint AS deleted FROM deleted;
+SELECT count(*)::bigint AS deleted,
+       coalesce(array_agg(DISTINCT conversation_ref) FILTER (WHERE conversation_ref IS NOT NULL), '{}')::text[] AS conversations
+FROM deleted;
+
+-- name: DeleteEndedConversationScores :execrows
+-- Of the conversations given, deletes the scores of the ones with no span left. A conversation that a pending erasure
+-- recorded stays: its other turns are only hidden, and the request decides.
+DELETE FROM score s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.conversation_ref = ANY(@conversations::text[])
+  AND NOT EXISTS (SELECT 1 FROM span p
+                   WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
+                     AND p.environment_id = @environment_id AND p.conversation_ref = s.conversation_ref)
+  AND NOT EXISTS (SELECT 1 FROM end_user_erasure o
+                   WHERE o.tenant_id = @tenant_id AND o.project_id = @project_id AND o.status = 'pending'
+                     AND o.counts -> 'conversations' @> jsonb_build_array(
+                       jsonb_build_object('environment_id', s.environment_id, 'ref', s.conversation_ref)));
 
 -- name: LockRetention :one
 -- The retention of the environment, held until the transaction ends: it cannot be changed while scores are deleted by
@@ -151,13 +168,24 @@ ORDER BY s.id
 LIMIT @batch::int;
 
 -- name: DeleteOrphanScores :execrows
--- Of the scores of one page, the ones whose trace has no ledger event: it never arrived.
+-- Of the scores of one page, the ones whose trace has no ledger event (it never arrived) and the ones of a conversation
+-- with no span, unless a pending erasure recorded it.
 DELETE FROM score d
 WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
   AND d.id = ANY((@ids::text[])::uuid[])
-  AND NOT EXISTS (SELECT 1 FROM evidence_event e
-                   WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id
-                     AND e.environment_id = @environment_id AND e.trace_id = d.trace_id);
+  AND CASE WHEN d.trace_id IS NOT NULL THEN
+        NOT EXISTS (SELECT 1 FROM evidence_event e
+                     WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id
+                       AND e.environment_id = @environment_id AND e.trace_id = d.trace_id)
+      ELSE
+        NOT EXISTS (SELECT 1 FROM span p
+                     WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id
+                       AND p.environment_id = @environment_id AND p.conversation_ref = d.conversation_ref)
+        AND NOT EXISTS (SELECT 1 FROM end_user_erasure o
+                         WHERE o.tenant_id = @tenant_id AND o.project_id = @project_id AND o.status = 'pending'
+                           AND o.counts -> 'conversations' @> jsonb_build_array(
+                             jsonb_build_object('environment_id', d.environment_id, 'ref', d.conversation_ref)))
+      END;
 
 -- name: TrimLedger :one
 -- ctxflow_ledger_trim: deletes up to batch ledger events at or below the cut and stores the floor; returns how many.

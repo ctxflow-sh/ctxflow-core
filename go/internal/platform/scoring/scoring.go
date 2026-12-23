@@ -66,6 +66,8 @@ type Reader interface {
 	// MatchingTraces is the ids of the traces that hold a score of the filter, among the given ones when among is not
 	// nil. It reads at most limit scores (0: all); complete is false when there are more, and then no ids are given.
 	MatchingTraces(ctx context.Context, tx db.TenantTx, env db.Environment, f Filter, among []string, limit int) (ids []string, complete bool, err error)
+	// CheckFilter refuses a filter that no trace can pass by the kind of its field; MatchingTraces checks it too.
+	CheckFilter(ctx context.Context, tx db.TenantTx, env db.Environment, f Filter) error
 }
 
 // TraceTurn is what a list of scores says of the trace of a score.
@@ -78,8 +80,10 @@ type TraceTurn struct {
 
 // ScoreBody is one score.
 type ScoreBody struct {
-	ID      string `json:"id"`
-	TraceID string `json:"traceId"`
+	ID string `json:"id"`
+	// TraceID is null for the score of a conversation, ConversationRef for any other.
+	TraceID         *string `json:"traceId" nullable:"true"`
+	ConversationRef *string `json:"conversationRef" nullable:"true"`
 	// SpanID is null for a score of the whole trace.
 	SpanID *string `json:"spanId" nullable:"true"`
 	// ItemRef is null unless the score is of one item of the span.

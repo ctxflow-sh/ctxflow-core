@@ -2,6 +2,7 @@ package evals
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,7 +66,7 @@ func (s *Service) Write(ctx context.Context, tx db.TenantTx, env db.Environment,
 	if err != nil {
 		return Written{}, err
 	}
-	if err := p.err(); err != nil {
+	if err := p.err(slices.ContainsFunc(inputs, func(in ScoreInput) bool { return in.ConversationRef != "" })); err != nil {
 		return Written{}, err
 	}
 	written, commentDropped, err := p.store(ctx, tx, env, w.EvaluatorRunID, entries, all)
@@ -194,21 +195,36 @@ func mayDelete(c tenant.Context, s Score) bool {
 // deleteLocked removes the versions of a score under the lock of its writer; NOT_FOUND when a pending erasure hides the
 // trace or another request removed the score first.
 func deleteLocked(ctx context.Context, tx db.TenantTx, env db.Environment, s Score) (int64, error) {
-	if err := lockAdvisory(ctx, tx, writerLocks(env.EnvironmentID, s.Source, s.AuthorKey, []string{s.TraceID})); err != nil {
-		return 0, err
-	}
-	hidden, err := hiddenTraces(ctx, tx, env, []string{s.TraceID})
-	if err != nil {
+	target := targetOf(s)
+	if err := lockAdvisory(ctx, tx, writerLocks(env.EnvironmentID, s.Source, s.AuthorKey, []string{target.lockID()})); err != nil {
 		return 0, err
 	}
 	authors, err := hiddenAuthors(ctx, tx, env)
 	if err != nil {
 		return 0, err
 	}
-	gone := len(hidden) > 0 || authors.Hides(s.Source, s.AuthorKey)
+	hidden, err := hiddenTarget(ctx, tx, env, target, len(authors) > 0)
+	if err != nil {
+		return 0, err
+	}
+	gone := hidden || authors.Hides(s.Source, s.AuthorKey)
 	deleted, err := deleteVersions(ctx, tx, s)
 	if err == nil && (gone || deleted == 0) {
 		return 0, apierr.NewNotFound(scoreNotFoundMessage)
 	}
 	return deleted, err
+}
+
+// hiddenTarget reports whether a pending erasure hides the target: its trace, or the last turns of its conversation.
+func hiddenTarget(ctx context.Context, tx db.TenantTx, env db.Environment, t Target, erasurePending bool) (bool, error) {
+	if t.ConversationRef == "" {
+		hidden, err := hiddenTraces(ctx, tx, env, []string{t.TraceID})
+		return len(hidden) > 0, err
+	}
+	// With no pending erasure in the project nothing is hidden.
+	if !erasurePending {
+		return false, nil
+	}
+	visible, err := visibleRefs(ctx, tx, env, []string{t.ConversationRef})
+	return len(visible) == 0, err
 }

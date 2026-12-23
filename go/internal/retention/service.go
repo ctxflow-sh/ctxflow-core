@@ -191,10 +191,12 @@ func (s *Service) sweepTenantLedger(ctx context.Context, tenantID string, res *L
 func (s *Service) trimEnvironment(ctx context.Context, tenantID string, c cut, b, orphans *budget) (trimmed, scores int64, err error) {
 	for _, t := range []seqTable{tableSpanText, tableSpan} {
 		drained, err := s.drain(ctx, tenantID, c, b, seqBatch, func(ctx context.Context, tx db.TenantTx) (int64, error) {
-			return deleteSeqBatch(ctx, tx, tenantID, c, t, seqBatch)
+			n, deleted, err := deleteSeqBatch(ctx, tx, tenantID, c, t, seqBatch)
+			scores += deleted
+			return n, err
 		})
 		if err != nil || !drained {
-			return 0, 0, err
+			return 0, scores, err
 		}
 	}
 	drained, err := s.drain(ctx, tenantID, c, b, ledgerBatch, func(ctx context.Context, tx db.TenantTx) (int64, error) {

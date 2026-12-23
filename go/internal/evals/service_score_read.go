@@ -29,10 +29,12 @@ type ScoreWindow struct{ From, To time.Time }
 type ScoreQuery struct {
 	ScoreWindow
 	FieldID, TraceID, Source, Author string
-	MinValue, MaxValue               *float64
-	IncludeHistory                   bool
-	Cursor                           string
-	Limit                            int
+	// ConversationRef keeps the scores of one conversation; not with TraceID.
+	ConversationRef    string
+	MinValue, MaxValue *float64
+	IncludeHistory     bool
+	Cursor             string
+	Limit              int
 }
 
 // ScorePage is a page of scores, newest first, with the window it was read over (From is zero when it had none).
@@ -49,6 +51,9 @@ type pageRead struct {
 	beforeID string
 }
 
+// oneTarget reports that the query is of the scores of one trace or one conversation.
+func (q ScoreQuery) oneTarget() bool { return q.TraceID != "" || q.ConversationRef != "" }
+
 // filters identifies what a cursor was read with: the environment and every filter, but not the window.
 func (q ScoreQuery) filters(environmentID string) string {
 	bound := func(v *float64) string {
@@ -57,15 +62,18 @@ func (q ScoreQuery) filters(environmentID string) string {
 		}
 		return strconv.FormatFloat(*v, 'g', -1, 64)
 	}
-	return wire.StableRef("score-cursor", environmentID, q.TraceID, q.FieldID, q.Source, q.Author,
+	return wire.StableRef("score-cursor", environmentID, q.TraceID, q.ConversationRef, q.FieldID, q.Source, q.Author,
 		bound(q.MinValue), bound(q.MaxValue), strconv.FormatBool(q.IncludeHistory))
 }
 
-// resolve applies the defaults and the cursor. The window of one trace is not bounded.
+// resolve applies the defaults and the cursor. The window of one trace or conversation is not bounded.
 func (q ScoreQuery) resolve(environmentID string, now time.Time) (pageRead, error) {
 	var issues issueSet
-	if q.IncludeHistory && q.TraceID == "" {
-		issues.add("the history is read for one trace: give traceId", "includeHistory")
+	if q.IncludeHistory && !q.oneTarget() {
+		issues.add("the history is read for one target: give traceId or conversationRef", "includeHistory")
+	}
+	if q.TraceID != "" && q.ConversationRef != "" {
+		issues.add(oneTargetMessage, "conversationRef")
 	}
 	checkRef(&issues, q.FieldID, "fieldId")
 	checkRef(&issues, q.Author, "author")
@@ -84,19 +92,19 @@ func (q ScoreQuery) firstPage(now time.Time) (pageRead, error) {
 	if out.To.IsZero() {
 		out.To = now
 	}
-	if out.From.IsZero() && q.TraceID == "" {
+	if out.From.IsZero() && !q.oneTarget() {
 		out.From = out.To.Add(-trace.DefaultWindow)
 	}
 	out.beforeAt = out.To
 	return out, q.checkWindow(out.ScoreWindow)
 }
 
-// checkWindow refuses an empty window, and one of over 366 days for a read that is not of one trace.
+// checkWindow refuses an empty window, and one of over 366 days for a read that is not of one target.
 func (q ScoreQuery) checkWindow(w ScoreWindow) error {
 	var issues issueSet
 	if !w.From.Before(w.To) {
 		issues.add("`from` must be before `to`", "from")
-	} else if q.TraceID == "" && w.To.Sub(w.From) > trace.MaxWindow {
+	} else if !q.oneTarget() && w.To.Sub(w.From) > trace.MaxWindow {
 		issues.add("the window is at most 366 days", "to")
 	}
 	return issues.err()
@@ -180,8 +188,8 @@ func (s *Service) ListScores(ctx context.Context, c tenant.Context, projectID, e
 		if err := nameAuthors(ctx, r.tx, r.env.TenantID, out.Items); err != nil {
 			return err
 		}
-		// The read of one trace is shown beside that trace, which needs nothing more about it.
-		if q.TraceID != "" {
+		// The read of one target is shown beside it, which needs nothing more about it.
+		if q.oneTarget() {
 			return nil
 		}
 		return s.describeTraces(ctx, r, out.Items)
@@ -194,14 +202,22 @@ func (s *Service) describeTraces(ctx context.Context, r environmentRead, scores 
 	if s.turns == nil || len(scores) == 0 {
 		return nil
 	}
-	ids := slicesx.Map(scores, func(v ScoreView) string { return v.Score.TraceID })
+	var ids []string
+	for _, v := range scores {
+		if v.Score.TraceID != nil {
+			ids = append(ids, *v.Score.TraceID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
 	slices.Sort(ids)
 	turns, err := s.turns.TraceTurns(ctx, r.tx, r.env, slices.Compact(ids))
 	if err != nil {
 		return err
 	}
 	for i := range scores {
-		scores[i].Turn = turns[scores[i].Score.TraceID]
+		scores[i].Turn = turns[ptrx.Or(scores[i].Score.TraceID)]
 	}
 	return nil
 }
@@ -209,12 +225,15 @@ func (s *Service) describeTraces(ctx context.Context, r environmentRead, scores 
 // readKeys reads the keys of one row more than the page, newest first. Scores created before the ledger retention of
 // the environment are not read.
 func readKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRead) ([]pageKey, error) {
+	if q.ConversationRef != "" {
+		return readConversationKeys(ctx, r, q, page)
+	}
 	if q.TraceID == "" {
 		return currentScoreKeys(ctx, r.tx, ListCurrentScoreKeysParams{
 			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: r.env.RaiseToFloor(page.From),
 			BeforeAt: page.beforeAt, BeforeID: page.beforeID, ConfigID: ptrx.NilIfZero(q.FieldID),
 			Source: ptrx.NilIfZero(q.Source), Author: ptrx.NilIfZero(q.Author), MinValue: q.MinValue, MaxValue: q.MaxValue,
-			PageLimit: wire.Int32(q.Limit + 1), HiddenAuthors: r.hiddenAuthors,
+			PageLimit: wire.Int32(q.Limit + 1), HiddenAuthors: r.hiddenAuthors, ReceivedFrom: r.env.ReceivedFrom(),
 		})
 	}
 	hidden, err := hiddenTraces(ctx, r.tx, r.env, []string{q.TraceID})
@@ -227,6 +246,20 @@ func readKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRea
 	p.ConfigID, p.Source, p.Author = ptrx.NilIfZero(q.FieldID), ptrx.NilIfZero(q.Source), ptrx.NilIfZero(q.Author)
 	p.MinValue, p.MaxValue, p.HiddenAuthors = q.MinValue, q.MaxValue, r.hiddenAuthors
 	return traceScoreKeys(ctx, r.tx, p)
+}
+
+// readConversationKeys is readKeys for one conversation: its scores stay while it has a turn, however old they are.
+func readConversationKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRead) ([]pageKey, error) {
+	visible, err := visibleRefs(ctx, r.tx, r.env, []string{q.ConversationRef})
+	if err != nil || len(visible) == 0 {
+		return nil, err
+	}
+	p := ListConversationScoreKeysParams{ConversationRef: q.ConversationRef, History: q.IncludeHistory, PageLimit: wire.Int32(q.Limit + 1)}
+	p.TenantID, p.ProjectID, p.EnvironmentID = r.env.TenantID, r.env.ProjectID, r.env.EnvironmentID
+	p.FromTime, p.BeforeAt, p.BeforeID = page.From, page.beforeAt, page.beforeID
+	p.ConfigID, p.Source, p.Author = ptrx.NilIfZero(q.FieldID), ptrx.NilIfZero(q.Source), ptrx.NilIfZero(q.Author)
+	p.MinValue, p.MaxValue, p.HiddenAuthors = q.MinValue, q.MaxValue, r.hiddenAuthors
+	return conversationScoreKeys(ctx, r.tx, p)
 }
 
 // DaySummary is the scores of one UTC day. Average is nil for a text field and a day with no score.
@@ -261,6 +294,7 @@ func (s *Service) ScoreSummary(ctx context.Context, c tenant.Context, projectID,
 		rows, err := readDays(ctx, r.tx, ScoreDaysParams{
 			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID,
 			FromTime: r.env.RaiseToFloor(window.From), ToTime: window.To, HiddenAuthors: r.hiddenAuthors,
+			ReceivedFrom: r.env.ReceivedFrom(),
 		})
 		if err != nil {
 			return err

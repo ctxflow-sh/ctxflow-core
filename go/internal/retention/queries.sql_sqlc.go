@@ -9,13 +9,58 @@ import (
 	"context"
 )
 
+const deleteEndedConversationScores = `-- name: DeleteEndedConversationScores :execrows
+DELETE FROM score s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.conversation_ref = ANY($4::text[])
+  AND NOT EXISTS (SELECT 1 FROM span p
+                   WHERE p.tenant_id = $1 AND p.project_id = $2
+                     AND p.environment_id = $3 AND p.conversation_ref = s.conversation_ref)
+  AND NOT EXISTS (SELECT 1 FROM end_user_erasure o
+                   WHERE o.tenant_id = $1 AND o.project_id = $2 AND o.status = 'pending'
+                     AND o.counts -> 'conversations' @> jsonb_build_array(
+                       jsonb_build_object('environment_id', s.environment_id, 'ref', s.conversation_ref)))
+`
+
+type DeleteEndedConversationScoresParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Conversations []string
+}
+
+// Of the conversations given, deletes the scores of the ones with no span left. A conversation that a pending erasure
+// recorded stays: its other turns are only hidden, and the request decides.
+func (q *Queries) DeleteEndedConversationScores(ctx context.Context, arg DeleteEndedConversationScoresParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteEndedConversationScores,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Conversations,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteOrphanScores = `-- name: DeleteOrphanScores :execrows
 DELETE FROM score d
 WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
   AND d.id = ANY(($4::text[])::uuid[])
-  AND NOT EXISTS (SELECT 1 FROM evidence_event e
-                   WHERE e.tenant_id = $1 AND e.project_id = $2
-                     AND e.environment_id = $3 AND e.trace_id = d.trace_id)
+  AND CASE WHEN d.trace_id IS NOT NULL THEN
+        NOT EXISTS (SELECT 1 FROM evidence_event e
+                     WHERE e.tenant_id = $1 AND e.project_id = $2
+                       AND e.environment_id = $3 AND e.trace_id = d.trace_id)
+      ELSE
+        NOT EXISTS (SELECT 1 FROM span p
+                     WHERE p.tenant_id = $1 AND p.project_id = $2
+                       AND p.environment_id = $3 AND p.conversation_ref = d.conversation_ref)
+        AND NOT EXISTS (SELECT 1 FROM end_user_erasure o
+                         WHERE o.tenant_id = $1 AND o.project_id = $2 AND o.status = 'pending'
+                           AND o.counts -> 'conversations' @> jsonb_build_array(
+                             jsonb_build_object('environment_id', d.environment_id, 'ref', d.conversation_ref)))
+      END
 `
 
 type DeleteOrphanScoresParams struct {
@@ -25,7 +70,8 @@ type DeleteOrphanScoresParams struct {
 	Ids           []string
 }
 
-// Of the scores of one page, the ones whose trace has no ledger event: it never arrived.
+// Of the scores of one page, the ones whose trace has no ledger event (it never arrived) and the ones of a conversation
+// with no span, unless a pending erasure recorded it.
 func (q *Queries) DeleteOrphanScores(ctx context.Context, arg DeleteOrphanScoresParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteOrphanScores,
 		arg.TenantID,
@@ -45,9 +91,11 @@ WITH deleted AS (
         SELECT t.id FROM span t
         WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3 AND t.seq <= $4::bigint
         LIMIT $5::int)
-    RETURNING 1
+    RETURNING d.conversation_ref
 )
-SELECT count(*)::bigint AS deleted FROM deleted
+SELECT count(*)::bigint AS deleted,
+       coalesce(array_agg(DISTINCT conversation_ref) FILTER (WHERE conversation_ref IS NOT NULL), '{}')::text[] AS conversations
+FROM deleted
 `
 
 type DeleteSpanBatchParams struct {
@@ -58,8 +106,14 @@ type DeleteSpanBatchParams struct {
 	Batch         int32
 }
 
+type DeleteSpanBatchRow struct {
+	Deleted       int64
+	Conversations []string
+}
+
 // Deletes one batch of the span rows of the ledger events at or below the cut (the child tables go with their span).
-func (q *Queries) DeleteSpanBatch(ctx context.Context, arg DeleteSpanBatchParams) (int64, error) {
+// conversations is the refs of the conversations those rows were of.
+func (q *Queries) DeleteSpanBatch(ctx context.Context, arg DeleteSpanBatchParams) (DeleteSpanBatchRow, error) {
 	row := q.db.QueryRow(ctx, deleteSpanBatch,
 		arg.TenantID,
 		arg.ProjectID,
@@ -67,9 +121,9 @@ func (q *Queries) DeleteSpanBatch(ctx context.Context, arg DeleteSpanBatchParams
 		arg.UpTo,
 		arg.Batch,
 	)
-	var deleted int64
-	err := row.Scan(&deleted)
-	return deleted, err
+	var i DeleteSpanBatchRow
+	err := row.Scan(&i.Deleted, &i.Conversations)
+	return i, err
 }
 
 const deleteSpanTextBatch = `-- name: DeleteSpanTextBatch :one

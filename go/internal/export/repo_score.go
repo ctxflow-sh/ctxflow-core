@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -30,7 +31,7 @@ func loadScoreFields(ctx context.Context, tx db.TenantTx, sc scope) ([]ScoreFiel
 	out := make([]ScoreFieldLine, len(rows))
 	for i, r := range rows {
 		out[i] = ScoreFieldLine{
-			Type: "score_field", ID: r.ID, Name: r.Name, ValueType: r.ValueType, Description: r.Description,
+			Type: "score_field", ID: r.ID, Name: r.Name, ValueType: r.ValueType, AppliesTo: r.AppliesTo, Description: r.Description,
 			Position: r.Position, Annotatable: r.Annotatable, CreatedBy: r.CreatedBy, CreatedAt: wire.ISO(r.CreatedAt),
 			ArchivedAt: wire.ISOPtr(r.ArchivedAt),
 		}
@@ -47,18 +48,29 @@ func loadHiddenAuthors(ctx context.Context, tx db.TenantTx, sc scope) (db.Hidden
 	return authors, nil
 }
 
-// readScores is the next page of scores of an environment after `after`, created up to `cut`, from the retention floor.
+// readScores is the next page of scores of an environment after `after`, created up to `cut`, from the retention floor:
+// those of traces, then those of conversations.
 func readScores(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, after ScorePosition, cut, from time.Time) ([]ScoresAfterRow, error) {
 	if after.ID == "" {
 		after.ID = firstScoreID
 	}
-	rows, err := New(db.Q(tx)).ScoresAfter(ctx, ScoresAfterParams{
+	if !after.Conversations {
+		rows, err := New(db.Q(tx)).ScoresAfter(ctx, ScoresAfterParams{
+			TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID,
+			AfterTrace: after.TraceID, AfterAt: after.CreatedAt, AfterID: after.ID,
+			ReceivedFrom: from, Cut: cut, RowLimit: PageSize,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("read scores: %w", err)
+		}
+		return rows, nil
+	}
+	rows, err := New(db.Q(tx)).ConversationScoresAfter(ctx, ConversationScoresAfterParams{
 		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID,
-		AfterTrace: after.TraceID, AfterAt: after.CreatedAt, AfterID: after.ID,
-		ReceivedFrom: from, Cut: cut, RowLimit: PageSize,
+		AfterAt: after.CreatedAt, AfterID: after.ID, ReceivedFrom: from, Cut: cut, RowLimit: PageSize,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read scores: %w", err)
+		return nil, fmt.Errorf("read conversation scores: %w", err)
 	}
-	return rows, nil
+	return slicesx.Map(rows, func(r ConversationScoresAfterRow) ScoresAfterRow { return ScoresAfterRow(r) }), nil
 }

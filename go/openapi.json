@@ -10995,6 +10995,13 @@
           "annotatable": {
             "type": "boolean"
           },
+          "appliesTo": {
+            "enum": [
+              "answer",
+              "conversation"
+            ],
+            "type": "string"
+          },
           "archivedAt": {
             "format": "date-time",
             "type": [
@@ -11031,6 +11038,7 @@
           "id",
           "name",
           "valueType",
+          "appliesTo",
           "description",
           "position",
           "annotatable",
@@ -11068,6 +11076,12 @@
             ]
           },
           "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conversationRef": {
             "type": [
               "string",
               "null"
@@ -11143,7 +11157,10 @@
             "type": "boolean"
           },
           "traceId": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "traceRef": {
             "type": "string"
@@ -11163,6 +11180,7 @@
         "required": [
           "id",
           "traceId",
+          "conversationRef",
           "spanId",
           "itemRef",
           "fieldId",
@@ -11206,6 +11224,13 @@
         "properties": {
           "annotatable": {
             "type": "boolean"
+          },
+          "appliesTo": {
+            "enum": [
+              "answer",
+              "conversation"
+            ],
+            "type": "string"
           },
           "description": {
             "maxLength": 500,
@@ -11321,6 +11346,10 @@
             "maxLength": 256,
             "type": "string"
           },
+          "conversationRef": {
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "type": "string"
+          },
           "itemRef": {
             "maxLength": 256,
             "type": "string"
@@ -11343,7 +11372,6 @@
           }
         },
         "required": [
-          "traceId",
           "scores"
         ],
         "type": "object"
@@ -11896,6 +11924,13 @@
       },
       "EvalsScoreFieldSummaryBody": {
         "properties": {
+          "appliesTo": {
+            "enum": [
+              "answer",
+              "conversation"
+            ],
+            "type": "string"
+          },
           "archived": {
             "type": "boolean"
           },
@@ -11943,6 +11978,7 @@
           "fieldId",
           "field",
           "valueType",
+          "appliesTo",
           "archived",
           "source",
           "count",
@@ -15604,6 +15640,12 @@
               "null"
             ]
           },
+          "conversationRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -15671,7 +15713,10 @@
             "type": "boolean"
           },
           "traceId": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "valueType": {
             "enum": [
@@ -15685,6 +15730,7 @@
         "required": [
           "id",
           "traceId",
+          "conversationRef",
           "spanId",
           "itemRef",
           "fieldId",
@@ -41718,7 +41764,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/scores": {
       "get": {
-        "description": "Current scores, newest first, filtered and paged with a cursor. The window is on the time of the score: without `from` and `to` the last 24 hours, at most 366 days; with `traceId` and no `from`, every score of the trace. A page holds fewer than `limit` when its texts add up to over 1 MiB: follow `nextCursor` until it is null. A cursor belongs to its filters.",
+        "description": "Current scores, newest first, filtered and paged with a cursor. The window is on the time of the score: without `from` and `to` the last 24 hours, at most 366 days; with `traceId` or `conversationRef` and no `from`, every score of that target. A page holds fewer than `limit` when its texts add up to over 1 MiB: follow `nextCursor` until it is null. A cursor belongs to its filters.",
         "operationId": "listScores",
         "parameters": [
           {
@@ -41790,6 +41836,17 @@
             }
           },
           {
+            "description": "Only the scores of this conversation; not with traceId.",
+            "explode": false,
+            "in": "query",
+            "name": "conversationRef",
+            "schema": {
+              "description": "Only the scores of this conversation; not with traceId.",
+              "pattern": "^[A-Za-z0-9_-]{22}$",
+              "type": "string"
+            }
+          },
+          {
             "explode": false,
             "in": "query",
             "name": "author",
@@ -41822,12 +41879,12 @@
             }
           },
           {
-            "description": "Also list the replaced scores; needs traceId.",
+            "description": "Also list the replaced scores; needs traceId or conversationRef.",
             "explode": false,
             "in": "query",
             "name": "includeHistory",
             "schema": {
-              "description": "Also list the replaced scores; needs traceId.",
+              "description": "Also list the replaced scores; needs traceId or conversationRef.",
               "type": "boolean"
             }
           },
@@ -42010,7 +42067,7 @@
         "x-status": "done"
       },
       "post": {
-        "description": "One or several fields of one target, all or nothing. A score of the same field and author replaces the previous one, which stays in the history; sending the same value and comment again changes nothing. An API key creates the field of an unknown name. 404 `NOT_FOUND` for an unknown field from a person; 409 `LIMIT_EXCEEDED` at `score_fields.max`.",
+        "description": "One or several fields of one target (`traceId`, or `conversationRef` for a whole conversation), all or nothing. A field scores one of the two: 400 `VALIDATION` for the other. 404 `NOT_FOUND` for an unknown conversation. A score of the same field and author replaces the previous one, which stays in the history; sending the same value and comment again changes nothing. An API key creates the field of an unknown name. 404 `NOT_FOUND` for an unknown field from a person; 409 `LIMIT_EXCEEDED` at `score_fields.max`.",
         "operationId": "createScore",
         "parameters": [
           {
@@ -42179,7 +42236,7 @@
             "description": "503"
           }
         },
-        "summary": "Score a trace, a span or a retrieved item",
+        "summary": "Score a trace, a span, a retrieved item or a conversation",
         "tags": [
           "Scores"
         ],
@@ -45486,7 +45543,7 @@
     },
     "/projects/{projectId}/score-configs/{configId}": {
       "patch": {
-        "description": "Description, position and annotatable. The name and the value type do not change. Owner and admin.",
+        "description": "Description, position and annotatable. The name, the value type and what the field applies to do not change. Owner and admin.",
         "operationId": "updateScoreConfig",
         "parameters": [
           {

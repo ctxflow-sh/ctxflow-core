@@ -27,12 +27,12 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id;
 
 -- name: InsertScoreConfig :one
 -- A name the project has, archived or not, is a unique violation.
-INSERT INTO score_config (id, tenant_id, project_id, name, value_type, description, position, annotatable, created_by)
-VALUES (@id, @tenant_id, @project_id, @name, @value_type, @description, @position, @annotatable, sqlc.narg('created_by'))
+INSERT INTO score_config (id, tenant_id, project_id, name, value_type, applies_to, description, position, annotatable, created_by)
+VALUES (@id, @tenant_id, @project_id, @name, @value_type, @applies_to, @description, @position, @annotatable, sqlc.narg('created_by'))
 RETURNING *;
 
 -- name: UpdateScoreConfig :one
--- Applies a patch: a NULL argument leaves the column as it is. The value type is never written.
+-- Applies a patch: a NULL argument leaves the column as it is. The value type and applies_to are never written.
 UPDATE score_config
 SET description = coalesce(sqlc.narg('description')::text, description),
     position = coalesce(sqlc.narg('position')::int, position),

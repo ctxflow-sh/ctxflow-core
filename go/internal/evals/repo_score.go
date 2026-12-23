@@ -8,6 +8,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
@@ -39,6 +40,20 @@ func hiddenAuthors(ctx context.Context, tx db.TenantTx, env db.Environment) (db.
 	return authors, db.Wrap(err, "score authors")
 }
 
+// holdProject holds the project of env against an erasure request until the transaction ends.
+func holdProject(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+	return db.Wrap(New(db.Q(tx)).ShareProject(ctx, ShareProjectParams{TenantID: env.TenantID, ID: env.ProjectID}), "share project")
+}
+
+// visibleRefs returns the refs among refs of a conversation that has a turn to show.
+func visibleRefs(ctx context.Context, tx db.TenantTx, env db.Environment, refs []string) ([]string, error) {
+	visible, err := New(db.Q(tx)).VisibleConversations(ctx, VisibleConversationsParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Refs: refs,
+		ReceivedFrom: env.ReceivedFrom(),
+	})
+	return visible, db.Wrap(err, "visible conversations")
+}
+
 // batchRow is one entry of a write as the batch statements read it.
 type batchRow struct {
 	ID        string   `json:"id"`
@@ -51,22 +66,61 @@ type batchRow struct {
 	Comment   *string  `json:"comment"`
 	Source    string   `json:"source"`
 	Author    string   `json:"author_key"`
+	// ConversationRef is set, and TraceID is not, for the score of a conversation.
+	ConversationRef string `json:"conversation_ref"`
 }
 
 // key is what the entry's score is unique by.
 func (r batchRow) key() scoreKey {
-	return scoreKey{Target{r.TraceID, r.SpanID, r.ItemRef}, r.ConfigID, r.Source, r.Author}
+	target := Target{TraceID: r.TraceID, SpanID: r.SpanID, ItemRef: r.ItemRef, ConversationRef: r.ConversationRef}
+	return scoreKey{target, r.ConfigID, r.Source, r.Author}
 }
 
-// writeBatch makes the entries the current scores of their keys, in three statements whatever the size of the batch,
-// and returns the current row of each, in order. The caller holds the locks of the writers.
+// writeBatch makes the entries the current scores of their keys, in three statements for the scores of traces and
+// three for those of conversations, whatever their number, and returns the current row of each, in order. The caller
+// holds the locks of the writers.
 func writeBatch(ctx context.Context, tx db.TenantTx, env db.Environment, evaluatorRunID *string,
 	settings ScoringSettingsRow, rows []batchRow,
 ) ([]Score, error) {
-	scores, err := json.Marshal(rows)
-	if err != nil {
-		return nil, fmt.Errorf("encode scores: %w", err)
+	var traces, conversations []batchRow
+	for _, r := range rows {
+		if r.ConversationRef == "" {
+			traces = append(traces, r)
+		} else {
+			conversations = append(conversations, r)
+		}
 	}
+	var written []Score
+	for _, part := range []struct {
+		rows  []batchRow
+		write func(context.Context, db.TenantTx, db.Environment, *string, ScoringSettingsRow, []byte) ([]Score, error)
+	}{{traces, writeTraceScores}, {conversations, writeConversationScores}} {
+		if len(part.rows) == 0 {
+			continue
+		}
+		scores, err := json.Marshal(part.rows)
+		if err != nil {
+			return nil, fmt.Errorf("encode scores: %w", err)
+		}
+		current, err := part.write(ctx, tx, env, evaluatorRunID, settings, scores)
+		if err != nil {
+			return nil, err
+		}
+		written = append(written, current...)
+	}
+	byKey := make(map[scoreKey]Score, len(written))
+	for _, s := range written {
+		byKey[scoreKey{targetOf(s), s.ConfigID, s.Source, s.AuthorKey}] = s
+	}
+	if len(byKey) != len(rows) {
+		return nil, fmt.Errorf("written scores: %d of %d", len(byKey), len(rows))
+	}
+	return slicesx.Map(rows, func(r batchRow) Score { return byKey[r.key()] }), nil
+}
+
+func writeTraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, evaluatorRunID *string,
+	settings ScoringSettingsRow, scores []byte,
+) ([]Score, error) {
 	q := New(db.Q(tx))
 	if err := q.SupersedeChangedScores(ctx, SupersedeChangedScoresParams{
 		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
@@ -83,17 +137,29 @@ func writeBatch(ctx context.Context, tx db.TenantTx, env db.Environment, evaluat
 	written, err := q.WrittenScores(ctx, WrittenScoresParams{
 		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
-	if err != nil {
-		return nil, fmt.Errorf("written scores: %w", err)
+	return written, db.Wrap(err, "written scores")
+}
+
+// writeConversationScores is writeTraceScores for conversations, which no evaluator scores.
+func writeConversationScores(ctx context.Context, tx db.TenantTx, env db.Environment, _ *string,
+	settings ScoringSettingsRow, scores []byte,
+) ([]Score, error) {
+	q := New(db.Q(tx))
+	if err := q.SupersedeChangedConversationScores(ctx, SupersedeChangedConversationScoresParams{
+		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		TextAfter: settings.TextAfter, StoreText: settings.StoreText,
+	}); err != nil {
+		return nil, fmt.Errorf("supersede conversation scores: %w", err)
 	}
-	byKey := make(map[scoreKey]Score, len(written))
-	for _, s := range written {
-		byKey[scoreKey{Target{s.TraceID, s.SpanID, s.ItemRef}, s.ConfigID, s.Source, s.AuthorKey}] = s
+	if err := q.InsertNewConversationScores(ctx, InsertNewConversationScoresParams{
+		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	}); err != nil {
+		return nil, fmt.Errorf("insert conversation scores: %w", err)
 	}
-	if len(byKey) != len(rows) {
-		return nil, fmt.Errorf("written scores: %d of %d", len(byKey), len(rows))
-	}
-	return slicesx.Map(rows, func(r batchRow) Score { return byKey[r.key()] }), nil
+	written, err := q.WrittenConversationScores(ctx, WrittenConversationScoresParams{
+		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	})
+	return written, db.Wrap(err, "written conversation scores")
 }
 
 // findScore returns a current score of the environment, or a NOT_FOUND domain error.
@@ -113,10 +179,18 @@ func deleteVersions(ctx context.Context, tx db.TenantTx, s Score) (int64, error)
 	if err != nil {
 		return 0, db.Wrap(err, "delete score")
 	}
-	replaced, err := New(db.Q(tx)).DeleteSupersededScores(ctx, DeleteSupersededScoresParams{
-		TenantID: s.TenantID, ProjectID: s.ProjectID, EnvironmentID: s.EnvironmentID, TraceID: s.TraceID, SpanID: s.SpanID,
-		ItemRef: s.ItemRef, ConfigID: s.ConfigID, Source: s.Source, AuthorKey: s.AuthorKey,
-	})
+	var replaced int64
+	if ref := ptrx.Or(s.ConversationRef); ref != "" {
+		replaced, err = New(db.Q(tx)).DeleteSupersededConversationScores(ctx, DeleteSupersededConversationScoresParams{
+			TenantID: s.TenantID, ProjectID: s.ProjectID, EnvironmentID: s.EnvironmentID, ConversationRef: ref,
+			ConfigID: s.ConfigID, Source: s.Source, AuthorKey: s.AuthorKey,
+		})
+	} else {
+		replaced, err = New(db.Q(tx)).DeleteSupersededScores(ctx, DeleteSupersededScoresParams{
+			TenantID: s.TenantID, ProjectID: s.ProjectID, EnvironmentID: s.EnvironmentID, TraceID: ptrx.Or(s.TraceID),
+			SpanID: s.SpanID, ItemRef: s.ItemRef, ConfigID: s.ConfigID, Source: s.Source, AuthorKey: s.AuthorKey,
+		})
+	}
 	return current + replaced, db.Wrap(err, "delete replaced scores")
 }
 
@@ -126,13 +200,19 @@ func currentScoreKeys(ctx context.Context, tx db.TenantTx, p ListCurrentScoreKey
 	return pageKeys(rows), db.Wrap(err, "list scores")
 }
 
+// conversationScoreKeys returns the keys of a page of the scores of one conversation.
+func conversationScoreKeys(ctx context.Context, tx db.TenantTx, p ListConversationScoreKeysParams) ([]pageKey, error) {
+	rows, err := New(db.Q(tx)).ListConversationScoreKeys(ctx, p)
+	return pageKeys(rows), db.Wrap(err, "list conversation scores")
+}
+
 // traceScoreKeys returns the keys of a page of the scores of one trace.
 func traceScoreKeys(ctx context.Context, tx db.TenantTx, p ListTraceScoreKeysParams) ([]pageKey, error) {
 	rows, err := New(db.Q(tx)).ListTraceScoreKeys(ctx, p)
 	return pageKeys(rows), db.Wrap(err, "list trace scores")
 }
 
-func pageKeys[R ListCurrentScoreKeysRow | ListTraceScoreKeysRow](rows []R) []pageKey {
+func pageKeys[R ListCurrentScoreKeysRow | ListTraceScoreKeysRow | ListConversationScoreKeysRow](rows []R) []pageKey {
 	return slicesx.Map(rows, func(r R) pageKey { return pageKey(r) })
 }
 

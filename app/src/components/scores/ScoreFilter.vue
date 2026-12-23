@@ -36,7 +36,10 @@ const fields = useQuery(
 );
 
 const open = ref(false);
-const list = computed(() => fields.data.value ?? []);
+// The lists filter turns: a field of conversations matches none.
+const list = computed(() =>
+  (fields.data.value ?? []).filter((f) => f.appliesTo === "answer"),
+);
 function apply(next: ScoreFilterValue | null): void {
   filter.value = next;
   open.value = false;

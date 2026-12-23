@@ -1,11 +1,13 @@
 package evals
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 )
 
 // The sources of a score.
@@ -46,11 +49,34 @@ const (
 	traceNotFoundMessage       = "Trace not found"
 	notYourScoreMessage        = "Only an owner or admin can delete a score that is not your own"
 	textNotStoredMessage       = "This project does not store text, so a text field cannot be scored"
+	conversationNotFound       = "Conversation not found"
+	oneTargetMessage           = "give exactly one of traceId and conversationRef"
 	unstorableMessage          = "must be valid UTF-8 text without U+0000"
 )
 
-// Target is what a score points to: a whole trace (no span), a span, or one item of a span.
-type Target struct{ TraceID, SpanID, ItemRef string }
+// Target is what a score points to: a whole trace (no span), a span, one item of a span, or a whole conversation
+// (ConversationRef, alone).
+type Target struct{ TraceID, SpanID, ItemRef, ConversationRef string }
+
+// appliesTo is the kind of field that can score the target.
+func (t Target) appliesTo() string {
+	if t.ConversationRef != "" {
+		return AppliesConversation
+	}
+	return AppliesAnswer
+}
+
+// lockID is what the writers of the target take turns on.
+func (t Target) lockID() string { return cmp.Or(t.ConversationRef, t.TraceID) }
+
+// targetOf is the target of a stored score.
+func targetOf(s Score) Target {
+	return Target{TraceID: ptrx.Or(s.TraceID), SpanID: s.SpanID, ItemRef: s.ItemRef, ConversationRef: ptrx.Or(s.ConversationRef)}
+}
+
+// conversationRefPattern is the form of the public ref of a conversation: no other text, such as an id of the
+// application, is stored as one.
+var conversationRefPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
 
 // ScoreInput is one score to write. The field is named by id or by name, and exactly one of the values is set.
 type ScoreInput struct {
@@ -133,8 +159,13 @@ func checkRef(issues *issueSet, value string, path ...any) {
 
 // checkTarget adds the issues of the target of the score at position i.
 func checkTarget(issues *issueSet, t Target, i int) {
-	if t.TraceID == "" {
+	switch {
+	case t.ConversationRef == "" && t.TraceID == "":
 		issues.add("expected length >= 1", "scores", i, "traceId")
+	case t.ConversationRef != "" && t != (Target{ConversationRef: t.ConversationRef}):
+		issues.add(oneTargetMessage, "scores", i, "conversationRef")
+	case t.ConversationRef != "" && !conversationRefPattern.MatchString(t.ConversationRef):
+		issues.add("expected the ref of a conversation", "scores", i, "conversationRef")
 	}
 	if t.ItemRef != "" && t.SpanID == "" {
 		issues.add("an item needs the span it belongs to", "scores", i, "spanId")
@@ -223,7 +254,7 @@ func entryLocks(environmentID string, entries []Entry, positions []int) []string
 	var keys []string
 	for _, i := range positions {
 		e := entries[i]
-		keys = append(keys, writerLocks(environmentID, e.Source, e.Author, []string{e.TraceID})...)
+		keys = append(keys, writerLocks(environmentID, e.Source, e.Author, []string{e.lockID()})...)
 	}
 	slices.Sort(keys)
 	return slices.Compact(keys)
@@ -276,8 +307,11 @@ func reasonOf(err error) string {
 
 // RefusedError names the entries a write cannot store. Nothing is written: the caller may write the others.
 type RefusedError struct {
-	// Erased are the positions of the entries whose trace or author a pending erasure hides.
+	// Erased are the positions of the entries whose trace or author a pending erasure hides, and of the ones of a
+	// conversation that does not exist.
 	Erased []int
+	// Conversation says that the erased entries are of conversations.
+	Conversation bool
 	// Repeated are the positions of the entries that score a field of a target already scored by an earlier one.
 	Repeated []int
 }
@@ -292,7 +326,11 @@ func (e *RefusedError) Unwrap() error {
 		for i, at := range e.Erased {
 			names[i] = "scores[" + strconv.Itoa(at) + "]"
 		}
-		return apierr.NewNotFound(traceNotFoundMessage + ": " + strings.Join(names, ", "))
+		message := traceNotFoundMessage
+		if e.Conversation {
+			message = conversationNotFound
+		}
+		return apierr.NewNotFound(message + ": " + strings.Join(names, ", "))
 	}
 	var issues issueSet
 	for _, at := range e.Repeated {

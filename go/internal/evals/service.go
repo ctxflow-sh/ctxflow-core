@@ -1,6 +1,7 @@
 package evals
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -50,7 +51,7 @@ func (s *Service) CreateDefaultFields(ctx context.Context, tx db.TenantTx, tenan
 	for i, f := range defaultFields {
 		row, err := insert(ctx, tx, InsertScoreConfigParams{
 			ID: uuid.NewString(), TenantID: tenantID, ProjectID: projectID, Name: f.name, ValueType: f.valueType,
-			Description: f.description, Position: wire.Int32(i), Annotatable: true,
+			AppliesTo: f.appliesTo, Description: f.description, Position: wire.Int32(i), Annotatable: true,
 		})
 		if err != nil {
 			return err
@@ -94,7 +95,9 @@ func (s *Service) ListFields(ctx context.Context, c tenant.Context, projectID st
 // NewField is a field to add to a project.
 type NewField struct {
 	Name, ValueType, Description string
-	Annotatable                  bool
+	// AppliesTo is what the field scores; an answer when empty.
+	AppliesTo   string
+	Annotatable bool
 }
 
 // CreateField adds a field at the end of the list. A name the project has, archived or not, is a CONFLICT.
@@ -118,7 +121,7 @@ func (s *Service) CreateField(ctx context.Context, c tenant.Context, projectID s
 		}
 		out, err = insert(ctx, tx, InsertScoreConfigParams{
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, ValueType: f.ValueType,
-			Description: strings.TrimSpace(f.Description), Position: position, Annotatable: f.Annotatable, CreatedBy: &createdBy,
+			AppliesTo: cmp.Or(f.AppliesTo, AppliesAnswer), Description: strings.TrimSpace(f.Description), Position: position, Annotatable: f.Annotatable, CreatedBy: &createdBy,
 		})
 		return err
 	})

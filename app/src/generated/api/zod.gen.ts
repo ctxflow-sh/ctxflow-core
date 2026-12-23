@@ -2442,6 +2442,7 @@ export const zEvalsConversationFilterBody = z.object({
 
 export const zEvalsFieldBody = z.object({
     annotatable: z.boolean(),
+    appliesTo: z.enum(['answer', 'conversation']),
     archivedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
     description: z.string(),
@@ -2465,6 +2466,7 @@ export const zEvalsListedScoreBody = z.object({
     author: z.string(),
     authorName: z.string().nullable(),
     comment: z.string().nullable(),
+    conversationRef: z.string().nullable(),
     createdAt: z.iso.datetime(),
     evaluatorRunId: z.string().optional(),
     field: z.string(),
@@ -2484,7 +2486,7 @@ export const zEvalsListedScoreBody = z.object({
     supersededAt: z.iso.datetime().nullable(),
     text: z.string().nullable(),
     textExpired: z.boolean(),
-    traceId: z.string(),
+    traceId: z.string().nullable(),
     traceRef: z.string().optional(),
     turnRef: z.string().optional(),
     valueType: z.enum([
@@ -2502,6 +2504,7 @@ export const zEvalsNewEvaluatorBody = z.object({
 
 export const zEvalsNewFieldBody = z.object({
     annotatable: z.boolean().optional(),
+    appliesTo: z.enum(['answer', 'conversation']).optional(),
     description: z.string().max(500).optional(),
     name: z.string(),
     valueType: z.enum([
@@ -2531,10 +2534,11 @@ export const zCompleteInputBody = z.object({
 
 export const zEvalsNewScoresBody = z.object({
     author: z.string().max(256).optional(),
+    conversationRef: z.string().regex(/^[A-Za-z0-9_-]{22}$/).optional(),
     itemRef: z.string().max(256).optional(),
     scores: z.array(zEvalsNewScore).min(1).max(100),
     spanId: z.string().regex(/^[0-9a-f]{16}$/).optional(),
-    traceId: z.string().regex(/^[0-9a-f]{32}$/)
+    traceId: z.string().regex(/^[0-9a-f]{32}$/).optional()
 });
 
 export const zEvalsPreviewBody = z.object({
@@ -2725,6 +2729,7 @@ export const zEvalsScoreDayBody = z.object({
 });
 
 export const zEvalsScoreFieldSummaryBody = z.object({
+    appliesTo: z.enum(['answer', 'conversation']),
     archived: z.boolean(),
     average: z.number().nullable(),
     count: z.int(),
@@ -3608,6 +3613,7 @@ export const zScoreBody = z.object({
     author: z.string(),
     authorName: z.string().nullable(),
     comment: z.string().nullable(),
+    conversationRef: z.string().nullable(),
     createdAt: z.iso.datetime(),
     evaluatorRunId: z.string().optional(),
     field: z.string(),
@@ -3626,7 +3632,7 @@ export const zScoreBody = z.object({
     supersededAt: z.iso.datetime().nullable(),
     text: z.string().nullable(),
     textExpired: z.boolean(),
-    traceId: z.string(),
+    traceId: z.string().nullable(),
     valueType: z.enum([
         'number',
         'like',
@@ -5508,6 +5514,7 @@ export const zListScoresQuery = z.object({
         'end_user'
     ]).optional(),
     traceId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+    conversationRef: z.string().regex(/^[A-Za-z0-9_-]{22}$/).optional(),
     author: z.string().min(1).max(256).optional(),
     minValue: z.number().gte(0).lte(1).optional(),
     maxValue: z.number().gte(0).lte(1).optional(),

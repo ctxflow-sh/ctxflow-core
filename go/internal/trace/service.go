@@ -290,6 +290,9 @@ func (s *Service) scoreNarrowed(ctx context.Context, tx db.TenantTx, env db.Envi
 	}
 	f := q.Filters()
 	if f.TraceID != nil {
+		if err := s.scores.CheckFilter(ctx, tx, env, q.Score); err != nil {
+			return traceRead{}, false, err
+		}
 		// One trace: its spans are the candidates of every sort.
 		read, err = narrowedPage(ctx, tx, env, q, p, traceScan{})
 		return read, true, err

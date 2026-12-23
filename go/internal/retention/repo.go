@@ -154,24 +154,35 @@ const (
 )
 
 // deleteSeqBatch deletes one batch of the rows of t with seq at or below the cut; the transaction is in the project.
-func deleteSeqBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut, t seqTable, limit int32) (int64, error) {
+// Of spans it also deletes the scores of the conversations that are left with none, and returns how many scores.
+func deleteSeqBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut, t seqTable, limit int32) (rows, scores int64, err error) {
 	q := New(db.Q(tx))
 	if t == tableSpanText {
 		n, err := q.DeleteSpanTextBatch(ctx, DeleteSpanTextBatchParams{
 			TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
 		})
 		if err != nil {
-			return 0, fmt.Errorf("delete span text: %w", err)
+			return 0, 0, fmt.Errorf("delete span text: %w", err)
 		}
-		return n, nil
+		return n, 0, nil
 	}
-	n, err := q.DeleteSpanBatch(ctx, DeleteSpanBatchParams{
+	spans, err := q.DeleteSpanBatch(ctx, DeleteSpanBatchParams{
 		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("delete spans: %w", err)
+		return 0, 0, fmt.Errorf("delete spans: %w", err)
 	}
-	return n, nil
+	// As in trimBatch, no score goes for an environment that no longer has a retention.
+	if days, err := presentRetention(ctx, q, tenantID, c); err != nil || days == 0 || len(spans.Conversations) == 0 {
+		return spans.Deleted, 0, err
+	}
+	scores, err = q.DeleteEndedConversationScores(ctx, DeleteEndedConversationScoresParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, Conversations: spans.Conversations,
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("delete the scores of trimmed conversations: %w", err)
+	}
+	return spans.Deleted, scores, nil
 }
 
 // trimBatch deletes one batch of the ledger events of the cut, with the scores and the end-user lookup rows of the

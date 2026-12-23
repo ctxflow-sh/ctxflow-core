@@ -171,8 +171,23 @@ interface Target {
   query: Record<string, string>;
 }
 
-/** Where a score leads: its turn, else its trace in the explorer; null when there is no span of its trace. */
+/** A field of conversations: its scores lead to them, and no list filters by it. */
+const ofConversations = computed(
+  () => props.field.appliesTo === "conversation",
+);
+
+/** What the link of a score says. */
+function label(s: ListedScore): string {
+  return s.question ?? s.traceId?.slice(0, 12) ?? "Conversation";
+}
+
+/** Where a score leads: its conversation or its turn, else its trace in the explorer; null when there is no span of its trace. */
 function target(s: ListedScore): Target | null {
+  if (s.conversationRef !== null)
+    return {
+      path: pathOf(`conversations/${encodeURIComponent(s.conversationRef)}`),
+      query: {},
+    };
   if (s.turnRef !== undefined)
     return {
       path: pathOf(`turns/${encodeURIComponent(s.turnRef)}`),
@@ -252,12 +267,13 @@ defineExpose({ focus: () => heading.value?.focus() });
       </p>
       <p class="ml-auto flex flex-wrap items-baseline gap-x-2 text-sm">
         <RouterLink
+          v-if="!ofConversations"
           :to="conversations"
           class="text-primary underline-offset-4 hover:underline"
           data-testid="evals-open-conversations"
           >Open in Conversations</RouterLink
         >
-        <span class="text-xs text-muted-foreground"
+        <span v-if="!ofConversations" class="text-xs text-muted-foreground"
           >It filters by start time, so it can show fewer turns.</span
         >
       </p>
@@ -284,7 +300,9 @@ defineExpose({ focus: () => heading.value?.focus() });
       <Table :class="CARD_TABLE" :aria-busy="query.isFetching.value">
         <TableHeader :class="CARD_HEAD">
           <TableRow>
-            <TableHead>Turn</TableHead>
+            <TableHead>{{
+              ofConversations ? "Conversation" : "Turn"
+            }}</TableHead>
             <TableHead>Value</TableHead>
             <TableHead>From</TableHead>
             <TableHead>Scored</TableHead>
@@ -305,17 +323,19 @@ defineExpose({ focus: () => heading.value?.focus() });
                 :to="target(s) ?? ''"
                 class="line-clamp-2 max-w-[60ch] rounded-sm [overflow-wrap:anywhere] whitespace-normal text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 :class="s.question === undefined && 'font-mono text-[13px]'"
-                :aria-label="`Open the ${s.turnRef === undefined ? 'trace' : 'turn'}: ${s.question ?? s.traceId}`"
+                :aria-label="`Open the ${ofConversations ? 'conversation' : s.turnRef === undefined ? 'trace' : 'turn'}: ${label(s)}`"
                 :data-testid="
-                  s.turnRef === undefined
-                    ? 'evals-trace-link'
-                    : 'evals-turn-link'
+                  ofConversations
+                    ? 'evals-conversation-link'
+                    : s.turnRef === undefined
+                      ? 'evals-trace-link'
+                      : 'evals-turn-link'
                 "
-                >{{ s.question ?? s.traceId.slice(0, 12) }}</RouterLink
+                >{{ label(s) }}</RouterLink
               >
               <span v-else data-testid="evals-trace-missing">
                 <span class="font-mono text-[13px]">{{
-                  s.traceId.slice(0, 12)
+                  s.traceId?.slice(0, 12)
                 }}</span>
                 <span class="block text-xs text-muted-foreground"
                   >No spans of this trace</span

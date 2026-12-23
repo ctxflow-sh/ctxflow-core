@@ -2,7 +2,9 @@ package evals
 
 import (
 	"context"
+	"errors"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
@@ -76,6 +78,9 @@ func nameAuthors(ctx context.Context, tx db.TenantTx, tenantID string, views []S
 // MatchingTraces returns the ids of the traces that hold a score of the filter, among the given ones when among is not
 // nil. It reads at most limit scores (0: all of them); complete is false when there are more, and then it returns no ids. Traces with a pending erasure never match.
 func (s *Service) MatchingTraces(ctx context.Context, tx db.TenantTx, env db.Environment, f scoring.Filter, among []string, limit int) (ids []string, complete bool, err error) {
+	if err := s.CheckFilter(ctx, tx, env, f); err != nil {
+		return nil, false, err
+	}
 	maxRows := wire.Int32(0)
 	if limit > 0 {
 		maxRows = wire.Int32(limit + 1)
@@ -88,4 +93,17 @@ func (s *Service) MatchingTraces(ctx context.Context, tx db.TenantTx, env db.Env
 		return nil, false, nil
 	}
 	return slicesx.Distinct(rows, func(id string) string { return id }), true, nil
+}
+
+// CheckFilter is VALIDATION for a filter on a field of conversations, which scores no trace. A field the project does not
+// have filters everything out, as any field with no score.
+func (s *Service) CheckFilter(ctx context.Context, tx db.TenantTx, env db.Environment, f scoring.Filter) error {
+	field, err := find(ctx, tx, env.TenantID, env.ProjectID, f.FieldID)
+	if apiErr, ok := errors.AsType[*apierr.Error](err); ok && apiErr.Code == apierr.NotFound {
+		return nil
+	}
+	if err == nil && field.AppliesTo == AppliesConversation {
+		return invalidAt("the field "+field.Name+" scores a whole conversation: filter on a field of an answer", "scoreFieldId")
+	}
+	return err
 }

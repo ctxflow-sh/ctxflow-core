@@ -32,7 +32,7 @@ const (
 	itemClosedMessage      = "Only a pending item can be assigned"
 	personOnlyMessage      = "Only a person can work a queue: sign in or use a personal token"
 	notAskedMessage        = "the queue does not ask for this field"
-	notAskableMessage      = "not an active field that people are offered"
+	notAskableMessage      = "not an active field of an answer that people are offered"
 	notAnnotatorMessage    = "not a member of the organization who can annotate"
 	oneSelectionMessage    = "give exactly one of traceIds, traces and conversations"
 	invalidTraceIDsMessage = "expected 32 lowercase hex characters"
@@ -64,7 +64,10 @@ func askedFields(q AnnotationQueue, fields fieldIndex, storeText bool) []ScoreCo
 	return out
 }
 
-func askable(f ScoreConfig) bool { return f.ArchivedAt == nil && f.Annotatable }
+// askable reports whether a queue may ask for the field: it holds turns, so the field scores an answer.
+func askable(f ScoreConfig) bool {
+	return f.ArchivedAt == nil && f.Annotatable && f.AppliesTo == AppliesAnswer
+}
 
 // checkAskable is VALIDATION on every id that is not a field a queue may ask for.
 func checkAskable(fieldIDs []string, fields fieldIndex) error {

@@ -18,7 +18,9 @@ type FieldBody struct {
 	// Name is unique in the project, archived fields included.
 	Name string `json:"name"`
 	// ValueType is "number" (0 to 1, 1 is best), "like" (like or dislike) or "text". It never changes.
-	ValueType   string `json:"valueType" enum:"number,like,text"`
+	ValueType string `json:"valueType" enum:"number,like,text"`
+	// AppliesTo is what the field scores: "answer" (one turn, or a part of it) or "conversation". It never changes.
+	AppliesTo   string `json:"appliesTo" enum:"answer,conversation"`
 	Description string `json:"description"`
 	// Position is the order of the field in the list, lowest first.
 	Position int `json:"position"`
@@ -31,7 +33,8 @@ type FieldBody struct {
 
 func toFieldBody(f ScoreConfig) FieldBody {
 	return FieldBody{
-		ID: f.ID, Name: f.Name, ValueType: f.ValueType, Description: f.Description, Position: int(f.Position),
+		ID: f.ID, Name: f.Name, ValueType: f.ValueType, AppliesTo: f.AppliesTo,
+		Description: f.Description, Position: int(f.Position),
 		Annotatable: f.Annotatable, CreatedAt: wire.ISO(f.CreatedAt), ArchivedAt: wire.ISOPtr(f.ArchivedAt),
 	}
 }
@@ -39,8 +42,10 @@ func toFieldBody(f ScoreConfig) FieldBody {
 // NewFieldBody is the body of the create route.
 type NewFieldBody struct {
 	// Name is trimmed: 1 to 80 characters.
-	Name        string `json:"name"`
-	ValueType   string `json:"valueType" enum:"number,like,text"`
+	Name      string `json:"name"`
+	ValueType string `json:"valueType" enum:"number,like,text"`
+	// AppliesTo is "answer" when not given.
+	AppliesTo   string `json:"appliesTo,omitempty" enum:"answer,conversation"`
 	Description string `json:"description,omitempty" maxLength:"500"`
 	// Annotatable is true when not given.
 	Annotatable *bool `json:"annotatable,omitempty"`
@@ -111,7 +116,7 @@ func registerChanges(a *api.API, s *Service) {
 		apierr.NotFound, apierr.Conflict, apierr.LimitExceeded),
 		guard.Can("score", "configure"), func(ctx context.Context, t guard.Tenant, in *createInput) (*fieldOutput, error) {
 			f, err := s.CreateField(ctx, tenant.From(t), in.ProjectID, NewField{
-				Name: in.Body.Name, ValueType: in.Body.ValueType, Description: in.Body.Description,
+				Name: in.Body.Name, ValueType: in.Body.ValueType, AppliesTo: in.Body.AppliesTo, Description: in.Body.Description,
 				Annotatable: in.Body.Annotatable == nil || *in.Body.Annotatable,
 			})
 			if err != nil {
@@ -120,7 +125,7 @@ func registerChanges(a *api.API, s *Service) {
 			return &fieldOutput{Body: toFieldBody(f)}, nil
 		})
 	api.Register(a, operation("updateScoreConfig", http.MethodPatch, fieldsPath+"/{configId}", "Change a score field",
-		"Description, position and annotatable. The name and the value type do not change. Owner and admin.", apierr.NotFound),
+		"Description, position and annotatable. The name, the value type and what the field applies to do not change. Owner and admin.", apierr.NotFound),
 		guard.Can("score", "configure"), func(ctx context.Context, t guard.Tenant, in *updateInput) (*fieldOutput, error) {
 			f, err := s.UpdateField(ctx, tenant.From(t), in.ProjectID, in.ConfigID,
 				FieldPatch{Description: in.Body.Description, Position: in.Body.Position, Annotatable: in.Body.Annotatable})

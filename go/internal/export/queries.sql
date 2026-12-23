@@ -54,28 +54,56 @@ SELECT now()::timestamptz AS now;
 
 -- name: ListScoreFields :many
 -- The score fields of a project, the archived ones too, in their order.
-SELECT id, name, value_type, description, position, annotatable, created_by, created_at, archived_at
+SELECT id, name, value_type, applies_to, description, position, annotatable, created_by, created_at, archived_at
 FROM score_config
 WHERE tenant_id = @tenant_id AND project_id = @project_id
 ORDER BY position, created_at, id;
 
 -- name: ScoresAfter :many
--- The next scores of an environment after a position (trace, time, id), the replaced versions too, created up to the cut
+-- The next scores of traces of an environment after a position (trace, time, id), the replaced versions too, created up to the cut
 -- and at or after the retention floor. expiring marks a text past the text retention of its project, which the sweep has
 -- not removed yet: the caller shows it as expired at read_at.
 WITH retention AS (
   SELECT p.text_retention_days FROM project p WHERE p.tenant_id = @tenant_id AND p.id = @project_id
 )
-SELECT s.id::text AS id, s.environment_id, s.config_id, s.trace_id, s.span_id, s.item_ref, s.value_num, s.value_text, s.comment,
+SELECT s.id::text AS id, s.environment_id, s.config_id, s.trace_id, s.conversation_ref, s.span_id, s.item_ref, s.value_num, s.value_text, s.comment,
        s.source, s.author_key, s.evaluator_run_id, s.created_at, s.superseded_at, s.text_expired_at,
        coalesce((s.value_text IS NOT NULL OR s.comment IS NOT NULL)
                 AND s.created_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
        now()::timestamptz AS read_at
 FROM score s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-  AND s.trace_id >= @after_trace
-  AND (s.trace_id > @after_trace OR s.created_at > @after_at
+  AND s.trace_id >= @after_trace::text
+  AND (s.trace_id > @after_trace::text OR s.created_at > @after_at
        OR (s.created_at = @after_at AND s.id > (@after_id::text)::uuid))
   AND s.created_at >= @received_from AND s.created_at <= @cut
 ORDER BY s.trace_id, s.created_at, s.id
+LIMIT @row_limit;
+
+-- name: ConversationScoresAfter :many
+-- The next scores of conversations of an environment after a position (time, id), as ScoresAfter; they follow those of
+-- the traces (score_trace_idx, on a null trace). The ones of a conversation with no span are left out: none is left from
+-- the retention floor, or a pending erasure deleted them.
+WITH retention AS (
+  SELECT p.text_retention_days FROM project p WHERE p.tenant_id = @tenant_id AND p.id = @project_id
+)
+SELECT s.id::text AS id, s.environment_id, s.config_id, s.trace_id, s.conversation_ref, s.span_id, s.item_ref, s.value_num,
+       s.value_text, s.comment, s.source, s.author_key, s.evaluator_run_id, s.created_at, s.superseded_at, s.text_expired_at,
+       coalesce((s.value_text IS NOT NULL OR s.comment IS NOT NULL)
+                AND s.created_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
+       now()::timestamptz AS read_at
+FROM score s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.trace_id IS NULL
+  AND (s.created_at > @after_at OR (s.created_at = @after_at AND s.id > (@after_id::text)::uuid))
+  AND s.created_at <= @cut
+  AND EXISTS (
+      SELECT 1 FROM span sp
+      WHERE sp.tenant_id = @tenant_id AND sp.project_id = @project_id AND sp.environment_id = @environment_id
+        AND sp.conversation_ref = s.conversation_ref AND sp.received_at >= @received_from
+        AND NOT EXISTS (
+            SELECT 1 FROM end_user_erasure_trace h
+            WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id
+              AND h.trace_id = sp.trace_id))
+ORDER BY s.created_at, s.id
 LIMIT @row_limit;
