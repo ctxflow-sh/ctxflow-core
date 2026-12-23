@@ -805,6 +805,16 @@ func (f *dialectSuite) toolResultShapes(t *testing.T) {
 		{"parts list", `[{"text": "Paris"}]`, "Paris"},
 		{"text object", `{"type":"text","text":"Paris"}`, "Paris"},
 		{"parts with other keys", rich, rich},
+		{"toolResult wrapper with a strict parts list", `[{"toolResult":{"status":"success","content":[{"text":"Paris"}]}}]`, "Paris"},
+		{
+			"toolResult wrapper with a json part", `[{"toolResult":{"status":"success","content":[{"json":{"temp":21,"city":"Paris"}}]}}]`,
+			`[{"toolResult":{"status":"success","content":[{"json":{"temp":21,"city":"Paris"}}]}}]`,
+		},
+		{
+			"toolResult wrapper with a rich text part", `{"toolResult":{"content":[{"text":"chunk","source":"doc.pdf","score":0.9}]}}`,
+			`{"toolResult":{"content":[{"text":"chunk","source":"doc.pdf","score":0.9}]}}`,
+		},
+		{"parts with an empty text", `[{"text":""}]`, `[{"text":""}]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run, turns := f.editedRun(t, strandsLatest, attrEdit{"gen_ai.tool.call.result", `[{"text": "Paris"}]`, tc.stored})
