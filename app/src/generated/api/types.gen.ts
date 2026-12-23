@@ -213,6 +213,8 @@ export type AnalyticsCallActivityBody = {
 };
 
 export type AnalyticsCatalogChunk = {
+    filteredMostlyBy: string | null;
+    filteredOut: number;
     itemRef: string;
     kind: string;
     lastRetrievedAt: string;
@@ -276,6 +278,7 @@ export type AnalyticsContextItemBody = {
     declaredSource: {
         [key: string]: string;
     } | null;
+    delivery: AnalyticsDeliveryBody;
     hasContentHash: boolean;
     kind: string;
     lineage: AnalyticsItemLineageBody;
@@ -390,6 +393,12 @@ export type AnalyticsDeliveredSummary = {
     chunks: number;
     perTurn: number;
     turns: number;
+};
+
+export type AnalyticsDeliveryBody = {
+    basis?: 'declared' | 'inferred';
+    by?: string;
+    state: 'delivered' | 'discarded';
 };
 
 export type AnalyticsDerivedCapability = {
@@ -610,25 +619,25 @@ export type AnalyticsFigureBodyFreshnessTrendUnavailable = {
     value: null;
 };
 
-export type AnalyticsFigureBodyIndexLagSummary = AnalyticsFigureBodyIndexLagSummaryAvailable | AnalyticsFigureBodyIndexLagSummaryPartial | AnalyticsFigureBodyIndexLagSummaryUnavailable;
+export type AnalyticsFigureBodyIndexLagBody = AnalyticsFigureBodyIndexLagBodyAvailable | AnalyticsFigureBodyIndexLagBodyPartial | AnalyticsFigureBodyIndexLagBodyUnavailable;
 
-export type AnalyticsFigureBodyIndexLagSummaryAvailable = {
+export type AnalyticsFigureBodyIndexLagBodyAvailable = {
     docsPath: null;
     reason: null;
     status: 'available';
     unlockedBy: null;
-    value: AnalyticsIndexLagSummary;
+    value: AnalyticsIndexLagBody;
 };
 
-export type AnalyticsFigureBodyIndexLagSummaryPartial = {
+export type AnalyticsFigureBodyIndexLagBodyPartial = {
     docsPath: string | null;
     reason: string;
     status: 'partial';
     unlockedBy: string | null;
-    value: AnalyticsIndexLagSummary;
+    value: AnalyticsIndexLagBody;
 };
 
-export type AnalyticsFigureBodyIndexLagSummaryUnavailable = {
+export type AnalyticsFigureBodyIndexLagBodyUnavailable = {
     docsPath: string | null;
     reason: string;
     status: 'unavailable';
@@ -896,6 +905,32 @@ export type AnalyticsFigureBodyRunDurationUnavailable = {
     value: null;
 };
 
+export type AnalyticsFigureBodySelectionStepList = AnalyticsFigureBodySelectionStepListAvailable | AnalyticsFigureBodySelectionStepListPartial | AnalyticsFigureBodySelectionStepListUnavailable;
+
+export type AnalyticsFigureBodySelectionStepListAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsSelectionStepList;
+};
+
+export type AnalyticsFigureBodySelectionStepListPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsSelectionStepList;
+};
+
+export type AnalyticsFigureBodySelectionStepListUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
 export type AnalyticsFreshnessDay = {
     day: string;
     known: number;
@@ -933,7 +968,7 @@ export type AnalyticsHealthBody = {
     dataReceived: AnalyticsDataReceived;
     environmentId: string;
     failedRetrievals: AnalyticsFigureBodyRatio;
-    indexLag: AnalyticsFigureBodyIndexLagSummary;
+    indexLag: AnalyticsFigureBodyIndexLagBody;
     lastTurnAt: string | null;
     moreAttention: number;
     notMeasured: Array<AnalyticsNotMeasured>;
@@ -1012,13 +1047,15 @@ export type AnalyticsIndexHealthBody = {
     daily: AnalyticsFigureBodyDailyChanges;
     environmentId: string;
     idStability: AnalyticsFigureBodyListIdStabilityRowBody;
-    lag: AnalyticsFigureBodyLagStats;
+    lag: AnalyticsFigureBodyIndexLagBody;
     range: AnalyticsAppliedRange;
 };
 
-export type AnalyticsIndexLagSummary = {
-    medianSeconds: number | null;
-    p95Seconds: number | null;
+export type AnalyticsIndexLagBody = {
+    fromChange: AnalyticsFigureBodyLagStats;
+    fromRead: AnalyticsFigureBodyLagStats;
+    initialLoad: number;
+    pending: AnalyticsLagPending;
 };
 
 export type AnalyticsIngestReceived = {
@@ -1078,8 +1115,6 @@ export type AnalyticsLagStats = {
     measured: number;
     medianSeconds: number | null;
     p95Seconds: number | null;
-    pending: AnalyticsLagPending;
-    uncertaintyS: number;
 };
 
 export type AnalyticsLastReceivedBody = {
@@ -1545,6 +1580,45 @@ export type AnalyticsRunsDay = {
     runs: number;
 };
 
+export type AnalyticsSelectionBody = {
+    basis: 'declared' | 'inferred' | 'unknown';
+    discarded: Array<AnalyticsContextItemBody>;
+    discardedTruncated: boolean;
+    id: string;
+    kept: number;
+    kind: 'rerank' | 'select';
+    name: string;
+    reason: string | null;
+    received: number | null;
+    span: TraceSpanLink;
+    status: string | null;
+    unsureOrigins: Array<string>;
+    unsureOriginsTruncated: boolean;
+};
+
+export type AnalyticsSelectionStepList = {
+    items: Array<AnalyticsSelectionStepRow>;
+    nextCursor: string | null;
+};
+
+export type AnalyticsSelectionStepRow = {
+    calls: number;
+    callsWithoutInput: number;
+    callsWithoutOutput: number;
+    discarded: number;
+    failedCalls: number;
+    rate: number | null;
+    reason: string | null;
+    received: number;
+    step: string;
+};
+
+export type AnalyticsSelectionStepsBody = {
+    environmentId: string;
+    range: AnalyticsAppliedRange;
+    result: AnalyticsFigureBodySelectionStepList;
+};
+
 export type AnalyticsSignalCapabilityBody = {
     collected: boolean;
     coverage: AnalyticsSignalCoverage | null;
@@ -1808,6 +1882,9 @@ export type AnalyticsTurnDetailBody = {
     conversation: AnalyticsConversationContextBody | null;
     conversationKey: string | null;
     conversationRef: string | null;
+    delivered: Array<AnalyticsContextItemBody>;
+    deliveredItems: number;
+    deliveredTruncated: boolean;
     endedAt: string | null;
     id: string;
     model: string | null;
@@ -1818,6 +1895,9 @@ export type AnalyticsTurnDetailBody = {
     principalRef: string | null;
     protocolCalls: AnalyticsProtocolCallsBody;
     ref: string;
+    retrievedComplete: boolean;
+    retrievedItems: number;
+    selections: Array<AnalyticsSelectionBody>;
     seq: number | null;
     span: TraceSpanLink;
     startedAt: string | null;
@@ -4912,6 +4992,38 @@ export type GetRecordsReadResponses = {
 };
 
 export type GetRecordsReadResponse = GetRecordsReadResponses[keyof GetRecordsReadResponses];
+
+export type GetSelectionStepsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+        limit?: number;
+        cursor?: string;
+    };
+    url: '/environments/{environmentId}/data/selections';
+};
+
+export type GetSelectionStepsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetSelectionStepsError = GetSelectionStepsErrors[keyof GetSelectionStepsErrors];
+
+export type GetSelectionStepsResponses = {
+    200: AnalyticsSelectionStepsBody;
+};
+
+export type GetSelectionStepsResponse = GetSelectionStepsResponses[keyof GetSelectionStepsResponses];
 
 export type GetSourceFreshnessData = {
     body?: never;

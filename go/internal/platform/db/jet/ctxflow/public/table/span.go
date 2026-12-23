@@ -17,119 +17,123 @@ type spanTable struct {
 	postgres.Table
 
 	// Columns
-	ID                  postgres.ColumnInteger
-	TenantID            postgres.ColumnString
-	ProjectID           postgres.ColumnString
-	EnvironmentID       postgres.ColumnString
-	TraceID             postgres.ColumnString
-	SpanID              postgres.ColumnString
-	TraceRef            postgres.ColumnString
-	SpanRef             postgres.ColumnString
-	ParentSpanID        postgres.ColumnString
-	Name                postgres.ColumnString
-	Kind                postgres.ColumnString
-	ServiceName         postgres.ColumnString
-	ScopeName           postgres.ColumnString
-	ScopeVersion        postgres.ColumnString
-	StartedAt           postgres.ColumnTimestampz
-	EndedAt             postgres.ColumnTimestampz
-	ReceivedAt          postgres.ColumnTimestampz
-	DurationMs          postgres.ColumnFloat
-	Status              postgres.ColumnString
-	Seq                 postgres.ColumnInteger
-	ConversationKey     postgres.ColumnString
-	ConversationTitle   postgres.ColumnString
-	EndUserRef          postgres.ColumnString
-	AgentKey            postgres.ColumnString
-	Runtime             postgres.ColumnString
-	LlmProvider         postgres.ColumnString
-	LlmModel            postgres.ColumnString
-	LlmTokensIn         postgres.ColumnInteger
-	LlmTokensOut        postgres.ColumnInteger
-	LlmTokensCacheRead  postgres.ColumnInteger
-	LlmTokensCacheWrite postgres.ColumnInteger
-	LlmTokensReasoning  postgres.ColumnInteger
-	ToolName            postgres.ColumnString
-	ToolKind            postgres.ColumnString
-	ToolSide            postgres.ColumnString
-	ToolCallID          postgres.ColumnString
-	ToolRemote          postgres.ColumnBool
-	ToolServer          postgres.ColumnString
-	ToolDeclaredOp      postgres.ColumnString
-	AppProtocol         postgres.ColumnString
-	AppOperation        postgres.ColumnString
-	AppHost             postgres.ColumnString
-	AppPort             postgres.ColumnInteger
-	AppTarget           postgres.ColumnString
-	AppTargetTemplate   postgres.ColumnString
-	AppSystem           postgres.ColumnString
-	AppStatusCode       postgres.ColumnInteger
-	AppAccess           postgres.ColumnString
-	StepName            postgres.ColumnString
-	StepAttempt         postgres.ColumnInteger
-	StepDerivation      postgres.ColumnString
-	StepStatus          postgres.ColumnString
-	PipelineRef         postgres.ColumnString
-	PipelineName        postgres.ColumnString
-	PipelineParentRef   postgres.ColumnString
-	StepVersionLabel    postgres.ColumnString
-	StepVersionHash     postgres.ColumnString
-	ObsOp               postgres.ColumnString
-	ObsLevel            postgres.ColumnString
-	ObsEventID          postgres.ColumnString
-	ObsObservedAt       postgres.ColumnTimestampz
-	ObsSince            postgres.ColumnTimestampz
-	ObsPollIntervalS    postgres.ColumnFloat
-	ObsConfigVersion    postgres.ColumnString
-	ObsResync           postgres.ColumnBool
-	ObsVersion          postgres.ColumnString
-	ObsIndexName        postgres.ColumnString
-	ObsChunkID          postgres.ColumnString
-	ObsTextHash         postgres.ColumnString
-	ObsSourceName       postgres.ColumnString
-	ObsSourceID         postgres.ColumnString
-	ObsSourceVersion    postgres.ColumnString
-	ObsSourceHash       postgres.ColumnString
-	ObsSourceKind       postgres.ColumnString
-	ObsEtag             postgres.ColumnString
-	ObsLastModified     postgres.ColumnTimestampz
-	ObsSize             postgres.ColumnInteger
-	ObsIDMode           postgres.ColumnString
-	ObsChunkerVersion   postgres.ColumnString
-	ObsEmbedModel       postgres.ColumnString
-	ObsDataSource       postgres.ColumnString
-	AgentName           postgres.ColumnString
-	TurnKind            postgres.ColumnString
-	TurnStatus          postgres.ColumnString
-	TurnConfidence      postgres.ColumnString
-	TurnAdapter         postgres.ColumnString
-	LlmOperation        postgres.ColumnString
-	LlmConfidence       postgres.ColumnString
-	TransportDialect    postgres.ColumnString
-	ToolStatus          postgres.ColumnString
-	ToolConfidence      postgres.ColumnString
-	ToolAdapter         postgres.ColumnString
-	ToolSideInferred    postgres.ColumnBool
-	PairID              postgres.ColumnString
-	AppScheme           postgres.ColumnString
-	AppSide             postgres.ColumnString
-	AppTemplateDerived  postgres.ColumnBool
-	AppServer           postgres.ColumnString
-	AppDeclaredOp       postgres.ColumnString
-	AppAccessBasis      postgres.ColumnString
-	AppProtocolCall     postgres.ColumnBool
-	AppGraphqlType      postgres.ColumnString
-	AppStatus           postgres.ColumnString
-	AppAdapter          postgres.ColumnString
-	StepKind            postgres.ColumnString
-	StepSourceID        postgres.ColumnString
-	StepIDMode          postgres.ColumnString
-	StepChunkerVersion  postgres.ColumnString
-	StepEmbedModel      postgres.ColumnString
-	StepTruncated       postgres.ColumnBool
-	StepIgnored         postgres.ColumnStringArray
-	ObsKind             postgres.ColumnString
-	ConversationRef     postgres.ColumnString
+	ID                   postgres.ColumnInteger
+	TenantID             postgres.ColumnString
+	ProjectID            postgres.ColumnString
+	EnvironmentID        postgres.ColumnString
+	TraceID              postgres.ColumnString
+	SpanID               postgres.ColumnString
+	TraceRef             postgres.ColumnString
+	SpanRef              postgres.ColumnString
+	ParentSpanID         postgres.ColumnString
+	Name                 postgres.ColumnString
+	Kind                 postgres.ColumnString
+	ServiceName          postgres.ColumnString
+	ScopeName            postgres.ColumnString
+	ScopeVersion         postgres.ColumnString
+	StartedAt            postgres.ColumnTimestampz
+	EndedAt              postgres.ColumnTimestampz
+	ReceivedAt           postgres.ColumnTimestampz
+	DurationMs           postgres.ColumnFloat
+	Status               postgres.ColumnString
+	Seq                  postgres.ColumnInteger
+	ConversationKey      postgres.ColumnString
+	ConversationTitle    postgres.ColumnString
+	EndUserRef           postgres.ColumnString
+	AgentKey             postgres.ColumnString
+	Runtime              postgres.ColumnString
+	LlmProvider          postgres.ColumnString
+	LlmModel             postgres.ColumnString
+	LlmTokensIn          postgres.ColumnInteger
+	LlmTokensOut         postgres.ColumnInteger
+	LlmTokensCacheRead   postgres.ColumnInteger
+	LlmTokensCacheWrite  postgres.ColumnInteger
+	LlmTokensReasoning   postgres.ColumnInteger
+	ToolName             postgres.ColumnString
+	ToolKind             postgres.ColumnString
+	ToolSide             postgres.ColumnString
+	ToolCallID           postgres.ColumnString
+	ToolRemote           postgres.ColumnBool
+	ToolServer           postgres.ColumnString
+	ToolDeclaredOp       postgres.ColumnString
+	AppProtocol          postgres.ColumnString
+	AppOperation         postgres.ColumnString
+	AppHost              postgres.ColumnString
+	AppPort              postgres.ColumnInteger
+	AppTarget            postgres.ColumnString
+	AppTargetTemplate    postgres.ColumnString
+	AppSystem            postgres.ColumnString
+	AppStatusCode        postgres.ColumnInteger
+	AppAccess            postgres.ColumnString
+	StepName             postgres.ColumnString
+	StepAttempt          postgres.ColumnInteger
+	StepDerivation       postgres.ColumnString
+	StepStatus           postgres.ColumnString
+	PipelineRef          postgres.ColumnString
+	PipelineName         postgres.ColumnString
+	PipelineParentRef    postgres.ColumnString
+	StepVersionLabel     postgres.ColumnString
+	StepVersionHash      postgres.ColumnString
+	ObsOp                postgres.ColumnString
+	ObsLevel             postgres.ColumnString
+	ObsEventID           postgres.ColumnString
+	ObsObservedAt        postgres.ColumnTimestampz
+	ObsSince             postgres.ColumnTimestampz
+	ObsPollIntervalS     postgres.ColumnFloat
+	ObsConfigVersion     postgres.ColumnString
+	ObsResync            postgres.ColumnBool
+	ObsVersion           postgres.ColumnString
+	ObsIndexName         postgres.ColumnString
+	ObsChunkID           postgres.ColumnString
+	ObsTextHash          postgres.ColumnString
+	ObsSourceName        postgres.ColumnString
+	ObsSourceID          postgres.ColumnString
+	ObsSourceVersion     postgres.ColumnString
+	ObsSourceHash        postgres.ColumnString
+	ObsSourceKind        postgres.ColumnString
+	ObsEtag              postgres.ColumnString
+	ObsLastModified      postgres.ColumnTimestampz
+	ObsSize              postgres.ColumnInteger
+	ObsIDMode            postgres.ColumnString
+	ObsChunkerVersion    postgres.ColumnString
+	ObsEmbedModel        postgres.ColumnString
+	ObsDataSource        postgres.ColumnString
+	AgentName            postgres.ColumnString
+	TurnKind             postgres.ColumnString
+	TurnStatus           postgres.ColumnString
+	TurnConfidence       postgres.ColumnString
+	TurnAdapter          postgres.ColumnString
+	LlmOperation         postgres.ColumnString
+	LlmConfidence        postgres.ColumnString
+	TransportDialect     postgres.ColumnString
+	ToolStatus           postgres.ColumnString
+	ToolConfidence       postgres.ColumnString
+	ToolAdapter          postgres.ColumnString
+	ToolSideInferred     postgres.ColumnBool
+	PairID               postgres.ColumnString
+	AppScheme            postgres.ColumnString
+	AppSide              postgres.ColumnString
+	AppTemplateDerived   postgres.ColumnBool
+	AppServer            postgres.ColumnString
+	AppDeclaredOp        postgres.ColumnString
+	AppAccessBasis       postgres.ColumnString
+	AppProtocolCall      postgres.ColumnBool
+	AppGraphqlType       postgres.ColumnString
+	AppStatus            postgres.ColumnString
+	AppAdapter           postgres.ColumnString
+	StepKind             postgres.ColumnString
+	StepSourceID         postgres.ColumnString
+	StepIDMode           postgres.ColumnString
+	StepChunkerVersion   postgres.ColumnString
+	StepEmbedModel       postgres.ColumnString
+	StepTruncated        postgres.ColumnBool
+	StepIgnored          postgres.ColumnStringArray
+	ObsKind              postgres.ColumnString
+	ConversationRef      postgres.ColumnString
+	SelectionName        postgres.ColumnString
+	SelectionReason      postgres.ColumnString
+	SelectionReceived    postgres.ColumnInteger
+	StepSourceModifiedAt postgres.ColumnTimestampz
 
 	AllColumns     postgres.ColumnList
 	MutableColumns postgres.ColumnList
@@ -171,241 +175,249 @@ func newSpanTable(schemaName, tableName, alias string) *SpanTable {
 
 func newSpanTableImpl(schemaName, tableName, alias string) spanTable {
 	var (
-		IDColumn                  = postgres.IntegerColumn("id")
-		TenantIDColumn            = postgres.StringColumn("tenant_id")
-		ProjectIDColumn           = postgres.StringColumn("project_id")
-		EnvironmentIDColumn       = postgres.StringColumn("environment_id")
-		TraceIDColumn             = postgres.StringColumn("trace_id")
-		SpanIDColumn              = postgres.StringColumn("span_id")
-		TraceRefColumn            = postgres.StringColumn("trace_ref")
-		SpanRefColumn             = postgres.StringColumn("span_ref")
-		ParentSpanIDColumn        = postgres.StringColumn("parent_span_id")
-		NameColumn                = postgres.StringColumn("name")
-		KindColumn                = postgres.StringColumn("kind")
-		ServiceNameColumn         = postgres.StringColumn("service_name")
-		ScopeNameColumn           = postgres.StringColumn("scope_name")
-		ScopeVersionColumn        = postgres.StringColumn("scope_version")
-		StartedAtColumn           = postgres.TimestampzColumn("started_at")
-		EndedAtColumn             = postgres.TimestampzColumn("ended_at")
-		ReceivedAtColumn          = postgres.TimestampzColumn("received_at")
-		DurationMsColumn          = postgres.FloatColumn("duration_ms")
-		StatusColumn              = postgres.StringColumn("status")
-		SeqColumn                 = postgres.IntegerColumn("seq")
-		ConversationKeyColumn     = postgres.StringColumn("conversation_key")
-		ConversationTitleColumn   = postgres.StringColumn("conversation_title")
-		EndUserRefColumn          = postgres.StringColumn("end_user_ref")
-		AgentKeyColumn            = postgres.StringColumn("agent_key")
-		RuntimeColumn             = postgres.StringColumn("runtime")
-		LlmProviderColumn         = postgres.StringColumn("llm_provider")
-		LlmModelColumn            = postgres.StringColumn("llm_model")
-		LlmTokensInColumn         = postgres.IntegerColumn("llm_tokens_in")
-		LlmTokensOutColumn        = postgres.IntegerColumn("llm_tokens_out")
-		LlmTokensCacheReadColumn  = postgres.IntegerColumn("llm_tokens_cache_read")
-		LlmTokensCacheWriteColumn = postgres.IntegerColumn("llm_tokens_cache_write")
-		LlmTokensReasoningColumn  = postgres.IntegerColumn("llm_tokens_reasoning")
-		ToolNameColumn            = postgres.StringColumn("tool_name")
-		ToolKindColumn            = postgres.StringColumn("tool_kind")
-		ToolSideColumn            = postgres.StringColumn("tool_side")
-		ToolCallIDColumn          = postgres.StringColumn("tool_call_id")
-		ToolRemoteColumn          = postgres.BoolColumn("tool_remote")
-		ToolServerColumn          = postgres.StringColumn("tool_server")
-		ToolDeclaredOpColumn      = postgres.StringColumn("tool_declared_op")
-		AppProtocolColumn         = postgres.StringColumn("app_protocol")
-		AppOperationColumn        = postgres.StringColumn("app_operation")
-		AppHostColumn             = postgres.StringColumn("app_host")
-		AppPortColumn             = postgres.IntegerColumn("app_port")
-		AppTargetColumn           = postgres.StringColumn("app_target")
-		AppTargetTemplateColumn   = postgres.StringColumn("app_target_template")
-		AppSystemColumn           = postgres.StringColumn("app_system")
-		AppStatusCodeColumn       = postgres.IntegerColumn("app_status_code")
-		AppAccessColumn           = postgres.StringColumn("app_access")
-		StepNameColumn            = postgres.StringColumn("step_name")
-		StepAttemptColumn         = postgres.IntegerColumn("step_attempt")
-		StepDerivationColumn      = postgres.StringColumn("step_derivation")
-		StepStatusColumn          = postgres.StringColumn("step_status")
-		PipelineRefColumn         = postgres.StringColumn("pipeline_ref")
-		PipelineNameColumn        = postgres.StringColumn("pipeline_name")
-		PipelineParentRefColumn   = postgres.StringColumn("pipeline_parent_ref")
-		StepVersionLabelColumn    = postgres.StringColumn("step_version_label")
-		StepVersionHashColumn     = postgres.StringColumn("step_version_hash")
-		ObsOpColumn               = postgres.StringColumn("obs_op")
-		ObsLevelColumn            = postgres.StringColumn("obs_level")
-		ObsEventIDColumn          = postgres.StringColumn("obs_event_id")
-		ObsObservedAtColumn       = postgres.TimestampzColumn("obs_observed_at")
-		ObsSinceColumn            = postgres.TimestampzColumn("obs_since")
-		ObsPollIntervalSColumn    = postgres.FloatColumn("obs_poll_interval_s")
-		ObsConfigVersionColumn    = postgres.StringColumn("obs_config_version")
-		ObsResyncColumn           = postgres.BoolColumn("obs_resync")
-		ObsVersionColumn          = postgres.StringColumn("obs_version")
-		ObsIndexNameColumn        = postgres.StringColumn("obs_index_name")
-		ObsChunkIDColumn          = postgres.StringColumn("obs_chunk_id")
-		ObsTextHashColumn         = postgres.StringColumn("obs_text_hash")
-		ObsSourceNameColumn       = postgres.StringColumn("obs_source_name")
-		ObsSourceIDColumn         = postgres.StringColumn("obs_source_id")
-		ObsSourceVersionColumn    = postgres.StringColumn("obs_source_version")
-		ObsSourceHashColumn       = postgres.StringColumn("obs_source_hash")
-		ObsSourceKindColumn       = postgres.StringColumn("obs_source_kind")
-		ObsEtagColumn             = postgres.StringColumn("obs_etag")
-		ObsLastModifiedColumn     = postgres.TimestampzColumn("obs_last_modified")
-		ObsSizeColumn             = postgres.IntegerColumn("obs_size")
-		ObsIDModeColumn           = postgres.StringColumn("obs_id_mode")
-		ObsChunkerVersionColumn   = postgres.StringColumn("obs_chunker_version")
-		ObsEmbedModelColumn       = postgres.StringColumn("obs_embed_model")
-		ObsDataSourceColumn       = postgres.StringColumn("obs_data_source")
-		AgentNameColumn           = postgres.StringColumn("agent_name")
-		TurnKindColumn            = postgres.StringColumn("turn_kind")
-		TurnStatusColumn          = postgres.StringColumn("turn_status")
-		TurnConfidenceColumn      = postgres.StringColumn("turn_confidence")
-		TurnAdapterColumn         = postgres.StringColumn("turn_adapter")
-		LlmOperationColumn        = postgres.StringColumn("llm_operation")
-		LlmConfidenceColumn       = postgres.StringColumn("llm_confidence")
-		TransportDialectColumn    = postgres.StringColumn("transport_dialect")
-		ToolStatusColumn          = postgres.StringColumn("tool_status")
-		ToolConfidenceColumn      = postgres.StringColumn("tool_confidence")
-		ToolAdapterColumn         = postgres.StringColumn("tool_adapter")
-		ToolSideInferredColumn    = postgres.BoolColumn("tool_side_inferred")
-		PairIDColumn              = postgres.StringColumn("pair_id")
-		AppSchemeColumn           = postgres.StringColumn("app_scheme")
-		AppSideColumn             = postgres.StringColumn("app_side")
-		AppTemplateDerivedColumn  = postgres.BoolColumn("app_template_derived")
-		AppServerColumn           = postgres.StringColumn("app_server")
-		AppDeclaredOpColumn       = postgres.StringColumn("app_declared_op")
-		AppAccessBasisColumn      = postgres.StringColumn("app_access_basis")
-		AppProtocolCallColumn     = postgres.BoolColumn("app_protocol_call")
-		AppGraphqlTypeColumn      = postgres.StringColumn("app_graphql_type")
-		AppStatusColumn           = postgres.StringColumn("app_status")
-		AppAdapterColumn          = postgres.StringColumn("app_adapter")
-		StepKindColumn            = postgres.StringColumn("step_kind")
-		StepSourceIDColumn        = postgres.StringColumn("step_source_id")
-		StepIDModeColumn          = postgres.StringColumn("step_id_mode")
-		StepChunkerVersionColumn  = postgres.StringColumn("step_chunker_version")
-		StepEmbedModelColumn      = postgres.StringColumn("step_embed_model")
-		StepTruncatedColumn       = postgres.BoolColumn("step_truncated")
-		StepIgnoredColumn         = postgres.StringArrayColumn("step_ignored")
-		ObsKindColumn             = postgres.StringColumn("obs_kind")
-		ConversationRefColumn     = postgres.StringColumn("conversation_ref")
-		allColumns                = postgres.ColumnList{IDColumn, TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, TraceIDColumn, SpanIDColumn, TraceRefColumn, SpanRefColumn, ParentSpanIDColumn, NameColumn, KindColumn, ServiceNameColumn, ScopeNameColumn, ScopeVersionColumn, StartedAtColumn, EndedAtColumn, ReceivedAtColumn, DurationMsColumn, StatusColumn, SeqColumn, ConversationKeyColumn, ConversationTitleColumn, EndUserRefColumn, AgentKeyColumn, RuntimeColumn, LlmProviderColumn, LlmModelColumn, LlmTokensInColumn, LlmTokensOutColumn, LlmTokensCacheReadColumn, LlmTokensCacheWriteColumn, LlmTokensReasoningColumn, ToolNameColumn, ToolKindColumn, ToolSideColumn, ToolCallIDColumn, ToolRemoteColumn, ToolServerColumn, ToolDeclaredOpColumn, AppProtocolColumn, AppOperationColumn, AppHostColumn, AppPortColumn, AppTargetColumn, AppTargetTemplateColumn, AppSystemColumn, AppStatusCodeColumn, AppAccessColumn, StepNameColumn, StepAttemptColumn, StepDerivationColumn, StepStatusColumn, PipelineRefColumn, PipelineNameColumn, PipelineParentRefColumn, StepVersionLabelColumn, StepVersionHashColumn, ObsOpColumn, ObsLevelColumn, ObsEventIDColumn, ObsObservedAtColumn, ObsSinceColumn, ObsPollIntervalSColumn, ObsConfigVersionColumn, ObsResyncColumn, ObsVersionColumn, ObsIndexNameColumn, ObsChunkIDColumn, ObsTextHashColumn, ObsSourceNameColumn, ObsSourceIDColumn, ObsSourceVersionColumn, ObsSourceHashColumn, ObsSourceKindColumn, ObsEtagColumn, ObsLastModifiedColumn, ObsSizeColumn, ObsIDModeColumn, ObsChunkerVersionColumn, ObsEmbedModelColumn, ObsDataSourceColumn, AgentNameColumn, TurnKindColumn, TurnStatusColumn, TurnConfidenceColumn, TurnAdapterColumn, LlmOperationColumn, LlmConfidenceColumn, TransportDialectColumn, ToolStatusColumn, ToolConfidenceColumn, ToolAdapterColumn, ToolSideInferredColumn, PairIDColumn, AppSchemeColumn, AppSideColumn, AppTemplateDerivedColumn, AppServerColumn, AppDeclaredOpColumn, AppAccessBasisColumn, AppProtocolCallColumn, AppGraphqlTypeColumn, AppStatusColumn, AppAdapterColumn, StepKindColumn, StepSourceIDColumn, StepIDModeColumn, StepChunkerVersionColumn, StepEmbedModelColumn, StepTruncatedColumn, StepIgnoredColumn, ObsKindColumn, ConversationRefColumn}
-		mutableColumns            = postgres.ColumnList{TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, TraceIDColumn, SpanIDColumn, TraceRefColumn, SpanRefColumn, ParentSpanIDColumn, NameColumn, KindColumn, ServiceNameColumn, ScopeNameColumn, ScopeVersionColumn, StartedAtColumn, EndedAtColumn, ReceivedAtColumn, DurationMsColumn, StatusColumn, SeqColumn, ConversationKeyColumn, ConversationTitleColumn, EndUserRefColumn, AgentKeyColumn, RuntimeColumn, LlmProviderColumn, LlmModelColumn, LlmTokensInColumn, LlmTokensOutColumn, LlmTokensCacheReadColumn, LlmTokensCacheWriteColumn, LlmTokensReasoningColumn, ToolNameColumn, ToolKindColumn, ToolSideColumn, ToolCallIDColumn, ToolRemoteColumn, ToolServerColumn, ToolDeclaredOpColumn, AppProtocolColumn, AppOperationColumn, AppHostColumn, AppPortColumn, AppTargetColumn, AppTargetTemplateColumn, AppSystemColumn, AppStatusCodeColumn, AppAccessColumn, StepNameColumn, StepAttemptColumn, StepDerivationColumn, StepStatusColumn, PipelineRefColumn, PipelineNameColumn, PipelineParentRefColumn, StepVersionLabelColumn, StepVersionHashColumn, ObsOpColumn, ObsLevelColumn, ObsEventIDColumn, ObsObservedAtColumn, ObsSinceColumn, ObsPollIntervalSColumn, ObsConfigVersionColumn, ObsResyncColumn, ObsVersionColumn, ObsIndexNameColumn, ObsChunkIDColumn, ObsTextHashColumn, ObsSourceNameColumn, ObsSourceIDColumn, ObsSourceVersionColumn, ObsSourceHashColumn, ObsSourceKindColumn, ObsEtagColumn, ObsLastModifiedColumn, ObsSizeColumn, ObsIDModeColumn, ObsChunkerVersionColumn, ObsEmbedModelColumn, ObsDataSourceColumn, AgentNameColumn, TurnKindColumn, TurnStatusColumn, TurnConfidenceColumn, TurnAdapterColumn, LlmOperationColumn, LlmConfidenceColumn, TransportDialectColumn, ToolStatusColumn, ToolConfidenceColumn, ToolAdapterColumn, ToolSideInferredColumn, PairIDColumn, AppSchemeColumn, AppSideColumn, AppTemplateDerivedColumn, AppServerColumn, AppDeclaredOpColumn, AppAccessBasisColumn, AppProtocolCallColumn, AppGraphqlTypeColumn, AppStatusColumn, AppAdapterColumn, StepKindColumn, StepSourceIDColumn, StepIDModeColumn, StepChunkerVersionColumn, StepEmbedModelColumn, StepTruncatedColumn, StepIgnoredColumn, ObsKindColumn, ConversationRefColumn}
-		defaultColumns            = postgres.ColumnList{}
+		IDColumn                   = postgres.IntegerColumn("id")
+		TenantIDColumn             = postgres.StringColumn("tenant_id")
+		ProjectIDColumn            = postgres.StringColumn("project_id")
+		EnvironmentIDColumn        = postgres.StringColumn("environment_id")
+		TraceIDColumn              = postgres.StringColumn("trace_id")
+		SpanIDColumn               = postgres.StringColumn("span_id")
+		TraceRefColumn             = postgres.StringColumn("trace_ref")
+		SpanRefColumn              = postgres.StringColumn("span_ref")
+		ParentSpanIDColumn         = postgres.StringColumn("parent_span_id")
+		NameColumn                 = postgres.StringColumn("name")
+		KindColumn                 = postgres.StringColumn("kind")
+		ServiceNameColumn          = postgres.StringColumn("service_name")
+		ScopeNameColumn            = postgres.StringColumn("scope_name")
+		ScopeVersionColumn         = postgres.StringColumn("scope_version")
+		StartedAtColumn            = postgres.TimestampzColumn("started_at")
+		EndedAtColumn              = postgres.TimestampzColumn("ended_at")
+		ReceivedAtColumn           = postgres.TimestampzColumn("received_at")
+		DurationMsColumn           = postgres.FloatColumn("duration_ms")
+		StatusColumn               = postgres.StringColumn("status")
+		SeqColumn                  = postgres.IntegerColumn("seq")
+		ConversationKeyColumn      = postgres.StringColumn("conversation_key")
+		ConversationTitleColumn    = postgres.StringColumn("conversation_title")
+		EndUserRefColumn           = postgres.StringColumn("end_user_ref")
+		AgentKeyColumn             = postgres.StringColumn("agent_key")
+		RuntimeColumn              = postgres.StringColumn("runtime")
+		LlmProviderColumn          = postgres.StringColumn("llm_provider")
+		LlmModelColumn             = postgres.StringColumn("llm_model")
+		LlmTokensInColumn          = postgres.IntegerColumn("llm_tokens_in")
+		LlmTokensOutColumn         = postgres.IntegerColumn("llm_tokens_out")
+		LlmTokensCacheReadColumn   = postgres.IntegerColumn("llm_tokens_cache_read")
+		LlmTokensCacheWriteColumn  = postgres.IntegerColumn("llm_tokens_cache_write")
+		LlmTokensReasoningColumn   = postgres.IntegerColumn("llm_tokens_reasoning")
+		ToolNameColumn             = postgres.StringColumn("tool_name")
+		ToolKindColumn             = postgres.StringColumn("tool_kind")
+		ToolSideColumn             = postgres.StringColumn("tool_side")
+		ToolCallIDColumn           = postgres.StringColumn("tool_call_id")
+		ToolRemoteColumn           = postgres.BoolColumn("tool_remote")
+		ToolServerColumn           = postgres.StringColumn("tool_server")
+		ToolDeclaredOpColumn       = postgres.StringColumn("tool_declared_op")
+		AppProtocolColumn          = postgres.StringColumn("app_protocol")
+		AppOperationColumn         = postgres.StringColumn("app_operation")
+		AppHostColumn              = postgres.StringColumn("app_host")
+		AppPortColumn              = postgres.IntegerColumn("app_port")
+		AppTargetColumn            = postgres.StringColumn("app_target")
+		AppTargetTemplateColumn    = postgres.StringColumn("app_target_template")
+		AppSystemColumn            = postgres.StringColumn("app_system")
+		AppStatusCodeColumn        = postgres.IntegerColumn("app_status_code")
+		AppAccessColumn            = postgres.StringColumn("app_access")
+		StepNameColumn             = postgres.StringColumn("step_name")
+		StepAttemptColumn          = postgres.IntegerColumn("step_attempt")
+		StepDerivationColumn       = postgres.StringColumn("step_derivation")
+		StepStatusColumn           = postgres.StringColumn("step_status")
+		PipelineRefColumn          = postgres.StringColumn("pipeline_ref")
+		PipelineNameColumn         = postgres.StringColumn("pipeline_name")
+		PipelineParentRefColumn    = postgres.StringColumn("pipeline_parent_ref")
+		StepVersionLabelColumn     = postgres.StringColumn("step_version_label")
+		StepVersionHashColumn      = postgres.StringColumn("step_version_hash")
+		ObsOpColumn                = postgres.StringColumn("obs_op")
+		ObsLevelColumn             = postgres.StringColumn("obs_level")
+		ObsEventIDColumn           = postgres.StringColumn("obs_event_id")
+		ObsObservedAtColumn        = postgres.TimestampzColumn("obs_observed_at")
+		ObsSinceColumn             = postgres.TimestampzColumn("obs_since")
+		ObsPollIntervalSColumn     = postgres.FloatColumn("obs_poll_interval_s")
+		ObsConfigVersionColumn     = postgres.StringColumn("obs_config_version")
+		ObsResyncColumn            = postgres.BoolColumn("obs_resync")
+		ObsVersionColumn           = postgres.StringColumn("obs_version")
+		ObsIndexNameColumn         = postgres.StringColumn("obs_index_name")
+		ObsChunkIDColumn           = postgres.StringColumn("obs_chunk_id")
+		ObsTextHashColumn          = postgres.StringColumn("obs_text_hash")
+		ObsSourceNameColumn        = postgres.StringColumn("obs_source_name")
+		ObsSourceIDColumn          = postgres.StringColumn("obs_source_id")
+		ObsSourceVersionColumn     = postgres.StringColumn("obs_source_version")
+		ObsSourceHashColumn        = postgres.StringColumn("obs_source_hash")
+		ObsSourceKindColumn        = postgres.StringColumn("obs_source_kind")
+		ObsEtagColumn              = postgres.StringColumn("obs_etag")
+		ObsLastModifiedColumn      = postgres.TimestampzColumn("obs_last_modified")
+		ObsSizeColumn              = postgres.IntegerColumn("obs_size")
+		ObsIDModeColumn            = postgres.StringColumn("obs_id_mode")
+		ObsChunkerVersionColumn    = postgres.StringColumn("obs_chunker_version")
+		ObsEmbedModelColumn        = postgres.StringColumn("obs_embed_model")
+		ObsDataSourceColumn        = postgres.StringColumn("obs_data_source")
+		AgentNameColumn            = postgres.StringColumn("agent_name")
+		TurnKindColumn             = postgres.StringColumn("turn_kind")
+		TurnStatusColumn           = postgres.StringColumn("turn_status")
+		TurnConfidenceColumn       = postgres.StringColumn("turn_confidence")
+		TurnAdapterColumn          = postgres.StringColumn("turn_adapter")
+		LlmOperationColumn         = postgres.StringColumn("llm_operation")
+		LlmConfidenceColumn        = postgres.StringColumn("llm_confidence")
+		TransportDialectColumn     = postgres.StringColumn("transport_dialect")
+		ToolStatusColumn           = postgres.StringColumn("tool_status")
+		ToolConfidenceColumn       = postgres.StringColumn("tool_confidence")
+		ToolAdapterColumn          = postgres.StringColumn("tool_adapter")
+		ToolSideInferredColumn     = postgres.BoolColumn("tool_side_inferred")
+		PairIDColumn               = postgres.StringColumn("pair_id")
+		AppSchemeColumn            = postgres.StringColumn("app_scheme")
+		AppSideColumn              = postgres.StringColumn("app_side")
+		AppTemplateDerivedColumn   = postgres.BoolColumn("app_template_derived")
+		AppServerColumn            = postgres.StringColumn("app_server")
+		AppDeclaredOpColumn        = postgres.StringColumn("app_declared_op")
+		AppAccessBasisColumn       = postgres.StringColumn("app_access_basis")
+		AppProtocolCallColumn      = postgres.BoolColumn("app_protocol_call")
+		AppGraphqlTypeColumn       = postgres.StringColumn("app_graphql_type")
+		AppStatusColumn            = postgres.StringColumn("app_status")
+		AppAdapterColumn           = postgres.StringColumn("app_adapter")
+		StepKindColumn             = postgres.StringColumn("step_kind")
+		StepSourceIDColumn         = postgres.StringColumn("step_source_id")
+		StepIDModeColumn           = postgres.StringColumn("step_id_mode")
+		StepChunkerVersionColumn   = postgres.StringColumn("step_chunker_version")
+		StepEmbedModelColumn       = postgres.StringColumn("step_embed_model")
+		StepTruncatedColumn        = postgres.BoolColumn("step_truncated")
+		StepIgnoredColumn          = postgres.StringArrayColumn("step_ignored")
+		ObsKindColumn              = postgres.StringColumn("obs_kind")
+		ConversationRefColumn      = postgres.StringColumn("conversation_ref")
+		SelectionNameColumn        = postgres.StringColumn("selection_name")
+		SelectionReasonColumn      = postgres.StringColumn("selection_reason")
+		SelectionReceivedColumn    = postgres.IntegerColumn("selection_received")
+		StepSourceModifiedAtColumn = postgres.TimestampzColumn("step_source_modified_at")
+		allColumns                 = postgres.ColumnList{IDColumn, TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, TraceIDColumn, SpanIDColumn, TraceRefColumn, SpanRefColumn, ParentSpanIDColumn, NameColumn, KindColumn, ServiceNameColumn, ScopeNameColumn, ScopeVersionColumn, StartedAtColumn, EndedAtColumn, ReceivedAtColumn, DurationMsColumn, StatusColumn, SeqColumn, ConversationKeyColumn, ConversationTitleColumn, EndUserRefColumn, AgentKeyColumn, RuntimeColumn, LlmProviderColumn, LlmModelColumn, LlmTokensInColumn, LlmTokensOutColumn, LlmTokensCacheReadColumn, LlmTokensCacheWriteColumn, LlmTokensReasoningColumn, ToolNameColumn, ToolKindColumn, ToolSideColumn, ToolCallIDColumn, ToolRemoteColumn, ToolServerColumn, ToolDeclaredOpColumn, AppProtocolColumn, AppOperationColumn, AppHostColumn, AppPortColumn, AppTargetColumn, AppTargetTemplateColumn, AppSystemColumn, AppStatusCodeColumn, AppAccessColumn, StepNameColumn, StepAttemptColumn, StepDerivationColumn, StepStatusColumn, PipelineRefColumn, PipelineNameColumn, PipelineParentRefColumn, StepVersionLabelColumn, StepVersionHashColumn, ObsOpColumn, ObsLevelColumn, ObsEventIDColumn, ObsObservedAtColumn, ObsSinceColumn, ObsPollIntervalSColumn, ObsConfigVersionColumn, ObsResyncColumn, ObsVersionColumn, ObsIndexNameColumn, ObsChunkIDColumn, ObsTextHashColumn, ObsSourceNameColumn, ObsSourceIDColumn, ObsSourceVersionColumn, ObsSourceHashColumn, ObsSourceKindColumn, ObsEtagColumn, ObsLastModifiedColumn, ObsSizeColumn, ObsIDModeColumn, ObsChunkerVersionColumn, ObsEmbedModelColumn, ObsDataSourceColumn, AgentNameColumn, TurnKindColumn, TurnStatusColumn, TurnConfidenceColumn, TurnAdapterColumn, LlmOperationColumn, LlmConfidenceColumn, TransportDialectColumn, ToolStatusColumn, ToolConfidenceColumn, ToolAdapterColumn, ToolSideInferredColumn, PairIDColumn, AppSchemeColumn, AppSideColumn, AppTemplateDerivedColumn, AppServerColumn, AppDeclaredOpColumn, AppAccessBasisColumn, AppProtocolCallColumn, AppGraphqlTypeColumn, AppStatusColumn, AppAdapterColumn, StepKindColumn, StepSourceIDColumn, StepIDModeColumn, StepChunkerVersionColumn, StepEmbedModelColumn, StepTruncatedColumn, StepIgnoredColumn, ObsKindColumn, ConversationRefColumn, SelectionNameColumn, SelectionReasonColumn, SelectionReceivedColumn, StepSourceModifiedAtColumn}
+		mutableColumns             = postgres.ColumnList{TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, TraceIDColumn, SpanIDColumn, TraceRefColumn, SpanRefColumn, ParentSpanIDColumn, NameColumn, KindColumn, ServiceNameColumn, ScopeNameColumn, ScopeVersionColumn, StartedAtColumn, EndedAtColumn, ReceivedAtColumn, DurationMsColumn, StatusColumn, SeqColumn, ConversationKeyColumn, ConversationTitleColumn, EndUserRefColumn, AgentKeyColumn, RuntimeColumn, LlmProviderColumn, LlmModelColumn, LlmTokensInColumn, LlmTokensOutColumn, LlmTokensCacheReadColumn, LlmTokensCacheWriteColumn, LlmTokensReasoningColumn, ToolNameColumn, ToolKindColumn, ToolSideColumn, ToolCallIDColumn, ToolRemoteColumn, ToolServerColumn, ToolDeclaredOpColumn, AppProtocolColumn, AppOperationColumn, AppHostColumn, AppPortColumn, AppTargetColumn, AppTargetTemplateColumn, AppSystemColumn, AppStatusCodeColumn, AppAccessColumn, StepNameColumn, StepAttemptColumn, StepDerivationColumn, StepStatusColumn, PipelineRefColumn, PipelineNameColumn, PipelineParentRefColumn, StepVersionLabelColumn, StepVersionHashColumn, ObsOpColumn, ObsLevelColumn, ObsEventIDColumn, ObsObservedAtColumn, ObsSinceColumn, ObsPollIntervalSColumn, ObsConfigVersionColumn, ObsResyncColumn, ObsVersionColumn, ObsIndexNameColumn, ObsChunkIDColumn, ObsTextHashColumn, ObsSourceNameColumn, ObsSourceIDColumn, ObsSourceVersionColumn, ObsSourceHashColumn, ObsSourceKindColumn, ObsEtagColumn, ObsLastModifiedColumn, ObsSizeColumn, ObsIDModeColumn, ObsChunkerVersionColumn, ObsEmbedModelColumn, ObsDataSourceColumn, AgentNameColumn, TurnKindColumn, TurnStatusColumn, TurnConfidenceColumn, TurnAdapterColumn, LlmOperationColumn, LlmConfidenceColumn, TransportDialectColumn, ToolStatusColumn, ToolConfidenceColumn, ToolAdapterColumn, ToolSideInferredColumn, PairIDColumn, AppSchemeColumn, AppSideColumn, AppTemplateDerivedColumn, AppServerColumn, AppDeclaredOpColumn, AppAccessBasisColumn, AppProtocolCallColumn, AppGraphqlTypeColumn, AppStatusColumn, AppAdapterColumn, StepKindColumn, StepSourceIDColumn, StepIDModeColumn, StepChunkerVersionColumn, StepEmbedModelColumn, StepTruncatedColumn, StepIgnoredColumn, ObsKindColumn, ConversationRefColumn, SelectionNameColumn, SelectionReasonColumn, SelectionReceivedColumn, StepSourceModifiedAtColumn}
+		defaultColumns             = postgres.ColumnList{}
 	)
 
 	return spanTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
 		//Columns
-		ID:                  IDColumn,
-		TenantID:            TenantIDColumn,
-		ProjectID:           ProjectIDColumn,
-		EnvironmentID:       EnvironmentIDColumn,
-		TraceID:             TraceIDColumn,
-		SpanID:              SpanIDColumn,
-		TraceRef:            TraceRefColumn,
-		SpanRef:             SpanRefColumn,
-		ParentSpanID:        ParentSpanIDColumn,
-		Name:                NameColumn,
-		Kind:                KindColumn,
-		ServiceName:         ServiceNameColumn,
-		ScopeName:           ScopeNameColumn,
-		ScopeVersion:        ScopeVersionColumn,
-		StartedAt:           StartedAtColumn,
-		EndedAt:             EndedAtColumn,
-		ReceivedAt:          ReceivedAtColumn,
-		DurationMs:          DurationMsColumn,
-		Status:              StatusColumn,
-		Seq:                 SeqColumn,
-		ConversationKey:     ConversationKeyColumn,
-		ConversationTitle:   ConversationTitleColumn,
-		EndUserRef:          EndUserRefColumn,
-		AgentKey:            AgentKeyColumn,
-		Runtime:             RuntimeColumn,
-		LlmProvider:         LlmProviderColumn,
-		LlmModel:            LlmModelColumn,
-		LlmTokensIn:         LlmTokensInColumn,
-		LlmTokensOut:        LlmTokensOutColumn,
-		LlmTokensCacheRead:  LlmTokensCacheReadColumn,
-		LlmTokensCacheWrite: LlmTokensCacheWriteColumn,
-		LlmTokensReasoning:  LlmTokensReasoningColumn,
-		ToolName:            ToolNameColumn,
-		ToolKind:            ToolKindColumn,
-		ToolSide:            ToolSideColumn,
-		ToolCallID:          ToolCallIDColumn,
-		ToolRemote:          ToolRemoteColumn,
-		ToolServer:          ToolServerColumn,
-		ToolDeclaredOp:      ToolDeclaredOpColumn,
-		AppProtocol:         AppProtocolColumn,
-		AppOperation:        AppOperationColumn,
-		AppHost:             AppHostColumn,
-		AppPort:             AppPortColumn,
-		AppTarget:           AppTargetColumn,
-		AppTargetTemplate:   AppTargetTemplateColumn,
-		AppSystem:           AppSystemColumn,
-		AppStatusCode:       AppStatusCodeColumn,
-		AppAccess:           AppAccessColumn,
-		StepName:            StepNameColumn,
-		StepAttempt:         StepAttemptColumn,
-		StepDerivation:      StepDerivationColumn,
-		StepStatus:          StepStatusColumn,
-		PipelineRef:         PipelineRefColumn,
-		PipelineName:        PipelineNameColumn,
-		PipelineParentRef:   PipelineParentRefColumn,
-		StepVersionLabel:    StepVersionLabelColumn,
-		StepVersionHash:     StepVersionHashColumn,
-		ObsOp:               ObsOpColumn,
-		ObsLevel:            ObsLevelColumn,
-		ObsEventID:          ObsEventIDColumn,
-		ObsObservedAt:       ObsObservedAtColumn,
-		ObsSince:            ObsSinceColumn,
-		ObsPollIntervalS:    ObsPollIntervalSColumn,
-		ObsConfigVersion:    ObsConfigVersionColumn,
-		ObsResync:           ObsResyncColumn,
-		ObsVersion:          ObsVersionColumn,
-		ObsIndexName:        ObsIndexNameColumn,
-		ObsChunkID:          ObsChunkIDColumn,
-		ObsTextHash:         ObsTextHashColumn,
-		ObsSourceName:       ObsSourceNameColumn,
-		ObsSourceID:         ObsSourceIDColumn,
-		ObsSourceVersion:    ObsSourceVersionColumn,
-		ObsSourceHash:       ObsSourceHashColumn,
-		ObsSourceKind:       ObsSourceKindColumn,
-		ObsEtag:             ObsEtagColumn,
-		ObsLastModified:     ObsLastModifiedColumn,
-		ObsSize:             ObsSizeColumn,
-		ObsIDMode:           ObsIDModeColumn,
-		ObsChunkerVersion:   ObsChunkerVersionColumn,
-		ObsEmbedModel:       ObsEmbedModelColumn,
-		ObsDataSource:       ObsDataSourceColumn,
-		AgentName:           AgentNameColumn,
-		TurnKind:            TurnKindColumn,
-		TurnStatus:          TurnStatusColumn,
-		TurnConfidence:      TurnConfidenceColumn,
-		TurnAdapter:         TurnAdapterColumn,
-		LlmOperation:        LlmOperationColumn,
-		LlmConfidence:       LlmConfidenceColumn,
-		TransportDialect:    TransportDialectColumn,
-		ToolStatus:          ToolStatusColumn,
-		ToolConfidence:      ToolConfidenceColumn,
-		ToolAdapter:         ToolAdapterColumn,
-		ToolSideInferred:    ToolSideInferredColumn,
-		PairID:              PairIDColumn,
-		AppScheme:           AppSchemeColumn,
-		AppSide:             AppSideColumn,
-		AppTemplateDerived:  AppTemplateDerivedColumn,
-		AppServer:           AppServerColumn,
-		AppDeclaredOp:       AppDeclaredOpColumn,
-		AppAccessBasis:      AppAccessBasisColumn,
-		AppProtocolCall:     AppProtocolCallColumn,
-		AppGraphqlType:      AppGraphqlTypeColumn,
-		AppStatus:           AppStatusColumn,
-		AppAdapter:          AppAdapterColumn,
-		StepKind:            StepKindColumn,
-		StepSourceID:        StepSourceIDColumn,
-		StepIDMode:          StepIDModeColumn,
-		StepChunkerVersion:  StepChunkerVersionColumn,
-		StepEmbedModel:      StepEmbedModelColumn,
-		StepTruncated:       StepTruncatedColumn,
-		StepIgnored:         StepIgnoredColumn,
-		ObsKind:             ObsKindColumn,
-		ConversationRef:     ConversationRefColumn,
+		ID:                   IDColumn,
+		TenantID:             TenantIDColumn,
+		ProjectID:            ProjectIDColumn,
+		EnvironmentID:        EnvironmentIDColumn,
+		TraceID:              TraceIDColumn,
+		SpanID:               SpanIDColumn,
+		TraceRef:             TraceRefColumn,
+		SpanRef:              SpanRefColumn,
+		ParentSpanID:         ParentSpanIDColumn,
+		Name:                 NameColumn,
+		Kind:                 KindColumn,
+		ServiceName:          ServiceNameColumn,
+		ScopeName:            ScopeNameColumn,
+		ScopeVersion:         ScopeVersionColumn,
+		StartedAt:            StartedAtColumn,
+		EndedAt:              EndedAtColumn,
+		ReceivedAt:           ReceivedAtColumn,
+		DurationMs:           DurationMsColumn,
+		Status:               StatusColumn,
+		Seq:                  SeqColumn,
+		ConversationKey:      ConversationKeyColumn,
+		ConversationTitle:    ConversationTitleColumn,
+		EndUserRef:           EndUserRefColumn,
+		AgentKey:             AgentKeyColumn,
+		Runtime:              RuntimeColumn,
+		LlmProvider:          LlmProviderColumn,
+		LlmModel:             LlmModelColumn,
+		LlmTokensIn:          LlmTokensInColumn,
+		LlmTokensOut:         LlmTokensOutColumn,
+		LlmTokensCacheRead:   LlmTokensCacheReadColumn,
+		LlmTokensCacheWrite:  LlmTokensCacheWriteColumn,
+		LlmTokensReasoning:   LlmTokensReasoningColumn,
+		ToolName:             ToolNameColumn,
+		ToolKind:             ToolKindColumn,
+		ToolSide:             ToolSideColumn,
+		ToolCallID:           ToolCallIDColumn,
+		ToolRemote:           ToolRemoteColumn,
+		ToolServer:           ToolServerColumn,
+		ToolDeclaredOp:       ToolDeclaredOpColumn,
+		AppProtocol:          AppProtocolColumn,
+		AppOperation:         AppOperationColumn,
+		AppHost:              AppHostColumn,
+		AppPort:              AppPortColumn,
+		AppTarget:            AppTargetColumn,
+		AppTargetTemplate:    AppTargetTemplateColumn,
+		AppSystem:            AppSystemColumn,
+		AppStatusCode:        AppStatusCodeColumn,
+		AppAccess:            AppAccessColumn,
+		StepName:             StepNameColumn,
+		StepAttempt:          StepAttemptColumn,
+		StepDerivation:       StepDerivationColumn,
+		StepStatus:           StepStatusColumn,
+		PipelineRef:          PipelineRefColumn,
+		PipelineName:         PipelineNameColumn,
+		PipelineParentRef:    PipelineParentRefColumn,
+		StepVersionLabel:     StepVersionLabelColumn,
+		StepVersionHash:      StepVersionHashColumn,
+		ObsOp:                ObsOpColumn,
+		ObsLevel:             ObsLevelColumn,
+		ObsEventID:           ObsEventIDColumn,
+		ObsObservedAt:        ObsObservedAtColumn,
+		ObsSince:             ObsSinceColumn,
+		ObsPollIntervalS:     ObsPollIntervalSColumn,
+		ObsConfigVersion:     ObsConfigVersionColumn,
+		ObsResync:            ObsResyncColumn,
+		ObsVersion:           ObsVersionColumn,
+		ObsIndexName:         ObsIndexNameColumn,
+		ObsChunkID:           ObsChunkIDColumn,
+		ObsTextHash:          ObsTextHashColumn,
+		ObsSourceName:        ObsSourceNameColumn,
+		ObsSourceID:          ObsSourceIDColumn,
+		ObsSourceVersion:     ObsSourceVersionColumn,
+		ObsSourceHash:        ObsSourceHashColumn,
+		ObsSourceKind:        ObsSourceKindColumn,
+		ObsEtag:              ObsEtagColumn,
+		ObsLastModified:      ObsLastModifiedColumn,
+		ObsSize:              ObsSizeColumn,
+		ObsIDMode:            ObsIDModeColumn,
+		ObsChunkerVersion:    ObsChunkerVersionColumn,
+		ObsEmbedModel:        ObsEmbedModelColumn,
+		ObsDataSource:        ObsDataSourceColumn,
+		AgentName:            AgentNameColumn,
+		TurnKind:             TurnKindColumn,
+		TurnStatus:           TurnStatusColumn,
+		TurnConfidence:       TurnConfidenceColumn,
+		TurnAdapter:          TurnAdapterColumn,
+		LlmOperation:         LlmOperationColumn,
+		LlmConfidence:        LlmConfidenceColumn,
+		TransportDialect:     TransportDialectColumn,
+		ToolStatus:           ToolStatusColumn,
+		ToolConfidence:       ToolConfidenceColumn,
+		ToolAdapter:          ToolAdapterColumn,
+		ToolSideInferred:     ToolSideInferredColumn,
+		PairID:               PairIDColumn,
+		AppScheme:            AppSchemeColumn,
+		AppSide:              AppSideColumn,
+		AppTemplateDerived:   AppTemplateDerivedColumn,
+		AppServer:            AppServerColumn,
+		AppDeclaredOp:        AppDeclaredOpColumn,
+		AppAccessBasis:       AppAccessBasisColumn,
+		AppProtocolCall:      AppProtocolCallColumn,
+		AppGraphqlType:       AppGraphqlTypeColumn,
+		AppStatus:            AppStatusColumn,
+		AppAdapter:           AppAdapterColumn,
+		StepKind:             StepKindColumn,
+		StepSourceID:         StepSourceIDColumn,
+		StepIDMode:           StepIDModeColumn,
+		StepChunkerVersion:   StepChunkerVersionColumn,
+		StepEmbedModel:       StepEmbedModelColumn,
+		StepTruncated:        StepTruncatedColumn,
+		StepIgnored:          StepIgnoredColumn,
+		ObsKind:              ObsKindColumn,
+		ConversationRef:      ConversationRefColumn,
+		SelectionName:        SelectionNameColumn,
+		SelectionReason:      SelectionReasonColumn,
+		SelectionReceived:    SelectionReceivedColumn,
+		StepSourceModifiedAt: StepSourceModifiedAtColumn,
 
 		AllColumns:     allColumns,
 		MutableColumns: mutableColumns,

@@ -31,7 +31,7 @@ const (
 	figIndexLag          = "index-lag"
 	noteNoTurnsInRange   = "No turns in this range"
 	noteNoToolCalls      = "No tool calls in this range"
-	noteNoRetrievalCalls = "No generic retrieval or rerank calls were seen in this range"
+	noteNoRetrievalCalls = "No retrieval, rerank or select calls outside a tool call in this range"
 	noteNothingToCount   = "Nothing to count in this range"
 )
 
@@ -41,7 +41,7 @@ var healthFigureIDs = []string{figStale, figMissingRetrieval, figNeverRetrieved,
 var healthFigureLabel = map[string]string{
 	figStale: "Stale context", figMissingRetrieval: "Missing retrieval", figNeverRetrieved: "Never retrieved",
 	figFailedTools: "Failed tools", figFailedRetrievals: "Failed retrieval calls", figContextDelivered: "Items per turn",
-	figIndexLag: "Index lag",
+	figIndexLag: "Lag from source change",
 }
 
 // figureRequires are the signals each figure needs: the first missing one that this version collects is its unlock.
@@ -52,7 +52,7 @@ var figureRequires = map[string][]Signal{
 	figFailedTools:      {SignalTools},
 	figFailedRetrievals: {SignalAgentTurns},
 	figContextDelivered: {SignalRetrievalIDs},
-	figIndexLag:         {SignalIndexWrites},
+	figIndexLag:         {SignalIndexWrites, SignalSourceReads},
 }
 
 // ratioFigure is a ratio from a numerator and a denominator; nothing to count is unavailable, not 0 %.
@@ -78,12 +78,6 @@ type DeliveredSummary struct {
 	Chunks  int     `json:"chunks"`
 	Turns   int     `json:"turns"`
 	PerTurn float64 `json:"perTurn"`
-}
-
-// IndexLagSummary is the median and p95 of the source to index lag.
-type IndexLagSummary struct {
-	MedianSeconds *float64 `json:"medianSeconds" nullable:"true"`
-	P95Seconds    *float64 `json:"p95Seconds" nullable:"true"`
 }
 
 // contextDeliveredFigure is the delivered view as the headline; no turn is unavailable.
@@ -292,7 +286,7 @@ type HealthSummary struct {
 	TurnsByDay       []TurnsDay
 	FailedRetrievals Figure[Ratio]
 	ContextDelivered Figure[DeliveredSummary]
-	IndexLag         Figure[IndexLagSummary]
+	IndexLag         Figure[IndexLag]
 	DataReceived     DataReceived
 	Attention        []AttentionItem
 	MoreAttention    int

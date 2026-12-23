@@ -22,7 +22,7 @@ The caller context (`tenant.Context`: tenant and optional limiting project) live
 
 ## Running SQL
 
-Only repo files and sqlc output run SQL, through `db.Q(tx)` (static SQL, sqlc) or `db.Collect[T](ctx, tx, stmt)` / `db.CollectOne[T]` (dynamic SQL; `stmt` is a go-jet `postgres.SelectStatement`, sealed by jet's unexported methods: a type with only `Sql()` or a string does not compile). A repo imports `db.ErrNoRows` and `db.UniqueViolation(err)` instead of pgx.
+Only repo files and sqlc output run SQL, through `db.Q(tx)` (static SQL, sqlc) or `db.Collect[T](ctx, tx, stmt)` / `db.CollectOne[T]` (dynamic SQL; `stmt` is a go-jet `postgres.SelectStatement`, sealed by jet's unexported methods: a type with only `Sql()` or a string does not compile). A `:many` statement too large to collect runs through `New(db.Each(tx, row))`: each row goes to `row` as it arrives and the method returns none. A repo imports `db.ErrNoRows` and `db.UniqueViolation(err)` instead of pgx.
 
 Rows must be read to the end or closed: an unclosed `Rows` makes the `COMMIT` fail with `conn busy` (`Collect` and sqlc output always close them).
 

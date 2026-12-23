@@ -284,17 +284,14 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	docPresent, err := documentSignalsOf(ctx, tx, env)
+	docPresent, parses, err := documentSignalsOf(ctx, tx, env)
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	pipelineWins, err := loadPipelineWins(ctx, tx, env)
+	indexLag, err := readIndexLag(ctx, tx, env, docPresent, parses, r)
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	indexLag := mapFigure(lagFigure(docPresent, pipelineWins), func(v LagStats) IndexLagSummary {
-		return IndexLagSummary{MedianSeconds: v.MedianSeconds, P95Seconds: v.P95Seconds}
-	})
 	caps, err := readCapabilitySignals(ctx, tx, env, arms)
 	if err != nil {
 		return HealthSummary{}, err
@@ -339,7 +336,7 @@ type healthInputs struct {
 	staleContext                                  *StaleContextAggregate
 	metrics                                       []MetricResult
 	never                                         NeverRetrieved
-	indexLag                                      Figure[IndexLagSummary]
+	indexLag                                      Figure[IndexLag]
 	signals                                       []SignalCapability
 	sources                                       []SourceRow
 	delivered                                     Delivered

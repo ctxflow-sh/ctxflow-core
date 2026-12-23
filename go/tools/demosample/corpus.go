@@ -20,6 +20,8 @@ type corpusDoc struct {
 	title string
 	// versions are the revisions, oldest first.
 	versions []docVersion
+	// randomIDs means its chunks get new ids each time they are written (id mode "default"), except the first.
+	randomIDs bool
 }
 
 func sha256Hex(text string) string {
@@ -133,8 +135,9 @@ var corpus = []corpusDoc{
 		},
 	},
 	{
-		id:    "hr/onboarding",
-		title: "Onboarding guide",
+		id:        "hr/onboarding",
+		title:     "Onboarding guide",
+		randomIDs: true,
 		versions: []docVersion{
 			{label: "v1", chunks: []string{
 				"One week before the start date, People sends the welcome documentation. Technology prepares the laptop, the email account and the minimum access, active from 9:00 on the first day.",
@@ -188,6 +191,11 @@ var corpus = []corpusDoc{
 			{label: "v1", chunks: []string{
 				"Each person receives a corporate laptop suited to their profile: standard, advanced for technical profiles or rugged for the warehouse. The device remains the property of the company.",
 				"Laptops are renewed every 4 years, or sooner if an unrepairable failure justifies it. Retired devices are securely wiped and recycled through an authorized handler.",
+				"Loss or theft is reported to support as soon as it is detected and within two hours at the latest. Technology locks the device remotely.",
+			}},
+			{label: "v2", chunks: []string{
+				"Each person receives a corporate laptop suited to their profile: standard, advanced for technical profiles or rugged for the warehouse. The device remains the property of the company.",
+				"Laptops are renewed every 3 years, or sooner if an unrepairable failure justifies it. Retired devices are securely wiped and recycled through an authorized handler.",
 				"Loss or theft is reported to support as soon as it is detected and within two hours at the latest. Technology locks the device remotely.",
 			}},
 		},
