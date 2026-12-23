@@ -186,11 +186,12 @@ onMounted(() => {
       <template v-for="p in parts" :key="p.label">
         <h3 class="text-xs font-medium text-muted-foreground">{{ p.label }}</h3>
         <pre
+          v-if="!p.loading"
           class="max-h-72 overflow-auto rounded-md border border-border bg-background p-2.5 font-mono text-xs break-words whitespace-pre-wrap"
           tabindex="0"
           >{{ shown(p.value) }}</pre>
         <p
-          v-if="!p.cut && truncatedNote(p.value)"
+          v-if="!p.loading && !p.cut && truncatedNote(p.value)"
           class="text-xs text-muted-foreground"
         >
           {{ truncatedNote(p.value) }}
@@ -213,6 +214,7 @@ onMounted(() => {
         >
         <p
           v-else-if="p.asStored"
+          aria-live="polite"
           class="text-xs text-muted-foreground"
           :data-testid="`chat-tool-original-${p.key}`"
         >

@@ -5,7 +5,7 @@ import { getTurnTextOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /**
  * The whole texts of a turn, read only when the person asks for one the chat cut. With `original`, the texts as
- * they are stored, read at once, or when `asked` is set with `lazy`.
+ * they are stored, read at once; with `lazy`, which only applies with `original`, they are read when `asked` is set.
  */
 export function useWholeText(
   turnRef: MaybeRefOrGetter<string>,

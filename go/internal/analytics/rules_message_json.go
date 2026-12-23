@@ -22,7 +22,8 @@ func looksJSON(text string) bool {
 // their digits and its members their order. The decoder keeps it for the members that hold tool arguments.
 type storedJSON string
 
-// storedKeys are the members whose value is kept as storedJSON.
+// storedKeys are the members whose value is kept as storedJSON: the value of `arguments` is a storedJSON, not the string,
+// map or number that the decoder gives for the other members.
 var storedKeys = []string{"arguments"}
 
 // jsonReader decodes a text token by token, so that it can read a value as far as the text goes.
@@ -39,7 +40,7 @@ func decodeJSON(text string, cut bool) (v any, ok bool) {
 		return nil, false
 	}
 	trimmed := strings.TrimSpace(text)
-	if !json.Valid([]byte(trimmed)) && !cut {
+	if !cut && !json.Valid([]byte(trimmed)) {
 		return nil, false
 	}
 	r := jsonReader{text: trimmed, decoder: json.NewDecoder(strings.NewReader(trimmed))}
