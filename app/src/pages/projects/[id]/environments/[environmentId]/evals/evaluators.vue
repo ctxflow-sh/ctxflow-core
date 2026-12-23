@@ -173,7 +173,7 @@ const settings = evalsSettingsPath(env.projectId, "judge-prompts");
               <Button variant="outline" size="sm" as-child>
                 <RouterLink
                   :to="settings"
-                  :aria-label="`${canConfigure ? 'Edit' : 'See'} the prompt of ${e.name}`"
+                  :aria-label="`${canConfigure ? 'Edit' : 'See'} prompt: ${e.name}`"
                   data-testid="judge-prompt-link"
                   >{{ canConfigure ? "Edit prompt" : "See prompt" }}</RouterLink
                 >

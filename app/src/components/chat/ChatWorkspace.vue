@@ -60,6 +60,8 @@ const props = defineProps<{
 
 const { can } = useOrgRole();
 const annotate = computed(() => can({ score: ["annotate"] }));
+/** What the side panel is called: a person who cannot annotate only reads scores there. */
+const panelName = computed(() => (annotate.value ? "Annotation" : "Scores"));
 const session = useSession();
 const userId = computed(() => session.value?.user.id ?? "");
 const drafts = useAnnotationDrafts();
@@ -561,7 +563,7 @@ defineExpose({ like, save });
       v-if="!small"
       ref="panelElement"
       class="min-w-0 border-l border-border bg-card p-4 lg:overflow-y-auto"
-      aria-label="Annotation"
+      :aria-label="panelName"
     >
       <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="moveOn" />
     </aside>
@@ -573,9 +575,10 @@ defineExpose({ like, save });
         @escape-key-down="sheetEscape"
         @close-auto-focus="returnFocus"
       >
-        <SheetTitle class="sr-only">Annotation</SheetTitle>
+        <SheetTitle class="sr-only">{{ panelName }}</SheetTitle>
         <SheetDescription class="sr-only"
-          >The annotation of the selected answer.</SheetDescription
+          >The {{ panelName.toLowerCase() }} of the selected
+          answer.</SheetDescription
         >
         <div ref="panelElement">
           <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="moveOn" />

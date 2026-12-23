@@ -222,7 +222,7 @@ const pending = computed(() => {
           <div class="min-w-0 flex-1 basis-60">
             <RouterLink
               :to="`${route.path}/${encodeURIComponent(q.id)}`"
-              class="rounded-sm text-sm font-medium break-words text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+              class="-my-0.5 inline-block rounded-sm py-0.5 text-sm font-medium break-words text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
               data-testid="queue-open"
               >{{ q.name }}</RouterLink
             >

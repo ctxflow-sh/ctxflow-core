@@ -49,6 +49,7 @@ const related = computed(() => answerLinks(props.links, props.turn));
       :key="`${turn.traceId}:${opened}`"
       :turn="turn"
       :what="opened"
+      :annotate="annotate"
       :store-text="storeText"
       :retention-days="retentionDays"
       :links="links"
