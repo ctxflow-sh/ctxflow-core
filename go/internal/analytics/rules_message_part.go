@@ -74,7 +74,7 @@ func readMessage(o map[string]any, role string, strict bool) (m message, ok bool
 		}
 	}
 	if typeRole(o) == "" {
-		m.callLines, _ = callLinesOf(o)
+		m.callLines = callLinesOf(o)
 	}
 	return m, true
 }

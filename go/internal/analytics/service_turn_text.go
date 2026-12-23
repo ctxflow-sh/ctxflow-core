@@ -226,8 +226,8 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 	if err != nil {
 		return err
 	}
-	thinkingKeys := slices.Concat(semconv.TextKeys(semconv.TextOutput), semconv.EventTextKeys(semconv.TextOutput), []string{reasoningKey})
-	thinking, err := s.thinkingRows(ctx, tx, all, thinkingKeys)
+	thinkingKeys := append(slices.Clone(semconv.TextKeys(semconv.TextOutput)), reasoningKey)
+	thinking, err := s.thinkingRows(ctx, tx, all, thinkingKeys, semconv.EventTextKeys(semconv.TextOutput))
 	if err != nil {
 		return err
 	}
@@ -264,20 +264,28 @@ func ownRole(rows []textRow, role semconv.TextRole) found {
 	return pickRole(bySpan(mine)[span], role)
 }
 
-// latestRows keeps the rows of the latest copy of each (span, key), in the order they come. An event text has many rows
-// in a copy; all of them are kept.
+// latestRows keeps the rows of the latest copy of each (span, key), in the order they come. Of the event texts of a span
+// only the last event is kept: the earlier ones are history, and the reasoning of a turn is that of its answer.
 func latestRows(rows []textRow) []*textRow {
-	newest := map[string]int64{}
+	type spanKey struct{ span, key string }
+	keyOf := func(r textRow) spanKey { return spanKey{r.SpanID, semconv.NormalizeKey(r.Key)} }
+	newest := map[spanKey]int64{}
 	for _, r := range rows {
-		k := r.SpanID + "|" + semconv.NormalizeKey(r.Key)
-		if seq, ok := newest[k]; !ok || r.Seq > seq {
-			newest[k] = r.Seq
+		if seq, ok := newest[keyOf(r)]; !ok || r.Seq > seq {
+			newest[keyOf(r)] = r.Seq
+		}
+	}
+	lastEvent := map[string]int32{}
+	for _, r := range rows {
+		if r.Location == ingest.LocationEvent && r.Seq == newest[keyOf(r)] {
+			lastEvent[r.SpanID] = max(lastEvent[r.SpanID], r.Position)
 		}
 	}
 	var out []*textRow
 	for i := range rows {
 		r := &rows[i]
-		if r.Seq == newest[r.SpanID+"|"+semconv.NormalizeKey(r.Key)] {
+		current := r.Seq == newest[keyOf(*r)]
+		if current && (r.Location != ingest.LocationEvent || r.Position == lastEvent[r.SpanID]) {
 			out = append(out, r)
 		}
 	}

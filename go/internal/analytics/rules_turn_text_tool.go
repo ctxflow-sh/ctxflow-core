@@ -38,31 +38,20 @@ func callLine(name string, args any, hasArgs bool) (string, bool) {
 	return "Tool call requested: " + name + " " + encoded, true
 }
 
-// callLinesOf reads the tool calls of a message, each shape only in its own format: `tool_call` parts in an OTel GenAI
-// `parts` message, `tool_calls` entries (`type: "function"`) in a chat `content` message. bad is true when a tool call is
-// in the other format's place, when an entry is not valid or when a call cannot be encoded. The lines are those of the valid
-// calls.
-func callLinesOf(o map[string]any) (lines []string, bad bool) {
+// callLinesOf is the lines of the tool calls of a message, each shape only in its own format: `tool_call` parts in an OTel
+// GenAI `parts` message, `tool_calls` entries (`type: "function"`) in a chat `content` message. A call in the other
+// format's place, an entry that is not valid and a call that cannot be encoded are left out.
+func callLinesOf(o map[string]any) []string {
 	// A missing key, null and an empty list mean no calls; any other value that is not a list is not read.
-	calls, isList := o["tool_calls"].([]any)
-	if o["tool_calls"] != nil && !isList {
-		return nil, true
-	}
-	if content, has := o["parts"]; has {
-		list, _ := content.([]any)
-		if len(calls) > 0 {
-			return nil, true
-		}
+	calls, _ := o["tool_calls"].([]any)
+	if _, has := o["parts"]; has {
+		list, _ := o["parts"].([]any)
 		return partCallLines(list)
 	}
-	if content, has := o["content"]; has {
-		list, _ := content.([]any)
-		if slices.ContainsFunc(list, isToolCallPart) {
-			return nil, true
-		}
+	if _, has := o["content"]; has {
 		return chatCallLines(calls)
 	}
-	return nil, false
+	return nil
 }
 
 // isToolCallPart reports whether a part is of the type `tool_call`.
@@ -71,45 +60,36 @@ func isToolCallPart(e any) bool {
 	return p["type"] == "tool_call"
 }
 
-// partCallLines is the lines of the `tool_call` parts of a `parts` list.
-func partCallLines(list []any) (lines []string, bad bool) {
+// partCallLines is the lines of the valid `tool_call` parts of a `parts` list. A part the value was cut in says nothing:
+// what it is may be in what is missing.
+func partCallLines(list []any) (lines []string) {
 	for _, e := range list {
 		p, _ := e.(map[string]any)
-		// A part the value was cut in says nothing: what it is may be in what is missing.
 		if !isToolCallPart(e) || isCut(p) {
 			continue
 		}
 		name, _ := p["name"].(string)
 		args, hasArgs := p["arguments"]
-		line, ok := callLine(name, args, hasArgs)
-		if name == "" || !ok {
-			bad = true
-			continue
+		if line, ok := callLine(name, args, hasArgs); ok && name != "" {
+			lines = append(lines, line)
 		}
-		lines = append(lines, line)
 	}
-	return lines, bad
+	return lines
 }
 
-// chatCallLines is the lines of a chat `tool_calls` list.
-func chatCallLines(list []any) (lines []string, bad bool) {
+// chatCallLines is the lines of the valid entries of a chat `tool_calls` list; a call the value was cut in says nothing.
+func chatCallLines(list []any) (lines []string) {
 	for _, e := range list {
 		c, _ := e.(map[string]any)
-		// A call the value was cut in says nothing.
-		if isCut(c) {
-			continue
-		}
 		fn, _ := c["function"].(map[string]any)
 		name, _ := fn["name"].(string)
 		args, hasArgs := fn["arguments"]
 		line, ok := callLine(name, args, true)
-		if c["type"] != "function" || name == "" || !hasArgs || !ok {
-			bad = true
-			continue
+		if ok && !isCut(c) && c["type"] == "function" && name != "" && hasArgs {
+			lines = append(lines, line)
 		}
-		lines = append(lines, line)
 	}
-	return lines, bad
+	return lines
 }
 
 // decodeStructured is the JSON value of a stored text when it is an object, a list or a string; anything else (a number,
