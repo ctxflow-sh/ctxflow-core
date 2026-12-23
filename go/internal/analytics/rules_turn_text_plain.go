@@ -403,7 +403,7 @@ func isEmptyCall(m map[string]any) bool {
 	return hasArgs && !ok
 }
 
-// toolText is the input or result of a tool call: a JSON-quoted string without its quotes, a list of text parts as its
+// toolText is the input or result of a tool call: a JSON-quoted string without its quotes, a list of text parts (or one) as its
 // text; any other value (the arguments) as stored.
 func toolText(raw string) string {
 	v, ok := decodeStructured(raw)
@@ -416,6 +416,13 @@ func toolText(raw string) string {
 	case []any:
 		if len(t) > 0 && slices.IndexFunc(t, func(e any) bool { return !isResultPart(e) }) < 0 {
 			if text, ok := contentText(t, true); ok {
+				return text
+			}
+		}
+	case map[string]any:
+		// One part is read like a list of one.
+		if isResultPart(t) {
+			if text, ok := contentText([]any{t}, true); ok {
 				return text
 			}
 		}
