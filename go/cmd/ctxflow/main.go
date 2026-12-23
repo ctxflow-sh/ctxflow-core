@@ -21,6 +21,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/analytics"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/cli"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/demoagent"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
@@ -116,7 +117,7 @@ const usage = `usage: ctxflow <command> [options]
   setup [options]                             first admin, organization, project, keys and sample data, no browser
   reset-password --email <email> [--json]     print a single-use password reset link for a user, no mail
   bootstrap-roles                             create the database roles (admin connection, run it once per database)
-  help                                        print this text
+  help                                        print this text and the API commands
 
   "ctxflow <command> --help" has the options of a command (oauth-client, setup, reset-password, span rebuild, bootstrap-roles).`
 
@@ -133,6 +134,18 @@ func onSignalShutdown(ctx context.Context, logger *slog.Logger, stop func(), fin
 		}
 		stop()
 	})
+}
+
+// serverCommands are the commands of the server and the operator. Any other argument list is for the client of the API.
+var serverCommands = []string{"serve", "openapi", "migrate", "sweep", "span", "oauth-client", "setup", "reset-password", "bootstrap-roles"}
+
+// runClient runs a command of the API client (help and completion too). It needs no database, no configuration of the
+// server and no logger.
+func runClient(args []string) int {
+	return cli.Run(context.Background(), cli.Program{
+		Version: version, Usage: usage, Reserved: serverCommands,
+		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv,
+	}, args)
 }
 
 // validCommandLine reports whether args name a command with the arguments it takes.
@@ -152,15 +165,14 @@ func validCommandLine(args []string) bool {
 }
 
 func run(args []string) int {
+	if len(args) == 0 || !slices.Contains(serverCommands, args[0]) {
+		return runClient(args)
+	}
 	logOut := os.Stdout
-	if len(args) > 0 && args[0] == "openapi" {
+	if args[0] == "openapi" {
 		logOut = os.Stderr // stdout carries the document
 	}
 	logger := logging.New(logOut, os.Stderr, slog.LevelInfo)
-	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
-		say(os.Stdout, "%s\n", usage)
-		return 0
-	}
 	if !validCommandLine(args) {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
