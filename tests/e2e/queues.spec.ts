@@ -109,6 +109,15 @@ test("a person completes the turns of a queue with the keyboard and does not see
   ]);
   const done = new Set<string>();
 
+  /** Asserts that the page shows nothing that the other person gave to the turn. */
+  const expectOtherHidden = async () => {
+    const body = page.locator("body");
+    await expect(body).not.toContainText(otherNote);
+    await expect(body).not.toContainText("0.15");
+    await expect(body).not.toContainText("Otto Other");
+    await expect(page.getByTestId("queue-previous-score")).toHaveCount(0);
+  };
+
   for (const turn of [1, 2]) {
     await expect(panel).toHaveAttribute("data-item", /^[0-9a-f]{32}$/);
     if (turn === 2) {
@@ -119,18 +128,17 @@ test("a person completes the turns of a queue with the keyboard and does not see
     if (answer === undefined) throw new Error(`unknown turn ${traceId}`);
     done.add(traceId);
 
+    // The keys count only once the text of the turn is on the page.
+    await expect(page.getByTestId("queue-turn-question")).toContainText(
+      "No text received",
+    );
+
     // The form is empty, and nothing of the other person is on the page.
     await expect(like).toHaveAttribute("aria-pressed", "false");
     await expect(dislike).toHaveAttribute("aria-pressed", "false");
     await expect(slider).toHaveAttribute("aria-valuetext", "Not set");
     await expect(notes).toHaveValue("");
-    if (traceId === second.traceId) {
-      const body = page.locator("body");
-      await expect(body).not.toContainText(otherNote);
-      await expect(body).not.toContainText("0.15");
-      await expect(body).not.toContainText("Otto Other");
-      await expect(page.getByTestId("queue-previous-score")).toHaveCount(0);
-    }
+    if (traceId === second.traceId) await expectOtherHidden();
 
     await page.keyboard.press(answer.key);
     await expect(answer.key === "1" ? like : dislike).toHaveAttribute(
@@ -142,6 +150,9 @@ test("a person completes the turns of a queue with the keyboard and does not see
     await expect(slider).toHaveValue(answer.number);
     await tabTo(page, "annotation-text");
     await page.keyboard.type(answer.note);
+    // Still hidden with the form filled, just before the save.
+    await expect(notes).toHaveValue(answer.note);
+    if (traceId === second.traceId) await expectOtherHidden();
     if (turn === 1) {
       // From a text box.
       await page.keyboard.press("Control+Enter");
