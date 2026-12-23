@@ -7,6 +7,7 @@ import { useAnnotationDrafts } from "@/composables/useAnnotationDrafts";
 import { useRereadScores } from "@/composables/useRereadScores";
 import { byField } from "@/lib/annotation";
 import { errorMessage } from "@/lib/errors";
+import { isNoReply, NO_REPLY, timeLimit } from "@/lib/time-limit";
 import { createScore, deleteScore, listScores } from "@/generated/api/sdk.gen";
 
 /** What the thumbs of one answer did last. */
@@ -37,8 +38,13 @@ export function useQuickLike(
   const waiting = new Map<string, () => Promise<void>>();
 
   /** The score of a field as the server has it now. */
-  async function current(traceId: string, fieldId: string) {
+  async function current(
+    traceId: string,
+    fieldId: string,
+    signal: AbortSignal,
+  ) {
     const { data } = await listScores({
+      signal,
       path,
       query: { traceId, source: "human", author: author(), limit: 100 },
       throwOnError: true,
@@ -76,7 +82,8 @@ export function useQuickLike(
             value: undefined,
           });
         } catch (e) {
-          const message = errorMessage(e, "Not saved.");
+          const noReply = isNoReply(e);
+          const message = noReply ? NO_REPLY : errorMessage(e, "Not saved.");
           states.set(traceId, {
             busy: false,
             failed: true,
@@ -86,7 +93,7 @@ export function useQuickLike(
           });
           // A choice made meanwhile takes the place of the one that failed.
           ok = waiting.has(traceId);
-          if (!ok) drafts.of(traceId).failed = message;
+          if (!ok) drafts.of(traceId).failed = { message, noReply };
         }
         const then = waiting.get(traceId);
         waiting.delete(traceId);
@@ -107,7 +114,8 @@ export function useQuickLike(
       write(traceId, async () => {
         if (!allowed())
           return { message: "Nothing can be saved now.", failed: true };
-        if ((await current(traceId, fieldId))?.id !== scoreId)
+        const signal = timeLimit();
+        if ((await current(traceId, fieldId, signal))?.id !== scoreId)
           return {
             message:
               "This rating was changed after your click: nothing was undone.",
@@ -116,6 +124,7 @@ export function useQuickLike(
         if (previous?.like == null)
           await deleteScore({
             path: { ...path, scoreId },
+            signal,
             throwOnError: true,
           });
         else {
@@ -126,6 +135,7 @@ export function useQuickLike(
               traceId,
               scores: [{ fieldId, like, ...(comment ? { comment } : {}) }],
             },
+            signal,
             throwOnError: true,
           });
         }
@@ -149,9 +159,12 @@ export function useQuickLike(
     before: QuickLike | undefined,
   ): Promise<Partial<QuickLike>> {
     // Read now, so that undo puts back what is there and not what a page read earlier.
-    const previous = await current(traceId, fieldId);
+    const signal = timeLimit();
+    const previous = await current(traceId, fieldId, signal);
     // The same thumb again changes nothing: what could be undone still can.
     if (previous?.like === like) {
+      // Also a choice that was sent before and got no reply.
+      Reflect.deleteProperty(drafts.of(traceId).values, fieldId);
       return {
         message: saved(like),
         scoreId: before?.scoreId,
@@ -166,6 +179,7 @@ export function useQuickLike(
         traceId,
         scores: [{ fieldId, like, ...(comment === "" ? {} : { comment }) }],
       },
+      signal,
       throwOnError: true,
     });
     Reflect.deleteProperty(draft.values, fieldId);

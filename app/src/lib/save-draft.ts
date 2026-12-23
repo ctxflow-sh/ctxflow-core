@@ -7,6 +7,7 @@ import {
   type Filled,
   type ScoreTarget,
 } from "@/lib/annotation";
+import { timeLimit } from "@/lib/time-limit";
 import { createScore, listScores } from "@/generated/api/sdk.gen";
 import type { EvalsFieldBody } from "@/generated/api/types.gen";
 
@@ -27,7 +28,9 @@ export async function saveDraft(input: {
   noText: boolean;
 }): Promise<Saved> {
   const { path, target, draft, fields, author, noText } = input;
+  const signal = timeLimit();
   const { data } = await listScores({
+    signal,
     path,
     query: { ...target, source: "human", author, limit: 100 },
     throwOnError: true,
@@ -39,6 +42,7 @@ export async function saveDraft(input: {
     const written = await createScore({
       path,
       body: { ...target, scores: changes.map((c) => c.score) },
+      signal,
       throwOnError: true,
     });
     commentDropped = written.data.commentDropped;

@@ -7,8 +7,10 @@ export interface AnnotationDraft extends Filled {
   commenting: Record<string, boolean>;
   /** A save or a removal of this target is on its way. */
   saving: boolean;
-  /** Why the last save of this target failed. */
-  failed?: string;
+  /** Why the last save of this target failed; with `noReply`, the server can have saved it. */
+  failed?: { message: string; noReply: boolean };
+  /** A key was pressed while this target was being saved, and was not taken. */
+  refused?: boolean;
   /** False once its form found that what it holds is what is saved. */
   dirty?: boolean;
 }

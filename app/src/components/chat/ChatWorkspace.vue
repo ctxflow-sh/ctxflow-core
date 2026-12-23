@@ -178,12 +178,21 @@ function reveal(turn: AnalyticsChatTurn): void {
 
 /** The next page is being read to move on. */
 const moving = ref(false);
+/** A key was pressed meanwhile, and was not taken. */
+const refused = ref(false);
+const loading = computed(() => {
+  if (!moving.value) return "";
+  return refused.value
+    ? "Still loading the next answer: press again in a moment."
+    : "Loading the next answer…";
+});
 /** Reads pages until there is an answer after this one; false when the person did something else meanwhile. */
 async function readOn(from: AnalyticsChatTurn): Promise<boolean> {
   const { query } = props.chat;
   const chosen = choices;
   let failed = false;
   moving.value = true;
+  refused.value = false;
   while (answerAfter(from) === undefined && query.hasNextPage.value && !failed)
     failed = (await query.fetchNextPage({ cancelRefetch: false })).isError;
   moving.value = false;
@@ -387,13 +396,18 @@ const panel = computed(() => {
  * A key acts on the answer seen as selected when it is pressed, and on nothing while that answer is being
  * saved or the next one is read: it is never kept for later.
  */
-function busy(): boolean {
+function refuses(): boolean {
   const turn = selected.value;
-  return moving.value || (turn !== undefined && drafts.of(turn.traceId).saving);
+  const draft = turn === undefined ? undefined : drafts.of(turn.traceId);
+  if (draft?.saving) draft.refused = true;
+  else if (moving.value) refused.value = true;
+  else return false;
+  return true;
 }
 /** For the keys of a page: like or dislike of the selected answer. */
 function like(value: boolean): void {
-  if (!busy() && selected.value !== undefined) setLike(selected.value, value);
+  if (!refuses() && selected.value !== undefined)
+    setLike(selected.value, value);
 }
 /**
  * As the button of the form of the selected answer: saves what is pending and moves on. With nothing pending
@@ -402,7 +416,7 @@ function like(value: boolean): void {
 function save(): void {
   const turn = selected.value;
   if (turn === undefined || !annotate.value || !isAnswerable(turn)) return;
-  if (props.blocked !== undefined || busy()) return;
+  if (props.blocked !== undefined || refuses()) return;
   if (!drafts.touched().includes(turn.traceId)) return void next();
   document
     .querySelector<HTMLElement>(
@@ -415,8 +429,8 @@ function save(): void {
 const notSaved = computed(() =>
   turns.value.flatMap((t) => {
     if (!unsaved.value.has(t.traceId)) return [];
-    const message = drafts.of(t.traceId).failed;
-    return message === undefined ? [] : [{ turn: t, message }];
+    const { failed } = drafts.of(t.traceId);
+    return failed === undefined ? [] : [{ turn: t, failed }];
   }),
 );
 function goTo(turn: AnalyticsChatTurn): void {
@@ -426,7 +440,7 @@ function goTo(turn: AnalyticsChatTurn): void {
   reveal(turn);
   void focusPanel();
 }
-defineExpose({ like, save, busy });
+defineExpose({ like, save, refuses });
 </script>
 
 <template>
@@ -532,21 +546,28 @@ defineExpose({ like, save, busy });
       </div>
       <div class="sticky bottom-0 z-10">
         <p
-          v-if="moving"
           role="status"
-          class="border-t border-border bg-background px-4 py-2 text-sm text-muted-foreground"
+          :class="
+            loading === ''
+              ? 'sr-only'
+              : 'border-t border-border bg-background px-4 py-2 text-sm text-muted-foreground'
+          "
           data-testid="chat-next-loading"
         >
-          Loading the next answer…
+          {{ loading }}
         </p>
         <p
-          v-for="{ turn, message } in notSaved"
+          v-for="{ turn, failed } in notSaved"
           :key="turn.traceId"
           role="alert"
           class="flex flex-wrap items-center gap-x-2 border-t border-border bg-background px-4 py-2 text-sm text-destructive"
           data-testid="chat-save-failed"
         >
-          Your annotation of answer {{ turn.seq }} was not saved: {{ message }}
+          {{
+            failed.noReply
+              ? `No reply for your annotation of answer ${turn.seq}: it may or may not have been saved.`
+              : `Your annotation of answer ${turn.seq} was not saved: ${failed.message}`
+          }}
           <Button
             variant="link"
             size="sm"
