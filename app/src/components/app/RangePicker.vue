@@ -34,6 +34,8 @@ import {
 /** Said once, in the tooltip and in the description the button points to. */
 const RECEIVED_HINT =
   "The range is by the time the data was received. Data sent with old timestamps counts when it arrives.";
+const SCORED_HINT =
+  "The range is by the time of the score, whenever its trace was received.";
 const uid = useId();
 const hintId = `range-hint-${uid}`;
 const errorId = `range-error-${uid}`;
@@ -46,6 +48,8 @@ const props = defineProps<{
   loading?: boolean;
   /** What a long read is doing, said left of the button ("Reading the last 90 days…"). */
   step?: string | null;
+  /** The page filters by the time of its scores, not by the time the data was received. */
+  scored?: boolean;
 }>();
 const emit = defineEmits<{
   select: [preset: RangePreset];
@@ -82,9 +86,10 @@ const absolute = computed(
   () => rangeText(props.range.from, props.range.to) ?? "",
 );
 /** Tooltip and description of the button: the dates first, then how the range counts. */
-const description = computed(() =>
-  absolute.value === "" ? RECEIVED_HINT : `${absolute.value}. ${RECEIVED_HINT}`,
-);
+const description = computed(() => {
+  const hint = props.scored ? SCORED_HINT : RECEIVED_HINT;
+  return absolute.value === "" ? hint : `${absolute.value}. ${hint}`;
+});
 
 const ordered = computed(
   () =>
@@ -162,7 +167,7 @@ function apply(): void {
       class="hidden shrink-0 cursor-help text-xs whitespace-nowrap text-muted-foreground lg:inline"
       data-testid="range-hint"
       :title="description"
-      >by time received</span
+      >by time {{ scored ? "scored" : "received" }}</span
     >
     <span
       v-if="absolute !== '' && preset !== 'custom'"

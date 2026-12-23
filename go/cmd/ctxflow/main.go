@@ -360,6 +360,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	credentials.Register(contract, credentialService)
 	views := analytics.NewService(pool, tenancy.evals)
 	analytics.Register(contract, views)
+	tenancy.evals.WithTraceTurns(views)
 	export.Register(contract, export.NewService(pool), meter, logger)
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,

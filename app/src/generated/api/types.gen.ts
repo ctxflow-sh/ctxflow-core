@@ -2344,6 +2344,29 @@ export type EvalsFieldPatchBody = {
     position?: number;
 };
 
+export type EvalsListedScoreBody = {
+    author: string;
+    authorName: string | null;
+    comment: string | null;
+    createdAt: string;
+    field: string;
+    fieldId: string;
+    id: string;
+    itemRef: string | null;
+    like: boolean | null;
+    number: number | null;
+    question?: string;
+    source: 'api' | 'judge' | 'human' | 'end_user';
+    spanId: string | null;
+    supersededAt: string | null;
+    text: string | null;
+    textExpired: boolean;
+    traceId: string;
+    traceRef?: string;
+    turnRef?: string;
+    valueType: 'number' | 'like' | 'text';
+};
+
 export type EvalsNewFieldBody = {
     annotatable?: boolean;
     description?: string;
@@ -2420,7 +2443,7 @@ export type EvalsScoreFieldSummaryBody = {
 };
 
 export type EvalsScorePageBody = {
-    items: Array<ScoreBody>;
+    items: Array<EvalsListedScoreBody>;
     nextCursor: string | null;
     window: EvalsScoreWindowBody;
 };

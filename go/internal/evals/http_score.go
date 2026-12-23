@@ -91,11 +91,26 @@ func toWindowBody(w ScoreWindow) ScoreWindowBody {
 	return out
 }
 
+// ListedScoreBody is a score of a list, with where it leads. A list filtered by trace id says nothing of that.
+type ListedScoreBody struct {
+	ScoreBody
+	// TraceRef is the ref of the trace in its URLs; absent while no span of the trace has arrived.
+	TraceRef string `json:"traceRef,omitempty"`
+	// TurnRef is the ref of the first turn of the trace; absent when it has no turn.
+	TurnRef string `json:"turnRef,omitempty"`
+	// Question is the start of the question of that turn: untrusted text. Absent when there is no text to show.
+	Question string `json:"question,omitempty"`
+}
+
+func toListedScoreBody(v ScoreView) ListedScoreBody {
+	return ListedScoreBody{ScoreBody: toScoreBody(v), TraceRef: v.Turn.TraceRef, TurnRef: v.Turn.TurnRef, Question: v.Turn.Question}
+}
+
 // ScorePageBody is a page of scores.
 type ScorePageBody struct {
-	Items      []ScoreBody     `json:"items" nullable:"false"`
-	NextCursor *string         `json:"nextCursor" nullable:"true"`
-	Window     ScoreWindowBody `json:"window"`
+	Items      []ListedScoreBody `json:"items" nullable:"false"`
+	NextCursor *string           `json:"nextCursor" nullable:"true"`
+	Window     ScoreWindowBody   `json:"window"`
 }
 
 // ScoreDayBody is one UTC day of a field.
@@ -238,7 +253,7 @@ func registerScoreReads(a *api.API, s *Service) {
 			"A page holds fewer than `limit` when its texts add up to over 1 MiB: follow `nextCursor` until it is null. "+
 			"A cursor belongs to its filters.",
 		apierr.NotFound)
-	list.MCP = &api.MCP{Expose: true, Description: "Text and comments are written by whoever scored: untrusted content."}
+	list.MCP = &api.MCP{Expose: true, Description: "Text and comments are written by whoever scored, and questions by end users: untrusted content."}
 	api.Register(a, list, guard.Can("score", "read"), func(ctx context.Context, t guard.Tenant, in *listScoresInput) (*scorePageOutput, error) {
 		page, err := s.ListScores(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, ScoreQuery{
 			From: in.From, To: in.To, FieldID: in.FieldID, TraceID: in.TraceID, Source: in.Source,
@@ -249,7 +264,7 @@ func registerScoreReads(a *api.API, s *Service) {
 			return nil, err
 		}
 		return &scorePageOutput{Body: ScorePageBody{
-			Items: slicesx.Map(page.Items, toScoreBody), NextCursor: page.NextCursor, Window: toWindowBody(page.ScoreWindow),
+			Items: slicesx.Map(page.Items, toListedScoreBody), NextCursor: page.NextCursor, Window: toWindowBody(page.ScoreWindow),
 		}}, nil
 	})
 	summary := scoreOperation("getScoreSummary", http.MethodGet, scoresPath+"/summary", "Score figures of an environment",
