@@ -45,7 +45,8 @@ type deliveredRow struct {
 }
 
 // stepMargin is how long around the window the step spans of its traces are looked for: a step ends, and so arrives,
-// after the calls inside it.
+// after the calls inside it. A trace whose steps arrive outside this margin is not seen as divided by them: the chunks
+// and the turns of its steps with no agent can be missing.
 const stepMargin = 24 * time.Hour
 
 // readDelivered reads the delivered context of [from, to), one row at a time. The planner cannot count the rows of the
