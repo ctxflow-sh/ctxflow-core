@@ -220,7 +220,7 @@ type Failed struct {
 	Reason string
 	// Summary is the reason with no text of the caller's, to count refusals by.
 	Summary string
-	// Erased is true when a pending erasure hides the trace.
+	// Erased is true when a pending erasure hides the trace or the author.
 	Erased bool
 }
 
@@ -260,7 +260,7 @@ func reasonOf(err error) string {
 
 // RefusedError names the entries a write cannot store. Nothing is written: the caller may write the others.
 type RefusedError struct {
-	// Erased are the positions of the entries whose trace a pending erasure hides.
+	// Erased are the positions of the entries whose trace or author a pending erasure hides.
 	Erased []int
 	// Repeated are the positions of the entries that score a field of a target already scored by an earlier one.
 	Repeated []int

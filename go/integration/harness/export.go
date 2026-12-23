@@ -14,7 +14,7 @@ import (
 const ExportFormatVersion = 1
 
 // ExportLine is a line of the NDJSON export of a project (GET /api/v1/projects/{id}/export): the union of the fields of
-// the four types (manifest, event, text, end). A field of another type than the line's stays at its zero value. A
+// the six types (manifest, event, text, score_field, score, end). A field of another type than the line's stays at its zero value. A
 // nullable field is a pointer, and Payload is the raw JSON of an event line.
 type ExportLine struct {
 	Type string `json:"type"`
@@ -50,6 +50,19 @@ type ExportLine struct {
 	Truncated bool    `json:"truncated"`
 	ExpiredAt *string `json:"expired_at"`
 
+	// score_field and score (both have an id; a score also has an environment_id, a trace_id and a span_id)
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	FieldID       string   `json:"field_id"`
+	ValueNum      *float64 `json:"value_num"`
+	ValueText     *string  `json:"value_text"`
+	Comment       *string  `json:"comment"`
+	Source        string   `json:"source"`
+	Author        *string  `json:"author"`
+	CreatedAt     string   `json:"created_at"`
+	SupersededAt  *string  `json:"superseded_at"`
+	TextExpiredAt *string  `json:"text_expired_at"`
+
 	// end
 	Counts ExportCounts `json:"counts"`
 }
@@ -67,10 +80,12 @@ type ExportEnvEntry struct {
 	Name string `json:"name"`
 }
 
-// ExportCounts is the number of event and text lines the end line says were written.
+// ExportCounts is the number of lines of each type the end line says were written.
 type ExportCounts struct {
-	Event int `json:"event"`
-	Text  int `json:"text"`
+	Event      int `json:"event"`
+	Text       int `json:"text"`
+	ScoreField int `json:"score_field"`
+	Score      int `json:"score"`
 }
 
 // fieldKind is the JSON type a field of an export line has.
@@ -100,6 +115,9 @@ var exportLineSpecs = map[string]string{
 		"content_hash:s redacted_at:t?",
 	"text": "environment_id:s seq:i trace_id:s span_id:s location:s position:i key:s value:s? bytes:i truncated:b received_at:t " +
 		"expired_at:t?",
+	"score_field": "id:s name:s value_type:s description:s position:i annotatable:b created_by:s? created_at:t archived_at:t?",
+	"score": "environment_id:s id:s field_id:s trace_id:s span_id:s? item_ref:s? value_num:a? value_text:s? comment:s? source:s " +
+		"author:s? created_at:t superseded_at:t? text_expired_at:t?",
 	"end": "counts:a",
 }
 
@@ -204,12 +222,12 @@ func checkStrings(t testing.TB, text, what string, obj map[string]json.RawMessag
 	}
 }
 
-// checkCounts checks the counts of an end line: the number of event and text lines, whole and not negative.
+// checkCounts checks the counts of an end line: the number of lines of each type, whole and not negative.
 func checkCounts(t testing.TB, text string, fields map[string]json.RawMessage) {
 	t.Helper()
 	var counts map[string]json.RawMessage
 	DecodeJSON(t, string(fields["counts"]), &counts)
-	for _, name := range []string{"event", "text"} {
+	for _, name := range []string{"event", "text", "score_field", "score"} {
 		var n float64
 		raw, ok := counts[name]
 		if !ok || !valueFits(raw, kindInt) || json.Unmarshal(raw, &n) != nil || n < 0 {
@@ -226,7 +244,7 @@ func ExportLines(t testing.TB, s *Server, cred Credential, projectID string) []E
 }
 
 // ParseExportLines decodes the NDJSON body of an export. Every line must have the shape of its type (manifest, event,
-// text, end): the fields of the export format, with their types and their nullability.
+// text, score_field, score, end): the fields of the export format, with their types and their nullability.
 func ParseExportLines(t testing.TB, body string) []ExportLine {
 	t.Helper()
 	var lines []ExportLine

@@ -2,6 +2,7 @@ package retention
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -13,11 +14,12 @@ type project struct {
 	days int32
 }
 
-// cut is an environment with a ledger retention and the highest seq of its ledger to delete.
+// cut is an environment with a ledger retention, its days and the highest seq of its ledger to delete.
 type cut struct {
 	projectID     string
 	environmentID string
 	upTo          int64
+	days          int32
 }
 
 func readTenantIDs(ctx context.Context, tx db.Unscoped) ([]string, error) {
@@ -51,16 +53,71 @@ func readDueProjects(ctx context.Context, tx db.TenantTx, tenantID string) ([]pr
 	return out, nil
 }
 
-// expireBatch expires one batch of the project's text past its retention; the transaction is in the project.
-func expireBatch(ctx context.Context, tx db.TenantTx, tenantID string, p project, limit int32) (int64, error) {
-	n, err := New(db.Q(tx)).ExpireText(ctx, ExpireTextParams{TenantID: tenantID, ProjectID: p.id, Days: p.days, Batch: limit})
+// expired is the rows of each kind that lost their text.
+type expired struct{ texts, scores int64 }
+
+// expireBatch expires one batch of the project's span text and one of its score texts past their retention; the
+// transaction is in the project.
+func expireBatch(ctx context.Context, tx db.TenantTx, tenantID string, p project, limit int32) (out expired, err error) {
+	q := New(db.Q(tx))
+	out.texts, err = q.ExpireText(ctx, ExpireTextParams{TenantID: tenantID, ProjectID: p.id, Days: p.days, Batch: limit})
 	if err != nil {
-		return 0, fmt.Errorf("expire text: %w", err)
+		return expired{}, fmt.Errorf("expire text: %w", err)
 	}
-	return n, nil
+	out.scores, err = q.ExpireScoreText(ctx, ExpireScoreTextParams{TenantID: tenantID, ProjectID: p.id, Days: p.days, Batch: limit})
+	if err != nil {
+		return expired{}, fmt.Errorf("expire score text: %w", err)
+	}
+	return out, nil
 }
 
-// readDueCuts lists the environments of the tenant whose ledger has events to delete, with the cut of each.
+// presentRetention is the retention of the environment of c in days, 0 when it has none now, locked until the
+// transaction ends: a cut is read before the batches run, and the retention may have changed since.
+func presentRetention(ctx context.Context, q *Queries, tenantID string, c cut) (int32, error) {
+	days, err := q.LockRetention(ctx, LockRetentionParams{TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID})
+	if errors.Is(err, db.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read the ledger retention: %w", err)
+	}
+	if days == nil {
+		return 0, nil
+	}
+	return *days, nil
+}
+
+// orphanStep examines at most limit old scores after the id `after` and deletes the ones whose trace never arrived. It
+// returns how many it deleted and the last id it examined, empty when no old score is left after it. The transaction is
+// in the project.
+func orphanStep(ctx context.Context, tx db.TenantTx, tenantID string, c cut, after string, limit int32) (deleted int64, last string, err error) {
+	q := New(db.Q(tx))
+	days, err := presentRetention(ctx, q, tenantID, c)
+	if err != nil || days == 0 {
+		return 0, "", err
+	}
+	ids, err := q.ListOldScoreIDs(ctx, ListOldScoreIDsParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, Days: days, After: after, Batch: limit,
+	})
+	if err != nil {
+		return 0, "", fmt.Errorf("list old scores: %w", err)
+	}
+	if len(ids) == 0 {
+		return 0, "", nil
+	}
+	deleted, err = q.DeleteOrphanScores(ctx, DeleteOrphanScoresParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, Ids: ids,
+	})
+	if err != nil {
+		return 0, "", fmt.Errorf("delete orphan scores: %w", err)
+	}
+	if len(ids) == int(limit) {
+		last = ids[len(ids)-1]
+	}
+	return deleted, last, nil
+}
+
+// readDueCuts lists the environments of the tenant whose ledger or scores have rows to delete, with the cut of each.
 func readDueCuts(ctx context.Context, tx db.TenantTx, tenantID string) ([]cut, error) {
 	q := New(db.Q(tx))
 	envs, err := q.ListLedgerRetentions(ctx, tenantID)
@@ -81,8 +138,8 @@ func readDueCuts(ctx context.Context, tx db.TenantTx, tenantID string) ([]cut, e
 		if err != nil {
 			return nil, fmt.Errorf("find the ledger cut: %w", err)
 		}
-		if row.Due {
-			out = append(out, cut{projectID: e.ProjectID, environmentID: e.ID, upTo: row.CutSeq})
+		if row.Due || row.OldScores {
+			out = append(out, cut{projectID: e.ProjectID, environmentID: e.ID, upTo: row.CutSeq, days: *e.LedgerRetentionDays})
 		}
 	}
 	return out, nil
@@ -117,18 +174,28 @@ func deleteSeqBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut,
 	return n, nil
 }
 
-// trimBatch deletes one batch of the ledger events of the cut, and the end-user lookup rows of the traces the cut
-// removed, in the same transaction. It returns the events deleted.
-func trimBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut, limit int32) (int32, error) {
+// trimBatch deletes one batch of the ledger events of the cut, with the scores and the end-user lookup rows of the
+// traces the cut removed, in the same transaction. It returns the events and the scores deleted.
+func trimBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut, limit int32) (int32, int64, error) {
 	q := New(db.Q(tx))
+	// Nothing is trimmed for an environment that no longer has a retention, so no score goes either.
+	if days, err := presentRetention(ctx, q, tenantID, c); err != nil || days == 0 {
+		return 0, 0, err
+	}
+	scores, err := q.DeleteTrimmedScores(ctx, DeleteTrimmedScoresParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("delete the scores of trimmed traces: %w", err)
+	}
 	n, err := q.TrimLedger(ctx, TrimLedgerParams{
 		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("trim ledger: %w", err)
+		return 0, 0, fmt.Errorf("trim ledger: %w", err)
 	}
 	if err := q.TrimEndUserTraces(ctx, TrimEndUserTracesParams{TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID}); err != nil {
-		return 0, fmt.Errorf("trim end-user traces: %w", err)
+		return 0, 0, fmt.Errorf("trim end-user traces: %w", err)
 	}
-	return n, nil
+	return n, scores, nil
 }

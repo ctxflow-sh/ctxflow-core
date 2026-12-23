@@ -17,15 +17,21 @@ WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.status = 'pe
 ORDER BY x.requested_at, x.id;
 
 -- name: FoundTraces :many
--- The traces of the user per live environment, found by the end-user lookup.
-WITH m AS (
-    SELECT e.id AS env_id, e.name AS env_name, t.trace_id
-    FROM environment e
-    CROSS JOIN LATERAL ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, @user_ref::text) AS t(trace_id)
-    WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.deleted_at IS NULL
+-- What each live environment holds of the user: the traces found by the end-user lookup, and the scores the user gave
+-- (source end_user or api with the user as author, current and replaced, on any trace). An environment with neither has a row too.
+WITH given AS (
+    SELECT s.environment_id, count(*) AS scores
+    FROM score s
+    WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.source IN ('end_user', 'api') AND s.author_key = @user_ref::text
+    GROUP BY s.environment_id
 )
-SELECT m.env_id::text AS env_id, m.env_name::text AS environment, array_agg(m.trace_id)::text[] AS trace_ids
-FROM m GROUP BY m.env_id, m.env_name ORDER BY m.env_name;
+SELECT e.id::text AS env_id, e.name::text AS environment,
+    ARRAY(SELECT t.trace_id FROM ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, @user_ref::text) AS t(trace_id))::text[] AS trace_ids,
+    coalesce(g.scores, 0)::int AS scores
+FROM environment e
+LEFT JOIN given g ON g.environment_id = e.id
+WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.deleted_at IS NULL
+ORDER BY e.name;
 
 -- name: FoundTracesPending :many
 -- The traces a pending erasure of the user hides, per live environment.
@@ -43,9 +49,6 @@ FROM m GROUP BY m.env_id, m.env_name ORDER BY m.env_name;
 -- ctxflow_erasure_request: records the request, lists the traces and deletes their span rows. One row per environment.
 SELECT erasure_id::text AS erasure_id, environment_id::text AS environment_id
 FROM ctxflow_erasure_request(@tenant_id::text, @project_id::text, @user_ref::text, @requested_by::text);
-
--- name: RequestedAt :one
-SELECT requested_at FROM end_user_erasure WHERE id = @id;
 
 -- name: ListErasureTraces :many
 -- The traces of an erasure, per environment.

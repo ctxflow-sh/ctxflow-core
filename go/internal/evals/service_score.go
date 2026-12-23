@@ -44,7 +44,7 @@ type Written struct {
 // Write writes a batch of scores in the transaction of the caller, all or nothing: the caller rolls back on an error. A
 // score equal to the current one (value and comment) writes nothing; any other replaces it and keeps it as history. A
 // score may name a trace that has not arrived. VALIDATION and NOT_FOUND name the failed input as `scores[i]`. Entries of
-// a trace under a pending erasure, or repeated in the batch, are a *RefusedError: the caller may write the others in
+// a trace or an author under a pending erasure, or repeated in the batch, are a *RefusedError: the caller may write the others in
 // the same transaction. Otherwise it is called once per transaction: it takes its locks in one order. WriteEach stores
 // the good entries of a batch in one call.
 func (s *Service) Write(ctx context.Context, tx db.TenantTx, env db.Environment, w Writer, inputs []ScoreInput) (Written, error) {
@@ -196,8 +196,13 @@ func deleteLocked(ctx context.Context, tx db.TenantTx, env db.Environment, s Sco
 	if err != nil {
 		return 0, err
 	}
+	authors, err := hiddenAuthors(ctx, tx, env)
+	if err != nil {
+		return 0, err
+	}
+	gone := len(hidden) > 0 || authors.Hides(s.Source, s.AuthorKey)
 	deleted, err := deleteVersions(ctx, tx, s)
-	if err == nil && (len(hidden) > 0 || deleted == 0) {
+	if err == nil && (gone || deleted == 0) {
 		return 0, apierr.NewNotFound(scoreNotFoundMessage)
 	}
 	return deleted, err

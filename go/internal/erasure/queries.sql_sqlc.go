@@ -100,14 +100,19 @@ func (q *Queries) FinishErasure(ctx context.Context, id string) (bool, error) {
 }
 
 const foundTraces = `-- name: FoundTraces :many
-WITH m AS (
-    SELECT e.id AS env_id, e.name AS env_name, t.trace_id
-    FROM environment e
-    CROSS JOIN LATERAL ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, $1::text) AS t(trace_id)
-    WHERE e.tenant_id = $2 AND e.project_id = $3 AND e.deleted_at IS NULL
+WITH given AS (
+    SELECT s.environment_id, count(*) AS scores
+    FROM score s
+    WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.source IN ('end_user', 'api') AND s.author_key = $1::text
+    GROUP BY s.environment_id
 )
-SELECT m.env_id::text AS env_id, m.env_name::text AS environment, array_agg(m.trace_id)::text[] AS trace_ids
-FROM m GROUP BY m.env_id, m.env_name ORDER BY m.env_name
+SELECT e.id::text AS env_id, e.name::text AS environment,
+    ARRAY(SELECT t.trace_id FROM ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, $1::text) AS t(trace_id))::text[] AS trace_ids,
+    coalesce(g.scores, 0)::int AS scores
+FROM environment e
+LEFT JOIN given g ON g.environment_id = e.id
+WHERE e.tenant_id = $2 AND e.project_id = $3 AND e.deleted_at IS NULL
+ORDER BY e.name
 `
 
 type FoundTracesParams struct {
@@ -120,9 +125,11 @@ type FoundTracesRow struct {
 	EnvID       string
 	Environment string
 	TraceIds    []string
+	Scores      int32
 }
 
-// The traces of the user per live environment, found by the end-user lookup.
+// What each live environment holds of the user: the traces found by the end-user lookup, and the scores the user gave
+// (source end_user or api with the user as author, current and replaced, on any trace). An environment with neither has a row too.
 func (q *Queries) FoundTraces(ctx context.Context, arg FoundTracesParams) ([]FoundTracesRow, error) {
 	rows, err := q.db.Query(ctx, foundTraces, arg.UserRef, arg.TenantID, arg.ProjectID)
 	if err != nil {
@@ -132,7 +139,12 @@ func (q *Queries) FoundTraces(ctx context.Context, arg FoundTracesParams) ([]Fou
 	var items []FoundTracesRow
 	for rows.Next() {
 		var i FoundTracesRow
-		if err := rows.Scan(&i.EnvID, &i.Environment, &i.TraceIds); err != nil {
+		if err := rows.Scan(
+			&i.EnvID,
+			&i.Environment,
+			&i.TraceIds,
+			&i.Scores,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -361,15 +373,4 @@ func (q *Queries) RequestErasure(ctx context.Context, arg RequestErasureParams) 
 		return nil, err
 	}
 	return items, nil
-}
-
-const requestedAt = `-- name: RequestedAt :one
-SELECT requested_at FROM end_user_erasure WHERE id = $1
-`
-
-func (q *Queries) RequestedAt(ctx context.Context, id string) (time.Time, error) {
-	row := q.db.QueryRow(ctx, requestedAt, id)
-	var requested_at time.Time
-	err := row.Scan(&requested_at)
-	return requested_at, err
 }
