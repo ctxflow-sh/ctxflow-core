@@ -11015,7 +11015,7 @@
             "$ref": "#/components/schemas/InstanceExportsBody"
           },
           "hardCap": {
-            "description": "Spans per month at which ingest stops answering 429 (spans.per_month times spans.hard_cap_factor); null when either is unset, and always null when metered: a metered organization has no hard cap.",
+            "description": "Spans per month at or over which ingest answers 429 (spans.per_month times spans.hard_cap_factor, rounded up); null when either is unset, and always null when metered: a metered organization has no hard cap.",
             "exclusiveMinimum": 0,
             "type": [
               "integer",
