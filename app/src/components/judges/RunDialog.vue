@@ -21,7 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { useOrgRole } from "@/composables/useOrgRole";
-import { errorMessage, errorStatus } from "@/lib/errors";
+import { ApiError, errorMessage, errorStatus } from "@/lib/errors";
 import {
   formatCount,
   isLive,
@@ -77,6 +77,8 @@ const model = ref("");
 /** The end of the window, fixed while the dialog is open so that the run takes what was estimated. */
 const anchor = ref(0);
 const failure = ref("");
+/** What is not as the dialog showed it when the launch was refused; a new press accepts it. */
+const changes = ref<string[]>([]);
 
 const project = useQuery(
   computed(() => ({
@@ -245,10 +247,40 @@ const ready = computed(
     sent.value > 0,
 );
 
+/** The prompt version (null: the ctxflow one) and the address the dialog shows. */
+function shown(): { version: number | null; baseUrl: string } {
+  return {
+    version: chosen.value?.version?.version ?? null,
+    baseUrl: connection.value?.baseUrl ?? "",
+  };
+}
+
+/** Reads the data of the dialog again after a refused launch and names what is not as it was. */
+async function reread(seen: ReturnType<typeof shown>): Promise<void> {
+  await Promise.all([
+    evaluators.refetch(),
+    connections.refetch(),
+    project.refetch(),
+    runs.refetch(),
+    estimate.refetch(),
+  ]);
+  const now = shown();
+  if (now.version !== seen.version)
+    changes.value.push(
+      now.version === null
+        ? "The judge now uses the ctxflow prompt."
+        : `The prompt of this judge is now version ${now.version}.`,
+    );
+  if (connection.value !== null && now.baseUrl !== seen.baseUrl)
+    changes.value.push("The address of the connection changed.");
+}
+
 async function launch(): Promise<void> {
   if (!ready.value || launching.value) return;
   launching.value = true;
   failure.value = "";
+  changes.value = [];
+  const seen = shown();
   try {
     const run = await create.mutateAsync({
       path: path.value,
@@ -257,6 +289,8 @@ async function launch(): Promise<void> {
         connectionId: connectionId.value,
         model: model.value.trim(),
         filter: filter.value,
+        expectedEvaluatorVersion: seen.version,
+        expectedBaseUrl: seen.baseUrl,
       },
     });
     open.value = false;
@@ -266,6 +300,7 @@ async function launch(): Promise<void> {
     await router.push(pathOf(`evals/runs/${encodeURIComponent(run.id)}`));
   } catch (e) {
     failure.value = errorMessage(e, "Could not launch the run.");
+    if (e instanceof ApiError && e.code === "CONFLICT") await reread(seen);
   } finally {
     launching.value = false;
   }
@@ -548,6 +583,15 @@ const settings = computed(() => projectPath(props.projectId, "settings/evals"));
         >
           {{ failure }}
         </p>
+        <div
+          v-if="changes.length > 0"
+          role="status"
+          class="rounded-md border border-destructive/50 p-3 text-sm"
+          data-testid="judge-run-changed"
+        >
+          <p v-for="c in changes" :key="c">{{ c }}</p>
+          <p>Read what is sent above, then press the button again.</p>
+        </div>
         <DialogFooter>
           <Button
             type="button"
