@@ -18,8 +18,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
-// JobName is the job that runs the check.
-const JobName = "version:check"
+// jobName is the job that runs the check.
+const jobName = "version:check"
 
 // Service holds the use cases of the version check.
 type Service struct {
@@ -40,7 +40,7 @@ func (s *Service) RegisterJob(runner *jobs.Runner) error {
 	if !s.cfg.Enabled() {
 		return nil
 	}
-	return runner.Register(jobs.Job{Name: JobName, Interval: time.Hour, Run: s.check})
+	return runner.Register(jobs.Job{Name: jobName, Interval: time.Hour, Run: s.check})
 }
 
 // finishTimeout bounds what follows the turn: the request and the write of its outcome. It is well inside the time a
@@ -50,7 +50,7 @@ const finishTimeout = callTimeout + 3*time.Second
 // check asks the license server when a request is due. An answer that cannot be used is logged and keeps the last valid
 // one; only a database failure is returned.
 func (s *Service) check(ctx context.Context) error {
-	pingID, due, err := s.takeTurn(ctx)
+	pingID, due, err := s.claimDueTurn(ctx)
 	if err != nil || !due {
 		return err
 	}
@@ -86,8 +86,8 @@ func (s *Service) ask(ctx context.Context, pingID string) error {
 	})
 }
 
-// takeTurn returns the id to send when a request is due.
-func (s *Service) takeTurn(ctx context.Context) (pingID string, due bool, err error) {
+// claimDueTurn takes the turn in its own transaction and returns the id to send when a request is due.
+func (s *Service) claimDueTurn(ctx context.Context) (pingID string, due bool, err error) {
 	fresh, err := newPingID()
 	if err != nil {
 		return "", false, err
@@ -127,17 +127,17 @@ func (s *Service) status(ctx context.Context) (status, error) {
 	if !out.enabled {
 		return out, nil
 	}
-	var stored state
+	var stored GetStateRow
 	err := db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (err error) {
 		stored, err = readState(ctx, tx)
 		return err
 	})
-	if err != nil || stored.checkedVersion == nil || *stored.checkedVersion != s.cfg.Version {
+	if err != nil || stored.CheckedVersion == nil || *stored.CheckedVersion != s.cfg.Version {
 		return out, err
 	}
-	if err := json.Unmarshal(stored.answer, &out.answer); err != nil {
+	if err := json.Unmarshal(stored.Answer, &out.answer); err != nil {
 		return status{}, fmt.Errorf("decode the stored version check answer: %w", err)
 	}
-	out.checkedAt = stored.checkedAt
+	out.checkedAt = stored.CheckedAt
 	return out, nil
 }

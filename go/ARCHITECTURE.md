@@ -121,7 +121,7 @@ already hidden from every read.
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 
 - **Activity starts the jobs.** The table `job_run` (`name`, `started_at`) has one row per job, seeded far in the past,
-  so the first activity runs each of them (five rows, the claimed jobs; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
+  so the first activity runs each of them (five rows: the four sweeps and `version:check`, whose row stays unused when the check is off or the build has no version; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
   read and update it. The trigger rule: `Trigger.Kick` is called when (1) a request carries a session cookie that opens
   (any `/api` route, `/api/v1/auth/session` included, but not a request without a valid cookie), (2) a key, personal
   token or OAuth bearer resolves on a contract route, and (3) an OTLP ingest request's key resolves. Static files, the
