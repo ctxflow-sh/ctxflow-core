@@ -4,6 +4,7 @@ package analytics
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"slices"
 	"testing"
@@ -134,6 +135,9 @@ func (v *viewsOverScenarios) delivered(t *testing.T) {
 		harness.AssertUnchanged(t, v.w.A.Tenant.TenantID, before)
 	})
 	t.Run("leaves out what a step declared it discarded, unless a later span returned it again", v.deliveredAfterSelection)
+	t.Run("ranks the five documents delivered most, next to a rerank of items with no source", v.deliveredMostDocuments)
+	t.Run("gives each call to the innermost agent that contains it, and a step discards in its own turn only", v.deliveredOverlappingAgents)
+	t.Run("counts a pipeline step with no agent as a turn of its own", v.deliveredPipelineSteps)
 	for _, c := range []struct {
 		name          string
 		rng           harness.DayRange
@@ -179,6 +183,7 @@ func (v *viewsOverScenarios) deliveredAfterSelection(t *testing.T) {
 		turnBody(3, "09:20:00",
 			search("a1", "a2"), step("rerank", []string{"a1", "a2"}, "a1"),
 			search("a1", "a2", "a3", "a4"), step("rerank", []string{"a1", "a2", "a3", "a4"}, "a4")))
+	harness.AlignReceived(t, a.tenant.EnvironmentID)
 
 	_, doc := readData[deliveredBody](t, v.s, a, "delivered", selectionMonth)
 	// Turn 1 delivers a1 and a3, turn 2 a1 and a2, turn 3 a1 (from its first round) and a4.
@@ -192,6 +197,122 @@ func (v *viewsOverScenarios) deliveredAfterSelection(t *testing.T) {
 		ofTurns = append(ofTurns, harness.OK[turnDelivery](t, harness.Get(t, v.s, a.cred, path)).DeliveredItems)
 	}
 	harness.Equal(t, "deliveredItems of getTurn", ofTurns, []int{2, 2, 2})
+}
+
+// deliveredIn is an environment of its own that received the bodies, dated as received when they ran, and its delivered
+// context over the month of the selection traffic.
+func (v *viewsOverScenarios) deliveredIn(t *testing.T, name string, bodies ...map[string]any) (dataAccount, deliveredBody, any) {
+	t.Helper()
+	a := dataAccount{harness.SeedEnvironment(t, v.w.A.Tenant, name), v.chunks.cred}
+	harness.IngestAll(t, v.s, a.tenant.Secret, bodies...)
+	harness.AlignReceived(t, a.tenant.EnvironmentID)
+	out, doc := readData[deliveredBody](t, v.s, a, "delivered", selectionMonth)
+	return a, out, doc
+}
+
+// assertChunksAndTurns fails unless the delivered context holds these chunks in these turns.
+func assertChunksAndTurns(t *testing.T, out deliveredBody, chunks, turns int) {
+	t.Helper()
+	value := harness.Deref(t, out.Result.Value, "result value")
+	harness.Equal(t, "chunks and turns", [2]int{value.Chunks, value.Turns}, [2]int{chunks, turns})
+}
+
+// deliveredMostDocuments reads 12 turns in which doc-01 is delivered 12 times, doc-02 11, down to doc-12 once, and one
+// turn of a search and a rerank whose items declare no source.
+func (v *viewsOverScenarios) deliveredMostDocuments(t *testing.T) {
+	const documents = 12
+	search := func(o harness.SpanOptions, ids []string) harness.OTLPSpan {
+		return harness.RetrievalSpan("search", o, ids, harness.Pluck(ids, func(id string) string {
+			return fmt.Sprintf("%064x", []byte(id))
+		}))
+	}
+	var bodies []map[string]any
+	for turn := 1; turn <= documents; turn++ {
+		var ids, metadata []string
+		for n := 1; n <= documents+1-turn; n++ {
+			ids = append(ids, fmt.Sprintf("chunk-%02d", n))
+			metadata = append(metadata, sourceOf(fmt.Sprintf("doc-%02d", n)))
+		}
+		bodies = append(bodies, turnBody(turn, "09:00:00", func(o harness.SpanOptions) harness.OTLPSpan {
+			o.Attributes = []harness.KeyValue{harness.StringList("ctxflow.retrieval.item_metadata", metadata)}
+			return search(o, ids)
+		}))
+	}
+	unsourced := []string{"z1", "z2"}
+	bodies = append(bodies, turnBody(documents+1, "09:00:00",
+		func(o harness.SpanOptions) harness.OTLPSpan { return search(o, unsourced) },
+		stepThatChose(true, harness.Selection{Kind: "rerank", Input: unsourced, Kept: []string{"z1"}})))
+
+	_, out, doc := v.deliveredIn(t, "most-delivered", bodies...)
+	// 12 + 11 + ... + 1 chunks of the documents, and z1.
+	assertChunksAndTurns(t, out, 79, 13)
+	harness.AssertJSONEqual(t, "top documents", harness.JSONAt(t, doc, "result", "value", "topDocuments"), `[
+		{"sourceId":"doc-01","sourceTitle":null,"delivered":12,"turns":12},
+		{"sourceId":"doc-02","sourceTitle":null,"delivered":11,"turns":11},
+		{"sourceId":"doc-03","sourceTitle":null,"delivered":10,"turns":10},
+		{"sourceId":"doc-04","sourceTitle":null,"delivered":9,"turns":9},
+		{"sourceId":"doc-05","sourceTitle":null,"delivered":8,"turns":8}]`)
+}
+
+// deliveredOverlappingAgents reads a trace of two agents that overlap: the second runs inside the time of the first,
+// searches a and b, and the first searches them again later and its rerank keeps a.
+func (v *viewsOverScenarios) deliveredOverlappingAgents(t *testing.T) {
+	at := func(span, parent, from, to int) harness.SpanOptions {
+		return harness.SpanOptions{Trace: 1, Span: span, Parent: parent, At: selectionAt("09:00:00"), From: from, To: to}
+	}
+	ids := []string{"a", "b"}
+	hashes := []string{harness.HexHash("a"), harness.HexHash("b")}
+	a, out, _ := v.deliveredIn(t, "overlapping", harness.RequestBody("agents",
+		harness.AgentSpan("one", at(1, 0, 0, 100)),
+		harness.AgentSpan("two", at(2, 0, 10, 50)),
+		harness.RetrievalSpan("search", at(3, 2, 20, 30), ids, hashes),
+		harness.RetrievalSpan("search", at(4, 1, 60, 70), ids, hashes),
+		harness.SelectionSpan(at(5, 1, 71, 80), harness.Selection{Kind: "rerank", Input: ids, Kept: []string{"a"}}),
+	))
+	var ofTurns []int
+	for _, agent := range []int{1, 2} {
+		path := a.tenant.API() + "/turns/" + harness.TraceOf(1) + "-" + harness.SpanOf(agent)
+		ofTurns = append(ofTurns, harness.OK[turnDelivery](t, harness.Get(t, v.s, a.cred, path)).DeliveredItems)
+	}
+	harness.Equal(t, "deliveredItems of getTurn, agents one and two", ofTurns, []int{1, 2})
+	assertChunksAndTurns(t, out, 3, 2)
+}
+
+// deliveredPipelineSteps reads a trace of three pipeline steps: one with no agent that searches a b c, one with an agent
+// that searches nothing and one with an agent that searches d.
+func (v *viewsOverScenarios) deliveredPipelineSteps(t *testing.T) {
+	step := func(name string, span, from int) harness.OTLPSpan {
+		return harness.StepSpan(harness.StepOptions{
+			Name: name, Trace: 1, Span: span, At: selectionAt("09:00:00"), From: from, To: from + 1000,
+			Pipeline: &harness.Pipeline{ID: "p-1", Name: "answers"},
+		})
+	}
+	at := func(span, parent, from, to int) harness.SpanOptions {
+		return harness.SpanOptions{Trace: 1, Span: span, Parent: parent, At: selectionAt("09:00:00"), From: from, To: to}
+	}
+	search := func(o harness.SpanOptions, ids ...string) harness.OTLPSpan {
+		return harness.RetrievalSpan("search", o, ids, harness.Pluck(ids, harness.HexHash))
+	}
+	a, out, _ := v.deliveredIn(t, "pipeline-steps", harness.RequestBody("pipeline",
+		step("extract", 1, 0),
+		search(at(2, 1, 100, 200), "a", "b", "c"),
+		step("plan", 3, 1100),
+		harness.AgentSpan("planner", at(4, 3, 1200, 1900)),
+		step("answer", 5, 2200),
+		harness.AgentSpan("writer", at(6, 5, 2300, 3100)),
+		search(at(7, 6, 2400, 2500), "d"),
+	))
+	type turnCount struct {
+		Ref            string `json:"ref"`
+		DeliveredItems int    `json:"deliveredItems"`
+	}
+	ofTurns := map[string]int{}
+	for _, turn := range harness.TraceTurns[turnCount](t, v.s, a.cred, a.tenant, harness.TraceOf(1)) {
+		ofTurns[turn.Ref] = turn.DeliveredItems
+	}
+	ref := func(span int) string { return harness.TraceOf(1) + "-" + harness.SpanOf(span) }
+	harness.Equal(t, "deliveredItems of getTurn by turn", ofTurns, map[string]int{ref(1): 3, ref(4): 0, ref(6): 1})
+	assertChunksAndTurns(t, out, 4, 3)
 }
 
 func (v *viewsOverScenarios) neverByDocument(t *testing.T) {
