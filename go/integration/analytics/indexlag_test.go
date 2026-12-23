@@ -5,6 +5,7 @@ package analytics
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
@@ -33,12 +34,58 @@ type lagFigure struct {
 	} `json:"pending"`
 }
 
-// assertNotMeasured fails unless the measurement is unavailable and says why.
+// assertNotMeasured fails unless the measurement is unavailable and says why, in words that are not API field names.
 func assertNotMeasured(t *testing.T, what string, f figureOf[lagStats]) {
 	t.Helper()
 	assertUnavailable(t, what, f, "")
-	if harness.Deref(t, f.Reason, what+" reason") == "" {
-		t.Errorf("%s: unavailable with an empty reason", what)
+	if f.Reason == nil || *f.Reason == "" {
+		t.Errorf("%s: unavailable with no reason", what)
+		return
+	}
+	for _, field := range []string{"initialLoad", "fromRead", "fromChange", "indexLag", "oldestAgeS", "medianSeconds", "p95Seconds", "maxS"} {
+		if strings.Contains(*f.Reason, field) {
+			t.Errorf("%s: reason %q holds the API field name %s", what, *f.Reason, field)
+		}
+	}
+}
+
+// reasonWant is what the reason of an unavailable measurement says for the changes of a case; the zero value asks
+// nothing more than assertNotMeasured.
+type reasonWant struct {
+	// says are words the reason holds and never words it must not hold, both compared in lower case.
+	says, never string
+	// unlocked: unlockedBy tells what to add.
+	unlocked bool
+}
+
+// The reasons of the changes that cannot be measured.
+var (
+	// noChangeTime: the change time is what is missing.
+	noChangeTime = reasonWant{says: "ctxflow.source_modified_at", unlocked: true}
+	// initialLoadOnly: every change that could be measured is the initial load.
+	initialLoadOnly = reasonWant{says: "initial load"}
+	// noParse: no parse read the versions written.
+	noParse = reasonWant{says: "ingest.parse"}
+	// timedAndUnread: one change says when its source changed and no parse read the other, so a reason that is true
+	// for both speaks of the parse.
+	timedAndUnread = reasonWant{says: "parse", never: "initial load"}
+)
+
+// check compares the reason and unlockedBy of an unavailable measurement with what is wanted.
+func (w reasonWant) check(t *testing.T, what string, f figureOf[lagStats]) {
+	t.Helper()
+	reason := ""
+	if f.Reason != nil {
+		reason = strings.ToLower(*f.Reason)
+	}
+	if !strings.Contains(reason, w.says) {
+		t.Errorf("%s: reason %q does not say %q", what, reason, w.says)
+	}
+	if w.never != "" && strings.Contains(reason, w.never) {
+		t.Errorf("%s: reason %q says %q", what, reason, w.never)
+	}
+	if w.unlocked && f.UnlockedBy == nil {
+		t.Errorf("%s: unlockedBy is null", what)
 	}
 }
 
@@ -107,6 +154,8 @@ type wantLag struct {
 	fromChange, fromRead *wantStats
 	initialLoad, pending int
 	oldestAgeS           float64
+	// changeReason and readReason are for the measurement that is nil above.
+	changeReason, readReason reasonWant
 }
 
 // lagCase is the requests of a case, sent in order, and the figure they give.
@@ -138,10 +187,10 @@ func referenceTimeCases() []lagCase {
 		change = append(change, v.parsed(clock("08:00:00"), start...), v.written("kb-main", wrote))
 	}
 	return []lagCase{
-		{name: "the source change time, with its offset, is the reference", want: wantLag{fromChange: only(600)}, requests: sent(
+		{name: "the source change time, with its offset, is the reference", want: wantLag{fromChange: only(600), readReason: timedAndUnread}, requests: sent(
 			seed, a.parsed(clock("08:05:00"), dvDay+"T10:00:00+02:00"), a.written("kb-main", clock("08:10:00")))},
-		{name: "without it the first read of the version is", want: wantLag{fromRead: only(3600)}, requests: sent(
-			seed, a.parsed(clock("08:00:00")), a.parsed(clock("08:30:00")), a.written("kb-main", clock("09:00:00")))},
+		{name: "without it the first read of the version is", want: wantLag{fromRead: only(3600), changeReason: noChangeTime}, requests: sent(
+			a.parsed(clock("08:00:00")), a.parsed(clock("08:30:00")), a.written("kb-main", clock("09:00:00")))},
 		{name: "the two are measured apart", requests: sent(change...), want: wantLag{
 			fromChange: &wantStats{30, 90, 90, 5}, fromRead: &wantStats{40, 40, 40, 3},
 		}},
@@ -149,8 +198,12 @@ func referenceTimeCases() []lagCase {
 			b.written("kb-main", clock("08:00:00")),
 			a.parsed(clock("08:30:00"), clock("07:00:00")), a.written("kb-main", clock("09:00:00")),
 			c.parsed(clock("08:30:00"), clock("08:30:00")), c.written("kb-main", clock("09:00:00")))},
-		{name: "the first write is that of the index of the change", want: wantLag{initialLoad: 1}, requests: sent(
+		{name: "the first write is that of the index of the change", want: wantLag{initialLoad: 1, changeReason: initialLoadOnly}, requests: sent(
 			seed, a.parsed(clock("08:30:00"), clock("08:00:00")), a.written("faq", clock("09:00:00")))},
+		{
+			name: "versions written that no parse read are not measured", requests: sent(seed, b.parsed(clock("08:00:00"))),
+			want: wantLag{pending: 1, oldestAgeS: ageSinceEight, changeReason: noParse, readReason: noParse},
+		},
 		{name: "a negative time from the change is not measured", want: wantLag{}, requests: sent(
 			seed, a.parsed(clock("08:00:00"), clock("09:00:00")), a.written("kb-main", clock("08:30:00")))},
 		{name: "a negative time from the read is not measured", want: wantLag{}, requests: sent(
@@ -207,6 +260,11 @@ func writeCases() []lagCase {
 		{name: "versions read and not written are pending, each once", want: wantLag{fromRead: only(60), pending: 2, oldestAgeS: ageSinceEight}, requests: sent(
 			seed, read, a.parsed(clock("09:00:00")), b.parsed(clock("10:00:00")),
 			docVersion("doc/c", "c").parsed(clock("08:00:00")), docVersion("doc/c", "c").written("kb-main", clock("08:01:00")))},
+		{
+			name: "a version read before the range and again in it is pending since its first read", requests: sent(
+				seed, b.parsed(dvBeforeDay+"T08:00:00Z"), b.parsed(clock("08:00:00"))),
+			want: wantLag{pending: 1, oldestAgeS: ageSinceEight + 24*3600},
+		},
 		{name: "a failed write is not a write", want: pending, requests: sent(
 			seed, read, failed(a.written("kb-main", clock("08:10:00"))))},
 		{name: "the first correct write counts after a failed one", want: wantLag{fromRead: only(1200)}, requests: sent(
@@ -285,8 +343,8 @@ func (f indexLagSuite) check(t *testing.T, a dataAccount, want wantLag) {
 	t.Helper()
 	for operation, figure := range f.read(t, a) {
 		lag := harness.Deref(t, figure.Value, operation)
-		assertStats(t, operation+" fromChange", lag.FromChange, want.fromChange)
-		assertStats(t, operation+" fromRead", lag.FromRead, want.fromRead)
+		assertStats(t, operation+" fromChange", lag.FromChange, want.fromChange, want.changeReason)
+		assertStats(t, operation+" fromRead", lag.FromRead, want.fromRead, want.readReason)
 		harness.Equal(t, operation+" initialLoad", lag.InitialLoad, want.initialLoad)
 		harness.Equal(t, operation+" pending count", lag.Pending.Count, want.pending)
 		if want.pending > 0 {
@@ -298,10 +356,11 @@ func (f indexLagSuite) check(t *testing.T, a dataAccount, want wantLag) {
 }
 
 // assertStats compares a measurement with the wanted one.
-func assertStats(t *testing.T, what string, f figureOf[lagStats], want *wantStats) {
+func assertStats(t *testing.T, what string, f figureOf[lagStats], want *wantStats, reason reasonWant) {
 	t.Helper()
 	if want == nil {
 		assertNotMeasured(t, what, f)
+		reason.check(t, what, f)
 		return
 	}
 	if f.Value == nil {
