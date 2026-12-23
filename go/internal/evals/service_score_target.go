@@ -13,7 +13,7 @@ import (
 // reaches maxTraceScoreText bytes.
 const (
 	maxTraceScores    = 200
-	maxTraceScoreText = 1 << 20
+	maxTraceScoreText = 256 << 10
 )
 
 // TraceScores is the current scores of one trace, newest first, as a reader of the environment may see them, in the

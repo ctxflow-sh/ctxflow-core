@@ -315,11 +315,11 @@ func (s *Service) requireAgent(ctx context.Context, tx db.TenantTx, env db.Envir
 // ListConversations is the conversations of the environment that match q.
 func (s *Service) ListConversations(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (ConversationPage, error) {
 	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (ConversationPage, error) {
-		scope, err := s.scopeOfScores(ctx, tx, env, q.Score, selectiveScores)
+		scope, err := s.scopeOfScores(ctx, tx, env, q.Score)
 		if err != nil {
 			return ConversationPage{}, err
 		}
-		return listConversations(ctx, tx, env, q, scope, s.scoredKeys(tx, env, scope.perTurn))
+		return listConversations(ctx, tx, env, q, scope, s.scoredKeys(tx, env, q.Score))
 	})
 }
 
@@ -396,11 +396,12 @@ func (c *conversationScan) next(ctx context.Context) error {
 	return c.consider(ctx, cands, keysOf(cands), everyTurn)
 }
 
-// runScored is run with a score filter that many scores pass. The candidates are read once, at most
-// scoreScanConversations of them, and only the ones with a matching trace are loaded, in batches, until the page is full
-// or a page of them was loaded: the request is bounded, and the cursor continues after the last candidate passed.
+// runScored is run with a score filter. The candidates are read once, at most maxScoreScanConversations of them, and
+// only the ones with a matching trace are loaded, in batches: the request is bounded, and the cursor continues after the
+// last candidate passed.
 func (c *conversationScan) runScored(ctx context.Context) error {
-	cands, err := loadCandidates(ctx, c.tx, c.env, c.filters, c.after, scoreScanConversations)
+	start := time.Now()
+	cands, err := loadCandidates(ctx, c.tx, c.env, c.filters, c.after, maxScoreScanConversations)
 	if err != nil {
 		return err
 	}
@@ -414,11 +415,13 @@ func (c *conversationScan) runScored(ctx context.Context) error {
 			return err
 		}
 		read, loaded = read+len(batch), loaded+len(keys)
-		if len(c.items) > c.q.Limit || loaded > c.q.Limit {
+		// A page with something stops after a round of candidates; an empty one goes on while the time budget allows.
+		enough := len(c.items) > 0 && (loaded > c.q.Limit || read >= scoreScanConversations)
+		if len(c.items) > c.q.Limit || enough || time.Since(start) >= scoring.EmptyPageBudget {
 			break
 		}
 	}
-	c.exhausted = read == len(cands) && len(cands) < scoreScanConversations
+	c.exhausted = read == len(cands) && len(cands) < maxScoreScanConversations
 	return nil
 }
 

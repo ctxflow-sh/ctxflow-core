@@ -5,12 +5,17 @@ package scoring
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
+
+// EmptyPageBudget is how long a list with a score filter keeps reading for its first item before it answers an empty
+// page with a cursor.
+const EmptyPageBudget = time.Second
 
 // Filter keeps what holds a current score of one field, optionally of one source and in a range of values (like is 1,
 // dislike 0). The zero value filters nothing.

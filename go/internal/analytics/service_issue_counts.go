@@ -26,8 +26,7 @@ type IssueCounts struct {
 // the window in SQL; stale_context comes from the lineage of the window (see staleConversations).
 func (s *Service) ConversationIssueCounts(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (IssueCounts, error) {
 	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (IssueCounts, error) {
-		// The counts read every matching conversation, so the score filter gives them all.
-		scores, err := s.scopeOfScores(ctx, tx, env, q.Score, 0)
+		scores, err := s.countScope(ctx, tx, env, q)
 		if err != nil {
 			return IssueCounts{}, err
 		}

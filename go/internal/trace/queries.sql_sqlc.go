@@ -619,23 +619,14 @@ WITH raw AS MATERIALIZED (
   SELECT n.trace_ref AS candidate_ref, max(n.received_at) AS match_at FROM span n
   WHERE $1::text = 'index' AND n.tenant_id = $2 AND n.project_id = $3 AND n.environment_id = $4 AND n.received_at >= $5
     AND n.received_at >= $6 AND n.received_at < $7
+    AND ($13::text[] IS NULL OR n.trace_id = ANY($13::text[]))
     AND (NOT $11::bool OR ($9::bool AND n.received_at > (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond')) OR (NOT $9::bool AND n.received_at < (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond')))
-    AND ($13::text IS NULL OR n.trace_id = $13::text)
-    AND ($14::text IS NULL OR n.service_name = $14::text)
-    AND ($15::text IS NULL OR n.status = $15::text)
-    AND ($16::text IS NULL OR n.name ILIKE $16::text OR n.trace_id ILIKE $16::text
-         OR n.span_id ILIKE $16::text)
+    AND ($14::text IS NULL OR n.trace_id = $14::text)
+    AND ($15::text IS NULL OR n.service_name = $15::text)
+    AND ($16::text IS NULL OR n.status = $16::text)
+    AND ($17::text IS NULL OR n.name ILIKE $17::text OR n.trace_id ILIKE $17::text
+         OR n.span_id ILIKE $17::text)
   GROUP BY n.trace_ref
-  UNION
-  SELECT m.trace_ref AS candidate_ref, max(m.received_at) AS match_at FROM span m
-  WHERE $1::text = 'scored' AND m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
-    AND m.trace_id = ANY($17::text[])
-    AND m.received_at >= $5 AND m.received_at >= $6 AND m.received_at < $7
-    AND ($14::text IS NULL OR m.service_name = $14::text)
-    AND ($15::text IS NULL OR m.status = $15::text)
-    AND ($16::text IS NULL OR m.name ILIKE $16::text OR m.trace_id ILIKE $16::text
-         OR m.span_id ILIKE $16::text)
-  GROUP BY m.trace_ref
 ), candidates AS MATERIALIZED (
   SELECT r.candidate_ref, r.match_at FROM raw r
   -- The score filter is a semi-join from each candidate: the trace id of its ref, then the current scores of that trace.
@@ -653,7 +644,7 @@ WITH raw AS MATERIALIZED (
              SELECT 1 FROM end_user_erasure_trace e
              WHERE e.tenant_id = $2 AND e.project_id = $3 AND e.environment_id = $4
                AND e.trace_id = sc.trace_id)))
-    AND (($14::text IS NULL AND $15::text IS NULL AND $16::text IS NULL)
+    AND (($15::text IS NULL AND $16::text IS NULL AND $17::text IS NULL)
      OR EXISTS (
        SELECT 1 FROM (
          SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_id, l.span_id, l.name, l.status, l.service_name
@@ -662,10 +653,10 @@ WITH raw AS MATERIALIZED (
            AND l.trace_ref = r.candidate_ref AND l.received_at >= $6 AND l.received_at < $7
          ORDER BY l.trace_id, l.span_id, l.seq DESC
        ) x
-       WHERE ($14::text IS NULL OR x.service_name = $14::text)
-         AND ($15::text IS NULL OR x.status = $15::text)
-         AND ($16::text IS NULL OR x.name ILIKE $16::text OR x.trace_id ILIKE $16::text
-              OR x.span_id ILIKE $16::text)))
+       WHERE ($15::text IS NULL OR x.service_name = $15::text)
+         AND ($16::text IS NULL OR x.status = $16::text)
+         AND ($17::text IS NULL OR x.name ILIKE $17::text OR x.trace_id ILIKE $17::text
+              OR x.span_id ILIKE $17::text)))
 ), chosen AS MATERIALIZED (
   SELECT c.candidate_ref, c.match_at FROM candidates c
   ORDER BY c.match_at DESC NULLS LAST, c.candidate_ref
@@ -773,11 +764,11 @@ type ListTracesParams struct {
 	BoundAt       time.Time
 	HasEdge       bool
 	EdgeUs        int64
+	ScoredTraces  []string
 	TraceID       *string
 	Service       *string
 	Status        *string
 	Term          *string
-	ScoredTraces  []string
 	ScoreField    *string
 	ScoreSource   *string
 	ScoreMin      *float64
@@ -818,8 +809,8 @@ type ListTracesRow struct {
 // One page of trace summaries over the latest version of each span received in the window, in two phases.
 // Phase 1 names candidate traces, a superset of the answer: source 'walk' takes the traces with a span received
 // before the edge of a walk of the received index (every trace when there is no edge); source 'index' takes the
-// traces with a span row matching the filters (served by the service, status and received indexes); source 'scored'
-// takes the matching spans of the few traces a selective score filter gave (span_identity_idx).
+// traces with a span row matching the filters (served by the service, status and received indexes, or by
+// span_identity_idx for the few traces a selective score filter gave).
 // Phase 2 takes the latest version of each candidate's spans, re-checks the exact filter (a trace stays when a span
 // at its latest receipt in the window matches), computes the sort keys, applies the scope, the cursor and the page,
 // and summarizes only the traces of the page.
@@ -843,11 +834,11 @@ func (q *Queries) ListTraces(ctx context.Context, arg ListTracesParams) ([]ListT
 		arg.BoundAt,
 		arg.HasEdge,
 		arg.EdgeUs,
+		arg.ScoredTraces,
 		arg.TraceID,
 		arg.Service,
 		arg.Status,
 		arg.Term,
-		arg.ScoredTraces,
 		arg.ScoreField,
 		arg.ScoreSource,
 		arg.ScoreMin,

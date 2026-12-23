@@ -263,11 +263,8 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 		// Stays "txt".
 	}
 	source := "index"
-	switch {
-	case scan.Walk:
+	if scan.Walk {
 		source = "walk"
-	case scan.Scored != nil:
-		source = "scored"
 	}
 	var chosen int32
 	if scan.ScopeLimit > 0 && !scan.Walk && scan.Scored == nil {

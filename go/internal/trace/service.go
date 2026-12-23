@@ -270,7 +270,7 @@ func (s *Service) traceRows(ctx context.Context, tx db.TenantTx, env db.Environm
 	}
 	if Indexed(q.Sort) {
 		if f.TraceID == nil {
-			read, settled, err := s.walkedTraces(ctx, tx, env, q, p)
+			read, settled, err := s.walkedOn(ctx, tx, env, q, p)
 			if err != nil || settled {
 				return read, err
 			}
@@ -290,7 +290,9 @@ func (s *Service) scoreNarrowed(ctx context.Context, tx db.TenantTx, env db.Envi
 	}
 	f := q.Filters()
 	if f.TraceID != nil {
-		return traceRead{}, false, nil
+		// One trace: its spans are the candidates of every sort.
+		read, err = narrowedPage(ctx, tx, env, q, p, traceScan{})
+		return read, true, err
 	}
 	read, done, err = s.scoredTraces(ctx, tx, env, q, p)
 	if err != nil || done || f.Unfiltered() {
@@ -339,6 +341,20 @@ func scopeOf(rows []Candidate) SortScope {
 	return scope
 }
 
+// walkedOn is walkedTraces, continued from where it stopped while a page with a score filter has nothing and the time
+// budget allows. A continuation walks the whole row budget at once.
+func (s *Service) walkedOn(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (read traceRead, settled bool, err error) {
+	start := time.Now()
+	for rows := max(int64(walkRows), int64(q.Limit)*walkPerLimit); ; rows = scoreWalkMaxRows {
+		read, settled, err = s.walkedTraces(ctx, tx, env, q, p, rows)
+		empty := err == nil && q.Score.Set() && read.resume && len(read.rows) == 0 && read.edge != nil
+		if !empty || time.Since(start) >= scoring.EmptyPageBudget {
+			return read, settled, err
+		}
+		p.anchor = Anchor{Has: true, IsTime: true, At: *read.edge, Ref: minRef}
+	}
+}
+
 // walkedTraces is the page of newest or oldest, without reading the whole window: it walks the received-time index
 // from the sort end for a number of rows, summarizes only the traces it met (that match the filters) and keeps the
 // page when no trace it did not meet can change it. A trace it did not meet has every receipt past the last walked
@@ -348,7 +364,7 @@ func scopeOf(rows []Candidate) SortScope {
 // When the walk reaches its row budget: a read with span filters and no score filter is not settled (the caller reads
 // the matching spans, few when the walk found so little); any other read answers the part of the page that is settled,
 // truncated. The walk always passes the time of the cursor, so that the next page starts further.
-func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (read traceRead, settled bool, err error) {
+func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared, first int64) (read traceRead, settled bool, err error) {
 	newest := q.Sort == "newest"
 	limit := int(q.Limit)
 	var page []Candidate
@@ -357,7 +373,7 @@ func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Envir
 	if q.Score.Set() {
 		budget = scoreWalkMaxRows
 	}
-	for rows := max(int64(walkRows), int64(limit)*walkPerLimit); ; {
+	for rows := first; ; {
 		edge, err := walkEdge(ctx, tx, env, p.plan, newest, p.anchor, rows-1)
 		if err != nil {
 			return traceRead{}, false, err
