@@ -205,13 +205,14 @@ const others = (turn: AnalyticsChatTurn) =>
       );
 
 const bottom = ref<HTMLElement | null>(null);
-useIntersectionObserver(bottom, ([entry]) => {
+const atBottom = ref(false);
+useIntersectionObserver(bottom, (entries) => {
+  atBottom.value = entries.at(-1)?.isIntersecting ?? false;
+});
+// A page can hold few turns: the next one is read for as long as the end stays in view.
+watch([atBottom, () => props.chat.query.isFetching.value], ([seen, busy]) => {
   const { query } = props.chat;
-  if (
-    entry?.isIntersecting &&
-    query.hasNextPage.value &&
-    !query.isFetching.value
-  )
+  if (seen && !busy && query.hasNextPage.value && !query.isError.value)
     void query.fetchNextPage();
 });
 // A chat opened on a turn shows it, once.

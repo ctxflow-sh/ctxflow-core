@@ -1,5 +1,5 @@
 /** The text of an answer, drawn from its Markdown (see `parseMarkdown`): elements only, never HTML. */
-import { defineComponent, h, type VNodeChild } from "vue";
+import { createTextVNode, defineComponent, h, type VNodeChild } from "vue";
 import { parseMarkdown, type Block, type Inline } from "@/lib/markdown";
 
 const CODE = "rounded-[5px] bg-secondary px-1 py-px font-mono text-[13px]";
@@ -8,7 +8,7 @@ function inline(nodes: readonly Inline[]): VNodeChild[] {
   return nodes.map((node) => {
     switch (node.type) {
       case "text":
-        return node.text;
+        return createTextVNode(node.text);
       case "code":
         return h("code", { class: CODE }, node.text);
       case "link":

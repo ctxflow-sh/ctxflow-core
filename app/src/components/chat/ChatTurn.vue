@@ -8,7 +8,7 @@ import ScoreMark from "@/components/scores/ScoreMark.vue";
 import { Button } from "@/components/ui/button";
 import { useWholeText } from "@/composables/useWholeText";
 import { scoreAuthor, scoreValueText } from "@/lib/scores";
-import { textReason } from "@/lib/turn-text";
+import { textReason, truncatedNote } from "@/lib/turn-text";
 import type {
   AnalyticsChatText,
   AnalyticsChatTurn,
@@ -71,6 +71,10 @@ const chip = (what: string): string[] => [
   props.opened === what ? "border-primary bg-accent" : "border-border",
 ];
 
+/** What the server cut for good: only the start of the text was kept. */
+const kept = (name: "question" | "answer" | "thinking"): string | null =>
+  truncatedNote(texts.value[name]);
+
 /** A click on a control or a selection of text in the answer is not a click on the answer. */
 function clicked(event: MouseEvent): void {
   const inside =
@@ -97,6 +101,9 @@ function clicked(event: MouseEvent): void {
       <span v-else class="text-muted-foreground italic">{{
         reason(texts.question)
       }}</span>
+      <p v-if="kept('question')" class="text-xs text-muted-foreground">
+        {{ kept("question") }}
+      </p>
       <CutText
         v-if="cut('question')"
         :loading="loading"
@@ -114,14 +121,16 @@ function clicked(event: MouseEvent): void {
       data-testid="chat-answer"
       @click="clicked"
     >
-      <MarkdownText
-        v-if="texts.answer.text !== null"
-        :text="texts.answer.text"
-      />
+      <MarkdownText v-if="texts.answer.text" :text="texts.answer.text" />
       <p v-else class="text-muted-foreground italic">
         {{
-          turn.status === "error" ? "This turn failed." : reason(texts.answer)
+          turn.status === "error"
+            ? "This turn failed."
+            : (reason(texts.answer) ?? "The model answered with no text.")
         }}
+      </p>
+      <p v-if="kept('answer')" class="text-xs text-muted-foreground">
+        {{ kept("answer") }}
       </p>
       <CutText
         v-if="cut('answer')"
@@ -142,6 +151,9 @@ function clicked(event: MouseEvent): void {
         </summary>
         <p class="mt-1.5 border-l-2 border-border pl-3 whitespace-pre-wrap">
           {{ texts.thinking.text ?? reason(texts.thinking) }}
+        </p>
+        <p v-if="kept('thinking')" class="text-xs">
+          {{ kept("thinking") }}
         </p>
         <CutText
           v-if="cut('thinking')"

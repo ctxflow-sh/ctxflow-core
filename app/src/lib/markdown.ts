@@ -17,47 +17,71 @@ export type Block =
   | { type: "list"; ordered: boolean; items: Inline[][] }
   | { type: "table"; head: Inline[][]; rows: Inline[][][] };
 
-/** Code, image, link, strong, emphasis: the first that starts earliest wins. */
-const INLINE =
-  /`([^`\n]+)`|!\[([^\]\n]*)\]\([^)\n]*\)|\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"\n]*")?\)|\*\*([^\n]+?)\*\*|__([^\n]+?)__|\*([^*\s][^*\n]*?)\*/;
-
 /** Only addresses that open a page or a mail; anything else stays as its text. */
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
 
-export function parseInline(text: string): Inline[] {
-  const found = INLINE.exec(text);
-  if (found === null) return text === "" ? [] : [{ type: "text", text }];
-  const [all, code, alt, label, href, strong, under, em] = found;
-  const before = parseInline(text.slice(0, found.index));
-  const after = parseInline(text.slice(found.index + all.length));
-  let node: Inline;
-  if (code !== undefined) node = { type: "code", text: code };
-  else if (alt !== undefined) node = { type: "text", text: alt };
-  else if (label !== undefined && href !== undefined)
-    node = SAFE_HREF.test(href)
-      ? { type: "link", href, children: parseInline(label) }
-      : { type: "text", text: all };
-  else
-    node = {
-      type: em === undefined ? "strong" : "em",
-      children: parseInline(strong ?? under ?? em ?? ""),
-    };
-  return [...before, node, ...after];
+/** The inline marks, and the node each match stands for. */
+const MARKS: readonly [RegExp, (match: RegExpExecArray) => Inline][] = [
+  [/`([^`\n]+)`/, (m) => ({ type: "code", text: m[1] ?? "" })],
+  [/!\[([^\]\n]*)\]\([^)\n]*\)/, (m) => ({ type: "text", text: m[1] ?? "" })],
+  [/\[([^[\]\n]+)\]\(([^()\n]+)\)/, link],
+  [/\*\*([^*\n]+)\*\*/, (m) => marked("strong", m[1])],
+  [/__([^_\n]+)__/, (m) => marked("strong", m[1])],
+  [/\*([^*\s][^*\n]*)\*/, (m) => marked("em", m[1])],
+];
+
+function marked(type: "strong" | "em", text = ""): Inline {
+  return { type, children: parseInline(text) };
+}
+
+function link(match: RegExpExecArray): Inline {
+  const [all, label = "", target = ""] = match;
+  const href = target.trim().split(" ")[0] ?? "";
+  return SAFE_HREF.test(href)
+    ? { type: "link", href, children: parseInline(label) }
+    : { type: "text", text: all };
+}
+
+/** Text as its marks: the one that starts first wins. */
+function parseInline(text: string): Inline[] {
+  let first: { match: RegExpExecArray; node: Inline } | null = null;
+  for (const [pattern, make] of MARKS) {
+    const match = pattern.exec(text);
+    if (match !== null && (first === null || match.index < first.match.index))
+      first = { match, node: make(match) };
+  }
+  if (first === null) return text === "" ? [] : [{ type: "text", text }];
+  const { match, node } = first;
+  return [
+    ...parseInline(text.slice(0, match.index)),
+    node,
+    ...parseInline(text.slice(match.index + match[0].length)),
+  ];
 }
 
 const FENCE = /^\s*```/;
-const HEADING = /^\s*#{1,6}\s+(.*)$/;
-const BULLET = /^\s*[-*+]\s+(.*)$/;
-const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
-const QUOTE = /^\s*>\s?(.*)$/;
-const ROW = /^\s*\|(.*)\|\s*$/;
-const RULE = /^\s*\|[\s:|-]+\|\s*$/;
+const HEADING = /^\s*#{1,6}\s(.*)$/;
+const BULLET = /^\s*[-*+]\s(.*)$/;
+const NUMBERED = /^\s*\d{1,9}[.)]\s(.*)$/;
+const QUOTE = /^\s*>(.*)$/;
+/** What the line under the head of a table is made of. */
+const RULE = /^[\s:|-]+$/;
+
+const isRow = (line: string): boolean => {
+  const trimmed = line.trim();
+  return trimmed.startsWith("|") && trimmed.endsWith("|");
+};
 
 const cells = (line: string): Inline[][] =>
-  (ROW.exec(line)?.[1] ?? "").split("|").map((c) => parseInline(c.trim()));
+  line
+    .trim()
+    .slice(1, -1)
+    .split("|")
+    .map((c) => parseInline(c.trim()));
 
 const startsBlock = (line: string): boolean =>
-  [FENCE, HEADING, BULLET, NUMBERED, QUOTE, ROW].some((r) => r.test(line));
+  isRow(line) ||
+  [FENCE, HEADING, BULLET, NUMBERED, QUOTE].some((r) => r.test(line));
 
 /** One block from the start of `lines`, and how many lines it took. */
 function blockAt(lines: readonly string[]): [Block, number] {
@@ -82,16 +106,18 @@ function blockAt(lines: readonly string[]): [Block, number] {
     const end = run((l) => pattern.test(l));
     const items = lines
       .slice(0, end)
-      .map((l) => parseInline(pattern.exec(l)?.[1] ?? ""));
+      .map((l) => parseInline((pattern.exec(l)?.[1] ?? "").trim()));
     return [{ type: "list", ordered, items }, end];
   }
   if (QUOTE.test(first)) {
     const end = run((l) => QUOTE.test(l));
-    const text = lines.slice(0, end).map((l) => QUOTE.exec(l)?.[1] ?? "");
+    const text = lines
+      .slice(0, end)
+      .map((l) => (QUOTE.exec(l)?.[1] ?? "").trimStart());
     return [{ type: "quote", children: parseInline(text.join("\n")) }, end];
   }
-  if (ROW.test(first) && RULE.test(lines[1] ?? "")) {
-    const end = run((l) => ROW.test(l), 2);
+  if (isRow(first) && isRow(lines[1] ?? "") && RULE.test(lines[1] ?? "")) {
+    const end = run(isRow, 2);
     return [
       {
         type: "table",
@@ -106,6 +132,7 @@ function blockAt(lines: readonly string[]): [Block, number] {
   return [{ type: "paragraph", children: parseInline(text) }, end];
 }
 
+/** The blocks of a text, in order. */
 export function parseMarkdown(text: string): Block[] {
   let lines = text.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];

@@ -15,6 +15,7 @@ export interface Filled {
 /** What a score is about: one answer, or a whole conversation. */
 export type ScoreTarget = { traceId: string } | { conversationRef: string };
 
+/** The key under which a page keeps the draft of a target. */
 export const targetKey = (target: ScoreTarget): string =>
   "traceId" in target ? target.traceId : target.conversationRef;
 
@@ -26,6 +27,7 @@ export const byField = (scores: readonly ScoreBody[]): Map<string, ScoreBody> =>
       .map((s) => [s.fieldId, s]),
   );
 
+/** The saved value of a field; undefined when it has none. */
 export function valueIn(
   scores: ReadonlyMap<string, ScoreBody>,
   id: string,

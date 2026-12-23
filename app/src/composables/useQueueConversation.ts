@@ -19,6 +19,7 @@ import type { EvalsQueueConversationBody as Conversation } from "@/generated/api
 export type QueuePhase =
   "loading" | "open" | "released" | "none" | "missing" | "failed";
 
+/** The conversation of the queue on screen, and the moves that change which one it is. */
 export function useQueueConversation(options: {
   path: { projectId: string; environmentId: string; queueId: string };
   /** The queue and the role are read: the address can be opened. */

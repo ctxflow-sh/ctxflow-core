@@ -34,7 +34,12 @@ const chat = computed(
 
 /** The query of the new URL: the old `?chain=` link opens the lineage panel on that item. */
 function redirectQuery(): LocationQueryRaw {
-  const { chain, view: _view, panel, ...rest } = route.query;
+  const { chain, panel } = route.query;
+  const rest = Object.fromEntries(
+    Object.entries(route.query).filter(
+      ([key]) => !["chain", "view", "panel"].includes(key),
+    ),
+  );
   if (chat.value) return { ...rest, answer: turnRef };
   return {
     ...rest,
