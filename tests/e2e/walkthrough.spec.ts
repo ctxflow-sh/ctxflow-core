@@ -1029,3 +1029,215 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     expect(missing?.status()).toBe(404);
   });
 });
+
+/** Chunks the search of {@link selectionTurn} returns. */
+const RETRIEVED = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `doc-chunk-${i}`);
+
+/** Span ids of the search and of the two selection steps of {@link selectionTurn}. */
+const SEARCH_STEP = "0000000000000002";
+const RERANK_STEP = "0000000000000003";
+const DECIDE_STEP = "0000000000000004";
+
+/**
+ * One OTLP/JSON request: a turn whose search returns the 8 chunks of {@link RETRIEVED}, whose
+ * reranker receives them all and keeps 3, and whose decision step receives those 3 and keeps 2.
+ */
+function selectionTurn(): unknown {
+  const start = BigInt(Date.now() - 60_000) * 1_000_000n;
+  const second = 1_000_000_000n;
+  const text = (value: string) => ({ stringValue: value });
+  const list = (values: string[]) => ({
+    arrayValue: { values: values.map(text) },
+  });
+  const span = (
+    spanId: string,
+    name: string,
+    fromSecond: bigint,
+    seconds: bigint,
+    attributes: Record<string, unknown>,
+    parentSpanId?: string,
+  ) => ({
+    traceId: "7a".repeat(16),
+    spanId,
+    parentSpanId,
+    name,
+    kind: 1,
+    startTimeUnixNano: String(start + fromSecond * second),
+    endTimeUnixNano: String(start + (fromSecond + seconds) * second),
+    attributes: Object.entries(attributes).map(([key, value]) => ({
+      key,
+      value,
+    })),
+    status: { code: 0 },
+  });
+  const agent = "0000000000000001";
+  return {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [{ key: "service.name", value: text("selection-agent") }],
+        },
+        scopeSpans: [
+          {
+            spans: [
+              span(agent, "agent.turn", 0n, 9n, {
+                "openinference.span.kind": text("AGENT"),
+                "gen_ai.conversation.id": text("conv-selection"),
+              }),
+              span(
+                SEARCH_STEP,
+                "search_docs",
+                1n,
+                1n,
+                {
+                  "openinference.span.kind": text("RETRIEVER"),
+                  "ctxflow.retrieval.item_ids": list(RETRIEVED),
+                },
+                agent,
+              ),
+              span(
+                RERANK_STEP,
+                "rerank",
+                3n,
+                1n,
+                {
+                  "ctxflow.tool.kind": text("rerank"),
+                  "ctxflow.selection.name": text("cross-encoder"),
+                  "ctxflow.selection.reason": text("low relevance score"),
+                  "ctxflow.selection.input_ids": list(RETRIEVED),
+                  "ctxflow.retrieval.item_ids": list(RETRIEVED.slice(0, 3)),
+                },
+                agent,
+              ),
+              span(
+                DECIDE_STEP,
+                "decide",
+                5n,
+                1n,
+                {
+                  "ctxflow.tool.kind": text("select"),
+                  "ctxflow.selection.name": text("policy-filter"),
+                  "ctxflow.selection.reason": text("outside the asked policy"),
+                  "ctxflow.selection.input_ids": list(RETRIEVED.slice(0, 3)),
+                  "ctxflow.retrieval.item_ids": list(RETRIEVED.slice(0, 2)),
+                },
+                agent,
+              ),
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+test("a turn with a reranker shows what each step kept and left out", async ({
+  page,
+  context,
+  seed,
+  baseURL,
+}) => {
+  const tenant = await seed.emptyTenant("selection");
+  const sent = await postTraces(
+    { baseUrl: baseURL! },
+    tenant.secret,
+    selectionTurn(),
+  );
+  expect(sent.status).toBe(200);
+  await seed.signIn(context, tenant);
+  await page.goto(
+    `/projects/${tenant.projectId}/environments/${tenant.environmentId}/conversations`,
+  );
+  await page.getByTestId("conversation-link").click();
+  const delivered = page.getByTestId("delivered-list");
+  const chunk = (ref: string) =>
+    page.locator(`[data-testid="chunk-row"][data-ref="${ref}"]`);
+  const group = (step: string) =>
+    page.locator(`[data-testid="selection-group"][data-step="${step}"]`);
+
+  await test.step("trail: search, steps in the order applied, delivered (rule 1)", async () => {
+    const stops = page.getByTestId("selection-trail").locator("[data-step]");
+    await expect(stops).toHaveCount(4);
+    const expected = [
+      { testId: "search-stop", step: SEARCH_STEP, figure: "8" },
+      { testId: "selection-step", step: RERANK_STEP, figure: "\u22125" },
+      { testId: "selection-step", step: DECIDE_STEP, figure: "\u22121" },
+      { testId: "delivered-stop", step: "delivered", figure: "2" },
+    ];
+    for (const [index, { testId, step, figure }] of expected.entries()) {
+      const stop = stops.nth(index);
+      await expect(stop).toHaveAttribute("data-testid", testId);
+      await expect(stop).toHaveAttribute("data-step", step);
+      await expect(stop.getByTestId("stop-figure")).toHaveText(figure);
+    }
+    await expect(stops.nth(1)).toContainText("cross-encoder");
+    await expect(stops.nth(2)).toContainText("policy-filter");
+  });
+
+  await test.step("summary counts each item once (rule 2)", async () => {
+    await expect(page.getByTestId("turn-summary")).toHaveText(
+      "8 retrieved, 2 delivered",
+    );
+  });
+
+  await test.step("delivered chunks (rule 3)", async () => {
+    await expect(delivered.getByTestId("chunk-row")).toHaveCount(2);
+    for (const ref of RETRIEVED.slice(0, 2)) {
+      await expect(delivered.locator(`[data-ref="${ref}"]`)).toBeVisible();
+      await expect(chunk(ref)).toHaveAttribute("data-delivery", "delivered");
+      await expect(chunk(ref).getByTestId("chunk-not-delivered")).toHaveCount(
+        0,
+      );
+      await expect(
+        chunk(ref).getByTestId("chunk-toggle"),
+      ).not.toHaveAccessibleName(/not delivered/i);
+    }
+  });
+
+  /** A discarded chunk says so on screen and in the accessible name of its row (rule 3). */
+  const expectDiscarded = async (step: string, refs: string[]) => {
+    const rows = group(step).getByTestId("chunk-row");
+    await expect(rows).toHaveCount(refs.length);
+    for (const ref of refs) {
+      await expect(chunk(ref)).toHaveAttribute("data-delivery", "discarded");
+      await expect(chunk(ref).getByTestId("chunk-not-delivered")).toBeVisible();
+      await expect(chunk(ref).getByTestId("chunk-toggle")).toHaveAccessibleName(
+        /not delivered/i,
+      );
+    }
+  };
+
+  await test.step("one group per step, with what it left out and why (rule 3)", async () => {
+    await expect(page.getByTestId("selection-group")).toHaveCount(2);
+    await expect(group(RERANK_STEP)).toContainText("cross-encoder");
+    await expect(
+      group(RERANK_STEP).getByTestId("selection-detail"),
+    ).toContainText("5 chunks, low relevance score");
+    await expect(group(DECIDE_STEP)).toContainText("policy-filter");
+    await expect(
+      group(DECIDE_STEP).getByTestId("selection-detail"),
+    ).toContainText("1 chunk, outside the asked policy");
+  });
+
+  await test.step("a closed group opens and closes (rule 3)", async () => {
+    const toggle = group(RERANK_STEP).getByTestId("discarded-toggle");
+    const rows = group(RERANK_STEP).getByTestId("chunk-row");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(rows).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expectDiscarded(RERANK_STEP, RETRIEVED.slice(3));
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(rows).toHaveCount(0);
+  });
+
+  // Which groups start open is not part of the spec: open this one only if it is closed.
+  await test.step("what the decision step left out (rule 3)", async () => {
+    const toggle = group(DECIDE_STEP).getByTestId("discarded-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) === "false") {
+      await toggle.click();
+    }
+    await expectDiscarded(DECIDE_STEP, RETRIEVED.slice(2, 3));
+  });
+});
