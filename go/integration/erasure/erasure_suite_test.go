@@ -89,9 +89,9 @@ type eraseSuite struct {
 	now time.Time
 }
 
-func startEraseSuite(t *testing.T) *eraseSuite {
+func startEraseSuite(t *testing.T, opts ...harness.ServerOption) *eraseSuite {
 	t.Helper()
-	s := harness.StartServer(t)
+	s := harness.StartServer(t, opts...)
 	return &eraseSuite{s: s, w: harness.SeedWorld(t, s), suffix: uuid.NewString()[:8], now: time.Now()}
 }
 

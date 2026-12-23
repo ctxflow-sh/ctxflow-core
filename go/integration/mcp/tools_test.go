@@ -22,7 +22,7 @@ type toolSuite struct {
 }
 
 func TestMCPTools(t *testing.T) {
-	s := harness.StartServer(t)
+	s := harness.StartServer(t, harness.PrivateModels())
 	w := harness.SeedWorld(t, s)
 	b := w.B.Tenant
 	ts := &toolSuite{
@@ -31,6 +31,7 @@ func TestMCPTools(t *testing.T) {
 		foreign: harness.ReadIDs{
 			ProjectID: b.ProjectID, Env: b.EnvironmentID, RecordEnv: b.EnvironmentID, ActionEnv: b.EnvironmentID,
 			ConversationRef: "c", TurnRef: "t", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v", QueueID: "q",
+			EvaluatorID: "ev", EvalRunID: "er",
 		},
 	}
 	t.Run("has a case for each tool the contract exposes", ts.coversExposed)

@@ -42,21 +42,24 @@ func NewService(pool *db.Pool, ent Entitler) *Service {
 	return &Service{pool: pool, ent: ent}
 }
 
-// CreateDefaultFields gives a new project its default fields, in the transaction that creates the project.
+// CreateDefaultFields gives a new project its default fields and the built-in evaluators, in the transaction that
+// creates the project.
 func (s *Service) CreateDefaultFields(ctx context.Context, tx db.TenantTx, tenantID, projectID string) error {
 	if err := tx.InProject(ctx, projectID); err != nil {
 		return err
 	}
+	fields := make(map[string]string, len(defaultFields))
 	for i, f := range defaultFields {
-		_, err := insert(ctx, tx, InsertScoreConfigParams{
+		row, err := insert(ctx, tx, InsertScoreConfigParams{
 			ID: uuid.NewString(), TenantID: tenantID, ProjectID: projectID, Name: f.name, ValueType: f.valueType,
 			Description: f.description, Position: wire.Int32(i), Annotatable: true,
 		})
 		if err != nil {
 			return err
 		}
+		fields[f.name] = row.ID
 	}
-	return nil
+	return createBuiltInEvaluators(ctx, tx, tenantID, projectID, fields)
 }
 
 // inProject runs fn in a transaction on a live project of the caller; NOT_FOUND for any other project.

@@ -49,6 +49,8 @@ var (
 	ErrRefusedAddress = errors.New("the address of the model endpoint is not allowed")
 	ErrUnavailable    = errors.New("the provider is not available")
 	ErrRejected       = errors.New("the request was rejected")
+	// ErrRefusal is a model that declines to answer. It is also an ErrInvalidAnswer.
+	ErrRefusal = fmt.Errorf("the model refused to answer: %w", ErrInvalidAnswer)
 )
 
 // Error is a failed call.

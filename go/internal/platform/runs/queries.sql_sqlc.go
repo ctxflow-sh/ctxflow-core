@@ -368,30 +368,30 @@ func (q *Queries) MarkQueuedStep(ctx context.Context, arg MarkQueuedStepParams) 
 }
 
 const nextClaimExpiry = `-- name: NextClaimExpiry :one
-SELECT run_at FROM gue_jobs WHERE queue = $1 AND priority = ($2::bigint)::smallint ORDER BY run_at LIMIT 1
+SELECT run_at FROM gue_jobs WHERE queue = ANY($1::text[]) AND priority = ($2::bigint)::smallint ORDER BY run_at LIMIT 1
 `
 
 type NextClaimExpiryParams struct {
-	Queue    string
+	Queues   []string
 	Priority int64
 }
 
 // The earliest due time of a queued step that covers external work (by its priority, which the queue never rewrites);
 // no row when there is none.
 func (q *Queries) NextClaimExpiry(ctx context.Context, arg NextClaimExpiryParams) (time.Time, error) {
-	row := q.db.QueryRow(ctx, nextClaimExpiry, arg.Queue, arg.Priority)
+	row := q.db.QueryRow(ctx, nextClaimExpiry, arg.Queues, arg.Priority)
 	var run_at time.Time
 	err := row.Scan(&run_at)
 	return run_at, err
 }
 
 const nextQueuedRun = `-- name: NextQueuedRun :one
-SELECT run_at FROM gue_jobs WHERE queue = $1 ORDER BY run_at LIMIT 1
+SELECT run_at FROM gue_jobs WHERE queue = ANY($1::text[]) ORDER BY run_at LIMIT 1
 `
 
 // The earliest time a queued step is due; no row when the queue is empty.
-func (q *Queries) NextQueuedRun(ctx context.Context, queue string) (time.Time, error) {
-	row := q.db.QueryRow(ctx, nextQueuedRun, queue)
+func (q *Queries) NextQueuedRun(ctx context.Context, queues []string) (time.Time, error) {
+	row := q.db.QueryRow(ctx, nextQueuedRun, queues)
 	var run_at time.Time
 	err := row.Scan(&run_at)
 	return run_at, err

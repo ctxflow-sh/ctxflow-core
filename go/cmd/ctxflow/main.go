@@ -317,14 +317,9 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	license.Register(contract, licenses)
 	runner := jobs.New(pool, logger)
 	trigger := jobclaim.NewTrigger(ctx, pool, runner, bg, logger, cfg.JobsEnabled())
-	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
+	executions, err := newExecutions(ctx, pool, bg, logger, cfg, offline)
 	if err != nil {
 		return nil, err
-	}
-	if !offline { // the offline build has no configuration: it registers no kind
-		if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
-			return nil, err
-		}
 	}
 	activity := func() {
 		trigger.Kick()
@@ -335,8 +330,9 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, err
 	}
-	llmconnections.Register(contract, llmconnections.NewService(pool,
-		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter))
+	models := llmconnections.NewService(pool,
+		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter)
+	llmconnections.Register(contract, models)
 	purger := tenancy.purger
 	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, tenancy.evals, bg, activity)
 	if err != nil {
@@ -358,8 +354,10 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
 	credentials.Register(contract, credentialService)
-	views := analytics.NewService(pool, tenancy.evals)
-	analytics.Register(contract, views)
+	views, err := registerReads(contract, pool, tenancy.evals, models, executions)
+	if err != nil {
+		return nil, err
+	}
 	tenancy.evals.WithTraceTurns(views)
 	export.Register(contract, export.NewService(pool), meter, logger)
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
@@ -535,17 +533,30 @@ func registerProjection(ctx context.Context, logger *slog.Logger, instances *ins
 const runsSweepName = "runs"
 
 // sweepRuns builds the runner of the background executions for the sweep command, with every kind registered.
-func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, historyDays int) (*runs.Runner, error) {
+func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg config.Sweep) (*runs.Runner, error) {
 	executions, err := runs.NewRunner(ctx, pool, &background.Group{}, logger, runs.Config{})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := runs.RegisterHistory(executions, historyDays); err != nil {
+	if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
 		return nil, err
 	}
 	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions); err != nil {
 		return nil, err
 	}
+	if cfg.AuthSecret == "" {
+		return executions, nil
+	}
+	models := llmconnections.NewService(pool, llmconnections.Config{
+		AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.AllowPrivateModelEndpoints == "1",
+	}, nil)
+	// The steps of a run read no limit, so the services need no entitlements here.
+	scores := evals.NewService(pool, nil)
+	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores), models, executions)
+	if err != nil {
+		return nil, err
+	}
+	judge.FromCommand()
 	return executions, nil
 }
 
@@ -571,7 +582,7 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := projections.RegisterJob(runner); err != nil {
 		return err
 	}
-	executions, err := sweepRuns(ctx, pool, logger, cfg.JobsHistoryDays)
+	executions, err := sweepRuns(ctx, pool, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -630,6 +641,29 @@ type tenancy struct {
 	projects *projects.Service
 	keys     *envkeys.Service
 	evals    *evals.Service
+}
+
+// newExecutions is the runner of the background executions of the server, with the history of the finished ones.
+func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, logger *slog.Logger, cfg config.Serve, offline bool) (*runs.Runner, error) {
+	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
+	if err != nil || offline { // the offline build has no configuration: it registers no kind
+		return executions, err
+	}
+	_, err = runs.RegisterHistory(executions, cfg.JobsHistoryDays)
+	return executions, err
+}
+
+// registerReads declares the analytics reads on the contract, and the evaluator runs, which read the turns they judge
+// through them, with their background kind on the runner.
+func registerReads(contract *api.API, pool *db.Pool, scores *evals.Service, models evals.Models, executions *runs.Runner) (*analytics.Service, error) {
+	reads := analytics.NewService(pool, scores)
+	analytics.Register(contract, reads)
+	judge, err := evals.NewJudge(scores, reads, models, executions)
+	if err != nil {
+		return nil, err
+	}
+	evals.RegisterJudge(contract, judge)
+	return reads, nil
 }
 
 // registerTenancy declares the operations of projects, environments and their ingest keys.

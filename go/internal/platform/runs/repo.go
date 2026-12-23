@@ -130,8 +130,8 @@ func trimHistory(ctx context.Context, h db.Handle, days, limit int) (int64, erro
 }
 
 // dueQueueRun is the earliest due time of a queued step, nil when the queue is empty.
-func dueQueueRun(ctx context.Context, h db.Handle) (*time.Time, error) {
-	t, err := New(db.Q(h)).NextQueuedRun(ctx, queueName)
+func dueQueueRun(ctx context.Context, h db.Handle, queues []string) (*time.Time, error) {
+	t, err := New(db.Q(h)).NextQueuedRun(ctx, queues)
 	if errors.Is(err, db.ErrNoRows) {
 		return nil, nil
 	}
@@ -178,8 +178,8 @@ func dropQueuedStep(ctx context.Context, h db.Handle, jobID string) (found bool,
 }
 
 // claimExpiry is the earliest due time of a queued row that covers external work, nil when there is none.
-func claimExpiry(ctx context.Context, h db.Handle) (*time.Time, error) {
-	t, err := New(db.Q(h)).NextClaimExpiry(ctx, NextClaimExpiryParams{Queue: queueName, Priority: int64(claimPriority)})
+func claimExpiry(ctx context.Context, h db.Handle, queues []string) (*time.Time, error) {
+	t, err := New(db.Q(h)).NextClaimExpiry(ctx, NextClaimExpiryParams{Queues: queues, Priority: int64(claimPriority)})
 	if errors.Is(err, db.ErrNoRows) {
 		return nil, nil
 	}

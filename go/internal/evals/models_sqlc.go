@@ -36,6 +36,27 @@ type AnnotationQueueItem struct {
 	CreatedAt     time.Time
 }
 
+type Evaluator struct {
+	ID               string
+	TenantID         string
+	ProjectID        string
+	Name             string
+	ConfigID         *string
+	CurrentVersionID *string
+	ArchivedAt       *time.Time
+}
+
+type EvaluatorVersion struct {
+	ID           string
+	TenantID     string
+	ProjectID    string
+	EvaluatorID  string
+	Version      int32
+	Instructions string
+	CreatedBy    *string
+	CreatedAt    time.Time
+}
+
 type Score struct {
 	ID             string
 	TenantID       string

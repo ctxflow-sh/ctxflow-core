@@ -157,7 +157,7 @@ func (w *stepWork) claim(ctx context.Context, scope Scope, h db.Handle, args ste
 	c := &claim{w: *w, scope: scope, timeout: stepLimit(w.e, w.r.cfg.StepTimeout), work: work}
 	c.w.c, c.w.enqueue = nil, nil
 	if !w.inline {
-		job, err := queued(w.e.name, w.id, time.Now().Add(c.timeout+contextGrace))
+		job, err := queued(w.e.queue, w.e.name, w.id, time.Now().Add(c.timeout+contextGrace))
 		if err != nil {
 			return stepResult{}, err
 		}
@@ -297,7 +297,7 @@ func (r *Runner) finish(base context.Context, c *claim, save externalSave, workE
 		if err != nil || res.retryIn == 0 || w.inline {
 			return err
 		}
-		job, err := queued(w.e.name, w.id, time.Now().Add(res.retryIn))
+		job, err := queued(w.e.queue, w.e.name, w.id, time.Now().Add(res.retryIn))
 		if err != nil {
 			return err
 		}

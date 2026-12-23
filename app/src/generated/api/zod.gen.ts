@@ -2433,6 +2433,7 @@ export const zEvalsListedScoreBody = z.object({
     authorName: z.string().nullable(),
     comment: z.string().nullable(),
     createdAt: z.iso.datetime(),
+    evaluatorRunId: z.string().optional(),
     field: z.string(),
     fieldId: z.string(),
     id: z.string(),
@@ -2458,6 +2459,12 @@ export const zEvalsListedScoreBody = z.object({
         'like',
         'text'
     ])
+});
+
+export const zEvalsNewEvaluatorBody = z.object({
+    fieldId: z.string().min(1),
+    instructions: z.string().max(32768),
+    name: z.string()
 });
 
 export const zEvalsNewFieldBody = z.object({
@@ -2497,6 +2504,48 @@ export const zEvalsNewScoresBody = z.object({
     traceId: z.string().regex(/^[0-9a-f]{32}$/)
 });
 
+export const zEvalsPreviewBody = z.object({
+    inputTokens: z.int(),
+    prompt: z.string().nullable(),
+    skipReason: z.string().nullable()
+});
+
+export const zEvalsPreviewRequestBody = z.object({
+    evaluatorId: z.string().min(1),
+    instructions: z.string().max(32768).optional(),
+    turnRef: z.string().min(1).max(128)
+});
+
+export const zEvalsPromptBody = z.object({
+    instructions: z.string().max(32768)
+});
+
+export const zEvalsPromptVersionBody = z.object({
+    createdAt: z.iso.datetime(),
+    createdBy: z.string().nullable(),
+    id: z.string(),
+    instructions: z.string(),
+    source: z.enum(['ctxflow', 'project']),
+    version: z.int()
+});
+
+export const zEvalsEvaluatorBody = z.object({
+    builtIn: z.boolean(),
+    field: z.string(),
+    fieldArchived: z.boolean(),
+    fieldId: z.string().nullable(),
+    id: z.string(),
+    instructions: z.string(),
+    name: z.string(),
+    promptSource: z.enum(['ctxflow', 'project']),
+    valueType: z.enum([
+        'number',
+        'like',
+        'text'
+    ]),
+    version: zEvalsPromptVersionBody.optional()
+});
+
 export const zEvalsQueueCountsBody = z.object({
     done: z.int(),
     pending: z.int(),
@@ -2533,6 +2582,105 @@ export const zEvalsQueueItemBody = z.object({
     ]),
     traceId: z.string(),
     traceRef: z.string()
+});
+
+export const zEvalsReasonCountBody = z.object({
+    count: z.int(),
+    reason: z.string(),
+    status: z.enum(['skipped', 'failed'])
+});
+
+export const zEvalsEstimateBody = z.object({
+    examined: z.int(),
+    inputTokens: z.int(),
+    matching: z.int(),
+    maxTurns: z.int(),
+    partial: z.boolean(),
+    skipped: z.array(zEvalsReasonCountBody),
+    turns: z.int()
+});
+
+export const zEvalsRunFilterBody = z.object({
+    agent: z.string().max(1024).optional(),
+    from: z.iso.datetime().optional(),
+    limit: z.int().gte(1).optional(),
+    onlyUnscored: z.boolean().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zEvalsEstimateRequestBody = z.object({
+    evaluatorId: z.string().min(1),
+    filter: zEvalsRunFilterBody
+});
+
+export const zEvalsNewRunBody = z.object({
+    connectionId: z.string().min(1),
+    evaluatorId: z.string().min(1),
+    filter: zEvalsRunFilterBody,
+    model: z.string().min(1).max(200)
+});
+
+export const zEvalsRunFilterView = z.object({
+    agent: z.string().nullable(),
+    from: z.iso.datetime(),
+    limit: z.int(),
+    onlyUnscored: z.boolean(),
+    to: z.iso.datetime()
+});
+
+export const zEvalsRunBody = z.object({
+    connectionId: z.string().nullable(),
+    connectionName: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    evaluatorId: z.string(),
+    evaluatorName: z.string(),
+    failed: z.int(),
+    filter: zEvalsRunFilterView,
+    finishedAt: z.iso.datetime().nullable(),
+    id: z.string(),
+    inputTokens: z.int(),
+    model: z.string(),
+    outputTokens: z.int(),
+    pending: z.int(),
+    reasons: z.array(zEvalsReasonCountBody),
+    requestedBy: z.string().nullable(),
+    scored: z.int(),
+    skipped: z.int(),
+    status: z.enum([
+        'queued',
+        'running',
+        'completed',
+        'cancelled',
+        'failed'
+    ]),
+    stopReason: z.string().nullable(),
+    total: z.int(),
+    version: zEvalsPromptVersionBody
+});
+
+export const zEvalsRunItemBody = z.object({
+    attempts: z.int(),
+    inputTokens: z.int(),
+    outputTokens: z.int(),
+    reason: z.string().nullable(),
+    status: z.enum([
+        'pending',
+        'running',
+        'scored',
+        'skipped',
+        'failed'
+    ]),
+    traceId: z.string()
+});
+
+export const zEvalsRunItemPageBody = z.object({
+    items: z.array(zEvalsRunItemBody),
+    nextCursor: z.string().nullable()
+});
+
+export const zEvalsRunPageBody = z.object({
+    items: z.array(zEvalsRunBody),
+    nextCursor: z.string().nullable()
 });
 
 export const zEvalsScoreDayBody = z.object({
@@ -3426,6 +3574,7 @@ export const zScoreBody = z.object({
     authorName: z.string().nullable(),
     comment: z.string().nullable(),
     createdAt: z.iso.datetime(),
+    evaluatorRunId: z.string().optional(),
     field: z.string(),
     fieldId: z.string(),
     id: z.string(),
@@ -5191,6 +5340,80 @@ export const zGetEnvironmentDeleteImpactPath = z.object({
 
 export const zGetEnvironmentDeleteImpactResponse = zPurgeDeleteImpactBody;
 
+export const zListEvaluatorRunsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zListEvaluatorRunsQuery = z.object({
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(20)
+});
+
+export const zListEvaluatorRunsResponse = zEvalsRunPageBody;
+
+export const zCreateEvaluatorRunBody = zEvalsNewRunBody;
+
+export const zCreateEvaluatorRunPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zCreateEvaluatorRunResponse = zEvalsRunBody;
+
+export const zEstimateEvaluatorRunBody = zEvalsEstimateRequestBody;
+
+export const zEstimateEvaluatorRunPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zEstimateEvaluatorRunResponse = zEvalsEstimateBody;
+
+export const zPreviewEvaluatorPromptBody = zEvalsPreviewRequestBody;
+
+export const zPreviewEvaluatorPromptPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1)
+});
+
+export const zPreviewEvaluatorPromptResponse = zEvalsPreviewBody;
+
+export const zGetEvaluatorRunPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    runId: z.string().min(1)
+});
+
+export const zGetEvaluatorRunResponse = zEvalsRunBody;
+
+export const zCancelEvaluatorRunPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    runId: z.string().min(1)
+});
+
+export const zCancelEvaluatorRunResponse = zEvalsRunBody;
+
+export const zListEvaluatorRunItemsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    runId: z.string().min(1)
+});
+
+export const zListEvaluatorRunItemsQuery = z.object({
+    status: z.enum([
+        'pending',
+        'scored',
+        'skipped',
+        'failed'
+    ]).optional(),
+    cursor: z.string().min(1).max(256).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListEvaluatorRunItemsResponse = zEvalsRunItemPageBody;
+
 export const zGetEnvironmentPendingImpactPath = z.object({
     projectId: z.string().min(1),
     environmentId: z.string().min(1)
@@ -5282,6 +5505,36 @@ export const zUpdateEnvironmentSettingsPath = z.object({
 });
 
 export const zUpdateEnvironmentSettingsResponse = zEnvironmentsSettingsBody;
+
+export const zListEvaluatorsPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListEvaluatorsResponse = z.array(zEvalsEvaluatorBody);
+
+export const zCreateEvaluatorBody = zEvalsNewEvaluatorBody;
+
+export const zCreateEvaluatorPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zCreateEvaluatorResponse = zEvalsEvaluatorBody;
+
+export const zUpdateEvaluatorBody = zEvalsPromptBody;
+
+export const zUpdateEvaluatorPath = z.object({
+    projectId: z.string().min(1),
+    evaluatorId: z.string().min(1)
+});
+
+export const zUpdateEvaluatorResponse = zEvalsEvaluatorBody;
+
+export const zListEvaluatorVersionsPath = z.object({
+    projectId: z.string().min(1),
+    evaluatorId: z.string().min(1)
+});
+
+export const zListEvaluatorVersionsResponse = z.array(zEvalsPromptVersionBody);
 
 export const zListLlmConnectionsPath = z.object({
     projectId: z.string().min(1)
