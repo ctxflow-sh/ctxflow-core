@@ -37,9 +37,9 @@ func filterKeyAllowed(key string) bool { return semconv.FilterAllowedKey(key) }
 func normalizeKey(key string) string { return semconv.NormalizeKey(key) }
 
 // kindOf is the content kind of an attribute: every suffix of its key path is tested, so a wrapper key cannot hide
-// `input.value`. drop wins over filter. An exact exception path is not content.
-func kindOf(normalized []string) semconv.Kind {
-	if semconv.IsContentException(normalized) {
+// `input.value`. drop wins over filter. A compat identifier, by its exact top-level key as sent, is not content.
+func kindOf(normalized, raw []string) semconv.Kind {
+	if semconv.IsContentException(raw) {
 		return semconv.None
 	}
 	kind := semconv.None
@@ -149,7 +149,7 @@ func filteredValue(value *AnyValue) (string, bool) {
 // It returns the same pointer when nothing changed, and nil when a `filter` value is left empty.
 func gatedOut(key string, value *AnyValue, parents []string) *AnyValue {
 	keys := append(append([]string{}, parents...), key)
-	if kindOf(keys) == semconv.Filter {
+	if kindOf(keys, keys) == semconv.Filter {
 		return gatedFilter(value)
 	}
 	switch {
@@ -286,7 +286,7 @@ func visit(key string, value *AnyValue, parents, normParents []string, depth int
 	}
 	keys := append(append([]string{}, parents...), key)
 	normalized := append(append([]string{}, normParents...), normalizeKey(key))
-	switch kindOf(normalized) {
+	switch kindOf(normalized, keys) {
 	case semconv.Drop:
 		if err := found("attribute " + show(strings.Join(keys, ".")) + " carries content and is not accepted"); err != nil {
 			return err
@@ -375,7 +375,7 @@ func splitContent(list []KeyValue, counter *attributeCounter) (contentSplit, err
 			continue
 		}
 		out.content = append(out.content, a)
-		if kindOf([]string{normalizeKey(a.Key)}) == semconv.Filter {
+		if kindOf([]string{normalizeKey(a.Key)}, []string{a.Key}) == semconv.Filter {
 			if allowed, ok := filteredValue(a.Value); ok {
 				out.kept = append(out.kept, KeyValue{Key: a.Key, Value: &AnyValue{String: &allowed}})
 			}

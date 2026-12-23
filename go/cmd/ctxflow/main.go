@@ -52,6 +52,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/records"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/retention"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spa"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
@@ -211,6 +212,9 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	cfg, err := config.LoadServe()
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	if err := semconv.Validate(); err != nil {
+		return err
 	}
 	st, err := loadSettings(cfg, logger)
 	if err != nil {
