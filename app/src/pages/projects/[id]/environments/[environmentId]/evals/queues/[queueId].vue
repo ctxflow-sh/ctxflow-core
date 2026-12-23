@@ -27,7 +27,7 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import { usePersonName } from "@/composables/usePersonName";
 import { useQueueConversation } from "@/composables/useQueueConversation";
 import { useSession } from "@/composables/useSession";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, errorStatus } from "@/lib/errors";
 import { isNotHeld, shortTrace } from "@/lib/queues";
 import { saveDraft } from "@/lib/save-draft";
 import {
@@ -143,6 +143,7 @@ const {
   next,
   released,
   ended,
+  readAgain,
 } = useQueueConversation({
   path,
   ready: () => role.value !== null && found.value !== undefined,
@@ -231,6 +232,7 @@ const kept = useKeptText({
   projectId: env.projectId,
   drafts,
   chat,
+  current: () => targets.value,
   inForm: () => {
     const now = conversation.value;
     if (now === null || deleted.value) return [];
@@ -362,9 +364,11 @@ async function apply(
     ].join(" ");
     // The queue can be archived or deleted by now: what the page says must follow.
     await queues.refetch();
+    if (errorStatus(e) === 409 && canWork.value) await sayPending(id);
     return;
   }
   if (conversation.value?.id !== id) return void refresh();
+  arriving = true;
   // What the person accepted to lose is gone; a release keeps it for when it comes back.
   if (wantedMove !== "release") targets.value.forEach(drafts.discard);
   ended();
@@ -377,6 +381,35 @@ async function apply(
   else await next();
   await refresh();
 }
+
+/** A move was refused: reads the conversation again and says which answers still wait. */
+async function sayPending(id: string): Promise<void> {
+  const row = await readAgain(id);
+  if (row === undefined || row.pending === 0) return;
+  await reread();
+  const waiting = row.turns
+    .filter((t) => t.status === "pending")
+    .map((t) => chat.turns.value.find((c) => c.traceId === t.traceId)?.seq);
+  const which = waiting.every((seq) => seq !== undefined)
+    ? ` (answer ${waiting.join(", ")})`
+    : "";
+  moveFailure.value = `${moveFailure.value} Still pending: ${row.pending} ${
+    row.pending === 1 ? "answer" : "answers"
+  }${which}. Reserve the conversation again to annotate what is new or was freed.`;
+}
+
+/** The area of the conversation: after a move the focus goes there, as the button that had it is gone. */
+const stage = ref<HTMLElement | null>(null);
+let arriving = false;
+watch(
+  [phase, () => conversation.value?.id],
+  () => {
+    if (!arriving || phase.value === "loading") return;
+    arriving = false;
+    stage.value?.focus({ preventScroll: true });
+  },
+  { flush: "post" },
+);
 
 /** Done saves what is typed first; every move asks before it leaves something behind. */
 async function ask(wantedMove: Move): Promise<void> {
@@ -570,7 +603,11 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
         >
           Your role can read the queue, not annotate.
         </p>
-        <KeptText v-if="kept.text.value" :text="kept.text.value" />
+        <KeptText
+          v-if="kept.text.value"
+          :text="kept.text.value"
+          :left="kept.left.value"
+        />
         <p
           v-if="nothingToAsk"
           class="border-b border-border px-4 py-2 text-sm text-warning"
@@ -637,7 +674,7 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
               variant="outline"
               size="sm"
               class="m-3"
-              :disabled="list.isFetchingNextPage.value"
+              :disabled="list.isFetching.value"
               data-testid="queue-items-more"
               @click="void list.fetchNextPage()"
               >Load more</Button
@@ -654,7 +691,9 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
 
           <div
             v-if="phase === 'open' && conversation"
-            class="flex min-w-0 flex-col lg:min-h-0"
+            ref="stage"
+            tabindex="-1"
+            class="flex min-w-0 flex-col outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset lg:min-h-0"
             :data-conversation="conversation.id"
             data-testid="queue-conversation"
           >
@@ -770,7 +809,12 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
               </template>
             </ChatWorkspace>
           </div>
-          <div v-else class="flex flex-col items-start gap-3 p-4 text-sm">
+          <div
+            v-else
+            ref="stage"
+            tabindex="-1"
+            class="flex flex-col items-start gap-3 p-4 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          >
             <Skeleton
               v-if="phase === 'loading' && role !== null && !deleted"
               class="h-24 w-full"

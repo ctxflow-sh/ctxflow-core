@@ -21,8 +21,14 @@ export type Block =
   | { type: "table"; head: Inline[][]; rows: Inline[][][] };
 
 /** Over these, a text (or what is nested past them) is shown as it was written. */
-const MAX_CHARS = 60_000;
+// The lexer is slower than linear: with these, the worst text stays near a fifth of a second.
+const MAX_CHARS = 16_000;
+/** Marks of emphasis and links, whose pairing is what costs the most. */
+const MAX_MARKS = 1_500;
 const MAX_DEPTH = 8;
+
+const tooMuch = (text: string): boolean =>
+  text.length > MAX_CHARS || (text.match(/[*_[]/g)?.length ?? 0) > MAX_MARKS;
 
 /** Only addresses that open a page or a mail; anything else stays as its text. */
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
@@ -146,7 +152,7 @@ export const asWritten = (text: string): Block[] => [
 
 /** The blocks of a text, in order. A text too long, or one the lexer cannot take, stays as it was written. */
 export function parseMarkdown(text: string): Block[] {
-  if (text.length > MAX_CHARS) return asWritten(text);
+  if (tooMuch(text)) return asWritten(text);
   try {
     return blocks(marked.lexer(text), 0);
   } catch {

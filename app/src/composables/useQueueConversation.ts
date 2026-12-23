@@ -97,6 +97,19 @@ export function useQueueConversation(options: {
     await options.changed();
   }
 
+  /** Reads the conversation on screen again, without taking anything; undefined when it is not there. */
+  async function readAgain(id: string): Promise<Conversation | undefined> {
+    const turn = asked;
+    try {
+      const row = await listed(id);
+      if (turn !== asked || row === null) return undefined;
+      conversation.value = row;
+      return row;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** The conversation the server gives this person next; without work, the first of the list. */
   async function next(replace = false): Promise<void> {
     const turn = ++asked;
@@ -166,6 +179,7 @@ export function useQueueConversation(options: {
     failure,
     lost: reservation.lost,
     open,
+    readAgain,
     next,
     released,
     /** The reservation ended with the move of the person. */

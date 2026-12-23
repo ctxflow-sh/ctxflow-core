@@ -236,7 +236,7 @@ function clicked(event: MouseEvent): void {
             :class="like === true && 'bg-accent'"
             :aria-pressed="like === true"
             :aria-label="`Like answer ${turn.seq}`"
-            :aria-disabled="frozen || quick?.busy"
+            :aria-disabled="frozen"
             data-testid="chat-like"
             @click="emit('like', true)"
           >
@@ -248,7 +248,7 @@ function clicked(event: MouseEvent): void {
             :class="like === false && 'bg-accent'"
             :aria-pressed="like === false"
             :aria-label="`Dislike answer ${turn.seq}`"
-            :aria-disabled="frozen || quick?.busy"
+            :aria-disabled="frozen"
             data-testid="chat-dislike"
             @click="emit('like', false)"
           >

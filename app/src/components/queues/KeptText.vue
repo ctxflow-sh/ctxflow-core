@@ -3,7 +3,11 @@
 import { useClipboard } from "@vueuse/core";
 import { Button } from "@/components/ui/button";
 
-const props = defineProps<{ text: string }>();
+const props = defineProps<{
+  text: string;
+  /** It was written on a conversation the person has left. */
+  left: boolean;
+}>();
 
 const { copy, copied, isSupported } = useClipboard({ legacy: true });
 </script>
@@ -14,7 +18,11 @@ const { copy, copied, isSupported } = useClipboard({ legacy: true });
     aria-label="Text that is not saved"
     data-testid="queue-kept-text"
   >
-    <p class="text-warning">Not saved. It stays while this page is open.</p>
+    <p class="text-warning">
+      Not saved. It stays while this page is open.<template v-if="left">
+        The conversation you wrote it on is free again for others.</template
+      >
+    </p>
     <textarea
       readonly
       class="min-h-20 w-full rounded-md border border-border bg-card p-2 font-mono text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"

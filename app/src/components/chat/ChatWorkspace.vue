@@ -130,11 +130,12 @@ async function back(): Promise<void> {
   const from = opened.value;
   opened.value = null;
   if (from === null) return;
+  // In the sheet the chip is behind it: the focus goes to the annotation that is shown again.
+  if (small.value) return focusPanel();
   await nextTick();
-  if (!small.value)
-    turnElement(from.traceId)
-      ?.querySelector<HTMLElement>(`[data-chip="${from.what}"]`)
-      ?.focus();
+  turnElement(from.traceId)
+    ?.querySelector<HTMLElement>(`[data-chip="${from.what}"]`)
+    ?.focus();
 }
 useEventListener(window, "keydown", (event: KeyboardEvent) => {
   if (event.key !== "Escape" || openedWhat.value === null) return;
@@ -207,24 +208,23 @@ const likeField = computed(() => {
 const { states: quick, set: quickSave } = useQuickLike(
   { projectId: props.projectId, environmentId: props.environmentId },
   () => userId.value,
+  () => props.blocked === undefined,
 );
-function savedLike(turn: AnalyticsChatTurn): boolean | undefined {
-  return (
-    turn.scores.find(
-      (s) =>
-        s.fieldId === likeField.value?.id &&
-        s.source === "human" &&
-        s.author === userId.value &&
-        s.spanId === null &&
-        s.itemRef === null,
-    )?.like ?? undefined
+/** The person's own score of the field of the thumbs, as the chat has it. */
+const savedScore = (turn: AnalyticsChatTurn) =>
+  turn.scores.find(
+    (s) =>
+      s.fieldId === likeField.value?.id &&
+      s.source === "human" &&
+      s.author === userId.value &&
+      s.spanId === null &&
+      s.itemRef === null,
   );
-}
 /** What the thumbs of an answer show; null when it has none. */
 function likeOf(turn: AnalyticsChatTurn): boolean | undefined | null {
   if (!annotate.value || likeField.value === undefined || !isAnswerable(turn))
     return null;
-  return quick.get(turn.traceId)?.value ?? savedLike(turn);
+  return quick.get(turn.traceId)?.value ?? savedScore(turn)?.like ?? undefined;
 }
 /** One click on a thumb is the whole action: it saves. */
 function setLike(turn: AnalyticsChatTurn, value: boolean): void {
@@ -234,6 +234,28 @@ function setLike(turn: AnalyticsChatTurn, value: boolean): void {
   opened.value = null;
   if (props.blocked !== undefined) return;
   void quickSave(turn.traceId, field.id, value);
+}
+/**
+ * What an answer says of its last click. It ends when its value was changed by other means, and Undo is
+ * offered only where the thumbs act.
+ */
+function quickOf(turn: AnalyticsChatTurn) {
+  const state = quick.get(turn.traceId);
+  if (state === undefined || state.busy || state.failed) return state;
+  if (state.scoreId !== undefined && savedScore(turn)?.id !== state.scoreId)
+    return undefined;
+  return props.blocked === undefined && likeOf(turn) !== null
+    ? state
+    : { ...state, undo: undefined };
+}
+/** The button of Undo goes away: the keyboard stays on the thumbs of the answer. */
+function undo(turn: AnalyticsChatTurn): void {
+  const action = quickOf(turn)?.undo;
+  if (action === undefined || props.blocked !== undefined) return;
+  turnElement(turn.traceId)
+    ?.querySelector<HTMLElement>('[data-testid="chat-like"]')
+    ?.focus({ preventScroll: true });
+  void action();
 }
 const unsaved = computed(() => new Set(drafts.touched()));
 
@@ -373,7 +395,7 @@ defineExpose({ like, save });
             :like="likeOf(t)"
             :unsaved="unsaved.has(t.traceId)"
             :context="contextOf(t)"
-            :quick="quick.get(t.traceId)"
+            :quick="quickOf(t)"
             :frozen="blocked !== undefined"
             :blind="blind"
             :sheet="small"
@@ -381,7 +403,7 @@ defineExpose({ like, save });
             :others="others(t)"
             @select="select(t)"
             @like="(v) => setLike(t, v)"
-            @undo="void quick.get(t.traceId)?.undo?.()"
+            @undo="undo(t)"
             @open="(what) => open(t, what)"
           />
           <p
@@ -432,7 +454,9 @@ defineExpose({ like, save });
         <SheetDescription class="sr-only"
           >The annotation of the selected answer.</SheetDescription
         >
-        <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="next" />
+        <div ref="panelElement">
+          <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="next" />
+        </div>
       </SheetContent>
     </Sheet>
   </div>

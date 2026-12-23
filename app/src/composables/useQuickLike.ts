@@ -1,6 +1,6 @@
 /**
  * The like and dislike under an answer: one click saves it, says so and offers to undo it, which puts back
- * what was there before.
+ * what was there before. Undo acts only while the score of that click is still the current one.
  */
 import { reactive } from "vue";
 import { useAnnotationDrafts } from "@/composables/useAnnotationDrafts";
@@ -16,22 +16,40 @@ export interface QuickLike {
   value?: boolean | null;
   message: string;
   failed: boolean;
+  /** The score the last click made: what `undo` takes back. */
+  scoreId?: string;
   undo?: () => Promise<void>;
 }
+
+const saved = (like: boolean): string => `Saved: ${like ? "like" : "dislike"}.`;
 
 /** `states` holds what the thumbs of each trace did last; `set` saves one. */
 export function useQuickLike(
   path: { projectId: string; environmentId: string },
   author: () => string,
+  /** Something can be saved now. */
+  allowed: () => boolean,
 ) {
   const reread = useRereadScores(path);
   const drafts = useAnnotationDrafts();
   const states = reactive(new Map<string, QuickLike>());
+  /** The last choice made while a write of the same answer was on its way. */
+  const waiting = new Map<string, () => Promise<void>>();
 
-  /** Runs a write of one answer, one at a time, and says how it ended. */
+  /** The score of a field as the server has it now. */
+  async function current(traceId: string, fieldId: string) {
+    const { data } = await listScores({
+      path,
+      query: { traceId, source: "human", author: author(), limit: 100 },
+      throwOnError: true,
+    });
+    return byField(data.items).get(fieldId);
+  }
+
+  /** Runs a write of one answer, one at a time, says how it ended and sends what was chosen meanwhile. */
   async function write(
     traceId: string,
-    run: () => Promise<Partial<QuickLike>>,
+    run: (before: QuickLike | undefined) => Promise<Partial<QuickLike>>,
     shown?: boolean,
   ): Promise<void> {
     if (states.get(traceId)?.busy) return;
@@ -43,7 +61,7 @@ export function useQuickLike(
       value: shown,
     });
     try {
-      const done = await run();
+      const done = await run(before);
       await reread();
       states.set(traceId, {
         busy: false,
@@ -57,9 +75,50 @@ export function useQuickLike(
         busy: false,
         failed: true,
         message: errorMessage(e, "Not saved."),
+        scoreId: before?.scoreId,
         undo: before?.undo,
       });
     }
+    const then = waiting.get(traceId);
+    waiting.delete(traceId);
+    await then?.();
+  }
+
+  /** Puts back what was there before the click that made `scoreId`. */
+  function undoOf(
+    traceId: string,
+    fieldId: string,
+    scoreId: string,
+    previous: { like: boolean | null; comment: string | null } | undefined,
+  ): () => Promise<void> {
+    return () =>
+      write(traceId, async () => {
+        if (!allowed())
+          return { message: "Nothing can be saved now.", failed: true };
+        if ((await current(traceId, fieldId))?.id !== scoreId)
+          return {
+            message:
+              "This rating was changed after your click: nothing was undone.",
+            failed: true,
+          };
+        if (previous?.like == null)
+          await deleteScore({
+            path: { ...path, scoreId },
+            throwOnError: true,
+          });
+        else {
+          const { like, comment } = previous;
+          await createScore({
+            path,
+            body: {
+              traceId,
+              scores: [{ fieldId, like, ...(comment ? { comment } : {}) }],
+            },
+            throwOnError: true,
+          });
+        }
+        return { message: "Undone." };
+      });
   }
 
   async function set(
@@ -67,20 +126,26 @@ export function useQuickLike(
     fieldId: string,
     like: boolean,
   ): Promise<void> {
+    const now = states.get(traceId);
+    if (now?.busy) {
+      waiting.set(traceId, () => set(traceId, fieldId, like));
+      states.set(traceId, { ...now, value: like });
+      return;
+    }
     await write(
       traceId,
-      async () => {
+      async (before) => {
+        if (!allowed())
+          return { message: "Nothing can be saved now.", failed: true };
         // Read now, so that undo puts back what is there and not what a page read earlier.
-        const { data } = await listScores({
-          path,
-          query: { traceId, source: "human", author: author(), limit: 100 },
-          throwOnError: true,
-        });
-        const previous = byField(data.items).get(fieldId);
-        // The same thumb again takes back what this page just saved.
-        const undo = states.get(traceId)?.undo;
+        const previous = await current(traceId, fieldId);
+        // The same thumb again changes nothing: what could be undone still can.
         if (previous?.like === like)
-          return { message: `Saved: ${like ? "like" : "dislike"}.`, undo };
+          return {
+            message: saved(like),
+            scoreId: before?.scoreId,
+            undo: before?.undo,
+          };
         const draft = drafts.of(traceId);
         const comment = (
           draft.comments[fieldId] ??
@@ -98,34 +163,11 @@ export function useQuickLike(
         Reflect.deleteProperty(draft.values, fieldId);
         Reflect.deleteProperty(draft.comments, fieldId);
         const scoreId = written.data.scores[0]?.id;
+        if (scoreId === undefined) return { message: saved(like) };
         return {
-          message: `Saved: ${like ? "like" : "dislike"}.`,
-          undo: () =>
-            write(traceId, async () => {
-              if (previous?.like != null)
-                await createScore({
-                  path,
-                  body: {
-                    traceId,
-                    scores: [
-                      {
-                        fieldId,
-                        like: previous.like,
-                        ...(previous.comment
-                          ? { comment: previous.comment }
-                          : {}),
-                      },
-                    ],
-                  },
-                  throwOnError: true,
-                });
-              else if (scoreId !== undefined)
-                await deleteScore({
-                  path: { ...path, scoreId },
-                  throwOnError: true,
-                });
-              return { message: "Undone." };
-            }),
+          message: saved(like),
+          scoreId,
+          undo: undoOf(traceId, fieldId, scoreId, previous),
         };
       },
       like,

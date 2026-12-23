@@ -12,6 +12,8 @@ export function useKeptText(options: {
   chat: Chat;
   /** The targets whose form is on screen. */
   inForm: () => readonly string[];
+  /** The targets of the conversation on screen. */
+  current: () => readonly string[];
 }) {
   const configs = useQuery(
     listScoreConfigsOptions({ path: { projectId: options.projectId } }),
@@ -38,11 +40,17 @@ export function useKeptText(options: {
   const nameOf = (key: string): string =>
     names.get(key) ?? "An answer of another conversation";
 
-  const text = computed(() => {
+  const keys = computed(() => {
     const shown = options.inForm();
-    return options.drafts
-      .touched()
-      .filter((key) => !shown.includes(key))
+    return options.drafts.touched().filter((key) => !shown.includes(key));
+  });
+  /** Some of it was written on a conversation the person has left. */
+  const left = computed(() => {
+    const here = options.current();
+    return keys.value.some((key) => !here.includes(key));
+  });
+  const text = computed(() =>
+    keys.value
       .map((key) => {
         const { values, comments } = options.drafts.of(key);
         const lines = Object.entries(values).map(([id, v]) => {
@@ -55,8 +63,8 @@ export function useKeptText(options: {
             lines.push(`${fieldName(id)}, comment: ${comment}`);
         return [nameOf(key), ...lines].join("\n");
       })
-      .join("\n\n");
-  });
+      .join("\n\n"),
+  );
 
-  return { text, nameOf, fieldName };
+  return { text, left, nameOf, fieldName };
 }
