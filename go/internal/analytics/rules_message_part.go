@@ -232,14 +232,20 @@ func (m *message) addTextPart(part map[string]any, strict bool) bool {
 	return !strict || ((hasText || hasContent) && onlyKeys(part, textPartKeys))
 }
 
+// addThinkingPart adds the reasoning of a part: the texts of its summary, or of the list that holds it (the `thinking`
+// of Mistral, the `content` of the responses API), or else its one text.
 func (m *message) addThinkingPart(part map[string]any) {
-	if summary, ok := part["summary"].([]any); ok {
-		for _, s := range summary {
-			if block, ok := s.(map[string]any); ok {
+	for _, key := range []string{"summary", "thinking", "content"} {
+		blocks, _ := part[key].([]any)
+		before := len(m.thinking)
+		for _, b := range blocks {
+			if block, ok := b.(map[string]any); ok {
 				addString(&m.thinking, block, "text")
 			}
 		}
-		return
+		if len(m.thinking) > before {
+			return
+		}
 	}
 	addString(&m.thinking, part, "thinking", "content", "text", "reasoning")
 }

@@ -123,5 +123,39 @@ export function textReason(
 /** The note for a text cut at the per-attribute cap; null when the text is whole or missing. */
 export function truncatedNote(v: TextValue): string | null {
   if (v.state !== "truncated") return null;
-  return `First ${formatBytes(utf8Bytes(v.text ?? ""))} of ${formatBytes(v.bytes ?? 0)} kept.`;
+  return `First ${formatBytes(v.keptBytes ?? utf8Bytes(v.text ?? ""))} of ${formatBytes(v.bytes ?? 0)} kept.`;
+}
+
+/** A string, a punctuation mark or a literal of JSON, as it is written. */
+const JSON_TOKEN = /"[^"\\]*(?:\\.[^"\\]*)*"|[{}[\],:]|[^\s{}[\],:"]+/g;
+/** Past this depth a line is not indented further, so that a deeply nested value stays small. */
+const MAX_INDENT = 40;
+
+/**
+ * A stored value as it is read: JSON with line breaks and indentation, every token as it is stored; anything
+ * else, and JSON that was cut, as it is.
+ */
+export function prettyValue(text: string): string {
+  if (!/^\s*[[{]/.test(text)) return text;
+  try {
+    JSON.parse(text);
+  } catch {
+    return text;
+  }
+  const out: string[] = [];
+  let depth = 0;
+  let previous = "";
+  const line = (): string => `\n${"  ".repeat(Math.min(depth, MAX_INDENT))}`;
+  for (const [token] of text.matchAll(JSON_TOKEN)) {
+    const opened = previous === "{" || previous === "[";
+    if (token === "}" || token === "]") {
+      depth -= 1;
+      if (!opened) out.push(line());
+    } else if (opened || previous === ",") out.push(line());
+    else if (previous === ":") out.push(" ");
+    if (token === "{" || token === "[") depth += 1;
+    out.push(token);
+    previous = token;
+  }
+  return out.join("");
 }

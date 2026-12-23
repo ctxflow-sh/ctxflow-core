@@ -9,6 +9,9 @@ type ChatText struct {
 	TextValue
 	// Cut is true when the chat left out the end of the text; the text of the turn has it whole.
 	Cut bool `json:"cut"`
+	// Cleaned is true when a question, an answer or a thinking was taken out of a longer stored value; the text of the
+	// turn, asked as stored, has that value.
+	Cleaned bool `json:"cleaned"`
 }
 
 // ChatToolCall is one tool call of a turn.
