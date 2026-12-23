@@ -1024,6 +1024,16 @@ func (f *dialectSuite) toolCallOnlyAnswers(t *testing.T) {
 			`[{"role":"assistant","parts":[{"type":"function_call_x","name":"get_weather","arguments":{"city":"Paris"}}]}]`,
 		},
 		{
+			"AC-3d tool_calls null keeps the text answer",
+			`[{"role":"assistant","content":"` + replied + `","tool_calls":null}]`,
+			replied,
+		},
+		{
+			"AC-3e an OTel tool_call part without arguments",
+			`[{"role":"assistant","parts":[{"type":"tool_call","name":"get_time"}]}]`,
+			`Tool call requested: get_time`,
+		},
+		{
 			"AC-3b a tool_call part inside a chat content list is not a documented shape",
 			`[{"role":"assistant","content":[{"type":"tool_call","name":"get_weather","arguments":{"city":"Paris"}}]}]`,
 			`[{"role":"assistant","content":[{"type":"tool_call","name":"get_weather","arguments":{"city":"Paris"}}]}]`,
