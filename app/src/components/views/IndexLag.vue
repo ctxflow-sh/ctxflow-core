@@ -141,12 +141,11 @@ const sections = computed(() => [
           <span data-testid="lag-initial-load-count">{{
             initialLoad.count
           }}</span>
-          {{
-            initialLoad.count === 1
-              ? "is older than the index. It is not"
-              : "are older than the index. They are not"
-          }}
-          in the lag from source change.
+          {{ initialLoad.count === 1 ? "is" : "are" }} older than the
+          index.<template v-if="initialLoad.count > 0">
+            {{ initialLoad.count === 1 ? "It is" : "They are" }} not in the lag
+            from source change.</template
+          >
         </template>
         <template v-else>{{ initialLoad.unknown }}</template>
       </dd>

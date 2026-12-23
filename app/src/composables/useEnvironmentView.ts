@@ -351,18 +351,20 @@ export function useEnvironmentView() {
     return { from: Date.parse(from) > Date.parse(floor) ? from : floor, to };
   });
 
-  /** Says it when `callWindow` cut the range the user asked for (longer than 30 days); null otherwise. */
-  const callWindowNote = computed<string | null>(() => {
+  /**
+   * Says it when `callWindow` cut the range the user asked for (longer than 30 days); null
+   * otherwise. `shows` names what reads the window: "This range is longer than 30 days:
+   * {shows} the last 30 days of it."
+   */
+  function windowNote(shows: string): string | null {
     const { from, to } = range.value;
     if (Date.parse(to) - Date.parse(from) <= MAX_WINDOW_MS) return null;
     const shown = rangeText(callWindow.value.from, callWindow.value.to);
     const suffix = shown === null ? "" : " (" + shown + ")";
-    return (
-      "This range is longer than 30 days: the call views show the last 30 days of it" +
-      suffix +
-      "."
-    );
-  });
+    return `This range is longer than 30 days: ${shows} the last 30 days of it${suffix}.`;
+  }
+
+  const callWindowNote = computed(() => windowNote("the call views show"));
 
   /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
   const rangeKey = computed(() => `${range.value.from}|${range.value.to}`);
@@ -396,6 +398,7 @@ export function useEnvironmentView() {
     callWindow,
     /** Visible reason when `callWindow` is shorter than the range picked (null otherwise). */
     callWindowNote,
+    windowNote,
     rangeKey,
     rangeSnapshot,
     restoreRange,

@@ -25,6 +25,7 @@ import KpiTile from "@/components/views/KpiTile.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
+import WindowNote from "@/components/views/WindowNote.vue";
 import { formatRatio, plural } from "@/lib/format";
 import type {
   AnalyticsSelectionStepRow as StepRow,
@@ -35,6 +36,8 @@ const TITLE = "Discarded before the model";
 
 const props = defineProps<{
   data: SelectionSteps;
+  /** Says that the figures cover less than the range picked. */
+  note?: string | null;
   /** Page above the current one exists (the cursor trail is the page's). */
   hasNewer?: boolean;
   /** A page is on its way (the pagination shows it). */
@@ -81,10 +84,15 @@ const notes = computed(() =>
       :unlocked-by="data.result.unlockedBy"
       :docs-path="data.result.docsPath"
       testid="selection-steps"
-    />
+    >
+      <template #note>
+        <WindowNote :note="note ?? null" class="mt-2" />
+      </template>
+    </KpiTile>
   </KpiStrip>
   <Panel v-else data-testid="selection-steps">
     <template #header><PanelHeader :title="TITLE" /></template>
+    <WindowNote :note="note ?? null" class="mx-3 mt-3" />
     <p class="px-3.5 py-2 text-xs text-muted-foreground">
       Items each step received and did not pass on, highest rate first.
     </p>

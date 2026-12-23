@@ -8,7 +8,7 @@ import { useViewLoading } from "@/composables/useViewLoading";
 import { useIssueCounts } from "@/composables/useIssueCounts";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useKeysetPager } from "@/composables/useKeysetPager";
-import { watch } from "vue";
+import { computed, watch } from "vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import UsageOverview from "@/components/views/UsageOverview.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
@@ -72,10 +72,12 @@ const {
   query: () =>
     getSelectionStepsOptions({
       path: { environmentId: env.environmentId },
-      query: { cursor: stepsPager.cursor.value, ...env.range.value },
+      query: { cursor: stepsPager.cursor.value, ...env.callWindow.value },
     }),
 });
 reads.restorePoint(stepsPager.snapshot, stepsPager.restore);
+// The steps are read over at most 30 days; the other figures of the page cover the whole range.
+const stepsNote = computed(() => env.windowNote("this panel shows"));
 /** A new range starts the steps from their first page. */
 watch(env.rangeKey, () => {
   if (!env.restoring.value) stepsPager.reset();
@@ -160,6 +162,7 @@ async function retry(): Promise<void> {
             :omissions="omissions"
             :delivered="delivered"
             :selections="selections"
+            :steps-note="stepsNote"
             :has-newer-steps="stepsPager.hasNewer.value"
             :busy="loading.busy.value"
             :caps="env.caps.value"

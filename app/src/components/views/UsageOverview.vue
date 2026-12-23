@@ -50,6 +50,8 @@ const props = defineProps<{
   delivered: Delivered;
   /** One page of what the steps between the search and the model left out. */
   selections: Selections;
+  /** Says that the steps cover less than the range picked; null when they cover all of it. */
+  stepsNote?: string | null;
   /** A page of steps above the shown one exists. */
   hasNewerSteps?: boolean;
   /** The page is reading. */
@@ -433,6 +435,7 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
         <SelectionSteps
           class="border-b border-border"
           :data="selections"
+          :note="stepsNote"
           :has-newer="hasNewerSteps"
           :busy="busy"
           @newer="emit('newerSteps')"

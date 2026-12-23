@@ -100,6 +100,8 @@ withDefaults(
       >
         {{ unavailable.reason }}
       </p>
+      <!-- What else explains the missing figure. -->
+      <slot name="note" />
     </template>
     <template v-else>
       <p
