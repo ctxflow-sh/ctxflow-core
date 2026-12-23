@@ -47,12 +47,19 @@ const count = (n: number): string => NUMBER.format(n);
 const list = computed(() => props.data.result.value);
 const rowKey = (r: StepRow): string => `${r.step}\u0000${r.reason ?? ""}`;
 
-/** What the rows of this page leave out of their figures, one sentence per step and cause. */
-const notes = computed(() =>
-  (list.value?.items ?? []).flatMap((r) => {
-    const name = r.reason === null ? r.step : `${r.step} (${r.reason})`;
+/** Whether any call of the row is in Received, Discarded and Rate. */
+const counted = (r: StepRow): boolean =>
+  r.calls > r.callsWithoutInput + r.callsWithoutOutput;
+
+/** What the rows of this page leave out of their figures, one sentence per row and cause. */
+const notes = computed(() => {
+  const items = list.value?.items ?? [];
+  return items.flatMap((r) => {
+    const alone = items.filter((other) => other.step === r.step).length === 1;
+    const reason = r.reason ?? (alone ? null : "reason not given");
+    const name = reason === null ? r.step : `${r.step} (${reason})`;
     const unreported = (n: number, what: string): string =>
-      `${name}: ${plural(n, "call")} did not report what ${n === 1 ? "it" : "they"} ${what} and ${n === 1 ? "is" : "are"} not in the rate.`;
+      `${name}: ${plural(n, "call")} did not report all that ${n === 1 ? "it" : "they"} ${what} and ${n === 1 ? "is" : "are"} not in Received, Discarded or Rate.`;
     return [
       ...(r.callsWithoutInput > 0
         ? [unreported(r.callsWithoutInput, "received")]
@@ -64,8 +71,8 @@ const notes = computed(() =>
         ? [`${name}: ${plural(r.failedCalls, "failed call")}, counted apart.`]
         : []),
     ];
-  }),
-);
+  });
+});
 </script>
 
 <template>
@@ -129,15 +136,25 @@ const notes = computed(() =>
             class="text-right tabular-nums"
             data-label="Received"
             data-testid="selection-step-received"
-            >{{ count(r.received) }}</TableCell
           >
+            <template v-if="counted(r)">{{ count(r.received) }}</template>
+            <template v-else>
+              <span aria-hidden="true">—</span>
+              <span class="sr-only">None</span>
+            </template>
+          </TableCell>
           <TableCell
             :class="[CARD_CELL, CARD_LABELLED]"
             class="text-right tabular-nums"
             data-label="Discarded"
             data-testid="selection-step-discarded"
-            >{{ count(r.discarded) }}</TableCell
           >
+            <template v-if="counted(r)">{{ count(r.discarded) }}</template>
+            <template v-else>
+              <span aria-hidden="true">—</span>
+              <span class="sr-only">None</span>
+            </template>
+          </TableCell>
           <TableCell
             :class="[CARD_CELL, CARD_LABELLED]"
             class="text-right tabular-nums"
@@ -182,7 +199,7 @@ const notes = computed(() =>
       :shown="list.items.length"
       :has-newer="hasNewer"
       :has-older="list.nextCursor !== null"
-      noun="steps"
+      noun="rows"
       order="highest rate first"
       @newer="$emit('newer')"
       @older="$emit('older')"

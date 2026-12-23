@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * The lag of the index: from the source change and, apart, from the first read for the changes that
- * do not say when the source changed (the two are never mixed), then what is not counted or waiting.
+ * do not say when the source changed (the two are never mixed), then what is waiting and the changes
+ * older than the index, which only the lag from source change leaves out.
  */
 import { computed } from "vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
@@ -14,6 +15,21 @@ const props = defineProps<{ lag: Lag }>();
 /** A lag in words; "not measured" while no change was measured (never a 0). */
 const lagText = (seconds: number | null): string =>
   seconds === null ? "not measured" : formatSeconds(seconds);
+
+/**
+ * The changes older than their index. Only a change that says when its source changed can be told
+ * apart, so a 0 is a figure only when the lag from source change has one.
+ */
+const initialLoad = computed(() => {
+  const { initialLoad: count, fromChange } = props.lag;
+  if (count > 0 || fromChange.value) {
+    return `${count} ${count === 1 ? "change" : "changes"} older than the index, not in the lag from source change`;
+  }
+  // Only the lag that needs the source change time says what would unlock it.
+  return fromChange.unlockedBy
+    ? "Not known: no change says when its source changed."
+    : null;
+});
 
 const sections = computed(() => [
   {
@@ -119,8 +135,11 @@ const sections = computed(() => [
       </dd>
       <dt class="text-muted-foreground">Initial load</dt>
       <dd class="tabular-nums" data-testid="lag-initial-load">
-        {{ lag.initialLoad }}
-        {{ lag.initialLoad === 1 ? "change" : "changes" }}, not counted
+        <template v-if="initialLoad">{{ initialLoad }}</template>
+        <template v-else>
+          <span aria-hidden="true">—</span>
+          <span class="sr-only">None</span>
+        </template>
       </dd>
     </dl>
   </div>
