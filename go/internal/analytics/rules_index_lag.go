@@ -24,6 +24,9 @@ const (
 	onlyInitialLoad    = "The changes in this range that say when their source changed are older than the first write of their index: they are the initial load. Newer changes will be measured."
 	changedAfterWrite  = "The changes in this range that say when their source changed give a time later than the write: check that ctxflow.source_modified_at is when the source changed, and the clocks."
 	nothingAfterChange = "The changes in this range that say when their source changed are either older than the first write of their index (initial load) or give a time later than the write."
+	lateModifiedAt     = "The ingest.parse spans that say when the source changed started after the write: check the clocks of the ingestion spans."
+	lateOrNoModifiedAt = "Some changes first written in this range have no ctxflow.source_modified_at on their ingest.parse, and for others the parse that gives it started after the write: check the clocks of the ingestion spans."
+	noUsableModifiedAt = "No change in this range can be measured from its source change: each change time sent is older than the first write of its index (initial load), is later than the write, or is on a parse that started after the write."
 	readAfterWrite     = "The changes that would be measured from the read were written before their parse started: check the clocks of the ingestion spans."
 )
 
@@ -158,11 +161,20 @@ func readOf(w versionWrite, reads []versionRead) (first time.Time, modifiedAt *t
 	return first, modifiedAt, ok
 }
 
+// declaresChange is true when a parse of the version a write holds says when its source changed.
+func declaresChange(w versionWrite, reads []versionRead) bool {
+	return slices.ContainsFunc(reads, func(r versionRead) bool {
+		return r.modifiedAt != nil && sameVersion(w.hash, w.label, r.hash, r.label)
+	})
+}
+
 // lagSamples are the measured lags in seconds of the changes, per start.
 type lagSamples struct {
 	fromChange, fromRead      []float64
 	declared, undeclared      int
 	initialLoad, firstWritten int
+	// late counts the undeclared changes whose change time is only on parses that started after the write.
+	late int
 }
 
 // unread is the changes no parse read.
@@ -186,6 +198,9 @@ func (s *lagSamples) add(w versionWrite, indexFirst time.Time, reads []versionRe
 		start, samples = *modifiedAt, &s.fromChange
 	} else {
 		s.undeclared++
+		if readAt.After(w.at) && declaresChange(w, reads) {
+			s.late++
+		}
 	}
 	if lag := w.at.Sub(start).Seconds(); lag >= 0 {
 		*samples = append(*samples, lag)
@@ -338,15 +353,23 @@ func fromChangeFigure(s lagSamples) Figure[LagStats] {
 		return available(lagStatsOf(s.fromChange))
 	case s.declared > 0:
 		return unavailable[LagStats](whyNoChangeLag(s), nil, nil)
+	case s.late > 0 && s.late == s.undeclared:
+		return unavailable[LagStats](lateModifiedAt, nil, nil)
 	case s.undeclared > 0:
-		hint := modifiedUnlock
-		return unavailable[LagStats](noModifiedAt, &hint, signalGuidePath(SignalSourceReads))
+		hint, reason := modifiedUnlock, noModifiedAt
+		if s.late > 0 {
+			reason = lateOrNoModifiedAt
+		}
+		return unavailable[LagStats](reason, &hint, signalGuidePath(SignalSourceReads))
 	}
 	return unavailable[LagStats](whyNoChange(s), nil, nil)
 }
 
 // whyNoChangeLag is why the changes that say when their source changed give no lag from it.
 func whyNoChangeLag(s lagSamples) string {
+	if s.late > 0 {
+		return noUsableModifiedAt
+	}
 	switch s.initialLoad {
 	case s.declared:
 		return onlyInitialLoad
