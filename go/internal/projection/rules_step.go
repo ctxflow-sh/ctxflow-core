@@ -2,6 +2,7 @@ package projection
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -164,12 +165,12 @@ func pipelineOf(a *Attributes) (ref, name, parent *string) {
 	if !ok {
 		return nil, nil, nil
 	}
-	ref = new(boundKey(id))
+	ref = new(wire.BoundKey(id))
 	if n, ok := a.text(semconv.PipelineName); ok {
 		name = new(boundName(n))
 	}
 	if p, ok := a.text(semconv.PipelineParentID); ok && p != id {
-		parent = new(boundKey(p))
+		parent = new(wire.BoundKey(p))
 	}
 	return ref, name, parent
 }

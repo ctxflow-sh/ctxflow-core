@@ -220,6 +220,16 @@ func addScores(ctx context.Context, tx db.TenantTx, id string, scores int64) err
 	return nil
 }
 
+// readTraceConversations returns the conversations that the spans of the traces name, read from the ledger.
+func readTraceConversations(ctx context.Context, tx db.TenantTx, scope Scope, environmentID string, traceIDs []string) ([]string, error) {
+	env := db.Environment{TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID}
+	refs, err := db.TraceConversations(ctx, tx, env, traceIDs)
+	if err != nil {
+		return nil, fmt.Errorf("read the conversations of the traces: %w", err)
+	}
+	return refs, nil
+}
+
 // deleteScoresOf deletes the scores of the conversations and returns how many.
 func deleteScoresOf(ctx context.Context, tx db.TenantTx, scope Scope, environmentID string, refs []string) (int64, error) {
 	n, err := New(db.Q(tx)).DeleteConversationScores(ctx, DeleteConversationScoresParams{

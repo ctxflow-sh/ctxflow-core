@@ -228,8 +228,13 @@ func readKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRea
 	if q.oneTarget() {
 		return readTargetKeys(ctx, r, q, page)
 	}
+	held, err := heldConversations(ctx, r.tx, r.env)
+	if err != nil {
+		return nil, err
+	}
 	return currentScoreKeys(ctx, r.tx, ListCurrentScoreKeysParams{
-		TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: page.From, FloorTime: r.env.ReceivedFrom(), Bounded: r.env.Floor != nil,
+		HeldConversations: held,
+		TenantID:          r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: page.From, FloorTime: r.env.ReceivedFrom(), Bounded: r.env.Floor != nil,
 		BeforeAt: page.beforeAt, BeforeID: page.beforeID, ConfigID: ptrx.NilIfZero(q.FieldID),
 		Source: ptrx.NilIfZero(q.Source), Author: ptrx.NilIfZero(q.Author), MinValue: q.MinValue, MaxValue: q.MaxValue,
 		PageLimit: wire.Int32(q.Limit + 1), HiddenAuthors: r.hiddenAuthors,
@@ -243,6 +248,10 @@ func readTargetKeys(ctx context.Context, r environmentRead, q ScoreQuery, page p
 	if q.ConversationRef != "" {
 		visible, err := visibleRefs(ctx, r.tx, r.env, []string{q.ConversationRef})
 		if err != nil || len(visible) == 0 {
+			return nil, err
+		}
+		held, err := heldConversations(ctx, r.tx, r.env)
+		if err != nil || slices.Contains(held, q.ConversationRef) {
 			return nil, err
 		}
 		from = page.From
@@ -291,6 +300,10 @@ func (s *Service) ScoreSummary(ctx context.Context, c tenant.Context, projectID,
 		if err != nil {
 			return err
 		}
+		held, err := heldConversations(ctx, r.tx, r.env)
+		if err != nil {
+			return err
+		}
 		hidden, err := windowHidden(ctx, r.tx, HiddenWindowConversationsParams{
 			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID,
 			FromTime: window.From, ToTime: window.To, FloorTime: r.env.ReceivedFrom(),
@@ -300,7 +313,7 @@ func (s *Service) ScoreSummary(ctx context.Context, c tenant.Context, projectID,
 		}
 		rows, err := readDays(ctx, r.tx, ScoreDaysParams{
 			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID,
-			FromTime: window.From, ToTime: window.To, FloorTime: r.env.ReceivedFrom(), HiddenAuthors: r.hiddenAuthors, HiddenConversations: hidden,
+			FromTime: window.From, ToTime: window.To, FloorTime: r.env.ReceivedFrom(), HiddenAuthors: r.hiddenAuthors, HiddenConversations: append(hidden, held...),
 		})
 		if err != nil {
 			return err

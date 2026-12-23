@@ -50,8 +50,10 @@ const (
 	notYourScoreMessage        = "Only an owner or admin can delete a score that is not your own"
 	textNotStoredMessage       = "This project does not store text, so a text field cannot be scored"
 	conversationNotFound       = "Conversation not found"
-	oneTargetMessage           = "give exactly one of traceId and conversationRef"
-	unstorableMessage          = "must be valid UTF-8 text without U+0000"
+	conversationHeldMessage    = "This conversation cannot be scored: an end user who took part in it has a pending erasure. " +
+		"Its scores are hidden until the erasure is cancelled, and are deleted when it closes."
+	oneTargetMessage  = "give exactly one of traceId and conversationRef"
+	unstorableMessage = "must be valid UTF-8 text without U+0000"
 )
 
 // Target is what a score points to: a whole trace (no span), a span, one item of a span, or a whole conversation

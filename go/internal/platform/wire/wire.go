@@ -4,8 +4,10 @@ package wire
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -91,4 +93,19 @@ func UTF16Prefix(s string, units int) string {
 		n += w
 	}
 	return s
+}
+
+// MaxKeyLength is the longest natural key stored as is, in UTF-16 code units.
+const MaxKeyLength = 256
+
+const hashedKeyPrefix = "sha256:"
+
+// BoundKey bounds a natural key: a longer value, or any value that starts with `sha256:`, is stored as `sha256:<hex of
+// its UTF-8>`, deterministic, so the unique indexes stay far below the btree row limit.
+func BoundKey(value string) string {
+	if UTF16Len(value) <= MaxKeyLength && !strings.HasPrefix(value, hashedKeyPrefix) {
+		return value
+	}
+	sum := sha256.Sum256([]byte(value))
+	return hashedKeyPrefix + hex.EncodeToString(sum[:])
 }

@@ -61,6 +61,15 @@ func hiddenConversations(ctx context.Context, tx db.TenantTx, env db.Environment
 	return hidden, db.Wrap(err, "hidden conversations")
 }
 
+// heldConversations returns the conversations of the users with a pending erasure.
+func heldConversations(ctx context.Context, tx db.TenantTx, env db.Environment) ([]string, error) {
+	held, err := db.PendingConversations(ctx, tx, env)
+	if err != nil {
+		return nil, fmt.Errorf("conversations under a pending erasure: %w", err)
+	}
+	return held, nil
+}
+
 // windowHidden returns the hidden conversations among those with a current score created in the window.
 // It is never nil, so that it can go to a query as an array.
 func windowHidden(ctx context.Context, tx db.TenantTx, p HiddenWindowConversationsParams) ([]string, error) {

@@ -2,12 +2,10 @@ package analytics
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"slices"
-	"strings"
 	"time"
-	"unicode/utf16"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The lineage engine: the verdict of a retrieved item over the events of its chunk and of its source. Pure: the events come from the repo, read from `span` and its child tables.
@@ -117,16 +115,6 @@ const (
 	hashedKeyPrefix    = "sha256:"
 )
 
-// boundKey bounds a natural key: a longer value (in UTF-16 code units), or any value that starts with `sha256:`, is
-// `sha256:<hex of its UTF-8>`, as the ledger stores it.
-func boundKey(value string) string {
-	if len(utf16.Encode([]rune(value))) <= maxKeyLength && !strings.HasPrefix(value, hashedKeyPrefix) {
-		return value
-	}
-	sum := sha256.Sum256([]byte(value))
-	return hashedKeyPrefix + hex.EncodeToString(sum[:])
-}
-
 // declaredValue is the value of a declared source attribute; nil when absent or empty.
 func declaredValue(declared map[string]string, key string) *string {
 	if v, ok := declared[key]; ok && v != "" {
@@ -222,7 +210,7 @@ func indexEventsOf(writes []chunkWrite) map[string][]indexEvt {
 			e.extraSeqs = []int64{*w.KeySeq}
 		}
 		if w.SourceID != nil {
-			key := boundKey(*w.SourceID)
+			key := wire.BoundKey(*w.SourceID)
 			e.sourceID = &key
 		}
 		out[w.ChunkID] = append(out[w.ChunkID], e)
@@ -275,7 +263,7 @@ func documentEventsOf(reads []documentRead) map[string]*sourceGroups {
 		}
 		at := epochMicros(r.At)
 		e := sourceEvt{
-			seq: r.Seq, sourceName: deref(r.ServiceName), sourceID: boundKey(r.SourceID), kind: "document", op: "update",
+			seq: r.Seq, sourceName: deref(r.ServiceName), sourceID: wire.BoundKey(r.SourceID), kind: "document", op: "update",
 			origin: "pipeline", level: levelVersionsOnly, observedAt: at, windowStart: at,
 		}
 		if deleted {

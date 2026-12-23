@@ -414,7 +414,8 @@ const hasShared = computed(() => {
                 deleted too. This user gave
                 {{ plural(totals.scores, "score") }}; the total that is deleted
                 can be much higher. The scores of conversations shared with
-                other people are deleted too.
+                other people are hidden at once and deleted when the erasure
+                closes.
               </li>
               <li>
                 The evidence ledger keeps a tombstone per row, so the chain

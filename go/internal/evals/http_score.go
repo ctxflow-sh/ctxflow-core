@@ -223,7 +223,8 @@ func registerScores(a *api.API, s *Service) {
 func registerScoreWrites(a *api.API, s *Service) {
 	api.Register(a, scoreOperation("createScore", http.MethodPost, scoresPath, "Score a trace, a span, a retrieved item or a conversation",
 		"One or several fields of one target (`traceId`, or `conversationRef` for a whole conversation), all or nothing. "+
-			"A field scores one of the two: 400 `VALIDATION` for the other. 404 `NOT_FOUND` for an unknown conversation. A score of the same field and author replaces the previous one, "+
+			"A field scores one of the two: 400 `VALIDATION` for the other. 404 `NOT_FOUND` for an unknown conversation, 409 "+
+			"`CONFLICT` while an end user who took part in it has a pending erasure. A score of the same field and author replaces the previous one, "+
 			"which stays in the history; sending the same value and comment again changes nothing. An API key creates the "+
 			"field of an unknown name. 404 `NOT_FOUND` for an unknown field from a person; 409 `LIMIT_EXCEEDED` at `score_fields.max`.",
 		apierr.NotFound, apierr.LimitExceeded, apierr.Conflict),
