@@ -4,6 +4,7 @@ package ingest
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
@@ -49,13 +50,63 @@ func attrsFor(keys ...[]string) []harness.KeyValue {
 	return out
 }
 
-// ledgerSpanAttrs reads the attributes of the only span of the ledger of the tenant, after the chain is checked.
-func ledgerSpanAttrs(t *testing.T, tenant harness.Tenant) map[string]any {
+// Content sent inside nested lists: the top-level key of the list and the value of the member inside it. The text store
+// keeps such a list under its top-level key.
+const (
+	wrapperGCP, wrapperGCPValue = "gcp.vertex", "value of gcp.vertex.agent.llm_request"
+	wrapperLK, wrapperLKValue   = "lk", "value of lk.pii.email"
+)
+
+// memberValue is the value of the member of the identifier key sent as a list.
+const memberValue = "value of the list member"
+
+// kvlist is an OTLP attribute whose value is a list of members.
+func kvlist(key string, members ...harness.KeyValue) harness.KeyValue {
+	return harness.KeyValue{"key": key, "value": map[string]any{"kvlistValue": map[string]any{"values": members}}}
+}
+
+// stringValue is the OTLP value of a string attribute.
+func stringValue(s string) any { return map[string]any{"stringValue": s} }
+
+// ledgerSpan is the ledger row of the span of the id, after the chain is checked.
+func ledgerSpan(t *testing.T, tenant harness.Tenant, spanID string) harness.EventRow {
 	t.Helper()
 	rows := harness.Events(t, tenant)
-	requireKinds(t, rows, "resource", "scope", "span")
 	harness.AssertChain(t, rows, tenant)
-	return attrsOf(t, spanOf(t, rows[2]))
+	return harness.Find(t, rows, "the ledger row of span "+spanID, func(r harness.EventRow) bool {
+		return r.Kind == "span" && r.SpanID != nil && *r.SpanID == spanID
+	})
+}
+
+// readBackAttrs reads the attributes of the ledger event of the span through the API.
+func (f *ingestSuite) readBackAttrs(t *testing.T, cookie string, tenant harness.Tenant, row harness.EventRow) map[string]any {
+	t.Helper()
+	r := harness.Get(t, f.s, harness.Credential{Cookie: cookie}, fmt.Sprintf("%s/ledger/events/%d", tenant.API(), row.Seq))
+	event := harness.OK[struct{ Payload map[string]any }](t, r)
+	span, ok := event.Payload["span"].(map[string]any)
+	if !ok {
+		t.Fatalf("event %d read back has no span payload", row.Seq)
+	}
+	return attrsOf(t, span)
+}
+
+// assertSpanAttrs checks the attributes of the span in the ledger (SQL) and in the read back (API): each key of present
+// has its value, none of absent is there, and no payload of the ledger holds any of the secrets.
+func (f *ingestSuite) assertSpanAttrs(t *testing.T, cookie string, tenant harness.Tenant, spanID string, present map[string]string, absent, secrets []string) {
+	t.Helper()
+	row := ledgerSpan(t, tenant, spanID)
+	payloads := payloadsText(harness.Events(t, tenant))
+	for what, attrs := range map[string]map[string]any{"ledger": attrsOf(t, spanOf(t, row)), "read back": f.readBackAttrs(t, cookie, tenant, row)} {
+		for key, value := range present {
+			harness.Equal[any](t, what+" attribute "+key, attrs[key], stringValue(value))
+		}
+		for _, key := range absent {
+			if _, ok := attrs[key]; ok {
+				t.Errorf("%s: %q is a plain attribute of span %s", what, key, spanID)
+			}
+		}
+	}
+	assertAbsent(t, "the ledger payloads", payloads, secrets...)
 }
 
 // textValues maps the key of each span_text row of the span location to its value.
@@ -70,36 +121,20 @@ func textValues(t *testing.T, tenant harness.Tenant) map[string]string {
 	return out
 }
 
-// assertContentOffLedger checks that no content key or value is in the ledger span and the bare generic keys are.
-func assertContentOffLedger(t *testing.T, tenant harness.Tenant) {
-	t.Helper()
-	attrs := ledgerSpanAttrs(t, tenant)
-	payloads := payloadsText(harness.Events(t, tenant))
-	for _, key := range contentKeys {
-		if _, ok := attrs[key]; ok {
-			t.Errorf("content key %q is a plain attribute of the ledger span", key)
-		}
-		assertAbsent(t, "the ledger payloads", payloads, valueOf(key))
-	}
-	for _, key := range genericKeys {
-		harness.Equal[any](t, "ledger attribute "+key, attrs[key], any(map[string]any{"stringValue": valueOf(key)}))
-	}
-}
-
-// assertContentText checks the span text of the tenant: every content key with its value when the project stores
-// text, none of them otherwise, and never a bare generic key.
-func assertContentText(t *testing.T, tenant harness.Tenant, storeText bool) {
+// assertText checks the span text of the tenant: every key of content holds its value when the project stores text, none
+// of them is there otherwise (and then there is no text row at all), and none of the keys of never is there.
+func assertText(t *testing.T, tenant harness.Tenant, storeText bool, content map[string]string, never []string) {
 	t.Helper()
 	texts := textValues(t, tenant)
-	for _, key := range contentKeys {
+	for key, want := range content {
 		got, stored := texts[key]
-		if stored != storeText || (storeText && got != valueOf(key)) {
-			t.Errorf("text store, key %q: stored %t, value %q; want stored %t, value %q", key, stored, got, storeText, valueOf(key))
+		if stored != storeText || (storeText && !strings.Contains(got, want)) {
+			t.Errorf("text store, key %q: stored %t, value %q; want stored %t, value with %q", key, stored, got, storeText, want)
 		}
 	}
-	for _, key := range genericKeys {
+	for _, key := range never {
 		if _, stored := texts[key]; stored {
-			t.Errorf("bare generic key %q is in the text store", key)
+			t.Errorf("key %q is in the text store", key)
 		}
 	}
 	if !storeText {
@@ -107,42 +142,67 @@ func assertContentText(t *testing.T, tenant harness.Tenant, storeText bool) {
 	}
 }
 
-// contentGate sends one span with every content key and the bare generic keys to a project without and with stored
-// text. Content never reaches the ledger; it is in the text store only when the project stores text.
+// valuesOf maps each key to valueOf(key).
+func valuesOf(keys []string) map[string]string {
+	out := map[string]string{}
+	for _, k := range keys {
+		out[k] = valueOf(k)
+	}
+	return out
+}
+
+// valuesOfKeys lists valueOf of each key.
+func valuesOfKeys(keys []string) []string {
+	out := make([]string, len(keys))
+	for i, k := range keys {
+		out[i] = valueOf(k)
+	}
+	return out
+}
+
+// contentGate sends one span with every content key and the bare generic keys, and one span with content keys inside
+// nested lists, to a project without and with stored text. Content never reaches the ledger or the read back; it is in
+// the text store only when the project stores text.
 func (f *ingestSuite) contentGate(t *testing.T) {
-	const spanID = "eeeeeeeeeeeeee01"
-	body := ingRequest(spanID, attrsFor(contentKeys, genericKeys)...)
+	const flatID, wrapperID = "eeeeeeeeeeeeee01", "eeeeeeeeeeeeee04"
+	wrapper := ingSpan(wrapperID, "work",
+		kvlist(wrapperGCP, str("agent.llm_request", wrapperGCPValue)),
+		kvlist(wrapperLK, kvlist("pii", str("email", wrapperLKValue))))
+	body := harness.ExportRequest(harness.ExportOptions{Spans: []harness.OTLPSpan{
+		ingSpan(flatID, "work", attrsFor(contentKeys, genericKeys)...), wrapper,
+	}})
 	for _, storeText := range []bool{false, true} {
 		t.Run(fmt.Sprintf("store text %t", storeText), func(t *testing.T) {
-			tenant, _ := f.tenantWithText(t, fmt.Sprintf("gate-%t", storeText), storeText)
+			tenant, cookie := f.tenantWithText(t, fmt.Sprintf("gate-%t", storeText), storeText)
 			harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
-			assertContentOffLedger(t, tenant)
-			assertContentText(t, tenant, storeText)
-			harness.Equal(t, "spans in the projection", harness.Rows[string](t,
-				`select span_id from span where environment_id = $1`, tenant.EnvironmentID), []string{spanID})
+
+			f.assertSpanAttrs(t, cookie, tenant, flatID, valuesOf(genericKeys), contentKeys, valuesOfKeys(contentKeys))
+			f.assertSpanAttrs(t, cookie, tenant, wrapperID, nil, []string{wrapperGCP, wrapperLK}, []string{wrapperGCPValue, wrapperLKValue})
+			content := valuesOf(contentKeys)
+			content[wrapperGCP], content[wrapperLK] = wrapperGCPValue, wrapperLKValue
+			assertText(t, tenant, storeText, content, genericKeys)
+			harness.Equal(t, "spans in the projection", spanIDs(f.spans(t, cookie, tenant)), []string{flatID, wrapperID})
 		})
 	}
 }
 
-// userMetadata sends the three identifier keys of ai.telemetry.metadata. and one other key under it.
+// userMetadata sends the three identifier keys of ai.telemetry.metadata. and one other key under it, and the
+// identifier key as a list with a member, to a project without and with stored text.
 func (f *ingestSuite) userMetadata(t *testing.T) {
-	tenant, _ := f.tenantWithText(t, "gate-metadata", true)
-	body := ingRequest("eeeeeeeeeeeeee02", attrsFor(userMetadataKeys, []string{otherMetadataKey})...)
-	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
+	const scalarID, listID = "eeeeeeeeeeeeee02", "eeeeeeeeeeeeee03"
+	body := harness.ExportRequest(harness.ExportOptions{Spans: []harness.OTLPSpan{
+		ingSpan(scalarID, "work", attrsFor(userMetadataKeys, []string{otherMetadataKey})...),
+		ingSpan(listID, "work", kvlist(userMetadataKeys[0], str("note", memberValue))),
+	}})
+	for _, storeText := range []bool{false, true} {
+		t.Run(fmt.Sprintf("store text %t", storeText), func(t *testing.T) {
+			tenant, cookie := f.tenantWithText(t, fmt.Sprintf("gate-metadata-%t", storeText), storeText)
+			harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
 
-	attrs := ledgerSpanAttrs(t, tenant)
-	for _, key := range userMetadataKeys {
-		harness.Equal[any](t, "ledger attribute "+key, attrs[key], any(map[string]any{"stringValue": valueOf(key)}))
-	}
-	if _, ok := attrs[otherMetadataKey]; ok {
-		t.Errorf("content key %q is a plain attribute of the ledger span", otherMetadataKey)
-	}
-	assertAbsent(t, "the ledger payloads", payloadsText(harness.Events(t, tenant)), valueOf(otherMetadataKey))
-	texts := textValues(t, tenant)
-	harness.Equal(t, "text of "+otherMetadataKey, texts[otherMetadataKey], valueOf(otherMetadataKey))
-	for _, key := range userMetadataKeys {
-		if _, stored := texts[key]; stored {
-			t.Errorf("identifier key %q is in the text store", key)
-		}
+			f.assertSpanAttrs(t, cookie, tenant, scalarID, valuesOf(userMetadataKeys), []string{otherMetadataKey}, []string{valueOf(otherMetadataKey)})
+			f.assertSpanAttrs(t, cookie, tenant, listID, nil, []string{userMetadataKeys[0]}, []string{memberValue})
+			assertText(t, tenant, storeText, map[string]string{otherMetadataKey: valueOf(otherMetadataKey), userMetadataKeys[0]: memberValue}, userMetadataKeys[1:])
+			harness.Equal(t, "spans in the projection", spanIDs(f.spans(t, cookie, tenant)), []string{scalarID, listID})
+		})
 	}
 }
