@@ -4687,7 +4687,8 @@
             "type": "string"
           },
           "idStability": {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyListIDStabilityRowBody"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyListIDStabilityRowBody",
+            "description": "Chunks that kept their id when a source version was re-ingested unchanged. A comparison needs the text hash of every chunk in both writes."
           },
           "lag": {
             "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBody"
@@ -4711,18 +4712,19 @@
         "properties": {
           "fromChange": {
             "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats",
-            "description": "From when the source changed (ctxflow.source_modified_at on its parse) to the first index write of the version."
+            "description": "From when the source changed (ctxflow.source_modified_at on its parse) to the first index write of the version. A change belongs to the range by the end of the span of its first write."
           },
           "fromRead": {
             "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats",
-            "description": "Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. It does not say how long the source was out of date."
+            "description": "Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. It does not say how long the source was out of date. A change belongs to the range by the end of the span of its first write."
           },
           "initialLoad": {
             "description": "Changes made before the first write of their index; not in fromChange.",
             "type": "integer"
           },
           "pending": {
-            "$ref": "#/components/schemas/AnalyticsLagPending"
+            "$ref": "#/components/schemas/AnalyticsLagPending",
+            "description": "Versions read in the range (a parse belongs to it by its start) and not written."
           }
         },
         "required": [
@@ -5041,6 +5043,7 @@
             "type": "integer"
           },
           "medianSeconds": {
+            "description": "Interpolated linearly between the two nearest changes.",
             "format": "double",
             "type": [
               "number",
@@ -5048,6 +5051,7 @@
             ]
           },
           "p95Seconds": {
+            "description": "Interpolated linearly between the two nearest changes.",
             "format": "double",
             "type": [
               "number",
@@ -21695,7 +21699,7 @@
     },
     "/environments/{environmentId}/data/index-health": {
       "get": {
-        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and the index lag (from the source change and from the pipeline read, measured apart), over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.",
+        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and the index lag (from the source change and from the pipeline read, measured apart), over `from` (inclusive) and `to` (exclusive). A write belongs to the range by the end of its span and a parse by its start. The lag median and p95 interpolate linearly between the two nearest changes; ID stability compares two writes only when both carry the text hash of every chunk. A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getIndexHealth",
         "parameters": [
           {

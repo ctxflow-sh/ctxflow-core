@@ -46,8 +46,8 @@ type LagPending struct {
 
 // LagStats is one lag measure over the changes it could be measured on.
 type LagStats struct {
-	MedianSeconds *float64 `json:"medianSeconds" nullable:"true"`
-	P95Seconds    *float64 `json:"p95Seconds" nullable:"true"`
+	MedianSeconds *float64 `json:"medianSeconds" nullable:"true" doc:"Interpolated linearly between the two nearest changes."`
+	P95Seconds    *float64 `json:"p95Seconds" nullable:"true" doc:"Interpolated linearly between the two nearest changes."`
 	MaxS          *float64 `json:"maxS" nullable:"true"`
 	Measured      int      `json:"measured"`
 }

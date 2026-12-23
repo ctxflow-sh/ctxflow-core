@@ -10,7 +10,7 @@ select exists (select 1 from span sp
 
 -- name: IndexLagHistory :many
 -- What the lag of the range [from_at, to_at) needs from the writes before to_at, within retention. Rows of kind
--- `write`: first write of each index, pipeline run, source, hash and label. `index`: first write of each index, of any
+-- `write`: first write of each index, pipeline run, source, hash and label, with its first ledger position (ties at one instant). `index`: first write of each index, of any
 -- source. `source`: the sources parsed in the range.
 --
 -- A write is an upsert that did not fail and can be attributed to a source: it names one, or it names none and has
@@ -27,8 +27,9 @@ select exists (select 1 from span sp
 -- the latest among the upsert and chunk spans: a resend that turned one into another kind of span leaves it standing.
 --
 -- Only the sources written or parsed in the range can give a change or a pending version, so only their chunks are
--- read. The exception: an upsert that names no source has none until its chunks are read, so when the range has one,
--- the declarations of all sources are.
+-- read. The exception: an upsert that names no source has none until its chunks are read. When the range has one,
+-- every source is kept. When one exists only before the range, its chunks may belong to any source (and not to the
+-- wanted one that declared the id earlier), so the declarations of all sources are read, but no other upsert.
 with history as materialized (
   select h.* from (
     select sp.id, sp.seq, sp.step_kind, sp.status, sp.received_at,
@@ -75,7 +76,7 @@ spans as (
   from history h
   where h.step_kind = 'chunk'
     and (h.source_id in (select w.source_id from wanted w)
-      or exists (select 1 from upserts n where n.in_range and n.source_id = ''))),
+      or exists (select 1 from upserts n where n.source_id = ''))),
 -- The one read of their chunks.
 chunked as materialized (
   select s.*, c.chunk_id, c.position
@@ -94,7 +95,7 @@ grouped as (
            over (partition by t.chunk_id collate "C", t.matching order by t.at, t.is_write, t.seq) as declaration
   from timeline t),
 filled as materialized (
-  select g.is_write, g.id, g.position, g.at, g.index_name, g.run_ref, g.declaration, g.matching,
+  select g.is_write, g.id, g.seq, g.position, g.at, g.index_name, g.run_ref, g.declaration, g.matching,
          coalesce(max(g.source_id) filter (where not g.is_write) over one, '') as source_id,
          coalesce(nullif(g.version_hash, ''), max(g.version_hash) filter (where not g.is_write) over one, '') as version_hash,
          coalesce(nullif(g.version_label, ''), max(g.version_label) filter (where not g.is_write) over one, '') as version_label
@@ -108,34 +109,36 @@ own as (
   order by f.id, f.position),
 writes as (
   select u.index_name, u.run_ref, u.source_id, coalesce(nullif(u.version_hash, ''), o.version_hash, '') as version_hash,
-         coalesce(nullif(u.version_label, ''), o.version_label, '') as version_label, u.at
+         coalesce(nullif(u.version_label, ''), o.version_label, '') as version_label, u.at, u.seq
   from narrowed u
   left join own o on o.id = u.id
   where u.source_id <> ''
   union all
-  select f.index_name, f.run_ref, f.source_id, f.version_hash, f.version_label, f.at
+  select f.index_name, f.run_ref, f.source_id, f.version_hash, f.version_label, f.at, f.seq
   from filled f
   where f.is_write and f.matching = '' and f.source_id <> '')
 select 'write'::text as kind, w.index_name::text as index_name, w.run_ref::text as run_ref, w.source_id::text as source_id,
-       w.version_hash::text as version_hash, w.version_label::text as version_label, min(w.at)::timestamptz as written_at
+       w.version_hash::text as version_hash, w.version_label::text as version_label, min(w.at)::timestamptz as written_at,
+       min(w.seq)::bigint as seq
 from writes w
 group by w.index_name, w.run_ref, w.source_id, w.version_hash, w.version_label
 union all
 -- The first upsert of each index that names a source or has chunk ids.
-select 'index', u.index_name::text, '', '', '', '', min(u.at)::timestamptz
+select 'index', u.index_name::text, '', '', '', '', min(u.at)::timestamptz, 0
 from upserts u
 where u.source_id <> '' or u.id in (select c.id from chunked c where c.is_write)
 group by u.index_name
 union all
-select 'source', '', '', p.source_id::text, '', '', 'epoch'::timestamptz
+select 'source', '', '', p.source_id::text, '', '', 'epoch'::timestamptz, 0
 from parsed p;
 
 -- name: SourceParses :many
 -- The parses of the given sources within retention and before to_at, one row per version and declared change time with
--- its first read (the start of the parse, else its receipt). Latest span version (among the parses: one read and a
+-- its first and last read (the start of the parse, else its receipt) and its first ledger position. Latest span version (among the parses: one read and a
 -- window, no join), parses that did not fail.
 select h.source_id::text as source_id, h.version_hash::text as version_hash, h.version_label::text as version_label,
-       h.modified_at, min(h.read_at)::timestamptz as read_at
+       h.modified_at, min(h.read_at)::timestamptz as read_at, max(h.read_at)::timestamptz as last_read_at,
+       min(h.seq)::bigint as seq
 from (
   select coalesce(sp.step_source_id, '') as source_id, coalesce(sp.step_version_hash, '') as version_hash,
          coalesce(sp.step_version_label, '') as version_label, sp.step_source_modified_at as modified_at,
