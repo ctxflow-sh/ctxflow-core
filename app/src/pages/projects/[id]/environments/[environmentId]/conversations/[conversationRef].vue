@@ -14,7 +14,10 @@ import { useQueryParam } from "@/composables/useQueryParam";
 import { conversationView } from "@/lib/conversation-view";
 
 const drafts = provideAnnotationDrafts();
-useLeaveWarning(() => drafts.touched().length > 0);
+useLeaveWarning(
+  () => drafts.touched().length > 0,
+  () => drafts.writing(),
+);
 const route = useRoute();
 const router = useRouter();
 const param = useQueryParam();

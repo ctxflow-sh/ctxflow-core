@@ -78,7 +78,7 @@ function marks(field: FieldOverview) {
         <TableCell :class="CARD_CELL">
           <RouterLink
             :to="linkTo(f.id)"
-            class="rounded-sm font-semibold underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            class="-my-0.5 inline-block rounded-sm py-0.5 font-semibold underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
             :aria-current="selected === f.id ? 'true' : undefined"
             data-testid="evals-field-link"
             >{{ f.name }}</RouterLink

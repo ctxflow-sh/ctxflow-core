@@ -34,7 +34,7 @@ const inRow = useMediaQuery("(min-width: 768px)");
       <template #leading>
         <RouterLink
           :to="view.pathOf('conversations')"
-          class="inline-flex items-center gap-0.5 rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          class="-m-1 inline-flex items-center gap-0.5 rounded-sm p-1 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
           data-testid="chat-conversations"
         >
           <ChevronLeft class="size-4" aria-hidden="true" />

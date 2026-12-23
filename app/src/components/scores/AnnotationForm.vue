@@ -4,9 +4,10 @@
  * order, filled with what the signed-in person already gave. Saving sends only what changed, in one request; a
  * saved value can be removed. Every field is optional. `Ctrl` or `⌘` + `Enter` saves from any control. What is
  * not saved yet is kept by the page (see `useAnnotationDrafts`). Give it a `key` of the target; `saved` fires
- * after a save that leaves nothing unsaved, for a page that moves on to the next answer.
+ * when the form is left with nothing unsaved, after a save or without one (see `nextLabel`), for a page that
+ * moves on to the next answer.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, nextTick, ref, useId, watchEffect } from "vue";
 import { RouterLink } from "vue-router";
 import { ThumbsDown, ThumbsUp } from "@lucide/vue";
@@ -16,7 +17,10 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useAnnotationDraft } from "@/composables/useAnnotationDrafts";
+import {
+  useAnnotationDraft,
+  useAnnotationDrafts,
+} from "@/composables/useAnnotationDrafts";
 import { useRereadScores } from "@/composables/useRereadScores";
 import { useSession } from "@/composables/useSession";
 import {
@@ -34,13 +38,12 @@ import { errorMessage } from "@/lib/errors";
 import { evalsSettingsPath } from "@/lib/evals";
 import { scoreErrorMessage } from "@/lib/scores";
 import {
-  createScoreMutation,
-  deleteScoreMutation,
   getProjectOptions,
   listScoreConfigsOptions,
   listScoresQueryKey,
 } from "@/generated/api/@tanstack/vue-query.gen";
-import { listScores } from "@/generated/api/sdk.gen";
+import { createScore, deleteScore, listScores } from "@/generated/api/sdk.gen";
+import { isNoReply, NO_REPLY, timeLimit, within } from "@/lib/time-limit";
 import type { EvalsFieldBody, ScoreBody } from "@/generated/api/types.gen";
 
 const props = defineProps<{
@@ -51,6 +54,12 @@ const props = defineProps<{
   /** Only these fields, in this order; by default every annotatable field of the project. */
   fieldIds?: readonly string[];
   submitLabel: string;
+  /**
+   * For a form a person moves on from: what the button says with nothing to save, when it only moves on.
+   */
+  nextLabel?: string;
+  /** There is nothing to move on to: with nothing to save, this is said in place of the button. */
+  lastHint?: string;
   /** Why nothing can be saved now; said next to the button, which does nothing. */
   blocked?: string;
 }>();
@@ -100,32 +109,41 @@ const mineKey = computed(() => [
   ...listScoresQueryKey({ path: path.value, query: mineInput.value }),
   "annotation",
 ]);
-const mine = useQuery(
-  computed(() => {
-    const query = mineInput.value;
-    return {
-      queryKey: mineKey.value,
-      enabled: userId.value !== "",
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        const items: ScoreBody[] = [];
-        let cursor: string | undefined;
-        do {
-          const { data } = await listScores({
-            path: path.value,
-            query: { ...query, ...(cursor === undefined ? {} : { cursor }) },
-            signal,
-            throwOnError: true,
-          });
-          items.push(...data.items);
-          cursor = data.nextCursor ?? undefined;
-        } while (cursor !== undefined);
-        return items;
+/** Every page of them. */
+async function readMine(signal: AbortSignal): Promise<ScoreBody[]> {
+  const items: ScoreBody[] = [];
+  let cursor: string | undefined;
+  do {
+    const { data } = await listScores({
+      path: path.value,
+      query: {
+        ...mineInput.value,
+        ...(cursor === undefined ? {} : { cursor }),
       },
-    };
-  }),
+      signal,
+      throwOnError: true,
+    });
+    items.push(...data.items);
+    cursor = data.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  return items;
+}
+const mine = useQuery(
+  computed(() => ({
+    queryKey: mineKey.value,
+    enabled: userId.value !== "",
+    queryFn: ({ signal }: { signal: AbortSignal }) => readMine(signal),
+  })),
 );
+/** Reads them now, as part of a write and within its limit. */
+async function fresh(signal: AbortSignal): Promise<ScoreBody[]> {
+  const items = await readMine(signal);
+  queryClient.setQueryData(mineKey.value, items);
+  return items;
+}
 const saved = computed(() => byField(mine.data.value ?? []));
 
+const drafts = useAnnotationDrafts();
 const draft = useAnnotationDraft(targetKey(props.target));
 
 const valueOf = (id: string): Value | undefined =>
@@ -156,9 +174,14 @@ watchEffect(() => {
 const changes = computed(() =>
   changesOver(draft, saved.value, offered.value, noText.value),
 );
-const canSave = computed(
+const nothingPending = computed(
+  () => props.nextLabel !== undefined && unsavedCount.value === 0,
+);
+const canSubmit = computed(
   () =>
-    !draft.saving && props.blocked === undefined && changes.value.length > 0,
+    !draft.saving &&
+    props.blocked === undefined &&
+    (changes.value.length > 0 || nothingPending.value),
 );
 
 const form = ref<HTMLFormElement | null>(null);
@@ -198,15 +221,18 @@ function addComment(field: EvalsFieldBody): void {
 
 const notice = ref("");
 const failure = ref("");
-const create = useMutation(createScoreMutation());
-const remove = useMutation(deleteScoreMutation());
 const reread = useRereadScores(path.value);
 
 /** Reads again what shows the scores, and drops from the draft what was sent. */
-async function send(sent: readonly Change[]): Promise<void> {
-  const written = await create.mutateAsync({
+async function send(
+  sent: readonly Change[],
+  signal: AbortSignal,
+): Promise<void> {
+  const { data: written } = await createScore({
     path: path.value,
     body: { ...props.target, scores: sent.map((c) => c.score) },
+    signal,
+    throwOnError: true,
   });
   const ids = new Set(written.scores.map((s) => s.fieldId));
   queryClient.setQueryData<ScoreBody[]>(mineKey.value, (old) => [
@@ -228,8 +254,9 @@ async function explain(
   error: unknown,
   sent: readonly Change[],
 ): Promise<string> {
-  const { data } = await fields.refetch();
-  const still = new Set(offeredOf(data ?? []).map((f) => f.id));
+  await within(fields.refetch());
+  const { data } = fields;
+  const still = new Set(offeredOf(data.value ?? []).map((f) => f.id));
   const gone = sent.filter((c) => !still.has(c.score.fieldId));
   if (gone.length > 0) {
     const kept =
@@ -244,15 +271,46 @@ async function explain(
 }
 
 async function save(): Promise<void> {
-  if (!canSave.value) return;
+  if (draft.saving) draft.refused = true;
+  if (!canSubmit.value) return;
   notice.value = "";
   failure.value = "";
+  if (nothingPending.value) {
+    emit("saved");
+    return;
+  }
+  await drafts.track(targetKey(props.target), write());
+}
+
+/** The draft is being written: what was said of an earlier try no longer holds. */
+function begin(): void {
   draft.saving = true;
+  draft.failed = undefined;
+  draft.refused = false;
+}
+
+/** What the form says under its button. */
+const said = computed(() => {
+  if (!draft.saving) return notice.value;
+  return draft.refused ? "Still saving: press again in a moment." : "Saving…";
+});
+
+const unsavedText = computed(() => {
+  if (draft.failed?.noReply)
+    return "Your changes got no reply: they may or may not be saved.";
+  return unsavedCount.value === 1
+    ? "1 field has changes that are not saved."
+    : `${unsavedCount.value} fields have changes that are not saved.`;
+});
+
+/** Sends what changed; false when it was not saved. */
+async function write(): Promise<boolean> {
+  begin();
+  const signal = timeLimit();
   let sent: Change[] = [];
   try {
     // Another tab may have saved since: what was not touched here is sent as it is now.
-    const fresh = await mine.refetch({ throwOnError: true });
-    const now = byField(fresh.data ?? []);
+    const now = byField(await fresh(signal));
     sent = changesOver(draft, now, offered.value, noText.value);
     const ids = new Set(sent.map((c) => c.score.fieldId));
     const left = offered.value.some(
@@ -261,12 +319,20 @@ async function save(): Promise<void> {
     if (left && sent.length === 0)
       notice.value =
         "Nothing was saved: a comment needs a value, and a text cannot be emptied.";
-    else if (sent.length > 0) await send(sent);
-    else notice.value = "Nothing to save.";
+    else if (sent.length > 0) await send(sent, signal);
+    else {
+      // An earlier write with no reply can have saved it: what shows scores is read again.
+      await reread();
+      notice.value = "Nothing to save.";
+    }
     // Only with nothing left unsaved may the page move on.
     if (unsavedCount.value === 0) emit("saved");
+    return true;
   } catch (e) {
-    failure.value = await explain(e, sent);
+    const noReply = isNoReply(e);
+    failure.value = noReply ? NO_REPLY : await explain(e, sent);
+    draft.failed = { message: failure.value, noReply };
+    return false;
   } finally {
     draft.saving = false;
   }
@@ -300,10 +366,22 @@ async function removeValue(): Promise<void> {
   }
   notice.value = "";
   failure.value = "";
-  draft.saving = true;
+  await drafts.track(targetKey(props.target), erase(field));
+}
+
+async function erase(field: EvalsFieldBody): Promise<boolean> {
+  begin();
+  const signal = timeLimit();
   const before = [draft.values[field.id], draft.comments[field.id]];
   try {
-    await remove.mutateAsync({ path: { ...path.value, scoreId: score.id } });
+    // Read now: a removal that got no reply can have been done.
+    const score = byField(await fresh(signal)).get(field.id);
+    if (score !== undefined)
+      await deleteScore({
+        path: { ...path.value, scoreId: score.id },
+        signal,
+        throwOnError: true,
+      });
     await reread();
     if (
       draft.values[field.id] === before[0] &&
@@ -312,8 +390,12 @@ async function removeValue(): Promise<void> {
       forget(field.id);
     notice.value = `Removed your value of ${field.name} and its earlier values.`;
     removed = field.name;
+    return true;
   } catch (e) {
-    failure.value = errorMessage(e, "Could not remove the value.");
+    failure.value = isNoReply(e)
+      ? NO_REPLY
+      : errorMessage(e, "Could not remove the value.");
+    return false;
   } finally {
     draft.saving = false;
     removeOpen.value = false;
@@ -565,14 +647,26 @@ async function removeValue(): Promise<void> {
         {{ failure }}
       </p>
       <div class="flex flex-wrap items-center gap-3">
+        <p
+          v-if="nothingPending && lastHint !== undefined"
+          class="text-sm text-muted-foreground"
+          data-testid="annotation-last"
+        >
+          {{ lastHint }}
+        </p>
         <Button
+          v-else
           type="submit"
           class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          :aria-disabled="!canSave"
+          :aria-disabled="!canSubmit"
           data-testid="annotation-save"
-          >{{ submitLabel }}</Button
+          >{{ nothingPending ? nextLabel : submitLabel }}</Button
         >
-        <span class="text-xs text-muted-foreground">Ctrl or ⌘ + Enter</span>
+        <span
+          v-if="!nothingPending || lastHint === undefined"
+          class="text-xs text-muted-foreground"
+          >Ctrl or ⌘ + Enter</span
+        >
       </div>
       <p
         v-if="blocked !== undefined"
@@ -586,18 +680,18 @@ async function removeValue(): Promise<void> {
         class="text-sm text-warning"
         data-testid="annotation-unsaved"
       >
-        {{
-          unsavedCount === 1
-            ? "1 field has changes that are not saved."
-            : `${unsavedCount} fields have changes that are not saved.`
-        }}
+        {{ unsavedText }}
       </p>
       <p
         role="status"
-        :class="['text-sm text-success', notice === '' && 'sr-only']"
+        :class="[
+          'text-sm',
+          draft.saving ? 'text-muted-foreground' : 'text-success',
+          said === '' && 'sr-only',
+        ]"
         data-testid="annotation-notice"
       >
-        {{ notice }}
+        {{ said }}
       </p>
     </form>
     <ConfirmDialog

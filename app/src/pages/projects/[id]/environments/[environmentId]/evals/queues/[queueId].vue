@@ -30,6 +30,7 @@ import { useSession } from "@/composables/useSession";
 import { errorMessage, errorStatus } from "@/lib/errors";
 import { isNotHeld, shortTrace } from "@/lib/queues";
 import { saveDraft } from "@/lib/save-draft";
+import { isNoReply, NO_REPLY, timeLimit, within } from "@/lib/time-limit";
 import {
   listAnnotationQueueConversationsInfiniteQueryKey,
   listAnnotationQueuesOptions,
@@ -253,10 +254,12 @@ async function saveAll(saved: string[]): Promise<void> {
   try {
     for (const key of drafts.touched().filter((k) => open.includes(k))) {
       const ofConversation = key === conversation.value?.conversationRef;
+      const draft = drafts.of(key);
+      draft.failed = undefined;
       const done = await saveDraft({
         path: { projectId: env.projectId, environmentId: env.environmentId },
         target: ofConversation ? { conversationRef: key } : { traceId: key },
-        draft: drafts.of(key),
+        draft,
         fields: asked.filter((f) =>
           ofConversation
             ? f.appliesTo === "conversation" && f.annotatable
@@ -264,6 +267,13 @@ async function saveAll(saved: string[]): Promise<void> {
         ),
         author: userId.value,
         noText,
+      }).catch((e: unknown) => {
+        const noReply = isNoReply(e);
+        draft.failed = {
+          message: noReply ? NO_REPLY : errorMessage(e, "Could not save."),
+          noReply,
+        };
+        throw e;
       });
       if (done.names.length > 0)
         saved.push(
@@ -282,16 +292,26 @@ async function saveAll(saved: string[]): Promise<void> {
 const sentence = (text: string): string =>
   /[.!?]$/.test(text) ? text : `${text}.`;
 
+const nameOf = (key: string): string => kept.nameOf(key).split(",")[0] ?? "";
+
+/** What of these targets was not saved, and what got no reply. */
+function unsent(keys: readonly string[]): string {
+  const noReply = keys.filter((k) => drafts.of(k).failed?.noReply === true);
+  const refused = keys.filter((k) => !noReply.includes(k));
+  return [
+    refused.length > 0 ? `Not saved: ${refused.map(nameOf).join("; ")}.` : "",
+    noReply.length > 0
+      ? `No reply: ${noReply.map(nameOf).join("; ")} (it may or may not have been saved).`
+      : "",
+  ]
+    .filter((part) => part !== "")
+    .join(" ");
+}
+
 /** What is true of each value after a move that did not happen. */
 function outcome(saved: readonly string[]): string {
-  const left = drafts
-    .touched()
-    .filter((k) => targets.value.includes(k))
-    .map((k) => kept.nameOf(k).split(",")[0]);
-  return [
-    saved.length > 0 ? `Saved: ${saved.join("; ")}.` : "",
-    left.length > 0 ? `Not saved: ${left.join("; ")}.` : "",
-  ]
+  const left = drafts.touched().filter((k) => targets.value.includes(k));
+  return [saved.length > 0 ? `Saved: ${saved.join("; ")}.` : "", unsent(left)]
     .filter((part) => part !== "")
     .join(" ");
 }
@@ -303,9 +323,12 @@ const MOVES: Record<Move, typeof skipAnnotationQueueConversation> = {
   release: releaseAnnotationQueueConversation,
 };
 const move = useMutation({
+  // Offline too it is sent, and ends: a paused request would block the page.
+  networkMode: "always",
   mutationFn: async (input: { move: Move; conversationId: string }) => {
     await MOVES[input.move]({
       path: { ...path, conversationId: input.conversationId },
+      signal: timeLimit(),
       throwOnError: true,
     });
   },
@@ -354,12 +377,14 @@ async function apply(
     if (conversation.value?.id !== id) return;
     if (isNotHeld(e)) lost.value = true;
     moveFailure.value = [
-      `${sentence(errorMessage(e, "Could not do that."))} The conversation is not closed.`,
+      isNoReply(e)
+        ? NO_REPLY
+        : `${sentence(errorMessage(e, "Could not do that."))} The conversation is not closed.`,
       outcome(saved),
     ].join(" ");
     // The queue can be archived or deleted by now: what the page says must follow.
-    await queues.refetch();
-    if (errorStatus(e) === 409 && canWork.value) await sayPending(id);
+    await within(queues.refetch());
+    if (errorStatus(e) === 409 && canWork.value) await within(sayPending(id));
     return;
   }
   if (conversation.value?.id !== id) return void refresh();
@@ -413,22 +438,30 @@ async function ask(wantedMove: Move): Promise<void> {
   notice.value = "";
   moveFailure.value = "";
   const saved: string[] = [];
-  if (wantedMove === "done") {
-    saving.value = true;
-    try {
-      await saveAll(saved);
-    } catch (e) {
-      moveFailure.value = [
-        `${sentence(errorMessage(e, "Could not save."))} The conversation is not closed.`,
-        outcome(saved),
-      ].join(" ");
-      await queues.refetch();
-      return;
-    } finally {
-      saving.value = false;
-    }
+  // With nothing to wait for or to save, the buttons stay as they are and keep the focus.
+  saving.value = wantedMove === "done" || drafts.writing();
+  try {
+    // What is on its way can change what the move records: it is waited for.
+    const failed = (await drafts.settled()).filter((key) =>
+      targets.value.includes(key),
+    );
     if (conversation.value?.id !== id) return;
+    if (failed.length > 0) {
+      moveFailure.value = `${unsent(failed)} The conversation is not closed.`;
+      return;
+    }
+    if (wantedMove === "done") await saveAll(saved);
+  } catch (e) {
+    moveFailure.value = [
+      `${sentence(isNoReply(e) ? NO_REPLY : errorMessage(e, "Could not save."))} The conversation is not closed.`,
+      outcome(saved),
+    ].join(" ");
+    void queues.refetch();
+    return;
+  } finally {
+    saving.value = false;
   }
+  if (conversation.value?.id !== id) return;
   if (unsaved()) asked.value = { move: wantedMove, id };
   else await apply(wantedMove, id, saved);
 }
@@ -488,7 +521,10 @@ const emptyText = computed(() => {
   return "No conversation can be taken: they are reserved by other people, or their spans are no longer stored.";
 });
 
-useLeaveWarning(() => drafts.touched().length > 0);
+useLeaveWarning(
+  () => drafts.touched().length > 0,
+  () => drafts.writing(),
+);
 
 /** An open dialog, menu or list takes the keys for itself. */
 const OVERLAYS =
@@ -503,6 +539,7 @@ function rate(value: boolean): void {
     ?.querySelector<HTMLElement>(
       `[data-testid="annotation-${value ? "like" : "dislike"}"]`,
     );
+  if (workspace.value?.refuses()) return;
   if (focused) focused.click();
   else workspace.value?.like(value);
 }
@@ -705,6 +742,11 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
               :blind="blind"
               :has="env.has"
               new-tab
+              :after-last="
+                held && canWork
+                  ? 'This is the last answer. Use “Done, next conversation” when you finish.'
+                  : undefined
+              "
             >
               <template #footer>
                 <div
@@ -796,7 +838,9 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
                   >
                     <li><Kbd>1</Kbd> like, <Kbd>2</Kbd> dislike</li>
                     <li>
-                      <Kbd>Enter</Kbd> save and next answer (<Kbd>Ctrl</Kbd>
+                      <Kbd>Enter</Kbd> next answer, saving what is pending (<Kbd
+                        >Ctrl</Kbd
+                      >
                       <Kbd>Enter</Kbd> from a text box)
                     </li>
                     <li><Kbd>s</Kbd> skip, <Kbd>r</Kbd> release</li>

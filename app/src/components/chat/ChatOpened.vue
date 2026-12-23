@@ -17,6 +17,8 @@ const props = defineProps<{
   turn: AnalyticsChatTurn;
   /** `chunk-<i>`, `tool-<i>` or `original-<text>`. */
   what: string;
+  /** The person's role can annotate: what "Back" leads to is called so. */
+  annotate: boolean;
   storeText: boolean;
   retentionDays: number;
   links: ChatLinkContext;
@@ -120,7 +122,7 @@ onMounted(() => {
       class="w-fit"
       data-testid="chat-back"
       @click="$emit('back')"
-      >Back to annotation</Button
+      >Back to {{ annotate ? "annotation" : "scores" }}</Button
     >
     <OpenedOriginal
       v-if="original"

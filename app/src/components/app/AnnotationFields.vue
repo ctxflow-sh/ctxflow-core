@@ -283,7 +283,7 @@ async function restoreField(field: Field): Promise<void> {
             <label class="flex items-center gap-1.5 text-[13px]">
               <Switch
                 :model-value="f.annotatable"
-                :aria-label="`Show ${f.name} when annotating`"
+                :aria-label="`When annotating: ${f.name}`"
                 data-testid="score-field-annotatable"
                 @update:model-value="setAnnotatable(f, $event)"
               />

@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/vue-query";
 import { listScoresQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
+import { within } from "@/lib/time-limit";
 
 /** Reads again everything that shows scores, after one was written or removed. */
 export function useRereadScores(path: {
@@ -8,7 +9,7 @@ export function useRereadScores(path: {
 }): () => Promise<void> {
   const queryClient = useQueryClient();
   return async () => {
-    await Promise.all(
+    const reads = Promise.all(
       [
         listScoresQueryKey({ path }),
         [{ _id: "getTurn" }],
@@ -17,5 +18,6 @@ export function useRereadScores(path: {
         [{ _id: "getConversationScores" }],
       ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
+    await within(reads);
   };
 }

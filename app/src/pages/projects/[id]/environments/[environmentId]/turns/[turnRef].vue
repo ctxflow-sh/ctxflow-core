@@ -25,7 +25,10 @@ import { useTurnDetail } from "@/composables/useTurnDetail";
 
 const view = useEnvironmentView();
 const drafts = provideAnnotationDrafts();
-useLeaveWarning(() => drafts.touched().length > 0);
+useLeaveWarning(
+  () => drafts.touched().length > 0,
+  () => drafts.writing(),
+);
 const route = useRoute();
 const router = useRouter();
 const turnRef = String(route.params.turnRef);

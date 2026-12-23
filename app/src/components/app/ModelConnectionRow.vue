@@ -107,7 +107,7 @@ const result = computed(() => {
         <Button
           variant="outline"
           size="sm"
-          :aria-label="`Replace the key of ${connection.name}`"
+          :aria-label="`Replace key: ${connection.name}`"
           data-testid="llm-connection-replace-key"
           @click="$emit('replace-key')"
           >Replace key</Button
