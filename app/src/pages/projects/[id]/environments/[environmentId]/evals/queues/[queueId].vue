@@ -196,8 +196,10 @@ watch(
         from = { conversationRef: now.conversationRef };
       else from = { traceId: now.id };
     }
-    const { ownScores: _, ...of } = from;
-    source.value = { id: now.id, from: own ? { ...of, ownScores: true } : of };
+    source.value = {
+      id: now.id,
+      from: { ...from, ownScores: own ? true : undefined },
+    };
   },
   { immediate: true },
 );

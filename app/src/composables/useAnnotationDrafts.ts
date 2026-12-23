@@ -45,7 +45,9 @@ function createDrafts(): Drafts {
       return byKey.get(key) ?? createDrafts().of(key);
     },
     touched: () => [...byKey].filter(([, d]) => holds(d)).map(([key]) => key),
-    discard: (key) => void byKey.delete(key),
+    discard: (key) => {
+      byKey.delete(key);
+    },
   };
 }
 

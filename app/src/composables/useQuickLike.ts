@@ -19,6 +19,7 @@ export interface QuickLike {
   undo?: () => Promise<void>;
 }
 
+/** `states` holds what the thumbs of each trace did last; `set` saves one. */
 export function useQuickLike(
   path: { projectId: string; environmentId: string },
   author: () => string,

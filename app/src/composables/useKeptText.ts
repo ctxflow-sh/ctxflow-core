@@ -5,6 +5,7 @@ import type { Drafts } from "@/composables/useAnnotationDrafts";
 import type { Chat } from "@/composables/useChat";
 import { listScoreConfigsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
+/** `text` is what has no form on screen; `nameOf` says how a target is called. */
 export function useKeptText(options: {
   projectId: string;
   drafts: Drafts;
@@ -45,8 +46,8 @@ export function useKeptText(options: {
       .map((key) => {
         const { values, comments } = options.drafts.of(key);
         const lines = Object.entries(values).map(([id, v]) => {
-          const value =
-            typeof v === "boolean" ? (v ? "like" : "dislike") : String(v);
+          let value = String(v);
+          if (typeof v === "boolean") value = v ? "like" : "dislike";
           return `${fieldName(id)}: ${value}`;
         });
         for (const [id, comment] of Object.entries(comments))
