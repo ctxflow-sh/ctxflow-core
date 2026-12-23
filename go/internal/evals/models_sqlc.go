@@ -28,7 +28,6 @@ type AnnotationQueueItem struct {
 	QueueID       string
 	TraceID       string
 	Status        string
-	AssignedTo    *string
 	ClaimedBy     *string
 	ClaimedUntil  *time.Time
 	CompletedBy   *string

@@ -2040,10 +2040,6 @@ export const zAnalyticsSourceFreshnessBody = z.object({
     totals: zAnalyticsSourcesTotalsBody
 });
 
-export const zAssignInputBody = z.object({
-    userId: z.string().max(256).nullable()
-});
-
 export const zAuthChangePasswordBody = z.object({
     currentPassword: z.string().nullable(),
     newPassword: z.string().nullable()
@@ -2681,7 +2677,6 @@ export const zEvalsQueueBody = z.object({
 });
 
 export const zEvalsQueueItemBody = z.object({
-    assignedTo: z.string().nullable(),
     claimedBy: z.string().nullable(),
     claimedUntil: z.iso.datetime().nullable(),
     completedAt: z.iso.datetime().nullable(),
@@ -5583,17 +5578,6 @@ export const zAddAnnotationQueueItemsPath = z.object({
 
 export const zAddAnnotationQueueItemsResponse = zEvalsAddedTurnsBody;
 
-export const zAssignAnnotationQueueItemBody = zAssignInputBody;
-
-export const zAssignAnnotationQueueItemPath = z.object({
-    projectId: z.string().min(1),
-    environmentId: z.string().min(1),
-    queueId: z.string().min(1),
-    itemId: z.string().min(1)
-});
-
-export const zAssignAnnotationQueueItemResponse = zEvalsQueueItemBody;
-
 export const zCompleteAnnotationQueueItemBody = zCompleteInputBody;
 
 export const zCompleteAnnotationQueueItemPath = z.object({
@@ -5604,33 +5588,6 @@ export const zCompleteAnnotationQueueItemPath = z.object({
 });
 
 export const zCompleteAnnotationQueueItemResponse = zCompletedOutputBody;
-
-export const zReleaseAnnotationQueueItemPath = z.object({
-    projectId: z.string().min(1),
-    environmentId: z.string().min(1),
-    queueId: z.string().min(1),
-    itemId: z.string().min(1)
-});
-
-export const zReleaseAnnotationQueueItemResponse = zEvalsQueueItemBody;
-
-export const zRenewAnnotationQueueItemPath = z.object({
-    projectId: z.string().min(1),
-    environmentId: z.string().min(1),
-    queueId: z.string().min(1),
-    itemId: z.string().min(1)
-});
-
-export const zRenewAnnotationQueueItemResponse = zEvalsQueueItemBody;
-
-export const zSkipAnnotationQueueItemPath = z.object({
-    projectId: z.string().min(1),
-    environmentId: z.string().min(1),
-    queueId: z.string().min(1),
-    itemId: z.string().min(1)
-});
-
-export const zSkipAnnotationQueueItemResponse = zEvalsQueueItemBody;
 
 export const zTakeNextAnnotationQueueItemPath = z.object({
     projectId: z.string().min(1),

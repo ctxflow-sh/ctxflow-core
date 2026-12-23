@@ -30,13 +30,13 @@ const PICKED_MODEL = "picked-model";
 /**
  * A model server that speaks the OpenAI chat completions format. It keeps every request, answers
  * those of the first group of turns of a run (a run judges them in groups of four) and holds the
- * others until the test lets them go.
+ * others until the test lets them go. With `verdictOf` it gives that verdict and holds nothing.
  */
-async function startFakeModel() {
+async function startFakeModel(verdictOf?: (body: string) => object) {
   const requests: string[] = [];
   const held: (() => void)[] = [];
   const firstGroup = new Set<string>();
-  let open = false;
+  let open = verdictOf !== undefined;
   const server = createServer((req, res) => {
     let body = "";
     req.setEncoding("utf8");
@@ -60,9 +60,10 @@ async function startFakeModel() {
       }
       requests.push(body);
       const content = JSON.stringify(
-        body.includes(BAD_QUESTION)
-          ? { reason: "outside the schema", value: "perhaps" }
-          : { reason: VALID_REASON, value: 0.75 },
+        verdictOf?.(body) ??
+          (body.includes(BAD_QUESTION)
+            ? { reason: "outside the schema", value: "perhaps" }
+            : { reason: VALID_REASON, value: 0.75 }),
       );
       const answer = () => {
         res.writeHead(200, { "content-type": "application/json" }).end(
@@ -113,19 +114,24 @@ async function startFakeModel() {
   };
 }
 
-/** One trace per turn: an agent span and, under it, the retrieval that returned its context. */
-function turnTraces() {
+/**
+ * One trace per turn: an agent span and, under it, the retrieval that returned its context. With
+ * `session` the turns are one conversation, in their order.
+ */
+function turnTraces(turns = TURNS, session?: string) {
   const now = BigInt(Date.now() - 60_000) * 1_000_000n;
   const text = (key: string, value: string) => ({
     key,
     value: { stringValue: value },
   });
-  const spans = TURNS.flatMap((turn) => {
+  const spans = turns.flatMap((turn, position) => {
     const traceId = randomBytes(16).toString("hex");
     const rootId = randomBytes(8).toString("hex");
     const times = {
-      startTimeUnixNano: String(now),
-      endTimeUnixNano: String(now + 500_000_000n),
+      startTimeUnixNano: String(now + BigInt(position) * 1_000_000_000n),
+      endTimeUnixNano: String(
+        now + BigInt(position) * 1_000_000_000n + 500_000_000n,
+      ),
     };
     return [
       {
@@ -138,6 +144,7 @@ function turnTraces() {
           text("openinference.span.kind", "AGENT"),
           text("input.value", turn.question),
           text("output.value", turn.answer),
+          ...(session === undefined ? [] : [text("session.id", session)]),
         ],
       },
       {
@@ -305,4 +312,215 @@ test("a person launches a judge, sees the run end and reads the score of a turn"
     model.releaseAll();
     model.close();
   }
+});
+
+/**
+ * A conversation of five answers. `judge` is the verdict the model gives to each (none for the
+ * last, whose verdict is outside the schema); `people`, `api` and `endUser` are what the others
+ * give. People and judge are 0.5 or more apart on the first, third and fourth answer only: on the
+ * second one person is, but not the average of the two.
+ */
+const SCORED = [
+  {
+    judge: 1,
+    people: [{ groundedness: 0.25, like: true }],
+    api: 0.9,
+    endUser: true,
+  },
+  {
+    judge: 0.75,
+    people: [{ groundedness: 0 }, { groundedness: 1 }],
+    endUser: false,
+  },
+  { judge: 1, people: [{ groundedness: 0.5, like: true }], api: 0.5 },
+  { judge: 0.25, people: [{ groundedness: 0.75, like: false }] },
+  { people: [] },
+].map((scores, position) => ({
+  ...scores,
+  question: `Question number ${position + 1} about the store?`,
+  answer: `Answer number ${position + 1}.`,
+  context: `Policy document marked M${position + 1}M.`,
+}));
+
+test("the tab Scores sums up each kind of author and can list only the answers with scores", async ({
+  page,
+  context,
+  seed,
+  baseURL,
+}) => {
+  const server = baseURL ?? "";
+  const tenant = await seed.emptyTenant("score-figures");
+  await seed.signIn(context, tenant);
+  const project = await post<{ id: string }>(page, server, "/projects", {
+    name: "figures",
+  });
+  const get = async <T>(path: string) =>
+    (await (await page.request.get(`/api/v1${path}`)).json()) as T;
+  const projectPath = `/projects/${project.id}`;
+  const environments = await get<{ id: string }[]>(
+    `${projectPath}/environments`,
+  );
+  const environmentPath = `${projectPath}/environments/${environments[0].id}`;
+  const key = await post<{ secret: string }>(
+    page,
+    server,
+    `${environmentPath}/api-keys`,
+    { name: "e2e" },
+  );
+  const body = turnTraces(SCORED, "figures-session");
+  const traceIds = body.resourceSpans[0].scopeSpans[0].spans
+    .filter((span) => span.name === "agent")
+    .map((span) => span.traceId);
+  expect((await postTraces({ baseUrl: server }, key.secret, body)).status).toBe(
+    200,
+  );
+
+  // The judge scores the five answers.
+  const model = await startFakeModel((request) => {
+    const scored = SCORED.find((turn) => request.includes(turn.context));
+    return { reason: VALID_REASON, value: scored?.judge ?? "perhaps" };
+  });
+  try {
+    const connection = await post<{ id: string }>(
+      page,
+      server,
+      `${projectPath}/llm-connections`,
+      {
+        name: "local model",
+        provider: "openai_compatible",
+        baseUrl: model.baseUrl,
+        apiKey: "any-key",
+      },
+    );
+    const evaluators = await get<{ id: string; name: string }[]>(
+      `${projectPath}/evaluators`,
+    );
+    const run = await post<{ id: string }>(
+      page,
+      server,
+      `${environmentPath}/evaluator-runs`,
+      {
+        evaluatorId: evaluators.find((e) => e.name === "groundedness")?.id,
+        connectionId: connection.id,
+        model: PICKED_MODEL,
+        filter: {},
+      },
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await get<{ status: string }>(
+              `${environmentPath}/evaluator-runs/${run.id}`,
+            )
+          ).status,
+        { timeout: 30_000 },
+      )
+      .toBe("completed");
+  } finally {
+    model.close();
+  }
+
+  // The application and the end user send theirs with the ingest key.
+  const sent = SCORED.flatMap((turn, position) => [
+    ...(turn.api === undefined
+      ? []
+      : [
+          {
+            traceId: traceIds[position],
+            field: "groundedness",
+            number: turn.api,
+            source: "api",
+          },
+        ]),
+    ...(turn.endUser === undefined
+      ? []
+      : [
+          {
+            traceId: traceIds[position],
+            field: "rating",
+            like: turn.endUser,
+            source: "end_user",
+          },
+        ]),
+  ]);
+  const accepted = await fetch(`${server}/v1/scores`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${key.secret}`,
+    },
+    body: JSON.stringify({ scores: sent }),
+  });
+  expect(await accepted.json()).toEqual({ accepted: sent.length, errors: [] });
+
+  // Two people annotate.
+  for (const [person, name] of ["first", "second"].entries()) {
+    await context.clearCookies();
+    await seed.signIn(
+      context,
+      tenant,
+      `${name}-${tenant.tenantId}@example.test`,
+      "member",
+    );
+    for (const [position, turn] of SCORED.entries()) {
+      const given = turn.people[person];
+      if (given === undefined) continue;
+      await post(page, server, `${environmentPath}/scores`, {
+        traceId: traceIds[position],
+        scores: [
+          { field: "groundedness", number: given.groundedness },
+          ...("like" in given ? [{ field: "rating", like: given.like }] : []),
+        ],
+      });
+    }
+  }
+
+  await page.goto(`${environmentPath}/conversations`);
+  await page.getByTestId("conversation-link").click();
+  await page.getByTestId("conversation-tab-scores").click();
+
+  const row = (field: string) =>
+    page.locator(`[data-testid="scores-summary-row"][data-field="${field}"]`);
+  const cell = (field: string, source: string) =>
+    row(field).locator(
+      `[data-testid="scores-summary-cell"][data-source="${source}"]`,
+    );
+  await expect(page.getByTestId("scores-answered")).toContainText(
+    "4 of 5 answers have a score",
+  );
+  // People: (0.25 + 0 + 1 + 0.5 + 0.75) / 5. Judge: (1 + 0.75 + 1 + 0.25) / 4.
+  await expect(cell("groundedness", "human")).toHaveText(
+    /^\s*0\.50\s*4 answers\s*$/,
+  );
+  await expect(cell("groundedness", "judge")).toHaveText(
+    /^\s*0\.75\s*4 answers\s*$/,
+  );
+  await expect(cell("groundedness", "api")).toHaveText(
+    /^\s*0\.70\s*2 answers\s*$/,
+  );
+  await expect(cell("groundedness", "end_user")).toHaveText(/^\s*None\s*$/);
+  await expect(row("groundedness")).toContainText(
+    "People and judge differ on 3 answers",
+  );
+  await expect(cell("rating", "human")).toHaveText(
+    /^\s*2 likes, 1 dislike\s*3 answers\s*$/,
+  );
+  await expect(cell("rating", "end_user")).toHaveText(
+    /^\s*1 like, 1 dislike\s*2 answers\s*$/,
+  );
+  await expect(cell("rating", "judge")).toHaveText(/^\s*None\s*$/);
+  await expect(cell("rating", "api")).toHaveText(/^\s*None\s*$/);
+  await expect(row("rating")).not.toContainText("differ");
+
+  // Every answer is listed; with "Only answers with scores", the one with none leaves.
+  const answers = page.getByTestId("scores-answer");
+  const unscored = answers.and(page.locator(`[data-turn^="${traceIds[4]}-"]`));
+  await expect(answers).toHaveCount(5);
+  await expect(unscored).toHaveCount(1);
+  await page.getByTestId("scores-only").click();
+  await expect(answers).toHaveCount(4);
+  await expect(unscored).toHaveCount(0);
+  await page.getByTestId("scores-only").click();
+  await expect(answers).toHaveCount(5);
 });
