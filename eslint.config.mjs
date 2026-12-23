@@ -1,4 +1,5 @@
 // @ts-check
+import enterpriseHeader from "./eslint-rules/enterprise-header.mjs";
 import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
 import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
@@ -175,5 +176,11 @@ export default defineConfig(
       "import-x/no-mutable-exports": "error",
       "import-x/no-named-default": "error",
     },
+  },
+  {
+    // The enterprise code (ee/LICENSE) carries its own license header, and nothing else does (see eslint-rules).
+    files: ["**/*.{ts,mts,cts,vue}"],
+    plugins: { ctxflow: enterpriseHeader },
+    rules: { "ctxflow/enterprise-header": "error" },
   },
 );

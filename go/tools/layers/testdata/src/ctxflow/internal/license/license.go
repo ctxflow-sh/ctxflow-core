@@ -1,0 +1,19 @@
+// Package license is the stub of the license package.
+package license
+
+import "ctxflow/internal/platform/api"
+
+// Entitlements is what a request may use.
+type Entitlements struct{ Features []string }
+
+// HasFeature is true when the feature is on.
+func (e Entitlements) HasFeature(name string) bool { return false }
+
+// Service is the stub of the license service.
+type Service struct{}
+
+// Entitlements reads the entitlements of an organization.
+func (s *Service) Entitlements(tenant string) Entitlements { return Entitlements{} }
+
+// FeatureRoute is the wrapper that enterprise code registers its paid routes with.
+func FeatureRoute(a *api.API, feature, path string) {}

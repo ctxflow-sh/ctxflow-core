@@ -140,10 +140,12 @@ func relOf(pkgPath string) string {
 }
 
 type checker struct {
-	pass  *analysis.Pass
-	rel   string // path of the package inside the module
-	role  role
-	calls map[ast.Expr]*ast.CallExpr // callee expression -> call, to tell a call from a method value
+	pass *analysis.Pass
+	rel  string // path of the package inside the module
+	role role
+	// enterprise is true for a file under ee/LICENSE: *.ee.go or a package under an ee/ directory.
+	enterprise bool
+	calls      map[ast.Expr]*ast.CallExpr // callee expression -> call, to tell a call from a method value
 }
 
 func run(pass *analysis.Pass) (any, error) {
@@ -153,7 +155,7 @@ func run(pass *analysis.Pass) (any, error) {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		c := &checker{pass: pass, rel: rel, role: roleOf(name), calls: map[ast.Expr]*ast.CallExpr{}}
+		c := &checker{pass: pass, rel: rel, role: roleOf(name), enterprise: isEnterprise(rel, name), calls: map[ast.Expr]*ast.CallExpr{}}
 		c.checkGenerated(f)
 		c.checkLicense(f, name)
 		c.checkImports(f)
@@ -188,7 +190,7 @@ const enterpriseSPDX = "SPDX-License-Identifier: LicenseRef-ctxflow-SUL"
 // the content under any ee/ directory and the files whose name contains ".ee."; every such file must say so in its
 // header, and the header is not allowed anywhere else (that code would be under the Elastic License instead).
 func (c *checker) checkLicense(f *ast.File, filename string) {
-	enterprisePath := strings.Contains(path.Base(filename), ".ee.") || hasSegment(c.rel, "ee")
+	enterprisePath := c.enterprise
 	header := false
 	for _, g := range f.Comments {
 		if g.Pos() >= f.Package {
@@ -204,6 +206,12 @@ func (c *checker) checkLicense(f *ast.File, filename string) {
 	case header && !enterprisePath:
 		c.reportf(f.Package, "the enterprise header %q is only allowed in *.ee.go files or under an ee/ directory", enterpriseSPDX)
 	}
+}
+
+// isEnterprise is true for a file the root LICENSE puts under ee/LICENSE: its name contains ".ee." or its package is
+// under an ee/ directory.
+func isEnterprise(rel, filename string) bool {
+	return strings.Contains(path.Base(filename), ".ee.") || hasSegment(rel, "ee")
 }
 
 // hasSegment reports whether the slash-separated path p has seg as one of its elements.
@@ -310,6 +318,9 @@ func (c *checker) checkBody(f *ast.File) {
 		switch n := n.(type) {
 		case *ast.Ident:
 			if obj := info.Uses[n]; obj != nil {
+				if c.enterprise {
+					c.checkEnterpriseUse(n, obj)
+				}
 				c.checkUse(n, obj)
 			}
 		case *ast.CallExpr:
@@ -613,4 +624,40 @@ func (c *checker) checkEmbed(st *ast.StructType) {
 			c.reportf(field.Pos(), "a struct may not embed the jet type %s: it can override Sql() and bypass the sealed statement", named.Obj().Name())
 		}
 	}
+}
+
+const (
+	jobsRel    = "internal/platform/jobs"
+	runsRel    = "internal/platform/runs"
+	licenseRel = "internal/license"
+)
+
+// routeRegistrars are the identifiers of platform/api that mount a route or an operation.
+var routeRegistrars = setOf("Register", "RegisterWire", "Raw")
+
+// entitlementReads are the identifiers of the license package that read what an organization may use. Enterprise
+// code never reads them: the checks live in the core and wrap the enterprise code (license.FeatureRoute).
+var entitlementReads = setOf("Entitlements", "HasFeature", "Limits", "OrgLimit", "CheckLimit", "CapToLimit", "CheckCeiling")
+
+// checkEnterpriseUse reports what enterprise code may not do: paid code never decides its own license. It registers
+// routes only through the wrapper of the license package, registers no job directly, and reads no entitlement.
+func (c *checker) checkEnterpriseUse(id *ast.Ident, obj types.Object) {
+	pkg, name := pkgPath(obj), obj.Name()
+	fn, isFunc := obj.(*types.Func)
+	switch {
+	case pkg == modPath(apiRel) && isFunc && routeRegistrars[name]:
+		c.reportf(id.Pos(), "enterprise code registers routes only through license.FeatureRoute or license.FeatureOperation, not api.%s", name)
+	case (pkg == modPath(jobsRel) || pkg == modPath(runsRel)) && isFunc && strings.HasPrefix(name, "Register"):
+		c.reportf(id.Pos(), "enterprise code does not register jobs directly (%s): no wrapper exists yet that checks the license first", name)
+	case pkg == modPath(licenseRel) && isFunc && entitlementReads[name],
+		isFunc && name == "Entitlements" && fn.Type().(*types.Signature).Recv() != nil,
+		pkg == modPath(licenseRel) && isEntitlementField(obj):
+		c.reportf(id.Pos(), "enterprise code does not read entitlements (%s): the license check lives in the core, around the enterprise code", name)
+	}
+}
+
+// isEntitlementField is true for a field of a license type (Entitlements.Features, Entitlements.Limits, ...).
+func isEntitlementField(obj types.Object) bool {
+	v, ok := obj.(*types.Var)
+	return ok && v.IsField()
 }
