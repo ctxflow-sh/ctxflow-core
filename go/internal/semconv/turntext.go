@@ -143,6 +143,8 @@ var eventTexts = []EventText{
 	// Tool calls of a message carry function arguments: gated like a content, shown as no role.
 	{"gen_ai.assistant.message", "tool_calls", "gen_ai.assistant.message.tool_calls", "", ""},
 	{"gen_ai.choice", "tool_calls", "gen_ai.choice.tool_calls", "", ""},
+	// The result of a tool a choice event carries (Strands).
+	{"gen_ai.choice", "tool.result", "gen_ai.choice.tool.result", "", ""},
 	{"gen_ai.client.inference.operation.details", "gen_ai.output.messages", "gen_ai.output.messages", TextOutput, ""},
 }
 
