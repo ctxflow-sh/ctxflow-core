@@ -129,7 +129,9 @@ type EstimateBody struct {
 	Examined int               `json:"examined"`
 	MaxTurns int               `json:"maxTurns"`
 	Skipped  []ReasonCountBody `json:"skipped" nullable:"false"`
-	// InputTokens is approximate: a quarter of the bytes of the prompts.
+	// InputTokens is approximate: a quarter of the bytes of the whole requests, the schema of the answer included, as sent
+	// to an OpenAI-compatible server (the other providers get a little less). Second calls, such as the repeat after an
+	// answer that does not match, are not counted.
 	InputTokens int64 `json:"inputTokens"`
 	// Partial is true when the window holds more than one request reads: matching and turns count its newest turns only.
 	Partial bool `json:"partial"`
@@ -147,9 +149,11 @@ type PreviewRequestBody struct {
 // PreviewBody is the prompt of a turn as a model would get it.
 type PreviewBody struct {
 	// Prompt is null when the turn would be skipped.
-	Prompt      *string `json:"prompt" nullable:"true"`
-	SkipReason  *string `json:"skipReason" nullable:"true"`
-	InputTokens int64   `json:"inputTokens"`
+	Prompt     *string `json:"prompt" nullable:"true"`
+	SkipReason *string `json:"skipReason" nullable:"true"`
+	// InputTokens is approximate: a quarter of the bytes of the whole request, the schema of the answer included, as sent
+	// to an OpenAI-compatible server (the other providers get a little less). Second calls are not counted.
+	InputTokens int64 `json:"inputTokens"`
 }
 
 // NewRunBody launches a run.
@@ -158,6 +162,20 @@ type NewRunBody struct {
 	ConnectionID string        `json:"connectionId" minLength:"1"`
 	Model        string        `json:"model" minLength:"1" maxLength:"200"`
 	Filter       RunFilterBody `json:"filter"`
+	// ExpectedEvaluatorVersion is the prompt version the caller saw, null for the built-in prompt. Another one in use
+	// answers 409 and creates no run. Absent: not checked.
+	ExpectedEvaluatorVersion api.Maybe[int] `json:"expectedEvaluatorVersion,omitempty"`
+	// ExpectedBaseURL is the `baseUrl` of the connection as the caller saw it. Another one answers 409 and creates no run.
+	// Absent: not checked.
+	ExpectedBaseURL *string `json:"expectedBaseUrl,omitempty" maxLength:"2048"`
+}
+
+func (b NewRunBody) expected() Expected {
+	out := Expected{BaseURL: b.ExpectedBaseURL}
+	if b.ExpectedEvaluatorVersion.Set {
+		out.Version = &b.ExpectedEvaluatorVersion.Value
+	}
+	return out
 }
 
 // RunFilterView is the filter a run was launched with.
@@ -402,12 +420,15 @@ func registerRuns(a *api.API, j *Judge) {
 	launch := evaluatorOperation("createEvaluatorRun", http.MethodPost, runsPath, "Launch a run",
 		"Judges the newest turns of the filter with the key of the connection, in the background. The turns are fixed now. "+
 			"Runs of an environment go one after another. 409 `CONFLICT` when the project stores no text; 409 `LIMIT_EXCEEDED` "+
-			"for a `limit` above `eval_run_turns.max`.", apierr.NotFound, apierr.Conflict, apierr.LimitExceeded)
+			"for a `limit` above `eval_run_turns.max`; 409 `CONFLICT` when the prompt version or the address of the connection "+
+			"is not the expected one. A run keeps its prompt version. It does not keep the address: the turns not yet sent go "+
+			"to the address the connection has when they are sent.", apierr.NotFound, apierr.Conflict, apierr.LimitExceeded)
 	launch.SuccessStatus = http.StatusCreated
 	api.Register(a, launch, guard.Can(evaluatorRes, "run"), func(ctx context.Context, t guard.Tenant, in *newRunInput) (*runOutput, error) {
 		b := in.Body
 		return answerRun(j.Launch(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, NewRun{
 			EvaluatorID: b.EvaluatorID, ConnectionID: b.ConnectionID, Model: b.Model, Filter: b.Filter.filter(),
+			Expected: b.expected(),
 		}))
 	})
 	api.Register(a, evaluatorOperation("cancelEvaluatorRun", http.MethodPost, runsPath+"/{runId}/cancel", "Stop a run",

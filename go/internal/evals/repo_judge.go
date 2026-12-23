@@ -155,3 +155,11 @@ func countTurns(ctx context.Context, tx db.TenantTx, env db.Environment, f RunFi
 func failUnansweredRun(ctx context.Context, tx db.TenantTx, runID string) error {
 	return db.Wrap(judgeQueries(tx).FailUnanswered(ctx, runID), "fail unanswered run")
 }
+
+// lockedBaseURL is the address of a connection, which cannot change until the transaction ends.
+func lockedBaseURL(ctx context.Context, tx db.TenantTx, env db.Environment, connectionID string) (string, error) {
+	url, err := judgeQueries(tx).ShareConnectionURL(ctx, ShareConnectionURLParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, ID: connectionID,
+	})
+	return url, db.Wrap(err, "read connection address")
+}

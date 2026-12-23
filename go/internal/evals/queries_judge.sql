@@ -57,6 +57,10 @@ ORDER BY version DESC;
 -- name: ConnectionExists :one
 SELECT EXISTS (SELECT 1 FROM llm_connection WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id);
 
+-- name: ShareConnectionURL :one
+-- The address of a connection, locked against changes.
+SELECT base_url FROM llm_connection WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id FOR SHARE;
+
 -- name: TurnCandidates :many
 -- One batch of the spans with agent, model or tool activity that started in the window, newest first, after a position.
 -- The caller keeps the first distinct traces and stops when it has enough (index span_activity_started_idx).

@@ -2417,6 +2417,8 @@ export type EvalsNewQueueBody = {
 export type EvalsNewRunBody = {
     connectionId: string;
     evaluatorId: string;
+    expectedBaseUrl?: string;
+    expectedEvaluatorVersion?: number | null;
     filter: EvalsRunFilterBody;
     model: string;
 };

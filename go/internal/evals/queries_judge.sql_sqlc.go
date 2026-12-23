@@ -921,6 +921,24 @@ func (q *Queries) SetEvaluatorVersion(ctx context.Context, arg SetEvaluatorVersi
 	return err
 }
 
+const shareConnectionURL = `-- name: ShareConnectionURL :one
+SELECT base_url FROM llm_connection WHERE tenant_id = $1 AND project_id = $2 AND id = $3 FOR SHARE
+`
+
+type ShareConnectionURLParams struct {
+	TenantID  string
+	ProjectID string
+	ID        string
+}
+
+// The address of a connection, locked against changes.
+func (q *Queries) ShareConnectionURL(ctx context.Context, arg ShareConnectionURLParams) (string, error) {
+	row := q.db.QueryRow(ctx, shareConnectionURL, arg.TenantID, arg.ProjectID, arg.ID)
+	var base_url string
+	err := row.Scan(&base_url)
+	return base_url, err
+}
+
 const storeItem = `-- name: StoreItem :exec
 UPDATE evaluator_run_item
 SET status = $1, reason = $2, claimed_until = NULL, attempts = attempts - $3,
