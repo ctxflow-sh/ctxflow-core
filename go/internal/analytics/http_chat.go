@@ -26,6 +26,23 @@ type ChatBody struct {
 
 type chatOutput struct{ Body ChatBody }
 
+type conversationScoresInput struct {
+	EnvironmentPath
+	ConversationRef string `query:"conversationRef" minLength:"1" maxLength:"128"`
+	TurnRef         string `query:"turnRef" minLength:"1" maxLength:"128" doc:"A turn: its conversation, or the turn alone when it has none."`
+	ScoredOnly      bool   `query:"scoredOnly" doc:"List only the answers with a score. Accepts true or false."`
+	Limit           int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
+	Cursor          string `query:"cursor" minLength:"1" maxLength:"232" doc:"The nextCursor of the previous page."`
+}
+
+// ConversationScoresBody is the scores of a conversation on the wire.
+type ConversationScoresBody struct {
+	ConversationScores
+	Agent api.Nullable[AgentRef] `json:"agent"`
+}
+
+type conversationScoresOutput struct{ Body ConversationScoresBody }
+
 func registerChat(a *api.API, svc *Service) {
 	registerRead(a, conversationsTag, "getChat", "chat", "A conversation as a chat",
 		"The turns of a conversation, oldest first, each with its question, answer and thinking as plain text, its tool calls, "+
@@ -39,5 +56,16 @@ func registerChat(a *api.API, svc *Service) {
 				OwnScores: in.OwnScores,
 			})
 			return &chatOutput{Body: ChatBody{Chat: out, Agent: nullableOf(out.Agent)}}, err
+		})
+	registerRead(a, conversationsTag, "getConversationScores", "chat/scores", "The scores of the answers of a conversation",
+		"Over every answer of the conversation: how many have a current score and, per field and source, the figures. Then "+
+			"one page of the answers, oldest first, each with the start of its question and its current scores; the texts are "+
+			"untrusted content. Only scores of a whole answer count, none of a span or an item; the scores of the conversation "+
+			"itself are in `listScores`. Give exactly one of `conversationRef` or `turnRef`.", false,
+		func(ctx context.Context, t guard.Tenant, in *conversationScoresInput) (*conversationScoresOutput, error) {
+			out, err := svc.ReadConversationScores(ctx, tenant.From(t), in.EnvironmentID, ConversationScoresQuery{
+				ConversationRef: in.ConversationRef, TurnRef: in.TurnRef, ScoredOnly: in.ScoredOnly, Limit: in.Limit, Cursor: in.Cursor,
+			})
+			return &conversationScoresOutput{Body: ConversationScoresBody{ConversationScores: out, Agent: nullableOf(out.Agent)}}, err
 		})
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** The row above a conversation: the way back, its Chat and Detail tabs and "Send to queue". */
+/** The row above a conversation: the way back, its Chat, Detail and Scores tabs and "Send to queue". */
 import { ChevronLeft } from "@lucide/vue";
 import { useMediaQuery } from "@vueuse/core";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
@@ -12,7 +12,7 @@ import type { ChatAbout } from "@/lib/chat-links";
 import type { TurnSelection } from "@/lib/queues";
 
 defineProps<{
-  current: "chat" | "detail";
+  current: "chat" | "detail" | "scores";
   chatTo: RouteLocationRaw;
   detailTo: RouteLocationRaw;
   /** What "Send to queue" adds; null while it is not known. */
@@ -44,6 +44,11 @@ const inRow = useMediaQuery("(min-width: 768px)");
           :tabs="[
             { id: 'chat', label: 'Chat', to: chatTo },
             { id: 'detail', label: 'Detail', to: detailTo },
+            {
+              id: 'scores',
+              label: 'Scores',
+              to: { query: { view: 'scores' } },
+            },
           ]"
           :current="current"
           label="Conversation views"

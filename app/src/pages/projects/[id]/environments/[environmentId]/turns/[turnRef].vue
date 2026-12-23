@@ -1,14 +1,16 @@
 <script setup lang="ts">
 /**
  * A turn by its ref. A turn of a conversation redirects to the conversation: to its Detail tab on that turn,
- * or to its Chat tab on that answer for `?view=chat` and links to the scores. A turn with no conversation (a
- * pipeline step's agent run, a lone call) keeps this URL, with the same two tabs.
+ * to its Chat tab on that answer for `?view=chat` and links to the scores, or to its Scores tab for
+ * `?view=scores`. A turn with no conversation (a pipeline step's agent run, a lone call) keeps this URL, with
+ * the same three tabs.
  */
 import EdgePage from "@/components/app/EdgePage.vue";
 import { computed, watch } from "vue";
 import { useRoute, useRouter, type LocationQueryRaw } from "vue-router";
 import ChatBar from "@/components/chat/ChatBar.vue";
 import ChatScreen from "@/components/chat/ChatScreen.vue";
+import ConversationScores from "@/components/scores/ConversationScores.vue";
 import QueryState from "@/components/app/QueryState.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import TurnBlocks from "@/components/views/TurnBlocks.vue";
@@ -30,12 +32,13 @@ const turnRef = String(route.params.turnRef);
 const chat = computed(
   () => route.query.view === "chat" || route.query.panel === "scores",
 );
+const scores = computed(() => route.query.view === "scores");
 // The chat does not read the turn: that read brings the scores of everyone, the chat only the person's.
 const {
   data: detail,
   error,
   isPending,
-} = useTurnDetail(() => (chat.value ? null : turnRef));
+} = useTurnDetail(() => (chat.value || scores.value ? null : turnRef));
 const failure = pageFailure(view, error);
 
 /** The query of the new URL: the old `?chain=` link opens the lineage panel on that item. */
@@ -47,6 +50,7 @@ function redirectQuery(): LocationQueryRaw {
     ),
   );
   if (chat.value) return { ...rest, answer: turnRef };
+  if (scores.value) return { ...rest, view: "scores" };
   return {
     ...rest,
     ...(panel === undefined ? {} : { panel }),
@@ -67,8 +71,16 @@ watch(conversationRef, redirect, { immediate: true });
 </script>
 
 <template>
+  <ConversationScores
+    v-if="scores"
+    :source="{ turnRef }"
+    :chat-to="{ query: { view: 'chat' } }"
+    :detail-to="{ query: {} }"
+    :answer-to="() => ({ query: { view: 'chat' } })"
+    @elsewhere="redirect"
+  />
   <ChatScreen
-    v-if="chat"
+    v-else-if="chat"
     :source="{ turnRef }"
     :start-turn="turnRef"
     :chat-to="{ query: { view: 'chat' } }"

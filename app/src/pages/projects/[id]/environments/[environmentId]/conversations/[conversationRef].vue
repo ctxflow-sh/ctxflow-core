@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /**
  * A conversation: the Chat tab (the address alone, or `?answer=<turnRef>` to open on a turn) and the Detail
- * tab (`?view=detail`). A link to a turn (`?turn=`, with or without a panel) opens Detail.
+ * tab (`?view=detail`) and the Scores tab (`?view=scores`). A link to a turn (`?turn=`, with or without a panel) opens Detail.
  */
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import ChatScreen from "@/components/chat/ChatScreen.vue";
+import ConversationScores from "@/components/scores/ConversationScores.vue";
 import ConversationDetail from "@/components/views/ConversationDetail.vue";
 import { provideAnnotationDrafts } from "@/composables/useAnnotationDrafts";
 import { useLeaveWarning } from "@/composables/useLeaveWarning";
@@ -40,6 +41,15 @@ const detailTo = (turnRef: string | null) => ({
 
 <template>
   <ConversationDetail v-if="shown.tab === 'detail'" :key="conversationRef" />
+  <ConversationScores
+    v-else-if="shown.tab === 'scores'"
+    :key="`scores-${conversationRef}`"
+    :source="{ conversationRef }"
+    :chat-to="{ query: {} }"
+    :detail-to="detailTo(null)"
+    :answer-to="(turnRef: string) => ({ query: { answer: turnRef } })"
+    @elsewhere="router.replace({ query: {} })"
+  />
   <ChatScreen
     v-else
     :key="conversationRef"
