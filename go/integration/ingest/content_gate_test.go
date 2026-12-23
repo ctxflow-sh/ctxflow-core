@@ -5,6 +5,7 @@ package ingest
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -275,5 +276,74 @@ func (f *ingestSuite) caseVariants(t *testing.T) {
 			harness.Equal(t, "spans with an end user", harness.One[int](t,
 				`select count(*)::int from span where environment_id = $1 and end_user_ref is not null`, tenant.EnvironmentID), 0)
 		})
+	}
+}
+
+// identifierKeys are the two exact identifier keys of the exception.
+var identifierKeys = []string{"ai.telemetry.metadata.userId", traceloopUserKey}
+
+// resourceIdentifiers sends each identifier key in a resource. The exception is for the span's own attributes only, so
+// the resource is rejected as any content key in a resource is (400 invalid argument, "carries content"), and nothing
+// is written.
+func (f *ingestSuite) resourceIdentifiers(t *testing.T) {
+	pattern := regexp.MustCompile(`^attribute .+ carries content and is not accepted$`)
+	for _, key := range identifierKeys {
+		t.Run(key, func(t *testing.T) {
+			tenant, _ := f.tenantWithText(t, "gate-resource-"+strings.ReplaceAll(key, ".", "-"), true)
+			before := harness.SnapshotTenant(t, tenant.TenantID)
+			body := harness.ExportRequest(harness.ExportOptions{
+				Resource: []harness.KeyValue{str(key, valueOf(key))},
+				Spans:    []harness.OTLPSpan{ingSpan("eeeeeeeeeeeeee08", "work")},
+			})
+			r := harness.PostTraces(t, f.s, tenant.Secret, body)
+			harness.Equal(t, "status", r.Status, http.StatusBadRequest)
+			status := harness.DecodeRPCStatus(t, r, harness.WireJSON)
+			if !pattern.MatchString(status.Message) {
+				t.Errorf("message %q does not match %s", status.Message, pattern)
+			}
+			harness.Equal(t, "ledger rows", len(harness.Events(t, tenant)), 0)
+			harness.AssertUnchanged(t, tenant.TenantID, before)
+		})
+	}
+}
+
+// eventIdentifiers sends each identifier key as an attribute of a span event. The exception is for the span's own
+// attributes only: the key does not reach the ledger; with store text it is in the text store (event location), without
+// it nothing is stored.
+func (f *ingestSuite) eventIdentifiers(t *testing.T) {
+	const spanID = "eeeeeeeeeeeeee09"
+	event := map[string]any{"timeUnixNano": "1700000000500000000", "name": "note", "attributes": attrsFor(identifierKeys)}
+	body := harness.ExportRequest(harness.ExportOptions{Spans: []harness.OTLPSpan{
+		harness.WireSpan(harness.WireSpanOptions{SpanID: spanID, Name: "work", Events: []any{event}}),
+	}})
+	for _, storeText := range []bool{false, true} {
+		t.Run(fmt.Sprintf("store text %t", storeText), func(t *testing.T) {
+			tenant, cookie := f.tenantWithText(t, fmt.Sprintf("gate-event-%t", storeText), storeText)
+			harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
+
+			assertAbsent(t, "the ledger payloads", payloadsText(harness.Events(t, tenant)), valuesOfKeys(identifierKeys)...)
+			f.assertSpanAttrs(t, cookie, tenant, spanID, nil, identifierKeys, nil)
+			assertEventText(t, tenant, storeText, identifierKeys)
+			harness.Equal(t, "spans with an end user", harness.One[int](t,
+				`select count(*)::int from span where environment_id = $1 and end_user_ref is not null`, tenant.EnvironmentID), 0)
+		})
+	}
+}
+
+// assertEventText checks the text store of the span events: each key holds valueOf(key) when the project stores text, and
+// is not there otherwise.
+func assertEventText(t *testing.T, tenant harness.Tenant, storeText bool, keys []string) {
+	t.Helper()
+	stored := map[string]string{}
+	for _, x := range textRows(t, tenant) {
+		if x.Location == "event" {
+			stored[x.Key] = harness.Deref(t, x.Value, "the text of "+x.Key)
+		}
+	}
+	for _, key := range keys {
+		got, ok := stored[key]
+		if ok != storeText || (storeText && !strings.Contains(got, valueOf(key))) {
+			t.Errorf("event text, key %q: stored %t, value %q; want stored %t", key, ok, got, storeText)
+		}
 	}
 }

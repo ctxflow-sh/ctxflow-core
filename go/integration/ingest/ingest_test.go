@@ -44,6 +44,8 @@ func TestIngest(t *testing.T) {
 		t.Run("keeps the ai.telemetry.metadata. identifier keys on the ledger span and gates any other key under it", f.userMetadata)
 		t.Run("keeps the exact traceloop user_id and session_id keys in the ledger, maps them and gates the other association properties", f.identifierException)
 		t.Run("gates case variants of the identifier keys and the nested form of ai.telemetry.metadata.userId", f.caseVariants)
+		t.Run("rejects the identifier keys in a resource as any content key", f.resourceIdentifiers)
+		t.Run("gates the identifier keys in a span event attribute: text store with text on, dropped with text off", f.eventIdentifiers)
 	})
 	t.Run("POST /v1/traces: duplicate span", func(t *testing.T) {
 		t.Run("appends the span again, keeps both copies, reads the latest, counts both", f.duplicateSpan)
