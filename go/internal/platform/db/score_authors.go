@@ -45,3 +45,29 @@ func HiddenScoreAuthors(ctx context.Context, tx TenantTx, tenantID, projectID st
 	}
 	return append(HiddenAuthors{}, authors...), nil
 }
+
+// The conversations of an environment that a pending erasure hides: of the ones the requests recorded as scored, those
+// with no span that shows. Only a request leaves a scored conversation in that state: retention deletes its scores with
+// its last spans.
+const hiddenConversationsSQL = `select distinct c.ref
+from end_user_erasure x cross join lateral jsonb_to_recordset(x.counts -> 'conversations') as c(environment_id text, ref text)
+where x.tenant_id = $1 and x.project_id = $2 and x.status = 'pending' and c.environment_id = $3
+  and not exists (
+      select 1 from span s
+      where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3 and s.conversation_ref = c.ref
+        and not exists (select 1 from end_user_erasure_trace h
+                        where h.tenant_id = $1 and h.project_id = $2 and h.environment_id = $3 and h.trace_id = s.trace_id))`
+
+// HiddenScoreConversations reads the refs of the hidden conversations of the environment. It is never nil, so that it
+// can go to a query as an array. The transaction is in the project.
+func HiddenScoreConversations(ctx context.Context, tx TenantTx, tenantID, projectID, environmentID string) ([]string, error) {
+	rows, err := Q(tx).Query(ctx, hiddenConversationsSQL, tenantID, projectID, environmentID)
+	if err != nil {
+		return nil, fmt.Errorf("db: hidden conversations: %w", err)
+	}
+	refs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("db: hidden conversations: %w", err)
+	}
+	return append([]string{}, refs...), nil
+}

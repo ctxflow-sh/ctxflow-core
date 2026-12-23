@@ -138,6 +138,8 @@ type environmentRead struct {
 	fields   fieldIndex
 	// hiddenAuthors are the end users whose own scores are not shown.
 	hiddenAuthors []string
+	// hiddenConversations are the conversations whose scores are not shown.
+	hiddenConversations []string
 }
 
 // read runs fn in a read of one environment.
@@ -157,7 +159,13 @@ func (s *Service) read(ctx context.Context, c tenant.Context, projectID, environ
 		if err != nil {
 			return err
 		}
-		return fn(ctx, environmentRead{tx: tx, env: env, settings: settings, fields: fields, hiddenAuthors: authors})
+		conversations, err := hiddenConversations(ctx, tx, env)
+		if err != nil {
+			return err
+		}
+		return fn(ctx, environmentRead{
+			tx: tx, env: env, settings: settings, fields: fields, hiddenAuthors: authors, hiddenConversations: conversations,
+		})
 	})
 }
 
@@ -225,41 +233,41 @@ func (s *Service) describeTraces(ctx context.Context, r environmentRead, scores 
 // readKeys reads the keys of one row more than the page, newest first. Scores created before the ledger retention of
 // the environment are not read.
 func readKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRead) ([]pageKey, error) {
-	if q.ConversationRef != "" {
-		return readConversationKeys(ctx, r, q, page)
+	if q.oneTarget() {
+		return readTargetKeys(ctx, r, q, page)
 	}
-	if q.TraceID == "" {
-		return currentScoreKeys(ctx, r.tx, ListCurrentScoreKeysParams{
-			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: r.env.RaiseToFloor(page.From),
-			BeforeAt: page.beforeAt, BeforeID: page.beforeID, ConfigID: ptrx.NilIfZero(q.FieldID),
-			Source: ptrx.NilIfZero(q.Source), Author: ptrx.NilIfZero(q.Author), MinValue: q.MinValue, MaxValue: q.MaxValue,
-			PageLimit: wire.Int32(q.Limit + 1), HiddenAuthors: r.hiddenAuthors, ReceivedFrom: r.env.ReceivedFrom(),
-		})
-	}
-	hidden, err := hiddenTraces(ctx, r.tx, r.env, []string{q.TraceID})
-	if err != nil || len(hidden) > 0 {
-		return nil, err
-	}
-	p := ListTraceScoreKeysParams{TraceID: q.TraceID, History: q.IncludeHistory, PageLimit: wire.Int32(q.Limit + 1)}
-	p.TenantID, p.ProjectID, p.EnvironmentID = r.env.TenantID, r.env.ProjectID, r.env.EnvironmentID
-	p.FromTime, p.BeforeAt, p.BeforeID = r.env.RaiseToFloor(page.From), page.beforeAt, page.beforeID
-	p.ConfigID, p.Source, p.Author = ptrx.NilIfZero(q.FieldID), ptrx.NilIfZero(q.Source), ptrx.NilIfZero(q.Author)
-	p.MinValue, p.MaxValue, p.HiddenAuthors = q.MinValue, q.MaxValue, r.hiddenAuthors
-	return traceScoreKeys(ctx, r.tx, p)
+	return currentScoreKeys(ctx, r.tx, ListCurrentScoreKeysParams{
+		TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: r.env.RaiseToFloor(page.From),
+		BeforeAt: page.beforeAt, BeforeID: page.beforeID, ConfigID: ptrx.NilIfZero(q.FieldID),
+		Source: ptrx.NilIfZero(q.Source), Author: ptrx.NilIfZero(q.Author), MinValue: q.MinValue, MaxValue: q.MaxValue,
+		PageLimit: wire.Int32(q.Limit + 1), HiddenAuthors: r.hiddenAuthors, HiddenConversations: r.hiddenConversations,
+	})
 }
 
-// readConversationKeys is readKeys for one conversation: its scores stay while it has a turn, however old they are.
-func readConversationKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRead) ([]pageKey, error) {
-	visible, err := visibleRefs(ctx, r.tx, r.env, []string{q.ConversationRef})
-	if err != nil || len(visible) == 0 {
-		return nil, err
+// readTargetKeys is readKeys for one trace or one conversation. The scores of a trace are read from the retention floor;
+// those of a conversation stay while it has a turn, however old they are.
+func readTargetKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRead) ([]pageKey, error) {
+	from := r.env.RaiseToFloor(page.From)
+	if q.ConversationRef != "" {
+		visible, err := visibleRefs(ctx, r.tx, r.env, []string{q.ConversationRef})
+		if err != nil || len(visible) == 0 {
+			return nil, err
+		}
+		from = page.From
+	} else {
+		hidden, err := hiddenTraces(ctx, r.tx, r.env, []string{q.TraceID})
+		if err != nil || len(hidden) > 0 {
+			return nil, err
+		}
 	}
-	p := ListConversationScoreKeysParams{ConversationRef: q.ConversationRef, History: q.IncludeHistory, PageLimit: wire.Int32(q.Limit + 1)}
+	p := ListTargetScoreKeysParams{
+		TraceID: q.TraceID, ConversationRef: q.ConversationRef, History: q.IncludeHistory, PageLimit: wire.Int32(q.Limit + 1),
+	}
 	p.TenantID, p.ProjectID, p.EnvironmentID = r.env.TenantID, r.env.ProjectID, r.env.EnvironmentID
-	p.FromTime, p.BeforeAt, p.BeforeID = page.From, page.beforeAt, page.beforeID
+	p.FromTime, p.BeforeAt, p.BeforeID = from, page.beforeAt, page.beforeID
 	p.ConfigID, p.Source, p.Author = ptrx.NilIfZero(q.FieldID), ptrx.NilIfZero(q.Source), ptrx.NilIfZero(q.Author)
 	p.MinValue, p.MaxValue, p.HiddenAuthors = q.MinValue, q.MaxValue, r.hiddenAuthors
-	return conversationScoreKeys(ctx, r.tx, p)
+	return targetScoreKeys(ctx, r.tx, p)
 }
 
 // DaySummary is the scores of one UTC day. Average is nil for a text field and a day with no score.
@@ -294,7 +302,7 @@ func (s *Service) ScoreSummary(ctx context.Context, c tenant.Context, projectID,
 		rows, err := readDays(ctx, r.tx, ScoreDaysParams{
 			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID,
 			FromTime: r.env.RaiseToFloor(window.From), ToTime: window.To, HiddenAuthors: r.hiddenAuthors,
-			ReceivedFrom: r.env.ReceivedFrom(),
+			HiddenConversations: r.hiddenConversations,
 		})
 		if err != nil {
 			return err

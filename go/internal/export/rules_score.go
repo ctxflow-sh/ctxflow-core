@@ -8,12 +8,13 @@ import (
 )
 
 // ScorePosition is where a page of scores ends: those of traces are read by trace, time and id, and after them those of
-// conversations by time and id. The zero value is the start.
+// conversations by conversation, time and id. The zero value is the start.
 type ScorePosition struct {
 	Conversations bool
-	TraceID       string
-	CreatedAt     time.Time
-	ID            string
+	// Ref is the trace id, or the conversation ref.
+	Ref       string
+	CreatedAt time.Time
+	ID        string
 }
 
 // ScoreFieldLine is one score field of the project, archived ones too.

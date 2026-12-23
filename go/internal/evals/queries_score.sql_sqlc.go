@@ -161,84 +161,6 @@ func (q *Queries) InsertNewScores(ctx context.Context, arg InsertNewScoresParams
 	return err
 }
 
-const listConversationScoreKeys = `-- name: ListConversationScoreKeys :many
-SELECT sc.id, sc.created_at,
-       (coalesce(octet_length(sc.value_text), 0) + coalesce(octet_length(sc.comment), 0))::int AS text_bytes
-FROM score sc
-WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
-  AND sc.conversation_ref = $4::text AND (sc.superseded_at IS NULL OR $5::boolean)
-  AND sc.created_at >= $6 AND (sc.created_at, sc.id) < ($7::timestamptz, $8::uuid)
-  AND ($9::text IS NULL OR sc.config_id = $9)
-  AND ($10::text IS NULL OR sc.source = $10)
-  AND ($11::text IS NULL OR sc.author_key = $11)
-  AND ($12::float8 IS NULL OR sc.value_num >= $12)
-  AND ($13::float8 IS NULL OR sc.value_num <= $13)
-  AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($14::text[]))
-ORDER BY sc.created_at DESC, sc.id DESC
-LIMIT $15::int
-`
-
-type ListConversationScoreKeysParams struct {
-	TenantID        string
-	ProjectID       string
-	EnvironmentID   string
-	ConversationRef string
-	History         bool
-	FromTime        time.Time
-	BeforeAt        time.Time
-	BeforeID        string
-	ConfigID        *string
-	Source          *string
-	Author          *string
-	MinValue        *float64
-	MaxValue        *float64
-	HiddenAuthors   []string
-	PageLimit       int32
-}
-
-type ListConversationScoreKeysRow struct {
-	ID        string
-	CreatedAt time.Time
-	TextBytes int32
-}
-
-// ListTraceScoreKeys for one conversation; score_conversation_uq narrows to it, replaced versions included.
-func (q *Queries) ListConversationScoreKeys(ctx context.Context, arg ListConversationScoreKeysParams) ([]ListConversationScoreKeysRow, error) {
-	rows, err := q.db.Query(ctx, listConversationScoreKeys,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.ConversationRef,
-		arg.History,
-		arg.FromTime,
-		arg.BeforeAt,
-		arg.BeforeID,
-		arg.ConfigID,
-		arg.Source,
-		arg.Author,
-		arg.MinValue,
-		arg.MaxValue,
-		arg.HiddenAuthors,
-		arg.PageLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListConversationScoreKeysRow
-	for rows.Next() {
-		var i ListConversationScoreKeysRow
-		if err := rows.Scan(&i.ID, &i.CreatedAt, &i.TextBytes); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listCurrentScoreKeys = `-- name: ListCurrentScoreKeys :many
 SELECT s.id, s.created_at, s.text_bytes
 FROM score_config c
@@ -259,15 +181,8 @@ CROSS JOIN LATERAL (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
             AND e.trace_id = sc.trace_id)
-      -- A pending erasure (hidden_authors is not empty then) hides a conversation that it left with no turn.
-      AND (cardinality($11::text[]) = 0 OR sc.trace_id IS NOT NULL OR EXISTS (
-          SELECT 1 FROM span p
-          WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
-            AND p.conversation_ref = sc.conversation_ref AND p.received_at >= $12
-            AND NOT EXISTS (
-                SELECT 1 FROM end_user_erasure_trace h
-                WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3
-                  AND h.trace_id = p.trace_id)))
+      AND (cardinality($12::text[]) = 0 OR sc.trace_id IS NOT NULL
+           OR NOT (sc.conversation_ref = ANY ($12::text[])))
     ORDER BY sc.created_at DESC, sc.id DESC
     LIMIT $13::int
 ) s
@@ -278,20 +193,20 @@ LIMIT $13::int
 `
 
 type ListCurrentScoreKeysParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	FromTime      time.Time
-	BeforeAt      time.Time
-	BeforeID      string
-	Source        *string
-	Author        *string
-	MinValue      *float64
-	MaxValue      *float64
-	HiddenAuthors []string
-	ReceivedFrom  time.Time
-	PageLimit     int32
-	ConfigID      *string
+	TenantID            string
+	ProjectID           string
+	EnvironmentID       string
+	FromTime            time.Time
+	BeforeAt            time.Time
+	BeforeID            string
+	Source              *string
+	Author              *string
+	MinValue            *float64
+	MaxValue            *float64
+	HiddenAuthors       []string
+	HiddenConversations []string
+	PageLimit           int32
+	ConfigID            *string
 }
 
 type ListCurrentScoreKeysRow struct {
@@ -316,7 +231,7 @@ func (q *Queries) ListCurrentScoreKeys(ctx context.Context, arg ListCurrentScore
 		arg.MinValue,
 		arg.MaxValue,
 		arg.HiddenAuthors,
-		arg.ReceivedFrom,
+		arg.HiddenConversations,
 		arg.PageLimit,
 		arg.ConfigID,
 	)
@@ -338,55 +253,63 @@ func (q *Queries) ListCurrentScoreKeys(ctx context.Context, arg ListCurrentScore
 	return items, nil
 }
 
-const listTraceScoreKeys = `-- name: ListTraceScoreKeys :many
+const listTargetScoreKeys = `-- name: ListTargetScoreKeys :many
+WITH of_target AS (
+  SELECT t.id FROM score t
+  WHERE $12::text <> ''
+    AND t.tenant_id = $13 AND t.project_id = $14 AND t.environment_id = $15
+    AND t.trace_id = $12::text
+  UNION ALL
+  SELECT c.id FROM score c
+  WHERE $16::text <> ''
+    AND c.tenant_id = $13 AND c.project_id = $14 AND c.environment_id = $15
+    AND c.conversation_ref = $16::text
+)
 SELECT sc.id, sc.created_at,
        (coalesce(octet_length(sc.value_text), 0) + coalesce(octet_length(sc.comment), 0))::int AS text_bytes
-FROM score sc
-WHERE sc.tenant_id = $1 AND sc.project_id = $2 AND sc.environment_id = $3
-  AND sc.trace_id = $4::text AND (sc.superseded_at IS NULL OR $5::boolean)
-  AND sc.created_at >= $6 AND (sc.created_at, sc.id) < ($7::timestamptz, $8::uuid)
-  AND ($9::text IS NULL OR sc.config_id = $9)
-  AND ($10::text IS NULL OR sc.source = $10)
-  AND ($11::text IS NULL OR sc.author_key = $11)
-  AND ($12::float8 IS NULL OR sc.value_num >= $12)
-  AND ($13::float8 IS NULL OR sc.value_num <= $13)
-  AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($14::text[]))
+FROM of_target JOIN score sc ON sc.id = of_target.id
+WHERE (sc.superseded_at IS NULL OR $1::boolean)
+  AND sc.created_at >= $2 AND (sc.created_at, sc.id) < ($3::timestamptz, $4::uuid)
+  AND ($5::text IS NULL OR sc.config_id = $5)
+  AND ($6::text IS NULL OR sc.source = $6)
+  AND ($7::text IS NULL OR sc.author_key = $7)
+  AND ($8::float8 IS NULL OR sc.value_num >= $8)
+  AND ($9::float8 IS NULL OR sc.value_num <= $9)
+  AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($10::text[]))
 ORDER BY sc.created_at DESC, sc.id DESC
-LIMIT $15::int
+LIMIT $11::int
 `
 
-type ListTraceScoreKeysParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	TraceID       string
-	History       bool
-	FromTime      time.Time
-	BeforeAt      time.Time
-	BeforeID      string
-	ConfigID      *string
-	Source        *string
-	Author        *string
-	MinValue      *float64
-	MaxValue      *float64
-	HiddenAuthors []string
-	PageLimit     int32
+type ListTargetScoreKeysParams struct {
+	History         bool
+	FromTime        time.Time
+	BeforeAt        time.Time
+	BeforeID        string
+	ConfigID        *string
+	Source          *string
+	Author          *string
+	MinValue        *float64
+	MaxValue        *float64
+	HiddenAuthors   []string
+	PageLimit       int32
+	TraceID         string
+	TenantID        string
+	ProjectID       string
+	EnvironmentID   string
+	ConversationRef string
 }
 
-type ListTraceScoreKeysRow struct {
+type ListTargetScoreKeysRow struct {
 	ID        string
 	CreatedAt time.Time
 	TextBytes int32
 }
 
-// The same page for one trace; with history, of the replaced versions too. Without it the trace narrows on
-// score_current_uq; the replaced versions have no index by trace.
-func (q *Queries) ListTraceScoreKeys(ctx context.Context, arg ListTraceScoreKeysParams) ([]ListTraceScoreKeysRow, error) {
-	rows, err := q.db.Query(ctx, listTraceScoreKeys,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.TraceID,
+// The same page for one trace or one conversation (the other argument is empty, and its branch is not scanned); with
+// history, of the replaced versions too. Without it a trace narrows on score_current_uq; the replaced versions have no
+// index by trace. A conversation narrows on score_conversation_uq, replaced versions included.
+func (q *Queries) ListTargetScoreKeys(ctx context.Context, arg ListTargetScoreKeysParams) ([]ListTargetScoreKeysRow, error) {
+	rows, err := q.db.Query(ctx, listTargetScoreKeys,
 		arg.History,
 		arg.FromTime,
 		arg.BeforeAt,
@@ -398,14 +321,19 @@ func (q *Queries) ListTraceScoreKeys(ctx context.Context, arg ListTraceScoreKeys
 		arg.MaxValue,
 		arg.HiddenAuthors,
 		arg.PageLimit,
+		arg.TraceID,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ConversationRef,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTraceScoreKeysRow
+	var items []ListTargetScoreKeysRow
 	for rows.Next() {
-		var i ListTraceScoreKeysRow
+		var i ListTargetScoreKeysRow
 		if err := rows.Scan(&i.ID, &i.CreatedAt, &i.TextBytes); err != nil {
 			return nil, err
 		}
@@ -530,15 +458,9 @@ CROSS JOIN LATERAL (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
             AND e.trace_id = sc.trace_id)
-      -- As in the list: without a pending erasure this folds away too.
-      AND (cardinality($6::text[]) = 0 OR sc.trace_id IS NOT NULL OR EXISTS (
-          SELECT 1 FROM span p
-          WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
-            AND p.conversation_ref = sc.conversation_ref AND p.received_at >= $7
-            AND NOT EXISTS (
-                SELECT 1 FROM end_user_erasure_trace h
-                WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3
-                  AND h.trace_id = p.trace_id)))
+      -- With no hidden conversation (the usual case) this folds away too.
+      AND (cardinality($7::text[]) = 0 OR sc.trace_id IS NOT NULL
+           OR NOT (sc.conversation_ref = ANY ($7::text[])))
     GROUP BY 1, 2
 ) d
 WHERE c.tenant_id = $1 AND c.project_id = $2
@@ -546,13 +468,13 @@ ORDER BY c.position, c.created_at, c.id, d.source, d.day
 `
 
 type ScoreDaysParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	FromTime      time.Time
-	ToTime        time.Time
-	HiddenAuthors []string
-	ReceivedFrom  time.Time
+	TenantID            string
+	ProjectID           string
+	EnvironmentID       string
+	FromTime            time.Time
+	ToTime              time.Time
+	HiddenAuthors       []string
+	HiddenConversations []string
 }
 
 type ScoreDaysRow struct {
@@ -574,7 +496,7 @@ func (q *Queries) ScoreDays(ctx context.Context, arg ScoreDaysParams) ([]ScoreDa
 		arg.FromTime,
 		arg.ToTime,
 		arg.HiddenAuthors,
-		arg.ReceivedFrom,
+		arg.HiddenConversations,
 	)
 	if err != nil {
 		return nil, err

@@ -203,7 +203,7 @@ func deleteLocked(ctx context.Context, tx db.TenantTx, env db.Environment, s Sco
 	if err != nil {
 		return 0, err
 	}
-	hidden, err := hiddenTarget(ctx, tx, env, target, len(authors) > 0)
+	hidden, err := hiddenTarget(ctx, tx, env, target)
 	if err != nil {
 		return 0, err
 	}
@@ -216,15 +216,11 @@ func deleteLocked(ctx context.Context, tx db.TenantTx, env db.Environment, s Sco
 }
 
 // hiddenTarget reports whether a pending erasure hides the target: its trace, or the last turns of its conversation.
-func hiddenTarget(ctx context.Context, tx db.TenantTx, env db.Environment, t Target, erasurePending bool) (bool, error) {
+func hiddenTarget(ctx context.Context, tx db.TenantTx, env db.Environment, t Target) (bool, error) {
 	if t.ConversationRef == "" {
 		hidden, err := hiddenTraces(ctx, tx, env, []string{t.TraceID})
 		return len(hidden) > 0, err
 	}
-	// With no pending erasure in the project nothing is hidden.
-	if !erasurePending {
-		return false, nil
-	}
-	visible, err := visibleRefs(ctx, tx, env, []string{t.ConversationRef})
-	return len(visible) == 0, err
+	hidden, err := hiddenConversations(ctx, tx, env)
+	return slices.Contains(hidden, t.ConversationRef), err
 }

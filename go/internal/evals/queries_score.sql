@@ -148,15 +148,8 @@ CROSS JOIN LATERAL (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
             AND e.trace_id = sc.trace_id)
-      -- A pending erasure (hidden_authors is not empty then) hides a conversation that it left with no turn.
-      AND (cardinality(@hidden_authors::text[]) = 0 OR sc.trace_id IS NOT NULL OR EXISTS (
-          SELECT 1 FROM span p
-          WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_id = @environment_id
-            AND p.conversation_ref = sc.conversation_ref AND p.received_at >= @received_from
-            AND NOT EXISTS (
-                SELECT 1 FROM end_user_erasure_trace h
-                WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id
-                  AND h.trace_id = p.trace_id)))
+      AND (cardinality(@hidden_conversations::text[]) = 0 OR sc.trace_id IS NOT NULL
+           OR NOT (sc.conversation_ref = ANY (@hidden_conversations::text[])))
     ORDER BY sc.created_at DESC, sc.id DESC
     LIMIT @page_limit::int
 ) s
@@ -165,31 +158,25 @@ WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id
 ORDER BY s.created_at DESC, s.id DESC
 LIMIT @page_limit::int;
 
--- name: ListTraceScoreKeys :many
--- The same page for one trace; with history, of the replaced versions too. Without it the trace narrows on
--- score_current_uq; the replaced versions have no index by trace.
+-- name: ListTargetScoreKeys :many
+-- The same page for one trace or one conversation (the other argument is empty, and its branch is not scanned); with
+-- history, of the replaced versions too. Without it a trace narrows on score_current_uq; the replaced versions have no
+-- index by trace. A conversation narrows on score_conversation_uq, replaced versions included.
+WITH of_target AS (
+  SELECT t.id FROM score t
+  WHERE @trace_id::text <> ''
+    AND t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+    AND t.trace_id = @trace_id::text
+  UNION ALL
+  SELECT c.id FROM score c
+  WHERE @conversation_ref::text <> ''
+    AND c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+    AND c.conversation_ref = @conversation_ref::text
+)
 SELECT sc.id, sc.created_at,
        (coalesce(octet_length(sc.value_text), 0) + coalesce(octet_length(sc.comment), 0))::int AS text_bytes
-FROM score sc
-WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
-  AND sc.trace_id = @trace_id::text AND (sc.superseded_at IS NULL OR @history::boolean)
-  AND sc.created_at >= @from_time AND (sc.created_at, sc.id) < (@before_at::timestamptz, @before_id::uuid)
-  AND (sqlc.narg('config_id')::text IS NULL OR sc.config_id = sqlc.narg('config_id'))
-  AND (sqlc.narg('source')::text IS NULL OR sc.source = sqlc.narg('source'))
-  AND (sqlc.narg('author')::text IS NULL OR sc.author_key = sqlc.narg('author'))
-  AND (sqlc.narg('min_value')::float8 IS NULL OR sc.value_num >= sqlc.narg('min_value'))
-  AND (sqlc.narg('max_value')::float8 IS NULL OR sc.value_num <= sqlc.narg('max_value'))
-  AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[]))
-ORDER BY sc.created_at DESC, sc.id DESC
-LIMIT @page_limit::int;
-
--- name: ListConversationScoreKeys :many
--- ListTraceScoreKeys for one conversation; score_conversation_uq narrows to it, replaced versions included.
-SELECT sc.id, sc.created_at,
-       (coalesce(octet_length(sc.value_text), 0) + coalesce(octet_length(sc.comment), 0))::int AS text_bytes
-FROM score sc
-WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
-  AND sc.conversation_ref = @conversation_ref::text AND (sc.superseded_at IS NULL OR @history::boolean)
+FROM of_target JOIN score sc ON sc.id = of_target.id
+WHERE (sc.superseded_at IS NULL OR @history::boolean)
   AND sc.created_at >= @from_time AND (sc.created_at, sc.id) < (@before_at::timestamptz, @before_id::uuid)
   AND (sqlc.narg('config_id')::text IS NULL OR sc.config_id = sqlc.narg('config_id'))
   AND (sqlc.narg('source')::text IS NULL OR sc.source = sqlc.narg('source'))
@@ -226,15 +213,9 @@ CROSS JOIN LATERAL (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
             AND e.trace_id = sc.trace_id)
-      -- As in the list: without a pending erasure this folds away too.
-      AND (cardinality(@hidden_authors::text[]) = 0 OR sc.trace_id IS NOT NULL OR EXISTS (
-          SELECT 1 FROM span p
-          WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_id = @environment_id
-            AND p.conversation_ref = sc.conversation_ref AND p.received_at >= @received_from
-            AND NOT EXISTS (
-                SELECT 1 FROM end_user_erasure_trace h
-                WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id
-                  AND h.trace_id = p.trace_id)))
+      -- With no hidden conversation (the usual case) this folds away too.
+      AND (cardinality(@hidden_conversations::text[]) = 0 OR sc.trace_id IS NOT NULL
+           OR NOT (sc.conversation_ref = ANY (@hidden_conversations::text[])))
     GROUP BY 1, 2
 ) d
 WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id

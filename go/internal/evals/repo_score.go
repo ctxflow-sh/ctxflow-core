@@ -47,11 +47,18 @@ func holdProject(ctx context.Context, tx db.TenantTx, env db.Environment) error 
 
 // visibleRefs returns the refs among refs of a conversation that has a turn to show.
 func visibleRefs(ctx context.Context, tx db.TenantTx, env db.Environment, refs []string) ([]string, error) {
-	visible, err := New(db.Q(tx)).VisibleConversations(ctx, VisibleConversationsParams{
+	params := VisibleConversationsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Refs: refs,
 		ReceivedFrom: env.ReceivedFrom(),
-	})
+	}
+	visible, err := New(db.Q(tx)).VisibleConversations(ctx, params)
 	return visible, db.Wrap(err, "visible conversations")
+}
+
+// hiddenConversations returns the conversations that a pending erasure hides.
+func hiddenConversations(ctx context.Context, tx db.TenantTx, env db.Environment) ([]string, error) {
+	refs, err := db.HiddenScoreConversations(ctx, tx, env.TenantID, env.ProjectID, env.EnvironmentID)
+	return refs, db.Wrap(err, "hidden conversations")
 }
 
 // batchRow is one entry of a write as the batch statements read it.
@@ -145,19 +152,22 @@ func writeConversationScores(ctx context.Context, tx db.TenantTx, env db.Environ
 	settings ScoringSettingsRow, scores []byte,
 ) ([]Score, error) {
 	q := New(db.Q(tx))
-	if err := q.SupersedeChangedConversationScores(ctx, SupersedeChangedConversationScoresParams{
+	changed := SupersedeChangedConversationScoresParams{
 		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		TextAfter: settings.TextAfter, StoreText: settings.StoreText,
-	}); err != nil {
+	}
+	if err := q.SupersedeChangedConversationScores(ctx, changed); err != nil {
 		return nil, fmt.Errorf("supersede conversation scores: %w", err)
 	}
-	if err := q.InsertNewConversationScores(ctx, InsertNewConversationScoresParams{
+	// The new rows and the rows to read back are named by the same entries.
+	entries := InsertNewConversationScoresParams{
 		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-	}); err != nil {
+	}
+	if err := q.InsertNewConversationScores(ctx, entries); err != nil {
 		return nil, fmt.Errorf("insert conversation scores: %w", err)
 	}
 	written, err := q.WrittenConversationScores(ctx, WrittenConversationScoresParams{
-		Scores: scores, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		Scores: entries.Scores, TenantID: entries.TenantID, ProjectID: entries.ProjectID, EnvironmentID: entries.EnvironmentID,
 	})
 	return written, db.Wrap(err, "written conversation scores")
 }
@@ -200,19 +210,13 @@ func currentScoreKeys(ctx context.Context, tx db.TenantTx, p ListCurrentScoreKey
 	return pageKeys(rows), db.Wrap(err, "list scores")
 }
 
-// conversationScoreKeys returns the keys of a page of the scores of one conversation.
-func conversationScoreKeys(ctx context.Context, tx db.TenantTx, p ListConversationScoreKeysParams) ([]pageKey, error) {
-	rows, err := New(db.Q(tx)).ListConversationScoreKeys(ctx, p)
-	return pageKeys(rows), db.Wrap(err, "list conversation scores")
+// targetScoreKeys returns the keys of a page of the scores of one trace or one conversation.
+func targetScoreKeys(ctx context.Context, tx db.TenantTx, p ListTargetScoreKeysParams) ([]pageKey, error) {
+	rows, err := New(db.Q(tx)).ListTargetScoreKeys(ctx, p)
+	return pageKeys(rows), db.Wrap(err, "list scores of a target")
 }
 
-// traceScoreKeys returns the keys of a page of the scores of one trace.
-func traceScoreKeys(ctx context.Context, tx db.TenantTx, p ListTraceScoreKeysParams) ([]pageKey, error) {
-	rows, err := New(db.Q(tx)).ListTraceScoreKeys(ctx, p)
-	return pageKeys(rows), db.Wrap(err, "list trace scores")
-}
-
-func pageKeys[R ListCurrentScoreKeysRow | ListTraceScoreKeysRow | ListConversationScoreKeysRow](rows []R) []pageKey {
+func pageKeys[R ListCurrentScoreKeysRow | ListTargetScoreKeysRow](rows []R) []pageKey {
 	return slicesx.Map(rows, func(r R) pageKey { return pageKey(r) })
 }
 
