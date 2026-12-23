@@ -211,7 +211,8 @@ export const zAnalyticsChatText = z.object({
         'expired',
         'over_cap',
         'not_received',
-        'not_shown'
+        'not_shown',
+        'no_text'
     ]),
     text: z.string().nullable()
 });
@@ -1612,7 +1613,8 @@ export const zAnalyticsTextValue = z.object({
         'expired',
         'over_cap',
         'not_received',
-        'not_shown'
+        'not_shown',
+        'no_text'
     ]),
     text: z.string().nullable()
 });

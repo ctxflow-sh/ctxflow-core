@@ -1444,7 +1444,8 @@
               "expired",
               "over_cap",
               "not_received",
-              "not_shown"
+              "not_shown",
+              "no_text"
             ],
             "type": "string"
           },
@@ -8378,7 +8379,8 @@
               "expired",
               "over_cap",
               "not_received",
-              "not_shown"
+              "not_shown",
+              "no_text"
             ],
             "type": "string"
           },

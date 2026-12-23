@@ -2,7 +2,6 @@ package analytics
 
 import (
 	"strings"
-	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 )
@@ -32,39 +31,33 @@ func ownQuestionSpansOf(view TurnView) ownQuestionSpans {
 	return ownQuestionSpans{TraceID: view.TraceID, SpanIDs: ownLlmSpans(view.Trace, view.SpanID, calls)}
 }
 
-// questionRow is an input row of a span with the start of its value: empty when the value is not live (past the text
+// questionRow is the input row a question comes from, with the start of its value: empty when the value is not live (past the text
 // retention, or never stored).
 type questionRow struct {
 	TraceID     string
 	SpanID      string
 	Key         string
 	Seq         int64
+	Truncated   bool
 	OmittedKeys []string
-	StartedAt   *time.Time
 	Value       string
 }
 
-// pickQuestion is the question among the input rows of one span or, ordered by span start, of several: the input of
-// the span of the first row. found is false when they have none; the question is empty when its value is not to show.
+// pickQuestion is the question of the input row read for a turn. found is false when it has none; the question is empty
+// when its value is not to show.
 func pickQuestion(rows []questionRow) (question string, found bool) {
 	if len(rows) == 0 {
 		return "", false
 	}
-	var all []textRow
-	for i, r := range rows {
-		if r.SpanID == rows[0].SpanID {
-			// The position keeps the value of the row that pickText returns.
-			all = append(all, textRow{ID: int64(i), Seq: r.Seq, SpanID: r.SpanID, Key: r.Key, OmittedKeys: r.OmittedKeys})
-		}
-	}
-	r := pickText(bySpanKey(all)[rows[0].SpanID], inputKeys)
-	switch {
-	case r == nil:
+	r := rows[0]
+	text := textRow{Seq: r.Seq, SpanID: r.SpanID, Key: r.Key, OmittedKeys: r.OmittedKeys}
+	switch picked := pickText(keyedRows{r.Key: &text}, inputKeys); {
+	case picked == nil:
 		return "", false
-	case r.Key == ingest.OmittedTextKey:
+	case picked.Key == ingest.OmittedTextKey:
 		return "", true
 	}
-	return questionText(rows[r.ID].Value), true
+	return readRole(r.Key, r.Value, r.Truncated, messageValue.question), true
 }
 
 // shortQuestion is text on one line, at most maxQuestionRunes long, with an ellipsis when it was cut.

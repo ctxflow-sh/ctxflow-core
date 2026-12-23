@@ -26,6 +26,8 @@ const (
 	maxResponseTextBytes = 2 * 1024 * 1024
 	// maxValueBytes is the largest value one row holds (the per-attribute cap of ingestion).
 	maxValueBytes = 64 * 1024
+	// reasoningKey is the attribute that holds the reasoning alone, as plain text.
+	reasoningKey = "ai.response.reasoning"
 )
 
 var (
@@ -43,7 +45,7 @@ func itemContentKeys(rank int) []string {
 
 // TextValue is one text of a turn with its state.
 type TextValue struct {
-	State      string  `json:"state" enum:"stored,truncated,expired,over_cap,not_received,not_shown"`
+	State      string  `json:"state" enum:"stored,truncated,expired,over_cap,not_received,not_shown,no_text"`
 	Text       *string `json:"text" nullable:"true"`
 	Key        *string `json:"key" nullable:"true"`
 	Bytes      *int32  `json:"bytes" nullable:"true"`
@@ -229,7 +231,7 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 		base.Text = &text
 		base.State = "stored"
 		if r.Truncated {
-			base.State = "truncated"
+			base.State = stateTruncated
 		}
 		return base
 	}
@@ -253,14 +255,21 @@ type shownTexts struct {
 func (s shownTexts) text(f found) TextValue { return textView(f, s.values, s.fetched) }
 
 // question is the text of a question, read out of the messages that hold it.
-func (s shownTexts) question(f found) TextValue { return plainText(s.text(f), questionText) }
+func (s shownTexts) question(f found) TextValue { return plainText(s.text(f), messageValue.question) }
 
-// answer is the text of an answer, read out of the messages that hold it.
-func (s shownTexts) answer(f found) TextValue { return plainText(s.text(f), answerText) }
+// answer is the text of an answer, read out of the messages that hold it. Messages with no text for the person are an
+// empty answer that says so.
+func (s shownTexts) answer(f found) TextValue {
+	out := plainText(s.text(f), messageValue.answer)
+	if out.Text != nil && *out.Text == "" && out.State == "stored" {
+		out.State = stateNoText
+	}
+	return out
+}
 
-func plainText(v TextValue, read func(string) string) TextValue {
+func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
 	if v.Text != nil {
-		text := read(*v.Text)
+		text := readRole(*v.Key, *v.Text, v.State == stateTruncated, role)
 		v.Text = &text
 	}
 	return v
@@ -296,7 +305,13 @@ func (r *reasoning) add(v TextValue) {
 		}
 		return
 	}
-	for _, part := range thinkingOf(*v.Text) {
+	var parts []string
+	if *v.Key == reasoningKey {
+		add(&parts, *v.Text)
+	} else if messages, ok := readMessageValue(*v.Key, *v.Text, v.State == stateTruncated); ok {
+		parts = messages.thinking()
+	}
+	for _, part := range parts {
 		if r.seen[part] {
 			continue
 		}
@@ -304,7 +319,7 @@ func (r *reasoning) add(v TextValue) {
 		if len(r.parts) == 0 {
 			r.value = v
 		}
-		if v.State == "truncated" {
+		if v.State == stateTruncated {
 			r.value.State = v.State
 		}
 		r.parts = append(r.parts, part)

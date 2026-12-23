@@ -1,24 +1,24 @@
 -- name: LatestTraceScores :many
--- The newest current scores of one trace (score_current_uq narrows to it), at most max_rows of them, and of those only
--- the ones before the text they hold reaches max_text_bytes; found counts them before that cut.
-WITH newest AS (
-    SELECT sc.id, sc.created_at, coalesce(octet_length(sc.comment), 0) + coalesce(octet_length(sc.value_text), 0) AS text_bytes
-    FROM score sc
-    WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
-      AND sc.trace_id = @trace_id::text AND sc.superseded_at IS NULL AND sc.created_at >= @created_floor
-      AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[]))
-    ORDER BY sc.created_at DESC, sc.id DESC
-    LIMIT @max_rows::int
-), sized AS (
+-- The newest current scores of each of some traces (score_current_uq narrows to them), at most max_rows of each, and of
+-- those only the ones before the text they hold reaches max_text_bytes; found counts them before that cut.
+SELECT sqlc.embed(score), sized.found
+FROM unnest(@trace_ids::text[]) AS w(trace_id)
+CROSS JOIN LATERAL (
     SELECT n.id, count(*) OVER () AS found,
            sum(n.text_bytes) OVER (ORDER BY n.created_at DESC, n.id DESC) - n.text_bytes AS bytes_before
-    FROM newest n
-)
-SELECT sqlc.embed(score), sized.found
-FROM sized
+    FROM (
+        SELECT sc.id, sc.created_at, coalesce(octet_length(sc.comment), 0) + coalesce(octet_length(sc.value_text), 0) AS text_bytes
+        FROM score sc
+        WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
+          AND sc.trace_id = w.trace_id AND sc.superseded_at IS NULL AND sc.created_at >= @created_floor
+          AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[]))
+        ORDER BY sc.created_at DESC, sc.id DESC
+        LIMIT @max_rows::int
+    ) AS n
+) AS sized
 JOIN score ON score.id = sized.id
 WHERE sized.bytes_before < @max_text_bytes::bigint
-ORDER BY score.created_at DESC, score.id DESC;
+ORDER BY score.trace_id, score.created_at DESC, score.id DESC;
 
 -- name: MatchingScoreTraces :many
 -- The trace id of each current score of a field that passes the filter, among the traces given or all of them, at most
