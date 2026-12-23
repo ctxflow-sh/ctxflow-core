@@ -161,7 +161,8 @@ func parseBaseURL(value string) (string, error) {
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return "", errors.New("the server URL must be a full http or https URL")
 	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	// The text is checked: a "?" or a "#" with nothing after it leaves no trace in the parsed URL.
+	if u.User != nil || strings.ContainsAny(value, "?#") {
 		return "", errors.New("the server URL takes no user, query or fragment")
 	}
 	if u.Scheme == "http" && !loopback(u.Hostname()) {

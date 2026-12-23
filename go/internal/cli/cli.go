@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 )
@@ -224,6 +225,9 @@ func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (s
 	if to.token == "" {
 		return server{}, &failure{exitCredential, "this command needs a token: pass --" + flagToken + " or set " + envAccess}
 	}
+	if strings.ContainsFunc(to.token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return server{}, errors.New("the token has white space or a control character inside")
+	}
 	return to, nil
 }
 
@@ -269,8 +273,8 @@ type redacting struct {
 	secrets *strings.Replacer
 }
 
-// tokenShape is the shape of the access tokens of the API.
-var tokenShape = regexp.MustCompile(`ctx[sp]_[A-Za-z0-9_-]+`)
+// tokenShape is the shape of the access tokens of the API: a key, or a signed or encrypted JSON web token.
+var tokenShape = regexp.MustCompile(`ctx[sp]_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]*){2,4}`)
 
 // redact hides, in what is written to out, anything shaped like a token and the values given as a token: a message
 // must not print one, whether it comes from the flag parser or from a server.

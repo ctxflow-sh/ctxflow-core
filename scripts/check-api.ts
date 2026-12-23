@@ -1,5 +1,5 @@
 // API client gate. Fails when a committed OpenAPI document (go/openapi.json, and the public one the command line is
-// built from, go/internal/cli/openapi.public.json) is not the one the Go binary produces, when the committed client
+// built from, go/internal/cli/openapi.public.json) is not the one the Go binary produces, or when the committed client
 // (app/src/generated/api) is not what the generator makes of it. `api:generate` also fails when the command line cannot
 // be built from the public document (two operations with one command, or one that takes the name of another command).
 // Why: the web app is typed by the generated client and the command line reads the public document; a stale one hides

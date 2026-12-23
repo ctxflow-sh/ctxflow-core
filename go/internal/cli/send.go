@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // The exit statuses of a client command.
@@ -36,6 +38,26 @@ type server struct {
 	userAgent string
 }
 
+// The limits of the wait for a server. The body of an answer has none: a long one may keep arriving.
+const (
+	connectTimeout = 30 * time.Second
+	headerTimeout  = 2 * time.Minute
+)
+
+// newClient bounds the wait for a connection and for the headers of an answer, and follows no redirect.
+func newClient() *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: connectTimeout}).DialContext,
+			ForceAttemptHTTP2:     true,
+			TLSHandshakeTimeout:   connectTimeout,
+			ResponseHeaderTimeout: headerTimeout,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 // send makes the request and writes the body of a successful answer to out, ending in a newline. It never follows a
 // redirect, so that the token never reaches another host.
 func send(ctx context.Context, to server, c call, out io.Writer) error {
@@ -55,13 +77,16 @@ func send(ctx context.Context, to server, c call, out io.Writer) error {
 	if to.token != "" {
 		req.Header.Set("Authorization", "Bearer "+to.token)
 	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
+	res, err := newClient().Do(req)
 	if err != nil {
 		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			err = urlErr.Err
 		}
-		return &failure{exitFailed, fmt.Sprintf("cannot reach %s: %v", to.url, err)}
+		problem := "cannot reach"
+		if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+			problem = "timed out waiting for"
+		}
+		return &failure{exitFailed, fmt.Sprintf("%s %s: %v", problem, to.url, err)}
 	}
 	defer func() { _ = res.Body.Close() }()
 	answer, err := io.ReadAll(res.Body)
@@ -71,7 +96,19 @@ func send(ctx context.Context, to server, c call, out io.Writer) error {
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		return refusal(res, answer)
 	}
-	if len(answer) > 0 && !bytes.HasSuffix(answer, []byte("\n")) {
+	if res.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	if !json.Valid(answer) {
+		return &failure{exitFailed, fmt.Sprintf("the answer of %s is not JSON (HTTP %d): is it the URL of a ctxflow server?",
+			to.url, res.StatusCode)}
+	}
+	return writeLine(out, answer)
+}
+
+// writeLine writes the answer as it is, ending in a newline.
+func writeLine(out io.Writer, answer []byte) error {
+	if !bytes.HasSuffix(answer, []byte("\n")) {
 		answer = append(answer, '\n')
 	}
 	if _, err := out.Write(answer); err != nil {

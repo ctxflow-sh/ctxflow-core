@@ -45,7 +45,7 @@ type field struct {
 	// item is the type of the items of an array parameter.
 	item     kind
 	nullable bool
-	enum     []string
+	enum     []any
 	required bool
 	explode  bool
 	help     string
@@ -108,19 +108,19 @@ func (f *field) typeOf(s map[string]any) kind {
 	return found[0]
 }
 
-// enumOf is the allowed values of a schema as texts, nil when any value goes.
-func (f *field) enumOf(s map[string]any) []string {
+// enumOf is the allowed values of a schema, nil when any value goes.
+func (f *field) enumOf(s map[string]any) []any {
 	values, _ := s["enum"].([]any)
 	if c, ok := s["const"]; ok {
 		values = []any{c}
 	}
-	var out []string
+	var out []any
 	for _, v := range values {
 		if v == nil {
 			f.nullable = true
 			continue
 		}
-		out = append(out, fmt.Sprint(v))
+		out = append(out, v)
 	}
 	return out
 }
@@ -136,10 +136,10 @@ func (f field) usage() string {
 		parts = append(parts, help)
 	}
 	if len(f.enum) > 0 {
-		parts = append(parts, "One of: "+strings.Join(f.enum, ", ")+".")
+		parts = append(parts, "One of: "+f.choices()+".")
 	}
 	switch {
-	case f.in == inBody && (f.kind == kindArray || f.kind == kindObject || f.kind == kindAny):
+	case f.in == inBody && !f.untypedEnum() && (f.kind == kindArray || f.kind == kindObject || f.kind == kindAny):
 		parts = append(parts, "Takes JSON.")
 	case f.kind == kindArray:
 		parts = append(parts, "Repeat the flag for more values.")
@@ -159,26 +159,65 @@ func (f field) text(k kind, value string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(f.enum) > 0 && !slices.Contains(f.enum, canonical) {
-		return "", fmt.Errorf("must be one of: %s", strings.Join(f.enum, ", "))
+	if len(f.enum) > 0 && f.allowed(k, canonical) < 0 {
+		return "", f.notAllowed()
 	}
 	return canonical, nil
+}
+
+// allowed is the position of value among the allowed values, -1 when it is none. Numbers are compared as numbers.
+func (f field) allowed(k kind, value string) int {
+	return slices.IndexFunc(f.enum, func(v any) bool {
+		text := fmt.Sprint(v)
+		if k != kindNumber {
+			return text == value
+		}
+		a, errA := strconv.ParseFloat(text, 64)
+		b, errB := strconv.ParseFloat(value, 64)
+		return errA == nil && errB == nil && a == b
+	})
+}
+
+// choices lists the allowed values.
+func (f field) choices() string {
+	texts := make([]string, len(f.enum))
+	for i, v := range f.enum {
+		texts[i] = fmt.Sprint(v)
+	}
+	return strings.Join(texts, ", ")
+}
+
+func (f field) notAllowed() error { return fmt.Errorf("must be one of: %s", f.choices()) }
+
+// untypedEnum is true for a field that names its allowed values and no type.
+func (f field) untypedEnum() bool { return f.kind == kindAny && len(f.enum) > 0 }
+
+// allowedJSON is the JSON of the allowed value written as value: the schema names no type, so the value tells it.
+func (f field) allowedJSON(value string) (json.RawMessage, error) {
+	if i := f.allowed(f.kind, value); i >= 0 {
+		return json.Marshal(f.enum[i])
+	}
+	isText := func(v any) bool { _, ok := v.(string); return ok }
+	if value == "" && slices.ContainsFunc(f.enum, isText) {
+		return json.Marshal(value)
+	}
+	return nil, f.notAllowed()
 }
 
 // raw checks the value of a body field and returns it as JSON.
 func (f field) raw(value string) (json.RawMessage, error) {
 	switch {
 	case f.kind == kindString:
-		if value != "" {
-			if _, err := f.text(f.kind, value); err != nil {
-				return nil, err
-			}
+		if _, err := f.text(f.kind, value); err != nil {
+			return nil, err
 		}
 		return json.Marshal(value)
-	case value == "":
-		return nil, fmt.Errorf("an empty value is not a %s", f.kind)
 	case value == "null" && f.nullable:
 		return json.RawMessage(value), nil
+	case f.untypedEnum():
+		return f.allowedJSON(value)
+	case value == "":
+		return nil, fmt.Errorf("an empty value is not valid for the type %s", f.kind)
 	case f.kind == kindInt || f.kind == kindNumber || f.kind == kindBool:
 		canonical, err := f.text(f.kind, value)
 		return json.RawMessage(canonical), err
@@ -190,17 +229,19 @@ func parseScalar(k kind, value string) (string, error) {
 	switch k {
 	case kindInt:
 		n, err := strconv.ParseInt(value, 10, 64)
+		if errors.Is(err, strconv.ErrRange) {
+			return "", errors.New("is out of the 64-bit integer range")
+		}
 		if err != nil {
 			return "", errors.New("must be a whole number")
 		}
 		return strconv.FormatInt(n, 10), nil
 	case kindNumber:
-		n, err := strconv.ParseFloat(value, 64)
-		out, jsonErr := json.Marshal(n) // fails on NaN and the infinities
-		if err != nil || jsonErr != nil {
+		// The text is sent as typed, so that no digit is lost: it has to be a JSON number.
+		if !json.Valid([]byte(value)) || !strings.ContainsAny(value[:1], "-0123456789") {
 			return "", errors.New("must be a number")
 		}
-		return string(out), nil
+		return value, nil
 	case kindBool:
 		b, err := strconv.ParseBool(value)
 		if err != nil {
@@ -237,7 +278,12 @@ type input struct {
 func (in *input) String() string { return "" }
 
 // Type names the value in the help.
-func (in *input) Type() string { return string(in.field.kind) }
+func (in *input) Type() string {
+	if in.field.untypedEnum() {
+		return "value"
+	}
+	return string(in.field.kind)
+}
 
 // Set checks and keeps a value of the flag.
 func (in *input) Set(value string) error {
