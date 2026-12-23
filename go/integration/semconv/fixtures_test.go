@@ -873,6 +873,38 @@ func (f *dialectSuite) namedObjectsStayUnchanged(t *testing.T) {
 	})
 }
 
+// notReadShapes are values that no documented format reads (R1 strictness, R2 roles, R3): each shows as stored.
+var notReadShapes = []struct{ name, stored string }{
+	{"R3 query and result object", `{"query":"q","result":"r"}`},
+	{"R3 choices object", `{"choices":[{"message":{"role":"assistant","content":"r"}}]}`},
+	{"R3 LangChain constructor form", `{"lc":1,"type":"constructor","id":["langchain","schema","messages","HumanMessage"],"kwargs":{"content":"hi"}}`},
+	{"R2 human and ai roles", `[{"role":"human","content":"hi"},{"role":"ai","content":"yo"}]`},
+	{"R2 human and model roles", `[{"role":"human","content":"hi"},{"role":"model","content":"yo"}]`},
+	{"R1 list of bare strings", `["a","b"]`},
+	{"R1 content as a single object", `[{"role":"user","content":{"text":"x"}},{"role":"assistant","content":{"text":"y"}}]`},
+	{"R1 object with extra keys", `{"model":"m","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}],"tools":[]}`},
+}
+
+// notReadShapesStayUnchanged shows each value of notReadShapes as the question and as the answer of a turn.
+func (f *dialectSuite) notReadShapesStayUnchanged(t *testing.T) {
+	for _, tc := range notReadShapes {
+		t.Run(tc.name+" as question", func(t *testing.T) {
+			run, turns := f.editedRun(t, vercel6,
+				attrEdit{"ai.prompt", `{"prompt":"` + asked + `"}`, tc.stored},
+				attrEdit{"ai.prompt.messages", `[{"role":"user","content":[{"type":"text","text":"` + asked + `"}]}]`, tc.stored})
+			for _, u := range turns {
+				harness.Equal(t, "question of turn "+u.Ref, textOf(f.turnText(t, run, u).Prompt), tc.stored)
+			}
+		})
+		t.Run(tc.name+" as answer", func(t *testing.T) {
+			run, turns := f.editedRun(t, mlflowFixture, attrEdit{"mlflow.spanOutputs", `"` + replied + `"`, tc.stored})
+			for _, u := range turns {
+				harness.Equal(t, "answer of turn "+u.Ref, textOf(f.turnText(t, run, u).Answer), tc.stored)
+			}
+		})
+	}
+}
+
 // noStoredTextFallsBackToModelCalls is R4: a turn span with no stored text at all shows the text of its model calls.
 func (f *dialectSuite) noStoredTextFallsBackToModelCalls(t *testing.T) {
 	run := loadFixture(t, fixtureCase{file: "openllmetry__traceloop-sdk-0.64.2__chat-tool"})
@@ -958,6 +990,7 @@ func TestDialectFixtures(t *testing.T) {
 	f.fixtureCases(t)
 	t.Run("C7 a question object that is no known shape: shown unchanged", f.unknownShapeQuestionStaysUnchanged)
 	t.Run("R3 named-input and input-output objects: shown as stored", f.namedObjectsStayUnchanged)
+	t.Run("R1-R3 values that no documented format reads: shown as stored", f.notReadShapesStayUnchanged)
 	t.Run("R4 a turn span with no stored text: the text of its model calls", f.noStoredTextFallsBackToModelCalls)
 	t.Run("C6 a tool result: text only for the parts shape, any other value unchanged", f.toolResultShapes)
 	t.Run("AC-4 Vercel AI SDK 6 with a prompt that has no message structure: shown unchanged", f.plainPromptStaysUnchanged)
