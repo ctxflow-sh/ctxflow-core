@@ -101,7 +101,9 @@ type ScoreBody struct {
 	// AuthorName is the name of the person who scored; null for any other source, a former member or a person with no
 	// name.
 	AuthorName *string `json:"authorName" nullable:"true"`
-	CreatedAt  string  `json:"createdAt" format:"date-time"`
+	// EvaluatorRunID is the run that made a judge score, which names the prompt it used; absent on any other score.
+	EvaluatorRunID *string `json:"evaluatorRunId,omitempty"`
+	CreatedAt      string  `json:"createdAt" format:"date-time"`
 	// SupersededAt is when a newer score replaced this one; null for a current score.
 	SupersededAt *string `json:"supersededAt" format:"date-time" nullable:"true"`
 }

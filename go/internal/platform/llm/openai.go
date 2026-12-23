@@ -49,11 +49,11 @@ type chatResponse struct {
 	} `json:"usage"`
 }
 
-// askOpenAI returns the text of the answer. A compatible server may ignore the response format or refuse it, so its
-// prompt also asks for the schema, and a refused format is left out on a second request.
-func (c *Client) askOpenAI(ctx context.Context, req Request) (string, Usage, error) {
+// openAIBody is the request body of a question. A compatible server may ignore the response format or refuse it, so its
+// prompt also asks for the schema.
+func openAIBody(provider Provider, req Request) chatRequest {
 	prompt := req.Prompt
-	if c.provider == OpenAICompatible {
+	if provider == OpenAICompatible {
 		prompt = fmt.Sprintf("%s\n\nAnswer with one JSON object that matches this JSON Schema, and nothing else:\n%s", prompt, req.Schema)
 	}
 	body := chatRequest{
@@ -63,17 +63,35 @@ func (c *Client) askOpenAI(ctx context.Context, req Request) (string, Usage, err
 			Type: "json_schema", JSONSchema: jsonSchemaFormat{Name: "answer", Strict: true, Schema: req.Schema},
 		},
 	}
-	if c.provider == OpenAICompatible {
+	if provider == OpenAICompatible {
 		body.MaxTokens = req.MaxOutputTokens
 	} else {
 		body.MaxCompletionTokens = req.MaxOutputTokens
 	}
-	answer, spent, err := c.chatWithFallback(ctx, body)
+	return body
+}
+
+// RequestSize is the bytes of the request Complete sends first to an openai_compatible server, the largest of the
+// request bodies of the providers.
+func RequestSize(req Request) (int, error) {
+	raw, err := json.Marshal(openAIBody(OpenAICompatible, req))
+	if err != nil {
+		return 0, &Error{Kind: ErrRejected}
+	}
+	return len(raw), nil
+}
+
+// askOpenAI returns the text of the answer. A refused response format is left out on a second request.
+func (c *Client) askOpenAI(ctx context.Context, req Request) (string, Usage, error) {
+	answer, spent, err := c.chatWithFallback(ctx, openAIBody(c.provider, req))
 	if err != nil {
 		return "", Usage{}, err
 	}
 	usage := spent.plus(Usage{InputTokens: answer.Usage.PromptTokens, OutputTokens: answer.Usage.CompletionTokens})
-	if len(answer.Choices) == 0 || answer.Choices[0].Message.Refusal != "" || answer.Choices[0].FinishReason != "stop" {
+	if len(answer.Choices) > 0 && (answer.Choices[0].Message.Refusal != "" || answer.Choices[0].FinishReason == "content_filter") {
+		return "", usage, &Error{Kind: ErrRefusal, Status: http.StatusOK, Usage: usage}
+	}
+	if len(answer.Choices) == 0 || answer.Choices[0].FinishReason != "stop" {
 		return "", usage, &Error{Kind: ErrInvalidAnswer, Status: http.StatusOK, Usage: usage}
 	}
 	return answer.Choices[0].Message.Content, usage, nil

@@ -43,6 +43,8 @@ const (
 	AnnotationQueuesTotalMax Name = "annotation_queues_total.max"
 	// AnnotationQueueItemsMax is the turns one annotation queue may hold.
 	AnnotationQueueItemsMax Name = "annotation_queue_items.max"
+	// EvalRunTurnsMax is the turns one evaluator run may judge.
+	EvalRunTurnsMax Name = "eval_run_turns.max"
 )
 
 // spec says where a limit is configured and which values it accepts.
@@ -78,6 +80,10 @@ const (
 	defaultAnnotationQueueItemsMax  = 5000
 )
 
+// defaultEvalRunTurnsMax is eval_run_turns.max when it is not configured: a run keeps the only background worker busy
+// and spends the model key of the organization, so it is never unlimited by default.
+const defaultEvalRunTurnsMax = 1000
+
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
 	name Name
@@ -95,6 +101,7 @@ var specs = []struct {
 	{AnnotationQueuesMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUES_MAX", true, 1, positiveInteger, defaultAnnotationQueuesMax}},
 	{AnnotationQueuesTotalMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUES_TOTAL_MAX", true, 1, positiveInteger, defaultAnnotationQueuesTotalMax}},
 	{AnnotationQueueItemsMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUE_ITEMS_MAX", true, 1, positiveInteger, defaultAnnotationQueueItemsMax}},
+	{EvalRunTurnsMax, spec{"CTXFLOW_LIMITS_EVAL_RUN_TURNS_MAX", true, 1, positiveInteger, defaultEvalRunTurnsMax}},
 }
 
 // Names lists the limit names.

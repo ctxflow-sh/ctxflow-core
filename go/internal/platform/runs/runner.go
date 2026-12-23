@@ -22,6 +22,8 @@ import (
 const (
 	// queueName is the gue queue of the steps of this library.
 	queueName = "runs"
+	// ownQueueName is the queue of the kinds with OwnQueue. It is worked after the other one.
+	ownQueueName = "runs_own"
 	// unknownKindDelay is how long a step of a kind this process does not know waits: another process (a newer
 	// version during a rolling deploy) may know it.
 	unknownKindDelay = 5 * time.Minute
@@ -60,13 +62,13 @@ type Config struct {
 
 // Runner holds the kinds and works the queue on demand.
 type Runner struct {
-	pool   *db.Pool
-	bg     *background.Group
-	base   context.Context
-	log    *slog.Logger
-	cfg    Config
-	client *gue.Client
-	worker *gue.Worker
+	pool              *db.Pool
+	bg                *background.Group
+	base              context.Context
+	log               *slog.Logger
+	cfg               Config
+	client            *gue.Client
+	worker, ownWorker *gue.Worker
 	// stuck is set when a step could not be committed or rescheduled, so the drain stops instead of taking it again at once.
 	stuck atomic.Bool
 
@@ -105,9 +107,20 @@ func NewRunner(base context.Context, pool *db.Pool, bg *background.Group, log *s
 		defer r.mu.Unlock()
 		r.setClaimWake(nil)
 	})
-	// Every step goes to one handler (the unknown-type function): the kind is the job type and is looked up there.
-	r.worker, err = gue.NewWorker(client, gue.WorkMap{},
-		gue.WithWorkerQueue(queueName),
+	if r.worker, err = r.newWorker(client, queueName, log); err != nil {
+		return nil, err
+	}
+	if r.ownWorker, err = r.newWorker(client, ownQueueName, log); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// newWorker builds the worker of a queue. Every step goes to one handler (the unknown-type function): the kind is the
+// job type and is looked up there.
+func (r *Runner) newWorker(client *gue.Client, queue string, log *slog.Logger) (*gue.Worker, error) {
+	w, err := gue.NewWorker(client, gue.WorkMap{},
+		gue.WithWorkerQueue(queue),
 		gue.WithWorkerPollStrategy(gue.RunAtPollStrategy),
 		gue.WithWorkerLogger(log),
 		gue.WithWorkerUnknownJobWorkFunc(r.work),
@@ -119,7 +132,7 @@ func NewRunner(base context.Context, pool *db.Pool, bg *background.Group, log *s
 	if err != nil {
 		return nil, fmt.Errorf("runs: queue worker: %w", err)
 	}
-	return r, nil
+	return w, nil
 }
 
 func (r *Runner) add(e *entry) error {
@@ -252,6 +265,9 @@ func (r *Runner) workAll(base context.Context) (stuck bool) {
 		slot := &claimSlot{}
 		ctx, _ := r.pool.Capture(context.WithValue(base, claimSlotKey{}, slot))
 		worked := r.worker.WorkOne(ctx)
+		if !worked && r.hasOwnQueue() {
+			worked = r.ownWorker.WorkOne(ctx)
+		}
 		if slot.claim != nil { // known from here on: the next read of the queue may fail
 			r.mu.Lock()
 			r.claimed = true
@@ -275,6 +291,26 @@ func (r *Runner) workAll(base context.Context) (stuck bool) {
 	return false
 }
 
+// hasOwnQueue reports whether a registered kind keeps its steps in the queue apart.
+func (r *Runner) hasOwnQueue() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.kinds {
+		if e.queue == ownQueueName {
+			return true
+		}
+	}
+	return false
+}
+
+// queues is the queues this process works.
+func (r *Runner) queues() []string {
+	if r.hasOwnQueue() {
+		return []string{queueName, ownQueueName}
+	}
+	return []string{queueName}
+}
+
 // wakeUp is what a look at the queue leaves to remember.
 type wakeUp struct {
 	// pending says the queue may hold work, due at wake.
@@ -287,11 +323,12 @@ type wakeUp struct {
 // nextWake reads when the earliest queued step is due. After a failure it asks to look again later.
 func (r *Runner) nextWake(stuck bool) wakeUp {
 	var next, claim *time.Time
+	queues := r.queues()
 	err := db.WithoutTenant(r.base, r.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (err error) {
-		if next, err = dueQueueRun(ctx, tx); err != nil || next == nil {
+		if next, err = dueQueueRun(ctx, tx, queues); err != nil || next == nil {
 			return err
 		}
-		claim, err = claimExpiry(ctx, tx)
+		claim, err = claimExpiry(ctx, tx, queues)
 		return err
 	})
 	later := time.Now().Add(retryAfterFailure)
@@ -323,12 +360,12 @@ type queueArgs struct {
 }
 
 // queued is the queue row of the next step of an execution.
-func queued(kind, executionID string, runAt time.Time) (*gue.Job, error) {
+func queued(queue, kind, executionID string, runAt time.Time) (*gue.Job, error) {
 	args, err := json.Marshal(queueArgs{ExecutionID: executionID})
 	if err != nil {
 		return nil, fmt.Errorf("runs: encode queue arguments: %w", err)
 	}
-	return &gue.Job{Queue: queueName, Type: kind, Args: args, RunAt: runAt}, nil
+	return &gue.Job{Queue: queue, Type: kind, Args: args, RunAt: runAt}, nil
 }
 
 // enqueueFunc puts a step in the queue in the transaction the caller works in.
@@ -416,7 +453,7 @@ func queueExecution(ctx context.Context, h db.Handle, enqueue enqueueFunc, e *en
 		}
 		return row, false, err
 	}
-	job, err := queued(e.name, id, runAt)
+	job, err := queued(e.queue, e.name, id, runAt)
 	if err != nil {
 		return JobExecution{}, false, err
 	}

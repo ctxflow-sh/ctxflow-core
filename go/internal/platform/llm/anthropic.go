@@ -55,7 +55,10 @@ func (c *Client) askAnthropic(ctx context.Context, req Request) (string, Usage, 
 	}
 	u := answer.Usage
 	usage := Usage{InputTokens: u.InputTokens + u.CacheCreationTokens + u.CacheReadTokens, OutputTokens: u.OutputTokens}
-	// A refusal, a cut answer and an output that never matched the schema have other stop reasons.
+	if answer.StopReason == "refusal" {
+		return "", usage, &Error{Kind: ErrRefusal, Status: http.StatusOK, Usage: usage}
+	}
+	// A cut answer and an output that never matched the schema have other stop reasons.
 	if answer.StopReason != "end_turn" {
 		return "", usage, &Error{Kind: ErrInvalidAnswer, Status: http.StatusOK, Usage: usage}
 	}

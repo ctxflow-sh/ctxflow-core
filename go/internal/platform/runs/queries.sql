@@ -76,7 +76,7 @@ SELECT ctxflow_job_execution_trim((@days::bigint)::integer, (@row_limit::bigint)
 
 -- name: NextQueuedRun :one
 -- The earliest time a queued step is due; no row when the queue is empty.
-SELECT run_at FROM gue_jobs WHERE queue = @queue ORDER BY run_at LIMIT 1;
+SELECT run_at FROM gue_jobs WHERE queue = ANY(@queues::text[]) ORDER BY run_at LIMIT 1;
 
 -- name: ClaimStep :one
 -- A step with external work reserves the execution for the length of that work, and renews the reservation while it
@@ -103,4 +103,4 @@ DELETE FROM gue_jobs WHERE job_id = @job_id;
 -- name: NextClaimExpiry :one
 -- The earliest due time of a queued step that covers external work (by its priority, which the queue never rewrites);
 -- no row when there is none.
-SELECT run_at FROM gue_jobs WHERE queue = @queue AND priority = (@priority::bigint)::smallint ORDER BY run_at LIMIT 1;
+SELECT run_at FROM gue_jobs WHERE queue = ANY(@queues::text[]) AND priority = (@priority::bigint)::smallint ORDER BY run_at LIMIT 1;

@@ -23,6 +23,8 @@ type BatchOptions struct {
 	UnknownFields *limits.Effective
 	// CreatedBy is recorded on the fields the write creates.
 	CreatedBy string
+	// EvaluatorRunID is the run that made judge scores.
+	EvaluatorRunID *string
 }
 
 // FieldLimits returns the limits a write that creates fields must stay within. It is read before the transaction of the
@@ -81,7 +83,7 @@ func (s *Service) WriteEach(ctx context.Context, tx db.TenantTx, env db.Environm
 	if len(stored) == 0 {
 		return failed, nil
 	}
-	_, _, err = p.store(ctx, tx, env, nil, entries, stored)
+	_, _, err = p.store(ctx, tx, env, o.EvaluatorRunID, entries, stored)
 	return failed, err
 }
 

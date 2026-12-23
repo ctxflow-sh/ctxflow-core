@@ -23,7 +23,7 @@ func toScoreBody(v ScoreView) ScoreBody {
 	out := ScoreBody{
 		ID: s.ID, TraceID: s.TraceID, SpanID: ptrx.NilIfZero(s.SpanID), ItemRef: ptrx.NilIfZero(s.ItemRef), FieldID: s.ConfigID,
 		Field: v.Field.Name, ValueType: v.Field.ValueType, Text: s.ValueText, Comment: s.Comment, TextExpired: v.TextExpired,
-		Source: s.Source, Author: s.AuthorKey, AuthorName: v.AuthorName, CreatedAt: wire.ISO(s.CreatedAt), SupersededAt: wire.ISOPtr(s.SupersededAt),
+		Source: s.Source, Author: s.AuthorKey, AuthorName: v.AuthorName, EvaluatorRunID: s.EvaluatorRunID, CreatedAt: wire.ISO(s.CreatedAt), SupersededAt: wire.ISOPtr(s.SupersededAt),
 	}
 	switch v.Field.ValueType {
 	case TypeNumber:

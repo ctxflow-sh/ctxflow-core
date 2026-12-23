@@ -1,4 +1,5 @@
-// Package evals is the evaluations module: the score fields of a project and the scores of its traces.
+// Package evals is the evaluations module: the score fields of a project, the scores of its traces, and the evaluators
+// with which a language model scores turns in runs.
 package evals
 
 // The value types of a score field. A field keeps its type for good.

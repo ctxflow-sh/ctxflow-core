@@ -80,6 +80,10 @@ type Sweep struct {
 	DatabaseURL string `env:"CTXFLOW_DATABASE_URL"`
 	// JobsHistoryDays is how many days the history of finished background executions is kept (CTXFLOW_JOBS_HISTORY_DAYS).
 	JobsHistoryDays int `env:"CTXFLOW_JOBS_HISTORY_DAYS" envDefault:"90"`
+	// AuthSecret and AllowPrivateModelEndpoints are those of the server: with the secret the sweep also works the
+	// evaluator runs, which open a model connection.
+	AuthSecret                 string `env:"CTXFLOW_AUTH_SECRET"`
+	AllowPrivateModelEndpoints string `env:"CTXFLOW_ALLOW_PRIVATE_MODEL_ENDPOINTS"`
 }
 
 // LoadSweep reads and validates the sweep configuration.
