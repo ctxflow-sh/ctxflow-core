@@ -7,8 +7,15 @@ import { expect, test } from "./fixtures.ts";
 
 const VALID_REASON = "The retrieved text supports the answer";
 
-/** Three turns, each with a question that only it has, an answer and the text it retrieved. */
-const TURNS = ["refund", "shipping", "warranty"].map((topic) => ({
+/** Six turns, each with a question that only it has, an answer and the text it retrieved. */
+const TURNS = [
+  "refund",
+  "shipping",
+  "warranty",
+  "payment",
+  "privacy",
+  "support",
+].map((topic) => ({
   question: `What is the ${topic} policy of the store?`,
   answer: `The ${topic} policy lasts thirty days.`,
   context: `Policy document: the ${topic} policy lasts thirty days.`,
@@ -17,12 +24,14 @@ const TURNS = ["refund", "shipping", "warranty"].map((topic) => ({
 const BAD_QUESTION = TURNS[1].question;
 
 /**
- * A model server that speaks the OpenAI chat completions format. It keeps every request and holds its
- * answers until the test lets them go.
+ * A model server that speaks the OpenAI chat completions format. It keeps every request, answers
+ * those of the first group of turns of a run (a run judges them in groups of four) and holds the
+ * others until the test lets them go.
  */
 async function startFakeModel() {
   const requests: string[] = [];
   const held: (() => void)[] = [];
+  const firstGroup = new Set<string>();
   let open = false;
   const server = createServer((req, res) => {
     let body = "";
@@ -61,7 +70,10 @@ async function startFakeModel() {
           }),
         );
       };
-      if (open) answer();
+      const question =
+        TURNS.find((turn) => body.includes(turn.question))?.question ?? "";
+      if (firstGroup.size < 4) firstGroup.add(question);
+      if (open || firstGroup.has(question)) answer();
       else held.push(answer);
     });
   });
@@ -200,7 +212,7 @@ test("a person launches a judge, sees the run end and reads the score of a turn"
     await dialog.getByTestId("judge-run-model").fill("fake-model");
 
     // Before the launch: how many turns, where they go and what leaves; nothing has left yet.
-    await expect(dialog.getByTestId("judge-run-turns")).toContainText("3");
+    await expect(dialog.getByTestId("judge-run-turns")).toContainText("6");
     await expect(dialog).toContainText(
       new RegExp(`${model.address}|OpenAI.compatible`, "i"),
     );
@@ -213,14 +225,14 @@ test("a person launches a judge, sees the run end and reads the score of a turn"
     // The run advances and ends on the open page, with no reload.
     const status = page.getByTestId("judge-run-status");
     const progress = page.getByTestId("judge-run-progress");
+    await expect(progress).toContainText("4 of 6 turns", { timeout: 30_000 });
     await expect(status).toHaveAttribute("data-status", "running");
-    await expect(progress).toContainText("0 of 3 turns");
     model.releaseAll();
     await expect(status).toHaveAttribute("data-status", "completed", {
       timeout: 30_000,
     });
-    await expect(progress).toContainText("3 of 3 turns");
-    await expect(page.getByTestId("judge-run-scored")).toHaveText(/^\D*2\D*$/);
+    await expect(progress).toContainText("6 of 6 turns");
+    await expect(page.getByTestId("judge-run-scored")).toHaveText(/^\D*5\D*$/);
     await expect(page.getByTestId("judge-run-failed")).toHaveText(/^\D*1\D*$/);
     // The reason of the failure is in words, not the code of the API.
     const reasons = page.getByTestId("judge-run-reasons");
