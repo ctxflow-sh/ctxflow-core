@@ -34,6 +34,7 @@ import {
   listConversationsOptions,
   listEnvironmentAgentsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import ScoreFilter from "@/components/scores/ScoreFilter.vue";
 import SearchingOlder from "@/components/scores/SearchingOlder.vue";
 import { useContinuedPage } from "@/composables/useContinuedPage";
 import {
@@ -112,12 +113,18 @@ watch(
     if (!sameFilters(next, filters.value)) filters.value = next;
   },
 );
-/** A filter change goes to the URL and drops the cursor (back to the newest page). */
+/**
+ * A filter change goes to the URL and drops the cursor (back to the newest page). A change of the score
+ * filter is a history entry of its own, so Back undoes it.
+ */
 watch(
   filters,
   (f) => {
-    if (sameFilters(f, fromQuery())) return;
-    void router.replace({ query: toQuery(f) });
+    const shown = fromQuery();
+    if (sameFilters(f, shown)) return;
+    const scoreChanged =
+      JSON.stringify(f.score) !== JSON.stringify(shown.score);
+    void router[scoreChanged ? "push" : "replace"]({ query: toQuery(f) });
   },
   { deep: true },
 );
@@ -296,6 +303,9 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
           :missing="missing"
         />
         <Toolbar :active-count="activeFilters">
+          <template #leading>
+            <ScoreFilter v-model="filters.score" :project-id="view.projectId" />
+          </template>
           <template #filters="{ inSheet }">
             <ConversationFilters
               v-model="filters"

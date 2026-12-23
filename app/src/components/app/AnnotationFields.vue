@@ -15,8 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
-import { errorMessage } from "@/lib/errors";
-import { VALUE_TYPE_LABELS } from "@/lib/scores";
+import { fieldErrorMessage, VALUE_TYPE_LABELS } from "@/lib/scores";
 import {
   archiveScoreConfigMutation,
   listScoreConfigsOptions,
@@ -68,14 +67,20 @@ const busy = ref(false);
 const path = (f: Field) => ({ projectId: props.projectId, configId: f.id });
 
 /** Runs a change of a row; a failure shows in the section and the list is read again. */
-async function run(change: () => Promise<string>): Promise<void> {
+async function run(
+  change: () => Promise<string>,
+  /** Said before the reason of a failure, when the reason alone does not say what was left undone. */
+  context = "",
+): Promise<void> {
+  if (busy.value) return;
   notice.value = "";
   failure.value = "";
   busy.value = true;
   try {
     await done(await change());
   } catch (e) {
-    failure.value = errorMessage(e, "Could not change the field.");
+    const reason = fieldErrorMessage(e, "Could not change the field.");
+    failure.value = context === "" ? reason : `${context} ${reason}`;
     await reread();
   } finally {
     busy.value = false;
@@ -83,22 +88,29 @@ async function run(change: () => Promise<string>): Promise<void> {
 }
 
 const list = ref<HTMLElement | null>(null);
-/** A moved row is rendered again: the focus goes back to the button that moved it, or to its twin. */
+/**
+ * Moves a field one place. Each position is a request of its own, so it works from whatever positions are
+ * stored (a failed move can leave two fields with the same one): positions in order are swapped, and any
+ * others are numbered again. A moved row is rendered again: the focus goes back to the button that moved it,
+ * or to its twin.
+ */
 async function move(index: number, step: -1 | 1): Promise<void> {
   const field = active.value[index];
   const other = active.value[index + step];
   if (field === undefined || other === undefined || busy.value) return;
+  const order = [...active.value];
+  order[index] = other;
+  order[index + step] = field;
+  const stored = active.value.map((f) => f.position);
+  const inOrder = stored.every((p, i) => i === 0 || p > (stored[i - 1] ?? p));
   await run(async () => {
-    await update.mutateAsync({
-      path: path(field),
-      body: { position: other.position },
-    });
-    await update.mutateAsync({
-      path: path(other),
-      body: { position: field.position },
-    });
+    for (const [i, moved] of order.entries()) {
+      const position = inOrder ? (stored[i] ?? i) : i;
+      if (moved.position !== position)
+        await update.mutateAsync({ path: path(moved), body: { position } });
+    }
     return `"${field.name}" moved ${step < 0 ? "up" : "down"}.`;
-  });
+  }, "The move was not completed. Check the order and move again.");
   await nextTick();
   const row = list.value?.querySelector(`[data-field-id="${field.id}"]`);
   const [same, twin] = step < 0 ? ["up", "down"] : ["down", "up"];
@@ -156,7 +168,7 @@ async function confirmRemove(): Promise<void> {
     removeTarget.value = null;
     await done(`"${target.name}" removed.`);
   } catch (e) {
-    removeError.value = errorMessage(e, "Could not remove the field.");
+    removeError.value = fieldErrorMessage(e, "Could not remove the field.");
   }
 }
 /** The row of a removed field is gone, so its button cannot take the focus back: Add field does. */
@@ -264,7 +276,6 @@ async function restoreField(field: Field): Promise<void> {
             <label class="flex items-center gap-1.5 text-[13px]">
               <Switch
                 :model-value="f.annotatable"
-                :disabled="busy"
                 :aria-label="`Show ${f.name} when annotating`"
                 data-testid="score-field-annotatable"
                 @update:model-value="setAnnotatable(f, $event)"

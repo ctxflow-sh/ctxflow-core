@@ -173,6 +173,7 @@ const runTo = (ref: string): string => pathOf(`pipelines/${ref}`);
         :project-id="projectId"
         :environment-id="environmentId"
         :trace-id="turn.traceId"
+        :trace-ref="turn.span.traceRef"
       />
       <aside
         v-if="canAnnotate"

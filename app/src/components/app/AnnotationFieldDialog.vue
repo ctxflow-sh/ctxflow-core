@@ -24,6 +24,7 @@ import {
   VALUE_TYPES,
   VALUE_TYPE_LABELS,
   VALUE_TYPE_USES,
+  fieldErrorMessage,
   type ScoreValueType,
 } from "@/lib/scores";
 
@@ -74,6 +75,7 @@ const { error, submit } = useDialogSubmit({
   save,
   saved: (message) => emit("saved", message),
   fallback: "Could not save the field.",
+  explain: fieldErrorMessage,
 });
 
 watch(open, (isOpen) => {
@@ -138,12 +140,13 @@ watch(open, (isOpen) => {
               (id) => (valueType = VALUE_TYPES.find((t) => t === id) ?? 'like')
             "
           />
-          <p class="text-[13px] text-muted-foreground">
-            <template v-for="t in VALUE_TYPES" :key="t"
-              ><span class="font-medium">{{ VALUE_TYPE_LABELS[t] }}</span>
-              {{ VALUE_TYPE_USES[t] }} </template
-            >This cannot change later.
-          </p>
+          <div class="text-[13px] text-muted-foreground">
+            <p v-for="t in VALUE_TYPES" :key="t">
+              <span class="font-medium">{{ VALUE_TYPE_LABELS[t] }}</span>
+              {{ VALUE_TYPE_USES[t] }}
+            </p>
+            <p>This cannot change later.</p>
+          </div>
         </div>
         <p
           v-if="error"

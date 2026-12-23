@@ -4,7 +4,7 @@
  * and one row per current score with its value, author, comment and time. A corrected score keeps its
  * earlier values under it.
  */
-import { useInfiniteQuery } from "@tanstack/vue-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import ScoreLegend from "@/components/scores/ScoreLegend.vue";
@@ -21,7 +21,10 @@ import {
   scorePosition,
   scoreValueText,
 } from "@/lib/scores";
-import { listScoresInfiniteQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
+import {
+  getTraceOptions,
+  listScoresInfiniteQueryKey,
+} from "@/generated/api/@tanstack/vue-query.gen";
 import { listScores } from "@/generated/api/sdk.gen";
 import type { EvalsScorePageBody, ScoreBody } from "@/generated/api/types.gen";
 
@@ -29,6 +32,8 @@ const props = defineProps<{
   projectId: string;
   environmentId: string;
   traceId: string;
+  /** The trace as `getTrace` names it, to name the spans that are scored. */
+  traceRef: string;
 }>();
 
 const query = useInfiniteQuery(
@@ -113,9 +118,28 @@ const groups = computed(() => {
     return [{ key, head: head.score, rows: list, marks }];
   });
 });
+const spans = useQuery(
+  computed(() => ({
+    ...getTraceOptions({
+      path: {
+        environmentId: props.environmentId,
+        traceRef: props.traceRef,
+      },
+    }),
+    enabled: rows.value.some((r) => r.spanId !== null),
+  })),
+);
+/** A span by its name, when the trace has it, and the start of its id. */
+function spanLabel(spanId: string): string {
+  const name = spans.data.value?.spans.find((s) => s.spanId === spanId)?.name;
+  return name === undefined ? spanId : `${name} (${spanId.slice(0, 8)})`;
+}
 function targetNote(score: ScoreBody): string | null {
-  if (score.itemRef !== null) return `On one document: ${score.itemRef}`;
-  return score.spanId !== null ? "On one span" : null;
+  if (score.spanId === null) return null;
+  const span = spanLabel(score.spanId);
+  return score.itemRef === null
+    ? `On span ${span}`
+    : `On document ${score.itemRef} of span ${span}`;
 }
 </script>
 
@@ -159,6 +183,7 @@ function targetNote(score: ScoreBody): string | null {
             <p
               v-if="targetNote(g.head)"
               class="text-xs break-all text-muted-foreground"
+              data-testid="score-target"
             >
               {{ targetNote(g.head) }}
             </p>

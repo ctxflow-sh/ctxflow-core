@@ -13,6 +13,8 @@ export function useDialogSubmit(options: {
   saved: (message: string) => void;
   /** Shown when the failure says nothing itself. */
   fallback: string;
+  /** The message of a failure; by default the server's own. */
+  explain?: (error: unknown, fallback: string) => string;
 }) {
   const error = ref("");
   async function submit(): Promise<void> {
@@ -23,7 +25,7 @@ export function useDialogSubmit(options: {
       options.open.value = false;
       options.saved(message);
     } catch (e) {
-      error.value = errorMessage(e, options.fallback);
+      error.value = (options.explain ?? errorMessage)(e, options.fallback);
     }
   }
   return { error, submit };

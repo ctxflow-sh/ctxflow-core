@@ -2,8 +2,9 @@
 /**
  * "Your annotation" of one trace: the annotatable fields of the project in their order, filled with what the
  * signed-in person already gave. Saving sends only what changed, in one request; a saved value can be removed.
- * Every field is optional. `Ctrl` or `⌘` + `Enter` saves from any control. Give it a `key` of the trace, so
- * another trace starts clean; `saved` fires after a save, for a page that moves on to the next trace.
+ * Every field is optional. `Ctrl` or `⌘` + `Enter` saves from any control. What is not saved yet is kept by
+ * the page (see `useAnnotationDrafts`). Give it a `key` of the trace; `saved` fires after a save, for a page
+ * that moves on to the next trace.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, nextTick, ref, useId } from "vue";
@@ -14,11 +15,14 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { useAnnotationDraft } from "@/composables/useAnnotationDrafts";
 import { useSession } from "@/composables/useSession";
 import { errorMessage } from "@/lib/errors";
+import { scoreErrorMessage } from "@/lib/scores";
 import {
   createScoreMutation,
   deleteScoreMutation,
+  getProjectOptions,
   listScoreConfigsOptions,
   listScoresQueryKey,
 } from "@/generated/api/@tanstack/vue-query.gen";
@@ -29,6 +33,10 @@ const props = defineProps<{
   projectId: string;
   environmentId: string;
   traceId: string;
+  /** Only these fields, in this order; by default every annotatable field of the project. */
+  fieldIds?: readonly string[];
+  /** Save also works with nothing to send, and fires `saved`: the trace is done as it is. */
+  allowUnchanged?: boolean;
 }>();
 const emit = defineEmits<{ saved: [] }>();
 
@@ -46,23 +54,38 @@ const fields = useQuery(
     listScoreConfigsOptions({ path: { projectId: props.projectId } }),
   ),
 );
-const offered = computed(() =>
-  (fields.data.value ?? []).filter((f) => f.annotatable),
+const project = useQuery(
+  computed(() => getProjectOptions({ path: { projectId: props.projectId } })),
 );
+/** A project that stores no text keeps no text value and no comment. */
+const noText = computed(() => project.data.value?.storeText === false);
+
+/** The fields the form offers, of the active fields of the project. */
+function offeredOf(active: readonly EvalsFieldBody[]): EvalsFieldBody[] {
+  const wanted =
+    props.fieldIds === undefined
+      ? active.filter((f) => f.annotatable)
+      : props.fieldIds.flatMap((id) => active.filter((f) => f.id === id));
+  return wanted.filter((f) => !noText.value || f.valueType !== "text");
+}
+const offered = computed(() => offeredOf(fields.data.value ?? []));
+
 /** The current scores this person gave to the whole trace, every page. */
+const mineInput = computed(() => ({
+  traceId: props.traceId,
+  source: "human" as const,
+  author: userId.value,
+  limit: 100,
+}));
+const mineKey = computed(() => [
+  ...listScoresQueryKey({ path: path.value, query: mineInput.value }),
+  "annotation",
+]);
 const mine = useQuery(
   computed(() => {
-    const query = {
-      traceId: props.traceId,
-      source: "human" as const,
-      author: userId.value,
-      limit: 100,
-    };
+    const query = mineInput.value;
     return {
-      queryKey: [
-        ...listScoresQueryKey({ path: path.value, query }),
-        "annotation",
-      ],
+      queryKey: mineKey.value,
       enabled: userId.value !== "",
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         const items: ScoreBody[] = [];
@@ -82,30 +105,26 @@ const mine = useQuery(
     };
   }),
 );
-const saved = computed(
-  () =>
-    new Map(
-      (mine.data.value ?? [])
-        .filter((s) => s.spanId === null && s.itemRef === null)
-        .map((s) => [s.fieldId, s]),
-    ),
-);
+const onTrace = (s: ScoreBody): boolean =>
+  s.spanId === null && s.itemRef === null;
+const byField = (scores: readonly ScoreBody[]) =>
+  new Map(scores.filter(onTrace).map((s) => [s.fieldId, s]));
+const saved = computed(() => byField(mine.data.value ?? []));
 
 type Value = number | boolean | string;
-/** What the person changed and has not saved, by field. */
-const values = ref<Record<string, Value>>({});
-const comments = ref<Record<string, string>>({});
-/** Fields whose comment box is open with no comment yet. */
-const commenting = ref<Record<string, boolean>>({});
+const draft = useAnnotationDraft(props.traceId);
 
-function savedValue(fieldId: string): Value | undefined {
-  const s = saved.value.get(fieldId);
+function valueIn(
+  scores: Map<string, ScoreBody>,
+  id: string,
+): Value | undefined {
+  const s = scores.get(id);
   return s?.number ?? s?.like ?? s?.text ?? undefined;
 }
 const valueOf = (id: string): Value | undefined =>
-  values.value[id] ?? savedValue(id);
+  draft.values[id] ?? valueIn(saved.value, id);
 const commentOf = (id: string): string =>
-  comments.value[id] ?? saved.value.get(id)?.comment ?? "";
+  draft.comments[id] ?? saved.value.get(id)?.comment ?? "";
 const numberOf = (id: string): number | null => {
   const v = valueOf(id);
   return typeof v === "number" ? v : null;
@@ -115,50 +134,92 @@ const textOf = (id: string): string => {
   return typeof v === "string" ? v : "";
 };
 
-/** The scores a save sends: a value or comment other than the saved one, of a field with a value. */
-const changes = computed(() =>
-  offered.value.flatMap((f) => {
-    const value = valueOf(f.id);
-    if (value === undefined || value === "") return [];
-    const comment = commentOf(f.id).trim();
-    if (
-      value === savedValue(f.id) &&
-      comment === (saved.value.get(f.id)?.comment ?? "")
-    )
+/** A value or comment of the draft that is not what is saved. */
+function unsaved(scores: Map<string, ScoreBody>, id: string): boolean {
+  const value = draft.values[id];
+  const comment = draft.comments[id];
+  return (
+    (value !== undefined && value !== valueIn(scores, id)) ||
+    (comment !== undefined &&
+      comment.trim() !== (scores.get(id)?.comment ?? ""))
+  );
+}
+const unsavedCount = computed(
+  () => offered.value.filter((f) => unsaved(saved.value, f.id)).length,
+);
+
+/** The scores a save sends over `scores`: what was changed here, on a field that has a value. */
+function changesOver(scores: Map<string, ScoreBody>) {
+  return offered.value.flatMap((f) => {
+    const value = draft.values[f.id] ?? valueIn(scores, f.id);
+    if (value === undefined || value === "" || !unsaved(scores, f.id))
       return [];
+    // What was not touched here goes as it is saved now, so it is not cleared.
+    const comment = (
+      draft.comments[f.id] ??
+      scores.get(f.id)?.comment ??
+      ""
+    ).trim();
     return [
       {
-        fieldId: f.id,
-        ...(typeof value === "number" ? { number: value } : {}),
-        ...(typeof value === "boolean" ? { like: value } : {}),
-        ...(typeof value === "string" ? { text: value } : {}),
-        ...(comment === "" ? {} : { comment }),
+        name: f.name,
+        score: {
+          fieldId: f.id,
+          ...(typeof value === "number" ? { number: value } : {}),
+          ...(typeof value === "boolean" ? { like: value } : {}),
+          ...(typeof value === "string" ? { text: value } : {}),
+          ...(comment === "" || noText.value ? {} : { comment }),
+        },
       },
     ];
-  }),
+  });
+}
+const changes = computed(() => changesOver(saved.value));
+const canSave = computed(
+  () =>
+    !draft.saving &&
+    (changes.value.length > 0 || props.allowUnchanged === true),
 );
+
+const form = ref<HTMLFormElement | null>(null);
+/** Puts the focus on a control of a field, when the one that had it is gone. */
+async function focusField(name: string, selector = ""): Promise<void> {
+  await nextTick();
+  form.value
+    ?.querySelector<HTMLElement>(
+      `[data-field="${CSS.escape(name)}"] :is(input, textarea, button)${selector}`,
+    )
+    ?.focus();
+}
 
 function setNumber(id: string, event: Event): void {
   if (event.target instanceof HTMLInputElement)
-    values.value[id] = Number(event.target.value);
+    draft.values[id] = Number(event.target.value);
 }
 function choose(id: string, choice: Value): void {
   // Pressing an unsaved choice again takes it back.
-  if (values.value[id] === choice && !saved.value.has(id))
-    Reflect.deleteProperty(values.value, id);
-  else values.value[id] = choice;
+  if (draft.values[id] === choice && !saved.value.has(id))
+    Reflect.deleteProperty(draft.values, id);
+  else draft.values[id] = choice;
 }
 function forget(id: string): void {
-  Reflect.deleteProperty(values.value, id);
-  Reflect.deleteProperty(comments.value, id);
-  Reflect.deleteProperty(commenting.value, id);
+  Reflect.deleteProperty(draft.values, id);
+  Reflect.deleteProperty(draft.comments, id);
+  Reflect.deleteProperty(draft.commenting, id);
+}
+function clearField(field: EvalsFieldBody): void {
+  forget(field.id);
+  void focusField(field.name);
+}
+function addComment(field: EvalsFieldBody): void {
+  draft.commenting[field.id] = true;
+  void focusField(field.name, '[data-testid="annotation-comment"]');
 }
 
 const notice = ref("");
 const failure = ref("");
 const create = useMutation(createScoreMutation());
 const remove = useMutation(deleteScoreMutation());
-const busy = computed(() => create.isPending.value || remove.isPending.value);
 
 /** Reads again everything that shows the scores of the trace. */
 async function reread(): Promise<void> {
@@ -171,47 +232,97 @@ async function reread(): Promise<void> {
   );
 }
 
-async function save(): Promise<void> {
-  const scores = changes.value;
-  if (busy.value || scores.length === 0) return;
-  notice.value = "";
-  failure.value = "";
-  try {
-    const written = await create.mutateAsync({
-      path: path.value,
-      body: { traceId: props.traceId, scores },
-    });
-    await reread();
-    for (const s of scores) forget(s.fieldId);
-    notice.value = written.commentDropped
-      ? "Saved. The comment was not kept: this project does not store text."
-      : "Annotation saved.";
-    emit("saved");
-  } catch (e) {
-    failure.value = errorMessage(e, "Could not save the annotation.");
+type Change = ReturnType<typeof changesOver>[number];
+
+/** Drops from the draft what was sent; what was changed meanwhile stays, unsaved. */
+function drop(sent: readonly Change[]): void {
+  for (const { score } of sent) {
+    const { fieldId: id } = score;
+    if (draft.values[id] === (score.number ?? score.like ?? score.text))
+      Reflect.deleteProperty(draft.values, id);
+    if (draft.comments[id]?.trim() === (score.comment ?? ""))
+      Reflect.deleteProperty(draft.comments, id);
   }
 }
 
-const form = ref<HTMLFormElement | null>(null);
-async function removeValue(field: EvalsFieldBody): Promise<void> {
-  const score = saved.value.get(field.id);
-  if (busy.value || score === undefined) return;
+async function send(sent: readonly Change[]): Promise<void> {
+  const written = await create.mutateAsync({
+    path: path.value,
+    body: { traceId: props.traceId, scores: sent.map((c) => c.score) },
+  });
+  const ids = new Set(written.scores.map((s) => s.fieldId));
+  queryClient.setQueryData<ScoreBody[]>(mineKey.value, (old) => [
+    ...(old ?? []).filter((s) => !onTrace(s) || !ids.has(s.fieldId)),
+    ...written.scores,
+  ]);
+  await reread();
+  drop(sent);
+  if (written.commentDropped)
+    notice.value =
+      "Saved. The comment was not kept: this project does not store text.";
+  else if (unsavedCount.value > 0)
+    notice.value = "Saved. What you changed since is not saved yet.";
+  else notice.value = "Annotation saved.";
+}
+
+/** A failed save may mean the fields changed: reads them again and says which one is gone. */
+async function explain(
+  error: unknown,
+  sent: readonly Change[],
+): Promise<string> {
+  const { data } = await fields.refetch();
+  const still = new Set(offeredOf(data ?? []).map((f) => f.id));
+  const gone = sent.filter((c) => !still.has(c.score.fieldId));
+  if (gone.length > 0)
+    return `Not saved. No longer offered: ${gone.map((c) => c.name).join(", ")}. Your other changes are kept: save again.`;
+  return scoreErrorMessage(
+    error,
+    sent.map((c) => c.name),
+    "Could not save the annotation.",
+  );
+}
+
+async function save(): Promise<void> {
+  if (!canSave.value) return;
   notice.value = "";
   failure.value = "";
+  draft.saving = true;
+  let sent: Change[] = [];
+  try {
+    // Another tab may have saved since: what was not touched here is sent as it is now.
+    const fresh = await mine.refetch({ throwOnError: true });
+    sent = changesOver(byField(fresh.data ?? []));
+    if (sent.length > 0) await send(sent);
+    else notice.value = "Nothing to save.";
+    emit("saved");
+  } catch (e) {
+    failure.value = await explain(e, sent);
+  } finally {
+    draft.saving = false;
+  }
+}
+
+async function removeValue(field: EvalsFieldBody): Promise<void> {
+  const score = saved.value.get(field.id);
+  if (draft.saving || score === undefined) return;
+  notice.value = "";
+  failure.value = "";
+  draft.saving = true;
+  const before = [draft.values[field.id], draft.comments[field.id]];
   try {
     await remove.mutateAsync({ path: { ...path.value, scoreId: score.id } });
     await reread();
-    forget(field.id);
-    notice.value = `Removed your value of ${field.name}.`;
-    // The Remove button is gone: the focus goes to the first control of its field.
-    await nextTick();
-    form.value
-      ?.querySelector<HTMLElement>(
-        `[data-field="${CSS.escape(field.name)}"] :is(input, textarea, button)`,
-      )
-      ?.focus();
+    if (
+      draft.values[field.id] === before[0] &&
+      draft.comments[field.id] === before[1]
+    )
+      forget(field.id);
+    notice.value = `Removed your value of ${field.name} and its earlier values.`;
+    await focusField(field.name);
   } catch (e) {
     failure.value = errorMessage(e, "Could not remove the value.");
+  } finally {
+    draft.saving = false;
   }
 }
 </script>
@@ -224,7 +335,11 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
   >
     <h2 :id="`${uid}-title`" class="text-sm font-semibold">Your annotation</h2>
     <div
-      v-if="fields.isPending.value || mine.isPending.value"
+      v-if="
+        fields.isPending.value ||
+        project.isPending.value ||
+        mine.isPending.value
+      "
       class="flex flex-col gap-2"
       aria-busy="true"
     >
@@ -245,7 +360,7 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
       "
     />
     <p
-      v-else-if="offered.length === 0"
+      v-else-if="offered.length === 0 && !allowUnchanged"
       class="text-sm text-muted-foreground"
       data-testid="annotation-empty"
     >
@@ -264,6 +379,14 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
       @keydown.ctrl.enter.prevent="save"
       @keydown.meta.enter.prevent="save"
     >
+      <p
+        v-if="noText"
+        class="text-xs text-muted-foreground"
+        data-testid="annotation-no-text"
+      >
+        This project does not store text, so text fields and comments are not
+        offered.
+      </p>
       <div
         v-for="(f, i) in offered"
         :key="f.id"
@@ -281,28 +404,45 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
             class="min-w-0 break-words"
             >{{ f.name }}</Label
           >
-          <button
+          <span
             v-if="saved.has(f.id)"
-            type="button"
-            class="min-h-6 shrink-0 rounded-md px-1.5 text-xs text-muted-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-            :aria-label="`Remove your value of ${f.name}`"
-            :disabled="busy"
-            data-testid="annotation-remove"
-            @click="removeValue(f)"
+            class="flex shrink-0 items-center gap-1.5"
           >
-            Remove
-          </button>
+            <span
+              :id="`${uid}-${i}-remove-note`"
+              class="text-xs text-muted-foreground"
+              >Deletes earlier values too</span
+            >
+            <button
+              type="button"
+              class="min-h-6 rounded-md px-1.5 text-xs underline underline-offset-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              :aria-label="`Remove your value of ${f.name}`"
+              :aria-describedby="`${uid}-${i}-remove-note`"
+              :aria-disabled="draft.saving"
+              data-testid="annotation-remove"
+              @click="removeValue(f)"
+            >
+              Remove
+            </button>
+          </span>
           <button
-            v-else-if="values[f.id] !== undefined"
+            v-else-if="draft.values[f.id] !== undefined"
             type="button"
             class="min-h-6 shrink-0 rounded-md px-1.5 text-xs text-muted-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
             :aria-label="`Clear ${f.name}`"
             data-testid="annotation-clear"
-            @click="forget(f.id)"
+            @click="clearField(f)"
           >
             Clear
           </button>
         </div>
+        <p
+          v-if="unsaved(saved, f.id)"
+          class="text-xs font-medium text-warning"
+          data-testid="annotation-field-unsaved"
+        >
+          Not saved
+        </p>
         <p
           v-if="f.description"
           :id="`${uid}-${i}-help`"
@@ -363,7 +503,7 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
           :id="`${uid}-${i}-input`"
           :model-value="textOf(f.id)"
           data-testid="annotation-text"
-          @update:model-value="values[f.id] = String($event)"
+          @update:model-value="draft.values[f.id] = String($event)"
         />
         <p
           v-if="saved.get(f.id)?.textExpired"
@@ -374,15 +514,21 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
         </p>
         <p
           v-if="
-            f.valueType === 'text' && values[f.id] === '' && saved.has(f.id)
+            f.valueType === 'text' &&
+            draft.values[f.id] === '' &&
+            saved.has(f.id)
           "
           class="text-xs text-muted-foreground"
         >
           An empty box is not saved. Use Remove to delete your text.
         </p>
-        <template v-if="f.valueType !== 'text'">
+        <template v-if="f.valueType !== 'text' && !noText">
           <div
-            v-if="commenting[f.id] || saved.get(f.id)?.comment"
+            v-if="
+              draft.commenting[f.id] ||
+              draft.comments[f.id] !== undefined ||
+              saved.get(f.id)?.comment
+            "
             class="flex flex-col gap-1"
           >
             <Label :for="`${uid}-${i}-comment`" class="text-xs font-normal"
@@ -393,7 +539,7 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
               :model-value="commentOf(f.id)"
               class="min-h-12"
               data-testid="annotation-comment"
-              @update:model-value="comments[f.id] = String($event)"
+              @update:model-value="draft.comments[f.id] = String($event)"
             />
             <p
               v-if="valueOf(f.id) === undefined && commentOf(f.id) !== ''"
@@ -408,7 +554,7 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
             class="min-h-6 w-fit rounded-md text-xs text-muted-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
             :aria-label="`Add a comment on ${f.name}`"
             data-testid="annotation-comment-add"
-            @click="commenting[f.id] = true"
+            @click="addComment(f)"
           >
             Add a comment
           </button>
@@ -425,12 +571,24 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
       <div class="flex flex-wrap items-center gap-3">
         <Button
           type="submit"
-          :disabled="busy || changes.length === 0"
+          class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          :aria-disabled="!canSave"
           data-testid="annotation-save"
           >Save annotation</Button
         >
         <span class="text-xs text-muted-foreground">Ctrl or ⌘ + Enter</span>
       </div>
+      <p
+        v-if="unsavedCount > 0"
+        class="text-sm text-warning"
+        data-testid="annotation-unsaved"
+      >
+        {{
+          unsavedCount === 1
+            ? "1 field has changes that are not saved."
+            : `${unsavedCount} fields have changes that are not saved.`
+        }}
+      </p>
       <p
         role="status"
         :class="['text-sm text-success', notice === '' && 'sr-only']"

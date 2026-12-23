@@ -99,6 +99,7 @@ const selected = computed(() => {
               :project-id="projectId"
               :environment-id="environmentId"
               :trace-id="data.summary.traceId"
+              :trace-ref="data.summary.traceRef"
             />
           </div>
         </details>

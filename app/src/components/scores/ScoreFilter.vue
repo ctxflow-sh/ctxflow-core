@@ -1,10 +1,12 @@
 <script setup lang="ts">
 /**
- * The score filter of a list: a field, optionally a source and a range of values. A button opens its
- * fields (in the filters sheet they stand open); the filter in use shows as a removable chip.
+ * The score filter of a list: a field, optionally a source and a range of values. In the toolbar it is a
+ * button that opens its fields (not below `md`) and, while a filter is on, a removable chip: put it at the
+ * start of the row, so the chip shows without scrolling. In the filters sheet (`inSheet`) the fields stand
+ * open.
  */
 import { useQuery } from "@tanstack/vue-query";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { ChevronDown } from "@lucide/vue";
 import FilterChip from "@/components/views/FilterChip.vue";
 import ScoreFilterFields from "@/components/scores/ScoreFilterFields.vue";
@@ -54,12 +56,26 @@ const chip = computed(() => {
   return `Score: ${parts.join(" · ")}`;
 });
 
+const root = ref<HTMLElement | null>(null);
+/** The chip goes with the filter: the focus moves to the first filter button of the toolbar on screen. */
+async function removeChip(): Promise<void> {
+  apply(null);
+  await nextTick();
+  const buttons = root.value
+    ?.closest('[data-testid="toolbar"]')
+    ?.querySelectorAll<HTMLElement>('button[aria-haspopup="dialog"]');
+  Array.from(buttons ?? [])
+    .find((b) => b.offsetParent !== null)
+    ?.focus();
+}
+
 const BUTTON =
   "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 </script>
 
 <template>
   <div
+    ref="root"
     :class="
       inSheet ? 'flex flex-col gap-2' : 'flex shrink-0 items-center gap-2'
     "
@@ -77,7 +93,11 @@ const BUTTON =
     </template>
     <Popover v-else v-model:open="open">
       <PopoverTrigger as-child>
-        <button type="button" :class="BUTTON" data-testid="score-filter-open">
+        <button
+          type="button"
+          :class="[BUTTON, 'max-md:hidden']"
+          data-testid="score-filter-open"
+        >
           Score<ChevronDown class="size-3.5" aria-hidden="true" />
         </button>
       </PopoverTrigger>
@@ -92,10 +112,10 @@ const BUTTON =
       </PopoverContent>
     </Popover>
     <FilterChip
-      v-if="chip !== null"
+      v-if="chip !== null && !inSheet"
       :label="chip"
       testid="filter-chip-score"
-      @remove="apply(null)"
+      @remove="removeChip"
     />
   </div>
 </template>

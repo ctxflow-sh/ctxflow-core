@@ -262,7 +262,6 @@ const BUTTON =
         </div>
       </PopoverContent>
     </Popover>
-    <ScoreFilter v-model="filters.score" :project-id="projectId" />
     <FilterChip
       v-for="c in chips"
       :key="c.key"

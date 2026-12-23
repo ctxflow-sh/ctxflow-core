@@ -607,6 +607,11 @@ const filterCount = computed(
                 >
               </TabsList>
             </Tabs>
+            <ScoreFilter
+              v-if="tab === 'traces'"
+              v-model="scoreFilter"
+              :project-id="view.projectId"
+            />
           </template>
           <template #filters="{ inSheet }">
             <TraceExplorerFilters
@@ -616,10 +621,10 @@ const filterCount = computed(
               @reset="reset"
             />
             <ScoreFilter
-              v-if="tab === 'traces'"
+              v-if="tab === 'traces' && inSheet"
               v-model="scoreFilter"
               :project-id="view.projectId"
-              :in-sheet="inSheet"
+              in-sheet
             />
           </template>
           <template #trailing>
