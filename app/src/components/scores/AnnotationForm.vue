@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, nextTick, ref, useId } from "vue";
 import { RouterLink } from "vue-router";
 import { ThumbsDown, ThumbsUp } from "@lucide/vue";
+import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -344,9 +345,32 @@ async function save(): Promise<void> {
   }
 }
 
-async function removeValue(field: EvalsFieldBody): Promise<void> {
+/** The field last asked to be removed: it stays while the dialog closes, so that its text does not change. */
+const removing = ref<EvalsFieldBody | null>(null);
+/** The confirmation is open: a saved value is only deleted after the person accepts it. */
+const removeOpen = ref(false);
+/** The field just removed: its button is gone, so the focus goes to its control when the dialog closes. */
+let removed: string | null = null;
+function askRemove(field: EvalsFieldBody): void {
+  if (draft.saving) return;
+  removing.value = field;
+  removeOpen.value = true;
+}
+function restoreFocus(event: Event): void {
+  if (removed === null) return;
+  event.preventDefault();
+  void focusField(removed);
+  removed = null;
+}
+
+async function removeValue(): Promise<void> {
+  const field = removing.value;
+  if (field === null || draft.saving) return;
   const score = saved.value.get(field.id);
-  if (draft.saving || score === undefined) return;
+  if (score === undefined) {
+    removeOpen.value = false;
+    return;
+  }
   notice.value = "";
   failure.value = "";
   draft.saving = true;
@@ -360,11 +384,12 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
     )
       forget(field.id);
     notice.value = `Removed your value of ${field.name} and its earlier values.`;
-    await focusField(field.name);
+    removed = field.name;
   } catch (e) {
     failure.value = errorMessage(e, "Could not remove the value.");
   } finally {
     draft.saving = false;
+    removeOpen.value = false;
   }
 }
 const saving = computed(() => draft.saving);
@@ -470,7 +495,7 @@ defineExpose({ unsavedCount, saving, clearFailure });
               :aria-describedby="`${uid}-${i}-remove-note`"
               :aria-disabled="draft.saving"
               data-testid="annotation-remove"
-              @click="removeValue(f)"
+              @click="askRemove(f)"
             >
               Remove
             </button>
@@ -657,5 +682,16 @@ defineExpose({ unsavedCount, saving, clearFailure });
         {{ notice }}
       </p>
     </form>
+    <ConfirmDialog
+      v-model:open="removeOpen"
+      title="Remove your value?"
+      :description="`Your value of “${removing?.name ?? ''}” is deleted, with its comment and all its earlier values. This cannot be undone.`"
+      confirm-label="Remove"
+      loading-label="Removing…"
+      :loading="draft.saving"
+      testid="annotation-remove-confirm"
+      @confirm="removeValue"
+      @close-auto-focus="restoreFocus"
+    />
   </section>
 </template>
