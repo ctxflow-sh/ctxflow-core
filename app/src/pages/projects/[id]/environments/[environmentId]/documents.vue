@@ -69,6 +69,15 @@ const loading = useViewLoading(reads);
 
 const available = computed(() => env.missing(["retrieval-ids"]).length === 0);
 
+/** The range params of the URL; without them the other views keep the same remembered range. */
+const urlRange = computed<Record<string, string>>(() =>
+  Object.fromEntries(
+    ["range", "from", "to"].flatMap((key) => {
+      const v = route.query[key];
+      return typeof v === "string" ? [[key, v]] : [];
+    }),
+  ),
+);
 /** `doc` of the query. */
 const wanted = computed(() => {
   const key = route.query.doc;
@@ -271,6 +280,12 @@ env.refreshWhenReady(refresh);
             class="flex min-h-0 flex-1 flex-col"
             v-bind="loading.region.value"
           >
+            <ViewError
+              v-if="listed === null && sought.isError.value"
+              class="m-3"
+              what="the document"
+              @retry="void sought.refetch()"
+            />
             <SplitView
               :open="selected !== null"
               storage-key="catalog-document"
@@ -299,6 +314,7 @@ env.refreshWhenReady(refresh);
                         :page="page"
                         :selected="selected === null ? null : docKey(selected)"
                         :conversations-path="env.pathOf('conversations')"
+                        :range="urlRange"
                         @select="select"
                       />
                     </template>
@@ -345,6 +361,7 @@ env.refreshWhenReady(refresh);
                   :loading-more="loadingChunks"
                   :error="chunksError"
                   :conversations-path="env.pathOf('conversations')"
+                  :range="urlRange"
                   @more-chunks="moreChunks"
                   @retry="retryChunks"
                 />

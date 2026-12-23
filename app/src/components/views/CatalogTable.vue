@@ -27,7 +27,11 @@ import {
   plural,
   versionLabel,
 } from "@/lib/format";
-import { docKey, type CatalogDoc } from "@/lib/catalog-doc";
+import {
+  docKey,
+  documentConversationsTo,
+  type CatalogDoc,
+} from "@/lib/catalog-doc";
 import UnattributedNote from "@/components/views/UnattributedNote.vue";
 import {
   CARD_BODY,
@@ -45,6 +49,8 @@ const props = defineProps<{
   selected: string | null;
   /** Conversations list of the environment: the counts open it as `?document=`. */
   conversationsPath: string;
+  /** The range params of the URL: the list opens on the same range. */
+  range: Record<string, string>;
 }>();
 
 defineEmits<{
@@ -64,7 +70,7 @@ const nameOf = (d: CatalogDoc) => documentName(d.sourceTitle, d.sourceId);
 function conversationsOf(d: CatalogDoc): RouteLocationRaw | null {
   return d.sourceId === null
     ? null
-    : { path: props.conversationsPath, query: { document: d.sourceId } };
+    : documentConversationsTo(props.conversationsPath, d.sourceId, props.range);
 }
 </script>
 

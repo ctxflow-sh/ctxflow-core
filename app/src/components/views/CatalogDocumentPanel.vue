@@ -9,7 +9,7 @@ import { RouterLink } from "vue-router";
 import type { RouteLocationRaw } from "vue-router";
 import { Button } from "@/components/ui/button";
 import PanelHeader from "@/components/views/PanelHeader.vue";
-import type { CatalogDoc } from "@/lib/catalog-doc";
+import { documentConversationsTo, type CatalogDoc } from "@/lib/catalog-doc";
 import { formatDateTime, plural, versionLabel } from "@/lib/format";
 import type { AnalyticsCatalogChunk as CatalogChunk } from "@/generated/api/types.gen";
 
@@ -23,6 +23,8 @@ const props = defineProps<{
   error?: string | null;
   /** Conversations list of the environment: the count opens it as `?document=`. */
   conversationsPath: string;
+  /** The range params of the URL: the list opens on the same range. */
+  range: Record<string, string>;
 }>();
 defineEmits<{ moreChunks: []; retry: [] }>();
 
@@ -30,10 +32,11 @@ defineEmits<{ moreChunks: []; retry: [] }>();
 const conversations = (): RouteLocationRaw | null =>
   props.doc.sourceId === null
     ? null
-    : {
-        path: props.conversationsPath,
-        query: { document: props.doc.sourceId },
-      };
+    : documentConversationsTo(
+        props.conversationsPath,
+        props.doc.sourceId,
+        props.range,
+      );
 </script>
 
 <template>

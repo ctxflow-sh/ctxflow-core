@@ -56,13 +56,15 @@ const about = computed<ChatAbout[]>(() => {
   const h = head.value;
   if (h === undefined) return [];
   const at = chat.turns.value[0]?.startedAt ?? null;
+  // A lone turn is in no conversation: a filtered list would not hold it.
+  const listed = h.conversationRef !== null;
   const parts: ChatAbout[] = [];
   const user = h.principalRef;
   if (user !== null)
     parts.push({
       id: "user",
       text: user,
-      ...(view.has(["identity"])
+      ...(listed && view.has(["identity"])
         ? {
             to: conversationsTo(view, { user }, at),
             name: `Conversations of end user ${user}`,
@@ -74,7 +76,7 @@ const about = computed<ChatAbout[]>(() => {
     parts.push({
       id: "agent",
       text: agent,
-      ...(h.agent.id === ""
+      ...(!listed || h.agent.id === ""
         ? {}
         : {
             to: conversationsTo(view, { agent: h.agent.id }, at),
