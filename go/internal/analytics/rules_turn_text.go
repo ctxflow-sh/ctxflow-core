@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -55,8 +56,8 @@ type TextValue struct {
 	KeptBytes *int32 `json:"keptBytes,omitempty"`
 	// cleaned is true when Text was taken out of a longer stored value.
 	cleaned bool
-	// event is true when Text is the text of an event.
-	event bool
+	// event is true when Text is the text of an event, and cut when it ends before its stored value does.
+	event, cut bool
 }
 
 // ItemText is the text of a retrieved item, by rank.
@@ -477,11 +478,25 @@ func assembledView(f found, values map[int64]string, fetched map[int64]bool) Tex
 type shownTexts struct {
 	values  map[int64]string
 	fetched map[int64]bool
+	// limits is how far the value of each row was read (see TextValues).
+	limits map[int64]int
 	// original keeps the texts of a turn as they are stored.
 	original bool
 }
 
-func (s shownTexts) text(f found) TextValue { return textView(f, s.values, s.fetched) }
+func (s shownTexts) text(f found) TextValue {
+	v := textView(f, s.values, s.fetched)
+	if f.row != nil && len(f.parts) == 0 && v.Text != nil {
+		v.cut = s.cutRow(f.row, *v.Text)
+	}
+	return v
+}
+
+// cutRow is whether the value of a row ends before its stored one does: it was cut when stored, or it was read up to its limit.
+func (s shownTexts) cutRow(r *textRow, value string) bool {
+	limit := s.limits[r.ID]
+	return r.Truncated || (limit > 0 && utf8.RuneCountInString(value) >= limit)
+}
 
 // question is the text of a question, read out of the messages that hold it.
 func (s shownTexts) question(f found) TextValue { return s.plain(f, messageValue.question) }
@@ -505,11 +520,11 @@ func (s shownTexts) tool(f found) TextValue {
 	if s.original || v.Text == nil {
 		return v
 	}
-	text := toolText(*v.Text, toolCut(v.State == stateTruncated, *v.Text))
+	text := toolText(*v.Text, v.cut)
 	if len(f.parts) > 0 {
 		texts := make([]string, len(f.parts))
 		for i, p := range f.parts {
-			texts[i] = toolText(s.values[p.row.ID], toolCut(p.row.Truncated, s.values[p.row.ID]))
+			texts[i] = toolText(s.values[p.row.ID], s.cutRow(p.row, s.values[p.row.ID]))
 		}
 		text = strings.Join(texts, "\n\n")
 	}

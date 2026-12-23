@@ -56,8 +56,8 @@ func pickQuestion(rows []questionRow) (question string, found bool) {
 	shown := shownTexts{values: map[int64]string{}, fetched: map[int64]bool{}}
 	for i, r := range rows {
 		texts[i] = r.textRow
-		// A string that reaches the limit read for it was cut by it.
-		texts[i].Truncated = r.Truncated || utf8.RuneCountInString(r.Value) >= questionReadChars
+		// A value that is not JSON and reaches the limit read for it was cut by it (JSON comes whole).
+		texts[i].Truncated = r.Truncated || (!looksJSON(r.Value) && utf8.RuneCountInString(r.Value) >= questionReadChars)
 		if r.Live {
 			shown.values[r.ID], shown.fetched[r.ID] = r.Value, true
 		}

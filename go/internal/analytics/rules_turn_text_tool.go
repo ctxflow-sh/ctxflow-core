@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 // The texts of tool calls: the lines an answer that only calls tools shows, and the input and result of a tool call as
@@ -189,9 +188,4 @@ func onlyToolKeys(m map[string]any, keys ...string) bool {
 		}
 	}
 	return true
-}
-
-// toolCut is whether the value of a tool text was cut: when it was stored, or by the size a chat shows (see chatToolRunes).
-func toolCut(stored bool, value string) bool {
-	return stored || utf8.RuneCountInString(value) > chatToolRunes
 }

@@ -220,7 +220,7 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 	if err != nil {
 		return nil, err
 	}
-	show := shownTexts{values: values, fetched: fetched}
+	show := shownTexts{values: values, fetched: fetched, limits: page.limits}
 	traceIDs := make([]string, len(page.wants))
 	for i, w := range page.wants {
 		traceIDs[i] = w.view.TraceID

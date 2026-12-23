@@ -58,7 +58,7 @@ func readMessageValue(key, value string, truncated, event bool) (out messageValu
 	envelope := isEnvelope(parsed)
 	// A tool call that is not valid in the documented format of its message: the value is not read. An envelope of a
 	// provider or a framework is read as it always was.
-	if !envelope && badCalls(parsed, truncated) {
+	if !envelope && badCalls(parsed) {
 		return messageValue{}, false
 	}
 	messages, ok := readDocument(parsed, !named && !envelope, formsOf(key, event))
@@ -319,20 +319,16 @@ func quotedString(value string, cut bool) (string, bool) {
 	if !cut {
 		return "", false
 	}
-	// Up to the closing quote, or to the end of the value without an escape that was cut.
+	// A string that was cut has no closing quote: it runs to the end of the value.
 	body := trimmed[1:]
-	end := len(body)
 	for i := 0; i < len(body); i++ {
-		if body[i] == '\\' {
+		switch body[i] {
+		case '\\':
 			i++
-			continue
-		}
-		if body[i] == '"' {
-			end = i
-			break
+		case '"':
+			return "", false
 		}
 	}
-	body = body[:end]
 	if strings.HasSuffix(body, `\`) && !strings.HasSuffix(body, `\\`) {
 		body = body[:len(body)-1]
 	}
@@ -391,9 +387,9 @@ func formsOf(key string, event bool) keyForms {
 	}
 }
 
-// badCalls is whether a value of documented messages has a message with a tool call that is not valid in its format. When
-// the value was cut, its last tool call is the one that was cut, and is not looked at.
-func badCalls(v any, cut bool) bool {
+// badCalls is whether a value of documented messages has a message with a tool call that is not valid in its format. A
+// tool call that the value was cut in is not looked at.
+func badCalls(v any) bool {
 	var items []any
 	switch v := v.(type) {
 	case []any:
@@ -401,14 +397,17 @@ func badCalls(v any, cut bool) bool {
 	case map[string]any:
 		items = []any{v}
 	}
-	for i, item := range items {
+	for _, item := range items {
 		o, _ := item.(map[string]any)
 		if o["role"] == nil || typeRole(o) != "" {
 			continue
 		}
-		if calls, ok := o["tool_calls"].([]any); ok && cut && len(calls) > 0 && i == len(items)-1 {
+		if calls, ok := o["tool_calls"].([]any); ok {
 			o = maps.Clone(o)
-			o["tool_calls"] = calls[:len(calls)-1]
+			o["tool_calls"] = slices.DeleteFunc(slices.Clone(calls), func(c any) bool {
+				call, _ := c.(map[string]any)
+				return isCut(call)
+			})
 		}
 		if _, bad := callLinesOf(o); bad {
 			return true
