@@ -1,8 +1,6 @@
 package projection
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"math"
 	"math/big"
@@ -60,21 +58,6 @@ func nonEmpty(s string, ok bool) (string, bool) {
 
 // text is the non-empty string value of a key.
 func (a *Attributes) text(key string) (string, bool) { return nonEmpty(a.str(key)) }
-
-// maxKeyLength is the longest natural key stored as is, in UTF-16 code units.
-const maxKeyLength = 256
-
-const hashedPrefix = "sha256:"
-
-// boundKey bounds a natural key: a longer value, or any value that starts with `sha256:`, is stored as `sha256:<hex
-// of its UTF-8>`, deterministic, so the unique indexes stay far below the btree row limit.
-func boundKey(value string) string {
-	if wire.UTF16Len(value) <= maxKeyLength && !strings.HasPrefix(value, hashedPrefix) {
-		return value
-	}
-	sum := sha256.Sum256([]byte(value))
-	return hashedPrefix + hex.EncodeToString(sum[:])
-}
 
 // maxNameBytes is the longest display name (step, pipeline) stored, in UTF-8 bytes.
 const maxNameBytes = 512
@@ -159,7 +142,7 @@ func (a *Attributes) textPtr(key string) *string {
 // keyPtr is a bounded key of the non-empty string value of a key, nil when there is none.
 func (a *Attributes) keyPtr(key string) *string {
 	if v, ok := a.text(key); ok {
-		return new(boundKey(v))
+		return new(wire.BoundKey(v))
 	}
 	return nil
 }

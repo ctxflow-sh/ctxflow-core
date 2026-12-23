@@ -127,31 +127,3 @@ func (s *Service) Reproject(ctx context.Context, tx db.TenantTx, c ledger.Contex
 	}
 	return nil
 }
-
-// ConversationRefs returns the refs among wanted that a span of these traces has, read from the ledger and unpacked as
-// Reproject does, without writing anything. It stops reading once it has found them all.
-func (s *Service) ConversationRefs(ctx context.Context, tx db.TenantTx, c ledger.Context, traceIDs, wanted []string) ([]string, error) {
-	ch := chainOf(c)
-	missing := make(map[string]bool, len(wanted))
-	for _, ref := range wanted {
-		missing[ref] = true
-	}
-	var found []string
-	for start := 0; start < len(traceIDs) && len(missing) > 0; start += reprojectChunk {
-		events, err := loadEventsByTraces(ctx, tx, ch, traceIDs[start:min(start+reprojectChunk, len(traceIDs))])
-		if err != nil {
-			return nil, err
-		}
-		entries, err := buildEntries(ctx, tx, ch, liveSpans(events))
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range entries {
-			if ref := e.row.ConversationRef; ref != nil && missing[*ref] {
-				found = append(found, *ref)
-				delete(missing, *ref)
-			}
-		}
-	}
-	return found, nil
-}

@@ -42,8 +42,6 @@ var ErrNoLabeler = errors.New("erasure: the search needs a turn labeler")
 // Reprojector projects the span events of traces again, in the transaction of the caller (a cancel brings the data back).
 type Reprojector interface {
 	Reproject(ctx context.Context, tx db.TenantTx, c ledger.Context, traceIDs []string) error
-	// ConversationRefs returns the refs among wanted that the traces have in the ledger.
-	ConversationRefs(ctx context.Context, tx db.TenantTx, c ledger.Context, traceIDs, wanted []string) ([]string, error)
 }
 
 // TurnLabeler resolves, for traces of one environment, who owns each turn: the latest version of every span of each
@@ -244,7 +242,7 @@ func (s *Service) deleteEndedScores(ctx context.Context, tx db.TenantTx, scope S
 		if err != nil {
 			return 0, err
 		}
-		held, err := s.projector.ConversationRefs(ctx, tx, chainOf(scope, environmentID), traces, refs)
+		held, err := readTraceConversations(ctx, tx, scope, environmentID, traces)
 		if err != nil {
 			return 0, fmt.Errorf("read the hidden conversations from the ledger: %w", err)
 		}
@@ -283,10 +281,11 @@ func (s *Service) userConversations(ctx context.Context, tx db.TenantTx, scope S
 		return nil, err
 	}
 	for environmentID, refs := range scored {
-		scored[environmentID], err = s.projector.ConversationRefs(ctx, tx, chainOf(scope, environmentID), traces[environmentID], refs)
+		taken, err := readTraceConversations(ctx, tx, scope, environmentID, traces[environmentID])
 		if err != nil {
 			return nil, fmt.Errorf("read the conversations of the user from the ledger: %w", err)
 		}
+		scored[environmentID] = slices.DeleteFunc(refs, func(ref string) bool { return !slices.Contains(taken, ref) })
 	}
 	return scored, nil
 }

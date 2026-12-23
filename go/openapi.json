@@ -43676,7 +43676,7 @@
         "x-status": "done"
       },
       "post": {
-        "description": "One or several fields of one target (`traceId`, or `conversationRef` for a whole conversation), all or nothing. A field scores one of the two: 400 `VALIDATION` for the other. 404 `NOT_FOUND` for an unknown conversation. A score of the same field and author replaces the previous one, which stays in the history; sending the same value and comment again changes nothing. An API key creates the field of an unknown name. 404 `NOT_FOUND` for an unknown field from a person; 409 `LIMIT_EXCEEDED` at `score_fields.max`.",
+        "description": "One or several fields of one target (`traceId`, or `conversationRef` for a whole conversation), all or nothing. A field scores one of the two: 400 `VALIDATION` for the other. 404 `NOT_FOUND` for an unknown conversation, 409 `CONFLICT` while an end user who took part in it has a pending erasure, and for every conversation of the environment while an erasure is being carried out. A score of the same field and author replaces the previous one, which stays in the history; sending the same value and comment again changes nothing. An API key creates the field of an unknown name. 404 `NOT_FOUND` for an unknown field from a person; 409 `LIMIT_EXCEEDED` at `score_fields.max`.",
         "operationId": "createScore",
         "parameters": [
           {

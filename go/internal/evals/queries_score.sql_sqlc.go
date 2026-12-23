@@ -247,8 +247,10 @@ CROSS JOIN LATERAL (
       -- A score of a trace shows from the retention floor. One of a conversation shows while the conversation has a turn,
       -- however old the score is: with no floor and no trace pending erasure in the environment (the usual case) it
       -- always has one, and no span is read.
+      -- The conversations of held are those of a user with a pending erasure: their scores show again if it is cancelled.
       AND (CASE WHEN sc.trace_id IS NOT NULL THEN sc.created_at >= $12
-           ELSE (NOT $13::boolean
+           ELSE NOT (sc.conversation_ref = ANY ($13::text[]))
+             AND ((NOT $14::boolean
                  AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
                                   WHERE h.tenant_id = $1 AND h.project_id = $2 AND h.environment_id = $3))
              OR EXISTS (SELECT 1 FROM span p
@@ -257,33 +259,34 @@ CROSS JOIN LATERAL (
                            AND p.received_at >= $12
                            AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
                                             WHERE h.tenant_id = $1 AND h.project_id = $2
-                                              AND h.environment_id = $3 AND h.trace_id = p.trace_id))
+                                              AND h.environment_id = $3 AND h.trace_id = p.trace_id)))
            END)
     ORDER BY sc.created_at DESC, sc.id DESC
-    LIMIT $14::int
+    LIMIT $15::int
 ) s
 WHERE c.tenant_id = $1 AND c.project_id = $2
-  AND ($15::text IS NULL OR c.id = $15::text)
+  AND ($16::text IS NULL OR c.id = $16::text)
 ORDER BY s.created_at DESC, s.id DESC
-LIMIT $14::int
+LIMIT $15::int
 `
 
 type ListCurrentScoreKeysParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	FromTime      time.Time
-	BeforeAt      time.Time
-	BeforeID      string
-	Source        *string
-	Author        *string
-	MinValue      *float64
-	MaxValue      *float64
-	HiddenAuthors []string
-	FloorTime     time.Time
-	Bounded       bool
-	PageLimit     int32
-	ConfigID      *string
+	TenantID          string
+	ProjectID         string
+	EnvironmentID     string
+	FromTime          time.Time
+	BeforeAt          time.Time
+	BeforeID          string
+	Source            *string
+	Author            *string
+	MinValue          *float64
+	MaxValue          *float64
+	HiddenAuthors     []string
+	FloorTime         time.Time
+	HeldConversations []string
+	Bounded           bool
+	PageLimit         int32
+	ConfigID          *string
 }
 
 type ListCurrentScoreKeysRow struct {
@@ -309,6 +312,7 @@ func (q *Queries) ListCurrentScoreKeys(ctx context.Context, arg ListCurrentScore
 		arg.MaxValue,
 		arg.HiddenAuthors,
 		arg.FloorTime,
+		arg.HeldConversations,
 		arg.Bounded,
 		arg.PageLimit,
 		arg.ConfigID,

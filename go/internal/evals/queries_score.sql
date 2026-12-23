@@ -151,8 +151,10 @@ CROSS JOIN LATERAL (
       -- A score of a trace shows from the retention floor. One of a conversation shows while the conversation has a turn,
       -- however old the score is: with no floor and no trace pending erasure in the environment (the usual case) it
       -- always has one, and no span is read.
+      -- The conversations of held are those of a user with a pending erasure: their scores show again if it is cancelled.
       AND (CASE WHEN sc.trace_id IS NOT NULL THEN sc.created_at >= @floor_time
-           ELSE (NOT @bounded::boolean
+           ELSE NOT (sc.conversation_ref = ANY (@held_conversations::text[]))
+             AND ((NOT @bounded::boolean
                  AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
                                   WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id))
              OR EXISTS (SELECT 1 FROM span p
@@ -161,7 +163,7 @@ CROSS JOIN LATERAL (
                            AND p.received_at >= @floor_time
                            AND NOT EXISTS (SELECT 1 FROM end_user_erasure_trace h
                                             WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id
-                                              AND h.environment_id = @environment_id AND h.trace_id = p.trace_id))
+                                              AND h.environment_id = @environment_id AND h.trace_id = p.trace_id)))
            END)
     ORDER BY sc.created_at DESC, sc.id DESC
     LIMIT @page_limit::int

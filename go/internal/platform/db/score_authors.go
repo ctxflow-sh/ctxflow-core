@@ -59,8 +59,8 @@ where ($5::boolean or exists (select 1 from end_user_erasure_trace h
         and not exists (select 1 from end_user_erasure_trace h
                         where h.tenant_id = $1 and h.project_id = $2 and h.environment_id = $3 and h.trace_id = s.trace_id))`
 
-// HiddenScoreConversations returns the refs among refs of the conversations of the environment whose scores do not show,
-// because retention or a pending erasure left them with no turn. The transaction is in the project.
+// HiddenScoreConversations returns the refs among refs of the conversations of the environment whose scores do not show:
+// retention or a pending erasure left them with no turn, or a user with a pending erasure took part in them. The transaction is in the project.
 func HiddenScoreConversations(ctx context.Context, tx TenantTx, env Environment, refs []string) ([]string, error) {
 	if len(refs) == 0 {
 		return nil, nil
@@ -73,6 +73,15 @@ func HiddenScoreConversations(ctx context.Context, tx TenantTx, env Environment,
 	hidden, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return nil, fmt.Errorf("db: hidden conversations: %w", err)
+	}
+	pending, err := PendingConversations(ctx, tx, env)
+	if err != nil {
+		return nil, err
+	}
+	for _, ref := range refs {
+		if slices.Contains(pending, ref) && !slices.Contains(hidden, ref) {
+			hidden = append(hidden, ref)
+		}
 	}
 	return hidden, nil
 }
