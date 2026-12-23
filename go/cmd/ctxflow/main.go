@@ -379,6 +379,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		CIMDDocument:  oauthSvc.RegisterTestDocument,
 		RevokeConsent: oauthSvc.RevokeConsent,
 		Entitler:      licenses,
+		Gate:          licenses.Gate(),
 		RunExecution: func(ctx context.Context, kind string, tenantID, projectID, environmentID string, input json.RawMessage) (json.RawMessage, error) {
 			return runExecution(ctx, executions, kind, runs.EnvironmentScope(tenantID, projectID, environmentID), input)
 		},

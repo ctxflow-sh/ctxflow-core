@@ -57,9 +57,18 @@ func (es *entSuite) pushOrgCert(t *testing.T, cert string) harness.Resp {
 	return harness.Raw(t, es.licensed, http.MethodPost, "/api/license/org-cert", map[string]string{"Content-Type": "application/json"}, body)
 }
 
+// paid reads the paid route; the paid operation (huma) must answer the same status and body.
 func (es *entSuite) paid(t *testing.T, cred harness.Credential) harness.Resp {
 	t.Helper()
-	return harness.Get(t, es.licensed, cred, paidRoute)
+	route := harness.Get(t, es.licensed, cred, paidRoute)
+	op := harness.Get(t, es.licensed, cred, paidOperation)
+	harness.Equal(t, "paid operation status", op.Status, route.Status)
+	if op.Status == http.StatusOK {
+		harness.Equal(t, "paid operation body", op.Map(t), map[string]any{"ok": true})
+	} else {
+		assertRefusal(t, op, http.StatusForbidden, notLicensed)
+	}
+	return route
 }
 
 func (es *entSuite) expectNotLicensed(t *testing.T, cred harness.Credential) {
@@ -106,6 +115,7 @@ func (es *entSuite) withCert(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"self-hosted: 403 without a cert, 200 with an instance cert, for every org", es.instanceCert},
+		{"self-hosted: a cert in grace still opens the paid route, a cert past the grace does not", es.certGrace},
 		{"requires a session", es.certRequiresSession},
 		{"org cert: the license server pushes an org cert, and only that org gets the feature", es.orgCertPushed},
 		{"org cert: the owner pulls the org cert, a member cannot, and a cert of another org is refused", es.orgCertPulled},
@@ -132,8 +142,24 @@ func (es *entSuite) instanceCert(t *testing.T) {
 	harness.Equal(t, "paid", es.licensedBody(t, es.cookieA), paidBody(map[string]float64{"spans.per_month": 5000, "export.per_day": 7, "verify.per_day": 20}, "instance"))
 }
 
+// certGrace moves exp into the 14 days of grace, then past them: the paid route follows the entitlements read back.
+func (es *entSuite) certGrace(t *testing.T) {
+	nowSec := time.Now().Unix()
+	es.pasteCert(t, es.makeCert(map[string]any{"iat": nowSec - 10*daySeconds, "exp": nowSec - daySeconds}))
+	harness.Equal(t, "paid route in grace", es.paid(t, es.cookieA).Status, http.StatusOK)
+	harness.Equal(t, "paid route in grace, another org", es.paid(t, es.cookieB).Status, http.StatusOK)
+	inGrace := es.licensedBody(t, es.cookieA)
+	harness.Equal(t, "in grace", [3]any{inGrace.Plan, inGrace.Features, inGrace.License.State}, [3]any{"paid", paidFeatures, "grace"})
+
+	resetLicenses(t)
+	es.pasteCert(t, es.makeCert(map[string]any{"iat": nowSec - 40*daySeconds, "exp": nowSec - graceSeconds - daySeconds}))
+	es.expectNotLicensed(t, es.cookieA)
+	es.expectNotLicensed(t, es.cookieB)
+	harness.Equal(t, "past the grace", es.licensedBody(t, es.cookieA).Features, []featureBody{})
+}
+
 func (es *entSuite) certRequiresSession(t *testing.T) {
-	for _, path := range []string{paidRoute, "/api/v1/entitlements"} {
+	for _, path := range []string{paidRoute, paidOperation, "/api/v1/entitlements"} {
 		harness.Equal(t, path, harness.Raw(t, es.licensed, http.MethodGet, path, nil, nil).Status, http.StatusUnauthorized)
 	}
 }

@@ -16,10 +16,12 @@ import (
 
 const (
 	// feature and the two routes are of the test build (go/internal/testbuild).
-	feature    = "ctxflow_test_paid_feature"
-	paidRoute  = "/api/_test/paid-feature"
-	limitRoute = "/api/_test/limit"
-	day        = 86_400 * time.Second
+	feature   = "ctxflow_test_paid_feature"
+	paidRoute = "/api/_test/paid-feature"
+	// paidOperation is a huma operation gated on the same feature.
+	paidOperation = "/api/v1/_test/paid-operation"
+	limitRoute    = "/api/_test/limit"
+	day           = 86_400 * time.Second
 	// instanceAdminEmail is the verified email of the user of tenant A, listed as the instance admin of the server.
 	instanceAdminEmail = "ent-instance-admin@example.test"
 	notAMember         = "Not a member of the active organization"
@@ -155,6 +157,7 @@ func (es *entSuite) overHTTP(t *testing.T) {
 	})
 	t.Run("requireFeature fails closed: 403 feature_not_licensed on the free plan", func(t *testing.T) {
 		assertRefusal(t, harness.Get(t, es.plain, es.plainCookie, paidRoute), http.StatusForbidden, notLicensed)
+		assertRefusal(t, harness.Get(t, es.plain, es.plainCookie, paidOperation), http.StatusForbidden, notLicensed)
 	})
 	t.Run("checkLimit: 409 limit_reached from the limit on, through the test-build route", func(t *testing.T) {
 		at := func(s *harness.Server, cred harness.Credential, current int) harness.Resp {
