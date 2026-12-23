@@ -22,9 +22,11 @@ import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
+import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { useQueryParam } from "@/composables/useQueryParam";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
+import { evalsTabs } from "@/lib/judges";
 import { rangePhrase, rangeText } from "@/lib/range";
 import { overviewOf } from "@/lib/score-overview";
 import { SCORE_FILTER_KEYS } from "@/lib/scores";
@@ -37,6 +39,7 @@ const env = useEnvironmentView();
 useTitle(() => `Evals · ${env.environmentName.value} · ctxflow`);
 const route = useRoute();
 const param = useQueryParam();
+const pathOf = useEnvPathOf();
 const path = {
   projectId: env.projectId,
   environmentId: env.environmentId,
@@ -114,7 +117,7 @@ watch(
       <Toolbar>
         <template #leading>
           <LinkTabs
-            :tabs="[{ id: 'scores', label: 'Scores', to: route.path }]"
+            :tabs="evalsTabs(pathOf)"
             current="scores"
             label="Evals"
             testid="evals-tabs"
