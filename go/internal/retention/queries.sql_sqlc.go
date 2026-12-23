@@ -442,6 +442,26 @@ func (q *Queries) ListTextRetentions(ctx context.Context, tenantID string) ([]Li
 	return items, nil
 }
 
+const lockEnvironmentQueues = `-- name: LockEnvironmentQueues :exec
+SELECT id FROM annotation_queue
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
+ORDER BY id
+FOR KEY SHARE
+`
+
+type LockEnvironmentQueuesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+}
+
+// Holds the annotation queues of the environment, in id order, before DeleteTrimmedScores deletes their items: a queue
+// being deleted is waited for before any of its items is locked. The deletion functions lock in the same order.
+func (q *Queries) LockEnvironmentQueues(ctx context.Context, arg LockEnvironmentQueuesParams) error {
+	_, err := q.db.Exec(ctx, lockEnvironmentQueues, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	return err
+}
+
 const lockRetention = `-- name: LockRetention :one
 SELECT ledger_retention_days FROM environment
 WHERE tenant_id = $1 AND project_id = $2 AND id = $3

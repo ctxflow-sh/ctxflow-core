@@ -228,7 +228,7 @@ type ListTraceScoreKeysRow struct {
 }
 
 // The same page for one trace; with history, of the replaced versions too. Without it the trace narrows on
-// score_current_uq; the replaced versions have no index by trace.
+// score_current_uq, with it on score_trace_idx.
 func (q *Queries) ListTraceScoreKeys(ctx context.Context, arg ListTraceScoreKeysParams) ([]ListTraceScoreKeysRow, error) {
 	rows, err := q.db.Query(ctx, listTraceScoreKeys,
 		arg.TenantID,
