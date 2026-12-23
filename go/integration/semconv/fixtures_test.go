@@ -884,7 +884,6 @@ var notReadShapes = []struct{ name, stored string }{
 	{"R3 query and result object", `{"query":"q","result":"r"}`},
 	{"R3 choices object", `{"choices":[{"message":{"role":"assistant","content":"r"}}]}`},
 	{"R3 LangChain constructor form", `{"lc":1,"type":"constructor","id":["langchain","schema","messages","HumanMessage"],"kwargs":{"content":"hi"}}`},
-	{"R2 human and model roles", `[{"role":"human","content":"hi"},{"role":"model","content":"yo"}]`},
 	{"R1 list of bare strings", `["a","b"]`},
 	{"R1 content as a single object", `[{"role":"user","content":{"text":"x"}},{"role":"assistant","content":{"text":"y"}}]`},
 }
@@ -893,6 +892,7 @@ var notReadShapes = []struct{ name, stored string }{
 // the last user message, the answer the text of the last assistant message.
 var nowReadShapes = []struct{ name, stored, question, answer string }{
 	{"group B LangChain human and ai roles", `[{"role":"human","content":"hi"},{"role":"ai","content":"yo"}]`, "hi", "yo"},
+	{"R-g human and model roles in one chat list", `[{"role":"human","content":"hi"},{"role":"model","content":"yo"}]`, "hi", "yo"},
 	{"group C request object with extra keys", `{"model":"m","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}],"tools":[]}`, "hi", "yo"},
 }
 
@@ -1101,6 +1101,9 @@ func TestDialectFixtures(t *testing.T) {
 	t.Run("R3 named-input and input-output objects: shown as stored", f.namedObjectsStayUnchanged)
 	t.Run("R1-R3 values that no documented format reads: shown as stored", f.notReadShapesStayUnchanged)
 	t.Run("AC-3 groups B and C that the one reader now reads: plain text", f.nowReadShapesShowPlainText)
+	t.Run("R-a a LangChain AIMessage with typed tool_calls: its text", f.langChainToolCallsRead)
+	t.Run("R-b the chat shows the question that Detail shows: indexed messages and event text", f.sameQuestionInChatAndDetail)
+	t.Run("R-c a bare text block list in a generic attribute: shown as stored", f.bareTextBlocksStayUnchanged)
 	t.Run("R4 a turn span with no stored text: the text of its model calls", f.noStoredTextFallsBackToModelCalls)
 	t.Run("C6 a tool result: text only for the parts shape, any other value unchanged", f.toolResultShapes)
 	t.Run("RR-01 an Answer that holds only tool calls: one line per call", f.toolCallOnlyAnswers)
