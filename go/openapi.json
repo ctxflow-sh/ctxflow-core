@@ -21903,7 +21903,7 @@
     },
     "/environments/{environmentId}/data/delivered": {
       "get": {
-        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. A chunk that a selection step left out, as the step declared it or as it is inferred from what the step kept, is not counted unless the turn got it again: the same rule as the delivered items of a turn. A chunk counts once per turn, with the document that any call of the turn declares for it, and a chunk with neither an id nor a text hash is not counted. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content. The range uses the time each call was received. Without `from` and `to` the window is the last 24 hours.",
+        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. A chunk that a selection step left out, as the step declared it or as it is inferred from what the step kept, is not counted unless the turn got it again: the same rule as the delivered items of a turn. A chunk counts once per turn, with the document that any call of the turn declares for it, and a chunk with neither an id nor a text hash is not counted. In a trace that steps split into parts, a call can count in another turn than the one the turn view gives it, or in none. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content. The range uses the time each call was received. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getDeliveredContext",
         "parameters": [
           {

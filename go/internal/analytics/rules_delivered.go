@@ -3,10 +3,12 @@ package analytics
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
 // The delivered context of a window. SQL counts the turns that need no rule; the others (a selection step, or an item
@@ -104,7 +106,8 @@ func (t *deliveredTurn) chain(parents map[string]*string) {
 	}
 }
 
-// deliveredRead consumes the rows of the delivered read, holding one turn and the parents of one trace at a time.
+// deliveredRead consumes the rows of the delivered read, holding the turns of one trace at a time: one turn, or the
+// turns of a trace that is labelled.
 type deliveredRead struct {
 	sum     *deliveredSum
 	totals  deliveredTotals
@@ -114,6 +117,16 @@ type deliveredRead struct {
 	// turnSpan is that of turn; parents are those of the spans of traceID, latest version last.
 	turnSpan string
 	parents  map[string]*string
+	labelled labelledTrace
+}
+
+// labelledTrace is a trace whose calls take their turn from its labels: its spans, then its turns by turn span id.
+type labelledTrace struct {
+	// counted are the turns of the trace that the totals have.
+	counted map[string]bool
+	spans   map[string]trace.LabelSpan
+	labels  *trace.Labels
+	turns   map[string]*deliveredTurn
 }
 
 func newDeliveredRead() *deliveredRead {
@@ -134,20 +147,71 @@ func (d *deliveredRead) take(r deliveredRow) error {
 		return nil
 	}
 	if traceID := deref(r.traceID); traceID != d.traceID {
-		d.endTurn()
+		d.endTrace()
 		d.traceID = traceID
-		clear(d.parents)
 	}
-	if r.part == "parent" {
+	switch {
+	case r.part == "turn":
+		d.addCounted(r.turnSpan)
+	case r.part == "parent":
 		d.parents[r.spanID] = r.parentSpanID
-		return nil
+	case r.part == "span":
+		d.addSpan(r)
+	case d.labelled.spans != nil:
+		d.addLabelled(r)
+	default:
+		if r.turnSpan != d.turnSpan {
+			d.endTurn()
+			d.turnSpan = r.turnSpan
+		}
+		d.turn.add(r)
 	}
-	if r.turnSpan != d.turnSpan {
-		d.endTurn()
-		d.turnSpan = r.turnSpan
-	}
-	d.turn.add(r)
 	return nil
+}
+
+// addCounted takes a turn that the totals have of a trace to label.
+func (d *deliveredRead) addCounted(turnSpan string) {
+	if d.labelled.counted == nil {
+		d.labelled.counted = map[string]bool{}
+	}
+	d.labelled.counted[turnSpan] = true
+}
+
+// addSpan takes one span of a trace to label.
+func (d *deliveredRead) addSpan(r deliveredRow) {
+	if d.labelled.spans == nil {
+		d.labelled.spans = map[string]trace.LabelSpan{}
+	}
+	d.parents[r.spanID] = r.parentSpanID
+	d.labelled.spans[r.spanID] = trace.LabelSpan{
+		TraceID: d.traceID, SpanID: r.spanID, ParentSpanID: r.parentSpanID, StartedAt: r.startedAt, EndedAt: r.endedAt,
+		TurnKind: r.turnKind, ToolKind: r.toolKind, StepName: r.stepName, LlmOperation: r.llmOperation,
+	}
+}
+
+// addLabelled takes one row of a call into the turn that the labels give it; a call with no turn is in none.
+func (d *deliveredRead) addLabelled(r deliveredRow) {
+	l := &d.labelled
+	if l.labels == nil {
+		labels := trace.LabelTrace(slices.Collect(maps.Values(l.spans)))
+		l.labels, l.turns = &labels, map[string]*deliveredTurn{}
+	}
+	turnSpan := l.labels.Spans[r.spanID].Turn.Value
+	if turnSpan == nil {
+		return
+	}
+	turn := l.turns[*turnSpan]
+	if turn == nil {
+		turn = &deliveredTurn{}
+		l.turns[*turnSpan] = turn
+	}
+	turn.add(r)
+}
+
+// count counts one turn.
+func (d *deliveredRead) count(t *deliveredTurn) {
+	t.chain(d.parents)
+	d.sum.count(*t)
 }
 
 // endTurn counts the turn being read, if any.
@@ -155,20 +219,36 @@ func (d *deliveredRead) endTurn() {
 	if len(d.turn.spans) == 0 {
 		return
 	}
-	d.turn.chain(d.parents)
-	d.sum.count(d.turn)
+	d.count(&d.turn)
 	d.turn = deliveredTurn{}
+}
+
+// endTrace counts what is left of the trace being read.
+func (d *deliveredRead) endTrace() {
+	d.endTurn()
+	if l := d.labelled.labels; l != nil {
+		for turnSpan, turn := range d.labelled.turns {
+			if !d.labelled.counted[turnSpan] {
+				d.sum.turns++
+			}
+			d.count(turn)
+		}
+	}
+	d.labelled = labelledTrace{}
+	clear(d.parents)
 }
 
 // figures are the totals and the documents delivered most, once every row is in.
 func (d *deliveredRead) figures() (deliveredTotals, []deliveredDoc) {
-	d.endTurn()
+	d.endTrace()
 	docs := d.sum.addTo(&d.totals, d.docs)
 	return d.totals, docs
 }
 
 // deliveredSum adds up the figures of turns.
 type deliveredSum struct {
+	// turns are those that a label gives a call to and the totals of the read do not have (a step that is a turn).
+	turns   int
 	chunks  int
 	buckets []int
 	docs    map[string]*deliveredDoc
@@ -231,6 +311,7 @@ func (s *deliveredSum) countDocuments(items map[itemKey]declaredRow) {
 
 // addTo adds these figures to those of the other turns and keeps the documents delivered most.
 func (s *deliveredSum) addTo(totals *deliveredTotals, docs []deliveredDoc) []deliveredDoc {
+	totals.Turns += s.turns
 	totals.Chunks += s.chunks
 	// The turns that delivered nothing are the ones in no other bucket.
 	rest := totals.Turns
@@ -240,7 +321,6 @@ func (s *deliveredSum) addTo(totals *deliveredTotals, docs []deliveredDoc) []del
 	}
 	totals.Buckets[0] = rest
 	// A turn is counted on one side only, so both counts of a document add up.
-	added := len(s.docs) > 0
 	for i := range docs {
 		if more := s.docs[docs[i].SourceID]; more != nil {
 			docs[i].Delivered += more.Delivered
@@ -252,10 +332,8 @@ func (s *deliveredSum) addTo(totals *deliveredTotals, docs []deliveredDoc) []del
 	for _, doc := range s.docs {
 		docs = append(docs, *doc)
 	}
-	if added {
-		slices.SortFunc(docs, func(a, b deliveredDoc) int {
-			return cmp.Or(cmp.Compare(b.Delivered, a.Delivered), cmp.Compare(a.SourceID, b.SourceID))
-		})
-	}
+	slices.SortFunc(docs, func(a, b deliveredDoc) int {
+		return cmp.Or(cmp.Compare(b.Delivered, a.Delivered), cmp.Compare(a.SourceID, b.SourceID))
+	})
 	return docs[:min(len(docs), topDocumentCount)]
 }
