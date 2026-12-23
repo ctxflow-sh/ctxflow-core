@@ -131,12 +131,12 @@ func (s textScope) fallback(ctx context.Context, tx db.TenantTx, wanted []turnSp
 	})
 }
 
-// thinkingRows reads, for each turn wanted, the rows of keys (span) and eventKeys (event) of its spans whose live value is or names reasoning.
-func (s textScope) thinkingRows(ctx context.Context, tx db.TenantTx, wanted []turnSpans, keys, eventKeys []string) (turnRows, error) {
+// thinkingRows reads, for each turn wanted, the rows of keys of its spans whose live value is or names reasoning.
+func (s textScope) thinkingRows(ctx context.Context, tx db.TenantTx, wanted []turnSpans, keys []string) (turnRows, error) {
 	return readTurnRows(wanted, func(spans []byte) ([]TextFallbackRowsRow, error) {
 		rows, err := New(db.Q(tx)).ThinkingRows(ctx, ThinkingRowsParams{
 			Wanted: spans, Floor: s.env.ReceivedFrom(), LiveFrom: s.liveFrom,
-			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: keys, EventKeys: eventKeys, RowLimit: thinkingRowLimit,
+			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: keys, RowLimit: thinkingRowLimit,
 		})
 		converted := make([]TextFallbackRowsRow, len(rows))
 		for i, r := range rows {

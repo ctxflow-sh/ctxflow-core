@@ -130,7 +130,7 @@ func readTurnTextAs(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	show := shownTexts{values: values, fetched: fetched, original: original}
 	out := TurnText{
 		StoreText: store, RetentionDays: days, Prompt: show.question(f.prompt), Answer: show.answer(f.answer),
-		Thinking: show.thinking(f.thinking), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,
+		Thinking: show.thinking(f.thinking, f.answer), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,
 	}
 	for i, c := range f.calls {
 		t := ToolCallText{ToolCallID: c.id, Input: show.tool(c.in), Output: show.tool(c.out), Error: show.text(c.errText), Items: make([]ItemText, len(c.items))}
@@ -227,7 +227,7 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 		return err
 	}
 	thinkingKeys := append(slices.Clone(semconv.TextKeys(semconv.TextOutput)), reasoningKey)
-	thinking, err := s.thinkingRows(ctx, tx, all, thinkingKeys, semconv.EventTextKeys(semconv.TextOutput))
+	thinking, err := s.thinkingRows(ctx, tx, all, thinkingKeys)
 	if err != nil {
 		return err
 	}
@@ -264,21 +264,15 @@ func ownRole(rows []textRow, role semconv.TextRole) found {
 	return pickRole(bySpan(mine)[span], role)
 }
 
-// latestRows keeps the rows of the latest copy of each (span, key), in the order they come. The event texts of a span are
-// all kept, in their order: the reasoning is read from the one that decides the answer (see shownTexts.thinking).
+// latestRows keeps the latest copy of each (span, key), in the order each first appears.
 func latestRows(rows []textRow) []*textRow {
-	type spanKey struct{ span, key string }
-	keyOf := func(r textRow) spanKey { return spanKey{r.SpanID, semconv.NormalizeKey(r.Key)} }
-	newest := map[spanKey]int64{}
-	for _, r := range rows {
-		if seq, ok := newest[keyOf(r)]; !ok || r.Seq > seq {
-			newest[keyOf(r)] = r.Seq
-		}
-	}
+	latest := bySpan(rows)
+	seen := map[*textRow]bool{}
 	var out []*textRow
-	for i := range rows {
-		if rows[i].Seq == newest[keyOf(rows[i])] {
-			out = append(out, &rows[i])
+	for _, r := range rows {
+		if l := latest[r.SpanID].keyed[semconv.NormalizeKey(r.Key)]; l != nil && !seen[l] {
+			seen[l] = true
+			out = append(out, l)
 		}
 	}
 	return out

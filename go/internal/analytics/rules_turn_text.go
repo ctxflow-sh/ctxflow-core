@@ -550,22 +550,12 @@ func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, boo
 	}
 	joined := *v.Text
 	text := strings.TrimSpace(joined)
-	pick := func(parts []textPart) (string, bool) {
-		messages, said := s.partMessages(parts)
-		if !said {
-			return "", false
-		}
-		return pickMessage(messages, role)
-	}
-	picked, read := pick(f.parts)
-	if latest && len(f.parts) > 1 && f.parts[0].row.Location == ingest.LocationEvent {
+	picked, read := s.readParts(f.parts, role)
+	if latest && len(f.parts) > 1 {
 		// The latest event that can be read decides, also when it has no text; an earlier one is history.
 		picked, read = "", false
-		for _, p := range slices.Backward(f.parts) {
-			if one, ok := pick([]textPart{p}); ok {
-				picked, read = one, true
-				break
-			}
+		if at, text := s.latestRead(f.parts, role); at >= 0 {
+			picked, read = text, true
 		}
 	}
 	// A text the messages hold nothing of for the role is empty: it is not shown as the messages are stored.
@@ -578,6 +568,34 @@ func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, boo
 	}
 	v.Text = &text
 	return v
+}
+
+// readParts is the text of a role in the parts of an assembled text; ok is false when no part says what it is.
+func (s shownTexts) readParts(parts []textPart, role func(messageValue) (string, bool)) (string, bool) {
+	messages, said := s.partMessages(parts)
+	if !said {
+		return "", false
+	}
+	return pickMessage(messages, role)
+}
+
+// latestRead is the latest part of events that can be read for a role, and its text; at is -1 when the parts are not
+// events or none can be read. It is the one rule of the event that decides an answer and its reasoning.
+func (s shownTexts) latestRead(parts []textPart, role func(messageValue) (string, bool)) (at int, text string) {
+	if len(parts) == 0 || parts[0].row.Location != ingest.LocationEvent {
+		return -1, ""
+	}
+	for _, p := range parts {
+		if _, ok := s.values[p.row.ID]; !ok {
+			return -1, ""
+		}
+	}
+	for i := range slices.Backward(parts) {
+		if text, ok := s.readParts(parts[i:i+1], role); ok {
+			return i, text
+		}
+	}
+	return -1, ""
 }
 
 // partMessages is the parts of an assembled text as messages, in order; said is false when no part says what it is: a
@@ -644,11 +662,15 @@ func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
 	return v
 }
 
-// thinking is the reasoning the messages of these rows hold, each part once: not_received when they hold none, and
+// thinking is the reasoning the messages of these rows hold and of the event that decides the answer, each part once: not_received when they hold none, and
 // not_shown when a row that can hold some was left unread.
-func (s shownTexts) thinking(rows []*textRow) TextValue {
+func (s shownTexts) thinking(rows []*textRow, answer found) TextValue {
 	out := reasoning{value: TextValue{State: "not_received"}, seen: map[string]bool{}}
-	for _, r := range s.ofAnswer(rows) {
+	// The reasoning of an answer made of events is that of the event that decides it, never of the history before it.
+	if at, _ := s.latestRead(answer.parts, messageValue.answer); at >= 0 {
+		rows = append(slices.Clone(rows), answer.parts[at].row)
+	}
+	for _, r := range rows {
 		out.addFrom(s.text(found{row: r}))
 	}
 	if len(out.parts) == 0 {
@@ -666,46 +688,6 @@ func (s shownTexts) thinking(rows []*textRow) TextValue {
 		out.value.Bytes = &size
 	}
 	return out.value
-}
-
-// ofAnswer is the rows that can hold the reasoning of the answer: the rows of a span or a status, and of the event texts of
-// each span only the one that decides its answer, the latest that can be read (see assembledPlain). The earlier events
-// are history.
-func (s shownTexts) ofAnswer(rows []*textRow) []*textRow {
-	var out []*textRow
-	events := map[string][]*textRow{}
-	var spans []string
-	for _, r := range rows {
-		if r.Location != ingest.LocationEvent {
-			out = append(out, r)
-			continue
-		}
-		if _, seen := events[r.SpanID]; !seen {
-			spans = append(spans, r.SpanID)
-		}
-		events[r.SpanID] = append(events[r.SpanID], r)
-	}
-	for _, span := range spans {
-		list := events[span]
-		sort.SliceStable(list, func(i, j int) bool { return list[i].Position > list[j].Position })
-		out = append(out, list[max(slices.IndexFunc(list, s.readable), 0)])
-	}
-	return out
-}
-
-// readable is whether the text of an event row says what it is: a text that is not messages does, and messages do when
-// they are read as the messages of an answer.
-func (s shownTexts) readable(r *textRow) bool {
-	v := s.text(found{row: r})
-	if v.Text == nil {
-		return true
-	}
-	messages, ok := readMessageValue(r.Key, *v.Text, v.State == stateTruncated, true)
-	if !ok {
-		return true
-	}
-	_, stands := messages.answer()
-	return stands
 }
 
 // reasoning gathers the thinking of a turn from the texts that can hold it; value is that of the first that does.
