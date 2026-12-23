@@ -133,6 +133,8 @@ type PipelineSpan struct {
 	SourceID, SourceVersion, SourceHash string
 	// PipelineID is the pipeline run and IDMode how the chunk ids are produced; left out when empty.
 	PipelineID, IDMode string
+	// SourceModifiedAt is when the document changed in its source (RFC 3339), on ingest.parse; left out when empty.
+	SourceModifiedAt string
 	// IDs and Hashes are the chunk ids and the text hash of each, same order; left out when nil.
 	IDs, Hashes []string
 	// Record is, for data.write, the source and the records it wrote.
@@ -155,6 +157,7 @@ func (p PipelineSpan) attributes() []KeyValue {
 		{"ctxflow.source_id", p.SourceID},
 		{"ctxflow.source_version", p.SourceVersion},
 		{"ctxflow.source_hash", p.SourceHash},
+		{"ctxflow.source_modified_at", p.SourceModifiedAt},
 		{"ctxflow.pipeline.id", p.PipelineID},
 		{"ctxflow.id_mode", p.IDMode},
 	} {
