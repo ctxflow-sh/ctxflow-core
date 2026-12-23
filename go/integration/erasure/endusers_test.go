@@ -190,9 +190,9 @@ func compatEndUserKeys(t *testing.T) []string {
 func TestEndUserKeys(t *testing.T) {
 	f := startEraseSuite(t)
 	keys := compatEndUserKeys(t)
-	// Vercel AI SDK keys: userId (AC-3), our own documented key (AC-1) and the Langfuse convention (AC-2).
+	// Vercel AI SDK keys: userId (AC-3), our own documented key (AC-1) and the Langfuse convention (AC-2); the MLflow trace tag (AC-7).
 	for _, want := range []string{
-		"ai.telemetry.metadata.userId", "ai.telemetry.metadata.ctxflow_end_user_id", "ai.telemetry.metadata.langfuse_user_id",
+		"ai.telemetry.metadata.userId", "ai.telemetry.metadata.ctxflow_end_user_id", "ai.telemetry.metadata.langfuse_user_id", "mlflow.traceTag.ctxflow_end_user_id",
 		"user.id", "enduser.id",
 	} {
 		if !slices.Contains(keys, want) {
