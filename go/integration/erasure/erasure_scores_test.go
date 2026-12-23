@@ -4,6 +4,7 @@ package erasure
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ const (
 	scoredSharedTrace = 13 // never arrives: scored by the user and by another author
 	scoredOnlyTrace   = 14 // never arrives: scored by the user alone
 	scoredLateTrace   = 15 // arrives while the request is pending and names the user, scored before
+	scoredLinkedTrace = 16 // arrives and names the user: a span link of the first trace points at it
 )
 
 // scoreView is what the reads show of the scores of one environment.
@@ -75,6 +77,10 @@ func (c *scoreErasure) seed(t *testing.T) {
 		harness.IngestAll(t, c.s, tenant.Secret,
 			c.traceBody("erase-scores", "it.erasure.scores", scoredUserTrace, traceSpan{n: 1, attrs: agentAttributes(c.user, "sc-conv")}),
 			c.traceBody("erase-scores", "it.erasure.scores", scoredOtherTrace, traceSpan{n: 1, attrs: agentAttributes(c.other, "sc-conv-other")}))
+		// a span link from a trace of the user to another trace of the same user
+		harness.IngestAll(t, c.s, tenant.Secret,
+			c.traceBody("erase-scores", "it.erasure.scores", scoredLinkedTrace, traceSpan{n: 1, attrs: agentAttributes(c.user, "sc-conv")}),
+			c.linked(scoredUserTrace, scoredLinkedTrace))
 	}
 	for _, tenant := range append([]harness.Tenant{c.prod}, c.neighbours...) {
 		for _, value := range []float64{0.1, 0.9} { // the second write replaces the first
@@ -276,9 +282,37 @@ func (c *scoreErasure) neighbourRows(t *testing.T) [][]harness.ScoreRow {
 	return out
 }
 
-// tracesLeft lists "table/rows" of every table with a trace id column that still holds one of the traces, outside the
-// projects of the neighbours (they use the same trace ids). The tables come from the catalogue of the database.
+// linked is one request with a child span of the trace that has a span link to the root of the trace `to`.
+func (c *scoreErasure) linked(trace, to int) map[string]any {
+	span := c.span(trace, traceSpan{n: 2, parent: 1, name: "linked"})
+	span["links"] = []any{map[string]any{"traceId": harness.TraceOf(to), "spanId": harness.SpanOf(to*100 + 1)}}
+	return harness.ExportRequest(harness.ExportOptions{Spans: []harness.OTLPSpan{span}})
+}
+
+// noRowBeforeErasure names the trace id columns that hold nothing of the user before the erasure is asked, and why.
+var noRowBeforeErasure = map[string]string{
+	"end_user_erasure_trace.trace_id": "written by the request itself",
+}
+
+// assertSeeded checks that every trace id column has a row of the traces of the user before the erasure, so that an
+// empty column after it proves something.
+func (c *scoreErasure) assertSeeded(t *testing.T, traces ...string) {
+	t.Helper()
+	columns, held := c.traceColumns(t, traces...)
+	empty := harness.Select(columns, func(col string) bool { return !slices.Contains(held, col) })
+	harness.Equal(t, "trace id columns without a row of the user", empty, slices.Sorted(maps.Keys(noRowBeforeErasure)))
+}
+
+// tracesLeft lists the "table.column" trace id columns that hold one of the traces.
 func (c *scoreErasure) tracesLeft(t *testing.T, traces ...string) []string {
+	t.Helper()
+	_, held := c.traceColumns(t, traces...)
+	return held
+}
+
+// traceColumns lists every "table.column" trace id column, from the catalogue of the database, and those of them that
+// hold one of the traces outside the projects of the neighbours (they use the same trace ids).
+func (c *scoreErasure) traceColumns(t *testing.T, traces ...string) (all, held []string) {
 	t.Helper()
 	type column struct {
 		Table  string `db:"table_name"`
@@ -289,15 +323,15 @@ func (c *scoreErasure) tracesLeft(t *testing.T, traces ...string) []string {
 		where c.table_schema = 'public' and c.column_name like '%trace\_id%' order by 1, 2`)
 	harness.Find(t, columns, "the score table among them", func(col column) bool { return col.Table == "score" })
 	projects := harness.Pluck(c.neighbours, func(n harness.Tenant) string { return n.ProjectID })
-	var left []string
 	for _, col := range columns {
+		all = append(all, col.Table+"."+col.Column)
 		n := harness.One[int](t, `select count(*)::int from "`+col.Table+`" x where x."`+col.Column+`"::text = any($1)
 			and not coalesce(to_jsonb(x) ->> 'project_id' = any($2), false)`, traces, projects)
 		if n != 0 {
-			left = append(left, col.Table+"."+col.Column)
+			held = append(held, col.Table+"."+col.Column)
 		}
 	}
-	return left
+	return all, held
 }
 
 func (f *eraseSuite) scoreErasure(t *testing.T) {
@@ -312,6 +346,7 @@ func (f *eraseSuite) scoreErasure(t *testing.T) {
 	harness.Equal(t, "shown before", len(views[0].shown())+len(views[1].shown())+len(views[2].shown()),
 		len(rows[0])+len(rows[1])+len(rows[2]))
 	c.assertSearch(t)
+	c.assertSeeded(t, harness.TraceOf(scoredUserTrace), harness.TraceOf(scoredOnlyTrace), harness.TraceOf(scoredLinkedTrace))
 
 	c.act(t, c.owner, c.prod.ProjectID, "erase", c.user).RequireStatus(t, http.StatusOK)
 	c.assertHidden(t)
@@ -362,7 +397,8 @@ func (c *scoreErasure) eraseForGood(t *testing.T) {
 		harness.Equal(t, "rows left", harness.ScoreRows(t, tenant), staying[tenant.EnvironmentID])
 	}
 	harness.Equal(t, "tables that still hold a trace of the user",
-		c.tracesLeft(t, harness.TraceOf(scoredUserTrace), harness.TraceOf(scoredOnlyTrace), harness.TraceOf(scoredLateTrace)), []string(nil))
+		c.tracesLeft(t, harness.TraceOf(scoredUserTrace), harness.TraceOf(scoredOnlyTrace), harness.TraceOf(scoredLateTrace),
+			harness.TraceOf(scoredLinkedTrace)), []string(nil))
 	c.assertAcceptedAgain(t, c.prod, c.user)
 	harness.Equal(t, "scores in the counts of the request", harness.One[int](t,
 		`select coalesce((counts ->> 'scores')::int, -1) from end_user_erasure where tenant_id = $1 and status = 'done'`, c.prod.TenantID), going)
