@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -69,18 +70,13 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 		return TurnText{}, false, err
 	}
 	shownCalls := foundCalls(calls, shown, rows)
-	candidates := append(prompt.rows(), answer.rows()...)
-	for _, c := range shownCalls {
-		candidates = append(candidates, c.in.rows()...)
-		candidates = append(candidates, c.out.rows()...)
-		candidates = append(candidates, c.errText.rows()...)
-		for _, it := range c.items {
-			candidates = append(candidates, it.f.row)
-		}
-	}
+	candidates := textCandidates(prompt, answer, shownCalls)
 	fetched := withinBudget(liveRows(candidates))
 	values, err := scope.values(ctx, tx, sortedIDs(fetched))
 	if err != nil {
+		return TurnText{}, false, err
+	}
+	if err := scope.modelCallFallback(ctx, tx, view, every, &prompt, &answer, values, fetched); err != nil {
 		return TurnText{}, false, err
 	}
 	show := func(f found) TextValue { return textView(f, values, fetched) }
@@ -121,6 +117,7 @@ func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []call
 	for i, c := range calls {
 		t := callTexts[c.SpanID]
 		out[i] = callFound{id: c.SpanID, in: pickRole(t, semconv.TextInput), out: pickRole(t, semconv.TextOutput), items: perCall[c.SpanID]}
+		out[i].in.plain, out[i].out.plain = plainTool, plainTool
 		if t != nil {
 			out[i].errText = found{row: pickText(t.keyed, []string{ingest.StatusMessageKey})}
 		}
@@ -130,16 +127,14 @@ func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []call
 
 // rootRoles is the prompt and the answer of the turn: the root span's, else those of the turn's own spans.
 func (s textScope) rootRoles(ctx context.Context, tx db.TenantTx, view TurnView, every []*DetailSpan, rows turnTextRows) (prompt, answer found, err error) {
-	callSpans := map[string]bool{}
-	for _, c := range every {
-		callSpans[c.SpanID] = true
-	}
+	callSpans := callSpanIDs(every)
 	rootTexts := bySpan(rows.root)[view.SpanID]
 	own := ownLlmSpans(view.Trace, view.SpanID, callSpans)
 	if prompt, err = s.rolePick(ctx, tx, rootTexts, semconv.TextInput, own, pickFirst); err != nil {
 		return prompt, answer, err
 	}
 	answer, err = s.rolePick(ctx, tx, rootTexts, semconv.TextOutput, own, pickLast)
+	prompt.plain, answer.plain = plainQuestion, plainAnswer
 	return prompt, answer, err
 }
 
@@ -226,8 +221,14 @@ const (
 // rolePick is the text of a role of the turn: the root's, else the first input (or the last output) of its own spans.
 func (s textScope) rolePick(ctx context.Context, tx db.TenantTx, root *spanRows, role semconv.TextRole, own []string, end pickEnd) (found, error) {
 	if f := pickRole(root, role); f.row != nil || len(f.parts) > 0 {
+		f.ownSpans = true
 		return f, nil
 	}
+	return s.modelCallText(ctx, tx, role, own, end)
+}
+
+// modelCallText is the first input (or the last output) of the model calls own.
+func (s textScope) modelCallText(ctx context.Context, tx db.TenantTx, role semconv.TextRole, own []string, end pickEnd) (found, error) {
 	if len(own) == 0 {
 		return found{}, nil
 	}
@@ -243,4 +244,71 @@ func (s textScope) rolePick(ctx context.Context, tx db.TenantTx, root *spanRows,
 		}
 	}
 	return pickRole(bySpan(mine)[span], role), nil
+}
+
+// callSpanIDs is the span ids of calls.
+func callSpanIDs(calls []*DetailSpan) map[string]bool {
+	ids := map[string]bool{}
+	for _, c := range calls {
+		ids[c.SpanID] = true
+	}
+	return ids
+}
+
+// useModelCalls replaces the prompt and the answer that hold no user or assistant text with those of the turn's model calls,
+// and adds the values of the new texts to values. It returns the ids of the rows it fetched.
+func (s textScope) useModelCalls(ctx context.Context, tx db.TenantTx, own []string, prompt, answer *found, values map[int64]string) (map[int64]bool, error) {
+	var candidates []*textRow
+	for _, t := range []struct {
+		f    *found
+		role semconv.TextRole
+		end  pickEnd
+	}{{prompt, semconv.TextInput, pickFirst}, {answer, semconv.TextOutput, pickLast}} {
+		if !t.f.ownSpans || holdsPlain(*t.f, values) {
+			continue
+		}
+		next, err := s.modelCallText(ctx, tx, t.role, own, t.end)
+		if err != nil {
+			return nil, err
+		}
+		if next.row == nil && len(next.parts) == 0 {
+			continue
+		}
+		next.plain = t.f.plain
+		*t.f = next
+		candidates = append(candidates, next.rows()...)
+	}
+	fetched := withinBudget(liveRows(candidates))
+	more, err := s.values(ctx, tx, sortedIDs(fetched))
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(values, more)
+	return fetched, nil
+}
+
+// modelCallFallback is useModelCalls when the turn span's own prompt or answer holds no user or assistant text (an empty
+// object, empty args, null): the turn's model calls hold it. The ids of the rows it fetched are added to fetched.
+func (s textScope) modelCallFallback(ctx context.Context, tx db.TenantTx, view TurnView, every []*DetailSpan, prompt, answer *found, values map[int64]string, fetched map[int64]bool) error {
+	if (!prompt.ownSpans || holdsPlain(*prompt, values)) && (!answer.ownSpans || holdsPlain(*answer, values)) {
+		return nil
+	}
+	own := ownLlmSpans(view.Trace, view.SpanID, callSpanIDs(every))
+	extra, err := s.useModelCalls(ctx, tx, own, prompt, answer, values)
+	maps.Copy(fetched, extra)
+	return err
+}
+
+// textCandidates is every row the shown texts need a value of.
+func textCandidates(prompt, answer found, calls []callFound) []*textRow {
+	candidates := append(prompt.rows(), answer.rows()...)
+	for _, c := range calls {
+		candidates = append(candidates, c.in.rows()...)
+		candidates = append(candidates, c.out.rows()...)
+		candidates = append(candidates, c.errText.rows()...)
+		for _, it := range c.items {
+			candidates = append(candidates, it.f.row)
+		}
+	}
+	return candidates
 }
