@@ -17,18 +17,19 @@ const lagText = (seconds: number | null): string =>
   seconds === null ? "not measured" : formatSeconds(seconds);
 
 /**
- * The changes older than their index. Only a change that says when its source changed can be told
- * apart, so a 0 is a figure only when the lag from source change has one.
+ * The changes older than their index, or why their number is not known. Only a change that says when
+ * its source changed can be told apart, so a 0 is a figure only when the lag from source change has one.
  */
 const initialLoad = computed(() => {
   const { initialLoad: count, fromChange } = props.lag;
-  if (count > 0 || fromChange.value) {
-    return `${count} ${count === 1 ? "change" : "changes"} older than the index, not in the lag from source change`;
-  }
+  if (count > 0 || fromChange.value) return { count, unknown: null };
   // Only the lag that needs the source change time says what would unlock it.
-  return fromChange.unlockedBy
-    ? "Not known: no change says when its source changed."
-    : null;
+  return {
+    count: null,
+    unknown: fromChange.unlockedBy
+      ? "Not known: no change written in this range says when its source changed."
+      : "Not known",
+  };
 });
 
 const sections = computed(() => [
@@ -135,11 +136,19 @@ const sections = computed(() => [
       </dd>
       <dt class="text-muted-foreground">Initial load</dt>
       <dd class="tabular-nums" data-testid="lag-initial-load">
-        <template v-if="initialLoad">{{ initialLoad }}</template>
-        <template v-else>
-          <span aria-hidden="true">—</span>
-          <span class="sr-only">None</span>
+        <template v-if="initialLoad.count !== null">
+          Of the changes that say when their source changed,
+          <span data-testid="lag-initial-load-count">{{
+            initialLoad.count
+          }}</span>
+          {{
+            initialLoad.count === 1
+              ? "is older than the index. It is not"
+              : "are older than the index. They are not"
+          }}
+          in the lag from source change.
         </template>
+        <template v-else>{{ initialLoad.unknown }}</template>
       </dd>
     </dl>
   </div>
