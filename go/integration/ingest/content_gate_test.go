@@ -283,11 +283,17 @@ func (f *ingestSuite) caseVariants(t *testing.T) {
 var identifierKeys = []string{"ai.telemetry.metadata.userId", traceloopUserKey}
 
 // resourceIdentifiers sends each identifier key in a resource. The exception is for the span's own attributes only, so
-// the resource is rejected as any content key in a resource is (400 invalid argument, "carries content"), and nothing
+// the resource is rejected with the rejection of the namespace of the key (400 invalid argument, naming the attribute), and nothing
 // is written.
 func (f *ingestSuite) resourceIdentifiers(t *testing.T) {
-	pattern := regexp.MustCompile(`^attribute .+ carries content and is not accepted$`)
+	// The rejection is the one of the namespace of the key: ai.telemetry.metadata.* is dropped (content), and
+	// traceloop.association.properties.* is a filtered namespace (a JSON object of allowed keys).
+	patterns := map[string]*regexp.Regexp{
+		"ai.telemetry.metadata.userId": regexp.MustCompile(`^attribute ai\.telemetry\.metadata\.userId carries content and is not accepted$`),
+		traceloopUserKey:               regexp.MustCompile(`^attribute ` + regexp.QuoteMeta(traceloopUserKey) + ` must be a JSON object of allowed keys$`),
+	}
 	for _, key := range identifierKeys {
+		pattern := patterns[key]
 		t.Run(key, func(t *testing.T) {
 			tenant, _ := f.tenantWithText(t, "gate-resource-"+strings.ReplaceAll(key, ".", "-"), true)
 			before := harness.SnapshotTenant(t, tenant.TenantID)
