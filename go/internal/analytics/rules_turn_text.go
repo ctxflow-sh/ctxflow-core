@@ -2,12 +2,15 @@ package analytics
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // The text of a turn: which stored text is the prompt, the answer, the input, result and error of each tool call and the
@@ -19,17 +22,13 @@ const (
 	maxTextCalls = 100
 	// maxItemRows is the item text rows read for one turn; items past it are not shown.
 	maxItemRows = maxTextCalls * maxItemsPerCall
-	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans.
-	fallbackRows = 50
+	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans (the rows of one
+	// span, which holds at most 256 per copy).
+	fallbackRows = 1024
 	// maxResponseTextBytes is the text a response holds; values past it are not shown.
 	maxResponseTextBytes = 2 * 1024 * 1024
 	// maxValueBytes is the largest value one row holds (the per-attribute cap of ingestion).
 	maxValueBytes = 64 * 1024
-)
-
-var (
-	inputKeys  = []string{"input.value", "gen_ai.input.messages", "gen_ai.tool.call.arguments", "traceloop.entity.input", "gen_ai.prompt"}
-	outputKeys = []string{"output.value", "gen_ai.output.messages", "gen_ai.tool.call.result", "traceloop.entity.output", "gen_ai.completion"}
 )
 
 // itemContentKeys are the keys that hold the text of the item of rank rank, first match wins.
@@ -79,6 +78,8 @@ type textRow struct {
 	ID          int64
 	Seq         int64
 	SpanID      string
+	Location    string
+	Position    int32
 	Key         string
 	Bytes       int32
 	Truncated   bool
@@ -88,25 +89,71 @@ type textRow struct {
 	Expired     bool
 }
 
-// found is a text to show: a row, nothing (nil row), or a row a bound left unread.
+// textPart is one block of an assembled text: a message or an event. The speaker comes from a row (the role of an
+// indexed message) or is fixed (an event).
+type textPart struct {
+	speaker    string
+	speakerRow *textRow
+	row        *textRow
+}
+
+// speakerName is the speaker of a part: the value of its role row when it has one, else its fixed speaker.
+func (p textPart) speakerName(values map[int64]string) string {
+	if p.speakerRow != nil {
+		if v, ok := values[p.speakerRow.ID]; ok {
+			return v
+		}
+	}
+	return p.speaker
+}
+
+// found is a text to show: a row, the parts of an assembled text (label is its key), nothing (nil row), or a row a bound
+// left unread.
 type found struct {
 	row    *textRow
+	parts  []textPart
+	label  string
 	unread bool
+}
+
+// rows is every row the text needs a value of.
+func (f found) rows() []*textRow {
+	if len(f.parts) == 0 {
+		return []*textRow{f.row}
+	}
+	var out []*textRow
+	for _, p := range f.parts {
+		out = append(out, p.speakerRow, p.row)
+	}
+	return out
 }
 
 type keyedRows map[string]*textRow
 
-// bySpanKey is the rows by span, then key; a span sent twice is stored twice and its latest copy wins.
-func bySpanKey(rows []textRow) map[string]keyedRows {
+// spanRows is the text rows of one span: its span and status texts by key (the latest copy of a span sent twice wins) and
+// the rows of indexed messages and events, which come in many per key, in order received.
+type spanRows struct {
+	keyed keyedRows
+	multi []*textRow
+}
+
+// bySpan is the rows by span.
+func bySpan(rows []textRow) map[string]*spanRows {
 	sorted := append([]textRow(nil), rows...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Seq < sorted[j].Seq })
-	out := map[string]keyedRows{}
+	out := map[string]*spanRows{}
 	for i := range sorted {
 		r := &sorted[i]
-		if out[r.SpanID] == nil {
-			out[r.SpanID] = keyedRows{}
+		sr := out[r.SpanID]
+		if sr == nil {
+			sr = &spanRows{keyed: keyedRows{}}
+			out[r.SpanID] = sr
 		}
-		out[r.SpanID][r.Key] = r
+		if _, _, _, indexed := semconv.ParseIndexedMessageKey(r.Key); indexed || r.Location == ingest.LocationEvent {
+			sr.multi = append(sr.multi, r)
+		} else {
+			sr.keyed[r.Key] = r
+		}
 	}
 	return out
 }
@@ -142,6 +189,130 @@ func pickText(texts keyedRows, keys []string) *textRow {
 		}
 	}
 	return nil
+}
+
+// roleKeys is what a read of the texts of roles asks for: the whole-text keys, the key patterns of indexed messages and
+// the keys of event texts.
+func roleKeys(roles ...semconv.TextRole) (keys, patterns, eventKeys []string) {
+	for _, r := range roles {
+		keys = append(keys, semconv.TextKeys(r)...)
+		patterns = append(patterns, semconv.IndexedMessageKeyPattern(r))
+		eventKeys = append(eventKeys, semconv.EventTextKeys(r)...)
+	}
+	return keys, patterns, eventKeys
+}
+
+// pickRole is the input or the output of a span, first of: a whole-text key (the first of the list that is there); the
+// indexed messages; the event texts; the omitted marker when it stands for one of these. The assembled texts come from
+// the latest copy of the span that has them.
+func pickRole(sr *spanRows, role semconv.TextRole) found {
+	if sr == nil {
+		return found{}
+	}
+	for _, k := range semconv.TextKeys(role) {
+		if r, ok := sr.keyed[k]; ok {
+			return found{row: r}
+		}
+	}
+	if f := indexedMessages(sr.multi, role); len(f.parts) > 0 {
+		return f
+	}
+	if f := eventTexts(sr.multi, role); len(f.parts) > 0 {
+		return f
+	}
+	marker := sr.keyed[ingest.OmittedTextKey]
+	if marker == nil {
+		return found{}
+	}
+	for _, mk := range marker.OmittedKeys {
+		if slices.Contains(semconv.TextKeys(role), mk) || semconv.IsEventTextKey(role, mk) || indexedOf(mk) == role {
+			return found{row: marker}
+		}
+	}
+	return found{}
+}
+
+// indexedOf is the role of an indexed message key, or "".
+func indexedOf(key string) semconv.TextRole {
+	role, _, _, _ := semconv.ParseIndexedMessageKey(key)
+	return role
+}
+
+// latestCopy is the rows of the newest copy (seq) of the span among rows.
+func latestCopy(rows []*textRow) []*textRow {
+	if len(rows) == 0 {
+		return nil
+	}
+	newest := slices.MaxFunc(rows, func(a, b *textRow) int { return int(a.Seq - b.Seq) }).Seq
+	return slices.DeleteFunc(slices.Clone(rows), func(r *textRow) bool { return r.Seq != newest })
+}
+
+// indexedMessages is the messages of a role in index order, each as its content with its role; empty when there are no
+// contents. A message without a content row is left out.
+func indexedMessages(rows []*textRow, role semconv.TextRole) found {
+	var mine []*textRow
+	for _, r := range rows {
+		if kind, _, _, ok := semconv.ParseIndexedMessageKey(r.Key); ok && kind == role && r.Location == ingest.LocationSpan {
+			mine = append(mine, r)
+		}
+	}
+	contents, roles := map[int]*textRow{}, map[int]*textRow{}
+	for _, r := range latestCopy(mine) {
+		_, index, field, _ := semconv.ParseIndexedMessageKey(r.Key)
+		if field == semconv.MessageContent {
+			contents[index] = r
+		} else {
+			roles[index] = r
+		}
+	}
+	order := make([]int, 0, len(contents))
+	for i := range contents {
+		order = append(order, i)
+	}
+	sort.Ints(order)
+	f := found{}
+	for _, i := range order {
+		f.parts = append(f.parts, textPart{speakerRow: roles[i], row: contents[i]})
+	}
+	if len(order) > 0 {
+		f.label = indexedPrefix(contents[order[0]].Key)
+	}
+	return f
+}
+
+// indexedPrefix is the key of an indexed message up to its list name: `llm.input_messages`, `gen_ai.prompt`.
+func indexedPrefix(key string) string {
+	segments := strings.Split(key, ".")
+	for i, s := range segments {
+		if i > 0 && strings.Trim(s, "0123456789") == "" {
+			return strings.Join(segments[:i], ".")
+		}
+	}
+	return key
+}
+
+// eventTexts is the event texts of a role, in the order of their events.
+func eventTexts(rows []*textRow, role semconv.TextRole) found {
+	speakers := map[string]string{}
+	for _, e := range semconv.EventTextsOf(role) {
+		speakers[e.Key] = e.Speaker
+	}
+	var mine []*textRow
+	for _, r := range rows {
+		if _, ok := speakers[r.Key]; ok && r.Location == ingest.LocationEvent {
+			mine = append(mine, r)
+		}
+	}
+	mine = latestCopy(mine)
+	sort.SliceStable(mine, func(i, j int) bool { return mine[i].Position < mine[j].Position })
+	f := found{}
+	for _, r := range mine {
+		f.parts = append(f.parts, textPart{speaker: speakers[r.Key], row: r})
+	}
+	if len(mine) > 0 {
+		f.label = mine[0].Key
+	}
+	return f
 }
 
 // ownLlmSpans is the LLM calls of the turn: descendants of root (not itself) that are LLM spans, outside every tool call.
@@ -213,6 +384,9 @@ func itemKeyPairs(items []itemPair) (seqs []int64, pairs []string) {
 
 // textView is one text as the response shows it. values holds the fetched values by row id.
 func textView(f found, values map[int64]string, fetched map[int64]bool) TextValue {
+	if len(f.parts) > 0 {
+		return assembledView(f, values, fetched)
+	}
 	if f.row == nil && !f.unread {
 		return TextValue{State: "not_received"}
 	}
@@ -237,6 +411,42 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 		base.State = "expired"
 	default:
 		base.State = "over_cap"
+	}
+	return base
+}
+
+// assembledView is a text of many parts: one block per part (`speaker: content`), blocks separated by a blank line. It is
+// shown only when every content is there; else it has the state of the first part that is not.
+func assembledView(f found, values map[int64]string, fetched map[int64]bool) TextValue {
+	var blocks []string
+	var size int64
+	var at time.Time
+	truncated := false
+	for _, p := range f.parts {
+		size += int64(p.row.Bytes)
+		if p.row.ReceivedAt.After(at) {
+			at = p.row.ReceivedAt
+		}
+		truncated = truncated || p.row.Truncated
+	}
+	label, bytes, received := f.label, int32(min(size, math.MaxInt32)), wire.ISO(at)
+	base := TextValue{Key: &label, Bytes: &bytes, ReceivedAt: &received}
+	for _, p := range f.parts {
+		content, ok := values[p.row.ID]
+		if !ok {
+			missing := textView(found{row: p.row}, values, fetched)
+			base.State = missing.State
+			return base
+		}
+		if speaker := p.speakerName(values); speaker != "" {
+			content = speaker + ": " + content
+		}
+		blocks = append(blocks, content)
+	}
+	text := strings.Join(blocks, "\n\n")
+	base.Text, base.State = &text, "stored"
+	if truncated {
+		base.State = "truncated"
 	}
 	return base
 }

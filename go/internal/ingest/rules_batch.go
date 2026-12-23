@@ -3,6 +3,7 @@ package ingest
 import (
 	"math/big"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
@@ -91,6 +92,12 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 			}
 		}
 		split = append(split, parts.content...)
+		// The role of an indexed message stays on the span and is stored too: it labels the content in a turn's text.
+		for _, attribute := range parts.kept {
+			if semconv.IsTextCopyKey(attribute.Key) {
+				*content = append(*content, rawText{location: location, position: position, attribute: attribute})
+			}
+		}
 		return redactURLAttributes(parts.kept, tally), nil
 	}, nil)
 	if err != nil {
@@ -103,6 +110,26 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 		result.kept = append(append(result.kept, hashes...), parts...)
 	}
 	return result, nil
+}
+
+// eventAttributes is the attributes of a span event, with the text of a known event (`content` of a user message) under
+// a key that names the event, so the content gate and the text readers can tell it from any other `content` attribute.
+func eventAttributes(e Event) []KeyValue {
+	var out []KeyValue
+	for i, a := range e.Attributes {
+		key, ok := semconv.EventTextKey(e.Name, a.Key)
+		if !ok {
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(e.Attributes)
+		}
+		out[i] = KeyValue{Key: key, Value: a.Value}
+	}
+	if out == nil {
+		return e.Attributes
+	}
+	return out
 }
 
 // keptLists are the attribute lists of a span as the ledger keeps them (content taken off), with the attributes left
@@ -233,7 +260,7 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 		return kept, nil, err
 	}
 	for i, e := range span.Events {
-		t, err := keptAttributes(where+" event "+itoa(i), e.Attributes, counter, tally, &content, LocationEvent, i)
+		t, err := keptAttributes(where+" event "+itoa(i), eventAttributes(e), counter, tally, &content, LocationEvent, i)
 		if err != nil {
 			return kept, nil, err
 		}

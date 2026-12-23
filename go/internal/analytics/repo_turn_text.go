@@ -8,6 +8,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // textScope is what every text read of a turn shares: the trace and the retention bounds.
@@ -30,10 +31,10 @@ func loadTextSettings(ctx context.Context, tx db.TenantTx, env db.Environment) (
 	return r.StoreText, int(r.RetentionDays), r.LiveFrom, true, nil
 }
 
-func (s textScope) rowsBySpan(ctx context.Context, tx db.TenantTx, spanIDs, keys []string) ([]textRow, error) {
+func (s textScope) rowsBySpan(ctx context.Context, tx db.TenantTx, spanIDs, keys, keyPatterns, eventKeys []string) ([]textRow, error) {
 	rows, err := New(db.Q(tx)).TextRowsBySpan(ctx, TextRowsBySpanParams{
 		LiveFrom: s.liveFrom, TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, TraceID: s.traceID,
-		SpanIds: spanIDs, Floor: s.env.ReceivedFrom(), Keys: keys,
+		SpanIds: spanIDs, Floor: s.env.ReceivedFrom(), Keys: keys, KeyPatterns: keyPatterns, EventKeys: eventKeys,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("text rows: %w", err)
@@ -75,10 +76,11 @@ func (s textScope) markers(ctx context.Context, tx db.TenantTx, seqs []int64, ke
 	return out, nil
 }
 
-func (s textScope) fallback(ctx context.Context, tx db.TenantTx, spanIDs, keys []string, first bool) ([]textRow, error) {
+func (s textScope) fallback(ctx context.Context, tx db.TenantTx, spanIDs []string, role semconv.TextRole, first bool) ([]textRow, error) {
+	keys, patterns, eventKeys := roleKeys(role)
 	rows, err := New(db.Q(tx)).TextFallbackRows(ctx, TextFallbackRowsParams{
 		LiveFrom: s.liveFrom, TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, TraceID: s.traceID,
-		SpanIds: spanIDs, Floor: s.env.ReceivedFrom(), Keys: keys, First: first, RowLimit: fallbackRows,
+		SpanIds: spanIDs, Floor: s.env.ReceivedFrom(), Keys: keys, KeyPattern: patterns[0], EventKeys: eventKeys, First: first, RowLimit: fallbackRows,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("text fallback rows: %w", err)

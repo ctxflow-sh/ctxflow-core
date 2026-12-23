@@ -8,6 +8,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // ReadTurnText is the text of one turn; NOT_FOUND when the environment has no such turn.
@@ -68,9 +69,11 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 		return TurnText{}, false, err
 	}
 	shownCalls := foundCalls(calls, shown, rows)
-	candidates := []*textRow{prompt.row, answer.row}
+	candidates := append(prompt.rows(), answer.rows()...)
 	for _, c := range shownCalls {
-		candidates = append(candidates, c.in.row, c.out.row, c.errText.row)
+		candidates = append(candidates, c.in.rows()...)
+		candidates = append(candidates, c.out.rows()...)
+		candidates = append(candidates, c.errText.rows()...)
 		for _, it := range c.items {
 			candidates = append(candidates, it.f.row)
 		}
@@ -104,7 +107,7 @@ type callFound struct {
 
 // foundCalls is the texts of the calls shown and of their items.
 func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []callFound {
-	callTexts := bySpanKey(rows.callRows)
+	callTexts := bySpan(rows.callRows)
 	itemBySeq := bySeqKey(append(append([]textRow(nil), rows.itemRows...), rows.markers...))
 	perCall := map[string][]itemFound{}
 	for _, it := range shown {
@@ -117,9 +120,9 @@ func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []call
 	out := make([]callFound, len(calls))
 	for i, c := range calls {
 		t := callTexts[c.SpanID]
-		out[i] = callFound{
-			id: c.SpanID, in: found{row: pickText(t, inputKeys)}, out: found{row: pickText(t, outputKeys)},
-			errText: found{row: pickText(t, []string{ingest.StatusMessageKey})}, items: perCall[c.SpanID],
+		out[i] = callFound{id: c.SpanID, in: pickRole(t, semconv.TextInput), out: pickRole(t, semconv.TextOutput), items: perCall[c.SpanID]}
+		if t != nil {
+			out[i].errText = found{row: pickText(t.keyed, []string{ingest.StatusMessageKey})}
 		}
 	}
 	return out
@@ -131,12 +134,12 @@ func (s textScope) rootRoles(ctx context.Context, tx db.TenantTx, view TurnView,
 	for _, c := range every {
 		callSpans[c.SpanID] = true
 	}
-	rootTexts := bySpanKey(rows.root)[view.SpanID]
+	rootTexts := bySpan(rows.root)[view.SpanID]
 	own := ownLlmSpans(view.Trace, view.SpanID, callSpans)
-	if prompt, err = s.rolePick(ctx, tx, rootTexts, inputKeys, own, pickFirst); err != nil {
+	if prompt, err = s.rolePick(ctx, tx, rootTexts, semconv.TextInput, own, pickFirst); err != nil {
 		return prompt, answer, err
 	}
-	answer, err = s.rolePick(ctx, tx, rootTexts, outputKeys, own, pickLast)
+	answer, err = s.rolePick(ctx, tx, rootTexts, semconv.TextOutput, own, pickLast)
 	return prompt, answer, err
 }
 
@@ -170,8 +173,9 @@ type itemFound struct {
 func (s textScope) readRows(ctx context.Context, tx db.TenantTx, view TurnView, calls []*DetailSpan, shown []itemPair) (turnTextRows, error) {
 	var out turnTextRows
 	var err error
-	rootKeys := append(append([]string{ingest.OmittedTextKey}, inputKeys...), outputKeys...)
-	if out.root, err = s.rowsBySpan(ctx, tx, []string{view.SpanID}, rootKeys); err != nil {
+	keys, patterns, eventKeys := roleKeys(semconv.TextInput, semconv.TextOutput)
+	rootKeys := append([]string{ingest.OmittedTextKey}, keys...)
+	if out.root, err = s.rowsBySpan(ctx, tx, []string{view.SpanID}, rootKeys, patterns, eventKeys); err != nil {
 		return out, err
 	}
 	if len(calls) > 0 {
@@ -179,8 +183,8 @@ func (s textScope) readRows(ctx context.Context, tx db.TenantTx, view TurnView, 
 		for i, c := range calls {
 			ids[i] = c.SpanID
 		}
-		keys := append(append([]string{ingest.OmittedTextKey, ingest.StatusMessageKey}, inputKeys...), outputKeys...)
-		if out.callRows, err = s.rowsBySpan(ctx, tx, ids, keys); err != nil {
+		callKeys := append([]string{ingest.OmittedTextKey, ingest.StatusMessageKey}, keys...)
+		if out.callRows, err = s.rowsBySpan(ctx, tx, ids, callKeys, patterns, eventKeys); err != nil {
 			return out, err
 		}
 	}
@@ -220,14 +224,14 @@ const (
 )
 
 // rolePick is the text of a role of the turn: the root's, else the first input (or the last output) of its own spans.
-func (s textScope) rolePick(ctx context.Context, tx db.TenantTx, root keyedRows, keys, own []string, end pickEnd) (found, error) {
-	if r := pickText(root, keys); r != nil {
-		return found{row: r}, nil
+func (s textScope) rolePick(ctx context.Context, tx db.TenantTx, root *spanRows, role semconv.TextRole, own []string, end pickEnd) (found, error) {
+	if f := pickRole(root, role); f.row != nil || len(f.parts) > 0 {
+		return f, nil
 	}
 	if len(own) == 0 {
 		return found{}, nil
 	}
-	rows, err := s.fallback(ctx, tx, own, keys, end == pickFirst)
+	rows, err := s.fallback(ctx, tx, own, role, end == pickFirst)
 	if err != nil || len(rows) == 0 {
 		return found{}, err
 	}
@@ -238,5 +242,5 @@ func (s textScope) rolePick(ctx context.Context, tx db.TenantTx, root keyedRows,
 			mine = append(mine, r)
 		}
 	}
-	return found{row: pickText(bySpanKey(mine)[span], keys)}, nil
+	return pickRole(bySpan(mine)[span], role), nil
 }
