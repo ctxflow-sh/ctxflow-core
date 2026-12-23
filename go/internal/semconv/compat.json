@@ -1090,6 +1090,14 @@
      "kind": "json_int",
      "field": "output_tokens"
     }
+   },
+   {
+    "source": "mlflow.traceTag.ctxflow_conversation_id",
+    "target": "ctxflow.conversation.id"
+   },
+   {
+    "source": "mlflow.traceTag.ctxflow_end_user_id",
+    "target": "ctxflow.end_user.id"
    }
   ]
  },
