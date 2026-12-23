@@ -2315,6 +2315,7 @@ export type EvalsAddedTurnsBody = {
     leftOut: number;
     more: boolean;
     nextCursor: string | null;
+    queueFull: boolean;
 };
 
 export type EvalsConversationFilterBody = {

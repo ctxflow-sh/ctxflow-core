@@ -54,11 +54,22 @@ export function useReservation(renew: (itemId: string) => Promise<unknown>) {
       void extend();
   }
   const worked = (): void => {
+    // Reading is work too, but only on a page that is on screen.
+    if (document.visibilityState !== "visible") return;
     workedAt = Date.now();
     check();
   };
-  for (const event of ["keydown", "pointerdown", "input", "wheel"])
-    useEventListener(window, event, worked, { passive: true });
+  // Captured: the scroll of a column does not bubble.
+  for (const event of [
+    "keydown",
+    "pointerdown",
+    "pointermove",
+    "input",
+    "wheel",
+    "scroll",
+    "focus",
+  ])
+    useEventListener(window, event, worked, { passive: true, capture: true });
   useEventListener(document, "visibilitychange", check);
   useIntervalFn(check, CHECK_MS);
 

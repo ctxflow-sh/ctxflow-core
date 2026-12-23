@@ -61,6 +61,17 @@ function openDialog(queue: Queue | null): void {
 
 const archive = useMutation(archiveAnnotationQueueMutation());
 const target = ref<Queue | null>(null);
+const createButton = ref<InstanceType<typeof Button> | null>(null);
+/** The row of an archived queue is gone, so its button cannot take the focus back: Create queue does. */
+let archived = false;
+function restoreFocus(event: Event): void {
+  if (!archived) return;
+  archived = false;
+  const el: unknown = createButton.value?.$el;
+  if (!(el instanceof HTMLElement)) return;
+  event.preventDefault();
+  el.focus();
+}
 const archiveOpen = computed({
   get: () => target.value !== null,
   set: (open) => {
@@ -74,6 +85,7 @@ async function confirmArchive(): Promise<void> {
   failure.value = "";
   try {
     await archive.mutateAsync({ path: { ...path, queueId: queue.id } });
+    archived = true;
     target.value = null;
     await done(`Queue "${queue.name}" archived.`);
   } catch (e) {
@@ -104,6 +116,7 @@ async function confirmArchive(): Promise<void> {
         <template #trailing>
           <Button
             v-if="canManage"
+            ref="createButton"
             size="sm"
             data-testid="queue-create"
             @click="openDialog(null)"
@@ -135,7 +148,7 @@ async function confirmArchive(): Promise<void> {
         {{ failure }}
       </p>
       <ViewError
-        v-if="queues.isError.value"
+        v-if="queues.isError.value && !queues.data.value"
         class="m-4"
         what="the queues"
         @retry="void queues.refetch()"
@@ -217,6 +230,7 @@ async function confirmArchive(): Promise<void> {
         :loading="archive.isPending.value"
         testid="queue-archive"
         @confirm="confirmArchive"
+        @close-auto-focus="restoreFocus"
       />
     </EdgePage>
   </EnvironmentBoundary>

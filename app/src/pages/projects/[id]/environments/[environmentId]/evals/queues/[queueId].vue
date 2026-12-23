@@ -30,6 +30,7 @@ import { useReservation } from "@/composables/useReservation";
 import { useSession } from "@/composables/useSession";
 import { errorMessage } from "@/lib/errors";
 import { isNotHeld, shortTrace } from "@/lib/queues";
+import { traceTo } from "@/lib/trace-links";
 import {
   listAnnotationQueueItemsInfiniteQueryKey,
   listAnnotationQueuesOptions,
@@ -119,11 +120,17 @@ async function reread(): Promise<void> {
 /** `idle` before the first turn; `released` after giving one back; `none` when there is no turn for this person. */
 type Phase = "idle" | "taking" | "working" | "released" | "none" | "failed";
 const phase = ref<Phase>("idle");
+/** The turn on screen, once its text is read. */
+const shown = ref<{ traceId: string; ref: string; question: string } | null>(
+  null,
+);
+/** Said to a screen reader when another turn is there. */
+const announcement = ref("");
 const item = ref<Item | null>(null);
 const failure = ref("");
 const notice = ref("");
 /** The turn saved last, to show how others scored it. */
-const previous = ref<string | null>(null);
+const previous = ref<{ traceId: string; name: string } | null>(null);
 /** Items this page completed: a further save of one goes to the scores alone. */
 const completed = new Set<string>();
 const alreadyDone = ref(false);
@@ -168,7 +175,10 @@ async function take(): Promise<void> {
     const next = await claim();
     item.value = next;
     phase.value = next === null ? "none" : "working";
-    if (next !== null) await reservation.hold(next.id);
+    if (next !== null) {
+      announcement.value = `Turn ${shortTrace(next.traceId)} is ready.`;
+      await reservation.hold(next.id);
+    }
     await reread();
     await focusPanel();
   } catch (e) {
@@ -195,6 +205,11 @@ watch(
   { immediate: true },
 );
 
+/** False for an answer about a turn the person has left: it says nothing about the one on screen. */
+function isCurrent(of: Item): boolean {
+  return phase.value === "working" && item.value?.id === of.id;
+}
+
 /** After the reservation ran out: takes the same turn again, keeping what was written. */
 async function reserveAgain(): Promise<void> {
   const current = item.value;
@@ -202,6 +217,7 @@ async function reserveAgain(): Promise<void> {
   failure.value = "";
   try {
     const next = await claim();
+    if (!isCurrent(current)) return;
     if (next?.id === current.id) await reservation.hold(current.id);
     else {
       // Another turn came: it goes back, this screen keeps what was written.
@@ -214,7 +230,8 @@ async function reserveAgain(): Promise<void> {
         "This turn cannot be reserved again: someone else has it or it is closed. Copy what you need, then take the next turn.";
     }
   } catch (e) {
-    failure.value = errorMessage(e, "Could not reserve the turn.");
+    if (isCurrent(current))
+      failure.value = errorMessage(e, "Could not reserve the turn.");
   }
   await reread();
 }
@@ -244,17 +261,21 @@ async function handOver(scores: EvalsNewScore[]) {
       body: { scores },
       throwOnError: true,
     });
+    if (!isCurrent(current)) {
+      await reread();
+      return null;
+    }
+    reservation.forget();
     if (data.scores.length === 0) {
       alreadyDone.value = true;
-      reservation.forget();
       await reread();
       return null;
     }
     completed.add(current.id);
-    reservation.forget();
     commentDropped = data.commentDropped;
     return data;
   } catch (e) {
+    if (!isCurrent(current)) return null;
     if (isNotHeld(e)) lost.value = true;
     throw e;
   }
@@ -266,32 +287,64 @@ async function saved(): Promise<void> {
   notice.value = commentDropped
     ? "Saved. The comment was not kept: this project does not store text."
     : "Saved.";
-  previous.value = current.traceId;
+  const question =
+    shown.value?.traceId === current.traceId ? shown.value.question : "";
+  const quoted = question.length > 60 ? `${question.slice(0, 60)}…` : question;
+  const suffix = quoted === "" ? "" : ` ("${quoted}")`;
+  previous.value = {
+    traceId: current.traceId,
+    name: `turn ${shortTrace(current.traceId)}${suffix}`,
+  };
   await take();
 }
 
 const skip = useMutation(skipAnnotationQueueItemMutation());
 const release = useMutation(releaseAnnotationQueueItemMutation());
 const busy = computed(() => skip.isPending.value || release.isPending.value);
+const saving = computed(() => form.value?.saving ?? false);
 type Move = "skip" | "release" | "next";
-/** The move that waits for the person to accept losing sight of unsaved text. */
-const asked = ref<Move | null>(null);
+/** The move that waits for the person to accept losing sight of unsaved text, and the turn it was asked on. */
+const asked = ref<{ move: Move; itemId: string } | null>(null);
 const askOpen = computed({
   get: () => asked.value !== null,
   set: (open) => {
     if (!open) asked.value = null;
   },
 });
+watch(
+  () => item.value?.id,
+  () => {
+    asked.value = null;
+  },
+);
+/** A turn can be given up only while it is held, shown as workable and not being saved. */
+const movable = computed(
+  () =>
+    phase.value === "working" &&
+    canWork.value &&
+    !busy.value &&
+    !saving.value &&
+    !lost.value &&
+    !alreadyDone.value,
+);
 function ask(move: "skip" | "release"): void {
-  if (phase.value !== "working" || busy.value || lost.value) return;
-  if (alreadyDone.value) return;
-  if (unsavedCount.value > 0) asked.value = move;
+  const current = item.value;
+  if (current === null || !movable.value) return;
+  if (unsavedCount.value > 0) asked.value = { move, itemId: current.id };
   else void apply(move);
 }
 /** Leaves a turn that cannot be saved (lost or done elsewhere) for the next one. */
 function next(): void {
-  if (unsavedCount.value > 0) asked.value = "next";
+  const current = item.value;
+  if (current !== null && unsavedCount.value > 0)
+    asked.value = { move: "next", itemId: current.id };
   else void take();
+}
+function confirmMove(): void {
+  const wanted = asked.value;
+  asked.value = null;
+  if (wanted === null || item.value?.id !== wanted.itemId) return;
+  void apply(wanted.move);
 }
 const DISCARD: Record<Move, { title: string; text: string; label: string }> = {
   skip: {
@@ -310,9 +363,25 @@ const DISCARD: Record<Move, { title: string; text: string; label: string }> = {
     label: "Take the next turn",
   },
 };
-const discard = computed(() => DISCARD[asked.value ?? "skip"]);
+const discard = computed(() => DISCARD[asked.value?.move ?? "skip"]);
+/** Why the form cannot save now. */
+const blocked = computed(() => {
+  if (!canWork.value)
+    return "This queue cannot be worked any more. What you wrote is not saved: copy what you need.";
+  if (busy.value) return "Wait: the turn is being given up.";
+  if (shown.value?.traceId !== item.value?.traceId)
+    return "Saving waits until the turn is shown.";
+  return undefined;
+});
+/** Where the scores of the turn on screen are read, once it is done: its turn page, else its trace. */
+const turnLink = computed(() => {
+  const current = item.value;
+  const found = shown.value;
+  if (found !== null && found.traceId === current?.traceId)
+    return { path: env.pathOf(`turns/${found.ref}`), query: {} };
+  return traceTo(env.pathOf, current?.traceRef ?? "");
+});
 async function apply(move: Move): Promise<void> {
-  asked.value = null;
   if (move === "next") return take();
   const current = item.value;
   if (current === null || busy.value) return;
@@ -323,10 +392,12 @@ async function apply(move: Move): Promise<void> {
     if (move === "skip") await skip.mutateAsync(variables);
     else await release.mutateAsync(variables);
   } catch (e) {
+    if (!isCurrent(current)) return;
     if (isNotHeld(e)) lost.value = true;
     failure.value = errorMessage(e, `Could not ${move} the turn.`);
     return;
   }
+  if (!isCurrent(current)) return reread();
   reservation.forget();
   previous.value = null;
   if (move === "skip") {
@@ -361,27 +432,47 @@ function save(): void {
     ?.querySelector<HTMLElement>('[data-testid="queue-save-next"]')
     ?.click();
 }
+/** An open dialog, menu or list takes the keys for itself. */
+const OVERLAYS =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+/** Controls that type or search with letters. */
+const LETTER_CONTROLS =
+  'textarea, input:not([type="range"]):not([type="checkbox"]), select, [contenteditable="true"], [role="combobox"]';
+/** The key event is for this page: not for the sidebar, nor for what is open over the page. */
+function ownKey(
+  event: KeyboardEvent,
+  target: EventTarget | null,
+): target is HTMLElement {
+  if (event.defaultPrevented || event.repeat || event.altKey) return false;
+  if (!(target instanceof HTMLElement) || phase.value !== "working")
+    return false;
+  const inPage =
+    target === document.body ||
+    target.closest('[data-testid="queue-workspace"]') !== null;
+  return inPage && document.querySelector(OVERLAYS) === null;
+}
+const LETTERS: Record<string, () => void> = {
+  s: () => ask("skip"),
+  r: () => ask("release"),
+  "1": () => press("annotation-like"),
+  "2": () => press("annotation-dislike"),
+};
 useEventListener(window, "keydown", (event: KeyboardEvent) => {
   const target = event.target;
-  if (event.defaultPrevented || event.repeat || event.altKey) return;
-  if (!(target instanceof HTMLElement) || phase.value !== "working") return;
-  if (target.closest('[role="dialog"], [role="alertdialog"]')) return;
+  if (!ownKey(event, target)) return;
   if (event.ctrlKey || event.metaKey) {
     if (event.key !== "Enter") return;
     event.preventDefault();
     save();
     return;
   }
-  if (target.closest('textarea, input:not([type="range"]), select')) return;
+  if (target.closest(LETTER_CONTROLS)) return;
   if (event.key === "Enter") {
     // A focused button or link keeps its own Enter.
     if (target.closest("button, a, summary")) return;
     event.preventDefault();
     save();
-  } else if (event.key === "s") ask("skip");
-  else if (event.key === "r") ask("release");
-  else if (event.key === "1") press("annotation-like");
-  else if (event.key === "2") press("annotation-dislike");
+  } else LETTERS[event.key]?.();
 });
 
 /** What a row of the list says of its turn. */
@@ -409,7 +500,7 @@ const emptyText = computed(() => {
     return 'This queue is empty. Add turns with "Send to queue" from a turn, Conversations or Traces.';
   if (counts.value?.pending === 0)
     return "All done: no turn is left to review.";
-  return "Nothing left for you: the pending turns are reserved or assigned to other people.";
+  return "No pending turn can be taken: they are reserved or assigned to other people, or their spans are no longer stored.";
 });
 </script>
 
@@ -435,7 +526,7 @@ const emptyText = computed(() => {
         >
       </div>
       <ViewError
-        v-if="queues.isError.value"
+        v-if="queues.isError.value && !queues.data.value"
         class="m-4"
         what="the queue"
         @retry="void queues.refetch()"
@@ -474,6 +565,9 @@ const emptyText = computed(() => {
           This queue has nothing to ask: its fields were removed from the
           project, or they are text fields and the project does not store text.
         </p>
+        <p role="status" class="sr-only" data-testid="queue-announce">
+          {{ announcement }}
+        </p>
         <div
           role="status"
           :class="
@@ -487,10 +581,11 @@ const emptyText = computed(() => {
           </p>
           <PreviousScores
             v-if="previous !== null"
-            :key="previous"
+            :key="previous.traceId"
             :project-id="env.projectId"
             :environment-id="env.environmentId"
-            :trace-id="previous"
+            :trace-id="previous.traceId"
+            :name="previous.name"
           />
         </div>
         <p
@@ -548,15 +643,7 @@ const emptyText = computed(() => {
             >
           </nav>
 
-          <div
-            v-if="!canWork"
-            class="order-1 p-4 text-sm text-muted-foreground lg:order-2 lg:col-span-2"
-          >
-            <p v-if="total === 0" data-testid="queue-empty">
-              This queue is empty.
-            </p>
-          </div>
-          <template v-else-if="phase === 'working' && item">
+          <template v-if="phase === 'working' && item">
             <div
               :key="item.id"
               class="order-1 min-w-0 lg:order-2 lg:overflow-y-auto"
@@ -564,6 +651,7 @@ const emptyText = computed(() => {
               <QueueTurn
                 :environment-id="env.environmentId"
                 :trace-id="item.traceId"
+                @shown="(turn) => (shown = turn)"
               />
             </div>
             <div
@@ -608,8 +696,16 @@ const emptyText = computed(() => {
                 data-testid="queue-notice-already-done"
               >
                 <p>
-                  This turn was already completed, for example in another tab.
-                  Nothing was saved now.
+                  This turn was already completed, for example in another tab or
+                  by a save whose answer was lost. Nothing was written now: your
+                  values may be saved already.
+                  <RouterLink
+                    :to="turnLink"
+                    target="_blank"
+                    class="text-primary underline underline-offset-2"
+                    data-testid="queue-check-turn"
+                    >Check the turn (new tab)</RouterLink
+                  >
                 </p>
                 <Button
                   size="sm"
@@ -627,6 +723,7 @@ const emptyText = computed(() => {
                 :trace-id="item.traceId"
                 :field-ids="fieldIds"
                 allow-unchanged
+                :blocked="blocked"
                 :hand-over="handOver"
                 @saved="saved"
               >
@@ -634,7 +731,7 @@ const emptyText = computed(() => {
                   <Button
                     type="button"
                     variant="outline"
-                    :disabled="busy || lost || alreadyDone"
+                    :disabled="!movable"
                     data-testid="queue-skip"
                     @click="ask('skip')"
                     >Skip</Button
@@ -642,7 +739,7 @@ const emptyText = computed(() => {
                   <Button
                     type="button"
                     variant="ghost"
-                    :disabled="busy || lost || alreadyDone"
+                    :disabled="!movable"
                     data-testid="queue-release"
                     @click="ask('release')"
                     >Release</Button
@@ -672,6 +769,14 @@ const emptyText = computed(() => {
               </p>
             </div>
           </template>
+          <div
+            v-else-if="!canWork"
+            class="order-1 p-4 text-sm text-muted-foreground lg:order-2 lg:col-span-2"
+          >
+            <p v-if="total === 0" data-testid="queue-empty">
+              This queue is empty.
+            </p>
+          </div>
           <div
             v-else
             ref="panel"
@@ -711,7 +816,7 @@ const emptyText = computed(() => {
         :description="discard.text"
         :confirm-label="discard.label"
         testid="queue-discard"
-        @confirm="asked && apply(asked)"
+        @confirm="confirmMove"
       />
     </EdgePage>
   </EnvironmentBoundary>

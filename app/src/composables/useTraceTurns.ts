@@ -9,14 +9,22 @@ import type {
 } from "@/generated/api/types.gen";
 
 const DAY_MS = 86_400_000;
-/** Spans read of a trace, and spans tried as its turn: enough to reach the turn under a few outer spans. */
+/** Spans read of a trace, spans tried as its turn, and spans tried as a further turn. */
 const MAX_SPAN_PAGES = 5;
 const MAX_TRIES = 25;
+const MAX_FURTHER_TRIES = 10;
 
-/** The turn of a trace with its texts, and the names of its calls by span id. */
+/** The first turn of a trace with its texts. */
 export interface TraceTurn {
   text: AnalyticsTurnText | null;
-  names: Map<string, string>;
+  /** Ref of the turn found. */
+  ref: string | null;
+  /** The spans of the trace by span id: the calls of the turn take their name and state from them. */
+  spans: Map<string, TraceSpanSummary>;
+  /** Spans tried when no turn was found. */
+  tried: number;
+  /** Whether the trace has turns after the one shown; `unknown` when not every span could be tried. */
+  further: "yes" | "no" | "unknown";
 }
 
 /** Outermost first, then in time order: the turn of a trace is its outermost span that is one. */
@@ -48,7 +56,7 @@ async function spansOf(
   environmentId: string,
   traceId: string,
   signal: AbortSignal,
-): Promise<TraceSpanSummary[]> {
+): Promise<{ spans: TraceSpanSummary[]; cut: boolean }> {
   const now = Date.now();
   const window = {
     from: new Date(now - MAX_TRACE_WINDOW_MS + DAY_MS).toISOString(),
@@ -73,7 +81,82 @@ async function spansOf(
     cursor = data.nextCursor ?? undefined;
     if (cursor === undefined) break;
   }
-  return spans;
+  return { spans, cut: cursor !== undefined };
+}
+
+/** True when `below` hangs from `above` at any depth. */
+function hangsFrom(
+  below: TraceSpanSummary,
+  above: TraceSpanSummary,
+  byId: ReadonlyMap<string, TraceSpanSummary>,
+): boolean {
+  let parent = below.parentSpanId;
+  for (let hop = 0; parent !== null && hop < byId.size; hop++) {
+    if (parent === above.spanId) return true;
+    parent = byId.get(parent)?.parentSpanId ?? null;
+  }
+  return false;
+}
+
+/** The text of the turn that `span` is, or null when it is not a turn. */
+async function textOf(
+  environmentId: string,
+  span: TraceSpanSummary,
+  signal: AbortSignal,
+): Promise<AnalyticsTurnText | null> {
+  try {
+    const { data } = await getTurnText({
+      path: { environmentId, turnRef: `${span.traceId}-${span.spanId}` },
+      signal,
+      throwOnError: true,
+    });
+    return data;
+  } catch (e) {
+    if (errorStatus(e) === 404) return null;
+    throw e;
+  }
+}
+
+async function readTurn(
+  environmentId: string,
+  traceId: string,
+  signal: AbortSignal,
+): Promise<TraceTurn> {
+  const read = await spansOf(environmentId, traceId, signal);
+  const spans = new Map(read.spans.map((s) => [s.spanId, s]));
+  // Spans named like an agent are tried first: a turn under outer spans is one of them more often than not.
+  const ordered = outermostFirst(read.spans);
+  const likely = [
+    ...ordered.filter((s) => /agent/i.test(s.name)),
+    ...ordered.filter((s) => !/agent/i.test(s.name)),
+  ];
+  const failed = new Set<string>();
+  for (const span of likely.slice(0, MAX_TRIES)) {
+    const text = await textOf(environmentId, span, signal);
+    if (text === null) {
+      failed.add(span.spanId);
+      continue;
+    }
+    // Another turn can only be a span that neither holds this one nor is inside it.
+    const others = likely.filter(
+      (o) =>
+        o !== span &&
+        !failed.has(o.spanId) &&
+        !hangsFrom(o, span, spans) &&
+        !hangsFrom(span, o, spans),
+    );
+    let further: TraceTurn["further"] =
+      read.cut || others.length > MAX_FURTHER_TRIES ? "unknown" : "no";
+    for (const other of others.slice(0, MAX_FURTHER_TRIES)) {
+      if ((await textOf(environmentId, other, signal)) !== null) {
+        further = "yes";
+        break;
+      }
+    }
+    const ref = `${traceId}-${span.spanId}`;
+    return { text, ref, spans, tried: failed.size, further };
+  }
+  return { text: null, ref: null, spans, tried: failed.size, further: "no" };
 }
 
 /**
@@ -89,28 +172,9 @@ export function useTraceTurn(
       const id = toValue(traceId);
       return {
         queryKey: ["trace-turn", environmentId, id],
-        queryFn: async ({
-          signal,
-        }: {
-          signal: AbortSignal;
-        }): Promise<TraceTurn> => {
-          const spans = await spansOf(environmentId, id, signal);
-          const names = new Map(spans.map((s) => [s.spanId, s.name]));
-          for (const span of outermostFirst(spans).slice(0, MAX_TRIES)) {
-            try {
-              const { data } = await getTurnText({
-                path: { environmentId, turnRef: `${id}-${span.spanId}` },
-                signal,
-                throwOnError: true,
-              });
-              return { text: data, names };
-            } catch (e) {
-              // This span is not a turn.
-              if (errorStatus(e) !== 404) throw e;
-            }
-          }
-          return { text: null, names };
-        },
+        queryFn: ({ signal }: { signal: AbortSignal }) =>
+          readTurn(environmentId, id, signal),
+        staleTime: 5 * 60_000,
       };
     }),
   );

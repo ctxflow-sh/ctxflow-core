@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** The turn under review: question, answer, and what the calls of the turn gave the model. No score is read. */
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTraceTurn } from "@/composables/useTraceTurns";
@@ -9,8 +9,39 @@ import type { AnalyticsTextValue } from "@/generated/api/types.gen";
 
 const props = defineProps<{ environmentId: string; traceId: string }>();
 
+const emit = defineEmits<{
+  /** The turn on screen; null while there is none. */
+  shown: [turn: { traceId: string; ref: string; question: string } | null];
+}>();
+
 const turn = useTraceTurn(props.environmentId, () => props.traceId);
 const text = computed(() => turn.data.value?.text ?? null);
+
+watch(
+  () => turn.data.value,
+  (data) => {
+    const ref = data?.ref ?? null;
+    emit(
+      "shown",
+      ref === null
+        ? null
+        : {
+            traceId: props.traceId,
+            ref,
+            question: data?.text?.prompt.text ?? "",
+          },
+    );
+  },
+  { immediate: true },
+);
+/** Why there is no turn to show. */
+const missing = computed(() => {
+  const data = turn.data.value;
+  if (data === undefined) return "";
+  if (data.spans.size === 0)
+    return "No span of this trace can be read: they were deleted or are older than a year.";
+  return `The turn of this trace was not found: ${data.tried} of its spans were tried and none is a turn.`;
+});
 
 interface Block {
   key: string;
@@ -45,19 +76,30 @@ const exchange = computed(() => {
 const context = computed(() => {
   const t = text.value;
   if (t === null) return [];
-  return t.toolCalls.map((call) => ({
-    id: call.toolCallId,
-    name: turn.data.value?.names.get(call.toolCallId) ?? "Call",
-    blocks:
-      call.items.length > 0
-        ? call.items.map((item, i) =>
-            block(`item-${item.rank}`, `Item ${i + 1}`, item.content, t),
-          )
-        : [
-            block("input", "Input", call.input, t),
-            block("output", "Output", call.output, t),
-          ],
-  }));
+  return t.toolCalls.map((call) => {
+    const span = turn.data.value?.spans.get(call.toolCallId);
+    const failed = span?.status === "error";
+    const error = failed || call.error.state !== "not_received";
+    // A failed call with no output says its error alone.
+    const silent = error && call.output.state === "not_received";
+    let results: Block[] = silent
+      ? []
+      : [block("output", "Output", call.output, t)];
+    if (call.items.length > 0)
+      results = call.items.map((item, i) =>
+        block(`item-${item.rank}`, `Item ${i + 1}`, item.content, t),
+      );
+    return {
+      id: call.toolCallId,
+      name: span?.name ?? "Call",
+      failed,
+      blocks: [
+        block("input", "Input", call.input, t),
+        ...results,
+        ...(error ? [block("error", "Error", call.error, t)] : []),
+      ],
+    };
+  });
 });
 </script>
 
@@ -77,7 +119,7 @@ const context = computed(() => {
       <Skeleton class="h-20 w-full" />
     </div>
     <ViewError
-      v-else-if="turn.isError.value"
+      v-else-if="turn.isError.value && !turn.data.value"
       class="m-3.5"
       what="the turn"
       @retry="void turn.refetch()"
@@ -87,10 +129,20 @@ const context = computed(() => {
       class="p-3.5 text-sm text-muted-foreground"
       data-testid="queue-turn-missing"
     >
-      The text of this turn cannot be read here: its spans are gone or are not a
-      turn. Skip it if you cannot judge it.
+      {{ missing }} Skip it: a turn that is not shown cannot be saved.
     </p>
     <template v-else>
+      <p
+        v-if="turn.data.value?.further !== 'no'"
+        class="border-b border-border px-3.5 py-2 text-sm text-warning"
+        data-testid="queue-turn-further"
+      >
+        {{
+          turn.data.value?.further === "yes"
+            ? "This trace has more than one turn. Only the first is shown here"
+            : "This trace may have more turns than the one shown here"
+        }}, and your score is for the complete trace.
+      </p>
       <dl
         class="grid min-w-0 gap-x-3 gap-y-1.5 p-3.5 text-sm sm:grid-cols-[5rem_minmax(0,72ch)]"
       >
@@ -124,7 +176,10 @@ const context = computed(() => {
         class="border-t border-border px-3.5 py-2.5 text-sm"
         data-testid="queue-turn-context"
       >
-        <h3 class="font-medium break-words">{{ call.name }}</h3>
+        <h3 class="font-medium break-words">
+          {{ call.name
+          }}<span v-if="call.failed" class="text-destructive"> · failed</span>
+        </h3>
         <div v-for="b in call.blocks" :key="b.key" class="mt-1.5 max-w-[72ch]">
           <p class="text-xs text-muted-foreground">
             {{ b.label }}<template v-if="b.note"> · {{ b.note }}</template>

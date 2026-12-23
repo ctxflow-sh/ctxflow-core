@@ -41,6 +41,8 @@ const props = defineProps<{
   fieldIds?: readonly string[];
   /** Save also works with nothing to send, and fires `saved`: the trace is done as it is. */
   allowUnchanged?: boolean;
+  /** Why nothing can be saved now; said next to the button, which does nothing. */
+  blocked?: string;
   /**
    * Writes the scores in place of the form, for a page that does more in the same request. It gets every filled
    * value, changed or not. Null when nothing was written: the form keeps what it has.
@@ -192,6 +194,7 @@ const changes = computed(() => changesOver(saved.value));
 const canSave = computed(
   () =>
     !draft.saving &&
+    props.blocked === undefined &&
     (changes.value.length > 0 || props.allowUnchanged === true),
 );
 
@@ -364,7 +367,8 @@ async function removeValue(field: EvalsFieldBody): Promise<void> {
     draft.saving = false;
   }
 }
-defineExpose({ unsavedCount });
+const saving = computed(() => draft.saving);
+defineExpose({ unsavedCount, saving });
 </script>
 
 <template>
@@ -623,6 +627,13 @@ defineExpose({ unsavedCount });
           >Ctrl or ⌘ + Enter</span
         >
       </div>
+      <p
+        v-if="blocked !== undefined"
+        class="text-sm text-warning"
+        data-testid="annotation-blocked"
+      >
+        {{ blocked }}
+      </p>
       <p
         v-if="unsavedCount > 0"
         class="text-sm text-warning"

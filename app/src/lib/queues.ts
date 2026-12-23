@@ -15,6 +15,8 @@ export interface AddProgress {
   leftOut: number;
   /** The cursor of the turns not read yet; null when the whole selection was read. */
   cursor: string | null;
+  /** The queue has no room left and the selection was not read to its end. */
+  queueFull: boolean;
 }
 
 export const NOTHING_ADDED: AddProgress = {
@@ -22,6 +24,7 @@ export const NOTHING_ADDED: AddProgress = {
   alreadyThere: 0,
   leftOut: 0,
   cursor: null,
+  queueFull: false,
 };
 
 /** The counts so far with those of one more request. */
@@ -34,6 +37,7 @@ export function addedUp(
     alreadyThere: total.alreadyThere + page.alreadyThere,
     leftOut: total.leftOut + page.leftOut,
     cursor: page.more ? page.nextCursor : null,
+    queueFull: page.queueFull,
   };
 }
 

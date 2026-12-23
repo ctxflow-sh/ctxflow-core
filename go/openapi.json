@@ -10690,6 +10690,9 @@
               "string",
               "null"
             ]
+          },
+          "queueFull": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -10697,7 +10700,8 @@
           "alreadyThere",
           "leftOut",
           "more",
-          "nextCursor"
+          "nextCursor",
+          "queueFull"
         ],
         "type": "object"
       },

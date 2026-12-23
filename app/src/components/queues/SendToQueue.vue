@@ -96,7 +96,8 @@ async function run(): Promise<void> {
       });
       progress.value = addedUp(progress.value, data);
     } while (progress.value.cursor !== null && !stopAsked);
-    state.value = progress.value.cursor === null ? "done" : "stopped";
+    if (progress.value.queueFull) state.value = "full";
+    else state.value = progress.value.cursor === null ? "done" : "stopped";
   } catch (e) {
     state.value = isQueueFull(e) ? "full" : "failed";
     failure.value = errorMessage(e, "Could not add the turns.");
@@ -208,7 +209,8 @@ const queuesHref = computed(() =>
                 queue.
               </p>
               <p v-else-if="state === 'full'" class="text-warning">
-                The queue is full. The rest of the turns were not added.
+                The queue is full. The rest of the filter was not read: more
+                turns can match, and they are not in the queue.
               </p>
               <p v-else-if="state === 'failed'" class="text-destructive">
                 Not finished: {{ failure }}

@@ -11,6 +11,8 @@ const props = defineProps<{
   projectId: string;
   environmentId: string;
   traceId: string;
+  /** Which turn it is, as the person knows it. */
+  name: string;
 }>();
 
 const session = useSession();
@@ -36,16 +38,16 @@ const others = computed(() =>
 <template>
   <div class="min-w-0 text-sm" data-testid="queue-previous-scores">
     <p v-if="scores.isPending.value" class="text-muted-foreground">
-      Reading how others scored it…
+      Reading how others scored {{ name }}…
     </p>
     <p v-else-if="scores.isError.value" class="text-destructive">
-      Could not read how others scored it.
+      Could not read how others scored {{ name }}.
     </p>
     <p v-else-if="others.length === 0" class="text-muted-foreground">
-      Nobody else has scored that turn.
+      Nobody else has scored {{ name }}.
     </p>
     <template v-else>
-      <p class="text-muted-foreground">How others scored that turn:</p>
+      <p class="text-muted-foreground">How others scored {{ name }}:</p>
       <ul class="flex max-h-32 flex-col gap-0.5 overflow-auto" tabindex="0">
         <li
           v-for="s in others"
