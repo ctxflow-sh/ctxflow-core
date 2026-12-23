@@ -49,6 +49,7 @@ const COUNT_COLUMNS = [
   { key: "spans", label: "Spans" },
   { key: "conversations", label: "Conversations" },
   { key: "turns", label: "Turns" },
+  { key: "scores", label: "Scores" },
 ] as const;
 
 const props = defineProps<{
@@ -89,16 +90,20 @@ const confirmOpen = ref(false);
 
 const totals = computed(() => {
   const rows = props.result?.rows ?? [];
-  const sum = (key: "traces" | "spans" | "conversations" | "turns"): number =>
+  const sum = (key: (typeof COUNT_COLUMNS)[number]["key"]): number =>
     rows.reduce((a, r) => a + r[key], 0);
   return {
     traces: sum("traces"),
     spans: sum("spans"),
     conversations: sum("conversations"),
     turns: sum("turns"),
+    scores: sum("scores"),
   };
 });
-const found = computed(() => totals.value.traces > 0);
+/** Scores can be all there is: the trace they are on may never have arrived, or name no user. */
+const found = computed(
+  () => totals.value.traces > 0 || totals.value.scores > 0,
+);
 /** True when the traces hold more than this user's own turns (it is erased with them). */
 const hasShared = computed(() => {
   const sh = props.result?.shared;
@@ -315,6 +320,7 @@ const hasShared = computed(() => {
                 <TableHead class="text-right">Spans</TableHead>
                 <TableHead class="text-right">Conversations</TableHead>
                 <TableHead class="text-right">Turns</TableHead>
+                <TableHead class="text-right">Scores</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody :class="CARD_BODY">
@@ -393,6 +399,10 @@ const hasShared = computed(() => {
                 {{ plural(totals.traces, "trace") }}, including spans of other
                 parties in the same traces. The counts above are this user's own
                 turns and spans{{ result.shared.partial ? " (at least)" : "" }}.
+              </li>
+              <li data-testid="end-user-erase-scores">
+                The scores this user gave, on any trace:
+                {{ plural(totals.scores, "score") }}.
               </li>
               <li>
                 The evidence ledger keeps a tombstone per row, so the chain

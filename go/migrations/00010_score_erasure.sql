@@ -2,7 +2,9 @@
 -- +goose StatementBegin
 -- Scores in the deletion functions. Each function keeps its previous text, with these changes only:
 --
---   ctxflow_erasure_step    deletes the scores of the traces of the request, and the ones the user gave on any trace
+--   ctxflow_erasure_request accepts a user that no span names when they are the author of a score of source
+--                           end_user or api
+--   ctxflow_erasure_step    deletes the scores of the traces of the request, and the ones the user gave (source end_user or api) on any trace
 --   ctxflow_erasure_finish  does not close the request while one of them is left, and records how many went
 --   ctxflow_purge_step      has one more table in its list: score. The score fields of a project (score_config) have no
 --                           environment; they go with the row of their project, by its foreign key.
@@ -52,7 +54,7 @@ BEGIN
      OR EXISTS (
        SELECT 1 FROM public.score s
        WHERE s.tenant_id = v_x.tenant_id AND s.project_id = v_x.project_id
-         AND s.source = 'end_user' AND s.author_key = v_x.user_ref) THEN
+         AND s.source IN ('end_user', 'api') AND s.author_key = v_x.user_ref) THEN
     RETURN false;
   END IF;
   SELECT count(*) INTO v_traces FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id;
@@ -78,6 +80,88 @@ BEGIN
     (gen_random_uuid()::text, 'purged', 'end_user', v_x.tenant_id, v_x.project_id,
      v_x.requested_by, v_x.requested_at, now(), v_counts, true);
   RETURN true;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.ctxflow_erasure_request(p_tenant text, p_project text, p_user text, p_by text) RETURNS TABLE(erasure_id text, environment_id text, traces bigint, spans bigint)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_id text := gen_random_uuid()::text;
+  v_now timestamptz := now();
+  v_env record;
+  v_total bigint := 0;
+  v_spans bigint := 0;
+  v_n bigint;
+BEGIN
+  IF p_tenant IS DISTINCT FROM nullif(current_setting('app.tenant_id', true), '')
+     OR p_project IS DISTINCT FROM nullif(current_setting('app.project_id', true), '') THEN
+    RAISE EXCEPTION 'ctxflow_erasure_request: not the tenant or project of the transaction'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF p_user IS NULL OR p_user = '' THEN
+    RAISE EXCEPTION 'ctxflow_erasure_request: empty user' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF p_by IS NULL OR NOT EXISTS (SELECT 1 FROM public.member m
+                                 WHERE m.organization_id = p_tenant AND m.user_id = p_by) THEN
+    RAISE EXCEPTION 'ctxflow_erasure_request: not a member of the organization'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM 1 FROM public.project p
+    WHERE p.tenant_id = p_tenant AND p.id = p_project AND p.deleted_at IS NULL FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'project not found' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.end_user_erasure x
+             WHERE x.tenant_id = p_tenant AND x.project_id = p_project
+               AND x.user_ref = p_user AND x.status = 'pending') THEN
+    RAISE EXCEPTION 'an erasure for this user is already pending' USING ERRCODE = 'unique_violation';
+  END IF;
+  INSERT INTO public.end_user_erasure (id, tenant_id, project_id, user_ref, requested_by, requested_at)
+    VALUES (v_id, p_tenant, p_project, p_user, p_by, v_now);
+  FOR v_env IN
+    SELECT e.id FROM public.environment e
+    WHERE e.tenant_id = p_tenant AND e.project_id = p_project AND e.deleted_at IS NULL
+    ORDER BY e.id
+  LOOP
+    INSERT INTO public.end_user_erasure_trace AS x (erasure_id, tenant_id, project_id, environment_id, trace_id)
+      SELECT v_id, p_tenant, p_project, v_env.id, m.trace_id
+      FROM public.ctxflow_end_user_traces(p_tenant, p_project, v_env.id, p_user) AS m(trace_id)
+      ON CONFLICT DO NOTHING;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    IF v_n = 0 THEN CONTINUE; END IF;
+    DELETE FROM public.span s
+      WHERE s.tenant_id = p_tenant AND s.project_id = p_project AND s.environment_id = v_env.id
+        AND s.trace_id IN (SELECT t.trace_id FROM public.end_user_erasure_trace t
+                           WHERE t.erasure_id = v_id AND t.environment_id = v_env.id);
+    SELECT count(*) INTO spans FROM public.evidence_event v
+      WHERE v.tenant_id = p_tenant AND v.project_id = p_project AND v.environment_id = v_env.id
+        AND v.kind = 'span' AND v.trace_id IN (SELECT t.trace_id FROM public.end_user_erasure_trace t
+                                              WHERE t.erasure_id = v_id AND t.environment_id = v_env.id);
+    v_total := v_total + v_n;
+    v_spans := v_spans + spans;
+    erasure_id := v_id;
+    environment_id := v_env.id;
+    traces := v_n;
+    RETURN NEXT;
+  END LOOP;
+  IF v_total = 0 AND NOT EXISTS (
+       SELECT 1 FROM public.score s
+       JOIN public.environment e
+         ON e.tenant_id = s.tenant_id AND e.project_id = s.project_id AND e.id = s.environment_id AND e.deleted_at IS NULL
+       WHERE s.tenant_id = p_tenant AND s.project_id = p_project
+         AND s.source IN ('end_user', 'api') AND s.author_key = p_user) THEN
+    RAISE EXCEPTION 'nothing found for this user' USING ERRCODE = 'no_data_found';
+  END IF;
+  UPDATE public.end_user_erasure x
+    SET counts = jsonb_build_object('traces', v_total, 'spans', v_spans)
+    WHERE x.id = v_id;
+  INSERT INTO public.purge_audit
+    (id, event, scope, tenant_id, project_id, requested_by, requested_at, row_counts)
+  VALUES
+    (gen_random_uuid()::text, 'requested', 'end_user', p_tenant, p_project, p_by, v_now,
+     jsonb_build_object('traces', v_total, 'spans', v_spans));
 END
 $$;
 
@@ -167,11 +251,11 @@ BEGIN
     v_left := v_left - v_scores;
   END IF;
   IF v_left > 0 THEN
-    -- The scores the user gave themselves, on any trace: one that never arrived has no span that names the user.
+    -- The scores the user gave, on any trace: one that never arrived has no span that names the user.
     WITH picked AS (
       SELECT s.id FROM public.score s
       WHERE s.tenant_id = v_x.tenant_id AND s.project_id = v_x.project_id
-        AND s.source = 'end_user' AND s.author_key = v_x.user_ref
+        AND s.source IN ('end_user', 'api') AND s.author_key = v_x.user_ref
       LIMIT v_left
     ), done AS (
       DELETE FROM public.score s WHERE s.id IN (SELECT id FROM picked) RETURNING 1)

@@ -2,7 +2,6 @@ package export
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -12,7 +11,7 @@ import (
 
 // Scores is the next page of scores of an environment after the position `after`, created up to the cut and from the
 // retention floor, the replaced versions too. A pending end-user erasure hides the scores of its traces and the ones the
-// user gave themselves: they are left out.
+// user gave: they are left out.
 func (s *Service) Scores(ctx context.Context, c tenant.Context, projectID, environmentID string,
 	after ScorePosition, cut time.Time,
 ) (Page[ScoreLine, ScorePosition], error) {
@@ -34,7 +33,7 @@ func (s *Service) Scores(ctx context.Context, c tenant.Context, projectID, envir
 		for _, r := range rows {
 			out.Next = ScorePosition{TraceID: r.TraceID, CreatedAt: r.CreatedAt, ID: r.ID}
 			_, gone := hidden[r.TraceID]
-			if !gone && (r.Source != sourceEndUser || !slices.Contains(authors, r.AuthorKey)) {
+			if !gone && !authors.Hides(r.Source, r.AuthorKey) {
 				out.Lines = append(out.Lines, scoreLine(r, cut))
 			}
 		}

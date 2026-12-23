@@ -79,7 +79,7 @@ SELECT cut.seq::bigint AS cut_seq,
        EXISTS (SELECT 1 FROM evidence_event v
                 WHERE v.tenant_id = @tenant_id AND v.project_id = @project_id AND v.environment_id = @environment_id
                   AND v.seq <= cut.seq) AS due,
-       -- Old scores may be of traces that never arrived: DeleteOrphanScoreBatch looks for them.
+       -- Old scores may be of traces that never arrived: ListOldScoreIDs pages through them.
        EXISTS (SELECT 1 FROM score s
                 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
                   AND s.created_at < date_trunc('day', now() AT TIME ZONE 'UTC' - make_interval(days => @days::int)) AT TIME ZONE 'UTC') AS old_scores
@@ -107,6 +107,13 @@ WITH deleted AS (
 )
 SELECT count(*)::bigint AS deleted FROM deleted;
 
+-- name: LockRetention :one
+-- The retention of the environment, held until the transaction ends: it cannot be changed while scores are deleted by
+-- it. NULL when the environment keeps everything.
+SELECT ledger_retention_days FROM environment
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @environment_id
+FOR SHARE;
+
 -- name: DeleteTrimmedScores :execrows
 -- Deletes the scores of the traces that the next ledger batch leaves with no event: the traces of the batch that
 -- TrimLedger deletes (the same rows, in the same order) that have no event above the cut. It runs before TrimLedger, in
@@ -128,16 +135,24 @@ DELETE FROM score s USING gone g
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND s.trace_id = g.trace_id;
 
--- name: DeleteOrphanScoreBatch :execrows
--- Deletes one batch of the scores older than the ledger retention whose trace has no event: the trace never arrived.
-DELETE FROM score d WHERE d.id IN (
-    SELECT s.id FROM score s
-    WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-      AND s.created_at < date_trunc('day', now() AT TIME ZONE 'UTC' - make_interval(days => @days::int)) AT TIME ZONE 'UTC'
-      AND NOT EXISTS (SELECT 1 FROM evidence_event e
-                       WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id
-                         AND e.environment_id = @environment_id AND e.trace_id = s.trace_id)
-    LIMIT @batch::int);
+-- name: ListOldScoreIDs :many
+-- One page of the scores older than the retention of the environment, in id order: what one step of the search for the
+-- scores of traces that never arrived examines. The primary key bounds it, however many scores there are.
+SELECT s.id::text AS id FROM score s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.created_at < date_trunc('day', now() AT TIME ZONE 'UTC' - make_interval(days => @days::int)) AT TIME ZONE 'UTC'
+  AND s.id > (@after::text)::uuid
+ORDER BY s.id
+LIMIT @batch::int;
+
+-- name: DeleteOrphanScores :execrows
+-- Of the scores of one page, the ones whose trace has no ledger event: it never arrived.
+DELETE FROM score d
+WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
+  AND d.id = ANY((@ids::text[])::uuid[])
+  AND NOT EXISTS (SELECT 1 FROM evidence_event e
+                   WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id
+                     AND e.environment_id = @environment_id AND e.trace_id = d.trace_id);
 
 -- name: TrimLedger :one
 -- ctxflow_ledger_trim: deletes up to batch ledger events at or below the cut and stores the floor; returns how many.

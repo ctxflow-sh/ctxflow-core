@@ -2326,6 +2326,7 @@ export const zEnvkeysNameBody = z.object({
 export const zErasureCountsBody = z.object({
     conversations: z.int().gte(0),
     environment: z.string(),
+    scores: z.int().gte(0),
     spans: z.int().gte(0),
     traces: z.int().gte(0),
     turns: z.int().gte(0)

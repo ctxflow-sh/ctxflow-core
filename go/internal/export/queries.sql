@@ -59,12 +59,6 @@ FROM score_config
 WHERE tenant_id = @tenant_id AND project_id = @project_id
 ORDER BY position, created_at, id;
 
--- name: PendingAuthors :many
--- The users with a pending erasure request in the project: the scores they gave are hidden.
-SELECT user_ref::text AS user_ref
-FROM end_user_erasure
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND status = 'pending' AND user_ref IS NOT NULL;
-
 -- name: ScoresAfter :many
 -- The next scores of an environment after a position (trace, time, id), the replaced versions too, created up to the cut
 -- and at or after the retention floor. expiring marks a text past the text retention of its project, which the sweep has

@@ -93,8 +93,8 @@ type writePlan struct {
 	fields []ScoreConfig
 	values []scoreValue
 	errs   []error
-	// erased and repeated are the positions of the entries of a hidden trace and of the ones that write the same
-	// score as an earlier one.
+	// erased and repeated are the positions of the entries of a hidden trace or author and of the ones that write the
+	// same score as an earlier one.
 	erased, repeated []int
 	// created are the fields to add, each named by at least one entry with no error.
 	created []InsertScoreConfigParams
@@ -125,13 +125,17 @@ func planWrite(ctx context.Context, tx db.TenantTx, env db.Environment, o BatchO
 	if err != nil {
 		return nil, err
 	}
+	authors, err := hiddenAuthors(ctx, tx, env)
+	if err != nil {
+		return nil, err
+	}
 	p := &writePlan{
 		settings: settings, fields: make([]ScoreConfig, len(entries)), values: make([]scoreValue, len(entries)),
 		errs: make([]error, len(entries)),
 	}
 	seen := make(map[scoreKey]bool, len(positions))
 	for _, i := range positions {
-		if slices.Contains(hidden, entries[i].TraceID) {
+		if slices.Contains(hidden, entries[i].TraceID) || authors.Hides(entries[i].Source, entries[i].Author) {
 			p.erased = append(p.erased, i)
 			// Nothing is created for it, so it is not checked against a field either.
 			continue
@@ -181,7 +185,7 @@ func (p *writePlan) check(planner *fieldPlanner, seen map[scoreKey]bool, e Entry
 }
 
 // err is the refusal of an all-or-nothing write: a missing field or a full project first, then every invalid value,
-// then the entries of a hidden trace or repeated.
+// then the entries of a hidden trace or author, or repeated.
 func (p *writePlan) err() error {
 	var issues issueSet
 	for _, err := range p.errs {

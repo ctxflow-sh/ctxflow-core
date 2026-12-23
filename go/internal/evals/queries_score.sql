@@ -16,12 +16,6 @@ FROM end_user_erasure_trace
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
   AND trace_id = ANY(@trace_ids::text[]);
 
--- name: PendingAuthors :many
--- The users with a pending erasure request in the project: the scores they gave are hidden.
-SELECT user_ref::text AS user_ref
-FROM end_user_erasure
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND status = 'pending' AND user_ref IS NOT NULL;
-
 -- name: SupersedeChangedScores :exec
 -- Marks as replaced the current scores that the batch changes, each entry for its own source and author: another value, or another comment when the
 -- project stores text. Text past the retention counts as absent. Each entry probes score_current_uq.
@@ -93,7 +87,7 @@ CROSS JOIN LATERAL (
       AND (sqlc.narg('author')::text IS NULL OR sc.author_key = sqlc.narg('author')::text)
       AND (sqlc.narg('min_value')::float8 IS NULL OR sc.value_num >= sqlc.narg('min_value')::float8)
       AND (sqlc.narg('max_value')::float8 IS NULL OR sc.value_num <= sqlc.narg('max_value')::float8)
-      AND NOT (sc.source = 'end_user' AND sc.author_key = ANY (@hidden_authors::text[]))
+      AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[]))
       AND NOT EXISTS (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id
@@ -120,7 +114,7 @@ WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environme
   AND (sqlc.narg('author')::text IS NULL OR sc.author_key = sqlc.narg('author'))
   AND (sqlc.narg('min_value')::float8 IS NULL OR sc.value_num >= sqlc.narg('min_value'))
   AND (sqlc.narg('max_value')::float8 IS NULL OR sc.value_num <= sqlc.narg('max_value'))
-  AND NOT (sc.source = 'end_user' AND sc.author_key = ANY (@hidden_authors::text[]))
+  AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[]))
 ORDER BY sc.created_at DESC, sc.id DESC
 LIMIT @page_limit::int;
 
@@ -145,7 +139,7 @@ CROSS JOIN LATERAL (
       AND sc.created_at >= @from_time AND sc.created_at < @to_time
       -- No pending erasure (the usual case) folds this away, and the read stays index only: author_key is not in it.
       AND (cardinality(@hidden_authors::text[]) = 0
-           OR NOT (sc.source = 'end_user' AND sc.author_key = ANY (@hidden_authors::text[])))
+           OR NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[])))
       AND NOT EXISTS (
           SELECT 1 FROM end_user_erasure_trace e
           WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.environment_id = @environment_id

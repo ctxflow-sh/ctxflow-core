@@ -2,6 +2,7 @@ package retention
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -70,15 +71,50 @@ func expireBatch(ctx context.Context, tx db.TenantTx, tenantID string, p project
 	return out, nil
 }
 
-// deleteOrphanBatch deletes one batch of the old scores of traces that never arrived; the transaction is in the project.
-func deleteOrphanBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut, limit int32) (int64, error) {
-	n, err := New(db.Q(tx)).DeleteOrphanScoreBatch(ctx, DeleteOrphanScoreBatchParams{
-		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, Days: c.days, Batch: limit,
+// presentRetention is the retention of the environment of c in days, 0 when it has none now, locked until the
+// transaction ends: a cut is read before the batches run, and the retention may have changed since.
+func presentRetention(ctx context.Context, q *Queries, tenantID string, c cut) (int32, error) {
+	days, err := q.LockRetention(ctx, LockRetentionParams{TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID})
+	if errors.Is(err, db.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read the ledger retention: %w", err)
+	}
+	if days == nil {
+		return 0, nil
+	}
+	return *days, nil
+}
+
+// orphanStep examines at most limit old scores after the id `after` and deletes the ones whose trace never arrived. It
+// returns how many it deleted and the last id it examined, empty when no old score is left after it. The transaction is
+// in the project.
+func orphanStep(ctx context.Context, tx db.TenantTx, tenantID string, c cut, after string, limit int32) (deleted int64, last string, err error) {
+	q := New(db.Q(tx))
+	days, err := presentRetention(ctx, q, tenantID, c)
+	if err != nil || days == 0 {
+		return 0, "", err
+	}
+	ids, err := q.ListOldScoreIDs(ctx, ListOldScoreIDsParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, Days: days, After: after, Batch: limit,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("delete orphan scores: %w", err)
+		return 0, "", fmt.Errorf("list old scores: %w", err)
 	}
-	return n, nil
+	if len(ids) == 0 {
+		return 0, "", nil
+	}
+	deleted, err = q.DeleteOrphanScores(ctx, DeleteOrphanScoresParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, Ids: ids,
+	})
+	if err != nil {
+		return 0, "", fmt.Errorf("delete orphan scores: %w", err)
+	}
+	if len(ids) == int(limit) {
+		last = ids[len(ids)-1]
+	}
+	return deleted, last, nil
 }
 
 // readDueCuts lists the environments of the tenant whose ledger or scores have rows to delete, with the cut of each.
@@ -142,6 +178,10 @@ func deleteSeqBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut,
 // traces the cut removed, in the same transaction. It returns the events and the scores deleted.
 func trimBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut, limit int32) (int32, int64, error) {
 	q := New(db.Q(tx))
+	// Nothing is trimmed for an environment that no longer has a retention, so no score goes either.
+	if days, err := presentRetention(ctx, q, tenantID, c); err != nil || days == 0 {
+		return 0, 0, err
+	}
 	scores, err := q.DeleteTrimmedScores(ctx, DeleteTrimmedScoresParams{
 		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
 	})

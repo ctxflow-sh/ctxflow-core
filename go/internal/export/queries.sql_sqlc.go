@@ -280,38 +280,6 @@ func (q *Queries) MaxSeq(ctx context.Context, arg MaxSeqParams) (int64, error) {
 	return seq, err
 }
 
-const pendingAuthors = `-- name: PendingAuthors :many
-SELECT user_ref::text AS user_ref
-FROM end_user_erasure
-WHERE tenant_id = $1 AND project_id = $2 AND status = 'pending' AND user_ref IS NOT NULL
-`
-
-type PendingAuthorsParams struct {
-	TenantID  string
-	ProjectID string
-}
-
-// The users with a pending erasure request in the project: the scores they gave are hidden.
-func (q *Queries) PendingAuthors(ctx context.Context, arg PendingAuthorsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, pendingAuthors, arg.TenantID, arg.ProjectID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var user_ref string
-		if err := rows.Scan(&user_ref); err != nil {
-			return nil, err
-		}
-		items = append(items, user_ref)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const scoresAfter = `-- name: ScoresAfter :many
 WITH retention AS (
   SELECT p.text_retention_days FROM project p WHERE p.tenant_id = $1 AND p.id = $2

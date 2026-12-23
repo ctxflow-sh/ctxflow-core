@@ -7,9 +7,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// sourceEndUser is the source of a score an end user of the application gave, its author being their reference.
-const sourceEndUser = "end_user"
-
 // ScorePosition is where a page of scores ends: they are read by trace, time and id. The zero value is the start.
 type ScorePosition struct {
 	TraceID   string

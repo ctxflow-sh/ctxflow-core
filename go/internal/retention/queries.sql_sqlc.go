@@ -9,33 +9,29 @@ import (
 	"context"
 )
 
-const deleteOrphanScoreBatch = `-- name: DeleteOrphanScoreBatch :execrows
-DELETE FROM score d WHERE d.id IN (
-    SELECT s.id FROM score s
-    WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-      AND s.created_at < date_trunc('day', now() AT TIME ZONE 'UTC' - make_interval(days => $4::int)) AT TIME ZONE 'UTC'
-      AND NOT EXISTS (SELECT 1 FROM evidence_event e
-                       WHERE e.tenant_id = $1 AND e.project_id = $2
-                         AND e.environment_id = $3 AND e.trace_id = s.trace_id)
-    LIMIT $5::int)
+const deleteOrphanScores = `-- name: DeleteOrphanScores :execrows
+DELETE FROM score d
+WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
+  AND d.id = ANY(($4::text[])::uuid[])
+  AND NOT EXISTS (SELECT 1 FROM evidence_event e
+                   WHERE e.tenant_id = $1 AND e.project_id = $2
+                     AND e.environment_id = $3 AND e.trace_id = d.trace_id)
 `
 
-type DeleteOrphanScoreBatchParams struct {
+type DeleteOrphanScoresParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	Days          int32
-	Batch         int32
+	Ids           []string
 }
 
-// Deletes one batch of the scores older than the ledger retention whose trace has no event: the trace never arrived.
-func (q *Queries) DeleteOrphanScoreBatch(ctx context.Context, arg DeleteOrphanScoreBatchParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOrphanScoreBatch,
+// Of the scores of one page, the ones whose trace has no ledger event: it never arrived.
+func (q *Queries) DeleteOrphanScores(ctx context.Context, arg DeleteOrphanScoresParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrphanScores,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.Days,
-		arg.Batch,
+		arg.Ids,
 	)
 	if err != nil {
 		return 0, err
@@ -271,7 +267,7 @@ SELECT cut.seq::bigint AS cut_seq,
        EXISTS (SELECT 1 FROM evidence_event v
                 WHERE v.tenant_id = $1 AND v.project_id = $2 AND v.environment_id = $3
                   AND v.seq <= cut.seq) AS due,
-       -- Old scores may be of traces that never arrived: DeleteOrphanScoreBatch looks for them.
+       -- Old scores may be of traces that never arrived: ListOldScoreIDs pages through them.
        EXISTS (SELECT 1 FROM score s
                 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
                   AND s.created_at < date_trunc('day', now() AT TIME ZONE 'UTC' - make_interval(days => $4::int)) AT TIME ZONE 'UTC') AS old_scores
@@ -339,6 +335,53 @@ func (q *Queries) ListLedgerRetentions(ctx context.Context, tenantID string) ([]
 	return items, nil
 }
 
+const listOldScoreIDs = `-- name: ListOldScoreIDs :many
+SELECT s.id::text AS id FROM score s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.created_at < date_trunc('day', now() AT TIME ZONE 'UTC' - make_interval(days => $4::int)) AT TIME ZONE 'UTC'
+  AND s.id > ($5::text)::uuid
+ORDER BY s.id
+LIMIT $6::int
+`
+
+type ListOldScoreIDsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Days          int32
+	After         string
+	Batch         int32
+}
+
+// One page of the scores older than the retention of the environment, in id order: what one step of the search for the
+// scores of traces that never arrived examines. The primary key bounds it, however many scores there are.
+func (q *Queries) ListOldScoreIDs(ctx context.Context, arg ListOldScoreIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listOldScoreIDs,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Days,
+		arg.After,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantIDs = `-- name: ListTenantIDs :many
 SELECT id FROM organization ORDER BY id
 `
@@ -392,6 +435,27 @@ func (q *Queries) ListTextRetentions(ctx context.Context, tenantID string) ([]Li
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockRetention = `-- name: LockRetention :one
+SELECT ledger_retention_days FROM environment
+WHERE tenant_id = $1 AND project_id = $2 AND id = $3
+FOR SHARE
+`
+
+type LockRetentionParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+}
+
+// The retention of the environment, held until the transaction ends: it cannot be changed while scores are deleted by
+// it. NULL when the environment keeps everything.
+func (q *Queries) LockRetention(ctx context.Context, arg LockRetentionParams) (*int32, error) {
+	row := q.db.QueryRow(ctx, lockRetention, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	var ledger_retention_days *int32
+	err := row.Scan(&ledger_retention_days)
+	return ledger_retention_days, err
 }
 
 const trimEndUserTraces = `-- name: TrimEndUserTraces :exec

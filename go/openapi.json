@@ -10389,6 +10389,10 @@
           "environment": {
             "type": "string"
           },
+          "scores": {
+            "minimum": 0,
+            "type": "integer"
+          },
           "spans": {
             "minimum": 0,
             "type": "integer"
@@ -10407,7 +10411,8 @@
           "traces",
           "spans",
           "conversations",
-          "turns"
+          "turns",
+          "scores"
         ],
         "type": "object"
       },
@@ -32828,7 +32833,7 @@
     },
     "/projects/{projectId}/end-users/erase": {
       "post": {
-        "description": "The traces where the user appears are hidden and erased for good after the grace period; an owner or an admin can cancel until then.",
+        "description": "The traces where the user appears and the scores the user gave are hidden and erased for good after the grace period; an owner or an admin can cancel until then.",
         "operationId": "eraseEndUser",
         "parameters": [
           {
@@ -33369,7 +33374,7 @@
     },
     "/projects/{projectId}/end-users/search": {
       "post": {
-        "description": "Per environment: traces, spans, conversations and turns, and the pending erasure of that user if there is one. Owner and admin only.",
+        "description": "Per environment: traces, spans, conversations, turns and the scores the user gave, and the pending erasure of that user if there is one. Owner and admin only.",
         "operationId": "searchEndUser",
         "parameters": [
           {

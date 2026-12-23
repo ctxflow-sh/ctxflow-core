@@ -13,6 +13,9 @@ const (
 	ledgerBatch = 5000
 	// ledgerBatchesPerTenant is the batches one organization may run per run for its ledger.
 	ledgerBatchesPerTenant = 40
+	// orphanStepsPerTenant is the pages of old scores one run examines per organization, seqBatch scores each. It is
+	// apart from the ledger batches, so that a search through many scores does not hold back the ledger cuts.
+	orphanStepsPerTenant = 40
 )
 
 // budget is the batches an organization may still run in one run.

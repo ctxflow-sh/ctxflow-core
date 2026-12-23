@@ -38,11 +38,11 @@ func loadScoreFields(ctx context.Context, tx db.TenantTx, sc scope) ([]ScoreFiel
 	return out, nil
 }
 
-// loadHiddenAuthors is the end users whose own scores a pending erasure hides.
-func loadHiddenAuthors(ctx context.Context, tx db.TenantTx, sc scope) ([]string, error) {
-	authors, err := New(db.Q(tx)).PendingAuthors(ctx, PendingAuthorsParams{TenantID: sc.tenantID, ProjectID: sc.projectID})
+// loadHiddenAuthors is the end users whose scores a pending erasure hides.
+func loadHiddenAuthors(ctx context.Context, tx db.TenantTx, sc scope) (db.HiddenAuthors, error) {
+	authors, err := db.HiddenScoreAuthors(ctx, tx, sc.tenantID, sc.projectID)
 	if err != nil {
-		return nil, fmt.Errorf("read pending erasure users: %w", err)
+		return nil, fmt.Errorf("read score authors: %w", err)
 	}
 	return authors, nil
 }

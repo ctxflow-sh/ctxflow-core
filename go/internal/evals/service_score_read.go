@@ -184,11 +184,12 @@ func (s *Service) ListScores(ctx context.Context, c tenant.Context, projectID, e
 	return out, err
 }
 
-// readKeys reads the keys of one row more than the page, newest first.
+// readKeys reads the keys of one row more than the page, newest first. Scores created before the ledger retention of
+// the environment are not read.
 func readKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRead) ([]pageKey, error) {
 	if q.TraceID == "" {
 		return currentScoreKeys(ctx, r.tx, ListCurrentScoreKeysParams{
-			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: page.From,
+			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID, FromTime: r.env.RaiseToFloor(page.From),
 			BeforeAt: page.beforeAt, BeforeID: page.beforeID, ConfigID: ptrx.NilIfZero(q.FieldID),
 			Source: ptrx.NilIfZero(q.Source), Author: ptrx.NilIfZero(q.Author), MinValue: q.MinValue, MaxValue: q.MaxValue,
 			PageLimit: wire.Int32(q.Limit + 1), HiddenAuthors: r.hiddenAuthors,
@@ -200,7 +201,7 @@ func readKeys(ctx context.Context, r environmentRead, q ScoreQuery, page pageRea
 	}
 	p := ListTraceScoreKeysParams{TraceID: q.TraceID, History: q.IncludeHistory, PageLimit: wire.Int32(q.Limit + 1)}
 	p.TenantID, p.ProjectID, p.EnvironmentID = r.env.TenantID, r.env.ProjectID, r.env.EnvironmentID
-	p.FromTime, p.BeforeAt, p.BeforeID = page.From, page.beforeAt, page.beforeID
+	p.FromTime, p.BeforeAt, p.BeforeID = r.env.RaiseToFloor(page.From), page.beforeAt, page.beforeID
 	p.ConfigID, p.Source, p.Author = ptrx.NilIfZero(q.FieldID), ptrx.NilIfZero(q.Source), ptrx.NilIfZero(q.Author)
 	p.MinValue, p.MaxValue, p.HiddenAuthors = q.MinValue, q.MaxValue, r.hiddenAuthors
 	return traceScoreKeys(ctx, r.tx, p)
@@ -237,7 +238,7 @@ func (s *Service) ScoreSummary(ctx context.Context, c tenant.Context, projectID,
 		}
 		rows, err := readDays(ctx, r.tx, ScoreDaysParams{
 			TenantID: r.env.TenantID, ProjectID: r.env.ProjectID, EnvironmentID: r.env.EnvironmentID,
-			FromTime: window.From, ToTime: window.To, HiddenAuthors: r.hiddenAuthors,
+			FromTime: r.env.RaiseToFloor(window.From), ToTime: window.To, HiddenAuthors: r.hiddenAuthors,
 		})
 		if err != nil {
 			return err

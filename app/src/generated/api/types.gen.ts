@@ -2239,6 +2239,7 @@ export type EnvkeysNameBody = {
 export type ErasureCountsBody = {
     conversations: number;
     environment: string;
+    scores: number;
     spans: number;
     traces: number;
     turns: number;
