@@ -124,6 +124,7 @@ sql:
       - internal/analytics/queries_catalog.sql
       - internal/analytics/queries_actions.sql
       - internal/analytics/queries_selections.sql
+      - internal/analytics/queries_delivered.sql
     gen:
       go:
         <<: *gogen
