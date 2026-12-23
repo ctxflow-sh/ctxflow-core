@@ -1084,6 +1084,16 @@ func (f *dialectSuite) invalidToolCallsAreLeftOut(t *testing.T) {
 			`Tool call requested: get_weather {"city":"Paris"}`,
 		},
 		{
+			"E-8 mixed forms: OTel parts and a tool_calls key",
+			`[{"role":"assistant","parts":[{"type":"tool_call","name":"get_weather","arguments":{"city":"Paris"}}],"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_time","arguments":"{}"}}]}]`,
+			`Tool call requested: get_weather {"city":"Paris"}`,
+		},
+		{
+			"E-8 mixed forms: chat content with a tool_call part and tool_calls",
+			`[{"role":"assistant","content":[{"type":"tool_call","name":"get_time","arguments":{}}],"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]}]`,
+			`Tool call requested: get_weather {"city":"Paris"}`,
+		},
+		{
 			"AC-3b a tool_call part inside a chat content list",
 			`[{"role":"assistant","content":[{"type":"tool_call","name":"get_weather","arguments":{"city":"Paris"}}]}]`, "",
 		},

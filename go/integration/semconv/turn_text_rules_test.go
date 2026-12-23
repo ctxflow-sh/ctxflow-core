@@ -5,6 +5,7 @@ package semconv
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -66,14 +67,54 @@ func (r ruleTurn) listedQuestion(t *testing.T) string {
 	return harness.Only(t, r.f.scoredQuestions(t, r.tenant, r.cred, "turnRef="+r.ref), "question of the questions list")
 }
 
-// judged is what the judge model receives for every turn of the environment (the request bodies it got).
-func (r ruleTurn) judged(t *testing.T) string {
+// judgeInput is what the judge model received for the only turn of the environment: the question and the answer between the
+// marks of its prompt, and the whole requests.
+type judgeInput struct {
+	questions, answers []string
+	raw                string
+}
+
+var judgeMarks = map[string]*regexp.Regexp{
+	"question": regexp.MustCompile(`(?s)<question-\w+>\n(.*?)\n</question-\w+>`),
+	"answer":   regexp.MustCompile(`(?s)<answer-\w+>\n(.*?)\n</answer-\w+>`),
+}
+
+// judged runs the judge over the environment. The contract does not say that a turn with an empty answer is judged or skipped,
+// so a turn that is not sent to the model must be skipped with a reason; one that is sent must be scored. Anything else fails.
+func (r ruleTurn) judged(t *testing.T) judgeInput {
 	t.Helper()
 	model := harness.NewFakeModel(t, harness.JudgeAnswer)
 	judge := harness.NewJudge(t, r.f.s, r.cred, r.tenant, model)
 	run := judge.Launch(t, map[string]any{}, 1)
 	judge.Wait(t, run.ID, 60*time.Second)
-	return strings.Join(model.Requests(), "\n")
+	requests := model.Requests()
+	in := judgeInput{raw: strings.Join(requests, "\n")}
+	for _, request := range requests {
+		var body struct{ Messages []struct{ Content string } }
+		if err := json.Unmarshal([]byte(request), &body); err != nil || len(body.Messages) == 0 {
+			t.Fatalf("the request to the judge model is not a chat request: %v: %.200s", err, request)
+		}
+		in.questions = append(in.questions, between(t, "question", body.Messages[0].Content))
+		in.answers = append(in.answers, between(t, "answer", body.Messages[0].Content))
+	}
+	item := harness.Only(t, judge.Items(t, run.ID), "item of the judge run")
+	if len(requests) == 0 && (item.Status != "skipped" || item.Reason == nil) {
+		t.Fatalf("the judge sent nothing to the model, so the turn must be skipped with a reason, and it is %q", item.Status)
+	}
+	if len(requests) > 0 && item.Status != "scored" {
+		t.Fatalf("the judge sent the turn to the model, so it must be scored, and it is %q", item.Status)
+	}
+	return in
+}
+
+// between is the text of a judge prompt between the marks of what ("question" or "answer").
+func between(t *testing.T, what, prompt string) string {
+	t.Helper()
+	m := judgeMarks[what].FindStringSubmatch(prompt)
+	if m == nil {
+		t.Fatalf("the judge prompt has no %s marks: %.300s", what, prompt)
+	}
+	return m[1]
 }
 
 // recentTurn ingests one agent turn with the attributes and events given, ending a minute ago so that the judge sees it.
@@ -108,9 +149,9 @@ func (f *dialectSuite) roleOfKeyWins(t *testing.T) {
 	harness.Equal(t, "E-1 question in Detail", textOf(r.detail(t, false).Prompt), person)
 	harness.Equal(t, "E-1 question in the chat", r.chat(t).Question.text(), person)
 	harness.Equal(t, "E-1 question in the questions list", r.listedQuestion(t), person)
-	if sent := r.judged(t); !strings.Contains(sent, person) || strings.Contains(sent, document) {
-		t.Errorf("E-1 the judge must get %q and never %q:\n%s", person, document, sent)
-	}
+	sent := r.judged(t)
+	harness.Equal(t, "E-1 question of the judge", sent.questions, []string{person})
+	harness.AssertNoSubstring(t, "E-1 request to the judge", &sent.raw, document)
 }
 
 // latestAnswerWins is E-2: an assistant event followed by a choice event gives the answer of the choice.
@@ -121,8 +162,41 @@ func (f *dialectSuite) latestAnswerWins(t *testing.T) {
 	})
 	harness.Equal(t, "E-2 answer in Detail", textOf(r.detail(t, false).Answer), "NEW")
 	harness.Equal(t, "E-2 answer in the chat", r.chat(t).Answer.text(), "NEW")
-	if sent := r.judged(t); !strings.Contains(sent, "NEW") || strings.Contains(sent, "OLD") {
-		t.Errorf("E-2 the judge must get the answer NEW and never OLD:\n%s", sent)
+	harness.Equal(t, "E-2 answer of the judge", r.judged(t).answers, []string{"NEW"})
+}
+
+// latestEventDecidesEvenWithoutText is E-2 (clarified): the latest output event the reader can read decides the answer, also
+// when it holds only reasoning; the reasoning is Thinking, and the history event "OLD" is neither.
+func (f *dialectSuite) latestEventDecidesEvenWithoutText(t *testing.T) {
+	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
+		eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
+		eventAt("gen_ai.choice", 2, harness.Attribute("message", `[{"role":"assistant","parts":[{"type":"reasoning","content":"`+reasoningOnly+`"}]}]`)),
+	})
+	detail, chat := r.detail(t, false), r.chat(t)
+	harness.Equal(t, "E-2 answer in Detail", textOf(detail.Answer), "")
+	harness.Equal(t, "E-2 answer in the chat", chat.Answer.text(), "")
+	harness.Equal(t, "E-2 thinking in Detail", textOf(detail.Thinking), reasoningOnly)
+	harness.Equal(t, "E-2 thinking in the chat", chat.Thinking.text(), reasoningOnly)
+	sent := r.judged(t)
+	harness.AssertNoSubstring(t, "E-2 request to the judge", &sent.raw, "OLD")
+}
+
+// speakerKeepsItsText is E-1 (no text lost): the text and the tool-call line of a value stored under the user speaker are
+// both kept in the question, whatever role the value inside claims. The contract shows no text of a tool speaker, so the
+// speaker checked is the user.
+func (f *dialectSuite) speakerKeepsItsText(t *testing.T) {
+	const line = `Tool call requested: get_weather {"city":"Paris"}`
+	r := f.recentTurn(t, []harness.KeyValue{
+		harness.Attribute("gen_ai.prompt.0.role", "user"),
+		harness.Attribute("gen_ai.prompt.0.content", `[{"role":"assistant","parts":[{"type":"text","content":"Look at this"},{"type":"tool_call","name":"get_weather","arguments":{"city":"Paris"}}]}]`),
+		harness.Attribute("output.value", replied),
+	}, nil)
+	for what, got := range map[string]string{"Detail": textOf(r.detail(t, false).Prompt), "the chat": r.chat(t).Question.text()} {
+		for _, want := range []string{"Look at this", line} {
+			if !strings.Contains(got, want) {
+				t.Errorf("E-1 the question in %s lost %q: %q", what, want, got)
+			}
+		}
 	}
 }
 
@@ -147,8 +221,10 @@ func (f *dialectSuite) reasoningIsNeverTheAnswer(t *testing.T) {
 			harness.Equal(t, "E-3 answer in Detail", textOf(detail.Answer), "")
 			harness.Equal(t, "E-3 thinking in the chat", chat.Thinking.text(), reasoningOnly)
 			harness.Equal(t, "E-3 answer in the chat", chat.Answer.text(), "")
-			if sent := r.judged(t); strings.Contains(sent, reasoningOnly) {
-				t.Errorf("E-3 the judge got the reasoning:\n%s", sent)
+			sent := r.judged(t)
+			harness.AssertNoSubstring(t, "E-3 request to the judge", &sent.raw, reasoningOnly)
+			for _, answer := range sent.answers {
+				harness.Equal(t, "E-3 answer of the judge", answer, "")
 			}
 		})
 	}
@@ -168,9 +244,9 @@ func (f *dialectSuite) reasoningNeverShowsWithText(t *testing.T) {
 	harness.Equal(t, "E-8 original in Detail", textOf(r.detail(t, true).Answer), stored)
 	harness.Equal(t, "E-8 thinking in Detail", textOf(detail.Thinking), thought)
 	harness.Equal(t, "E-8 thinking in the chat", chat.Thinking.text(), thought)
-	if sent := r.judged(t); strings.Contains(sent, thought) || !strings.Contains(sent, `\nA\n`) {
-		t.Errorf("E-8 the judge must get the answer A and no reasoning:\n%s", sent)
-	}
+	sent := r.judged(t)
+	harness.Equal(t, "E-8 answer of the judge", sent.answers, []string{"A"})
+	harness.AssertNoSubstring(t, "E-8 request to the judge", &sent.raw, thought)
 }
 
 // cutInsideToolCall is E-4: an output cut by the size limit inside a tool_call part gives no answer text and keeps the
@@ -317,6 +393,8 @@ func TestTurnTextRules(t *testing.T) {
 	f := &dialectSuite{s: harness.StartServer(t, harness.PrivateModels())}
 	t.Run("E-1 the role of the key wins over the role in the value", f.roleOfKeyWins)
 	t.Run("E-2 the latest answer event wins", f.latestAnswerWins)
+	t.Run("E-2 the latest event decides the answer even when it has only reasoning", f.latestEventDecidesEvenWithoutText)
+	t.Run("E-1 a value under a speaker keeps its text and its tool-call lines", f.speakerKeepsItsText)
 	t.Run("E-3 reasoning is never the answer", f.reasoningIsNeverTheAnswer)
 	t.Run("E-8 reasoning never shows as the answer when a text part and an invalid tool call are there", f.reasoningNeverShowsWithText)
 	t.Run("E-4 an output cut inside a tool_call part: no answer, reasoning in Thinking", f.cutInsideToolCall)
