@@ -72,7 +72,7 @@ func selectionSpans() []harness.OTLPSpan {
 			Input: []string{"a", "b", "c", "d"}, InputScores: []float64{0.5, 0.25, 0.125, 0.0625},
 			Kept: []string{"b", "a"}, KeptScores: []float64{0.75, 0.375},
 		}),
-		harness.RerankerSpan(at(openinferenceRerank), "model-oi",
+		harness.RerankerSpan(at(openinferenceRerank), "RankerOI._postprocess_nodes",
 			[]harness.RerankedDocument{doc("e", 0.5), doc("f", 0.25), doc("g", 0.125), doc("h", 0.0625)},
 			[]harness.RerankedDocument{doc("g", 0.875), doc("e", 0.625)}),
 		harness.SelectionSpan(at(incompleteRerank), harness.Selection{
@@ -94,7 +94,7 @@ func selectionSpans() []harness.OTLPSpan {
 			Kind: "select", Input: []string{"s", "t", "s"}, InputScores: []float64{0.5, 0.25, 0.5},
 			Kept: []string{"t"}, KeptScores: []float64{0.75},
 		}),
-		harness.RerankerSpan(at(textRerank), "model-text",
+		harness.RerankerSpan(at(textRerank), "rerank",
 			[]harness.RerankedDocument{{ID: "u", Score: 0.5}, {Text: textV, Score: 0.25}, {Text: textW, Score: 0.125}},
 			[]harness.RerankedDocument{{ID: "u", Score: 0.875}, {Text: textV, Score: 0.625}}),
 		harness.SelectionSpan(at(selectByHash), harness.Selection{
@@ -166,7 +166,7 @@ func (x selectionSuite) nativeReranker(t *testing.T) {
 }
 
 func (x selectionSuite) openinferenceReranker(t *testing.T) {
-	x.assertStep(t, openinferenceRerank, storedSelection{Name: new("model-oi"), Received: new(4)},
+	x.assertStep(t, openinferenceRerank, storedSelection{Name: new("RankerOI"), Received: new(4)},
 		kept("e", 0.625), kept("g", 0.875), dropped("f", 0.25), dropped("h", 0.0625))
 }
 
@@ -186,7 +186,7 @@ func (x selectionSuite) failedStep(t *testing.T) {
 
 func (x selectionSuite) textDocuments(t *testing.T) {
 	// The rows are ordered by ref: a hash sorts before "u".
-	x.assertStep(t, textRerank, storedSelection{Name: new("model-text"), Received: new(3)},
+	x.assertStep(t, textRerank, storedSelection{Received: new(3)},
 		kept(textRef(textV), 0.625), kept("u", 0.875), dropped(textRef(textW), 0.125))
 }
 

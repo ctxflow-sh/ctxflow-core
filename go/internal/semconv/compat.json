@@ -449,16 +449,6 @@
     }
    },
    {
-    "source": "reranker.model_name",
-    "when": [
-     {
-      "key": "openinference.span.kind",
-      "equals": "RERANKER"
-     }
-    ],
-    "target": "ctxflow.selection.name"
-   },
-   {
     "source": "scope.name",
     "from": "scope",
     "when": [

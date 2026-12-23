@@ -492,7 +492,7 @@ func unpack(c canonical, s structure) unpacked {
 	isSelection := isSelectionKind(toolKind)
 	documents := documentsOf(a, s.spanID, selectionRecordSource(a, toolKind), isSelection, step.isRecordWrite)
 	if isSelection {
-		col.selectionColumns, documents = selectionOf(a, s.spanID, *toolKind, *col.ToolStatus, documents)
+		col.selectionColumns, documents = selectionOf(a, s.spanID, s.name, *toolKind, *col.ToolStatus, documents)
 	}
 	return unpacked{
 		columns: col, documents: documents, artifactRefs: step.artifactRefs,

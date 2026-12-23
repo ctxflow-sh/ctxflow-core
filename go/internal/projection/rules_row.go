@@ -145,7 +145,7 @@ func project(c chain, seq int64, receivedAt time.Time, event eventPayload, resou
 		serviceStructure = &name
 	}
 	u := unpack(canon, structure{
-		traceID: s.TraceID, spanID: s.SpanID, kind: s.Kind, statusCode: s.Status.Code, serviceName: serviceStructure,
+		traceID: s.TraceID, spanID: s.SpanID, name: s.Name, kind: s.Kind, statusCode: s.Status.Code, serviceName: serviceStructure,
 	})
 	row := spanRow{
 		TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, TraceID: s.TraceID, SpanID: s.SpanID,

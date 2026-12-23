@@ -1,6 +1,8 @@
 package projection
 
 import (
+	"regexp"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
@@ -64,13 +66,28 @@ func keptIsSaid(a *Attributes, kind string) bool {
 	return hasIDs || hasHashes
 }
 
+// postprocessorSpan is the span name of a LlamaIndex postprocessor in OpenInference: its class and the method.
+var postprocessorSpan = regexp.MustCompile(`^(.+)\._?a?postprocess_nodes$`)
+
+// postprocessorOf is the class in the span name of a LlamaIndex postprocessor, the name that the ctxflow SDK gives to
+// the same step; nil for any other span.
+func postprocessorOf(spanName string) *string {
+	if m := postprocessorSpan.FindStringSubmatch(spanName); m != nil {
+		return new(boundName(m[1]))
+	}
+	return nil
+}
+
 // selectionOf are the selection columns of a selection step and its document rows: kept, followed by one dropped row
 // per received item that is not kept, when the step said both sides and did not fail. A kept item that is not among
 // the received ones means the received list is incomplete (a client drops attributes over its limit): the step is then
 // taken as not having said what it received.
-func selectionOf(a *Attributes, spanID, kind, status string, kept []documentRow) (selectionColumns, []documentRow) {
+func selectionOf(a *Attributes, spanID, spanName, kind, status string, kept []documentRow) (selectionColumns, []documentRow) {
 	c := selectionColumns{
 		SelectionName: boundNameOf(a, semconv.SelectionName), SelectionReason: boundNameOf(a, semconv.SelectionReason),
+	}
+	if c.SelectionName == nil {
+		c.SelectionName = postprocessorOf(spanName)
 	}
 	recordSource := selectionRecordSource(a, &kind)
 	received, said := receivedItems(a, spanID, recordSource)

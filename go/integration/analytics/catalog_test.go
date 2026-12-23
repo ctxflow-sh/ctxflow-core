@@ -249,7 +249,7 @@ func filteredTraffic(from time.Time) []map[string]any {
 	}
 	reranker := func(o harness.SpanOptions) harness.OTLPSpan {
 		doc := func(id string) harness.RerankedDocument { return harness.RerankedDocument{ID: id, Score: 0.5} }
-		return harness.RerankerSpan(o, "model-oi",
+		return harness.RerankerSpan(o, "RankerOI._postprocess_nodes",
 			[]harness.RerankedDocument{doc("f8"), doc("f9")}, []harness.RerankedDocument{doc("f9")})
 	}
 	// T1: "zeta" runs three times; "beta", then "alpha", leave out f2.
@@ -339,7 +339,7 @@ func (c *catalogSuite) filteredChunks(t *testing.T) {
 		"f6": {2, 1, "gamma"},
 		// Declared in turns where no search returned it: neither column counts them.
 		"f7": {1, 0, "null"},
-		"f8": {1, 1, "model-oi"},
+		"f8": {1, 1, "RankerOI"},
 		"f9": {1, 0, "null"},
 		// Its own document only: the drop of the other document's turn does not count here.
 		"m1": {1, 1, "in-f"},

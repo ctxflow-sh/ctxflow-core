@@ -117,7 +117,7 @@ func openinferenceAlone() deliveryCase {
 		calls: func(at deliveryAt) []harness.OTLPSpan {
 			return []harness.OTLPSpan{
 				search(at(2, 100, 200), "a", "b", "c"),
-				harness.RerankerSpan(at(3, 300, 400), "model-oi",
+				harness.RerankerSpan(at(3, 300, 400), "RankerOI._postprocess_nodes",
 					[]harness.RerankedDocument{doc("a"), doc("b"), doc("c")}, []harness.RerankedDocument{doc("a")}),
 			}
 		},
@@ -125,7 +125,7 @@ func openinferenceAlone() deliveryCase {
 			Retrieved: 3, Delivered: 1,
 			Complete: true, List: items(delivered("a")),
 			Selections: []deliverySelection{
-				declaredStep(3, "rerank", "model-oi", 3, 1, leftOut("b", 3, "declared"), leftOut("c", 3, "declared")),
+				declaredStep(3, "rerank", "RankerOI", 3, 1, leftOut("b", 3, "declared"), leftOut("c", 3, "declared")),
 			},
 			Calls: map[string][]deliveryItem{
 				harness.SpanOf(2): items(delivered("a"), leftOut("b", 3, "declared"), leftOut("c", 3, "declared")),

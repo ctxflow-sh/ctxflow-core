@@ -5,7 +5,7 @@ const noteNoSelectionSteps = "No selection steps in this range"
 
 // SelectionStepRow is what the calls of one selection step with one reason received and left out, as they declared it.
 type SelectionStepRow struct {
-	Step               string   `json:"step" doc:"The name of the step as the turn view shows it: its selection name, else its tool name, else the span name."`
+	Step               string   `json:"step" doc:"The name of the step as the turn view shows it: its selection name, else its tool name, else the span name. A LlamaIndex reranker that OpenInference records is named after its class; the model of a reranker never names the step."`
 	Reason             *string  `json:"reason" nullable:"true"`
 	Calls              int      `json:"calls" doc:"Calls that did not fail."`
 	FailedCalls        int      `json:"failedCalls" doc:"Failed calls. They count in no other field."`

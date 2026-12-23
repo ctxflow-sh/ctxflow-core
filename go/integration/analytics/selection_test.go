@@ -119,7 +119,7 @@ func selectionTraffic(declared bool) []map[string]any {
 		if declared {
 			input = []harness.RerankedDocument{doc("c1", "doc-a"), doc("d1", "doc-old"), doc("d2", "doc-b")}
 		}
-		return harness.RerankerSpan(o, "model-oi", input, []harness.RerankedDocument{doc("c1", "doc-a")})
+		return harness.RerankerSpan(o, "RankerOI._postprocess_nodes", input, []harness.RerankedDocument{doc("c1", "doc-a")})
 	}
 	return []map[string]any{
 		corpusBody(),

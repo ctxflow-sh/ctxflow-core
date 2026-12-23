@@ -7582,7 +7582,7 @@
             "type": "integer"
           },
           "step": {
-            "description": "The name of the step as the turn view shows it: its selection name, else its tool name, else the span name.",
+            "description": "The name of the step as the turn view shows it: its selection name, else its tool name, else the span name. A LlamaIndex reranker that OpenInference records is named after its class; the model of a reranker never names the step.",
             "type": "string"
           }
         },

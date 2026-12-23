@@ -77,9 +77,10 @@ type RerankedDocument struct {
 	Metadata string
 }
 
-// RerankerSpan is an OpenInference RERANKER span with the documents it received and the ones it passed on.
-func RerankerSpan(o SpanOptions, model string, input, output []RerankedDocument) OTLPSpan {
-	attrs := []KeyValue{Attribute("openinference.span.kind", "RERANKER"), Attribute("reranker.model_name", model)}
+// RerankerSpan is an OpenInference RERANKER span with the documents it received and the ones it passed on. Its model name
+// is "unknown", as LlamaIndex writes it for a model that has none: it never names the step.
+func RerankerSpan(o SpanOptions, name string, input, output []RerankedDocument) OTLPSpan {
+	attrs := []KeyValue{Attribute("openinference.span.kind", "RERANKER"), Attribute("reranker.model_name", "unknown")}
 	for side, documents := range map[string][]RerankedDocument{"input": input, "output": output} {
 		for i, d := range documents {
 			key := fmt.Sprintf("reranker.%s_documents.%d.document.", side, i)
@@ -92,5 +93,5 @@ func RerankerSpan(o SpanOptions, model string, input, output []RerankedDocument)
 			}
 		}
 	}
-	return NewSpan(withAttributes(o, "rerank", attrs...))
+	return NewSpan(withAttributes(o, name, attrs...))
 }
