@@ -53,6 +53,9 @@ type fixtureCase struct {
 	// question and answer are the exact plain texts the turn must show (AC-1): the last user message of the fixture and
 	// the final answer the fake model gave. system is the system prompt text that the question must not contain.
 	question, answer, system string
+	// questionFrom and answerFrom say that the turn shows the value of a stored attribute as it is (R3, R4): the
+	// expected text is read from the fixture, trimmed, and a JSON-quoted string loses its quotes.
+	questionFrom, answerFrom attrRef
 	// toolResult is the result the tool of the fixture returned: the question must not hold it (AC-2).
 	toolResult string
 	// turnQA fixes the question and answer per turn, by the span id of the turn root, where the trace has several turns.
@@ -92,14 +95,19 @@ func fixtureCases() []fixtureCase {
 			items:       []string{"3eacaa4e-6773-4711-b28b-fdd5970befa3", "05512aee-e5da-427c-ab6e-a4ba38d5405b"},
 			contentKeys: []string{"input.value", "output.value", "llm.input_messages.0.message.content"},
 
-			question: question, toolResult: "Paris", answer: answer,
+			// R1: the root input is {messages: [{role, content}]}, a documented format. R3: its output is LangChain's
+			// serialized messages ({type, data}), which are not read: it shows as stored.
+			question: question, toolResult: "Paris", answerFrom: attrRef{"4e1585b9565d3efc", "output.value"},
 		},
 		{
 			name: "F4 OpenLLMetry chat with a tool: the workflow is no agent turn", file: "openllmetry__traceloop-sdk-0.64.2__chat-tool",
 			llm: 2, cache: new(8), turns: 1, tool: "get_capital", text: true,
 			contentKeys: append([]string{"traceloop.entity.input", "traceloop.entity.output"}, genaiContent...),
 
-			question: question, toolResult: "Paris", answer: answer,
+			// R3 and R4: the root stores {"args": [], "kwargs": {}} and null. That is stored text, so there is no
+			// fallback to the model calls and the values show as stored.
+			toolResult:   "Paris",
+			questionFrom: attrRef{"23782aef91511dfe", "traceloop.entity.input"}, answerFrom: attrRef{"23782aef91511dfe", "traceloop.entity.output"},
 		},
 		{
 			name: "F5 Vercel AI SDK 6 experimental telemetry", file: "vercel-ai-sdk__ai-6.0.352__generate-text-tool-experimental-telemetry",
@@ -135,7 +143,10 @@ func fixtureCases() []fixtureCase {
 			llm: 2, turns: 1, agentTurns: 1, turnSpans: []string{"e4d03c866e236733"}, agent: "qa_agent", tool: "get_capital",
 			turnAdapter: "mlflow", toolAdapter: "mlflow", text: true, contentKeys: []string{"mlflow.spanInputs", "mlflow.spanOutputs", "mlflow.chat.tools"},
 
-			question: question, toolResult: "Paris", answer: answer,
+			// R4: the root stores {} as input, which is stored text: it shows as stored, with no fallback. The output
+			// is a JSON-quoted answer.
+			toolResult:   "Paris",
+			questionFrom: attrRef{"e4d03c866e236733", "mlflow.spanInputs"}, answer: answer,
 		},
 		{
 			name: "F10 Google ADK agent with a tool", file: "google-adk__google-adk-2.17.1__agent-tool",
@@ -579,12 +590,74 @@ func (f *dialectSuite) assertText(t *testing.T, c fixtureCase, run fxRun, turns 
 	if !c.text && !c.emptyText && c.question == "" && c.turnQA == nil {
 		return
 	}
+	if c.questionFrom.key != "" {
+		c.question = storedText(t, run, c.questionFrom)
+	}
+	if c.answerFrom.key != "" {
+		c.answer = storedText(t, run, c.answerFrom)
+	}
 	for _, u := range turns {
 		text := harness.OK[fxText](t, harness.Get(t, f.s, run.cred(), run.tenant.API()+"/turns/"+u.Ref+"/text"))
 		checkText(t, c, u.Ref+" prompt", text.Prompt)
 		checkText(t, c, u.Ref+" answer", text.Answer)
 		assertPlainText(t, c, u, text)
 	}
+}
+
+// attrRef names a string attribute of a span of the fixture.
+type attrRef struct{ span, key string }
+
+// storedText is what the turn text must show for a stored attribute that is not read as messages: the stored string,
+// trimmed, and without the quotes when it is a JSON-quoted string. The value comes from the fixture, not from the reader.
+func storedText(t *testing.T, run fxRun, ref attrRef) string {
+	t.Helper()
+	var attrs []struct {
+		Key   string `json:"key"`
+		Value struct {
+			StringValue *string `json:"stringValue"`
+		} `json:"value"`
+	}
+	if err := json.Unmarshal(spanAttributes(t, run, ref.span), &attrs); err != nil {
+		t.Fatalf("decode the attributes of span %s: %v", ref.span, err)
+	}
+	for _, a := range attrs {
+		if a.Key == ref.key && a.Value.StringValue != nil {
+			return unquoteText(*a.Value.StringValue)
+		}
+	}
+	t.Fatalf("the fixture has no %s on span %s", ref.key, ref.span)
+	return ""
+}
+
+// spanAttributes is the raw attribute list of a span of the fixture.
+func spanAttributes(t *testing.T, run fxRun, spanID string) json.RawMessage {
+	t.Helper()
+	for _, rs := range run.export.ResourceSpans {
+		for _, ss := range rs.ScopeSpans {
+			for _, raw := range ss.Spans {
+				if spanIDOf(t, raw) != spanID {
+					continue
+				}
+				var span struct{ Attributes json.RawMessage }
+				if err := json.Unmarshal(raw, &span); err != nil {
+					t.Fatalf("decode span %s: %v", spanID, err)
+				}
+				return span.Attributes
+			}
+		}
+	}
+	t.Fatalf("the fixture has no span %s", spanID)
+	return nil
+}
+
+// unquoteText trims a stored value and removes the quotes of a JSON-quoted string.
+func unquoteText(stored string) string {
+	text := strings.TrimSpace(stored)
+	var quoted string
+	if strings.HasPrefix(text, `"`) && json.Unmarshal([]byte(text), &quoted) == nil {
+		return strings.TrimSpace(quoted)
+	}
+	return text
 }
 
 // textOf is the text of a value, "" when it has none.
@@ -779,22 +852,76 @@ func (f *dialectSuite) unknownShapeQuestionStaysUnchanged(t *testing.T) {
 	}
 }
 
-// outputWithInputIsAnswer is C5: an output object that holds the input and the output gives the output as the answer.
-func (f *dialectSuite) outputWithInputIsAnswer(t *testing.T) {
-	for _, stored := range []string{
-		`{"input": "` + asked + `", "output": "` + replied + `"}`,
-		`{"query": "` + asked + `", "result": "` + replied + `"}`,
-	} {
-		t.Run(stored, func(t *testing.T) {
-			run, turns := f.editedRun(t, mlflowFixture,
-				attrEdit{"mlflow.spanInputs", `{}`, `{"question": "` + asked + `"}`},
-				attrEdit{"mlflow.spanOutputs", `"` + replied + `"`, stored})
-			for _, u := range turns {
-				text := f.turnText(t, run, u)
-				harness.Equal(t, "C5 question of turn "+u.Ref, textOf(text.Prompt), asked)
-				harness.Equal(t, "C5 answer of turn "+u.Ref, textOf(text.Answer), replied)
+// namedObjectsStayUnchanged is R3: a named-input object as the question and an output object that holds the input and the
+// output show as stored; nothing is picked out of them.
+func (f *dialectSuite) namedObjectsStayUnchanged(t *testing.T) {
+	t.Run("question", func(t *testing.T) {
+		const stored = `{"query":"x","top_k":5}`
+		run, turns := f.editedRun(t, vercel6,
+			attrEdit{"ai.prompt", `{"prompt":"` + asked + `"}`, stored},
+			attrEdit{"ai.prompt.messages", `[{"role":"user","content":[{"type":"text","text":"` + asked + `"}]}]`, stored})
+		for _, u := range turns {
+			harness.Equal(t, "R3 question of turn "+u.Ref, textOf(f.turnText(t, run, u).Prompt), stored)
+		}
+	})
+	t.Run("answer", func(t *testing.T) {
+		stored := `{"input": "` + asked + `", "output": "` + replied + `"}`
+		run, turns := f.editedRun(t, mlflowFixture, attrEdit{"mlflow.spanOutputs", `"` + replied + `"`, stored})
+		for _, u := range turns {
+			harness.Equal(t, "R3 answer of turn "+u.Ref, textOf(f.turnText(t, run, u).Answer), stored)
+		}
+	})
+}
+
+// noStoredTextFallsBackToModelCalls is R4: a turn span with no stored text at all shows the text of its model calls.
+func (f *dialectSuite) noStoredTextFallsBackToModelCalls(t *testing.T) {
+	run := loadFixture(t, fixtureCase{file: "openllmetry__traceloop-sdk-0.64.2__chat-tool"})
+	var doc map[string]any
+	if err := json.Unmarshal(run.raw, &doc); err != nil {
+		t.Fatalf("decode the fixture: %v", err)
+	}
+	removed := 0
+	eachSpan(doc, func(span map[string]any) {
+		if span["spanId"] != "23782aef91511dfe" {
+			return
+		}
+		kept := []any{}
+		for _, a := range span["attributes"].([]any) {
+			if k := a.(map[string]any)["key"]; k == "traceloop.entity.input" || k == "traceloop.entity.output" {
+				removed++
+				continue
 			}
-		})
+			kept = append(kept, a)
+		}
+		span["attributes"] = kept
+	})
+	if removed != 2 {
+		t.Fatalf("removed %d stored texts of the root, want 2: the case would prove nothing", removed)
+	}
+	body, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatalf("encode the changed fixture: %v", err)
+	}
+	run.raw = body
+	if err := json.Unmarshal(body, &run.export); err != nil {
+		t.Fatalf("decode the changed fixture: %v", err)
+	}
+	f.send(t, &run, run.export)
+	for _, u := range f.turns(t, run) {
+		text := f.turnText(t, run, u)
+		harness.Equal(t, "R4 question of turn "+u.Ref, textOf(text.Prompt), asked)
+		harness.Equal(t, "R4 answer of turn "+u.Ref, textOf(text.Answer), replied)
+	}
+}
+
+// eachSpan calls fn with every span of a decoded OTLP export.
+func eachSpan(doc map[string]any, fn func(span map[string]any)) {
+	for _, rs := range doc["resourceSpans"].([]any) {
+		for _, ss := range rs.(map[string]any)["scopeSpans"].([]any) {
+			for _, sp := range ss.(map[string]any)["spans"].([]any) {
+				fn(sp.(map[string]any))
+			}
+		}
 	}
 }
 
@@ -830,7 +957,8 @@ func TestDialectFixtures(t *testing.T) {
 	f := &dialectSuite{s: harness.StartServer(t)}
 	f.fixtureCases(t)
 	t.Run("C7 a question object that is no known shape: shown unchanged", f.unknownShapeQuestionStaysUnchanged)
-	t.Run("C5 an output object with the input and the output: the answer is the output", f.outputWithInputIsAnswer)
+	t.Run("R3 named-input and input-output objects: shown as stored", f.namedObjectsStayUnchanged)
+	t.Run("R4 a turn span with no stored text: the text of its model calls", f.noStoredTextFallsBackToModelCalls)
 	t.Run("C6 a tool result: text only for the parts shape, any other value unchanged", f.toolResultShapes)
 	t.Run("AC-4 Vercel AI SDK 6 with a prompt that has no message structure: shown unchanged", f.plainPromptStaysUnchanged)
 	t.Run("F15 LiveKit session with two turns: the same two turns whether the root span arrives last or not", f.liveKitRootLast)
