@@ -86,6 +86,10 @@ func messageList(list []any) ([]chatMessage, bool) {
 		if !ok {
 			return nil, false
 		}
+		if msg, ok := langChainMessage(m); ok {
+			out = append(out, msg)
+			continue
+		}
 		role, ok := m["role"].(string)
 		if !ok {
 			return nil, false
@@ -104,6 +108,35 @@ func messageList(list []any) ([]chatMessage, bool) {
 		out = append(out, chatMessage{role: role, text: text})
 	}
 	return out, len(out) > 0
+}
+
+// langChainRoles maps the type of a serialized LangChain message to a role.
+var langChainRoles = map[string]string{"human": "user", "ai": "assistant", "system": "system", "tool": "tool", "function": "tool"}
+
+// langChainClassRoles maps the class name of a constructor-serialized LangChain message to a role.
+var langChainClassRoles = map[string]string{"HumanMessage": "user", "AIMessage": "assistant", "AIMessageChunk": "assistant", "SystemMessage": "system", "ToolMessage": "tool"}
+
+// langChainMessage reads a serialized LangChain message: `{type, data: {content}}`, or the constructor form
+// `{lc, type: "constructor", id: [..., class], kwargs: {content}}`.
+func langChainMessage(m map[string]any) (chatMessage, bool) {
+	typ, _ := m["type"].(string)
+	if data, ok := m["data"].(map[string]any); ok {
+		if role, known := langChainRoles[typ]; known {
+			text, ok := contentText(data["content"], false)
+			return chatMessage{role: role, text: text}, ok
+		}
+	}
+	kwargs, ok := m["kwargs"].(map[string]any)
+	ids, _ := m["id"].([]any)
+	if !ok || typ != "constructor" || len(ids) == 0 {
+		return chatMessage{}, false
+	}
+	class, _ := ids[len(ids)-1].(string)
+	if role, known := langChainClassRoles[class]; known {
+		text, ok := contentText(kwargs["content"], false)
+		return chatMessage{role: role, text: text}, ok
+	}
+	return chatMessage{}, false
 }
 
 // messagesOfObject reads the objects that hold messages: one message, `{messages}` (with an optional `system` and

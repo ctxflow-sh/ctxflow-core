@@ -255,36 +255,66 @@ func callSpanIDs(calls []*DetailSpan) map[string]bool {
 	return ids
 }
 
-// useModelCalls replaces the prompt and the answer that hold no user or assistant text with those of the turn's model calls,
-// and adds the values of the new texts to values. It returns the ids of the rows it fetched.
+// maxModelCallTries is how many model calls are tried, last first, to find one whose output has text.
+const maxModelCallTries = 8
+
+// useModelCalls replaces the prompt and the answer that hold no user or assistant text with those of the turn's model calls
+// (the first call's input; the output of the last call that has text), and adds the values of the new texts to values. It
+// returns the ids of the rows it fetched.
 func (s textScope) useModelCalls(ctx context.Context, tx db.TenantTx, own []string, prompt, answer *found, values map[int64]string) (map[int64]bool, error) {
-	var candidates []*textRow
+	fetched := map[int64]bool{}
 	for _, t := range []struct {
-		f    *found
-		role semconv.TextRole
-		end  pickEnd
-	}{{prompt, semconv.TextInput, pickFirst}, {answer, semconv.TextOutput, pickLast}} {
+		f     *found
+		role  semconv.TextRole
+		end   pickEnd
+		tries int
+	}{{prompt, semconv.TextInput, pickFirst, 1}, {answer, semconv.TextOutput, pickLast, maxModelCallTries}} {
 		if !t.f.ownSpans || holdsPlain(*t.f, values) {
 			continue
 		}
-		next, err := s.modelCallText(ctx, tx, t.role, own, t.end)
+		next, err := s.callWithText(ctx, tx, own, t.role, t.end, t.tries, t.f.plain, values, fetched)
 		if err != nil {
 			return nil, err
 		}
-		if next.row == nil && len(next.parts) == 0 {
-			continue
+		if next.row != nil || len(next.parts) > 0 {
+			*t.f = next
 		}
-		next.plain = t.f.plain
-		*t.f = next
-		candidates = append(candidates, next.rows()...)
 	}
-	fetched := withinBudget(liveRows(candidates))
-	more, err := s.values(ctx, tx, sortedIDs(fetched))
-	if err != nil {
-		return nil, err
-	}
-	maps.Copy(values, more)
 	return fetched, nil
+}
+
+// callWithText is the text of a role of the model calls own that holds the text of kind: the first call's (or the last
+// one's), or, when it holds none, the next one's, up to tries calls. When none does it is the first one found. The values it
+// reads are added to values and fetched.
+func (s textScope) callWithText(ctx context.Context, tx db.TenantTx, own []string, role semconv.TextRole, end pickEnd, tries int, kind plainKind, values map[int64]string, fetched map[int64]bool) (found, error) {
+	var first found
+	remaining := slices.Clone(own)
+	for range tries {
+		next, err := s.modelCallText(ctx, tx, role, remaining, end)
+		if err != nil || (next.row == nil && len(next.parts) == 0) {
+			return first, err
+		}
+		next.plain = kind
+		ids := withinBudget(liveRows(next.rows()))
+		more, err := s.values(ctx, tx, sortedIDs(ids))
+		if err != nil {
+			return first, err
+		}
+		maps.Copy(values, more)
+		maps.Copy(fetched, ids)
+		if first.row == nil && len(first.parts) == 0 {
+			first = next
+		}
+		if holdsPlain(next, values) {
+			return next, nil
+		}
+		span := next.row
+		if span == nil {
+			span = next.parts[0].row
+		}
+		remaining = slices.DeleteFunc(remaining, func(id string) bool { return id == span.SpanID })
+	}
+	return first, nil
 }
 
 // modelCallFallback is useModelCalls when the turn span's own prompt or answer holds no user or assistant text (an empty
