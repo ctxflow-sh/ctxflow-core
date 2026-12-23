@@ -97,7 +97,7 @@ const rows = computed(() => {
           <div
             v-for="g in a.groups"
             :key="g.id"
-            class="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3"
+            class="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 lg:grid-cols-[11rem_minmax(0,1fr)]"
             data-testid="scores-answer-field"
             :data-field="g.name"
           >
