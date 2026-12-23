@@ -315,7 +315,8 @@ func textsOfTurn(f turnFound) (texts []sentText, shown int) {
 		}
 	}
 	// One character more than is shown tells that a text was cut.
-	message, thinking, tool, chunk := -(chatMessageRunes + 1), -(chatThinkingRunes + 1), chatToolRunes+1, chatChunkRunes+1
+	message, thinking, tool, chunk := -(chatMessageRunes + 1), -(chatThinkingRunes + 1), -(chatToolRunes + 1), chatChunkRunes+1
+	failure := chatToolRunes + 1
 	for _, r := range f.prompt.rows() {
 		take(r, message)
 	}
@@ -328,8 +329,12 @@ func textsOfTurn(f turnFound) (texts []sentText, shown int) {
 	// The question, the answer and the thinking.
 	shown = 3
 	for _, c := range f.calls {
-		for _, r := range slices.Concat(c.in.rows(), c.out.rows(), c.errText.rows()) {
+		// The input and the result are read whole when they can be text parts in JSON, like the messages.
+		for _, r := range slices.Concat(c.in.rows(), c.out.rows()) {
 			take(r, tool)
+		}
+		for _, r := range c.errText.rows() {
+			take(r, failure)
 		}
 		for _, it := range c.items {
 			take(it.f.row, chunk)

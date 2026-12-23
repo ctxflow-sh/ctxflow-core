@@ -1,7 +1,9 @@
 package analytics
 
 import (
+	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -16,6 +18,19 @@ func looksJSON(text string) bool {
 	return strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")
 }
 
+// storedJSON is the JSON of a value kept as it was stored, with only its insignificant whitespace removed: its numbers keep
+// their digits and its members their order. The decoder keeps it for the members that hold tool arguments.
+type storedJSON string
+
+// storedKeys are the members whose value is kept as storedJSON.
+var storedKeys = []string{"arguments"}
+
+// jsonReader decodes a text token by token, so that it can read a value as far as the text goes.
+type jsonReader struct {
+	text    string
+	decoder *json.Decoder
+}
+
 // decodeJSON is the value a text holds. With cut, a text that ends early gives what it holds complete: every member and
 // item read to its end, and the containers that were still open, their objects marked with cutKey. ok is false when the
 // text is no JSON.
@@ -24,41 +39,42 @@ func decodeJSON(text string, cut bool) (v any, ok bool) {
 		return nil, false
 	}
 	trimmed := strings.TrimSpace(text)
-	if err := json.Unmarshal([]byte(trimmed), &v); err == nil {
-		return v, true
-	}
-	if !cut {
+	if !json.Valid([]byte(trimmed)) && !cut {
 		return nil, false
 	}
-	decoder := json.NewDecoder(strings.NewReader(trimmed))
-	v, _ = decodePrefix(decoder)
+	r := jsonReader{text: trimmed, decoder: json.NewDecoder(strings.NewReader(trimmed))}
+	v, _ = r.value()
 	return v, v != nil
 }
 
-// decodePrefix is the next value of the decoder; complete is false when the text ends inside it.
-func decodePrefix(decoder *json.Decoder) (v any, complete bool) {
-	token, err := decoder.Token()
+// value is the next value of the decoder; complete is false when the text ends inside it.
+func (r *jsonReader) value() (v any, complete bool) {
+	token, err := r.decoder.Token()
 	if err != nil {
 		return nil, false
 	}
 	switch token {
 	case json.Delim('{'):
-		return decodeObject(decoder)
+		return r.object()
 	case json.Delim('['):
-		return decodeArray(decoder)
+		return r.array()
 	}
 	return token, true
 }
 
-func decodeObject(decoder *json.Decoder) (map[string]any, bool) {
+func (r *jsonReader) object() (map[string]any, bool) {
 	out := map[string]any{}
-	for decoder.More() {
-		key, err := decoder.Token()
+	for r.decoder.More() {
+		key, err := r.decoder.Token()
 		name, isName := key.(string)
 		if err != nil || !isName {
 			break
 		}
-		v, complete := decodePrefix(decoder)
+		start := int(r.decoder.InputOffset())
+		v, complete := r.value()
+		if complete && slices.Contains(storedKeys, name) {
+			v = r.stored(start, v)
+		}
 		if v != nil || complete {
 			out[name] = v
 		}
@@ -66,17 +82,31 @@ func decodeObject(decoder *json.Decoder) (map[string]any, bool) {
 			break
 		}
 	}
-	if _, err := decoder.Token(); err != nil {
+	if _, err := r.decoder.Token(); err != nil {
 		out[cutKey] = true
 		return out, false
 	}
 	return out, true
 }
 
-func decodeArray(decoder *json.Decoder) ([]any, bool) {
+// stored is the value that begins after offset start as storedJSON; a null, a text and a value that cannot be compacted
+// stay as they are.
+func (r *jsonReader) stored(start int, v any) any {
+	if _, isText := v.(string); isText || v == nil {
+		return v
+	}
+	raw := strings.TrimLeft(r.text[start:int(r.decoder.InputOffset())], " \t\r\n:")
+	var buf bytes.Buffer
+	if json.Compact(&buf, []byte(raw)) != nil {
+		return v
+	}
+	return storedJSON(buf.String())
+}
+
+func (r *jsonReader) array() ([]any, bool) {
 	out := []any{}
-	for decoder.More() {
-		v, complete := decodePrefix(decoder)
+	for r.decoder.More() {
+		v, complete := r.value()
 		if v != nil || complete {
 			out = append(out, v)
 		}
@@ -84,6 +114,6 @@ func decodeArray(decoder *json.Decoder) ([]any, bool) {
 			return out, false
 		}
 	}
-	_, err := decoder.Token()
+	_, err := r.decoder.Token()
 	return out, err == nil
 }

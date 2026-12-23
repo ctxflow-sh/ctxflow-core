@@ -226,7 +226,7 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 	if err != nil {
 		return err
 	}
-	thinkingKeys := append(slices.Clone(semconv.TextKeys(semconv.TextOutput)), reasoningKey)
+	thinkingKeys := slices.Concat(semconv.TextKeys(semconv.TextOutput), semconv.EventTextKeys(semconv.TextOutput), []string{reasoningKey})
 	thinking, err := s.thinkingRows(ctx, tx, all, thinkingKeys)
 	if err != nil {
 		return err

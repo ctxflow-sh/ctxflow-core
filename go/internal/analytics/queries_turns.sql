@@ -282,7 +282,7 @@ JOIN LATERAL (
 ORDER BY w.turn, r.seq, r.id;
 
 -- name: ThinkingRows :many
--- For each of some turns, the text rows of one role of its own spans that hold reasoning or name it (their live value is
+-- For each of some turns, the text rows (of the span or of its events) of one role of its own spans that hold reasoning or name it (their live value is
 -- or names reasoning), first start first, at most row_limit. wanted is [{"turn", "trace_id", "span_ids"}].
 SELECT w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated,
        r.received_at, r.omitted_keys, r.live, r.expired, ''::text AS value
@@ -294,7 +294,7 @@ JOIN LATERAL (
   FROM span_text x
   WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.environment_id = @environment_id
     AND x.trace_id = w.trace_id AND x.span_id = ANY(w.span_ids) AND x.received_at >= @floor
-    AND x.location = 'span' AND lower(x.key) = ANY(@keys::text[])
+    AND x.location IN ('span', 'event') AND lower(x.key) = ANY(@keys::text[])
     AND x.received_at >= @live_from AND (lower(x.key) = 'ai.response.reasoning' OR x.value ILIKE '%reasoning%'
                                          OR x.value ILIKE '%thinking%' OR x.value ILIKE '%thought%')
   ORDER BY x.started_at ASC NULLS LAST, x.seq ASC, x.id
