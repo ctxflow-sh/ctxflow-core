@@ -2,7 +2,7 @@ package licensestub
 
 import "testing"
 
-// TestJCSCanonicalBytes checks the canonical form of RFC 8785 (AC-1) against expected bytes written by hand.
+// TestJCSCanonicalBytes checks the canonical form of RFC 8785 against expected bytes written by hand.
 func TestJCSCanonicalBytes(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -12,13 +12,13 @@ func TestJCSCanonicalBytes(t *testing.T) {
 		{
 			// UTF-16 order: "B" 0x42, "a" 0x61, U+1F600 (D83D DE00), U+FF5E. UTF-8 byte order would put U+FF5E before U+1F600.
 			"keys sorted by UTF-16 code units, a non-BMP key before U+FF5E",
-			map[string]any{"～": 1, "\U0001F600": 2, "a": 3, "B": 4},
-			"{\"B\":4,\"a\":3,\"\U0001F600\":2,\"～\":1}",
+			map[string]any{"\uFF5E": 1, "\U0001F600": 2, "a": 3, "B": 4},
+			"{\"B\":4,\"a\":3,\"\U0001F600\":2,\"\uFF5E\":1}",
 		},
 		{
 			"U+2028, U+2029 and the HTML characters stay raw",
-			map[string]any{"s": "a b c<>&"},
-			"{\"s\":\"a b c<>&\"}",
+			map[string]any{"s": "a\u2028b\u2029c<>&"},
+			"{\"s\":\"a\u2028b\u2029c<>&\"}",
 		},
 		{
 			"control characters use the short escapes or lowercase \\u00xx, DEL stays raw",
