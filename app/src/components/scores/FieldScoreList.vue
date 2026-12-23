@@ -35,6 +35,8 @@ import {
   scoreFilterQuery,
   scoreValueText,
   type ScoreFilterValue,
+  LIKE_OPTIONS,
+  parseBound,
 } from "@/lib/scores";
 import {
   CARD_BODY,
@@ -118,11 +120,6 @@ const source = computed({
     apply({ source: SCORE_SOURCES.find((s) => s === v) ?? null }),
 });
 
-const likeOptions = [
-  { value: "", label: "Any" },
-  { value: "1", label: "Like" },
-  { value: "0", label: "Dislike" },
-];
 const like = computed({
   get: () => {
     const { min, max } = filter.value;
@@ -145,22 +142,15 @@ watch(
   },
   { immediate: true },
 );
-/** A bound as typed: null when empty; undefined when it is not a number from 0 to 1. */
-function bound(text: string | number): number | null | undefined {
-  const t = String(text).trim();
-  if (t === "") return null;
-  const n = Number(t);
-  return n >= 0 && n <= 1 ? n : undefined;
-}
 const invalid = computed(() => {
-  const min = bound(from.value);
-  const max = bound(to.value);
+  const min = parseBound(from.value);
+  const max = parseBound(to.value);
   if (min === undefined || max === undefined) return true;
   return min !== null && max !== null && min > max;
 });
 function applyBounds(): void {
-  const min = bound(from.value);
-  const max = bound(to.value);
+  const min = parseBound(from.value);
+  const max = parseBound(to.value);
   if (invalid.value || min === undefined || max === undefined) return;
   if (min !== filter.value.min || max !== filter.value.max) apply({ min, max });
 }
@@ -185,7 +175,7 @@ interface Target {
   query: Record<string, string>;
 }
 
-/** Where a score leads: its turn, else its trace in the explorer; null while its trace has not arrived. */
+/** Where a score leads: its turn, else its trace in the explorer; null when there is no span of its trace. */
 function target(s: ListedScore): Target | null {
   if (s.turnRef !== undefined)
     return {
@@ -226,7 +216,7 @@ defineExpose({ focus: () => heading.value?.focus() });
       <SelectField
         v-if="field.valueType === 'like'"
         v-model="like"
-        :options="likeOptions"
+        :options="LIKE_OPTIONS"
         label="Value"
         testid="evals-filter-like"
       />
@@ -332,7 +322,7 @@ defineExpose({ focus: () => heading.value?.focus() });
                   s.traceId.slice(0, 12)
                 }}</span>
                 <span class="block text-xs text-muted-foreground"
-                  >This trace has not arrived.</span
+                  >No spans of this trace</span
                 >
               </span>
               <span

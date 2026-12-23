@@ -17,18 +17,19 @@ const (
 	questionReadChars = 2 * maxQuestionRunes
 )
 
-// questionSpans is the spans whose input can be the question of the first turn of a trace.
-type questionSpans struct {
-	root string
-	own  []string
+// ownQuestionSpans is the turn's own LLM spans of one trace, where the question is looked for when the turn span has
+// none.
+type ownQuestionSpans struct {
+	TraceID string   `json:"trace_id"`
+	SpanIDs []string `json:"span_ids"`
 }
 
-func questionSpansOf(view TurnView) questionSpans {
+func ownQuestionSpansOf(view TurnView) ownQuestionSpans {
 	calls := map[string]bool{}
 	for _, c := range callsOfTurn(view.Trace, view.SpanID) {
 		calls[c.SpanID] = true
 	}
-	return questionSpans{root: view.SpanID, own: ownLlmSpans(view.Trace, view.SpanID, calls)}
+	return ownQuestionSpans{TraceID: view.TraceID, SpanIDs: ownLlmSpans(view.Trace, view.SpanID, calls)}
 }
 
 // questionRow is an input row of a span with the start of its value: empty when the value is not live (past the text
@@ -43,33 +44,27 @@ type questionRow struct {
 	Value       string
 }
 
-// pickQuestion is the question among the rows of one trace, ordered by span start; empty when there is none.
-func pickQuestion(spans questionSpans, rows []questionRow) string {
-	all := make([]textRow, len(rows))
+// pickQuestion is the question among the input rows of one span or, ordered by span start, of several: the input of
+// the span of the first row. found is false when they have none; the question is empty when its value is not to show.
+func pickQuestion(rows []questionRow) (question string, found bool) {
+	if len(rows) == 0 {
+		return "", false
+	}
+	var all []textRow
 	for i, r := range rows {
-		// The position keeps the value of the row that pickText returns.
-		all[i] = textRow{ID: int64(i), Seq: r.Seq, SpanID: r.SpanID, Key: r.Key, OmittedKeys: r.OmittedKeys}
-	}
-	bySpan := bySpanKey(all)
-	value := func(r *textRow) string {
-		if r == nil || r.Key == ingest.OmittedTextKey {
-			return ""
-		}
-		return rows[r.ID].Value
-	}
-	if r := pickText(bySpan[spans.root], inputKeys); r != nil {
-		return value(r)
-	}
-	own := map[string]bool{}
-	for _, id := range spans.own {
-		own[id] = true
-	}
-	for _, r := range rows {
-		if own[r.SpanID] && r.Key != ingest.OmittedTextKey {
-			return value(pickText(bySpan[r.SpanID], inputKeys))
+		if r.SpanID == rows[0].SpanID {
+			// The position keeps the value of the row that pickText returns.
+			all = append(all, textRow{ID: int64(i), Seq: r.Seq, SpanID: r.SpanID, Key: r.Key, OmittedKeys: r.OmittedKeys})
 		}
 	}
-	return ""
+	r := pickText(bySpanKey(all)[rows[0].SpanID], inputKeys)
+	switch {
+	case r == nil:
+		return "", false
+	case r.Key == ingest.OmittedTextKey:
+		return "", true
+	}
+	return rows[r.ID].Value, true
 }
 
 // shortQuestion is text on one line, at most maxQuestionRunes long, with an ellipsis when it was cut.

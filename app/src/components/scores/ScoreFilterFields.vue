@@ -9,6 +9,8 @@ import {
   SCORE_SOURCES,
   SOURCE_LABELS,
   type ScoreFilterValue,
+  LIKE_OPTIONS,
+  parseBound,
 } from "@/lib/scores";
 import type { EvalsFieldBody } from "@/generated/api/types.gen";
 
@@ -55,23 +57,11 @@ const sourceOptions = [
   { value: "", label: "Any" },
   ...SCORE_SOURCES.map((s) => ({ value: s, label: SOURCE_LABELS[s] })),
 ];
-const likeOptions = [
-  { value: "", label: "Any" },
-  { value: "1", label: "Like" },
-  { value: "0", label: "Dislike" },
-];
 
-/** A bound as typed: null when empty; undefined when it is not a number from 0 to 1. */
-function bound(text: string | number): number | null | undefined {
-  const t = String(text).trim();
-  if (t === "") return null;
-  const n = Number(t);
-  return n >= 0 && n <= 1 ? n : undefined;
-}
 const invalid = computed(() => {
   if (type.value !== "number") return false;
-  const min = bound(draft.value.min);
-  const max = bound(draft.value.max);
+  const min = parseBound(draft.value.min);
+  const max = parseBound(draft.value.max);
   if (min === undefined || max === undefined) return true;
   return min !== null && max !== null && min > max;
 });
@@ -86,7 +76,7 @@ function apply(): void {
   };
   if (type.value === "like") range = { min: like, max: like };
   if (type.value === "number")
-    range = { min: bound(d.min) ?? null, max: bound(d.max) ?? null };
+    range = { min: parseBound(d.min) ?? null, max: parseBound(d.max) ?? null };
   emit(
     "apply",
     d.fieldId === ""
@@ -139,7 +129,7 @@ function onEnter(event: KeyboardEvent): void {
       <SelectField
         v-if="type === 'like'"
         v-model="draft.like"
-        :options="likeOptions"
+        :options="LIKE_OPTIONS"
         label="Value"
         stacked
         testid="score-filter-like"

@@ -182,6 +182,10 @@ func (s *Service) ListScores(ctx context.Context, c tenant.Context, projectID, e
 		if err := nameAuthors(ctx, r.tx, r.env.TenantID, out.Items); err != nil {
 			return err
 		}
+		// The read of one trace is shown beside that trace, which needs nothing more about it.
+		if q.TraceID != "" {
+			return nil
+		}
 		return s.describeTraces(ctx, r, out.Items)
 	})
 	return out, err

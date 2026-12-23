@@ -91,7 +91,7 @@ func toWindowBody(w ScoreWindow) ScoreWindowBody {
 	return out
 }
 
-// ListedScoreBody is a score of a list, with where it leads.
+// ListedScoreBody is a score of a list, with where it leads. A list filtered by trace id says nothing of that.
 type ListedScoreBody struct {
 	ScoreBody
 	// TraceRef is the ref of the trace in its URLs; absent while no span of the trace has arrived.

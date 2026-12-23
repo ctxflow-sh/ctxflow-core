@@ -245,8 +245,8 @@ ORDER BY CASE WHEN @first::bool THEN t.started_at END ASC NULLS LAST,
 LIMIT @row_limit;
 
 -- name: QuestionRows :many
--- The input rows of some spans (the turn span of each trace of a page of scores and its own LLM spans), with their
--- omitted markers and, for a live one, the start of its value. Narrowed by trace and span (span_text_span_idx).
+-- The input rows of the turn spans of a page of traces, with their omitted markers and, for a live one, the start of
+-- its value. Narrowed by trace and span (span_text_span_idx).
 SELECT t.trace_id, t.span_id, t.key, t.seq, t.omitted_keys, t.started_at,
        coalesce(left(CASE WHEN t.received_at >= @live_from THEN t.value END, @max_chars::int), '')::text AS value
 FROM span_text t
@@ -254,6 +254,24 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
   AND t.trace_id = ANY(@trace_ids::text[]) AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
   AND t.location = 'span' AND t.key = ANY(@keys::text[])
 ORDER BY t.trace_id, t.started_at ASC NULLS LAST, t.seq, t.id;
+
+-- name: OwnQuestionRows :many
+-- For each of some traces, the first input rows of the turn's own LLM spans (at most row_limit, in the order of
+-- TextFallbackRows) with the start of each live value. wanted is [{"trace_id", "span_ids"}].
+SELECT v.trace_id, v.span_id, v.key, v.seq, v.omitted_keys, v.started_at,
+       coalesce(left(CASE WHEN v.received_at >= @live_from THEN v.value END, @max_chars::int), '')::text AS value
+FROM jsonb_to_recordset(@wanted::jsonb) AS w(trace_id text, span_ids text[])
+JOIN LATERAL (
+  SELECT t.id
+  FROM span_text t
+  WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+    AND t.trace_id = w.trace_id AND t.span_id = ANY(w.span_ids) AND t.received_at >= @floor
+    AND t.location = 'span' AND t.key = ANY(@keys::text[])
+  ORDER BY t.started_at ASC NULLS LAST, t.seq, t.id
+  LIMIT @row_limit) AS r ON true
+JOIN span_text v ON v.tenant_id = @tenant_id AND v.project_id = @project_id AND v.environment_id = @environment_id
+  AND v.id = r.id
+ORDER BY v.trace_id, v.started_at ASC NULLS LAST, v.seq, v.id;
 
 -- name: TextValues :many
 -- The values of live text rows, by id.

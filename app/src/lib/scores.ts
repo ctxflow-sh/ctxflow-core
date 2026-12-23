@@ -159,3 +159,18 @@ export function scoreErrorMessage(
     ? named.slice(0, 3).join("; ")
     : errorMessage(error, fallback);
 }
+
+/** The choices of a filter on a like field. */
+export const LIKE_OPTIONS = [
+  { value: "", label: "Any" },
+  { value: "1", label: "Like" },
+  { value: "0", label: "Dislike" },
+];
+
+/** A bound of a number filter as typed: null when empty; undefined when it is not a number from 0 to 1. */
+export function parseBound(text: string | number): number | null | undefined {
+  const t = String(text).trim();
+  if (t === "") return null;
+  const n = Number(t);
+  return n >= 0 && n <= 1 ? n : undefined;
+}

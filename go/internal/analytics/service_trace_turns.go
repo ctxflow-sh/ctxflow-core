@@ -17,22 +17,19 @@ func (s *Service) TraceTurns(ctx context.Context, tx db.TenantTx, env db.Environ
 		return nil, err
 	}
 	out := make(map[string]scoring.TraceTurn, len(traces))
-	spans := map[string]questionSpans{}
-	var withTurn, spanIDs []string
+	var firsts []TurnView
 	for id, t := range traces {
 		turn := scoring.TraceTurn{TraceRef: wire.StableRef(env.EnvironmentID, id)}
 		if views := turnViewsOf(t); len(views) > 0 {
 			turn.TurnRef = views[0].Ref
-			spans[id] = questionSpansOf(views[0])
-			withTurn = append(withTurn, id)
-			spanIDs = append(append(spanIDs, spans[id].root), spans[id].own...)
+			firsts = append(firsts, views[0])
 		}
 		out[id] = turn
 	}
-	if len(withTurn) == 0 {
+	if len(firsts) == 0 {
 		return out, nil
 	}
-	questions, err := readQuestions(ctx, tx, env, withTurn, spanIDs, spans)
+	questions, err := readQuestions(ctx, tx, env, firsts)
 	for id, question := range questions {
 		turn := out[id]
 		turn.Question = question
@@ -41,24 +38,39 @@ func (s *Service) TraceTurns(ctx context.Context, tx db.TenantTx, env db.Environ
 	return out, err
 }
 
-// readQuestions is the question of each trace that has a live text for it.
-func readQuestions(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs, spanIDs []string,
-	spans map[string]questionSpans,
-) (map[string]string, error) {
+// readQuestions is the question of each of these turns that has a live text for it: the turn spans are read first, and
+// the turn's own spans only for the turns with no input there.
+func readQuestions(ctx context.Context, tx db.TenantTx, env db.Environment, turns []TurnView) (map[string]string, error) {
 	_, _, liveFrom, ok, err := loadTextSettings(ctx, tx, env)
 	if err != nil || !ok {
 		return nil, err
 	}
 	scope := textScope{env: env, liveFrom: liveFrom}
-	rows, err := scope.questionRows(ctx, tx, traceIDs, spanIDs)
+	roots, err := scope.turnQuestionRows(ctx, tx, turns)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
-	for _, id := range traceIDs {
-		if question := pickQuestion(spans[id], rows[id]); question != "" {
-			out[id] = shortQuestion(question)
+	var missing []ownQuestionSpans
+	for _, view := range turns {
+		question, found := pickQuestion(roots[view.TraceID])
+		if found {
+			out[view.TraceID] = question
+		} else if own := ownQuestionSpansOf(view); len(own.SpanIDs) > 0 {
+			missing = append(missing, own)
 		}
+	}
+	if len(missing) > 0 {
+		rows, err := scope.ownQuestionRows(ctx, tx, missing)
+		if err != nil {
+			return nil, err
+		}
+		for id, r := range rows {
+			out[id], _ = pickQuestion(r)
+		}
+	}
+	for id, question := range out {
+		out[id] = shortQuestion(question)
 	}
 	return out, nil
 }
