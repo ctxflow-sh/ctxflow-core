@@ -27,8 +27,8 @@ func VerifyCert() {}
 // StateOf is a function of the license package that the wrapper does not expose.
 func StateOf() string { return "" }
 
-// EntitlementReader is the part of the license package that enterprise code may name.
-type EntitlementReader interface{ Reader() }
+// OtherName is a constant of the license package that is not a Feature.
+const OtherName = "other"
 
 // TenantPrincipal is the principal type of the wrapper.
 type TenantPrincipal struct{}
