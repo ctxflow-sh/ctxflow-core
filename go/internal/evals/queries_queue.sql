@@ -6,6 +6,11 @@ JOIN environment e
   ON e.tenant_id = q.tenant_id AND e.project_id = q.project_id AND e.id = q.environment_id AND e.deleted_at IS NULL
 WHERE q.tenant_id = @tenant_id AND q.project_id = @project_id;
 
+-- name: DeleteQueue :execrows
+-- Its items go with it, by their foreign key.
+DELETE FROM annotation_queue
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND id = @id;
+
 -- name: CreateQueue :one
 INSERT INTO annotation_queue (id, tenant_id, project_id, environment_id, name, score_config_ids, created_by)
 VALUES (@id, @tenant_id, @project_id, @environment_id, @name, @score_config_ids, @created_by)

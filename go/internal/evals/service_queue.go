@@ -174,6 +174,13 @@ func (s *QueueService) Archive(ctx context.Context, c tenant.Context, ref QueueR
 	})
 }
 
+// Delete removes a queue, archived or not, with its items. The scores people gave in it stay.
+func (s *QueueService) Delete(ctx context.Context, c tenant.Context, ref QueueRef) error {
+	return s.run(ctx, c, ref, false, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		return removeQueue(ctx, tx, env, ref.QueueID)
+	})
+}
+
 func (s *QueueService) change(ctx context.Context, c tenant.Context, ref QueueRef,
 	write func(context.Context, db.TenantTx, db.Environment) (AnnotationQueue, error),
 ) (out QueueView, err error) {

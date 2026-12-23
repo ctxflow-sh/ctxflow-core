@@ -5245,6 +5245,14 @@ export const zCreateAnnotationQueuePath = z.object({
 
 export const zCreateAnnotationQueueResponse = zEvalsQueueBody;
 
+export const zDeleteAnnotationQueuePath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    queueId: z.string().min(1)
+});
+
+export const zDeleteAnnotationQueueResponse = z.void();
+
 export const zRenameAnnotationQueueBody = zRenameQueueInputBody;
 
 export const zRenameAnnotationQueuePath = z.object({

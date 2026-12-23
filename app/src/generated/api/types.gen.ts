@@ -7144,6 +7144,35 @@ export type CreateAnnotationQueueResponses = {
 
 export type CreateAnnotationQueueResponse = CreateAnnotationQueueResponses[keyof CreateAnnotationQueueResponses];
 
+export type DeleteAnnotationQueueData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}';
+};
+
+export type DeleteAnnotationQueueErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteAnnotationQueueError = DeleteAnnotationQueueErrors[keyof DeleteAnnotationQueueErrors];
+
+export type DeleteAnnotationQueueResponses = {
+    204: void;
+};
+
+export type DeleteAnnotationQueueResponse = DeleteAnnotationQueueResponses[keyof DeleteAnnotationQueueResponses];
+
 export type RenameAnnotationQueueData = {
     body: RenameQueueInputBody;
     path: {

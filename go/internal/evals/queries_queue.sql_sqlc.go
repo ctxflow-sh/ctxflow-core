@@ -292,6 +292,32 @@ func (q *Queries) CreateQueue(ctx context.Context, arg CreateQueueParams) (Annot
 	return i, err
 }
 
+const deleteQueue = `-- name: DeleteQueue :execrows
+DELETE FROM annotation_queue
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND id = $4
+`
+
+type DeleteQueueParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ID            string
+}
+
+// Its items go with it, by their foreign key.
+func (q *Queries) DeleteQueue(ctx context.Context, arg DeleteQueueParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteQueue,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getQueue = `-- name: GetQueue :one
 SELECT id, tenant_id, project_id, environment_id, name, score_config_ids, created_by, created_at, archived_at
 FROM annotation_queue

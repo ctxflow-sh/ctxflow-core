@@ -67,6 +67,18 @@ func archiveQueue(ctx context.Context, tx db.TenantTx, env db.Environment, id st
 	return oneQueue(row, err, "archive queue")
 }
 
+// removeQueue removes a queue and its items; NOT_FOUND when the environment has no such queue.
+func removeQueue(ctx context.Context, tx db.TenantTx, env db.Environment, id string) error {
+	n, err := New(db.Q(tx)).DeleteQueue(ctx, DeleteQueueParams(queueByID(env, id)))
+	if err != nil {
+		return db.Wrap(err, "delete queue")
+	}
+	if n == 0 {
+		return apierr.NewNotFound(queueNotFoundMessage)
+	}
+	return nil
+}
+
 // queueCounts returns the items of each queue by status.
 func queueCounts(ctx context.Context, tx db.TenantTx, env db.Environment, queueIDs []string) (map[string]map[string]int64, error) {
 	rows, err := New(db.Q(tx)).CountItemsByStatus(ctx, CountItemsByStatusParams{
