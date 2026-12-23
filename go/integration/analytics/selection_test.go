@@ -826,6 +826,55 @@ func TestSelectionStepFigures(t *testing.T) {
 	t.Run("the range decides which calls count, up to 30 days", x.ranges)
 	t.Run("without from and to the range is the last 24 hours", x.defaultRange)
 	t.Run("is unavailable, with a reason, when the range has no steps", x.unavailable)
+	t.Run("a walk of the pages lists each step once when a span of a later page arrives again", x.pagesOverResend)
+}
+
+// walkAfterResend reads the steps of the account two at a time over the query, following the cursor, and sends again
+// after the first page. It returns the step of each row, page after page.
+func (x *stepSuite) walkAfterResend(t *testing.T, a dataAccount, query string, again map[string]any) [][]string {
+	t.Helper()
+	var pages [][]string
+	cursor := ""
+	for range 10 {
+		out, _ := readData[stepsBody](t, x.s, a, "selections", query+"limit=2"+cursor)
+		value := harness.Deref(t, out.Result.Value, "result value")
+		pages = append(pages, harness.Pluck(value.Items, func(r stepRow) string { return r.Step }))
+		if value.NextCursor == nil {
+			return pages
+		}
+		if cursor == "" {
+			harness.IngestAll(t, x.s, a.tenant.Secret, again)
+		}
+		cursor = "&cursor=" + url.QueryEscape(*value.NextCursor)
+	}
+	t.Fatalf("the walk did not end: %v", pages)
+	return nil
+}
+
+func (x *stepSuite) pagesOverResend(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// query is what the client sends on every page, from the moment it starts the walk.
+		query func(now time.Time) string
+	}{
+		{"the default window", func(time.Time) string { return "" }},
+		{"a window that ends when the walk starts", func(now time.Time) string {
+			return "from=" + now.Add(-time.Hour).Format(time.RFC3339Nano) + "&to=" + now.Format(time.RFC3339Nano) + "&"
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := account(t, "steps-walk")
+			at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+			// Step n of 1 to 5 discards 6 - n of 5 items, so the steps are listed in the order of n.
+			bodies := make([]map[string]any, 5)
+			for i := range bodies {
+				bodies[i] = stepCallsBody(i+1, at, stepCall{name: "step-" + strconv.Itoa(i+1), received: 5, kept: i})
+			}
+			harness.IngestAll(t, x.s, a.tenant.Secret, bodies...)
+			pages := x.walkAfterResend(t, a, c.query(time.Now().UTC()), bodies[3])
+			harness.Equal(t, "steps of each page", pages, [][]string{{"step-1", "step-2"}, {"step-3", "step-4"}, {"step-5"}})
+		})
+	}
 }
 
 func (x *stepSuite) figures(t *testing.T) {
