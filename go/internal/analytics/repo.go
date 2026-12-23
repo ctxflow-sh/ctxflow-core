@@ -119,14 +119,6 @@ func loadIgnored(ctx context.Context, tx db.TenantTx, env db.Environment) ([]byt
 	return db.Queried(ctx, "ignored attributes", New(db.Q(tx)).IgnoredAttributes, IgnoredAttributesParams{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID})
 }
 
-// loadPipelineWins is true when the environment has events of the pipeline: they win over the observer's.
-func loadPipelineWins(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	return db.Queried(ctx, "pipeline wins", New(db.Q(tx)).PipelineWins, PipelineWinsParams{
-		ReceivedFloor: env.ReceivedFrom(),
-		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-	})
-}
-
 // eventKinds tells whether the environment has document events and record events.
 func loadEventKinds(ctx context.Context, tx db.TenantTx, env db.Environment) (hasDocument, hasRecord bool, err error) {
 	r, err := New(db.Q(tx)).DocumentEventKinds(ctx, DocumentEventKindsParams{
@@ -301,38 +293,6 @@ func loadRecordVersions(ctx context.Context, tx db.TenantTx, env db.Environment,
 		return nil, fmt.Errorf("record versions: %w", err)
 	}
 	return jsonx.DecodeAll[recordVersionRow](bodies, "record versions")
-}
-
-// deliveredTotals are the totals of the items delivered in a window.
-type deliveredTotals struct {
-	Turns   int   `json:"turns"`
-	Chunks  int   `json:"chunks"`
-	Buckets []int `json:"buckets"`
-}
-
-// deliveredDoc is a document with the chunks delivered from it.
-type deliveredDoc struct {
-	SourceID  string  `json:"source_id"`
-	Title     *string `json:"title"`
-	Delivered int     `json:"delivered"`
-	Turns     int     `json:"turns"`
-}
-
-// loadDelivered reads the items delivered in [from, to): the totals and the documents delivered most.
-func loadDelivered(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (deliveredTotals, []deliveredDoc, error) {
-	rows, err := New(db.Q(tx)).Delivered(ctx, DeliveredParams{
-		ReceivedFloor: env.ReceivedFrom(),
-		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		RangeFrom: env.RaiseToFloor(from), RangeTo: to,
-	})
-	if err != nil {
-		return deliveredTotals{}, nil, fmt.Errorf("delivered: %w", err)
-	}
-	totals, docs, err := splitParts[deliveredTotals, deliveredDoc]("delivered", "doc", slicesx.Map(rows, func(r DeliveredRow) partRow { return partRow(r) }))
-	if err != nil {
-		return deliveredTotals{}, nil, err
-	}
-	return totals, slicesx.NonNil(docs), nil
 }
 
 // neverCounts are the totals and the guard counts every row of a never-retrieved page repeats.

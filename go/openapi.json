@@ -218,7 +218,7 @@
             "type": "integer"
           },
           "failures": {
-            "description": "Calls with status error on either side, among tool calls only (a native retrieval tool is one): a failed generic retrieval or rerank is a retrieval_failed omission, not a failure here.",
+            "description": "Calls with status error on either side, among tool calls only (a native retrieval tool is one): a failed generic retrieval, rerank or select step is a retrieval_failed omission, not a failure here.",
             "type": "integer"
           },
           "lastCallAt": {
@@ -1067,6 +1067,17 @@
       },
       "AnalyticsCatalogChunk": {
         "properties": {
+          "filteredMostlyBy": {
+            "description": "The step that filtered the chunk out in most turns, ties by name; null when it was never filtered out. A step with no selection name takes the name the turn view shows: its tool name, else its span name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filteredOut": {
+            "description": "Of the turns that retrieved counts, those in which a reranker, filter or decision step received the chunk and did not pass it on. Retrieved counts the turns in which a search or a step gave the chunk, and a discard counts only in those turns, so this is never more than retrieved. Steps that do not report what they received do not count.",
+            "type": "integer"
+          },
           "itemRef": {
             "type": "string"
           },
@@ -1096,6 +1107,8 @@
         "required": [
           "itemRef",
           "kind",
+          "filteredOut",
+          "filteredMostlyBy",
           "retrieved",
           "turns",
           "lastRetrievedAt",
@@ -1340,6 +1353,9 @@
               "null"
             ]
           },
+          "delivery": {
+            "$ref": "#/components/schemas/AnalyticsDeliveryBody"
+          },
           "hasContentHash": {
             "type": "boolean"
           },
@@ -1389,7 +1405,8 @@
           "chunkOrdinal",
           "version",
           "sourceTitle",
-          "lineage"
+          "lineage",
+          "delivery"
         ],
         "type": "object"
       },
@@ -1820,6 +1837,34 @@
           "chunks",
           "turns",
           "perTurn"
+        ],
+        "type": "object"
+      },
+      "AnalyticsDeliveryBody": {
+        "properties": {
+          "basis": {
+            "description": "Whether that step declared what it received, or it was inferred from what it kept.",
+            "enum": [
+              "declared",
+              "inferred"
+            ],
+            "type": "string"
+          },
+          "by": {
+            "description": "Span id of the last selection step that received a discarded item; it is one of selections.",
+            "type": "string"
+          },
+          "state": {
+            "description": "delivered: the turn has an output holding the item that no later selection step of the turn received. discarded: selection steps of the turn received every one and did not pass it on. It does not say what the model did with the item, or whether it is in the prompt. Known limits: a branch keeps its items as delivered when the step that merges it receives nothing only that branch supplies; two reranks run one after the other on searches that had both ended are read as a series; a load by id of the same items between a rerank and a later step leaves the rerank output of them delivered; and a step whose parent is a search, started within 1 ms of the end of that search, is read as nested in it.",
+            "enum": [
+              "delivered",
+              "discarded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -2855,20 +2900,20 @@
         ],
         "type": "object"
       },
-      "AnalyticsFigureBodyIndexLagSummary": {
+      "AnalyticsFigureBodyIndexLagBody": {
         "oneOf": [
           {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummaryAvailable"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBodyAvailable"
           },
           {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummaryPartial"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBodyPartial"
           },
           {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummaryUnavailable"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBodyUnavailable"
           }
         ]
       },
-      "AnalyticsFigureBodyIndexLagSummaryAvailable": {
+      "AnalyticsFigureBodyIndexLagBodyAvailable": {
         "properties": {
           "docsPath": {
             "type": "null"
@@ -2884,7 +2929,7 @@
             "type": "null"
           },
           "value": {
-            "$ref": "#/components/schemas/AnalyticsIndexLagSummary"
+            "$ref": "#/components/schemas/AnalyticsIndexLagBody"
           }
         },
         "required": [
@@ -2896,7 +2941,7 @@
         ],
         "type": "object"
       },
-      "AnalyticsFigureBodyIndexLagSummaryPartial": {
+      "AnalyticsFigureBodyIndexLagBodyPartial": {
         "properties": {
           "docsPath": {
             "anyOf": [
@@ -2926,7 +2971,7 @@
             ]
           },
           "value": {
-            "$ref": "#/components/schemas/AnalyticsIndexLagSummary"
+            "$ref": "#/components/schemas/AnalyticsIndexLagBody"
           }
         },
         "required": [
@@ -2938,7 +2983,7 @@
         ],
         "type": "object"
       },
-      "AnalyticsFigureBodyIndexLagSummaryUnavailable": {
+      "AnalyticsFigureBodyIndexLagBodyUnavailable": {
         "properties": {
           "docsPath": {
             "anyOf": [
@@ -4242,6 +4287,131 @@
         ],
         "type": "object"
       },
+      "AnalyticsFigureBodySelectionStepList": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodySelectionStepListAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodySelectionStepListPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodySelectionStepListUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodySelectionStepListAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsSelectionStepList"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodySelectionStepListPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsSelectionStepList"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodySelectionStepListUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
       "AnalyticsFreshnessDay": {
         "properties": {
           "day": {
@@ -4400,7 +4570,7 @@
             "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           },
           "indexLag": {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummary"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBody"
           },
           "lastTurnAt": {
             "type": [
@@ -4687,10 +4857,11 @@
             "type": "string"
           },
           "idStability": {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyListIDStabilityRowBody"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyListIDStabilityRowBody",
+            "description": "Chunks that kept their id when a source version was re-ingested unchanged. A comparison needs the text hash of every chunk in both writes."
           },
           "lag": {
-            "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats"
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagBody"
           },
           "range": {
             "$ref": "#/components/schemas/AnalyticsAppliedRange"
@@ -4707,26 +4878,30 @@
         ],
         "type": "object"
       },
-      "AnalyticsIndexLagSummary": {
+      "AnalyticsIndexLagBody": {
         "properties": {
-          "medianSeconds": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
+          "fromChange": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats",
+            "description": "From when the source changed (ctxflow.source_modified_at on its parse) to the first index write of the version. A change belongs to the range by the end of the span of its first write."
           },
-          "p95Seconds": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
+          "fromRead": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats",
+            "description": "Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. The parse is one of the pipeline that wrote (the same service.name) when it reported one, else of any pipeline. It does not say how long the source was out of date. A change belongs to the range by the end of the span of its first write."
+          },
+          "initialLoad": {
+            "description": "Changes made before the first write of their index; not in fromChange.",
+            "type": "integer"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/AnalyticsLagPending",
+            "description": "Versions read in the range (a parse belongs to it by its start) and not written."
           }
         },
         "required": [
-          "medianSeconds",
-          "p95Seconds"
+          "fromChange",
+          "fromRead",
+          "initialLoad",
+          "pending"
         ],
         "type": "object"
       },
@@ -5038,6 +5213,7 @@
             "type": "integer"
           },
           "medianSeconds": {
+            "description": "Interpolated linearly between the two nearest changes.",
             "format": "double",
             "type": [
               "number",
@@ -5045,27 +5221,19 @@
             ]
           },
           "p95Seconds": {
+            "description": "Interpolated linearly between the two nearest changes.",
             "format": "double",
             "type": [
               "number",
               "null"
             ]
-          },
-          "pending": {
-            "$ref": "#/components/schemas/AnalyticsLagPending"
-          },
-          "uncertaintyS": {
-            "format": "double",
-            "type": "number"
           }
         },
         "required": [
           "medianSeconds",
           "p95Seconds",
           "maxS",
-          "measured",
-          "pending",
-          "uncertaintyS"
+          "measured"
         ],
         "type": "object"
       },
@@ -7262,6 +7430,194 @@
         ],
         "type": "object"
       },
+      "AnalyticsSelectionBody": {
+        "properties": {
+          "basis": {
+            "description": "How what the step received is known. declared: it said it. inferred: worked out from what it kept, for at least one earlier output. unknown: it failed, did not say what it kept, or did not say what it received and no earlier output shares an item with what it kept; it leaves nothing out. An item in the discarded list of a step can still be delivered through another output.",
+            "enum": [
+              "declared",
+              "inferred",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "discarded": {
+            "description": "Items the step received and did not pass on. A discarded entry of a step can still be delivered through another output: its delivery says so.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsContextItemBody"
+            },
+            "type": "array"
+          },
+          "discardedTruncated": {
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Span id of the step.",
+            "type": "string"
+          },
+          "kept": {
+            "description": "Distinct items the step passed on; they are the context items of its tool call.",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "rerank",
+              "select"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "received": {
+            "description": "Distinct items the step said it received.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "span": {
+            "$ref": "#/components/schemas/TraceSpanLink"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unsureOrigins": {
+            "description": "Span ids of earlier outputs that an inferred step is not known to have received: they share no item with what it kept, or other later outputs explain the ones they share.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unsureOriginsTruncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "span",
+          "name",
+          "kind",
+          "reason",
+          "status",
+          "basis",
+          "received",
+          "kept",
+          "discarded",
+          "discardedTruncated",
+          "unsureOrigins",
+          "unsureOriginsTruncated"
+        ],
+        "type": "object"
+      },
+      "AnalyticsSelectionStepList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsSelectionStepRow"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "AnalyticsSelectionStepRow": {
+        "properties": {
+          "calls": {
+            "description": "Calls that did not fail.",
+            "type": "integer"
+          },
+          "callsWithoutInput": {
+            "description": "Calls that did not report what they received, or reported an incomplete list of it. Not in received, discarded or rate.",
+            "type": "integer"
+          },
+          "callsWithoutOutput": {
+            "description": "Calls that reported what they received but not all of what they kept. Not in received, discarded or rate.",
+            "type": "integer"
+          },
+          "discarded": {
+            "description": "Items with an id or a text hash that the other calls left out.",
+            "type": "integer"
+          },
+          "failedCalls": {
+            "description": "Failed calls. They count in no other field.",
+            "type": "integer"
+          },
+          "rate": {
+            "description": "discarded / received; null when received is 0.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "received": {
+            "description": "Items with an id or a text hash that the other calls received.",
+            "type": "integer"
+          },
+          "step": {
+            "description": "The name of the step as the turn view shows it: its selection name, else its tool name, else the span name. A LlamaIndex reranker that OpenInference records is named after its class; the model of a reranker never names the step.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "reason",
+          "calls",
+          "failedCalls",
+          "callsWithoutInput",
+          "callsWithoutOutput",
+          "received",
+          "discarded",
+          "rate"
+        ],
+        "type": "object"
+      },
+      "AnalyticsSelectionStepsBody": {
+        "properties": {
+          "environmentId": {
+            "type": "string"
+          },
+          "range": {
+            "$ref": "#/components/schemas/AnalyticsAppliedRange"
+          },
+          "result": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodySelectionStepList"
+          }
+        },
+        "required": [
+          "environmentId",
+          "range",
+          "result"
+        ],
+        "type": "object"
+      },
       "AnalyticsSignalCapabilityBody": {
         "properties": {
           "collected": {
@@ -8521,6 +8877,20 @@
               "null"
             ]
           },
+          "delivered": {
+            "description": "The delivered items of a turn with selection steps, each once, under its ref (the id, when another item of the turn gives it for the same text), in the order of the output that last passed them on; at most 200. Each is described as the last retrieval or read that returned it did, else as the step that passed it on did. The items of a failed step are neither counted nor listed, whatever their delivery says in its own context items; neither is an item with no id and no text hash, which cannot be identified. Empty when the turn has no selection steps: every context item is delivered then.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsContextItemBody"
+            },
+            "type": "array"
+          },
+          "deliveredItems": {
+            "description": "How many of retrievedItems are delivered: an output of the turn passed them on and they were not left out afterwards. With selection steps, the length of delivered when it is not truncated.",
+            "type": "integer"
+          },
+          "deliveredTruncated": {
+            "type": "boolean"
+          },
           "endedAt": {
             "format": "date-time",
             "type": [
@@ -8566,6 +8936,21 @@
           },
           "ref": {
             "type": "string"
+          },
+          "retrievedComplete": {
+            "description": "False when there may have been more items than retrievedItems counts: a selection step of the turn does not say what it kept, or nothing says all it received (its basis is unknown), or an inferred step passed on an item that no earlier output returned. A failed step does not make it false, and neither does an item that cannot be identified.",
+            "type": "boolean"
+          },
+          "retrievedItems": {
+            "description": "Distinct items that any retrieval, read or selection step of the turn held: returned, received or passed on. A failed step adds none. An item with no id and no text hash cannot be identified and is not counted.",
+            "type": "integer"
+          },
+          "selections": {
+            "description": "The selection steps of the turn, in the order in which they are applied: a step comes after the ones whose output it could receive, so of two nested steps the inner one is first. Start times alone do not give this order.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsSelectionBody"
+            },
+            "type": "array"
           },
           "seq": {
             "type": [
@@ -8641,6 +9026,12 @@
           "modelTransport",
           "omissions",
           "unavailableOmissions",
+          "selections",
+          "delivered",
+          "deliveredTruncated",
+          "retrievedItems",
+          "deliveredItems",
+          "retrievedComplete",
           "id",
           "ref",
           "conversationRef",
@@ -22330,7 +22721,7 @@
     },
     "/environments/{environmentId}/data/delivered": {
       "get": {
-        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content. Without `from` and `to` the window is the last 24 hours.",
+        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. A chunk that a selection step left out, as the step declared it or as it is inferred from what the step kept, is not counted unless the turn got it again: the same rule as the delivered items of a turn. A chunk counts once per turn, with the document that any call of the turn declares for it, and a chunk with neither an id nor a text hash is not counted. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content. The range uses the time each call was received. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getDeliveredContext",
         "parameters": [
           {
@@ -22519,7 +22910,7 @@
     },
     "/environments/{environmentId}/data/index-health": {
       "get": {
-        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.",
+        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and the index lag (from the source change and from the pipeline read, measured apart), over `from` (inclusive) and `to` (exclusive). A write belongs to the range by the end of its span and a parse by its start. The lag median and p95 interpolate linearly between the two nearest changes; ID stability compares two writes only when both carry the text hash of every chunk. A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getIndexHealth",
         "parameters": [
           {
@@ -23548,6 +23939,216 @@
           }
         },
         "summary": "Records the tools read, by data source",
+        "tags": [
+          "Data"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/data/selections": {
+      "get": {
+        "description": "One row per selection step (a rerank or a select) and reason: calls, items received, items discarded and the discard rate, highest rate first, then most received. Only what the calls declared, nothing is inferred. A step is named as the turn view names it. A call sent again counts once. Failed calls are counted apart in `failedCalls` and nowhere else. Calls that did not report what they received, or an incomplete list of it (`callsWithoutInput`), or what they kept (`callsWithoutOutput`) count in `calls` but not in received, discarded or rate. An item with neither an id nor a text hash is not counted. Paginated with a cursor. Without steps in the range the figure is `unavailable`. The range uses the time each call was received. Without `from` and `to` the window is the last 24 hours; at most 30 days apart.",
+        "operationId": "getSelectionSteps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 232,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsSelectionStepsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "What the selection steps of a range left out",
         "tags": [
           "Data"
         ],
@@ -32304,7 +32905,7 @@
     },
     "/projects/{projectId}/catalog/chunks": {
       "get": {
-        "description": "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. Never content.",
+        "description": "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. `retrieved` counts the turns in which a search or a step gave the chunk; a discard counts in `filteredOut` only in those turns, once per turn, when a reranker, filter or decision step reported receiving the chunk and did not pass it on. Never content.",
         "operationId": "listCatalogChunks",
         "parameters": [
           {

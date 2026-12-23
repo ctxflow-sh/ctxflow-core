@@ -8,6 +8,7 @@ import DataFigure from "@/components/views/DataFigure.vue";
 import KpiStrip from "@/components/views/KpiStrip.vue";
 import KpiTile from "@/components/views/KpiTile.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
+import IndexLag from "@/components/views/IndexLag.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -21,7 +22,6 @@ import {
 import {
   formatDateTime,
   formatRatio,
-  formatSeconds,
   OBSERVER_LEVEL_LABEL,
 } from "@/lib/format";
 import { viewStateOf } from "@/lib/data-views";
@@ -31,10 +31,17 @@ import type {
 } from "@/generated/api/types.gen";
 
 const props = defineProps<{ data: IndexHealth }>();
-/** A lag in words; "not measured" while no change was measured (never a 0). */
-const lagText = (seconds: number | null): string =>
-  seconds === null ? "not measured" : formatSeconds(seconds);
 const state = computed(() => viewStateOf(props.data));
+const lag = computed(() => props.data.lag.value);
+/** The hint under ID stability: the chunks that default ids did not keep. */
+const newDefaultIds = computed(() => {
+  const value = props.data.idStability.value?.find(
+    (r) => r.idMode === "default",
+  )?.stability.value;
+  return value && value.numerator < value.denominator
+    ? { changed: value.denominator - value.numerator, of: value.denominator }
+    : null;
+});
 
 /** The three change types of the daily chart: label, bar colour and legend swatch (theme tokens). */
 const CHANGE_TYPES = [
@@ -87,7 +94,7 @@ const missing = computed(() => [
           key: "lag",
           label: "Lag",
           definition:
-            "Time from a source change to the first index event that carries its source_hash. Resync baselines do not count.",
+            "Time to the first index write of a source version: from the source change (ctxflow.source_modified_at), or from its first read when the change time was not sent.",
           figure: props.data.lag,
         },
       ]
@@ -238,29 +245,31 @@ const baselineDays = computed(
               />
             </span>
           </div>
-          <table class="sr-only" data-testid="daily-table">
-            <caption>
-              Index changes per UTC day
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Day</th>
-                <th scope="col">Inserts</th>
-                <th scope="col">Updates</th>
-                <th scope="col">Deletes</th>
-                <th scope="col">Baselines (not changes)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="d in data.daily.value.days" :key="d.day">
-                <th scope="row">{{ d.day }}</th>
-                <td>{{ d.inserts }}</td>
-                <td>{{ d.updates }}</td>
-                <td>{{ d.deletes }}</td>
-                <td>{{ d.baselines }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <div class="sr-only">
+            <table data-testid="daily-table">
+              <caption>
+                Index changes per UTC day
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Day</th>
+                  <th scope="col">Inserts</th>
+                  <th scope="col">Updates</th>
+                  <th scope="col">Deletes</th>
+                  <th scope="col">Baselines (not changes)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="d in data.daily.value.days" :key="d.day">
+                  <th scope="row">{{ d.day }}</th>
+                  <td>{{ d.inserts }}</td>
+                  <td>{{ d.updates }}</td>
+                  <td>{{ d.deletes }}</td>
+                  <td>{{ d.baselines }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
           <p
             class="mt-1 flex justify-between font-mono text-[11px] text-muted-foreground"
           >
@@ -424,6 +433,10 @@ const baselineDays = computed(
             definition="Of the chunks of a source version re-ingested unchanged, how many kept their chunk_id."
             testid="figure-stability"
           >
+            <p class="mb-1.5 text-xs text-muted-foreground">
+              Chunks of an unchanged source version that kept their id when
+              written again
+            </p>
             <ul
               v-if="data.idStability.value"
               class="flex flex-col gap-2.5"
@@ -478,6 +491,14 @@ const baselineDays = computed(
                 />
               </li>
             </ul>
+            <p
+              v-if="newDefaultIds"
+              class="mt-1.5 text-xs text-muted-foreground"
+            >
+              {{ newDefaultIds.changed }} of {{ newDefaultIds.of }} chunks in
+              <strong class="font-medium">default</strong> got a new id. Turn on
+              deterministic ids to keep them.
+            </p>
           </DataFigure>
         </template>
         <template v-if="!lagMissing">
@@ -489,91 +510,10 @@ const baselineDays = computed(
             :reason="data.lag.reason"
             :unlocked-by="data.lag.unlockedBy"
             :docs-path="data.lag.docsPath"
-            definition="Time from a source change to the first index event that carries its source_hash. Resync baselines do not count."
+            definition="Time to the first index write of a source version: from the source change (ctxflow.source_modified_at), or from its first read when the change time was not sent."
             testid="figure-lag"
           >
-            <template v-if="data.lag.value">
-              <p
-                v-if="data.lag.value.medianSeconds === null"
-                class="text-xs text-muted-foreground"
-                data-testid="lag-none"
-              >
-                No source change reached the index in this range: the lag is
-                measured from a source change to its index write.
-              </p>
-              <dl
-                class="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5"
-                :class="stabilityMissing ? '' : 'lg:grid-cols-3 xl:grid-cols-5'"
-                data-testid="lag-table"
-              >
-                <div>
-                  <dd
-                    class="text-2xl font-semibold tabular-nums"
-                    data-testid="lag-median"
-                  >
-                    {{ lagText(data.lag.value.medianSeconds) }}
-                  </dd>
-                  <dt class="text-xs text-muted-foreground">median</dt>
-                </div>
-                <div>
-                  <dd
-                    class="text-2xl font-semibold tabular-nums"
-                    data-testid="lag-p95"
-                  >
-                    {{ lagText(data.lag.value.p95Seconds) }}
-                  </dd>
-                  <dt class="text-xs text-muted-foreground">p95</dt>
-                </div>
-                <div>
-                  <dd
-                    class="text-2xl font-semibold tabular-nums"
-                    data-testid="lag-max"
-                  >
-                    {{ lagText(data.lag.value.maxS) }}
-                  </dd>
-                  <dt class="text-xs text-muted-foreground">max</dt>
-                </div>
-                <div>
-                  <dd
-                    :class="[
-                      'text-2xl font-semibold tabular-nums',
-                      data.lag.value.pending.count > 0 ? 'text-warning' : '',
-                    ]"
-                    data-testid="lag-pending"
-                  >
-                    {{ data.lag.value.pending.count }}
-                  </dd>
-                  <dt class="text-xs text-muted-foreground">
-                    pending<template
-                      v-if="data.lag.value.pending.oldestAgeS !== null"
-                      >,
-                      <span data-testid="lag-oldest-pending">{{
-                        formatSeconds(data.lag.value.pending.oldestAgeS)
-                      }}</span>
-                      oldest</template
-                    >
-                  </dt>
-                </div>
-                <div>
-                  <dd
-                    class="text-2xl font-semibold text-muted-foreground tabular-nums"
-                    data-testid="lag-measured"
-                  >
-                    {{ data.lag.value.measured }}
-                  </dd>
-                  <dt
-                    class="flex items-center gap-1 text-xs text-muted-foreground"
-                  >
-                    measured
-                    <InfoPopover
-                      label="lag uncertainty"
-                      :text="`Each lag can be off by up to ±${formatSeconds(data.lag.value.uncertaintyS)} (the timing uncertainty of the two events). Pending changes are not in the median.`"
-                      testid="lag-uncertainty"
-                    />
-                  </dt>
-                </div>
-              </dl>
-            </template>
+            <IndexLag v-if="lag" :lag="lag" />
           </DataFigure>
         </template>
       </div>

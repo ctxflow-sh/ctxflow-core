@@ -190,7 +190,7 @@ env.refreshWhenReady(refresh);
       />
       <ViewHeader
         title="Documents"
-        info="Which documents and chunks the agent was handed, and how often."
+        info="Which documents and chunks the agent retrieved, and how often."
       />
       <EnvironmentGate
         :state="env.state.value"

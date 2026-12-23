@@ -46,15 +46,34 @@ type IDStabilityRowBody struct {
 	Stability FigureBody[Ratio] `json:"stability"`
 }
 
+// IndexLagBody is the index lag: the two measures, never mixed.
+type IndexLagBody struct {
+	FromChange  FigureBody[LagStats] `json:"fromChange" doc:"From when the source changed (ctxflow.source_modified_at on its parse) to the first index write of the version. A change belongs to the range by the end of the span of its first write."`
+	FromRead    FigureBody[LagStats] `json:"fromRead" doc:"Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. The parse is one of the pipeline that wrote (the same service.name) when it reported one, else of any pipeline. It does not say how long the source was out of date. A change belongs to the range by the end of the span of its first write."`
+	InitialLoad int                  `json:"initialLoad" doc:"Changes made before the first write of their index; not in fromChange."`
+	Pending     LagPending           `json:"pending" doc:"Versions read in the range (a parse belongs to it by its start) and not written."`
+}
+
+func indexLagBody(f Figure[IndexLag]) FigureBody[IndexLagBody] {
+	out := FigureBody[IndexLagBody]{Status: f.Status, Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
+	if f.Value != nil {
+		v := *f.Value
+		out.Value = nullableOf(&IndexLagBody{
+			FromChange: figureBody(v.FromChange), FromRead: figureBody(v.FromRead), InitialLoad: v.InitialLoad, Pending: v.Pending,
+		})
+	}
+	return out
+}
+
 // IndexHealthBody is the response of the index health view.
 type IndexHealthBody struct {
 	EnvironmentID string                           `json:"environmentId"`
 	AsOf          string                           `json:"asOf"`
 	Range         AppliedRange                     `json:"range"`
 	Coverage      CoverageSectionBody              `json:"coverage"`
-	IDStability   FigureBody[[]IDStabilityRowBody] `json:"idStability"`
+	IDStability   FigureBody[[]IDStabilityRowBody] `json:"idStability" doc:"Chunks that kept their id when a source version was re-ingested unchanged. A comparison needs the text hash of every chunk in both writes."`
 	Daily         FigureBody[DailyChanges]         `json:"daily"`
-	Lag           FigureBody[LagStats]             `json:"lag"`
+	Lag           FigureBody[IndexLagBody]         `json:"lag"`
 }
 
 func indexHealthBody(h IndexHealth) IndexHealthBody {
@@ -65,7 +84,7 @@ func indexHealthBody(h IndexHealth) IndexHealthBody {
 	return IndexHealthBody{
 		EnvironmentID: h.EnvironmentID, AsOf: h.AsOf, Range: h.Range,
 		Coverage:    CoverageSectionBody{Indexes: idx, Total: figureBody(h.Coverage.Total)},
-		IDStability: idStabilityBody(h.IDStability), Daily: figureBody(h.Daily), Lag: figureBody(h.Lag),
+		IDStability: idStabilityBody(h.IDStability), Daily: figureBody(h.Daily), Lag: indexLagBody(h.Lag),
 	}
 }
 

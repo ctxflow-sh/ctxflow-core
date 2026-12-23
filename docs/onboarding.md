@@ -60,16 +60,16 @@ A new environment shows one of two screens instead of the views:
 
 The views:
 
-| View            | What you find                                                                                                                                                                                                                                                                                                                                |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Conversations   | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                                                                                                                                                       |
-| Turn timeline   | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version, and a mark of whether the source was current, see "Is the context current?"), tool calls (client and server side) and tokens. The chunks are the context delivered to the model in the turn. |
-| Tools           | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                                                                                |
-| Documents       | The documents your agent retrieved (by `source_id`): times retrieved, turns, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                                                                                                                            |
-| Context quality | The items (chunks and records) delivered to the model (total, per turn, turns by items delivered, documents delivered most), the metrics retrievals with ids, tool calls linked, turns rebuilt and stale context and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                         |
-| Index           | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, lag from source to index (see "Data views" below). Needs index writes.                                                                                                                                                                     |
-| Sources         | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs source reads.                                                                                                                                                                                |
-| Data received   | Every signal: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                                                                            |
+| View            | What you find                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Conversations   | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                                                                                                                                                                                                                             |
+| Turn timeline   | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version, and a mark of whether the source was current, see "Is the context current?"), tool calls (client and server side) and tokens. The chunks are the context delivered to the model in the turn; with reranks or select steps, what each one discarded is shown apart. |
+| Tools           | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                                                                                                                                                      |
+| Documents       | The documents your agent retrieved (by `source_id`): times retrieved, turns, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                                                                                                                                                                                                  |
+| Context quality | The items (chunks and records) delivered to the model (total, per turn, turns by items delivered, documents delivered most), what each selection step discarded, the metrics retrievals with ids, tool calls linked, turns rebuilt and stale context and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                           |
+| Index           | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, index lag (see "Data views" below). Needs index writes.                                                                                                                                                                                                                                                          |
+| Sources         | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs source reads.                                                                                                                                                                                                                                                      |
+| Data received   | Every signal: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                                                                                                                                                  |
 
 **"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example retrieval ids Retrieval with IDs: "Retriever spans with document.id and score". Send that data and the figure appears; nothing else to configure. The signals:
 
@@ -181,6 +181,8 @@ curl -H "Authorization: Bearer <key>" \
   "<core>/api/v1/environments/<environmentId>/turns/<turnRef>"
 ```
 
+To see what a rerank or a select step discarded, send it as a tool call with `ctxflow.tool.kind` `rerank` or `select`: what it passed on in `ctxflow.retrieval.item_*`, what it received in `ctxflow.selection.input_ids` or `input_hashes` (with `input_scores` and `input_metadata`), and optionally `ctxflow.selection.name` and `reason`. The turn then has `selections`, a `delivery` state on each context item, and `delivered`, `retrievedItems`, `deliveredItems` and `retrievedComplete`. A step that says only what it kept has what it discarded inferred when that is possible (`basis: inferred`). `GET <core>/api/v1/environments/<environmentId>/data/selections` sums what the steps declared, by step and reason, over at most 30 days.
+
 Two turn fields need a note:
 
 - `status` is the status of the turn span: `ok`, `error` or `unset`. A turn that finished without an error is `ok`, also when the instrumentation left the OpenTelemetry status unset (most libraries do). `unset` only shows for a span with no end time yet. A turn whose tool failed is still `ok` when your code did not mark the turn span as an error: the failure is on the tool call (`toolCalls[].status`) and shows as a `tool_failed` omission. Set the status of the turn span if you want the turn itself to read `error`.
@@ -228,7 +230,7 @@ What a turn shows it lacks. There are four kinds today. Each comes with a reason
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `no_retrieval`     | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval). A turn that used tools but no retrieval is listed with `confidence: low` (it may be an action that needs no documents) and is not counted. | agent turns turn, tools tools, and retrieval calls in the environment                                 |
 | `tool_failed`      | A tool call, client or server side, with status `error`; a tool that returns retrieved items (a native or MCP search tool) is a tool call. The client and the server call of one pair count once.                                                                                                                                      | tools tools                                                                                           |
-| `retrieval_failed` | A retrieval call that is no tool call (the generic retrieval span of a framework or SDK, or a rerank) with status `error`, client or server side. One per call; a call is either `tool_failed` or `retrieval_failed`.                                                                                                                  | agent turns turns, and retrieval calls recorded                                                       |
+| `retrieval_failed` | A retrieval call that is no tool call (the generic retrieval span of a framework or SDK, or a rerank or select step) with status `error`, client or server side. One per call; a call is either `tool_failed` or `retrieval_failed`.                                                                                                   | agent turns turns, and retrieval calls recorded                                                       |
 | `stale_context`    | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                                                                                                                                      | retrieval ids retrieval with ids, source reads source reads, and at least one item with a known state |
 
 **Availability.** A kind whose signals are missing is `unavailable` with a `reason`. It is never counted as 0, and its rows are not listed (without the signals they would be false: with no retrieval recorded, every turn would lack one). `no_retrieval` also needs retrieval calls to exist in the environment.
@@ -282,7 +284,7 @@ What to send to unlock each part:
 
 ### Actions per user
 
-Tool calls of the agent grouped by the user its turns name (`user.id`). One action is one logical call: the client and the server call of one pair count once. Retrieval and rerank calls are not actions. Needs tools (tools); the user needs identity, otherwise calls go to the `unattributed` bucket, never dropped. Query: `from`, `to`, `agent` as in Metrics, plus `limit` and `cursor`.
+Tool calls of the agent grouped by the user its turns name (`user.id`). One action is one logical call: the client and the server call of one pair count once. Retrieval, rerank and select calls are not actions. Needs tools (tools); the user needs identity, otherwise calls go to the `unattributed` bucket, never dropped. Query: `from`, `to`, `agent` as in Metrics, plus `limit` and `cursor`.
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/actions/users?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
@@ -308,12 +310,12 @@ Four views read the index writes and source reads of your instrumented ingestion
 
 Every figure is `{ status, value, reason, unlockedBy, docsPath }`. `status` is `available`, `partial` (the value may be off: `reason` says why) or `unavailable` (`value: null`; `unlockedBy` and `docsPath` say what to add). A missing signal is never a 0. Ratios come as `{ numerator, denominator, ratio }`.
 
-| View            | Endpoint                                                            | Needs                                              | Figures                                                                                                                                                         |
-| --------------- | ------------------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Index health    | `GET /api/v1/environments/<environmentId>/data/index-health`        | index writes (lag also source reads with hashes)   | `coverage` (declared source per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
-| Sources         | `GET .../data/sources?cursor&limit`                                 | source reads (the index columns also index writes) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`                         |
-| Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | retrieval ids and index writes                     | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                                           |
-| Data received   | `GET .../capabilities`                                              | none                                               | see "When data appears"                                                                                                                                         |
+| View            | Endpoint                                                            | Needs                                              | Figures                                                                                                                                         |
+| --------------- | ------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Index health    | `GET /api/v1/environments/<environmentId>/data/index-health`        | index writes (lag also `ingest.parse` spans)       | `coverage` (declared source per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (see below) |
+| Sources         | `GET .../data/sources?cursor&limit`                                 | source reads (the index columns also index writes) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`         |
+| Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | retrieval ids and index writes                     | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                           |
+| Data received   | `GET .../capabilities`                                              | none                                               | see "When data appears"                                                                                                                         |
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/index-health?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z"
@@ -324,11 +326,20 @@ curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId
 #  "idStability":{"status":"available","value":[{"idMode":"deterministic","stability":{...}}],...},
 #  "daily":{"status":"available","value":{"range":{...},"total":42,"peak":15,
 #     "days":[{"day":"2027-01-15","inserts":10,"updates":3,"deletes":2,"total":15,"baselines":0}]},...},
-#  "lag":{"status":"available","value":{"medianSeconds":42,"p95Seconds":180,"maxS":300,"measured":12,
-#     "pending":{"count":1,"oldestAgeS":3600},"uncertaintyS":120},...}}
+#  "lag":{"status":"available","value":{
+#     "fromChange":{"status":"available","value":{"medianSeconds":42,"p95Seconds":180,"maxS":300,"measured":12},...},
+#     "fromRead":{"status":"available","value":{"medianSeconds":8,"p95Seconds":20,"maxS":31,"measured":4},...},
+#     "initialLoad":0,"pending":{"count":1,"oldestAgeS":3600}},...}}
 ```
 
-Without hashes on both sides the lag is `unavailable` (it needs `ctxflow.source_hash` on the source reads and on the chunks; the SDK ingestion sends both). ID stability is `partial` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
+The lag is the time until a new version of a source is first written to an index: a source hash (else a version label) not written before for that source and index within retention. Ingesting the same version again is not a change. The first write is the end of the first `ingest.upsert` that did not fail. An upsert counts when it names its source (with or without chunk ids), or when its chunk ids lead to the `ingest.chunk` span that declared them. A hash not written before is a change even when its version label was already written without a hash. The two measures are never mixed:
+
+- `fromChange`: from `ctxflow.source_modified_at` on the `ingest.parse` span (when the source changed) to the first write. It is the only measure of how long the index was out of date.
+- `fromRead`: from the start of the first `ingest.parse` of the version to the first write, only for changes without `ctxflow.source_modified_at`. It is pipeline time.
+- `initialLoad`: changes made before the first write of their index. They are not in `fromChange`.
+- `pending`: versions read in the range and not written, with the age of the oldest. A failed write is pending too.
+
+A negative time is not measured. ID stability is `unavailable` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&limit=20"
@@ -357,7 +368,7 @@ A document is listed when at least one of its live chunks was never retrieved in
 
 ### Consulted catalog
 
-What the agent retrieves (the context delivered to the model), per project: the documents (grouped by the `source_id` of your declared source metadata) with how many times they were retrieved, in how many turns, and the versions seen. A chunk counts once per turn, however many searches or reranks returned it. Add `environment`, `from` and `to` to narrow it:
+What the agent retrieves, per project: the documents (grouped by the `source_id` of your declared source metadata) with how many times they were retrieved, in how many turns, and the versions seen. A chunk counts once per turn, however many searches, reranks or select steps returned it. Add `environment`, `from` and `to` to narrow it:
 
 ```sh
 curl -H "Authorization: Bearer <key>" \
@@ -372,7 +383,7 @@ curl -G -H "Authorization: Bearer <key>" \
   "<core>/api/v1/projects/<projectId>/catalog/chunks"
 ```
 
-`coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts. The core states which chunks were delivered to the model (retrieved in the turn); it does not judge whether the model used them.
+`coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts. The core states which chunks were retrieved in the turn, and how often a selection step left each one out (`filteredOut` and `filteredMostlyBy` on the chunks); it does not judge whether the model used them.
 
 ## Operator notes
 

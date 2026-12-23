@@ -165,6 +165,23 @@ func loadChunkWrites(ctx context.Context, tx db.TenantTx, env db.Environment, fr
 	return ChunkWrites{Written: int(r.Written), Deleted: int(r.Deleted)}, r.Found, nil
 }
 
+// idComparison is what the re-ingestions of one declared id mode gave: the chunks whose text was written again
+// (Repeated), those that kept their chunk id (Kept), and whether some re-ingested chunks carry no text hash (Unhashed).
+type idComparison = IDStabilityComparisonsRow
+
+// loadIDComparisons is what the re-ingestions of unchanged source versions in the range gave, per declared id mode.
+func loadIDComparisons(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]idComparison, error) {
+	var rows []idComparison
+	err := withoutNestedLoops(ctx, tx, func() (err error) {
+		rows, err = db.Queried(ctx, "id stability", New(db.Q(tx)).IDStabilityComparisons, IDStabilityComparisonsParams{
+			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+			FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
+		})
+		return err
+	})
+	return rows, err
+}
+
 // loadChunkWritesEver is whether the environment ever had an index event.
 func loadChunkWritesEver(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
 	return db.Queried(ctx, "chunk writes ever", New(db.Q(tx)).ChunkWritesEver, ChunkWritesEverParams{
