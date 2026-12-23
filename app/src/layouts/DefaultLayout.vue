@@ -17,6 +17,7 @@ import {
 } from "@/composables/useLicenseStatus";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
+import { useUsage } from "@/composables/useUsage";
 import { useVerifyWatcher } from "@/composables/useVerifyWatcher";
 import { useShell } from "@/composables/useShell";
 import { currentNotice } from "@/lib/notice";
@@ -25,11 +26,7 @@ import { environmentKeysPath } from "@/lib/nav";
 import { GRACE_SECONDS } from "#shared/license";
 import type { QuotaUsage } from "@/lib/quota-usage";
 
-import {
-  getRebuildStatusOptions,
-  getUsageQueryKey,
-} from "@/generated/api/@tanstack/vue-query.gen";
-import { getUsage } from "@/generated/api/sdk.gen";
+import { getRebuildStatusOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /** Moves focus to the main region (an in-page anchor alone would not move it with a client router). */
 function focusMain(): void {
@@ -79,17 +76,7 @@ const licenseNotice = computed<{
 // Month usage for the volume banner: read again when the organization changes, when the window
 // regains focus and every few minutes. It is not read on every route change. Failing to read it
 // just hides the banner.
-const USAGE_REFRESH_MS = 5 * 60_000;
-const { data: usage, refetch: refreshUsage } = useQuery({
-  queryKey: computed(() => [
-    ...getUsageQueryKey(),
-    session.value?.session.activeOrganizationId ?? null,
-  ]),
-  queryFn: async ({ signal }) =>
-    (await getUsage({ signal, throwOnError: true })).data,
-  enabled: computed(() => session.value?.session.activeOrganizationId != null),
-  refetchInterval: USAGE_REFRESH_MS,
-});
+const { usage, orgId: usageOrgId, refresh: refreshUsage } = useUsage();
 useEventListener("focus", () => void refreshUsage());
 /** The usage the banner shows: only when a quota is set (the banner hides itself below it). */
 const volume = computed<QuotaUsage | null>(() => {
@@ -164,7 +151,12 @@ const barEnvironmentId = computed(() =>
         :pending="pendingRebuild.pending"
         :capped="pendingRebuild.capped"
       />
-      <VolumeBanner v-if="volume !== null" :usage="volume" />
+      <VolumeBanner
+        v-if="volume !== null"
+        :usage="volume"
+        :org-id="usageOrgId ?? null"
+        @action="router.push('/license')"
+      />
       <!--
         Below lg the page scrolls with the window. From lg the main area is height-locked (h-svh)
         and the page root (EdgePage) fills this region and scrolls inside it.
