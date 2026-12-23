@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Instance license: state, cert details, activation (key, env or pasted cert) and renewal. */
-import { KeyRound, Lock, RefreshCw } from "@lucide/vue";
+import { ExternalLink, KeyRound, Lock, RefreshCw } from "@lucide/vue";
 import { computed, ref } from "vue";
 import CopyId from "@/components/app/CopyId.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -60,6 +60,8 @@ const expDate = computed(() => {
   return formatEpochDay(state === "grace" ? exp + GRACE_SECONDS : exp);
 });
 const expired = computed(() => props.status.state === "expired");
+/** Buy when there is no live license; manage when there is one. */
+const buying = computed(() => showActivation.value);
 </script>
 
 <template>
@@ -139,6 +141,29 @@ const expired = computed(() => props.status.state === "expired");
           label="instance id"
           testid="license-instance"
         />
+      </SettingsRow>
+      <SettingsRow
+        v-if="status.purchaseUrl"
+        :label="buying ? 'Buy a license' : 'Manage plan'"
+        :description="
+          buying
+            ? `Opens the license server in a new tab, with this instance id filled in. Come back with the ${expired ? 'new ' : ''}key and activate it below.`
+            : 'Opens the license server in a new tab, with this instance id filled in.'
+        "
+      >
+        <Button
+          as-child
+          size="sm"
+          :variant="buying ? 'default' : 'outline'"
+          :data-testid="buying ? 'license-buy' : 'license-manage'"
+        >
+          <a
+            :href="status.purchaseUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            >{{ buying ? "Buy a license" : "Manage plan" }} <ExternalLink
+          /></a>
+        </Button>
       </SettingsRow>
     </SettingsSection>
 

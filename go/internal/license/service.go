@@ -707,3 +707,24 @@ func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *
 		}
 	})
 }
+
+// DefaultAccountServerURL is the public license server. It only builds the account link: calls to the license server
+// still need CTXFLOW_LICENSE_SERVER_URL.
+const DefaultAccountServerURL = "https://license.ctxflow.sh"
+
+// purchaseURL is the account page of the license server for an instance, and for an organization when orgID is not
+// empty. base is the configured license server; empty means the public one. It is empty when there is no instance id.
+func purchaseURL(base, instanceID, orgID string) string {
+	if instanceID == "" {
+		return ""
+	}
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if base == "" {
+		base = DefaultAccountServerURL
+	}
+	q := url.Values{"instance_id": {instanceID}}
+	if orgID != "" {
+		q.Set("org_id", orgID)
+	}
+	return base + "/account?" + q.Encode()
+}

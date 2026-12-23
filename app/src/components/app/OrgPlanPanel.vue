@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Plan of the active organization, from `GET /api/v1/entitlements`: plan, state, dates, features, limits. */
-import { RefreshCw } from "@lucide/vue";
+import { ExternalLink, RefreshCw } from "@lucide/vue";
 import { computed } from "vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +24,14 @@ const emit = defineEmits<{ refresh: [] }>();
 const license = computed(() => props.entitlements.license);
 const limits = computed(() => Object.entries(props.entitlements.limits));
 const state = computed(() => license.value?.state ?? "unlicensed");
+const purchaseUrl = computed(() => props.entitlements.purchaseUrl);
+/** The plan link: nothing when the license of the instance covers the organization (the admin buys there). */
+const planAction = computed(() => {
+  if (!purchaseUrl.value || license.value?.scope === "instance") return null;
+  return license.value === null || license.value.state === "expired"
+    ? ({ kind: "buy", label: "Upgrade" } as const)
+    : ({ kind: "manage", label: "Manage plan" } as const);
+});
 </script>
 
 <template>
@@ -85,6 +93,17 @@ const state = computed(() => license.value?.state ?? "unlicensed");
               ? "Instance license"
               : "This organization"
           }}</Badge>
+          <Button
+            v-if="planAction && purchaseUrl"
+            as-child
+            size="sm"
+            :variant="planAction.kind === 'buy' ? 'default' : 'outline'"
+            :data-testid="`org-plan-${planAction.kind}`"
+          >
+            <a :href="purchaseUrl" target="_blank" rel="noopener noreferrer"
+              >{{ planAction.label }} <ExternalLink
+            /></a>
+          </Button>
         </div>
       </SettingsRow>
       <template v-if="license">

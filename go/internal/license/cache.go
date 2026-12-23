@@ -104,3 +104,13 @@ func (s *Service) SourceConfigured(ctx context.Context, orgHasCert bool) (bool, 
 	status, err := s.LicenseStatus(ctx)
 	return status.State != Unlicensed, err
 }
+
+// PurchaseURL is the link to the account page of the license server for an instance (and an organization, when orgID is
+// not empty). It is nil while the instance has no id.
+func (s *Service) PurchaseURL(instanceID, orgID string) *string {
+	link := purchaseURL(s.cfg.ServerURL, instanceID, orgID)
+	if link == "" {
+		return nil
+	}
+	return &link
+}

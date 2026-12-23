@@ -2457,7 +2457,8 @@ export const zInstanceEntitlementsBody = z.object({
     license: zInstanceEntitlementLicenseBody.nullable(),
     licenseSource: z.boolean(),
     limits: z.record(z.string(), z.number()),
-    plan: z.string()
+    plan: z.string(),
+    purchaseUrl: z.string().nullable()
 });
 
 export const zInstanceHealthBody = z.object({
@@ -2643,6 +2644,7 @@ export const zLicenseAdminStatusBody = z.object({
     keyFromEnv: z.boolean(),
     lastRenewedAt: z.int().gte(0).nullable(),
     plan: z.string().nullable(),
+    purchaseUrl: z.string().nullable(),
     state: z.enum([
         'unlicensed',
         'active',
@@ -2748,6 +2750,7 @@ export const zLicenseStatusBody = z.object({
     keyFromEnv: z.boolean(),
     lastRenewedAt: z.int().gte(0).nullable(),
     plan: z.string().nullable(),
+    purchaseUrl: z.string().nullable(),
     state: z.enum([
         'unlicensed',
         'active',

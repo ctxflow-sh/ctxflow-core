@@ -22,6 +22,8 @@ const maxPendingRebuild = 1000
 type Entitler interface {
 	Entitlements(ctx context.Context, tenantID string) (license.Entitlements, error)
 	SourceConfigured(ctx context.Context, orgHasCert bool) (bool, error)
+	LicenseStatus(ctx context.Context) (license.Status, error)
+	PurchaseURL(instanceID, orgID string) *string
 }
 
 // Meter reads the usage counters of an organization; the limits module implements it.
