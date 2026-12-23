@@ -20930,7 +20930,7 @@
     },
     "/environments/{environmentId}/conversations": {
       "get": {
-        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field. `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
+        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field; then a page may be short or empty with a `nextCursor` (follow it until it is null). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listConversations",
         "parameters": [
           {
@@ -27960,7 +27960,7 @@
     },
     "/environments/{environmentId}/traces": {
       "get": {
-        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it (by their latest receipt, or with filters by the latest receipt of a matching span): `sortScope.limited` says the window held more. `sortScope.truncated` says the read hit its row budget: a newest or oldest page without filters may be shorter than asked (`nextCursor` continues), and a limited sort ordered fewer than 10000 traces. `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the traces that hold a current score of that field, on the trace or on a span of it; a page filtered by score alone may be shorter than asked, as one without filters.",
+        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it (by their latest receipt, or with filters by the latest receipt of a matching span): `sortScope.limited` says the window held more. `sortScope.truncated` says the read hit its row budget: a newest or oldest page without filters may be shorter than asked (`nextCursor` continues), and a limited sort ordered fewer than 10000 traces. `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the traces that hold a current score of that field, on the trace or on a span of it. When many scores pass, a newest or oldest page reads a bounded number of rows: it may be short or empty with a `nextCursor` (follow it until it is null), and another sort orders only the newest traces read.",
         "operationId": "listTraces",
         "parameters": [
           {

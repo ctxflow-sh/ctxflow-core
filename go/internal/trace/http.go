@@ -106,7 +106,8 @@ func Register(a *api.API, svc Reader) {
 			"more. `sortScope.truncated` says the read hit its row budget: a newest or oldest page without filters may be shorter than " +
 			"asked (`nextCursor` continues), and a limited sort ordered fewer than 10000 traces. `scoreFieldId`, with " +
 			"`scoreSource`, `scoreMin` and `scoreMax`, keeps the traces that hold a current score of that field, on the trace or " +
-			"on a span of it; a page filtered by score alone may be shorter than asked, as one without filters.",
+			"on a span of it. When many scores pass, a newest or oldest page reads a bounded number of rows: it may be short or " +
+			"empty with a `nextCursor` (follow it until it is null), and another sort orders only the newest traces read.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: errs,
 	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *tracesInput) (*tracePageOutput, error) {
 		q, err := in.query()
