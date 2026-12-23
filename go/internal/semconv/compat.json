@@ -1012,6 +1012,14 @@
       [
        "\"CHAT_MODEL\"",
        "llm"
+      ],
+      [
+       "LLM",
+       "llm"
+      ],
+      [
+       "CHAT_MODEL",
+       "llm"
       ]
      ]
     }
@@ -1033,6 +1041,18 @@
       [
        "\"RERANKER\"",
        "rerank"
+      ],
+      [
+       "TOOL",
+       "tool"
+      ],
+      [
+       "RETRIEVER",
+       "retrieval"
+      ],
+      [
+       "RERANKER",
+       "rerank"
       ]
      ]
     }
@@ -1045,6 +1065,10 @@
      "values": [
       [
        "\"AGENT\"",
+       "invoke"
+      ],
+      [
+       "AGENT",
        "invoke"
       ]
      ]
