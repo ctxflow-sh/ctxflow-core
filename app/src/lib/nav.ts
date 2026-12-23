@@ -114,7 +114,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
 export const ENVIRONMENT_SETTINGS_NAV: EnvironmentNavItem = {
   id: "settings",
   segment: "settings",
-  label: "Environment settings",
+  label: "Environment",
   icon: SlidersHorizontal,
 };
 
@@ -149,7 +149,7 @@ export const PROJECT_NAV: readonly ProjectNavItem[] = [
 export const EVALS_SETTINGS_NAV: ProjectNavItem = {
   id: "evals-settings",
   segment: "settings/evals",
-  label: "Evals settings",
+  label: "Evals",
   icon: ClipboardCheck,
   permission: { llmConnection: ["read"] },
 };
