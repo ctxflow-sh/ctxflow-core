@@ -640,9 +640,14 @@ export function isUnidentified(item: { ref: string }): boolean {
   return item.ref.startsWith("unverifiable:");
 }
 
-/** What two items match by. */
-function itemKeyOf(r: ChunkRow): string {
-  return `${r.item.kind}:${r.item.ref}`;
+/** What two items match by: a chunk and a record can have the same ref. */
+export function itemKeyOf(item: { kind: string; ref: string }): string {
+  return `${item.kind}:${item.ref}`;
+}
+
+/** The items the server lists for a turn with selection steps: delivered, then left out. */
+function listedItems(turn: TurnDetail): ContextItemView[] {
+  return [...turn.delivered, ...turn.selections.flatMap((s) => s.discarded)];
 }
 
 /** A row and the call that holds its item; no call: only a step named it and no text is held. */
@@ -747,7 +752,7 @@ function trailContext(turn: TurnDetail, searches: CallRow[], all: CallRow[]) {
       .map(([id, c]) => [id, c.name] as const),
     ...turn.selections.map((s) => [s.id, s.name] as const),
   ]);
-  const delivered = new Set(turn.delivered.map((i) => `${i.kind}:${i.ref}`));
+  const delivered = new Set(turn.delivered.map(itemKeyOf));
   return { calls, bySpan, names, delivered } satisfies TrailContext;
 }
 
@@ -758,7 +763,7 @@ function trailContext(turn: TurnDetail, searches: CallRow[], all: CallRow[]) {
 function placed(item: ContextItemView, context: TrailContext): PlacedRow {
   const held = context.calls.flatMap((call) =>
     call.chunks
-      .filter((r) => r.item.kind === item.kind && r.item.ref === item.ref)
+      .filter((r) => itemKeyOf(r.item) === itemKeyOf(item))
       .map((r) => ({ call, rank: r.item.rank })),
   );
   const hit = held.find((h) => h.rank === item.rank) ?? held[0];
@@ -786,18 +791,16 @@ function unsureNote(step: Selection, context: TrailContext): string | null {
   );
   const items = origins.map((r) => r.item);
   const output = context.bySpan.get(step.id)?.chunks ?? [];
-  const kept = new Set(output.map(itemKeyOf));
+  const kept = new Set(output.map((r) => itemKeyOf(r.item)));
   // An unidentified item matches nothing, so "kept none of them" cannot be told.
   const unknowable = [...items, ...output.map((r) => r.item)].some(
     isUnidentified,
   );
   const first =
-    unknowable || origins.some((r) => kept.has(itemKeyOf(r)))
+    unknowable || origins.some((r) => kept.has(itemKeyOf(r.item)))
       ? `${step.name} did not say what it received, so it is not known whether the ${nounOf(items, 2)} of ${listed(names)} reached it.`
       : `${step.name} kept no ${nounOf(items, 1)} from ${listed(names)} and did not say what it received.`;
-  const allDelivered = origins.every((r) =>
-    context.delivered.has(itemKeyOf(r)),
-  );
+  const allDelivered = items.every((i) => context.delivered.has(itemKeyOf(i)));
   return allDelivered ? `${first} They are listed as delivered.` : first;
 }
 
@@ -883,11 +886,12 @@ function otherStop(turn: TurnDetail, searches: CallRow[]): TrailStop[] {
         ];
   }
   if (searches.some((c) => c.truncated)) return [];
-  const seen = new Set(searches.flatMap((c) => c.chunks.map(itemKeyOf)));
-  const more = [
-    ...turn.delivered,
-    ...turn.selections.flatMap((s) => s.discarded),
-  ].some((i) => !isUnidentified(i) && !seen.has(`${i.kind}:${i.ref}`));
+  const seen = new Set(
+    searches.flatMap((c) => c.chunks.map((r) => itemKeyOf(r.item))),
+  );
+  const more = listedItems(turn).some(
+    (i) => !isUnidentified(i) && !seen.has(itemKeyOf(i)),
+  );
   return more
     ? [{ ...stop, figure: "Some", label, spoken: "some retrieved" }]
     : [];
@@ -918,21 +922,19 @@ export function chipCalls(turn: TurnDetail, calls: CallRow[]): CallRow[] {
   const stepIds = new Set(turn.selections.map((s) => s.id));
   const isStep = (c: CallRow) => c.spans.some((s) => stepIds.has(s.id));
   const named = new Set(
-    calls.filter((c) => !isStep(c)).flatMap((c) => c.chunks.map(itemKeyOf)),
+    calls
+      .filter((c) => !isStep(c))
+      .flatMap((c) => c.chunks.map((r) => itemKeyOf(r.item))),
   );
-  const listed = new Set(
-    [...turn.delivered, ...turn.selections.flatMap((s) => s.discarded)].map(
-      (i) => `${i.kind}:${i.ref}`,
-    ),
-  );
+  const listed = new Set(listedItems(turn).map(itemKeyOf));
   return calls.map((c) => {
     if (!isStep(c)) return c;
     const chunks = c.chunks.filter(
       (r) =>
-        (isUnidentified(r.item) || listed.has(itemKeyOf(r))) &&
-        !named.has(itemKeyOf(r)),
+        (isUnidentified(r.item) || listed.has(itemKeyOf(r.item))) &&
+        !named.has(itemKeyOf(r.item)),
     );
-    for (const r of chunks) named.add(itemKeyOf(r));
+    for (const r of chunks) named.add(itemKeyOf(r.item));
     return { ...c, chunks };
   });
 }
@@ -986,10 +988,7 @@ export function selectionTrail(
   const searches = searchCalls(turn, calls);
   const context = trailContext(turn, searches, calls);
   const groups = turn.selections.map((s) => selectionGroup(s, context));
-  const items = [
-    ...turn.delivered,
-    ...turn.selections.flatMap((s) => s.discarded),
-  ];
+  const items = listedItems(turn);
   const delivered = turn.deliveredItems;
   const uncounted = uncountedItems(turn, calls);
   // Nothing countable was held: "0 delivered" would say something about items nobody counted.

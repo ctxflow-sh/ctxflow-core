@@ -15,7 +15,12 @@ import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
-import { isUnidentified, sourceMoved, type ChunkRow } from "@/lib/turn-view";
+import {
+  isUnidentified,
+  itemKeyOf,
+  sourceMoved,
+  type ChunkRow,
+} from "@/lib/turn-view";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { useToggleSet } from "@/composables/useToggleSet";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
@@ -59,8 +64,7 @@ function textOf(r: Row): TextValue | null | undefined {
   return values.get(r.item.rank) ?? NOT_RECEIVED;
 }
 
-/** What tells a row apart: a chunk and a record can have the same ref. */
-const keyOf = (r: Row): string => `${r.item.kind}:${r.item.ref}`;
+const keyOf = (r: Row): string => itemKeyOf(r.item);
 /** The keys of the rows that a deep link names. */
 const keysOf = (ref: string | null | undefined): string[] =>
   props.rows.filter((r) => r.item.ref === ref).map(keyOf);
@@ -154,7 +158,6 @@ watch(
           <span
             v-if="discarded && r.item.delivery.state === 'delivered'"
             class="ml-1.5 text-sm text-foreground"
-            data-testid="chunk-still-delivered"
             >· still delivered, from another result</span
           >
         </span>
