@@ -53,7 +53,8 @@ const dialogOpen = ref(false);
 
     <p class="border-b border-border px-3.5 py-2 text-sm text-muted-foreground">
       A judge is a prompt that a model follows to fill one field. Each score
-      keeps the exact prompt it was made with.
+      keeps the exact prompt it was made with. The model is chosen when the
+      judge runs.
       <span v-if="!canConfigure" data-testid="judge-prompts-readonly">{{
         OWNER_OR_ADMIN_ONLY
       }}</span>

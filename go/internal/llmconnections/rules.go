@@ -36,6 +36,7 @@ const (
 	nameTakenMessage          = "A connection with this name already exists"
 	nothingToChange           = "Nothing to change"
 	testLimitMessage          = "Daily limit of connection tests reached for this organization. Try again after 00:00 UTC."
+	listLimitMessage          = "Daily limit of model list reads reached for this organization. Try again after 00:00 UTC."
 
 	keyRequired        = "An API key is required for this provider"
 	keyAgainRequired   = "Enter the API key again to change the base URL"

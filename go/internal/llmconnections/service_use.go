@@ -94,12 +94,8 @@ func (s *Service) Test(ctx context.Context, c tenant.Context, projectID, id stri
 	if err != nil {
 		return failureOf(err), nil
 	}
-	taken, err := s.meter.ConsumeDaily(ctx, c.TenantID, limits.ModelTestsPerDay, s.now())
-	if err != nil {
+	if err := s.spend(ctx, c.TenantID, limits.ModelTestsPerDay, testLimitMessage); err != nil {
 		return FailureNone, err
-	}
-	if !taken {
-		return FailureNone, apierr.New(apierr.RateLimited, testLimitMessage)
 	}
 	ctx, cancel := context.WithTimeout(ctx, testTimeout)
 	defer cancel()
@@ -108,4 +104,44 @@ func (s *Service) Test(ctx context.Context, c tenant.Context, projectID, id stri
 		return FailureNone, err
 	}
 	return failureOf(err), nil
+}
+
+// spend takes one unit of a daily limit of the organization; RATE_LIMITED with message when it is used up.
+func (s *Service) spend(ctx context.Context, tenantID string, name limits.Name, message string) error {
+	taken, err := s.meter.ConsumeDaily(ctx, tenantID, name, s.now())
+	if err == nil && !taken {
+		err = apierr.New(apierr.RateLimited, message)
+	}
+	return err
+}
+
+// ModelList is the models of a connection, or why they could not be read.
+type ModelList struct {
+	Models []llm.Model
+	// Truncated says that the provider has more models than were read.
+	Truncated bool
+	Failure   Failure
+}
+
+// Models asks the provider of a connection for its models, which costs no tokens. Nothing is stored. It takes a unit of
+// its own daily limit of the organization, and calls the provider outside any transaction.
+func (s *Service) Models(ctx context.Context, c tenant.Context, projectID, id string) (ModelList, error) {
+	row, err := s.row(ctx, c, projectID, id)
+	if err != nil {
+		return ModelList{}, err
+	}
+	client, err := s.client(row)
+	if err != nil {
+		return ModelList{Failure: failureOf(err)}, nil
+	}
+	if err := s.spend(ctx, c.TenantID, limits.ModelListsPerDay, listLimitMessage); err != nil {
+		return ModelList{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, testTimeout)
+	defer cancel()
+	models, truncated, err := client.Models(ctx)
+	if errors.Is(err, context.Canceled) {
+		return ModelList{}, err
+	}
+	return ModelList{Models: models, Truncated: truncated, Failure: failureOf(err)}, nil
 }

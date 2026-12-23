@@ -18,6 +18,7 @@ import { useClientNow } from "@/composables/useClientNow";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
+import { CONNECTION_MODELS_KEY } from "@/lib/model-connections";
 import {
   deleteLlmConnectionMutation,
   listLlmConnectionsOptions,
@@ -49,8 +50,11 @@ const editing = ref<Connection | null>(null);
 const keyRevisions = ref<Record<string, number>>({});
 function saved(message: string): Promise<void> {
   const id = editing.value?.id;
-  if (id !== undefined)
+  if (id !== undefined) {
     keyRevisions.value[id] = (keyRevisions.value[id] ?? 0) + 1;
+    // The models read with the earlier key no longer hold, even when both keys end the same.
+    queryClient.removeQueries({ queryKey: [CONNECTION_MODELS_KEY] });
+  }
   return done(message);
 }
 function openDialog(connection: Connection | null): void {

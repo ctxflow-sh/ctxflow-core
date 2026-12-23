@@ -3246,6 +3246,25 @@ export const zLlmconnectionsConnectionPatchBody = z.object({
     name: z.string().optional()
 });
 
+export const zLlmconnectionsModelBody = z.object({
+    id: z.string(),
+    name: z.string().nullable()
+});
+
+export const zLlmconnectionsModelsBody = z.object({
+    failure: z.enum([
+        'needs_new_key',
+        'key_rejected',
+        'rate_limited',
+        'timeout',
+        'refused_address',
+        'unavailable',
+        'rejected'
+    ]).nullable(),
+    models: z.array(zLlmconnectionsModelBody),
+    truncated: z.boolean()
+});
+
 export const zLlmconnectionsNewConnectionBody = z.object({
     baseUrl: z.string().max(2048).optional(),
     name: z.string(),
@@ -5806,6 +5825,13 @@ export const zUpdateLlmConnectionPath = z.object({
 });
 
 export const zUpdateLlmConnectionResponse = zLlmconnectionsConnectionBody;
+
+export const zListLlmConnectionModelsPath = z.object({
+    projectId: z.string().min(1),
+    connectionId: z.string().min(1)
+});
+
+export const zListLlmConnectionModelsResponse = zLlmconnectionsModelsBody;
 
 export const zTestLlmConnectionPath = z.object({
     projectId: z.string().min(1),

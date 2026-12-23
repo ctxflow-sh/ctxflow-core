@@ -37,6 +37,8 @@ const (
 	ScoreFieldsMax Name = "score_fields.max"
 	// ModelTestsPerDay is the model connection tests an organization may run per UTC day.
 	ModelTestsPerDay Name = "model_tests.per_day"
+	// ModelListsPerDay is the reads of the models of a connection an organization may make per UTC day.
+	ModelListsPerDay Name = "model_lists.per_day"
 	// AnnotationQueuesMax is the annotation queues, archived ones aside, a project may hold.
 	AnnotationQueuesMax Name = "annotation_queues.max"
 	// AnnotationQueuesTotalMax is the annotation queues a project may hold, archived ones included.
@@ -72,6 +74,10 @@ const defaultScoreFieldsMax = 50
 // unlimited by default.
 const defaultModelTestsPerDay = 100
 
+// defaultModelListsPerDay is model_lists.per_day when it is not configured: a read of the models calls another server,
+// so it is never unlimited by default.
+const defaultModelListsPerDay = 500
+
 // defaultAnnotationQueuesMax, defaultAnnotationQueuesTotalMax and defaultAnnotationQueueItemsMax bound the queues when they are not configured: a list of
 // queues counts the items of every one of them.
 const (
@@ -98,6 +104,7 @@ var specs = []struct {
 	{RetentionMaxDays, spec{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, 1, positiveInteger, 0}},
 	{ScoreFieldsMax, spec{"CTXFLOW_LIMITS_SCORE_FIELDS_MAX", true, 1, positiveInteger, defaultScoreFieldsMax}},
 	{ModelTestsPerDay, spec{"CTXFLOW_LIMITS_MODEL_TESTS_PER_DAY", true, 1, positiveInteger, defaultModelTestsPerDay}},
+	{ModelListsPerDay, spec{"CTXFLOW_LIMITS_MODEL_LISTS_PER_DAY", true, 1, positiveInteger, defaultModelListsPerDay}},
 	{AnnotationQueuesMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUES_MAX", true, 1, positiveInteger, defaultAnnotationQueuesMax}},
 	{AnnotationQueuesTotalMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUES_TOTAL_MAX", true, 1, positiveInteger, defaultAnnotationQueuesTotalMax}},
 	{AnnotationQueueItemsMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUE_ITEMS_MAX", true, 1, positiveInteger, defaultAnnotationQueueItemsMax}},

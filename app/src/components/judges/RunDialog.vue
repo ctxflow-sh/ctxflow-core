@@ -6,6 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
+import ModelField from "@/components/judges/ModelField.vue";
 import SelectField from "@/components/views/SelectField.vue";
 import { Button } from "@/components/ui/button";
 import {
@@ -228,6 +229,10 @@ watch(
   },
   { immediate: true },
 );
+// A name of one provider means nothing to another one.
+watch(connectionId, () => {
+  model.value = "";
+});
 watch(
   usable,
   () => {
@@ -535,19 +540,15 @@ const settings = computed(() =>
             testid="judge-run-connection"
             stacked
           />
-          <div class="min-w-0 space-y-1">
-            <Label for="judge-run-model">Model</Label>
-            <Input
-              id="judge-run-model"
-              v-model="model"
-              maxlength="200"
-              autocomplete="off"
-              spellcheck="false"
-              class="font-mono"
-              placeholder="Name your provider gives it"
-              data-testid="judge-run-model"
-            />
-          </div>
+          <ModelField
+            v-if="connection !== null"
+            :key="connection.id"
+            v-model="model"
+            :project-id="projectId"
+            :connection-id="connection.id"
+            :base-url="connection.baseUrl"
+            :key-last4="connection.keyLast4"
+          />
         </div>
 
         <div

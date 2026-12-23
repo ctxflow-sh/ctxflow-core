@@ -66,6 +66,45 @@ type TestBody struct {
 	Failure *string `json:"failure" enum:"needs_new_key,key_rejected,rate_limited,timeout,refused_address,unavailable,rejected" nullable:"true"`
 }
 
+// ModelBody is one model that the provider of a connection lists.
+type ModelBody struct {
+	// ID is the name a run takes.
+	ID string `json:"id"`
+	// Name is the display name; null when the provider gives none.
+	Name *string `json:"name" nullable:"true"`
+}
+
+// ModelsBody is the models of a connection.
+type ModelsBody struct {
+	// Models are in the order of the provider; empty when the read failed.
+	Models []ModelBody `json:"models" nullable:"false"`
+	// Truncated says that the provider has more models than are listed here.
+	Truncated bool `json:"truncated"`
+	// Failure says why the models could not be read; null when they were.
+	Failure *string `json:"failure" enum:"needs_new_key,key_rejected,rate_limited,timeout,refused_address,unavailable,rejected" nullable:"true"`
+}
+
+func toModels(list ModelList) ModelsBody {
+	return ModelsBody{Truncated: list.Truncated, Models: slicesx.Map(list.Models, toModel), Failure: failureText(list.Failure)}
+}
+
+// failureText is a failure as a body holds it: null when there is none.
+func failureText(f Failure) *string {
+	if f == FailureNone {
+		return nil
+	}
+	text := string(f)
+	return &text
+}
+
+func toModel(m llm.Model) ModelBody {
+	body := ModelBody{ID: m.ID}
+	if m.Name != "" {
+		body.Name = &m.Name
+	}
+	return body
+}
+
 type (
 	listInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
@@ -86,6 +125,7 @@ type (
 	listOutput       struct{ Body []ConnectionBody }
 	connectionOutput struct{ Body ConnectionBody }
 	testOutput       struct{ Body TestBody }
+	modelsOutput     struct{ Body ModelsBody }
 	emptyOutput      struct{}
 )
 
@@ -115,6 +155,7 @@ func Register(a *api.API, s *Service) {
 	registerRead(a, s)
 	registerChanges(a, s)
 	registerUse(a, s)
+	registerModels(a, s)
 }
 
 func registerRead(a *api.API, s *Service) {
@@ -164,11 +205,24 @@ func registerUse(a *api.API, s *Service) {
 			if err != nil {
 				return nil, err
 			}
-			body := TestBody{OK: failure == FailureNone}
-			if !body.OK {
-				text := string(failure)
-				body.Failure = &text
-			}
-			return &testOutput{Body: body}, nil
+			return &testOutput{Body: TestBody{OK: failure == FailureNone, Failure: failureText(failure)}}, nil
+		})
+}
+
+// answerModels is the response with the models of a connection, or the failure of the use case.
+func answerModels(list ModelList, err error) (*modelsOutput, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &modelsOutput{Body: toModels(list)}, nil
+}
+
+// registerModels declares the list of models of a connection, for those who can launch a judge run.
+func registerModels(a *api.API, s *Service) {
+	api.Register(a, operation("listLlmConnectionModels", http.MethodGet, connectionPathT+"/models", "Models of a connection",
+		"The models the provider lists, asked now. A failed read is a 200 with `failure`; 429 `RATE_LIMITED` at "+
+			"`model_lists.per_day`. Those who can launch a run.", apierr.NotFound, apierr.RateLimited),
+		guard.Can("evaluator", "run"), func(ctx context.Context, t guard.Tenant, in *connectionPath) (*modelsOutput, error) {
+			return answerModels(s.Models(ctx, tenant.From(t), in.ProjectID, in.ConnectionID))
 		})
 }

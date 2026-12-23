@@ -18,7 +18,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
-// testTimeout is how long a connection test waits for the provider.
+// testTimeout is how long a connection test, or a read of the models, waits for the provider.
 const testTimeout = 15 * time.Second
 
 // Meter takes a unit of a per-day limit of an organization.
