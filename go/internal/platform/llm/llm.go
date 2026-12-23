@@ -255,9 +255,6 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 		return Response{}, err
 	}
 	object, ok := checkAnswer(schema, text)
-	if !ok && c.provider.Compatible() {
-		object, ok = findAnswer(schema, text)
-	}
 	if !ok {
 		return Response{}, &Error{Kind: ErrInvalidAnswer, Status: http.StatusOK, Usage: usage}
 	}

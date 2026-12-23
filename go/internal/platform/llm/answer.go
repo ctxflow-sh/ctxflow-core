@@ -44,42 +44,6 @@ func checkAnswer(schema *jsonschema.Schema, text string) (json.RawMessage, bool)
 	return json.RawMessage(text), true
 }
 
-// The bounds of the search for an answer inside a text, so that a server cannot make it cost much.
-const (
-	maxWrappedText  = 256 << 10
-	maxObjectStarts = 100
-)
-
-// findAnswer returns the answer that a compatible server wrote with text or a code fence around it: the one object of
-// the text that matches the schema. None, or more than one, is no answer.
-func findAnswer(schema *jsonschema.Schema, text string) (json.RawMessage, bool) {
-	if len(text) > maxWrappedText {
-		return nil, false
-	}
-	var found json.RawMessage
-	starts := 0
-	for at := strings.IndexByte(text, '{'); at >= 0; at = strings.IndexByte(text, '{') {
-		if starts++; starts > maxObjectStarts {
-			return nil, false
-		}
-		text = text[at:]
-		var object json.RawMessage
-		if json.NewDecoder(strings.NewReader(text)).Decode(&object) != nil {
-			text = text[1:]
-			continue
-		}
-		// What is inside a whole object is part of it, not another answer.
-		text = text[len(object):]
-		if answer, ok := checkAnswer(schema, string(object)); ok {
-			if found != nil {
-				return nil, false
-			}
-			found = answer
-		}
-	}
-	return found, found != nil
-}
-
 // unfenced removes the Markdown code fence that a model without a structured format may put around its JSON.
 func unfenced(text string) string {
 	text = strings.TrimSpace(text)
