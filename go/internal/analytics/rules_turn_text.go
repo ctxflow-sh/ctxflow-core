@@ -55,6 +55,8 @@ type TextValue struct {
 	KeptBytes *int32 `json:"keptBytes,omitempty"`
 	// cleaned is true when Text was taken out of a longer stored value.
 	cleaned bool
+	// event is true when Text is the text of an event.
+	event bool
 }
 
 // ItemText is the text of a retrieved item, by rank.
@@ -415,7 +417,7 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 	}
 	r := f.row
 	at := wire.ISO(r.ReceivedAt)
-	base := TextValue{Key: &r.Key, Bytes: &r.Bytes, ReceivedAt: &at}
+	base := TextValue{Key: &r.Key, Bytes: &r.Bytes, ReceivedAt: &at, event: r.Location == "event"}
 	if text, ok := values[r.ID]; ok {
 		base.Text = &text
 		base.State = "stored"
@@ -503,11 +505,11 @@ func (s shownTexts) tool(f found) TextValue {
 	if s.original || v.Text == nil {
 		return v
 	}
-	text := toolText(*v.Text)
+	text := toolText(*v.Text, toolCut(v.State == stateTruncated, *v.Text))
 	if len(f.parts) > 0 {
 		texts := make([]string, len(f.parts))
 		for i, p := range f.parts {
-			texts[i] = toolText(s.values[p.row.ID])
+			texts[i] = toolText(s.values[p.row.ID], toolCut(p.row.Truncated, s.values[p.row.ID]))
 		}
 		text = strings.Join(texts, "\n\n")
 	}
@@ -542,7 +544,7 @@ func (s shownTexts) partMessages(f found) (messages []message, said bool) {
 	for _, p := range f.parts {
 		speaker := strings.ToLower(strings.TrimSpace(p.speakerName(s.values)))
 		value := s.values[p.row.ID]
-		parsed, ok := readMessageValue(p.row.Key, value, p.row.Truncated)
+		parsed, ok := readMessageValue(p.row.Key, value, p.row.Truncated, p.row.Location == "event")
 		said = said || speaker != "" || (ok && len(parsed.messages) > 0)
 		m := message{role: speaker}
 		switch {
@@ -580,7 +582,7 @@ func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
 	if v.Text == nil {
 		return v
 	}
-	text := readRole(*v.Key, *v.Text, v.State == stateTruncated, role)
+	text := readRole(*v.Key, *v.Text, v.State == stateTruncated, v.event, role)
 	if text == "" && v.State == "stored" {
 		v.State = stateNoText
 	}
@@ -647,7 +649,7 @@ func (r *reasoning) add(v TextValue) {
 	var parts []string
 	if semconv.NormalizeKey(*v.Key) == reasoningKey {
 		add(&parts, *v.Text)
-	} else if messages, ok := readMessageValue(*v.Key, *v.Text, v.State == stateTruncated); ok {
+	} else if messages, ok := readMessageValue(*v.Key, *v.Text, v.State == stateTruncated, v.event); ok {
 		parts = messages.thinking()
 	}
 	for _, part := range parts {

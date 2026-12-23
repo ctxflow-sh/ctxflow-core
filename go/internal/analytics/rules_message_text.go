@@ -3,6 +3,7 @@ package analytics
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -44,7 +45,7 @@ type messageValue struct {
 
 // readMessageValue is the messages of the value of an attribute; ok is false when it holds none. truncated says the value
 // was cut when it was stored.
-func readMessageValue(key, value string, truncated bool) (out messageValue, ok bool) {
+func readMessageValue(key, value string, truncated, event bool) (out messageValue, ok bool) {
 	named := messageKey(key)
 	if !looksJSON(value) {
 		return messageValue{}, false
@@ -57,10 +58,10 @@ func readMessageValue(key, value string, truncated bool) (out messageValue, ok b
 	envelope := isEnvelope(parsed)
 	// A tool call that is not valid in the documented format of its message: the value is not read. An envelope of a
 	// provider or a framework is read as it always was.
-	if !envelope && badCalls(parsed) {
+	if !envelope && badCalls(parsed, truncated) {
 		return messageValue{}, false
 	}
-	messages, ok := readDocument(parsed, !named && !envelope, formsOf(key))
+	messages, ok := readDocument(parsed, !named && !envelope, formsOf(key, event))
 	if ok {
 		out.messages = messages
 	}
@@ -135,12 +136,12 @@ func (v messageValue) thinking() []string {
 }
 
 // readRole is the text of a role in the value of an attribute: the value itself when it stays as it is.
-func readRole(key, value string, truncated bool, role func(messageValue) (string, bool)) string {
+func readRole(key, value string, truncated, event bool, role func(messageValue) (string, bool)) string {
 	// A text that was JSON-encoded as a string is the string.
 	if quoted, ok := quotedString(value, truncated); ok {
 		return quoted
 	}
-	if messages, ok := readMessageValue(key, value, truncated); ok {
+	if messages, ok := readMessageValue(key, value, truncated, event); ok {
 		if text, ok := role(messages); ok {
 			return text
 		}
@@ -380,18 +381,19 @@ func isTextBlock(part map[string]any) bool {
 }
 
 // keyForms are the forms that only some attributes have: the content blocks of Strands (an untyped list of `{text}`),
-// in the keys of its events, and the prompt object of the Vercel AI SDK, in its keys.
+// in the texts of its events, and the prompt object of the Vercel AI SDK, in its keys.
 type keyForms struct{ textBlocks, prompt bool }
 
-func formsOf(key string) keyForms {
+func formsOf(key string, event bool) keyForms {
 	return keyForms{
-		textBlocks: semconv.IsEventTextKey(semconv.TextInput, key) || semconv.IsEventTextKey(semconv.TextOutput, key),
+		textBlocks: event && (semconv.IsEventTextKey(semconv.TextInput, key) || semconv.IsEventTextKey(semconv.TextOutput, key)),
 		prompt:     slices.Contains([]string{"ai.prompt", "ai.prompt.messages"}, semconv.NormalizeKey(key)),
 	}
 }
 
-// badCalls is whether a value of documented messages has a message with a tool call that is not valid in its format.
-func badCalls(v any) bool {
+// badCalls is whether a value of documented messages has a message with a tool call that is not valid in its format. When
+// the value was cut, its last tool call is the one that was cut, and is not looked at.
+func badCalls(v any, cut bool) bool {
 	var items []any
 	switch v := v.(type) {
 	case []any:
@@ -399,12 +401,18 @@ func badCalls(v any) bool {
 	case map[string]any:
 		items = []any{v}
 	}
-	return slices.ContainsFunc(items, func(item any) bool {
+	for i, item := range items {
 		o, _ := item.(map[string]any)
 		if o["role"] == nil || typeRole(o) != "" {
-			return false
+			continue
 		}
-		_, bad := callLinesOf(o)
-		return bad
-	})
+		if calls, ok := o["tool_calls"].([]any); ok && cut && len(calls) > 0 && i == len(items)-1 {
+			o = maps.Clone(o)
+			o["tool_calls"] = calls[:len(calls)-1]
+		}
+		if _, bad := callLinesOf(o); bad {
+			return true
+		}
+	}
+	return false
 }

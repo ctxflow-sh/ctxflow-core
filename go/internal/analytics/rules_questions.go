@@ -3,6 +3,7 @@ package analytics
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
@@ -55,6 +56,8 @@ func pickQuestion(rows []questionRow) (question string, found bool) {
 	shown := shownTexts{values: map[int64]string{}, fetched: map[int64]bool{}}
 	for i, r := range rows {
 		texts[i] = r.textRow
+		// A string that reaches the limit read for it was cut by it.
+		texts[i].Truncated = r.Truncated || utf8.RuneCountInString(r.Value) >= questionReadChars
 		if r.Live {
 			shown.values[r.ID], shown.fetched[r.ID] = r.Value, true
 		}

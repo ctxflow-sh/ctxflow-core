@@ -1380,7 +1380,7 @@ JOIN LATERAL (
          (y.value IS NOT NULL AND y.received_at >= $2)::bool AS live,
          (y.expired_at IS NOT NULL OR (y.value IS NOT NULL AND y.received_at < $2))::bool AS expired,
          coalesce(CASE WHEN y.received_at >= $2 THEN
-           CASE WHEN y.value ~ '^\s*[\[{"]' THEN y.value ELSE left(y.value, $3::int) END END, '')::text AS value
+           CASE WHEN y.value ~ '^\s*[\[{]' THEN y.value ELSE left(y.value, $3::int) END END, '')::text AS value
   FROM span_text y
   WHERE y.tenant_id = $4 AND y.project_id = $5 AND y.environment_id = $6
     AND y.trace_id = w.trace_id AND y.received_at >= $7
@@ -1438,7 +1438,7 @@ type QuestionRowsRow struct {
 // For each of some traces, the input rows a question comes from among some of its spans (the turn span, or the turn's own
 // LLM spans): those of the latest copy of the span that starts first and has an input (a whole-text key, an indexed
 // message, an event text, or the omitted marker named by omitted_key), at most row_limit. Only the values are read, with
-// the start of a plain one and the whole of one that can be messages in JSON or a JSON string; a row that is not live has
+// the start of a plain one and the whole of one that can be messages in JSON; a row that is not live has
 // none. wanted is [{"trace_id", "span_ids"}].
 func (q *Queries) QuestionRows(ctx context.Context, arg QuestionRowsParams) ([]QuestionRowsRow, error) {
 	rows, err := q.db.Query(ctx, questionRows,

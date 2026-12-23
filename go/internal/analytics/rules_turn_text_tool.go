@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // The texts of tool calls: the lines an answer that only calls tools shows, and the input and result of a tool call as
@@ -113,9 +114,12 @@ func decodeStructured(raw string) (any, bool) {
 // toolText is the input or result of a tool call: a JSON-quoted string without its quotes, or the text of a result given as
 // text parts (a list, or one part; a part may be wrapped in a toolResult). Any other value (the arguments, a result with
 // other fields) as stored, and so is a result whose text is empty.
-func toolText(raw string) string {
+func toolText(raw string, cut bool) string {
 	v, ok := decodeStructured(raw)
 	if !ok {
+		if text, quoted := quotedString(raw, cut); quoted {
+			return text
+		}
 		return raw
 	}
 	var parts []any
@@ -185,4 +189,9 @@ func onlyToolKeys(m map[string]any, keys ...string) bool {
 		}
 	}
 	return true
+}
+
+// toolCut is whether the value of a tool text was cut: when it was stored, or by the size a chat shows (see chatToolRunes).
+func toolCut(stored bool, value string) bool {
+	return stored || utf8.RuneCountInString(value) > chatToolRunes
 }
