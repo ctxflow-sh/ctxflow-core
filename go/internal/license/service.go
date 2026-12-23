@@ -707,3 +707,49 @@ func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *
 		}
 	})
 }
+
+// defaultAccountServerURL is the public license server. It only builds the account link: calls to the license server
+// still need CTXFLOW_LICENSE_SERVER_URL.
+const defaultAccountServerURL = "https://license.ctxflow.sh"
+
+// accountBase is the base of the account links: the configured license server without its user info, else the
+// public one. A configured URL that does not parse gives the public one: the links reach the browser.
+func accountBase(configured string) string {
+	base, ok := withoutUserinfo(strings.TrimRight(strings.TrimSpace(configured), "/"))
+	if base == "" || !ok {
+		return defaultAccountServerURL
+	}
+	return base
+}
+
+// withoutUserinfo is raw without the user name and password of its URL, and false unless raw is an http or https URL
+// with a host and no fragment (a password with an unescaped '#' or '?', or a URL with no scheme, would otherwise
+// leave parts of the credentials in place). url.URL.Redacted keeps the user name, so it is not used.
+func withoutUserinfo(raw string) (string, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Opaque != "" || u.Fragment != "" {
+		return "", false
+	}
+	u.User = nil
+	return u.String(), true
+}
+
+// instanceOrigin is the origin (scheme and host) of the public URL of the app, and false unless it is an https URL with a host.
+func instanceOrigin(baseURL string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", false
+	}
+	return "https://" + u.Host, true
+}
+
+// orgBuyURL is the quick purchase page of the license server for one organization of an instance. It is empty when
+// the instance has no id or its public URL is not an https URL.
+func orgBuyURL(base, instanceID, orgID, instanceBaseURL string) string {
+	origin, ok := instanceOrigin(instanceBaseURL)
+	if instanceID == "" || orgID == "" || !ok {
+		return ""
+	}
+	q := url.Values{"instance_id": {instanceID}, "org_id": {orgID}, "instance_url": {origin}}
+	return accountBase(base) + "/account/buy/org?" + q.Encode()
+}

@@ -137,3 +137,37 @@ test("the activation link asks for confirmation and activates only after the adm
   );
   expect(after).toMatchObject({ state: "active", plan: "plan_a" });
 });
+
+test("an instance admin gets a Buy a license link to the buy page of the license server, and Manage plan to its account page once licensed", async ({
+  page,
+  context,
+  seed,
+}) => {
+  await seed.signIn(
+    context,
+    await seed.emptyTenant("e2e-license-buy"),
+    E2E_INSTANCE_ADMIN_EMAIL,
+  );
+  const serverUrl = process.env[E2E_ENV.licenseServerUrl];
+  if (serverUrl === undefined) throw new Error("the license server is not set");
+  const base = new URL(serverUrl).origin;
+
+  await page.goto("/license");
+  await expect(page.getByTestId("license-unlicensed")).toBeVisible();
+  const buy = page.getByTestId("license-buy");
+  await expect(buy).toHaveText("Buy a license");
+  await expect(page.getByTestId("license-manage")).toHaveCount(0);
+  await expect(buy).toHaveAttribute("href", `${base}/account/buy`);
+  await expect(buy).toHaveAttribute("target", "_blank");
+  await expect(buy).toHaveAttribute("rel", "noopener noreferrer");
+
+  await page.getByTestId("license-key").fill(await newLicense());
+  await page.getByTestId("license-activate").click();
+  await expect(page.getByTestId("license-active")).toBeVisible();
+  const manage = page.getByTestId("license-manage");
+  await expect(manage).toHaveText("Manage plan");
+  await expect(page.getByTestId("license-buy")).toHaveCount(0);
+  await expect(manage).toHaveAttribute("href", `${base}/account`);
+  await expect(manage).toHaveAttribute("target", "_blank");
+  await expect(manage).toHaveAttribute("rel", "noopener noreferrer");
+});

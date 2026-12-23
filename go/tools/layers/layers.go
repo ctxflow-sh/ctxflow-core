@@ -140,10 +140,12 @@ func relOf(pkgPath string) string {
 }
 
 type checker struct {
-	pass  *analysis.Pass
-	rel   string // path of the package inside the module
-	role  role
-	calls map[ast.Expr]*ast.CallExpr // callee expression -> call, to tell a call from a method value
+	pass *analysis.Pass
+	rel  string // path of the package inside the module
+	role role
+	// enterprise is true for a file under ee/LICENSE: *.ee.go or a package under an ee/ directory.
+	enterprise bool
+	calls      map[ast.Expr]*ast.CallExpr // callee expression -> call, to tell a call from a method value
 }
 
 func run(pass *analysis.Pass) (any, error) {
@@ -153,7 +155,7 @@ func run(pass *analysis.Pass) (any, error) {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		c := &checker{pass: pass, rel: rel, role: roleOf(name), calls: map[ast.Expr]*ast.CallExpr{}}
+		c := &checker{pass: pass, rel: rel, role: roleOf(name), enterprise: isEnterprise(rel, name), calls: map[ast.Expr]*ast.CallExpr{}}
 		c.checkGenerated(f)
 		c.checkLicense(f, name)
 		c.checkImports(f)
@@ -188,7 +190,7 @@ const enterpriseSPDX = "SPDX-License-Identifier: LicenseRef-ctxflow-SUL"
 // the content under any ee/ directory and the files whose name contains ".ee."; every such file must say so in its
 // header, and the header is not allowed anywhere else (that code would be under the Elastic License instead).
 func (c *checker) checkLicense(f *ast.File, filename string) {
-	enterprisePath := strings.Contains(path.Base(filename), ".ee.") || hasSegment(c.rel, "ee")
+	enterprisePath := c.enterprise
 	header := false
 	for _, g := range f.Comments {
 		if g.Pos() >= f.Package {
@@ -204,6 +206,12 @@ func (c *checker) checkLicense(f *ast.File, filename string) {
 	case header && !enterprisePath:
 		c.reportf(f.Package, "the enterprise header %q is only allowed in *.ee.go files or under an ee/ directory", enterpriseSPDX)
 	}
+}
+
+// isEnterprise is true for a file the root LICENSE puts under ee/LICENSE: its name contains ".ee." or its package is
+// under an ee/ directory.
+func isEnterprise(rel, filename string) bool {
+	return strings.Contains(path.Base(filename), ".ee.") || hasSegment(rel, "ee")
 }
 
 // hasSegment reports whether the slash-separated path p has seg as one of its elements.
@@ -310,7 +318,18 @@ func (c *checker) checkBody(f *ast.File) {
 		switch n := n.(type) {
 		case *ast.Ident:
 			if obj := info.Uses[n]; obj != nil {
+				if c.enterprise {
+					c.checkEnterpriseUse(n, obj)
+				}
 				c.checkUse(n, obj)
+			}
+		case *ast.FuncDecl:
+			if c.enterprise {
+				c.checkEnterpriseDecl(n)
+			}
+		case *ast.InterfaceType:
+			if c.enterprise {
+				c.checkEnterpriseInterface(n)
 			}
 		case *ast.CallExpr:
 			c.calls[ast.Unparen(n.Fun)] = n
@@ -611,6 +630,70 @@ func (c *checker) checkEmbed(st *ast.StructType) {
 		}
 		if named, ok := t.(*types.Named); ok && strings.HasPrefix(pkgPath(named.Obj()), jetPrefix) {
 			c.reportf(field.Pos(), "a struct may not embed the jet type %s: it can override Sql() and bypass the sealed statement", named.Obj().Name())
+		}
+	}
+}
+
+const (
+	jobsRel    = "internal/platform/jobs"
+	runsRel    = "internal/platform/runs"
+	licenseRel = "internal/license"
+	limitsRel  = "internal/limits"
+)
+
+// routeRegistrars are the identifiers of platform/api that mount a route or an operation.
+var routeRegistrars = setOf("Register", "RegisterWire", "Raw")
+
+// licenseAllowed is what enterprise code may use of the license package: the wrappers, the Gate they take and the
+// Feature type. A constant of the Feature type (a feature name) is allowed too. Everything else is the core's business.
+var licenseAllowed = setOf("FeatureRoute", "FeatureOperation", "Gate", "Feature", "TenantPrincipal")
+
+// entitlementMethods are the methods that read what an organization may use, on any receiver (an interface a module
+// declares for the license service included).
+var entitlementMethods = setOf("Entitlements", "HasFeature", "Limits")
+
+// checkEnterpriseUse reports what enterprise code may not do: paid code never decides its own license. It registers
+// routes only through the wrapper of the license package, registers no job directly, and uses nothing else of the
+// license package nor of limits.
+func (c *checker) checkEnterpriseUse(id *ast.Ident, obj types.Object) {
+	pkg, name := pkgPath(obj), obj.Name()
+	fn, isFunc := obj.(*types.Func)
+	switch {
+	case pkg == modPath(apiRel) && isFunc && routeRegistrars[name]:
+		c.reportf(id.Pos(), "enterprise code registers routes only through license.FeatureRoute or license.FeatureOperation, not api.%s", name)
+	case (pkg == modPath(jobsRel) || pkg == modPath(runsRel)) && isFunc && strings.HasPrefix(name, "Register"):
+		c.reportf(id.Pos(), "enterprise code does not register jobs directly (%s): no wrapper exists yet that checks the license first", name)
+	case pkg == modPath(licenseRel) && !licenseAllowed[name] && !isFeatureName(obj),
+		pkg == modPath(limitsRel),
+		isFunc && entitlementMethods[name] && fn.Signature().Recv() != nil:
+		c.reportf(id.Pos(), "enterprise code does not read entitlements (%s): the license check lives in the core, around the enterprise code", name)
+	}
+}
+
+// isFeatureName is true for a constant of the license.Feature type: the name of a paid feature.
+func isFeatureName(obj types.Object) bool {
+	if _, ok := obj.(*types.Const); !ok {
+		return false
+	}
+	named, ok := obj.Type().(*types.Named)
+	return ok && pkgPath(named.Obj()) == modPath(licenseRel) && named.Obj().Name() == "Feature"
+}
+
+// checkEnterpriseDecl reports the declaration of a method that reads entitlements (a forged reader): the use rule
+// sees what a file calls, not what it defines.
+func (c *checker) checkEnterpriseDecl(d *ast.FuncDecl) {
+	if d.Recv != nil && entitlementMethods[d.Name.Name] {
+		c.reportf(d.Name.Pos(), "enterprise code does not read entitlements (%s): the license check lives in the core, around the enterprise code", d.Name.Name)
+	}
+}
+
+// checkEnterpriseInterface reports a method that reads entitlements in an interface type (the same forged reader).
+func (c *checker) checkEnterpriseInterface(t *ast.InterfaceType) {
+	for _, m := range t.Methods.List {
+		for _, name := range m.Names {
+			if entitlementMethods[name.Name] {
+				c.reportf(name.Pos(), "enterprise code does not read entitlements (%s): the license check lives in the core, around the enterprise code", name.Name)
+			}
 		}
 	}
 }
