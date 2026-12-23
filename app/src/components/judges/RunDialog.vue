@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
-import ModelField from "@/components/judges/ModelField.vue";
+import ConnectionModelFields from "@/components/judges/ConnectionModelFields.vue";
 import SelectField from "@/components/views/SelectField.vue";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +25,7 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import { ApiError, errorMessage, errorStatus } from "@/lib/errors";
 import { evalsSettingsPath } from "@/lib/evals";
 import {
+  defaultModelOf,
   formatCount,
   isLive,
   providerAddress,
@@ -76,6 +77,10 @@ const onlyUnscored = ref(true);
 const limitText = ref("");
 const connectionId = ref("");
 const model = ref("");
+/** The judge whose default model was applied in this opening. */
+let appliedFor = "";
+/** The person chose or typed since the judge was chosen: no default replaces that. */
+let touched = false;
 /** The end of the window, fixed while the dialog is open so that the run takes what was estimated. */
 const anchor = ref(0);
 const failure = ref("");
@@ -215,6 +220,8 @@ watch(
     onlyUnscored.value = true;
     limitText.value = "";
     model.value = "";
+    appliedFor = "";
+    touched = false;
     failure.value = "";
     changes.value = [];
     unread.value = null;
@@ -229,17 +236,54 @@ watch(
   },
   { immediate: true },
 );
-// A name of one provider means nothing to another one.
-watch(connectionId, () => {
-  model.value = "";
-});
+/** A name of one provider means nothing to another one, so the model goes with its connection. */
+function choose(id: string, name = ""): void {
+  connectionId.value = id;
+  model.value = name;
+}
 watch(
   usable,
   () => {
-    if (connection.value === null)
-      connectionId.value = usable.value[0]?.id ?? "";
+    if (connection.value === null) choose(usable.value[0]?.id ?? "");
   },
   { immediate: true },
+);
+function chooseJudge(id: string): void {
+  judge.value = id;
+  touched = false;
+}
+function chooseConnection(id: string): void {
+  touched = true;
+  choose(id);
+}
+function writeModel(name: string): void {
+  if (name === model.value) return;
+  touched = true;
+  model.value = name;
+}
+/** A judge comes with its default model, once per choice of the judge and only from data that was just read. */
+watch(
+  [
+    chosen,
+    () => connections.data.value,
+    () => evaluators.isFetching.value || connections.isFetching.value,
+  ],
+  ([judgeNow, list, reading]) => {
+    if (!open.value || judgeNow === null || list === undefined || reading)
+      return;
+    if (judgeNow.id === appliedFor) return;
+    appliedFor = judgeNow.id;
+    if (touched) return;
+    const { use } = defaultModelOf(judgeNow, list);
+    if (use === null) model.value = "";
+    else choose(use.connectionId, use.model);
+  },
+  { immediate: true },
+);
+const defaultNote = computed(() =>
+  chosen.value === null || connections.data.value === undefined
+    ? ""
+    : defaultModelOf(chosen.value, connections.data.value).note,
 );
 
 const runs = useQuery(
@@ -392,12 +436,6 @@ function keepFocus(event: Event): void {
 const judgeOptions = computed(() =>
   judges.value.map((e) => ({ value: e.id, label: e.name })),
 );
-const connectionOptions = computed(() =>
-  usable.value.map((c) => ({
-    value: c.id,
-    label: `${c.name} (${MODEL_PROVIDER_LABELS[c.provider]})`,
-  })),
-);
 const settings = computed(() =>
   evalsSettingsPath(props.projectId, "model-connections"),
 );
@@ -429,11 +467,12 @@ const settings = computed(() =>
 
         <div class="grid min-w-0 gap-3 sm:grid-cols-2">
           <SelectField
-            v-model="judge"
+            :model-value="judge"
             :options="judgeOptions"
             label="Judge"
             testid="judge-run-evaluator"
             stacked
+            @update:model-value="chooseJudge($event ?? '')"
           />
           <SelectField
             v-model="days"
@@ -502,6 +541,14 @@ const settings = computed(() =>
           >
         </p>
 
+        <p
+          v-if="defaultNote"
+          role="status"
+          class="rounded-md border border-border p-3 text-sm [overflow-wrap:anywhere]"
+          data-testid="judge-run-default-unused"
+        >
+          {{ defaultNote }}
+        </p>
         <div
           v-if="connections.data.value !== undefined && usable.length === 0"
           class="rounded-md border border-border p-3 text-sm"
@@ -533,21 +580,14 @@ const settings = computed(() =>
           </p>
         </div>
         <div v-else class="grid min-w-0 gap-3 sm:grid-cols-2">
-          <SelectField
-            v-model="connectionId"
-            :options="connectionOptions"
-            label="Model connection"
-            testid="judge-run-connection"
-            stacked
-          />
-          <ModelField
-            v-if="connection !== null"
-            :key="connection.id"
-            v-model="model"
+          <ConnectionModelFields
+            :model-value="model"
             :project-id="projectId"
-            :connection-id="connection.id"
-            :base-url="connection.baseUrl"
-            :key-last4="connection.keyLast4"
+            :connections="usable"
+            :connection-id="connectionId"
+            testid="judge-run-connection"
+            @update:model-value="writeModel"
+            @choose="chooseConnection"
           />
         </div>
 

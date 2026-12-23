@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -50,6 +51,10 @@ type TextValue struct {
 	Key        *string `json:"key" nullable:"true"`
 	Bytes      *int32  `json:"bytes" nullable:"true"`
 	ReceivedAt *string `json:"receivedAt" nullable:"true" format:"date-time"`
+	// KeptBytes is the size of the stored value of a truncated text that Text was taken out of.
+	KeptBytes *int32 `json:"keptBytes,omitempty"`
+	// cleaned is true when Text was taken out of a longer stored value.
+	cleaned bool
 }
 
 // ItemText is the text of a retrieved item, by rank.
@@ -250,15 +255,24 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 type shownTexts struct {
 	values  map[int64]string
 	fetched map[int64]bool
+	// original keeps the texts of a turn as they are stored.
+	original bool
 }
 
 func (s shownTexts) text(f found) TextValue { return textView(f, s.values, s.fetched) }
 
 // question is the text of a question, read out of the messages that hold it.
-func (s shownTexts) question(f found) TextValue { return plainText(s.text(f), messageValue.question) }
+func (s shownTexts) question(f found) TextValue { return s.plain(f, messageValue.question) }
 
 // answer is the text of an answer, read out of the messages that hold it.
-func (s shownTexts) answer(f found) TextValue { return plainText(s.text(f), messageValue.answer) }
+func (s shownTexts) answer(f found) TextValue { return s.plain(f, messageValue.answer) }
+
+func (s shownTexts) plain(f found, role func(messageValue) (string, bool)) TextValue {
+	if s.original {
+		return s.text(f)
+	}
+	return plainText(s.text(f), role)
+}
 
 // plainText is the text of a role. Messages with no text for it are an empty one that says so.
 func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
@@ -269,6 +283,11 @@ func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
 	if text == "" && v.State == "stored" {
 		v.State = stateNoText
 	}
+	v.cleaned = text != *v.Text
+	if v.cleaned && v.State == stateTruncated {
+		kept := wire.Int32(len(*v.Text))
+		v.KeptBytes = &kept
+	}
 	v.Text = &text
 	return v
 }
@@ -278,14 +297,22 @@ func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
 func (s shownTexts) thinking(rows []*textRow) TextValue {
 	out := reasoning{value: TextValue{State: "not_received"}, seen: map[string]bool{}}
 	for _, r := range rows {
-		out.add(s.text(found{row: r}))
+		out.addFrom(s.text(found{row: r}))
 	}
 	if len(out.parts) == 0 {
 		return out.value
 	}
 	text := strings.Join(out.parts, "\n\n")
-	size := wire.Int32(len(text))
-	out.value.Text, out.value.Bytes = &text, &size
+	if s.original {
+		text = joinStored(out.sources)
+	}
+	out.value.cleaned = !s.original && out.extracted
+	out.value.Text = &text
+	// A truncated thinking keeps the size that was sent, and says how much of its value was kept.
+	if out.value.State != stateTruncated {
+		size := wire.Int32(len(text))
+		out.value.Bytes = &size
+	}
 	return out.value
 }
 
@@ -294,6 +321,19 @@ type reasoning struct {
 	value TextValue
 	parts []string
 	seen  map[string]bool
+	// sources is the stored values the parts come from, and extracted is true when one of them holds more than reasoning.
+	sources   []string
+	extracted bool
+}
+
+// addFrom is add, keeping the value of a text that held reasoning not met before.
+func (r *reasoning) addFrom(v TextValue) {
+	held := len(r.parts)
+	r.add(v)
+	if len(r.parts) > held {
+		r.sources = append(r.sources, *v.Text)
+		r.extracted = r.extracted || *v.Key != reasoningKey
+	}
 }
 
 func (r *reasoning) add(v TextValue) {
@@ -318,8 +358,20 @@ func (r *reasoning) add(v TextValue) {
 			r.value = v
 		}
 		if v.State == stateTruncated {
-			r.value.State = v.State
+			kept := wire.Int32(len(*v.Text))
+			r.value.State, r.value.Bytes, r.value.KeptBytes = v.State, v.Bytes, &kept
 		}
 		r.parts = append(r.parts, part)
 	}
+}
+
+// joinStored is several stored values as one: a JSON list when each of them is JSON, else one after the other.
+func joinStored(values []string) string {
+	if len(values) == 1 {
+		return values[0]
+	}
+	if list := "[" + strings.Join(values, ",") + "]"; json.Valid([]byte(list)) {
+		return list
+	}
+	return strings.Join(values, "\n\n")
 }

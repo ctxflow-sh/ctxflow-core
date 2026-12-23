@@ -68,8 +68,8 @@ type Reader interface {
 	TracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string) (map[string]List, error)
 	// AnswerScores is TracesScores with only the scores of the whole answer, none of a span or an item.
 	AnswerScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]List, error)
-	// AnswerValues is the current scores of the whole answers of these traces without their texts, in the order of the
-	// fields of the project.
+	// AnswerValues is the current scores of these traces without their texts, in the order of the fields of the
+	// project: those of the whole answers and those of their steps and items.
 	AnswerValues(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]AnswerValue, error)
 	// MatchingTraces is the ids of the traces that hold a score of the filter, among the given ones when among is not
 	// nil. It reads at most limit scores (0: all); complete is false when there are more, and then no ids are given.
@@ -78,11 +78,15 @@ type Reader interface {
 	CheckFilter(ctx context.Context, tx db.TenantTx, env db.Environment, f Filter) error
 }
 
-// AnswerValue is one current score of a whole answer, as the figures of a conversation count it.
+// AnswerValue is one current score of a trace, as the figures of a conversation count it.
 type AnswerValue struct {
 	TraceID, FieldID, Field, ValueType, Source string
 	// Value is from 0 to 1 (like is 1); nil for a text.
 	Value *float64
+	// Judge is the evaluator of a judge score; empty for any other.
+	Judge string
+	// OfStep is true for the score of a step or an item inside the answer, not of the whole answer.
+	OfStep bool
 }
 
 // TraceTurn is what a list of scores says of the trace of a score.

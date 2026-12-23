@@ -10,8 +10,9 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
-// ReadTurnText is the text of one turn; NOT_FOUND when the environment has no such turn.
-func (s *Service) ReadTurnText(ctx context.Context, c tenant.Context, environmentID, turnRef string) (out TurnText, err error) {
+// ReadTurnText is the text of one turn; NOT_FOUND when the environment has no such turn. With original, the question,
+// the answer and the thinking are the stored values.
+func (s *Service) ReadTurnText(ctx context.Context, c tenant.Context, environmentID, turnRef string, original bool) (out TurnText, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		view, err := loadTurn(ctx, tx, env, turnRef)
 		if err != nil {
@@ -20,7 +21,7 @@ func (s *Service) ReadTurnText(ctx context.Context, c tenant.Context, environmen
 		if view == nil {
 			return apierr.New(apierr.NotFound, "Turn not found")
 		}
-		text, ok, err := readTurnText(ctx, tx, env, *view)
+		text, ok, err := readTurnTextAs(ctx, tx, env, *view, original)
 		if err != nil {
 			return err
 		}
@@ -105,7 +106,13 @@ func readCalls(views []TurnView) []*DetailSpan {
 	return out
 }
 
+// readTurnText is the text of a turn as it is shown and judged.
 func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView) (TurnText, bool, error) {
+	return readTurnTextAs(ctx, tx, env, view, false)
+}
+
+// readTurnTextAs is readTurnText; with original, the question, the answer and the thinking are as they are stored.
+func readTurnTextAs(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, original bool) (TurnText, bool, error) {
 	items, err := loadItems(ctx, tx, env, readCalls([]TurnView{view}), maxItemsPerCall)
 	if err != nil {
 		return TurnText{}, false, err
@@ -126,7 +133,7 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	if err != nil {
 		return TurnText{}, false, err
 	}
-	show := shownTexts{values: values, fetched: fetched}
+	show := shownTexts{values: values, fetched: fetched, original: original}
 	out := TurnText{
 		StoreText: store, RetentionDays: days, Prompt: show.question(f.prompt), Answer: show.answer(f.answer),
 		Thinking: show.thinking(f.thinking), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,

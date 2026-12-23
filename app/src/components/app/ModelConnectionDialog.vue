@@ -33,6 +33,7 @@ import {
   MODEL_PROVIDER_LABELS,
   MODEL_PROVIDERS,
   type ModelProvider,
+  isCompatible,
 } from "@/lib/model-connections";
 
 const props = defineProps<{
@@ -52,8 +53,8 @@ const create = useMutation(createLlmConnectionMutation());
 const update = useMutation(updateLlmConnectionMutation());
 const saving = computed(() => create.isPending.value || update.isPending.value);
 
-const compatible = computed(
-  () => (props.connection?.provider ?? provider.value) === "openai_compatible",
+const compatible = computed(() =>
+  isCompatible(props.connection?.provider ?? provider.value),
 );
 const incomplete = computed(() => {
   if (!compatible.value && apiKey.value.trim() === "") return true;
@@ -164,9 +165,23 @@ watch(open, (isOpen) => {
               spellcheck="false"
               class="font-mono"
               placeholder="https://models.example.com/v1"
+              aria-describedby="llm-connection-base-url-hint"
               data-testid="llm-connection-base-url"
               :disabled="saving"
             />
+            <p
+              id="llm-connection-base-url-hint"
+              class="text-[13px] text-muted-foreground"
+              data-testid="llm-connection-base-url-hint"
+            >
+              The address with its version path, such as
+              <span class="font-mono [overflow-wrap:anywhere]"
+                >https://models.example.com/v1</span
+              >.<template v-if="provider === 'anthropic_compatible'">
+                The Anthropic SDKs take it without
+                <span class="font-mono">/v1</span>; here it has it.</template
+              >
+            </p>
           </div>
         </template>
         <div class="flex flex-col gap-1.75">

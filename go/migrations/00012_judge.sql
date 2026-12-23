@@ -13,7 +13,8 @@
 
 -- An evaluator fills one score field. current_version_id is the prompt the project wrote; null means the prompt built in
 -- the server, which only the built-in evaluators have. config_id is null while the field of a built-in evaluator has not
--- been created yet.
+-- been created yet. default_connection_id and default_model are what a run is offered; the connection is null once it
+-- was deleted, and the judge then has no default.
 CREATE TABLE public.evaluator (
     id text NOT NULL,
     tenant_id text NOT NULL,
@@ -22,10 +23,13 @@ CREATE TABLE public.evaluator (
     config_id text,
     current_version_id text,
     archived_at timestamp with time zone,
+    default_connection_id text,
+    default_model text,
     CONSTRAINT evaluator_pkey PRIMARY KEY (id),
     CONSTRAINT evaluator_name_uq UNIQUE (tenant_id, project_id, name),
     CONSTRAINT evaluator_project_fk FOREIGN KEY (tenant_id, project_id) REFERENCES public.project(tenant_id, id) ON DELETE CASCADE,
-    CONSTRAINT evaluator_config_fk FOREIGN KEY (tenant_id, project_id, config_id) REFERENCES public.score_config(tenant_id, project_id, id) ON DELETE CASCADE
+    CONSTRAINT evaluator_config_fk FOREIGN KEY (tenant_id, project_id, config_id) REFERENCES public.score_config(tenant_id, project_id, id) ON DELETE CASCADE,
+    CONSTRAINT evaluator_default_connection_fk FOREIGN KEY (tenant_id, project_id, default_connection_id) REFERENCES public.llm_connection(tenant_id, project_id, id) ON DELETE SET NULL (default_connection_id)
 );
 
 -- One text of a prompt, never changed. created_by is null for a text built in the server.
@@ -217,6 +221,21 @@ END
 $$;
 REVOKE ALL ON FUNCTION public.ctxflow_erasure_finish(text, bigint) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.ctxflow_erasure_finish(text, bigint) TO ctxflow_app;
+
+-- The scores of the conversations of an erased user are deleted by the application, which reads the ledger to know them,
+-- and counted here in the pending request of the project of the transaction.
+CREATE FUNCTION public.ctxflow_erasure_add_scores(p_id text, p_scores bigint) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  UPDATE public.end_user_erasure x
+    SET counts = x.counts || jsonb_build_object('scores', coalesce((x.counts ->> 'scores')::bigint, 0) + p_scores)
+    WHERE x.id = p_id AND x.status = 'pending'
+      AND x.tenant_id = nullif(current_setting('app.tenant_id', true), '')
+      AND x.project_id = nullif(current_setting('app.project_id', true), '');
+$$;
+REVOKE ALL ON FUNCTION public.ctxflow_erasure_add_scores(text, bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ctxflow_erasure_add_scores(text, bigint) TO ctxflow_app;
 
 CREATE OR REPLACE FUNCTION public.ctxflow_erasure_step(p_id text, p_batch integer) RETURNS TABLE(rows_done bigint, complete boolean, environment_ids text[])
     LANGUAGE plpgsql SECURITY DEFINER

@@ -8,7 +8,7 @@ VALUES (@id, @tenant_id, @project_id, @name, sqlc.narg('config_id'))
 ON CONFLICT (tenant_id, project_id, name) DO NOTHING;
 
 -- name: ListEvaluators :many
-SELECT e.id, e.name, e.config_id, c.value_type, c.name AS field_name, c.description AS field_description,
+SELECT e.id, e.name, e.config_id, e.default_connection_id, e.default_model, c.value_type, c.name AS field_name, c.description AS field_description,
        c.archived_at AS field_archived_at, v.id AS version_id, v.version, v.instructions, v.created_by AS version_created_by,
        v.created_at AS version_created_at
 FROM evaluator e
@@ -30,6 +30,10 @@ RETURNING *;
 
 -- name: SetEvaluatorVersion :exec
 UPDATE evaluator SET current_version_id = sqlc.narg('version_id')
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
+
+-- name: SetEvaluatorModel :exec
+UPDATE evaluator SET default_connection_id = sqlc.narg('connection_id'), default_model = sqlc.narg('model')
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
 
 -- name: SetEvaluatorField :exec

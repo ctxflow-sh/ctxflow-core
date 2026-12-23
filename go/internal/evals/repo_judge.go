@@ -114,6 +114,24 @@ func useVersion(ctx context.Context, tx db.TenantTx, e Evaluator, versionID *str
 	}), "set version")
 }
 
+// requireConnection is NOT_FOUND when the project has no such model connection.
+func requireConnection(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) error {
+	exists, err := judgeQueries(tx).ConnectionExists(ctx, ConnectionExistsParams{TenantID: tenantID, ProjectID: projectID, ID: id})
+	if err != nil {
+		return db.Wrap(err, "find connection")
+	}
+	if !exists {
+		return apierr.NewNotFound(connectionNotFoundMessage)
+	}
+	return nil
+}
+
+func setDefaultModel(ctx context.Context, tx db.TenantTx, e Evaluator, d DefaultModel) error {
+	return db.Wrap(judgeQueries(tx).SetEvaluatorModel(ctx, SetEvaluatorModelParams{
+		TenantID: e.TenantID, ProjectID: e.ProjectID, ID: e.ID, ConnectionID: d.ConnectionID, Model: d.Model,
+	}), "set default model")
+}
+
 func versions(ctx context.Context, tx db.TenantTx, p ListVersionsParams) ([]EvaluatorVersion, error) {
 	rows, err := judgeQueries(tx).ListVersions(ctx, p)
 	return rows, db.Wrap(err, "list versions")
@@ -154,6 +172,16 @@ func countTurns(ctx context.Context, tx db.TenantTx, env db.Environment, f RunFi
 // failUnansweredRun gives the timeouts of a run that ends with no turn answered the reason that fails it.
 func failUnansweredRun(ctx context.Context, tx db.TenantTx, runID string) error {
 	return db.Wrap(judgeQueries(tx).FailUnanswered(ctx, runID), "fail unanswered run")
+}
+
+// holdConnection is requireConnection for a row that will point at the connection: it cannot be deleted until the
+// transaction ends.
+func holdConnection(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) error {
+	_, err := judgeQueries(tx).ShareConnectionURL(ctx, ShareConnectionURLParams{TenantID: tenantID, ProjectID: projectID, ID: id})
+	if errors.Is(err, db.ErrNoRows) {
+		return apierr.NewNotFound(connectionNotFoundMessage)
+	}
+	return db.Wrap(err, "hold connection")
 }
 
 // lockedBaseURL is the address of a connection, which cannot change until the transaction ends.

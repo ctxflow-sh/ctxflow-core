@@ -62,13 +62,13 @@ function figure(field: Field, s: Source): string {
 <template>
   <section aria-labelledby="scores-summary" data-testid="scores-summary">
     <h2 id="scores-summary" class="text-[15px] font-semibold">All answers</h2>
-    <p
-      class="mb-2 text-[13px] text-muted-foreground"
-      data-testid="scores-answered"
-    >
+    <p class="text-[13px] text-muted-foreground" data-testid="scores-answered">
       {{ scored }} of {{ plural(total, "answer has", "answers have") }} a score.
       Each kind of author has its own average.
     </p>
+    <div class="mb-2 text-[13px] text-muted-foreground">
+      <slot />
+    </div>
     <Table :class="CARD_TABLE" aria-labelledby="scores-summary">
       <TableHeader :class="CARD_HEAD">
         <TableRow>

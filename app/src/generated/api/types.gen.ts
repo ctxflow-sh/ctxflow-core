@@ -295,7 +295,9 @@ export type AnalyticsChatChunk = {
 
 export type AnalyticsChatText = {
     bytes: number | null;
+    cleaned: boolean;
     cut: boolean;
+    keptBytes?: number;
     key: string | null;
     receivedAt: string | null;
     state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text';
@@ -394,6 +396,7 @@ export type AnalyticsConversationScoreSource = {
     answers: number;
     average: number | null;
     dislikes: number;
+    judges: number;
     likes: number;
     scores: number;
     source: 'api' | 'judge' | 'human' | 'end_user';
@@ -408,6 +411,8 @@ export type AnalyticsConversationScoresBody = {
     principalRef: string | null;
     scoredCount: number;
     startedAt: string | null;
+    stepScoreCount: number;
+    stepScoreTurnRef: string | null;
     title: string | null;
     turnCount: number;
 };
@@ -1824,6 +1829,7 @@ export type AnalyticsStoppedSignalItem = {
 
 export type AnalyticsTextValue = {
     bytes: number | null;
+    keptBytes?: number;
     key: string | null;
     receivedAt: string | null;
     state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text';
@@ -2475,6 +2481,11 @@ export type EvalsConversationFilterBody = {
     user?: string;
 };
 
+export type EvalsDefaultModelBody = {
+    connectionId: string;
+    model: string;
+};
+
 export type EvalsEstimateBody = {
     examined: number;
     inputTokens: number;
@@ -2492,6 +2503,8 @@ export type EvalsEstimateRequestBody = {
 
 export type EvalsEvaluatorBody = {
     builtIn: boolean;
+    defaultConnectionId: string | null;
+    defaultModel: string | null;
     field: string;
     fieldArchived: boolean;
     fieldId: string | null;
@@ -3091,7 +3104,7 @@ export type LlmconnectionsConnectionBody = {
     keyState: 'set' | 'none' | 'needs_new_key';
     lastUsedAt: string | null;
     name: string;
-    provider: 'openai' | 'anthropic' | 'openai_compatible';
+    provider: 'openai' | 'anthropic' | 'openai_compatible' | 'anthropic_compatible';
 };
 
 export type LlmconnectionsConnectionPatchBody = {
@@ -3113,7 +3126,7 @@ export type LlmconnectionsModelsBody = {
 export type LlmconnectionsNewConnectionBody = {
     baseUrl?: string;
     name: string;
-    provider: 'openai' | 'anthropic' | 'openai_compatible';
+    provider: 'openai' | 'anthropic' | 'openai_compatible' | 'anthropic_compatible';
 };
 
 export type LlmconnectionsTestBody = {
@@ -3787,7 +3800,7 @@ export type LlmconnectionsNewConnectionBodyWritable = {
     apiKey?: string;
     baseUrl?: string;
     name: string;
-    provider: 'openai' | 'anthropic' | 'openai_compatible';
+    provider: 'openai' | 'anthropic' | 'openai_compatible' | 'anthropic_compatible';
 };
 
 export type GetAccountDeleteImpactData = {
@@ -6339,7 +6352,9 @@ export type GetTurnTextData = {
         environmentId: string;
         turnRef: string;
     };
-    query?: never;
+    query?: {
+        original?: boolean;
+    };
     url: '/environments/{environmentId}/turns/{turnRef}/text';
 };
 
@@ -8570,6 +8585,34 @@ export type UpdateEvaluatorResponses = {
 };
 
 export type UpdateEvaluatorResponse = UpdateEvaluatorResponses[keyof UpdateEvaluatorResponses];
+
+export type SetEvaluatorDefaultModelData = {
+    body: EvalsDefaultModelBody;
+    path: {
+        projectId: string;
+        evaluatorId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators/{evaluatorId}/default-model';
+};
+
+export type SetEvaluatorDefaultModelErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type SetEvaluatorDefaultModelError = SetEvaluatorDefaultModelErrors[keyof SetEvaluatorDefaultModelErrors];
+
+export type SetEvaluatorDefaultModelResponses = {
+    200: EvalsEvaluatorBody;
+};
+
+export type SetEvaluatorDefaultModelResponse = SetEvaluatorDefaultModelResponses[keyof SetEvaluatorDefaultModelResponses];
 
 export type ListEvaluatorVersionsData = {
     body?: never;

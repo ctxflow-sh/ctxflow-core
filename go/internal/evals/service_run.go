@@ -416,12 +416,17 @@ type Expected struct {
 	BaseURL *string
 }
 
+// validModel reports whether a trimmed text can be the name of a model.
+func validModel(model string) bool {
+	return model != "" && len(model) <= maxModelLength && storable(model)
+}
+
 // Launch fixes the turns of the filter and queues their judging with the prompt in use.
 func (j *Judge) Launch(ctx context.Context, c tenant.Context, projectID, environmentID string, n NewRun) (Run, error) {
 	model := strings.TrimSpace(n.Model)
 	var issues issueSet
-	if model == "" || len(model) > maxModelLength || !storable(model) {
-		issues.add("expected a model name of 1 to 200 characters", "model")
+	if !validModel(model) {
+		issues.add(modelNameMessage, "model")
 	}
 	if err := issues.err(); err != nil {
 		return Run{}, err
@@ -489,16 +494,7 @@ func canRun(ctx context.Context, tx db.TenantTx, env db.Environment, connectionI
 	if !stores {
 		return apierr.NewConflict(noStoredTextMessage)
 	}
-	exists, err := judgeQueries(tx).ConnectionExists(ctx, ConnectionExistsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, ID: connectionID,
-	})
-	if err != nil {
-		return fmt.Errorf("find connection: %w", err)
-	}
-	if !exists {
-		return apierr.NewNotFound(connectionNotFoundMessage)
-	}
-	return nil
+	return requireConnection(ctx, tx, env.TenantID, env.ProjectID, connectionID)
 }
 
 // create writes a run and its turns.

@@ -202,7 +202,9 @@ export const zAnalyticsChainFreshness = z.object({
 
 export const zAnalyticsChatText = z.object({
     bytes: z.int().nullable(),
+    cleaned: z.boolean(),
     cut: z.boolean(),
+    keptBytes: z.int().optional(),
     key: z.string().nullable(),
     receivedAt: z.iso.datetime().nullable(),
     state: z.enum([
@@ -252,6 +254,7 @@ export const zAnalyticsConversationScoreSource = z.object({
     answers: z.int(),
     average: z.number().nullable(),
     dislikes: z.int(),
+    judges: z.int(),
     likes: z.int(),
     scores: z.int(),
     source: z.enum([
@@ -1640,6 +1643,7 @@ export const zAnalyticsStoppedSignalItem = z.object({
 
 export const zAnalyticsTextValue = z.object({
     bytes: z.int().nullable(),
+    keptBytes: z.int().optional(),
     key: z.string().nullable(),
     receivedAt: z.iso.datetime().nullable(),
     state: z.enum([
@@ -2511,6 +2515,11 @@ export const zEvalsConversationFilterBody = z.object({
     user: z.string().max(256).optional()
 });
 
+export const zEvalsDefaultModelBody = z.object({
+    connectionId: z.string(),
+    model: z.string().max(200)
+});
+
 export const zEvalsFieldBody = z.object({
     annotatable: z.boolean(),
     appliesTo: z.enum(['answer', 'conversation']),
@@ -2639,6 +2648,8 @@ export const zEvalsPromptVersionBody = z.object({
 
 export const zEvalsEvaluatorBody = z.object({
     builtIn: z.boolean(),
+    defaultConnectionId: z.string().nullable(),
+    defaultModel: z.string().nullable(),
     field: z.string(),
     fieldArchived: z.boolean(),
     fieldId: z.string().nullable(),
@@ -3263,7 +3274,8 @@ export const zLlmconnectionsConnectionBody = z.object({
     provider: z.enum([
         'openai',
         'anthropic',
-        'openai_compatible'
+        'openai_compatible',
+        'anthropic_compatible'
     ])
 });
 
@@ -3297,7 +3309,8 @@ export const zLlmconnectionsNewConnectionBody = z.object({
     provider: z.enum([
         'openai',
         'anthropic',
-        'openai_compatible'
+        'openai_compatible',
+        'anthropic_compatible'
     ])
 });
 
@@ -3801,6 +3814,8 @@ export const zAnalyticsConversationScoresBody = z.object({
     principalRef: z.string().nullable(),
     scoredCount: z.int(),
     startedAt: z.iso.datetime().nullable(),
+    stepScoreCount: z.int(),
+    stepScoreTurnRef: z.string().nullable(),
     title: z.string().nullable(),
     turnCount: z.int()
 });
@@ -4397,7 +4412,8 @@ export const zLlmconnectionsNewConnectionBodyWritable = z.object({
     provider: z.enum([
         'openai',
         'anthropic',
-        'openai_compatible'
+        'openai_compatible',
+        'anthropic_compatible'
     ])
 });
 
@@ -5226,6 +5242,10 @@ export const zGetTurnTextPath = z.object({
     turnRef: z.string().min(1).max(128)
 });
 
+export const zGetTurnTextQuery = z.object({
+    original: z.boolean().optional()
+});
+
 export const zGetTurnTextResponse = zAnalyticsTurnText;
 
 export const zGetHealthResponse = zInstanceHealthBody;
@@ -5850,6 +5870,15 @@ export const zUpdateEvaluatorPath = z.object({
 });
 
 export const zUpdateEvaluatorResponse = zEvalsEvaluatorBody;
+
+export const zSetEvaluatorDefaultModelBody = zEvalsDefaultModelBody;
+
+export const zSetEvaluatorDefaultModelPath = z.object({
+    projectId: z.string().min(1),
+    evaluatorId: z.string().min(1)
+});
+
+export const zSetEvaluatorDefaultModelResponse = zEvalsEvaluatorBody;
 
 export const zListEvaluatorVersionsPath = z.object({
     projectId: z.string().min(1),

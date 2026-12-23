@@ -114,8 +114,9 @@ const STOPS: Record<
   },
   model_not_found: {
     tab: "model-connections",
-    reason: "The provider has no model with this name",
-    action: "Check the model name and run again.",
+    reason: "The provider did not find the model or the address",
+    action:
+      "Check the model name. For a compatible server, check also that the base URL of the connection has its version path, such as /v1. Then run again.",
   },
   address_refused: {
     tab: "model-connections",
@@ -251,4 +252,30 @@ export function promptName(
 /** Whole numbers with thousands separators. */
 export function formatCount(n: number): string {
   return n.toLocaleString("en-US");
+}
+
+/**
+ * The default model of a judge: what a run is offered (`use`), or why the one that was set cannot be used (`note`).
+ */
+export function defaultModelOf(
+  judge: Pick<EvalsEvaluatorBody, "defaultConnectionId" | "defaultModel">,
+  connections: readonly Pick<
+    LlmconnectionsConnectionBody,
+    "id" | "name" | "keyState"
+  >[],
+): { use: { connectionId: string; model: string } | null; note: string } {
+  const model = judge.defaultModel;
+  if (model === null) return { use: null, note: "" };
+  const unused = `The default model of this judge (${model}) is not used:`;
+  const connection = connections.find(
+    (c) => c.id === judge.defaultConnectionId,
+  );
+  if (connection === undefined)
+    return { use: null, note: `${unused} its connection was deleted.` };
+  if (connection.keyState === "needs_new_key")
+    return {
+      use: null,
+      note: `${unused} the key of its connection "${connection.name}" has to be replaced.`,
+    };
+  return { use: { connectionId: connection.id, model }, note: "" };
 }

@@ -3,10 +3,16 @@ import { computed, ref, toValue, type MaybeRefOrGetter } from "vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { getTurnTextOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
-/** The whole texts of a turn, read only when the person asks for one the chat cut. */
-export function useWholeText(turnRef: MaybeRefOrGetter<string>) {
+/**
+ * The whole texts of a turn, read only when the person asks for one the chat cut. With `original`, the texts as
+ * they are stored, read at once.
+ */
+export function useWholeText(
+  turnRef: MaybeRefOrGetter<string>,
+  original = false,
+) {
   const view = useEnvironmentView();
-  const asked = ref(false);
+  const asked = ref(original);
   const query = useQuery(
     computed(() => ({
       ...getTurnTextOptions({
@@ -14,6 +20,7 @@ export function useWholeText(turnRef: MaybeRefOrGetter<string>) {
           environmentId: view.environmentId,
           turnRef: toValue(turnRef),
         },
+        ...(original && { query: { original } }),
       }),
       enabled: asked.value,
     })),

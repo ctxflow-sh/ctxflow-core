@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * What stands beside a chat: the annotation of the selected answer and, below it, of the whole conversation;
- * or, in their place, the chunk or tool call that was opened. The forms stay mounted while something is
+ * or, in their place, the chunk, tool call or stored text that was opened. The forms stay mounted while something is
  * open, so what was typed is there on the way back.
  */
 import { computed } from "vue";
@@ -19,7 +19,7 @@ const props = defineProps<{
   conversationRef: string | null;
   storeText: boolean;
   retentionDays: number;
-  /** `chunk-<i>` or `tool-<i>` of the selected answer; null shows the annotation. */
+  /** `chunk-<i>`, `tool-<i>` or `original-<text>` of the selected answer; null shows the annotation. */
   opened: string | null;
   /** The person's role can annotate. */
   annotate: boolean;

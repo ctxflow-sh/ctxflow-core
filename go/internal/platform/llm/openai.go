@@ -49,12 +49,17 @@ type chatResponse struct {
 	} `json:"usage"`
 }
 
-// openAIBody is the request body of a question. A compatible server may ignore the response format or refuse it, so its
+// withSchema is the prompt of a compatible server: such a server may ignore the response format or refuse it, so the
 // prompt also asks for the schema.
+func withSchema(req Request) string {
+	return fmt.Sprintf("%s\n\nAnswer with one JSON object that matches this JSON Schema, and nothing else:\n%s", req.Prompt, req.Schema)
+}
+
+// openAIBody is the request body of a question.
 func openAIBody(provider Provider, req Request) chatRequest {
 	prompt := req.Prompt
 	if provider == OpenAICompatible {
-		prompt = fmt.Sprintf("%s\n\nAnswer with one JSON object that matches this JSON Schema, and nothing else:\n%s", prompt, req.Schema)
+		prompt = withSchema(req)
 	}
 	body := chatRequest{
 		Model:    req.Model,
@@ -83,7 +88,9 @@ func RequestSize(req Request) (int, error) {
 
 // askOpenAI returns the text of the answer. A refused response format is left out on a second request.
 func (c *Client) askOpenAI(ctx context.Context, req Request) (string, Usage, error) {
-	answer, spent, err := c.chatWithFallback(ctx, openAIBody(c.provider, req))
+	body := openAIBody(c.provider, req)
+	answer, spent, err := ask[chatResponse](ctx, c, "/chat/completions", &body, c.provider == OpenAICompatible,
+		func() { body.ResponseFormat = nil })
 	if err != nil {
 		return "", Usage{}, err
 	}
@@ -97,32 +104,33 @@ func (c *Client) askOpenAI(ctx context.Context, req Request) (string, Usage, err
 	return answer.Choices[0].Message.Content, usage, nil
 }
 
-// chatWithFallback sends body, and once more without the response format when a compatible server refuses the format.
-// It returns what the refused request had cost, which an error of the second one already counts.
-func (c *Client) chatWithFallback(ctx context.Context, body chatRequest) (chatResponse, Usage, error) {
-	answer, err := c.chat(ctx, body)
+// ask posts a question to path. When the server may refuse the response format and does, the format is dropped from
+// body, a pointer, and the question is sent once more. It returns what the refused request had cost, which an error of
+// the second one already counts.
+func ask[A any](ctx context.Context, c *Client, path string, body any, mayRefuse bool, dropFormat func()) (A, Usage, error) {
+	answer, err := post[A](ctx, c, path, body)
 	refused, ok := errors.AsType[*Error](err)
-	if c.provider != OpenAICompatible || !ok || !refused.aboutFormat {
+	if !mayRefuse || !ok || !refused.aboutFormat {
 		return answer, Usage{}, err
 	}
-	body.ResponseFormat = nil
-	answer, err = c.chat(ctx, body)
+	dropFormat()
+	answer, err = post[A](ctx, c, path, body)
 	if failed, ok := errors.AsType[*Error](err); ok {
 		failed.Usage = refused.Usage.plus(failed.Usage)
 	}
 	return answer, refused.Usage, err
 }
 
-func (u Usage) plus(other Usage) Usage {
-	return Usage{InputTokens: u.InputTokens + other.InputTokens, OutputTokens: u.OutputTokens + other.OutputTokens}
-}
-
-func (c *Client) chat(ctx context.Context, body chatRequest) (chatResponse, error) {
-	var answer chatResponse
+func post[A any](ctx context.Context, c *Client, path string, body any) (A, error) {
+	var answer A
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return answer, &Error{Kind: ErrRejected}
 	}
-	err = c.send(ctx, http.MethodPost, "/chat/completions", raw, &answer)
+	err = c.send(ctx, http.MethodPost, path, raw, &answer)
 	return answer, err
+}
+
+func (u Usage) plus(other Usage) Usage {
+	return Usage{InputTokens: u.InputTokens + other.InputTokens, OutputTokens: u.OutputTokens + other.OutputTokens}
 }

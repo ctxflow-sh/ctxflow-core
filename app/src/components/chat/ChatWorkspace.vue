@@ -310,7 +310,10 @@ watch(
     if (shownStart || start === undefined) return;
     shownStart = true;
     await nextTick();
-    turnElement(start.traceId)?.scrollIntoView({ block: "start" });
+    // By its turn: two turns can share a trace.
+    root.value
+      ?.querySelector(`[data-turn="${CSS.escape(start.turnRef)}"]`)
+      ?.scrollIntoView({ block: "start" });
   },
   { immediate: true },
 );

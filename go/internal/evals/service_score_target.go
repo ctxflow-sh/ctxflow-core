@@ -38,8 +38,8 @@ func (s *Service) AnswerScores(ctx context.Context, tx db.TenantTx, env db.Envir
 	return tracesScores(ctx, tx, env, traceIDs, nil, true)
 }
 
-// AnswerValues is the current scores of the whole answers of these traces without their texts. A trace with a pending
-// erasure has none.
+// AnswerValues is the current scores of these traces without their texts, in the order of the fields. A trace with a
+// pending erasure has none.
 func (s *Service) AnswerValues(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]scoring.AnswerValue, error) {
 	visibleIDs, err := unhidden(ctx, tx, env, traceIDs)
 	if err != nil || len(visibleIDs) == 0 {
@@ -67,19 +67,23 @@ func namedValues(rows []AnswerScoreValuesRow, fields []ScoreConfig) []scoring.An
 		for _, r := range byField[f.ID] {
 			out = append(out, scoring.AnswerValue{
 				TraceID: r.TraceID, FieldID: f.ID, Field: f.Name, ValueType: f.ValueType, Source: r.Source, Value: r.ValueNum,
+				Judge: r.Judge, OfStep: r.OfStep,
 			})
 		}
 	}
 	return out
 }
 
-// unhidden is the traces that no pending erasure hides.
+// unhidden is the traces that no pending erasure hides, each once: turns that share a trace name it again, and a
+// trace read twice would give its scores twice.
 func unhidden(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]string, error) {
 	hidden, err := hiddenTraces(ctx, tx, env, traceIDs)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(slices.Clone(traceIDs), func(id string) bool { return slices.Contains(hidden, id) }), nil
+	visible := slices.DeleteFunc(slices.Clone(traceIDs), func(id string) bool { return slices.Contains(hidden, id) })
+	slices.Sort(visible)
+	return slices.Compact(visible), nil
 }
 
 func tracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string,

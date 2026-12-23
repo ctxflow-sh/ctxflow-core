@@ -35,6 +35,8 @@ type ConversationScoreSource struct {
 	// Likes and Dislikes count the scores of a like field; both are 0 for any other.
 	Likes    int `json:"likes"`
 	Dislikes int `json:"dislikes"`
+	// Judges is the evaluators behind the scores of the judges; 0 for any other source.
+	Judges int `json:"judges"`
 }
 
 // ConversationScoreField is one field of the answers of a conversation. Kinds of author are never averaged together.
@@ -70,10 +72,14 @@ type ConversationScores struct {
 	StartedAt    *string   `json:"startedAt" nullable:"true" format:"date-time"`
 	TurnCount    int       `json:"turnCount"`
 	// ScoredCount is the answers with a current score.
-	ScoredCount int                      `json:"scoredCount"`
-	Fields      []ConversationScoreField `json:"fields" nullable:"false"`
-	Items       []ConversationAnswer     `json:"items" nullable:"false"`
-	NextCursor  *string                  `json:"nextCursor" nullable:"true" minLength:"1"`
+	ScoredCount int `json:"scoredCount"`
+	// StepScoreCount is the current scores of steps and items inside the answers, which no figure here counts.
+	StepScoreCount int `json:"stepScoreCount"`
+	// StepScoreTurnRef is the first answer with one of those; null when there is none.
+	StepScoreTurnRef *string                  `json:"stepScoreTurnRef" nullable:"true"`
+	Fields           []ConversationScoreField `json:"fields" nullable:"false"`
+	Items            []ConversationAnswer     `json:"items" nullable:"false"`
+	NextCursor       *string                  `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // sourceTally adds up the scores of one field and kind of author.
@@ -81,6 +87,7 @@ type sourceTally struct {
 	traces        map[string]bool
 	scores, likes int
 	total         float64
+	judges        map[string]bool
 	// byTrace is the sum and number of the values of each answer.
 	byTrace map[string][2]float64
 }
@@ -89,6 +96,19 @@ type sourceTally struct {
 type fieldTally struct {
 	field   ConversationScoreField
 	sources map[string]*sourceTally
+}
+
+// splitSteps is the values of the whole answers, and the number per trace of those of their steps and items.
+func splitSteps(values []scoring.AnswerValue) (answers []scoring.AnswerValue, steps map[string]int) {
+	steps = map[string]int{}
+	for _, v := range values {
+		if v.OfStep {
+			steps[v.TraceID]++
+		} else {
+			answers = append(answers, v)
+		}
+	}
+	return answers, steps
 }
 
 // answerFigures is the figures of each field, in the order the values come in, and the traces with a score.
@@ -118,11 +138,14 @@ func answerFigures(values []scoring.AnswerValue) (fields []ConversationScoreFiel
 func (f *fieldTally) add(v scoring.AnswerValue) {
 	t := f.sources[v.Source]
 	if t == nil {
-		t = &sourceTally{traces: map[string]bool{}, byTrace: map[string][2]float64{}}
+		t = &sourceTally{traces: map[string]bool{}, judges: map[string]bool{}, byTrace: map[string][2]float64{}}
 		f.sources[v.Source] = t
 	}
 	t.traces[v.TraceID] = true
 	t.scores++
+	if v.Judge != "" {
+		t.judges[v.Judge] = true
+	}
 	if v.Value == nil {
 		return
 	}
@@ -138,7 +161,7 @@ func (f *fieldTally) figures() ConversationScoreField {
 	out := f.field
 	out.Sources = []ConversationScoreSource{}
 	for source, t := range f.sources {
-		s := ConversationScoreSource{Source: source, Answers: len(t.traces), Scores: t.scores}
+		s := ConversationScoreSource{Source: source, Answers: len(t.traces), Scores: t.scores, Judges: len(t.judges)}
 		switch out.ValueType {
 		case "like":
 			s.Likes, s.Dislikes = t.likes, t.scores-t.likes

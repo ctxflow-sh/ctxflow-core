@@ -50,12 +50,19 @@ func (s *Service) scoresOfThread(ctx context.Context, tx db.TenantTx, env db.Env
 	if err != nil {
 		return ConversationScores{}, err
 	}
-	fields, scored := answerFigures(values)
+	answers, steps := splitSteps(values)
+	fields, scored := answerFigures(answers)
 	out := ConversationScores{
 		ConversationRef: thread.conversationRef, Title: thread.title, TurnCount: len(thread.turns), Fields: fields,
 		Items: []ConversationAnswer{},
 	}
+	for _, n := range steps {
+		out.StepScoreCount += n
+	}
 	for _, t := range thread.turns {
+		if out.StepScoreTurnRef == nil && steps[t.TraceID] > 0 {
+			out.StepScoreTurnRef = &t.Ref
+		}
 		if scored[t.TraceID] {
 			out.ScoredCount++
 		}
@@ -96,7 +103,7 @@ func (s *Service) answersAt(ctx context.Context, tx db.TenantTx, env db.Environm
 	for i, v := range views {
 		list := scores[v.TraceID]
 		out[i] = ConversationAnswer{
-			TurnRef: v.Ref, TraceID: v.TraceID, Seq: places[i] + 1, Question: questions[v.TraceID],
+			TurnRef: v.Ref, TraceID: v.TraceID, Seq: places[i] + 1, Question: questions[v.Ref],
 			Scores: list.Items, ScoresTruncated: list.Truncated,
 		}
 	}

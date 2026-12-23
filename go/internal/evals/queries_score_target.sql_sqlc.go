@@ -11,13 +11,15 @@ import (
 )
 
 const answerScoreValues = `-- name: AnswerScoreValues :many
-SELECT w.trace_id::text AS trace_id, sc.config_id, sc.source, sc.value_num
+SELECT w.trace_id::text AS trace_id, sc.config_id, sc.source, sc.value_num, sc.judge, sc.of_step
 FROM unnest($1::text[]) AS w(trace_id)
 CROSS JOIN LATERAL (
-    SELECT s.config_id, s.source, s.value_num
+    SELECT s.config_id, s.source, s.value_num,
+           (CASE WHEN s.source = 'judge' THEN s.author_key ELSE '' END)::text AS judge,
+           (s.span_id <> '' OR s.item_ref <> '')::boolean AS of_step
     FROM score s
     WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4
-      AND s.trace_id = w.trace_id AND s.span_id = '' AND s.item_ref = '' AND s.superseded_at IS NULL
+      AND s.trace_id = w.trace_id AND s.superseded_at IS NULL
       AND s.created_at >= $5
       AND NOT (s.source IN ('end_user', 'api') AND s.author_key = ANY ($6::text[]))
     OFFSET 0
@@ -38,10 +40,13 @@ type AnswerScoreValuesRow struct {
 	ConfigID string
 	Source   string
 	ValueNum *float64
+	Judge    string
+	OfStep   bool
 }
 
-// The current scores of the whole answer of each of some traces (score_current_uq narrows to them), without their
-// texts. The caller names and orders them by field, so the fields are not joined here.
+// The current scores of each of some traces (score_current_uq narrows to them), without their texts: those of the
+// whole answer and those of its steps and items (of_step). judge names the evaluator of a judge score. The caller
+// names and orders them by field, so the fields are not joined here.
 func (q *Queries) AnswerScoreValues(ctx context.Context, arg AnswerScoreValuesParams) ([]AnswerScoreValuesRow, error) {
 	rows, err := q.db.Query(ctx, answerScoreValues,
 		arg.TraceIds,
@@ -63,6 +68,8 @@ func (q *Queries) AnswerScoreValues(ctx context.Context, arg AnswerScoreValuesPa
 			&i.ConfigID,
 			&i.Source,
 			&i.ValueNum,
+			&i.Judge,
+			&i.OfStep,
 		); err != nil {
 			return nil, err
 		}

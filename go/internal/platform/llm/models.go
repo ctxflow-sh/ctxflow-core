@@ -115,7 +115,7 @@ func (l *modelList) add(data []json.RawMessage) bool {
 func (c *Client) modelsQuery(cursor string) string {
 	query := url.Values{}
 	after := "after"
-	if c.provider == Anthropic {
+	if c.provider.messagesAPI() {
 		query.Set("limit", strconv.Itoa(anthropicPageSize))
 		after = "after_id"
 	}

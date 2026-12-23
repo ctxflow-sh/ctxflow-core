@@ -1,8 +1,9 @@
 <script setup lang="ts">
-/** A chunk or a tool call of an answer, shown in the side panel in place of the annotation. */
+/** A chunk, a tool call or a stored text of an answer, shown in the side panel in place of the annotation. */
 import { computed, onMounted, ref } from "vue";
 import ChatLinks from "@/components/chat/ChatLinks.vue";
 import CutText from "@/components/chat/CutText.vue";
+import OpenedOriginal from "@/components/chat/OpenedOriginal.vue";
 import { Button } from "@/components/ui/button";
 import { useWholeText } from "@/composables/useWholeText";
 import { chunkLinks, toolLinks, type ChatLinkContext } from "@/lib/chat-links";
@@ -14,7 +15,7 @@ import type {
 
 const props = defineProps<{
   turn: AnalyticsChatTurn;
-  /** `chunk-<i>` or `tool-<i>`. */
+  /** `chunk-<i>`, `tool-<i>` or `original-<text>`. */
   what: string;
   storeText: boolean;
   retentionDays: number;
@@ -28,6 +29,11 @@ const index = computed(() =>
 );
 const chunk = computed(() =>
   props.what.startsWith("chunk-") ? props.turn.chunks[index.value] : undefined,
+);
+const original = computed(() =>
+  (["question", "answer", "thinking"] as const).find(
+    (name) => props.what === `original-${name}`,
+  ),
 );
 const tool = computed(() =>
   props.what.startsWith("tool-")
@@ -116,14 +122,21 @@ onMounted(() => {
       @click="$emit('back')"
       >Back to annotation</Button
     >
-    <template v-if="chunk && chunkText">
+    <OpenedOriginal
+      v-if="original"
+      :turn-ref="turn.turnRef"
+      :name="original"
+      :store-text="storeText"
+      :retention-days="retentionDays"
+    />
+    <template v-else-if="chunk && chunkText">
       <p class="text-xs text-muted-foreground">Retrieved chunk</p>
       <h2 class="text-sm font-semibold break-all">{{ chunk.sourceName }}</h2>
       <p class="text-sm break-words whitespace-pre-wrap">
         {{ shown(chunkText.value) }}
       </p>
       <p
-        v-if="truncatedNote(chunkText.value)"
+        v-if="!chunkText.cut && truncatedNote(chunkText.value)"
         class="text-xs text-muted-foreground"
       >
         {{ truncatedNote(chunkText.value) }}
@@ -154,7 +167,10 @@ onMounted(() => {
           class="max-h-72 overflow-auto rounded-md border border-border bg-background p-2.5 font-mono text-xs break-words whitespace-pre-wrap"
           tabindex="0"
           >{{ shown(p.value) }}</pre>
-        <p v-if="truncatedNote(p.value)" class="text-xs text-muted-foreground">
+        <p
+          v-if="!p.cut && truncatedNote(p.value)"
+          class="text-xs text-muted-foreground"
+        >
           {{ truncatedNote(p.value) }}
         </p>
         <CutText

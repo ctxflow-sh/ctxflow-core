@@ -47,7 +47,7 @@ func newestTraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	return out, nil
 }
 
-// readAnswerValues returns the current scores of the whole answers of the traces, without their texts.
+// readAnswerValues returns the current scores of the traces, without their texts.
 func readAnswerValues(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]AnswerScoreValuesRow, error) {
 	params := AnswerScoreValuesParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs,

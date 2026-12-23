@@ -10,13 +10,22 @@ export const MODEL_PROVIDERS: readonly ModelProvider[] = [
   "openai",
   "anthropic",
   "openai_compatible",
+  "anthropic_compatible",
 ];
 
 export const MODEL_PROVIDER_LABELS: Record<ModelProvider, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   openai_compatible: "OpenAI compatible",
+  anthropic_compatible: "Anthropic compatible",
 };
+
+/** A server that the person names: it has a base URL of its own and may ask for no key. */
+export function isCompatible(provider: ModelProvider): boolean {
+  return (
+    provider === "openai_compatible" || provider === "anthropic_compatible"
+  );
+}
 
 /** First part of the query key of the models that a connection lists. */
 export const CONNECTION_MODELS_KEY = "llm-connection-models";

@@ -17,6 +17,7 @@ import QueryState from "@/components/app/QueryState.vue";
 import ChatBar from "@/components/chat/ChatBar.vue";
 import AnswerScores from "@/components/scores/AnswerScores.vue";
 import ScoreSummaryTable from "@/components/scores/ScoreSummaryTable.vue";
+import StepScoresNote from "@/components/scores/StepScoresNote.vue";
 import WholeConversationScores from "@/components/scores/WholeConversationScores.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
@@ -29,6 +30,7 @@ import {
 } from "@/composables/useEnvironmentView";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { chatAbout } from "@/lib/chat-about";
+import { useJudgeNames } from "@/composables/useJudgeNames";
 import { useConversationScoreRows } from "@/composables/useConversationScoreRows";
 import { getConversationScoresInfiniteQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
 import { getConversationScores } from "@/generated/api/sdk.gen";
@@ -106,6 +108,13 @@ watch(
 const whole = useConversationScoreRows(
   { projectId: view.projectId, environmentId: view.environmentId },
   () => ("conversationRef" in props.source ? conversationRef.value : null),
+);
+const stepTo = computed(() => {
+  const turnRef = head.value?.stepScoreTurnRef;
+  return turnRef ? props.answerTo(turnRef) : null;
+});
+const judgeNames = useJudgeNames(view.projectId, () =>
+  (head.value?.fields ?? []).some((f) => f.sources.some((s) => s.judges > 1)),
 );
 const nothing = computed(
   () =>
@@ -185,7 +194,19 @@ const selection = computed(() => {
             class="mx-0"
             data-testid="conversation-scores-empty"
           >
-            <p class="font-medium text-foreground">No scores yet.</p>
+            <p class="font-medium text-foreground">
+              {{
+                stepTo === null
+                  ? "No scores yet."
+                  : "No scores of whole answers."
+              }}
+            </p>
+            <StepScoresNote
+              v-if="stepTo !== null"
+              class="mt-1"
+              :count="head.stepScoreCount"
+              :to="stepTo"
+            />
             <p v-if="can({ score: ['annotate'] })" class="mt-1">
               To add one, open the
               <RouterLink
@@ -208,11 +229,24 @@ const selection = computed(() => {
               :fields="head.fields"
               :scored="head.scoredCount"
               :total="head.turnCount"
+            >
+              <StepScoresNote
+                v-if="stepTo !== null"
+                :count="head.stepScoreCount"
+                :to="stepTo"
+              />
+            </ScoreSummaryTable>
+            <StepScoresNote
+              v-else-if="stepTo !== null"
+              class="text-[13px] text-muted-foreground"
+              :count="head.stepScoreCount"
+              :to="stepTo"
             />
             <AnswerScores
               :answers="answers"
               :fields="head.fields"
               :answer-to="answerTo"
+              :judge-names="judgeNames"
               :scored-only="scoredOnly"
               :more="query.hasNextPage.value"
               :busy="query.isFetchingNextPage.value"

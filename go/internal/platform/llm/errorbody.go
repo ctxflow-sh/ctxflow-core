@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -15,6 +16,11 @@ type errorBody struct {
 	Usage   struct {
 		PromptTokens     int `json:"prompt_tokens"`
 		CompletionTokens int `json:"completion_tokens"`
+		// The names of the Messages API.
+		InputTokens         int `json:"input_tokens"`
+		CacheCreationTokens int `json:"cache_creation_input_tokens"`
+		CacheReadTokens     int `json:"cache_read_input_tokens"`
+		OutputTokens        int `json:"output_tokens"`
 	} `json:"usage"`
 }
 
@@ -48,28 +54,57 @@ func (b errorBody) object() errorObject {
 func (b errorBody) code() any { return b.object().Code }
 
 func (b errorBody) usage() Usage {
-	return Usage{InputTokens: b.Usage.PromptTokens, OutputTokens: b.Usage.CompletionTokens}
+	u := b.Usage
+	return Usage{
+		InputTokens:  cmp.Or(u.PromptTokens, u.InputTokens+u.CacheCreationTokens+u.CacheReadTokens),
+		OutputTokens: cmp.Or(u.CompletionTokens, u.OutputTokens),
+	}
 }
 
 // formatWords are how an error names the structured response format.
-var formatWords = []string{"response_format", "response format", "json_schema", "json schema", "structured output", "grammar"}
+var formatWords = []string{"response_format", "response format", "json_schema", "json schema", "structured output", "output_config", "output_format", "grammar"}
+
+// unnamedExtra is how a validation refuses a field without saying which one.
+const unnamedExtra = "extra inputs are not permitted"
+
+type validationDetail struct {
+	Location []any  `json:"loc"`
+	Message  string `json:"msg"`
+}
+
+func (b errorBody) details() []validationDetail {
+	var details []validationDetail
+	if json.Unmarshal(b.Detail, &details) != nil {
+		return nil
+	}
+	return details
+}
+
+// refusesUnnamed reports whether the error refuses a field of the request and names none. The response format is the
+// one field of a question that a server may not know.
+func (b errorBody) refusesUnnamed() bool {
+	unnamed := func(t string) bool {
+		return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(t)), ".") == unnamedExtra
+	}
+	object := b.object()
+	if object.Param == "" && slices.ContainsFunc([]string{object.Message, text(b.Error), text(b.Message), text(b.Detail)}, unnamed) {
+		return true
+	}
+	return slices.ContainsFunc(b.details(), func(d validationDetail) bool {
+		return unnamed(d.Message) && !slices.ContainsFunc(d.Location, func(part any) bool { return part != "body" })
+	})
+}
 
 // aboutFormat reports whether the error is about the response format. It reads the messages and the place of the error,
 // never the echo of the request that a validation detail may hold.
 func (b errorBody) aboutFormat() bool {
 	object := b.object()
 	texts := []string{object.Message, object.Param, text(b.Error), text(b.Message), text(b.Detail)}
-	var details []struct {
-		Location []any  `json:"loc"`
-		Message  string `json:"msg"`
-	}
-	if json.Unmarshal(b.Detail, &details) == nil {
-		for _, d := range details {
-			texts = append(texts, d.Message)
-			for _, part := range d.Location {
-				if name, ok := part.(string); ok {
-					texts = append(texts, name)
-				}
+	for _, d := range b.details() {
+		texts = append(texts, d.Message)
+		for _, part := range d.Location {
+			if name, ok := part.(string); ok {
+				texts = append(texts, name)
 			}
 		}
 	}

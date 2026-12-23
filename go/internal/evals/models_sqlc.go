@@ -37,13 +37,15 @@ type AnnotationQueueItem struct {
 }
 
 type Evaluator struct {
-	ID               string
-	TenantID         string
-	ProjectID        string
-	Name             string
-	ConfigID         *string
-	CurrentVersionID *string
-	ArchivedAt       *time.Time
+	ID                  string
+	TenantID            string
+	ProjectID           string
+	Name                string
+	ConfigID            *string
+	CurrentVersionID    *string
+	ArchivedAt          *time.Time
+	DefaultConnectionID *string
+	DefaultModel        *string
 }
 
 type EvaluatorVersion struct {

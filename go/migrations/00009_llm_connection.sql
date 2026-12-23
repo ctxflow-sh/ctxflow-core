@@ -19,8 +19,8 @@ CREATE TABLE public.llm_connection (
     CONSTRAINT llm_connection_pkey PRIMARY KEY (id),
     CONSTRAINT llm_connection_name_uq UNIQUE (tenant_id, project_id, name),
     CONSTRAINT llm_connection_tenant_project_id_uq UNIQUE (tenant_id, project_id, id),
-    CONSTRAINT llm_connection_provider_ck CHECK ((provider = ANY (ARRAY['openai'::text, 'anthropic'::text, 'openai_compatible'::text]))),
-    CONSTRAINT llm_connection_base_url_ck CHECK (((provider = 'openai_compatible'::text) = (base_url <> ''::text))),
+    CONSTRAINT llm_connection_provider_ck CHECK ((provider = ANY (ARRAY['openai'::text, 'anthropic'::text, 'openai_compatible'::text, 'anthropic_compatible'::text]))),
+    CONSTRAINT llm_connection_base_url_ck CHECK (((provider = ANY (ARRAY['openai_compatible'::text, 'anthropic_compatible'::text])) = (base_url <> ''::text))),
     CONSTRAINT llm_connection_project_fk FOREIGN KEY (tenant_id, project_id) REFERENCES public.project(tenant_id, id) ON DELETE CASCADE
 );
 

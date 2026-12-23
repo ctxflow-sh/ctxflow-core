@@ -54,6 +54,11 @@ type TurnPath struct {
 	TurnRef string `path:"turnRef" minLength:"1" maxLength:"128"`
 }
 
+type turnTextInput struct {
+	TurnPath
+	Original bool `query:"original" doc:"Give the question, the answer and the thinking as they are stored, not the text read out of them. Accepts true or false."`
+}
+
 type turnNeighboursInput struct {
 	TurnPath
 	Radius int `query:"radius" minimum:"1" maximum:"20" default:"10"`
@@ -117,8 +122,8 @@ func registerTurns(a *api.API, svc *Service) {
 			return &turnDetailOutput{Body: turnDetailBody(out)}, err
 		})
 	registerRead(a, turnsTag, "getTurnText", "turns/{turnRef}/text", "The text of one turn",
-		"Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why.", true, func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnTextOutput, error) {
-			out, err := svc.ReadTurnText(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)
+		"Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why.", true, func(ctx context.Context, t guard.Tenant, in *turnTextInput) (*turnTextOutput, error) {
+			out, err := svc.ReadTurnText(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef, in.Original)
 			return &turnTextOutput{Body: out}, err
 		})
 	registerRead(a, turnsTag, "getTurnNeighbours", "turns/{turnRef}/neighbours", "The turns around one turn of its conversation",
