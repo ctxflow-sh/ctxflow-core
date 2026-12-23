@@ -181,23 +181,16 @@ func (f *dialectSuite) latestEventDecidesEvenWithoutText(t *testing.T) {
 	harness.AssertNoSubstring(t, "E-2 request to the judge", &sent.raw, "OLD")
 }
 
-// speakerKeepsItsText is E-1 (no text lost): the text and the tool-call line of a value stored under the user speaker are
-// both kept in the question, whatever role the value inside claims. The contract shows no text of a tool speaker, so the
-// speaker checked is the user.
+// speakerKeepsItsText is E-1 (no text lost): the text of a value stored under the user speaker is kept in the question,
+// whatever role the value inside claims. Tool-call lines belong to answers only: a question shows text and nothing else.
 func (f *dialectSuite) speakerKeepsItsText(t *testing.T) {
-	const line = `Tool call requested: get_weather {"city":"Paris"}`
 	r := f.recentTurn(t, []harness.KeyValue{
 		harness.Attribute("gen_ai.prompt.0.role", "user"),
 		harness.Attribute("gen_ai.prompt.0.content", `[{"role":"assistant","parts":[{"type":"text","content":"Look at this"},{"type":"tool_call","name":"get_weather","arguments":{"city":"Paris"}}]}]`),
 		harness.Attribute("output.value", replied),
 	}, nil)
-	for what, got := range map[string]string{"Detail": textOf(r.detail(t, false).Prompt), "the chat": r.chat(t).Question.text()} {
-		for _, want := range []string{"Look at this", line} {
-			if !strings.Contains(got, want) {
-				t.Errorf("E-1 the question in %s lost %q: %q", what, want, got)
-			}
-		}
-	}
+	harness.Equal(t, "E-1 question in Detail", textOf(r.detail(t, false).Prompt), "Look at this")
+	harness.Equal(t, "E-1 question in the chat", r.chat(t).Question.text(), "Look at this")
 }
 
 const reasoningOnly = "Reasoning that is no answer"
@@ -394,7 +387,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("E-1 the role of the key wins over the role in the value", f.roleOfKeyWins)
 	t.Run("E-2 the latest answer event wins", f.latestAnswerWins)
 	t.Run("E-2 the latest event decides the answer even when it has only reasoning", f.latestEventDecidesEvenWithoutText)
-	t.Run("E-1 a value under a speaker keeps its text and its tool-call lines", f.speakerKeepsItsText)
+	t.Run("E-1 a value under a speaker keeps its text, with no tool-call line", f.speakerKeepsItsText)
 	t.Run("E-3 reasoning is never the answer", f.reasoningIsNeverTheAnswer)
 	t.Run("E-8 reasoning never shows as the answer when a text part and an invalid tool call are there", f.reasoningNeverShowsWithText)
 	t.Run("E-4 an output cut inside a tool_call part: no answer, reasoning in Thinking", f.cutInsideToolCall)
