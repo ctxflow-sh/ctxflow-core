@@ -27,7 +27,7 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import { usePersonName } from "@/composables/usePersonName";
 import { useQueueConversation } from "@/composables/useQueueConversation";
 import { useSession } from "@/composables/useSession";
-import { errorMessage, errorStatus } from "@/lib/errors";
+import { errorMessage } from "@/lib/errors";
 import { isNotHeld, shortTrace } from "@/lib/queues";
 import { saveDraft } from "@/lib/save-draft";
 import {
@@ -272,6 +272,9 @@ async function saveAll(saved: string[]): Promise<void> {
   }
 }
 
+const sentence = (text: string): string =>
+  /[.!?]$/.test(text) ? text : `${text}.`;
+
 /** What is true of each value after a move that did not happen. */
 function outcome(saved: readonly string[]): string {
   const left = drafts
@@ -344,10 +347,11 @@ async function apply(
     if (conversation.value?.id !== id) return;
     if (isNotHeld(e)) lost.value = true;
     moveFailure.value = [
-      `${errorMessage(e, "Could not do that.")} The conversation is not closed.`,
+      `${sentence(errorMessage(e, "Could not do that."))} The conversation is not closed.`,
       outcome(saved),
     ].join(" ");
-    if (errorStatus(e) === 404) await queues.refetch();
+    // The queue can be archived or deleted by now: what the page says must follow.
+    await queues.refetch();
     return;
   }
   if (conversation.value?.id !== id) return void refresh();
@@ -377,9 +381,10 @@ async function ask(wantedMove: Move): Promise<void> {
       await saveAll(saved);
     } catch (e) {
       moveFailure.value = [
-        `${errorMessage(e, "Could not save.")} The conversation is not closed.`,
+        `${sentence(errorMessage(e, "Could not save."))} The conversation is not closed.`,
         outcome(saved),
       ].join(" ");
+      await queues.refetch();
       return;
     } finally {
       saving.value = false;

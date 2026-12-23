@@ -320,7 +320,7 @@ defineExpose({ like, save });
     <div ref="root" class="flex min-w-0 flex-col lg:min-h-0">
       <div
         ref="scroll"
-        class="min-w-0 flex-1 px-4 pt-5 pb-8 sm:px-6 lg:overflow-y-auto"
+        class="relative min-w-0 flex-1 px-4 pt-5 pb-8 sm:px-6 lg:overflow-y-auto"
       >
         <ViewError
           v-if="chat.query.isError.value && turns.length === 0"
