@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { DOCS } from "../../shared/docs.ts";
 import { LINEAGE_REASON_TEXT } from "./lineage-reason-text.ts";
-import { shiftFixtureToNow, WINDOW } from "./support/harness.ts";
+import { postTraces, shiftFixtureToNow, WINDOW } from "./support/harness.ts";
 import type { Tenant } from "./support/seed.ts";
 import { expect, test } from "./fixtures.ts";
 
@@ -491,7 +491,20 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   await expect(page.getByTestId("coverage-total-ratio")).toHaveCount(0);
   await expect(page.getByTestId("daily-bar")).toHaveCount(0);
   await expect(page.getByTestId("lag-median")).toHaveCount(0);
+  await expect(page.getByTestId("lag-read-median")).toHaveCount(0);
   await expect(page.getByTestId("index-health")).not.toContainText(/\b0 ?%/);
+
+  // ID stability: not available, with its reason and no share.
+  const stability = page.getByTestId("figure-stability");
+  await expect(stability).toHaveAttribute("data-status", "unavailable");
+  await expect(stability.getByTestId("unavailable-reason")).not.toBeEmpty();
+  await expect(page.getByTestId("stability-row")).toHaveCount(0);
+  // Nothing written or read: one card for the whole lag, with one reason and no number.
+  const lag = page.getByTestId("figure-lag");
+  await expect(lag).toHaveAttribute("data-status", "unavailable");
+  await expect(lag.getByTestId("unavailable-reason")).not.toBeEmpty();
+  await expect(page.getByTestId("lag-from-change")).toHaveCount(0);
+  await expect(page.getByTestId("lag-from-read")).toHaveCount(0);
   await coverage.getByTestId("info").click();
   await expect(page.getByTestId("figure-unlocked-by")).toContainText(
     indexUnlock,
@@ -515,3 +528,189 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
     sourcesUnlock,
   );
 });
+
+/** Chunk ids of the three index writes of {@link sourceHistory}: the last one is version 2 written again. */
+const FIRST_LOAD_IDS = ["a1", "a2", "a3", "a4"];
+const NEW_VERSION_IDS = ["b1", "b2", "b3", "b4"];
+const REWRITE_IDS = ["b1", "b2", "b3", "x4"];
+
+/**
+ * The OTLP/JSON requests of one source, in seconds from two hours ago: version 1 is read at 0 and
+ * first written at 1320, version 2 is read at 1800 and first written at 1920, and version 2 is
+ * written again unchanged at 2200 with one new chunk id. From the read: 1320 s and 120 s (median
+ * 12 min, p95 21 min). With `withChangeTime`, version 1 changed before the index existed (initial
+ * load) and version 2 changed at 1560: 360 s from the change.
+ */
+function sourceHistory(withChangeTime: boolean): unknown[] {
+  const start = Math.floor(Date.now() / 1000) - 7200;
+  const nanos = (second: number) => `${start + second}000000000`;
+  const text = (value: string) => ({ stringValue: value });
+  const list = (values: string[]) => ({
+    arrayValue: { values: values.map(text) },
+  });
+  const write = (run: {
+    traceId: string;
+    version: string;
+    ids: string[];
+    readAt: number;
+    writtenAt: number;
+    changedAt: number;
+  }) => {
+    const span = (
+      index: number,
+      operation: string,
+      [from, to]: [number, number],
+      attributes: Record<string, unknown> = {},
+    ) => ({
+      traceId: run.traceId,
+      spanId: `${run.traceId.slice(0, 15)}${index}`,
+      parentSpanId: index === 1 ? "" : `${run.traceId.slice(0, 15)}1`,
+      name: `ingest.${operation}`,
+      kind: 1,
+      startTimeUnixNano: nanos(from),
+      endTimeUnixNano: nanos(to),
+      attributes: Object.entries({
+        "ctxflow.ingest.operation": text(operation),
+        "ctxflow.source_id": text("handbook/leave"),
+        "ctxflow.source_version": text(run.version),
+        "ctxflow.source_hash": text(`hash-${run.version}`),
+        "ctxflow.id_mode": text("default"),
+        ...attributes,
+      }).map(([key, value]) => ({ key, value })),
+      status: { code: 0 },
+    });
+    // The text of a chunk is the same in every write of its version: only its id may change.
+    const chunks = {
+      "ctxflow.chunks.ids": list(run.ids),
+      "ctxflow.chunks.count": { intValue: String(run.ids.length) },
+      "ctxflow.chunks.text_hashes": list(
+        run.ids.map((_, i) => `${run.version}-text-${i}`),
+      ),
+    };
+    const changed = new Date((start + run.changedAt) * 1000).toISOString();
+    return {
+      resourceSpans: [
+        {
+          resource: {
+            attributes: [{ key: "service.name", value: text("kb-ingest") }],
+          },
+          scopeSpans: [
+            {
+              spans: [
+                span(1, "document", [run.readAt, run.writtenAt]),
+                // The read lasts 20 s: the lag counts from its start.
+                span(
+                  2,
+                  "parse",
+                  [run.readAt, run.readAt + 20],
+                  withChangeTime
+                    ? { "ctxflow.source_modified_at": text(changed) }
+                    : {},
+                ),
+                span(3, "chunk", [run.readAt + 30, run.readAt + 40], chunks),
+                span(4, "upsert", [run.writtenAt, run.writtenAt], chunks),
+              ],
+            },
+          ],
+        },
+      ],
+    };
+  };
+  return [
+    write({
+      traceId: "b1".repeat(16),
+      version: "v1",
+      ids: FIRST_LOAD_IDS,
+      readAt: 0,
+      writtenAt: 1320,
+      changedAt: -1000,
+    }),
+    write({
+      traceId: "b2".repeat(16),
+      version: "v2",
+      ids: NEW_VERSION_IDS,
+      readAt: 1800,
+      writtenAt: 1920,
+      changedAt: 1560,
+    }),
+    write({
+      traceId: "b3".repeat(16),
+      version: "v2",
+      ids: REWRITE_IDS,
+      readAt: 2100,
+      writtenAt: 2200,
+      changedAt: 1560,
+    }),
+  ];
+}
+
+for (const withChangeTime of [true, false]) {
+  const name = withChangeTime ? "with" : "without";
+  test(`Index shows ID stability and the two lags, ${name} the source change time`, async ({
+    page,
+    context,
+    seed,
+    baseURL,
+  }) => {
+    const tenant = await seed.emptyTenant(`e2e-lag-${name}`);
+    for (const body of sourceHistory(withChangeTime)) {
+      const res = await postTraces({ baseUrl: baseURL! }, tenant.secret, body);
+      expect(res.status).toBe(200);
+    }
+    await seed.signIn(context, tenant);
+    await page.goto(viewPath(tenant, "index-health"));
+
+    // 3 of the 4 chunks of version 2 kept their id when it was written again.
+    const stability = page.getByTestId("stability-row");
+    await expect(
+      stability.and(page.locator('[data-id-mode="default"]')),
+    ).toContainText("75 %");
+    await expect(
+      stability.and(page.locator('[data-id-mode="deterministic"]')),
+    ).toHaveAttribute("data-status", "unavailable");
+
+    const fromChange = page.getByTestId("lag-from-change");
+    if (withChangeTime) {
+      await expect(fromChange.getByTestId("lag-median")).toHaveText("6 min");
+      await expect(fromChange.getByTestId("lag-p95")).toHaveText("6 min");
+      await expect(fromChange.getByTestId("lag-measured")).toHaveText("1");
+    } else {
+      await expect(fromChange).toHaveAttribute("data-status", "unavailable");
+      await expect(fromChange.getByTestId("lag-none")).toContainText(
+        "ctxflow.source_modified_at",
+      );
+      await expect(fromChange.getByTestId("lag-median")).toHaveCount(0);
+      await expect(fromChange.getByTestId("lag-p95")).toHaveCount(0);
+    }
+
+    // From first read is the fallback: it measures only the changes that do not say when their
+    // source changed, so no change is in both figures.
+    const fromRead = page.getByTestId("lag-from-read");
+    const readValues = [
+      ["lag-read-median", "12 min"],
+      ["lag-read-p95", "21 min"],
+      ["lag-read-measured", "2"],
+    ] as const;
+    if (withChangeTime) {
+      await expect(fromRead).toHaveAttribute("data-status", "unavailable");
+      await expect(fromRead.getByTestId("lag-read-none")).not.toBeEmpty();
+      for (const [id] of readValues) {
+        await expect(fromRead.getByTestId(id)).toHaveCount(0);
+      }
+    } else {
+      await expect(fromRead).toHaveAttribute("data-status", "available");
+      for (const [id, value] of readValues) {
+        await expect(fromRead.getByTestId(id)).toHaveText(value);
+      }
+    }
+
+    // The initial load counts changes that declare their time and are older than the index; with
+    // no declared time it is not known and shows no number.
+    const initialLoad = page.getByTestId("lag-initial-load");
+    if (withChangeTime) {
+      await expect.soft(initialLoad).toHaveText(/^1 changes?, not counted/);
+    } else {
+      await expect.soft(initialLoad).not.toContainText(/\d/);
+    }
+  });
+}
