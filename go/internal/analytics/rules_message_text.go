@@ -9,13 +9,18 @@ import (
 // The plain text of a question or an answer that was recorded as chat messages in JSON: the last message of the person
 // is the question, the text of the model is the answer and its reasoning is the thinking.
 //
-// An attribute that holds messages by definition is read leniently: what is not known is ignored. Any other value is read
-// only when its root is a known envelope (see isEnvelope), then leniently too, or when all of it has the exact form of
-// messages: a list of messages or typed parts, a request with `messages` or `contents`, or one message. Anything else
-// stays as it came, whatever words it holds.
+// An attribute that holds messages by definition and starts as JSON is always read as them, leniently, as far as it can
+// be decoded: what is not known is skipped, and with no text for the role the text is empty. It is never shown raw.
 //
-// Limit: data of an application that is only `{"messages": [...]}`, or a list of objects with a chat role and content,
-// cannot be told from messages and is read as messages. Pure.
+// Any other value (output.value, input.value) is read only when its root is a known envelope (see isEnvelope), leniently,
+// or when all of it has the exact form of messages: a list of messages or typed parts, a request with `messages` or
+// `contents`, or one message. Even then it is messages only when the read skipped nothing and gives text for the role, or
+// a tool call in the replies. Anything else stays as it came and gives no thinking.
+//
+// Accepted limits: data of an application with the form of messages (only `{"messages": [...]}`, or a list of chat roles
+// and contents) is read as messages. Some dumps of SDKs stay raw: a Gemini reply blocked for safety, a LlamaIndex one
+// without `delta` or with no `blocks`, an Anthropic one with no content, a value past the size cap whose marks were cut.
+// A role outside the convention gives no text. A reasoning part beside a text part is the thinking. Pure.
 
 const stateNoText, stateTruncated = "no_text", "truncated"
 
@@ -29,19 +34,36 @@ type messageValue struct {
 	messages []message
 	// cut is true when the value ends before its JSON does.
 	cut bool
+	// generic is true for the value of an attribute that only may hold messages, and unknown when its read skipped
+	// something.
+	generic, unknown bool
 }
 
 // readMessageValue is the messages of the value of an attribute; ok is false when it holds none. truncated says the value
 // was cut when it was stored.
 func readMessageValue(key, value string, truncated bool) (out messageValue, ok bool) {
-	parsed, ok := decodeJSON(value, truncated)
-	if !ok {
-		// A value that by definition holds messages and was cut before any of them is still no text to show.
-		return messageValue{cut: true}, truncated && messageKey(key)
+	named := messageKey(key)
+	if !looksJSON(value) {
+		return messageValue{}, false
 	}
-	messages, ok := readDocument(parsed, !messageKey(key) && !isEnvelope(parsed))
-	out = messageValue{messages: messages, cut: truncated}
-	return out, ok && (len(messages) > 0 || truncated)
+	out = messageValue{cut: truncated, generic: !named}
+	parsed, decoded := decodeJSON(value, truncated || named)
+	if !decoded {
+		return out, named
+	}
+	messages, ok := readDocument(parsed, !named && !isEnvelope(parsed))
+	if ok {
+		out.messages = messages
+	}
+	out.unknown = slices.ContainsFunc(out.messages, func(m message) bool { return m.unknown })
+	return out, named || (ok && len(messages) > 0)
+}
+
+// stands is whether a text read for a role is that of the value: always for an attribute of messages; for any other,
+// only when nothing was skipped and there is a text, or the model called a tool.
+func (v messageValue) stands(text string) bool {
+	called := func() bool { return slices.ContainsFunc(v.replies(), func(m message) bool { return m.calls }) }
+	return !v.generic || (!v.unknown && (text != "" || called()))
 }
 
 // question is the text of the last message of the person; ok is false when the value stays as it is.
@@ -51,12 +73,12 @@ func (v messageValue) question() (text string, ok bool) {
 			continue
 		}
 		// In a cut history, a final reply after the message shows that a later one was lost with the end.
-		if v.cut && slices.ContainsFunc(v.messages[i+1:], func(r message) bool { return r.fromModel() && !r.calls && len(r.text) > 0 }) {
-			return "", true
+		if !v.cut || !slices.ContainsFunc(v.messages[i+1:], func(r message) bool { return r.fromModel() && !r.calls && len(r.text) > 0 }) {
+			text = strings.Join(m.text, "\n")
 		}
-		return strings.Join(m.text, "\n"), true
+		break
 	}
-	return "", v.cut
+	return text, v.stands(text)
 }
 
 // replies is the messages of the model after the last message of the person.
@@ -75,16 +97,19 @@ func (v messageValue) replies() []message {
 
 // answer is what the model wrote for the person, which can be nothing; ok is false when the value stays as it is.
 func (v messageValue) answer() (text string, ok bool) {
-	replies := v.replies()
 	var texts []string
-	for _, m := range replies {
+	for _, m := range v.replies() {
 		texts = append(texts, m.text...)
 	}
-	return strings.Join(texts, "\n"), len(replies) > 0 || v.cut
+	text = strings.Join(texts, "\n")
+	return text, v.stands(text)
 }
 
 // thinking is the reasoning of the model, part by part.
 func (v messageValue) thinking() []string {
+	if _, ok := v.answer(); !ok {
+		return nil
+	}
 	var out []string
 	for _, m := range v.replies() {
 		out = append(out, m.thinking...)

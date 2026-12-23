@@ -257,21 +257,19 @@ func (s shownTexts) text(f found) TextValue { return textView(f, s.values, s.fet
 // question is the text of a question, read out of the messages that hold it.
 func (s shownTexts) question(f found) TextValue { return plainText(s.text(f), messageValue.question) }
 
-// answer is the text of an answer, read out of the messages that hold it. Messages with no text for the person are an
-// empty answer that says so.
-func (s shownTexts) answer(f found) TextValue {
-	out := plainText(s.text(f), messageValue.answer)
-	if out.Text != nil && *out.Text == "" && out.State == "stored" {
-		out.State = stateNoText
-	}
-	return out
-}
+// answer is the text of an answer, read out of the messages that hold it.
+func (s shownTexts) answer(f found) TextValue { return plainText(s.text(f), messageValue.answer) }
 
+// plainText is the text of a role. Messages with no text for it are an empty one that says so.
 func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
-	if v.Text != nil {
-		text := readRole(*v.Key, *v.Text, v.State == stateTruncated, role)
-		v.Text = &text
+	if v.Text == nil {
+		return v
 	}
+	text := readRole(*v.Key, *v.Text, v.State == stateTruncated, role)
+	if text == "" && v.State == "stored" {
+		v.State = stateNoText
+	}
+	v.Text = &text
 	return v
 }
 
