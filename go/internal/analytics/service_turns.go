@@ -354,7 +354,7 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if !scan.exhausted {
 		scanned = scan.after
 	}
-	return ConversationPage{Items: page, NextCursor: nextConversationCursor(len(scan.items) > q.Limit, page, scan.firstText, scanned), OmissionKindsUnavailable: kinds.Unavailable}, nil
+	return ConversationPage{Items: page, after: positionsAfter(page, scan.firstText), NextCursor: nextConversationCursor(len(scan.items) > q.Limit, page, scan.firstText, scanned), OmissionKindsUnavailable: kinds.Unavailable}, nil
 }
 
 // conversationScan is the state of a list read: candidates come in batches, and the ones whose turns pass the filters are kept.
@@ -510,6 +510,17 @@ func conversationSummaryOf(env db.Environment, cand candidate, f conversationFac
 		FirstSeen: at(cand.FirstSeen), LastSeen: at(cand.LastSeen), TurnCount: len(f.Turns), Topics: f.Topics, Title: f.Title,
 		OmissionsByKind: omissionCountsOf(kinds.Available, counts), OmissionKindsUnavailable: kinds.Unavailable,
 	}
+}
+
+// positionsAfter is, for each conversation of a page, the cursor that continues after it.
+func positionsAfter(page []ConversationSummary, firstText map[string]string) []string {
+	out := make([]string, len(page))
+	for i, c := range page {
+		if text, ok := firstText[c.Key]; ok {
+			out[i] = encodeCursor(text, c.Key)
+		}
+	}
+	return out
 }
 
 // nextConversationCursor is the cursor of a page. A full page continues after its last item; a read that spent its

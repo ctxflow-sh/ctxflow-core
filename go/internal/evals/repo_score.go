@@ -20,9 +20,9 @@ func loadSettings(ctx context.Context, tx db.TenantTx, tenantID, projectID strin
 	return row, db.Wrap(err, "scoring settings")
 }
 
-// lockTraces takes the writer locks of keys (see writerLocks) until the transaction ends.
-func lockTraces(ctx context.Context, tx db.TenantTx, keys []string) error {
-	return db.Wrap(New(db.Q(tx)).LockKeys(ctx, keys), "lock scores")
+// lockAdvisory takes the advisory locks of keys (see writerLocks) until the transaction ends.
+func lockAdvisory(ctx context.Context, tx db.TenantTx, keys []string) error {
+	return db.Wrap(New(db.Q(tx)).LockKeys(ctx, keys), "advisory locks")
 }
 
 // hiddenTraces returns the traces among traceIDs that a pending erasure request hides.

@@ -358,13 +358,15 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
 	credentials.Register(contract, credentialService)
-	analytics.Register(contract, analytics.NewService(pool, tenancy.evals))
+	views := analytics.NewService(pool, tenancy.evals)
+	analytics.Register(contract, views)
 	export.Register(contract, export.NewService(pool), meter, logger)
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
 	}, logger))
 	traces := trace.NewService(pool, tenancy.evals)
 	trace.Register(contract, traces)
+	evals.RegisterQueues(contract, evals.NewQueueService(tenancy.evals, traces, conversationTurns{views}))
 	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
 	ledgerService := ledger.NewService(pool).WithVerifyDeadline(cfg.StatementTimeout())
 	verifications, err := ledger.NewVerifications(ledgerService, executions)

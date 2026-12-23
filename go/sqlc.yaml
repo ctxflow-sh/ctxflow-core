@@ -237,6 +237,7 @@ sql:
       - internal/evals/queries.sql
       - internal/evals/queries_score.sql
       - internal/evals/queries_score_target.sql
+      - internal/evals/queries_queue.sql
     gen:
       go:
         <<: *gogen

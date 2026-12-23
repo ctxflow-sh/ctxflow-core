@@ -93,3 +93,12 @@ func Rotate[T any](list []T, k int64) []T {
 // MinuteOf is the number of whole minutes since the Unix epoch at t: the seed that Rotate takes for a sweep that runs
 // every minute.
 func MinuteOf(t time.Time) int64 { return t.Unix() / 60 }
+
+// First returns the first element of a result that has at least one, or the error that came with it.
+func First[T any](s []T, err error) (T, error) {
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return s[0], nil
+}

@@ -118,6 +118,11 @@ WITH batch AS (
       AND NOT EXISTS (SELECT 1 FROM evidence_event a
                        WHERE a.tenant_id = $1 AND a.project_id = $2
                          AND a.environment_id = $3 AND a.trace_id = b.trace_id AND a.seq > $4::bigint)
+), dequeued AS (
+    DELETE FROM annotation_queue_item i USING annotation_queue q, gone g
+    WHERE q.tenant_id = $1 AND q.project_id = $2 AND q.environment_id = $3
+      AND i.tenant_id = q.tenant_id AND i.project_id = q.project_id AND i.environment_id = q.environment_id
+      AND i.queue_id = q.id AND i.trace_id = g.trace_id
 )
 DELETE FROM score s USING gone g
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
@@ -132,7 +137,8 @@ type DeleteTrimmedScoresParams struct {
 	Batch         int32
 }
 
-// Deletes the scores of the traces that the next ledger batch leaves with no event: the traces of the batch that
+// Deletes the scores and the annotation queue items of the traces that the next ledger batch leaves with no event, and
+// returns how many scores. They are the traces of the batch that
 // TrimLedger deletes (the same rows, in the same order) that have no event above the cut. It runs before TrimLedger, in
 // its transaction.
 func (q *Queries) DeleteTrimmedScores(ctx context.Context, arg DeleteTrimmedScoresParams) (int64, error) {
