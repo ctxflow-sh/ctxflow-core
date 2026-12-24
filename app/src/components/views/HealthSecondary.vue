@@ -70,20 +70,27 @@ function indexLagWhy(f: AnalyticsFigureBodyIndexLagBody): SecondaryStat["why"] {
 
 /** Label and drill-down of each figure, known before the values. */
 const FIGURES = {
-  turns: { label: "Turns", segment: "conversations" },
+  turns: { label: "Turns", segment: "conversations", ranged: true },
   "failed-retrievals": {
     label: HEALTH_FIGURE_LABEL["failed-retrievals"],
     segment: "conversations",
+    ranged: true,
   },
   "context-delivered": {
     label: HEALTH_FIGURE_LABEL["context-delivered"],
     segment: "usage",
+    ranged: true,
   },
   "index-lag": {
     label: HEALTH_FIGURE_LABEL["index-lag"],
     segment: "index-health",
+    ranged: true,
   },
-  "data-received": { label: "Data received", segment: "data-received" },
+  "data-received": {
+    label: "Data received",
+    segment: "data-received",
+    ranged: false,
+  },
 } as const;
 
 type FigureId = keyof typeof FIGURES;
@@ -97,12 +104,14 @@ const IDS: readonly FigureId[] = [
 
 /** A figure before its value: what it is and where it leads. */
 function figure(id: FigureId): SecondaryStat {
-  const { label, segment } = FIGURES[id];
+  const { label, segment, ranged } = FIGURES[id];
   return {
     id,
     label,
     value: undefined,
-    to: props.pathOf(segment),
+    to: ranged
+      ? { path: props.pathOf(segment), query: { ...props.range } }
+      : props.pathOf(segment),
     spark: null,
     tone: "neutral",
     why: null,
