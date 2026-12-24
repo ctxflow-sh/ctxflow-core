@@ -33,11 +33,6 @@ func costOfTurn(v TurnView, book modelprices.Book) *modelprices.Cost {
 	return modelprices.CostOf(turn, book)
 }
 
-// repeatsParent says that s describes the logical call of its parent: it has no tokens and its parent is a counted call.
-func repeatsParent(s *DetailSpan, counted map[string]bool) bool {
-	return s.LlmTokensIn == nil && s.LlmTokensOut == nil && s.ParentSpanID != nil && counted[*s.ParentSpanID]
-}
-
 // costOfConversation is what the turns of a conversation cost together: every one of them, whatever page is shown; nil
 // when no turn has a cost.
 func costOfConversation(turns []TurnView, book modelprices.Book) *modelprices.Cost {
@@ -46,6 +41,11 @@ func costOfConversation(turns []TurnView, book modelprices.Book) *modelprices.Co
 		costs[i] = costOfTurn(v, book)
 	}
 	return modelprices.Total(costs)
+}
+
+// repeatsParent says that s describes the logical call of its parent: it has no tokens and its parent is a counted call.
+func repeatsParent(s *DetailSpan, counted map[string]bool) bool {
+	return s.LlmTokensIn == nil && s.LlmTokensOut == nil && s.ParentSpanID != nil && counted[*s.ParentSpanID]
 }
 
 // callOfSpan is an LLM span as the cost rules read it.
