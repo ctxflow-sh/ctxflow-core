@@ -157,8 +157,9 @@ order by s.started_at desc limit 1;
 -- name: TurnsByDay :many
 -- The turns of the window turn set (step turns are not counted) per UTC day of their start, and over all the days
 -- (`is_total`). With `whole_range` every turn of the window counts: one that starts outside the bucket range has no
--- day (''), one with no start goes to the day it was received, and each day carries the latency. A turn lasts from the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only
--- the turns that start inside [bucket_from, bucket_last] count and there is no latency.
+-- day (''), one with no start goes to the day it was received, and each day carries the latency. A turn lasts from
+-- the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only the turns that
+-- start inside [bucket_from, bucket_last] count and there is no latency.
 with recursive act as materialized (
   select distinct on (s.trace_id, s.span_id)
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.ended_at, s.received_at, s.turn_kind,

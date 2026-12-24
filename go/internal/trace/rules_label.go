@@ -479,7 +479,7 @@ func (l *labeler) wrapperOf(s *LabelSpan) *LabelSpan {
 	id := s.ParentSpanID
 	for hop := 0; hop < MaxAgentHops && id != nil; hop++ {
 		p, ok := l.byID[*id]
-		if !ok {
+		if !ok || p == s {
 			return nil
 		}
 		if !isPlain(p) {

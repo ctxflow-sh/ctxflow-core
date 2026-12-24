@@ -114,7 +114,7 @@ const healthDays = computed(() =>
       />
       <!-- Room for two lines under `lg`: what the answers add must not move what follows. -->
       <p
-        class="min-h-11 border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground lg:min-h-0"
+        class="min-h-[45px] border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground lg:min-h-0"
         data-testid="chart-days-note"
       >
         Days are in UTC.
