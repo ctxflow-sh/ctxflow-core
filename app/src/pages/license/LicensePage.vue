@@ -16,6 +16,7 @@ import {
   useCanManageLicense,
   useLicenseStatus,
 } from "@/composables/useLicenseStatus";
+import { useReloadNotifications } from "@/composables/useNotifications";
 import { useUsage } from "@/composables/useUsage";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { licenseErrorMessage } from "@/lib/license-view";
@@ -42,6 +43,7 @@ const usageState = computed(() => {
   return usageFetching.value ? "loading" : "error";
 });
 const canManage = useCanManageLicense();
+const reloadNotifications = useReloadNotifications();
 // Org action: the owner of the active organization (what `org-cert/refresh` checks), not an instance admin.
 const { can } = useOrgRole();
 const canRefreshOrg = computed(() => can({ organization: ["delete"] }));
@@ -71,8 +73,13 @@ async function run(
   error.value = null;
   try {
     await request();
-    // The usage notices depend on the plan (quota, cap, metered): reload them too.
-    await Promise.all([refreshStatus(), refreshEntitlements(), refreshUsage()]);
+    // The usage and the quota notifications depend on the plan (quota, cap, metered): reload them too.
+    await Promise.all([
+      refreshStatus(),
+      refreshEntitlements(),
+      refreshUsage(),
+      reloadNotifications(),
+    ]);
     toast.success(done);
   } catch (e) {
     error.value = licenseErrorMessage(e);

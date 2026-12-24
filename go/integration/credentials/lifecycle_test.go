@@ -141,7 +141,7 @@ func (cs *credSuite) walkUseRevoked(t *testing.T, w *serviceWalk) {
 	before := apikeyRow(t, w.key.ID)
 	dead := cs.get(t, w.key.Secret, "/api/v1/projects")
 	harness.AssertCode(t, dead, 401, "UNAUTHORIZED")
-	harness.Equal(t, "WWW-Authenticate", dead.Header.Get("WWW-Authenticate"), "Bearer")
+	harness.AssertBearerChallenge(t, dead, cs.s.APIResourceMetadata())
 	harness.Equal(t, "row", apikeyRow(t, w.key.ID), before)
 	harness.Equal(t, "organization B", harness.SnapshotWorld(t, cs.w)[1], w.before[1])
 }
@@ -153,7 +153,7 @@ func (cs *credSuite) expiredServiceKey(t *testing.T) {
 	harness.Exec(t, `update apikey set expires_at = now() - interval '1 minute' where id = $1`, key.ID)
 	res := cs.get(t, key.Secret, "/api/v1/projects")
 	harness.AssertCode(t, res, 401, "UNAUTHORIZED")
-	harness.Equal(t, "WWW-Authenticate", res.Header.Get("WWW-Authenticate"), "Bearer")
+	harness.AssertBearerChallenge(t, res, cs.s.APIResourceMetadata())
 	if _, found := harness.FindRow(t, "apikey", key.ID); found {
 		t.Error("the expired key is still stored")
 	}
@@ -230,7 +230,7 @@ func (cs *credSuite) tokenUse(t *testing.T, w *tokenWalk) {
 	harness.AssertISO(t, "lastUsedAt", harness.Deref(t, listed.LastUsedAt, "lastUsedAt"), used.Time(t, "last_request"))
 }
 
-// tokenRefused checks who cannot revoke the token: a Bearer call (session only), another user, another organization, a
+// tokenRefused checks who cannot revoke the token: a Bearer call (session only, 403), another user, another organization, a
 // service-key id and an unknown id.
 func (cs *credSuite) tokenRefused(t *testing.T, w *tokenWalk) {
 	a, b := cs.w.A, cs.w.B
@@ -242,7 +242,7 @@ func (cs *credSuite) tokenRefused(t *testing.T, w *tokenWalk) {
 		status int
 		code   string
 	}{
-		{"its own bearer", harness.Credential{Bearer: w.token.Secret}, w.token.ID, 401, "UNAUTHORIZED"},
+		{"its own bearer", harness.Credential{Bearer: w.token.Secret}, w.token.ID, 403, "FORBIDDEN"},
 		{"another user", harness.Credential{Cookie: a.Cookies[harness.RoleAdmin]}, w.token.ID, 404, "NOT_FOUND"},
 		{"another organization", harness.Credential{Cookie: b.Cookies[harness.RoleOwner]}, w.token.ID, 404, "NOT_FOUND"},
 		{"a service-key id", cs.owner(), a.ServiceKeys[harness.RoleAdmin].ID, 404, "NOT_FOUND"},
@@ -269,7 +269,11 @@ func (cs *credSuite) tokenRevoke(t *testing.T, w *tokenWalk) {
 // tokenUseRevoked checks that the revoked token is dead and writes nothing.
 func (cs *credSuite) tokenUseRevoked(t *testing.T, w *tokenWalk) {
 	before := apikeyRow(t, w.token.ID)
-	harness.AssertCode(t, cs.get(t, w.token.Secret, "/api/v1/projects"), 401, "UNAUTHORIZED")
+	for _, path := range []string{harness.ProjectsPath, personalPath} {
+		dead := cs.get(t, w.token.Secret, path)
+		harness.AssertCode(t, dead, 401, "UNAUTHORIZED")
+		harness.AssertBearerChallenge(t, dead, cs.s.APIResourceMetadata())
+	}
 	harness.Equal(t, "row", apikeyRow(t, w.token.ID), before)
 }
 

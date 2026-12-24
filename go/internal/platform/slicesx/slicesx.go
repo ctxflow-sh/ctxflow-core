@@ -112,3 +112,12 @@ func Group[T any, K comparable, V any](rows []T, pair func(T) (K, V)) map[K][]V 
 	}
 	return out
 }
+
+// KeyBy maps the key of each row to the row; of two rows with one key the last one stays.
+func KeyBy[T any, K comparable](rows []T, key func(T) K) map[K]T {
+	out := make(map[K]T, len(rows))
+	for _, r := range rows {
+		out[key(r)] = r
+	}
+	return out
+}

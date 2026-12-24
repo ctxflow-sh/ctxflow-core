@@ -110,3 +110,14 @@ export async function seedEnvironment(
   await admin`insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash) values (${env.keyId}, ${tenant.tenantId}, ${tenant.projectId}, ${env.environmentId}, 'it', ${key.prefix}, ${key.hash})`;
   return env;
 }
+
+/** Puts `spans` in the usage counter of the current UTC month of `tenant`. */
+export async function seedUsage(
+  admin: postgres.Sql,
+  tenant: Tenant,
+  spans: number,
+): Promise<void> {
+  await admin`insert into usage_counter (tenant_id, project_id, environment_id, month, spans)
+    values (${tenant.tenantId}, ${tenant.projectId}, ${tenant.environmentId},
+            date_trunc('month', now() at time zone 'utc')::date, ${spans})`;
+}

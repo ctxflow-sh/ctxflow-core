@@ -93,7 +93,7 @@ Scripts and CI authenticate with `Authorization: Bearer <key>`, on public operat
 - **Service key** (`ctxs_...`): owned by the organization. Role `viewer`, `member` or `admin` (never `owner`, and never above the role of its creator: 403), optionally restricted to one project, always expires: at most 90 days by default, which is also the expiry of a key created without one. `CTXFLOW_SERVICE_KEY_MAX_DAYS` sets another maximum (1 to 36500); a malformed value fails at startup. A key limited to one project cannot create projects or read the usage of the organization (403).
 - **Personal access token** (`ctxp_...`): owned by a user, tied to one organization, acts with the user's live role there. Expiry 1 to 365 days.
 
-Ingest keys (`ctx_...`, above) are a separate thing: per environment, accepted only by OTLP ingestion. How to call the API: [Getting started](onboarding.md#7-read-the-results-through-the-api).
+Ingest keys (`ctx_...`, above) are a separate thing: per environment, accepted only by OTLP ingestion. `GET /api/v1/whoami` tells the holder of a service key or a personal token who it is; `GET /v1/whoami` is for ingest keys. How to call the API: [Getting started](onboarding.md#7-read-the-results-through-the-api).
 
 ## Adapters (removed)
 
@@ -250,7 +250,7 @@ API (permission `environment:read`, one read-only snapshot; another tenant's env
 - `GET /api/v1/environments/:environmentId/omissions/summary?from&to&agent`: `{ environmentId, range, agentId, kinds: [{ kind, label, definition, status, count, reason, unlockedBy }] }`, always every kind; `count` is null when unavailable and `unlockedBy` names the integration that unlocks it.
 - `GET .../turns/:turnRef` has `omissions`: the omissions of the turn, available kinds only, and `unavailableOmissions`: the kinds left out with their reason.
 - `GET .../conversations` rows have `toolCalls` (a client + server pair counts once), `failedToolCalls` (as the `tool_failed` omission) and `omissions` (every available kind); each is `null` when the environment cannot compute it (tools, or no omission kind available), never 0. Counted for the page only.
-- `GET /api/v1/environments/:environmentId/agents?from&to`: `[{ id, serviceName, name }]`, the options of the `agent` filter; `from` and `to` are required (`from` inclusive, `to` exclusive).
+- `GET /api/v1/environments/:environmentId/agents?from&to`: `[{ id, name }]` (`name` is null when the agent declares only an id), the options of the `agent` filter; `from` and `to` are required (`from` inclusive, `to` exclusive).
 
 **Every page costs O(slice)**, not O(page): omissions have no index, so each page reads every turn of the slice before it sorts. Always give a time range (`from`, `to`) on a large environment.
 

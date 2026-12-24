@@ -21,6 +21,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ratewindow"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
@@ -62,6 +63,8 @@ type Service struct {
 	failedDocs sync.Map
 	// keySets are the key sets read from the jwks_uri of private_key_jwt clients.
 	keySets keysCache
+	// apiRate limits the API requests of each user and client.
+	apiRate *ratewindow.Window[grantee]
 
 	mu       sync.Mutex
 	keys     []signKey
@@ -69,6 +72,12 @@ type Service struct {
 	// kidReload is when a token with an unknown key id last forced a read of the keys.
 	kidReload time.Time
 }
+
+// grantee is who an API request with an access token is counted for: a user with one client.
+type grantee struct{ userID, clientID string }
+
+// apiRateMaxGrantees bounds the memory of the rate limit.
+const apiRateMaxGrantees = 100_000
 
 // kidReloadCooldown is the least time between two forced reads of the keys caused by unknown key ids, so a client that
 // sends tokens with made-up ids cannot make a database read of every request.
@@ -88,7 +97,10 @@ func (s *Service) claimKidReload() bool {
 
 // NewService returns a Service for the instance identified by id; secret is CTXFLOW_AUTH_SECRET.
 func NewService(pool *db.Pool, cfg Config, id Identity, secret string, fetch Fetcher, log *slog.Logger) *Service {
-	return &Service{pool: pool, cfg: cfg, id: id, secret: secret, fetch: fetch, log: log, now: time.Now}
+	return &Service{
+		pool: pool, cfg: cfg, id: id, secret: secret, fetch: fetch, log: log, now: time.Now,
+		apiRate: ratewindow.New[grantee](auth.KeyRateWindow, auth.KeyRateMax, apiRateMaxGrantees, time.Now),
+	}
 }
 
 // RegisterTestDocument makes the metadata document of a client id answer from memory (the test build route).
@@ -103,17 +115,6 @@ func (s *Service) read(ctx context.Context, fn func(context.Context, db.Unscoped
 
 func (s *Service) write(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
 	return db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, fn)
-}
-
-// Prepare stores what the plugin stores when it starts: the protected resource.
-func (s *Service) Prepare(ctx context.Context) error {
-	id, err := randx.String(32, randx.Alphanumeric)
-	if err != nil {
-		return err
-	}
-	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		return ensureResourceTx(ctx, tx, id, s.id.MCPResource)
-	})
 }
 
 // ---- signing keys ----------------------------------------------------------------------------------------------
@@ -309,12 +310,12 @@ func (s *Service) signJWT(ctx context.Context, claims map[string]any) (string, e
 	return out, nil
 }
 
-// ---- access tokens on the MCP endpoint ---------------------------------------------------------------------------
+// ---- access tokens on the MCP endpoint and on the API ---------------------------------------------------------------------------
 
 // VerifyAccessToken returns the claims of an access token this server issued: signed with one of its keys, EdDSA,
-// type at+jwt, this issuer, addressed to the MCP resource, not expired, with an authorized party, a subject and an
+// type at+jwt, this issuer, addressed to resource, not expired, with an authorized party, a subject and an
 // organization. UNAUTHORIZED for any token that fails; UNAVAILABLE when the keys cannot be read.
-func (s *Service) VerifyAccessToken(ctx context.Context, token string) (Claims, error) {
+func (s *Service) VerifyAccessToken(ctx context.Context, token, resource string) (Claims, error) {
 	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.EdDSA})
 	if err != nil || len(jws.Signatures) != 1 {
 		return Claims{}, apierr.NewUnauthorized()
@@ -334,6 +335,7 @@ func (s *Service) VerifyAccessToken(ctx context.Context, token string) (Claims, 
 		Azp   string `json:"azp"`
 		Org   string `json:"org"`
 		Scope string `json:"scope"`
+		Cid   string `json:"consent_id"`
 		Exp   *int64 `json:"exp"`
 		Nbf   *int64 `json:"nbf"`
 	}
@@ -341,10 +343,13 @@ func (s *Service) VerifyAccessToken(ctx context.Context, token string) (Claims, 
 		return Claims{}, apierr.NewUnauthorized()
 	}
 	now := s.now().Unix()
-	if *c.Exp <= now || (c.Nbf != nil && *c.Nbf > now) || !audienceHas(c.Aud, s.id.MCPResource) || c.Org == "" {
+	if *c.Exp <= now || (c.Nbf != nil && *c.Nbf > now) || !audienceHas(c.Aud, resource) || c.Org == "" {
 		return Claims{}, apierr.NewUnauthorized()
 	}
-	return Claims{UserID: c.Sub, ClientID: c.Azp, OrganizationID: c.Org, Scopes: splitScopes(c.Scope)}, nil
+	return Claims{
+		UserID: c.Sub, ClientID: c.Azp, OrganizationID: c.Org, ConsentID: c.Cid, Scopes: splitScopes(c.Scope),
+		ExpiresAt: time.Unix(*c.Exp, 0),
+	}, nil
 }
 
 func audienceHas(aud any, want string) bool {
@@ -386,22 +391,28 @@ func (s *Service) verifySignature(ctx context.Context, jws *jose.JSONWebSignatur
 	return nil, apierr.NewUnauthorized()
 }
 
-// ResolveOAuthBearer returns the caller an OAuth access token stands for, checked against the database now, on every
-// request (the token is only a signed claim that lives 15 minutes): it carries the scope of the API (FORBIDDEN
-// otherwise); the consent of the user for this client in this organization still exists and its client is not
+// ResolveOAuthBearer returns the caller an OAuth access token stands for on the MCP endpoint (onMCP) or else on the
+// API. The token must be addressed to the resource of that surface and carry its scope (FORBIDDEN otherwise). It is
+// checked against the database now, on every request (the token is only a signed claim that lives 15 minutes): the
+// consent the token was issued under (user, client, organization) still exists, covers the scope and its client is not
 // disabled (UNAUTHORIZED otherwise: revoking the consent ends the access at once); the user is still a member of the
-// organization, which is not deleted (FORBIDDEN otherwise). The role is the one of the membership now.
-func (s *Service) ResolveOAuthBearer(ctx context.Context, token string) (auth.Principal, error) {
-	claims, err := s.VerifyAccessToken(ctx, token)
+// organization, which is not deleted (FORBIDDEN otherwise). The role is the one of the membership now. On the API, a
+// user and client over their rate limit are refused (*auth.RateLimitError) before the database is read.
+func (s *Service) ResolveOAuthBearer(ctx context.Context, token string, onMCP bool) (auth.Principal, error) {
+	surface := s.id.surface(onMCP)
+	claims, err := s.VerifyAccessToken(ctx, token, surface.Resource)
 	if err != nil {
 		return auth.Principal{}, err
 	}
-	if !slices.Contains(claims.Scopes, ScopeMCP) {
+	if !slices.Contains(claims.Scopes, surface.Scope) {
 		return auth.Principal{}, apierr.NewForbidden("The token does not carry the scope of the API")
+	}
+	if !onMCP && !s.apiRate.Allow(grantee{claims.UserID, claims.ClientID}) {
+		return auth.Principal{}, &auth.RateLimitError{RetryAfter: auth.RetryAfterSeconds(s.now(), auth.KeyRateWindow)}
 	}
 	var p auth.Principal
 	err = s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		if err := requireLiveConsent(ctx, tx, claims); err != nil {
+		if err := requireLiveConsent(ctx, tx, claims, surface.Scope); err != nil {
 			return err
 		}
 		var err error
@@ -411,13 +422,19 @@ func (s *Service) ResolveOAuthBearer(ctx context.Context, token string) (auth.Pr
 	return p, err
 }
 
-// requireLiveConsent is UNAUTHORIZED when the consent behind the token no longer covers the API scope.
-func requireLiveConsent(ctx context.Context, tx db.Unscoped, c Claims) error {
-	scopes, err := liveConsentScopesTx(ctx, tx, c.UserID, c.ClientID, c.OrganizationID)
-	if errors.Is(err, errGone) || (err == nil && !slices.Contains(scopes, ScopeMCP)) {
+// requireLiveConsent is UNAUTHORIZED when the consent behind the token is gone or no longer covers scope. A consent
+// given after a revocation is another one: it does not bring back the tokens of the one before.
+func requireLiveConsent(ctx context.Context, tx db.Unscoped, c Claims, scope string) error {
+	consent, err := liveConsentTx(ctx, tx, c.UserID, c.ClientID, c.OrganizationID)
+	if errors.Is(err, errGone) || (err == nil && !stands(consent, c.ConsentID, scope)) {
 		return apierr.NewUnauthorized()
 	}
 	return err
+}
+
+// stands is true when the live consent covers scope and is the one with id (any, when id is empty).
+func stands(c liveConsent, id, scope string) bool {
+	return (id == "" || id == c.ID) && slices.Contains(c.Scopes, scope)
 }
 
 // principalOf builds the caller from the membership of the user in the organization of the token, now.
@@ -436,7 +453,9 @@ func principalOf(ctx context.Context, tx db.Unscoped, c Claims) (auth.Principal,
 	if !ok {
 		return auth.Principal{}, apierr.NewForbidden("")
 	}
-	return auth.Principal{Actor: auth.ActorUser, ActorID: c.UserID, TenantID: c.OrganizationID, Role: role}, nil
+	return auth.Principal{
+		Actor: auth.ActorUser, ActorID: c.UserID, TenantID: c.OrganizationID, Role: role, CredentialID: c.ClientID, ExpiresAt: c.ExpiresAt,
+	}, nil
 }
 
 // ---- consents ----------------------------------------------------------------------------------------------------

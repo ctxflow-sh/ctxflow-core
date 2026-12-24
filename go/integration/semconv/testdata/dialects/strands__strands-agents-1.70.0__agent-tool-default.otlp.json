@@ -1,0 +1,804 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.46.2"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-strands"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "1.70.0"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "strands.telemetry.tracer"
+          },
+          "spans": [
+            {
+              "traceId": "9623a9af839a60ea5daa365ba3cb4c4a",
+              "spanId": "caf8a9b253983b85",
+              "parentSpanId": "e4a5ed38ab2bf11e",
+              "name": "chat",
+              "kind": 1,
+              "startTimeUnixNano": "1798027585456779140",
+              "endTimeUnixNano": "1798027586196728508",
+              "attributes": [
+                {
+                  "key": "gen_ai.event.start_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:25.456782+00:00"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "strands-agents"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.event.end_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:26.196664+00:00"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.prompt_tokens",
+                  "value": {
+                    "intValue": "42"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "42"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.completion_tokens",
+                  "value": {
+                    "intValue": "17"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "17"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.total_tokens",
+                  "value": {
+                    "intValue": "59"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "tool_use"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read_input_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.server.time_to_first_token",
+                  "value": {
+                    "intValue": "736"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1798027585456834249",
+                  "name": "gen_ai.system.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"text\": \"Answer briefly.\"}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027585456858650",
+                  "name": "gen_ai.user.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"text\": \"What is the capital of France?\"}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027586196652268",
+                  "name": "gen_ai.choice",
+                  "attributes": [
+                    {
+                      "key": "finish_reason",
+                      "value": {
+                        "stringValue": "tool_use"
+                      }
+                    },
+                    {
+                      "key": "message",
+                      "value": {
+                        "stringValue": "[{\"toolUse\": {\"toolUseId\": \"call_fake_1\", \"name\": \"get_capital\", \"input\": {\"country\": \"Paris\"}}}]"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "flags": 256
+            },
+            {
+              "traceId": "9623a9af839a60ea5daa365ba3cb4c4a",
+              "spanId": "5e11e630894df342",
+              "parentSpanId": "e4a5ed38ab2bf11e",
+              "name": "execute_tool get_capital",
+              "kind": 1,
+              "startTimeUnixNano": "1798027586199614095",
+              "endTimeUnixNano": "1798027586201351112",
+              "attributes": [
+                {
+                  "key": "gen_ai.event.start_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:26.199622+00:00"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "strands-agents"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "get_capital"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "call_fake_1"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.description",
+                  "value": {
+                    "stringValue": "Get the capital of a country."
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.json_schema",
+                  "value": {
+                    "stringValue": "{\"properties\": {\"country\": {\"description\": \"Parameter country\", \"type\": \"string\"}}, \"required\": [\"country\"], \"type\": \"object\"}"
+                  }
+                },
+                {
+                  "key": "gen_ai.event.end_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:26.201283+00:00"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.status",
+                  "value": {
+                    "stringValue": "success"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1798027586199710078",
+                  "name": "gen_ai.tool.message",
+                  "attributes": [
+                    {
+                      "key": "role",
+                      "value": {
+                        "stringValue": "tool"
+                      }
+                    },
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "{\"country\": \"Paris\"}"
+                      }
+                    },
+                    {
+                      "key": "id",
+                      "value": {
+                        "stringValue": "call_fake_1"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027586201272970",
+                  "name": "gen_ai.choice",
+                  "attributes": [
+                    {
+                      "key": "message",
+                      "value": {
+                        "stringValue": "[{\"text\": \"Paris\"}]"
+                      }
+                    },
+                    {
+                      "key": "id",
+                      "value": {
+                        "stringValue": "call_fake_1"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "flags": 256
+            },
+            {
+              "traceId": "9623a9af839a60ea5daa365ba3cb4c4a",
+              "spanId": "e4a5ed38ab2bf11e",
+              "parentSpanId": "dd8d6c5f8fecb6a1",
+              "name": "execute_event_loop_cycle",
+              "kind": 1,
+              "startTimeUnixNano": "1798027585456339292",
+              "endTimeUnixNano": "1798027586204266072",
+              "attributes": [
+                {
+                  "key": "gen_ai.event.start_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:25.456344+00:00"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_event_loop_cycle"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "strands-agents"
+                  }
+                },
+                {
+                  "key": "event_loop.cycle_id",
+                  "value": {
+                    "stringValue": "b2971c24-6512-4362-91cc-2f77bb65a481"
+                  }
+                },
+                {
+                  "key": "gen_ai.event.end_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:26.204223+00:00"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1798027585456410163",
+                  "name": "gen_ai.user.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"text\": \"What is the capital of France?\"}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027586204210502",
+                  "name": "gen_ai.choice",
+                  "attributes": [
+                    {
+                      "key": "message",
+                      "value": {
+                        "stringValue": "[{\"toolUse\": {\"toolUseId\": \"call_fake_1\", \"name\": \"get_capital\", \"input\": {\"country\": \"Paris\"}}}]"
+                      }
+                    },
+                    {
+                      "key": "tool.result",
+                      "value": {
+                        "stringValue": "[{\"toolResult\": {\"toolUseId\": \"call_fake_1\", \"status\": \"success\", \"content\": [{\"text\": \"Paris\"}]}}]"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "flags": 256
+            },
+            {
+              "traceId": "9623a9af839a60ea5daa365ba3cb4c4a",
+              "spanId": "acbd5abdd84683d6",
+              "parentSpanId": "0586902ca638d9c1",
+              "name": "chat",
+              "kind": 1,
+              "startTimeUnixNano": "1798027586205004232",
+              "endTimeUnixNano": "1798027586260718840",
+              "attributes": [
+                {
+                  "key": "gen_ai.event.start_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:26.205007+00:00"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "strands-agents"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.event.end_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:26.260670+00:00"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.prompt_tokens",
+                  "value": {
+                    "intValue": "42"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "42"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.completion_tokens",
+                  "value": {
+                    "intValue": "17"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "17"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.total_tokens",
+                  "value": {
+                    "intValue": "59"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "end_turn"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read_input_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.server.time_to_first_token",
+                  "value": {
+                    "intValue": "52"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1798027586205058296",
+                  "name": "gen_ai.system.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"text\": \"Answer briefly.\"}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027586205082321",
+                  "name": "gen_ai.user.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"text\": \"What is the capital of France?\"}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027586205108167",
+                  "name": "gen_ai.assistant.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"toolUse\": {\"toolUseId\": \"call_fake_1\", \"name\": \"get_capital\", \"input\": {\"country\": \"Paris\"}}}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027586205132875",
+                  "name": "gen_ai.tool.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"toolResult\": {\"toolUseId\": \"call_fake_1\", \"status\": \"success\", \"content\": [{\"text\": \"Paris\"}]}}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027586260661233",
+                  "name": "gen_ai.choice",
+                  "attributes": [
+                    {
+                      "key": "finish_reason",
+                      "value": {
+                        "stringValue": "end_turn"
+                      }
+                    },
+                    {
+                      "key": "message",
+                      "value": {
+                        "stringValue": "[{\"text\": \"The capital of France is Paris.\"}]"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "flags": 256
+            },
+            {
+              "traceId": "9623a9af839a60ea5daa365ba3cb4c4a",
+              "spanId": "0586902ca638d9c1",
+              "parentSpanId": "dd8d6c5f8fecb6a1",
+              "name": "execute_event_loop_cycle",
+              "kind": 1,
+              "startTimeUnixNano": "1798027586204516764",
+              "endTimeUnixNano": "1798027586260948541",
+              "attributes": [
+                {
+                  "key": "gen_ai.event.start_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:26.204520+00:00"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_event_loop_cycle"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "strands-agents"
+                  }
+                },
+                {
+                  "key": "event_loop.cycle_id",
+                  "value": {
+                    "stringValue": "6d9b7dcb-7dd7-4441-a7d7-11d0f627377c"
+                  }
+                },
+                {
+                  "key": "event_loop.parent_cycle_id",
+                  "value": {
+                    "stringValue": "b2971c24-6512-4362-91cc-2f77bb65a481"
+                  }
+                },
+                {
+                  "key": "gen_ai.event.end_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:26.260931+00:00"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1798027586204582367",
+                  "name": "gen_ai.user.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"text\": \"What is the capital of France?\"}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027586204615011",
+                  "name": "gen_ai.assistant.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"toolUse\": {\"toolUseId\": \"call_fake_1\", \"name\": \"get_capital\", \"input\": {\"country\": \"Paris\"}}}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027586204644750",
+                  "name": "gen_ai.tool.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"toolResult\": {\"toolUseId\": \"call_fake_1\", \"status\": \"success\", \"content\": [{\"text\": \"Paris\"}]}}]"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "flags": 256
+            },
+            {
+              "traceId": "9623a9af839a60ea5daa365ba3cb4c4a",
+              "spanId": "dd8d6c5f8fecb6a1",
+              "name": "invoke_agent qa_agent",
+              "kind": 1,
+              "startTimeUnixNano": "1798027585455476051",
+              "endTimeUnixNano": "1798027586261414699",
+              "attributes": [
+                {
+                  "key": "gen_ai.event.start_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:25.455591+00:00"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "strands-agents"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "qa_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.tools",
+                  "value": {
+                    "stringValue": "[\"get_capital\"]"
+                  }
+                },
+                {
+                  "key": "gen_ai.event.end_time",
+                  "value": {
+                    "stringValue": "2026-12-23T12:06:26.261385+00:00"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.prompt_tokens",
+                  "value": {
+                    "intValue": "84"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.completion_tokens",
+                  "value": {
+                    "intValue": "34"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "84"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "34"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.total_tokens",
+                  "value": {
+                    "intValue": "118"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "16"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_creation.input_tokens",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read_input_tokens",
+                  "value": {
+                    "intValue": "16"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_write_input_tokens",
+                  "value": {
+                    "intValue": "0"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1798027585455743180",
+                  "name": "gen_ai.system.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"text\": \"Answer briefly.\"}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027585455781123",
+                  "name": "gen_ai.user.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "[{\"text\": \"What is the capital of France?\"}]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027586261355321",
+                  "name": "gen_ai.choice",
+                  "attributes": [
+                    {
+                      "key": "message",
+                      "value": {
+                        "stringValue": "The capital of France is Paris.\n"
+                      }
+                    },
+                    {
+                      "key": "finish_reason",
+                      "value": {
+                        "stringValue": "end_turn"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

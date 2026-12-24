@@ -15,7 +15,7 @@ The operator can require terms acceptance: with `CTXFLOW_LEGAL_TERMS_URL` set (a
 
 ## 2. Create your organization
 
-On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours). Each pending invitation has a "Copy link" action, and on an instance without mail the page also shows the link right after you invite: send it to them yourself. A new person opens the link, creates an account for the invited email (when password sign-in is on) and joins; someone with an account signs in as that email. With mail configured, the new account first confirms its email: a banner at the top of the app and the invitation page offer to send the link again (valid 24 hours), and the invitation can be accepted once the email is confirmed. An instance admin (an email in `CTXFLOW_INSTANCE_ADMINS`, confirmed) can help a member who is locked out: the row menu of the member has "Create password reset link" (on an instance with password sign-in), which shows a link to copy and send, valid 30 minutes and single-use. It works without mail. With it the member sets a new password and is signed in, and their other sessions end. The link does not confirm the email. A member who signs in without a password has no link (the dialog says so).
+On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours). Each pending invitation has a "Copy link" action, and on an instance without mail the page also shows the link right after you invite: send it to them yourself. A new person opens the link, creates an account for the invited email (when password sign-in is on) and joins; someone with an account signs in as that email. With mail configured, the new account first confirms its email: a notification in the bell, the Account page and the invitation page offer to send the link again (valid 24 hours), and the invitation can be accepted once the email is confirmed. An instance admin (an email in `CTXFLOW_INSTANCE_ADMINS`, confirmed) can help a member who is locked out: the row menu of the member has "Create password reset link" (on an instance with password sign-in), which shows a link to copy and send, valid 30 minutes and single-use. It works without mail. With it the member sets a new password and is signed in, and their other sessions end. The link does not confirm the email. A member who signs in without a password has no link (the dialog says so).
 
 ## 3. Create a project and an environment
 
@@ -154,7 +154,7 @@ List the conversations of an environment, newest first (the user id is shown as 
 ```sh
 curl -H "Authorization: Bearer <key>" \
   "<core>/api/v1/environments/<environmentId>/conversations?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
-# {"items":[{"id":12,"key":"...","agent":{"id":3,"serviceName":"my-agent",...},"principalRef":"alice",
+# {"items":[{"id":12,"key":"...","agent":{"id":"my-agent","name":"my-agent"},"principalRef":"alice",
 #            "firstSeen":"...","lastSeen":"...","turnCount":2}],"nextCursor":"..."}
 ```
 
@@ -162,7 +162,7 @@ curl -H "Authorization: Bearer <key>" \
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/agents?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
-# [{"id":3,"serviceName":"my-agent","name":null}]
+# [{"id":"my-agent","name":"my-agent"}]
 ```
 
 List pages use `limit` (1-100, default 50) and `cursor`: pass the previous `nextCursor` to get the next page; it is `null` on the last page.

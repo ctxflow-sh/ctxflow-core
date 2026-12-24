@@ -57,7 +57,28 @@ export CTXFLOW_API_URL=http://localhost:3000   # default: https://app.ctxflow.sh
 ./ctxflow projects --help       # the commands of a group, with their summary
 ```
 
-The commands are built at start from [internal/cli/openapi.public.json](internal/cli/openapi.public.json), which is embedded in the binary: `pnpm api:generate` writes it and `pnpm check:api` fails when it is stale or two operations would get one command. Exit status: 0 success, 1 API or network error, 2 usage error, 3 no token or HTTP 401. A request stops after 90 seconds; `--timeout 5m` changes the limit and `--timeout 0` removes it. In the container run it as `ctxflow <group> <command>` (`docker compose exec core ctxflow help`).
+The commands are built at start from [internal/cli/openapi.public.json](internal/cli/openapi.public.json), which is embedded in the binary: `pnpm api:generate` writes it and `pnpm check:api` fails when it is stale or two operations would get one command. In the container run it as `ctxflow <group> <command>` (`docker compose exec core ctxflow help`).
+
+An empty `CTXFLOW_TOKEN` or `CTXFLOW_API_URL` counts as not set, so an empty `CTXFLOW_API_URL` means the default server. An empty `--token` or `--api-url` is an error.
+
+**Output.** Data goes to stdout; errors and notices go to stderr, and stdout is empty on an error. Without `--json` an answer is text for people: a list is a table (at most 8 columns, long cells cut, identifiers whole; stderr names the fields left out) and an object is one line per field. With `--json` stdout is the JSON of the API, and the last line of stderr after an error is one JSON object: the error of the server, or `{"code":"CLIENT","message":"…"}`. Control characters and ANSI sequences of recorded data never reach the terminal.
+
+**Pages.** A command of a paged operation says on stderr when there is more. `--all` gets every page and gives them as one answer; `--limit` stays the size of a page. When the server chooses the time window (`window` in the answer), the later pages ask for that same one, and the notice names it.
+
+**Secrets.** A field the API never gives back, such as the key of a model provider, takes only `-` and is read from stdin: `ctxflow model-connections create-llm-connection … --api-key - < key.txt`.
+
+**Retries.** A request answered 429 with a `Retry-After` (seconds or an HTTP date) of at most 60 seconds is sent again after that wait, at most 3 times. A GET that meets 502, 503, 504 or a network failure is tried 2 more times, after 1 and 2 seconds or the longer `Retry-After` of the answer; one of more than 60 seconds ends the tries. Not tried again: a request that ran out of its time limit, and a 502, 503 or 504 that carries an error of the API other than `UNAVAILABLE`. Each try stops after 90 seconds; `--timeout 5m` changes the limit, `--timeout 0` removes it and `--no-retry` turns the further tries off.
+
+| Exit status | When                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| 0           | Success                                                                                     |
+| 1           | Any other error of the API, an answer that is not from it, or an operation the server lacks |
+| 2           | Wrong use, found before any request                                                         |
+| 3           | No token, or HTTP 401                                                                       |
+| 4           | HTTP 403                                                                                    |
+| 5           | HTTP 404 of something that does not exist                                                   |
+| 6           | HTTP 429, or a plan limit (`LIMIT_EXCEEDED`)                                                |
+| 7           | Network failure, time limit, or HTTP 502, 503, 504                                          |
 
 ## Environment
 

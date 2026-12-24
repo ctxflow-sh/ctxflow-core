@@ -37,15 +37,8 @@ func (o *oauthSuite) endpoint(t *testing.T) {
 func (o *oauthSuite) noTokenMetadata(t *testing.T) {
 	r := harness.MCP(t, o.s, "", "tools/list", map[string]any{})
 	harness.Equal(t, "status", r.Status, http.StatusUnauthorized)
-	want := `resource_metadata="` + o.s.BaseURL + `/.well-known/oauth-protected-resource/api/v1/mcp"`
-	if challenge := r.Header.Get("WWW-Authenticate"); !strings.Contains(challenge, want) {
-		t.Errorf("WWW-Authenticate %q lacks %s", challenge, want)
-	}
-	metadata := harness.Raw(t, o.s, http.MethodGet, resourceDocument+harness.MCPPath, nil, nil).RequireStatus(t, http.StatusOK)
-	harness.Equal(t, "resource metadata", metadata.Map(t), map[string]any{
-		"resource": o.mcpResource(), "authorization_servers": []any{o.s.BaseURL + "/api/auth"},
-		"scopes_supported": []any{"mcp"}, "bearer_methods_supported": []any{"header"},
-	})
+	o.assertMCPChallenge(t, r)
+	o.assertResourceDocument(t, harness.MCPPath, o.mcpResource(), "mcp")
 	doc := harness.Raw(t, o.s, http.MethodGet, authServerDocument+"/api/auth", nil, nil).RequireStatus(t, http.StatusOK).Map(t)
 	for _, key := range []string{"introspection_endpoint", "userinfo_endpoint", "end_session_endpoint"} {
 		if _, ok := doc[key]; ok {
@@ -75,11 +68,30 @@ func (o *oauthSuite) toolsAndRest(t *testing.T) {
 	tokens := o.connect(t, clientID, o.w.A.Cookies[harness.RoleMember])
 	harness.Equal(t, "tools", len(harness.ListTools(t, o.s, tokens.AccessToken)), toolCount)
 	o.expectRestRefuses(t, tokens.AccessToken)
-	// The REST API is not an OAuth resource: no document, and the registered resource is the MCP server.
-	missing := harness.Raw(t, o.s, http.MethodGet, resourceDocument+"/api/v1", nil, nil)
-	harness.Equal(t, "REST resource document", missing.Status, http.StatusNotFound)
+	// The REST API is a protected resource of its own, with its own scope; a registered client is linked to the MCP
+	// server only.
+	o.assertResourceDocument(t, "/api/v1", o.apiResource(), "api")
 	harness.Equal(t, "registered resources", harness.One[int](t,
 		`select count(*)::int from oauth_client_resource where client_id = $1 and resource_id like $2`, clientID, o.s.BaseURL+"%"), 1)
+}
+
+// assertMCPChallenge requires that the answer of the MCP endpoint points to the metadata of the MCP resource.
+func (o *oauthSuite) assertMCPChallenge(t *testing.T, r harness.Resp) {
+	t.Helper()
+	want := `resource_metadata="` + o.s.BaseURL + `/.well-known/oauth-protected-resource/api/v1/mcp"`
+	if challenge := r.Header.Get("WWW-Authenticate"); !strings.Contains(challenge, want) {
+		t.Errorf("WWW-Authenticate %q lacks %s", challenge, want)
+	}
+}
+
+// assertResourceDocument requires the protected resource metadata (RFC 9728) served for the path of a resource.
+func (o *oauthSuite) assertResourceDocument(t *testing.T, path, resource, scope string) {
+	t.Helper()
+	r := harness.Raw(t, o.s, http.MethodGet, resourceDocument+path, nil, nil).RequireStatus(t, http.StatusOK)
+	harness.Equal(t, "resource metadata", r.Map(t), map[string]any{
+		"resource": resource, "authorization_servers": []any{o.s.BaseURL + "/api/auth"},
+		"scopes_supported": []any{scope}, "bearer_methods_supported": []any{"header"},
+	})
 }
 
 // tokenFor runs the flow with the given authorize parameters and token form fields and returns the token answer.

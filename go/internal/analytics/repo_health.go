@@ -205,20 +205,15 @@ func loadLastActivity(ctx context.Context, tx db.TenantTx, env db.Environment) (
 
 // loadTurnsByDay is the turns of the window turn set per UTC day of their start, over the days [from, to).
 func loadTurnsByDay(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (map[string]int, error) {
-	var rows []TurnsByDayRow
-	err := withoutNestedLoops(ctx, tx, func() (err error) {
-		rows, err = New(db.Q(tx)).TurnsByDay(ctx, TurnsByDayParams{
-			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-			FromAt: env.RaiseToFloor(from), ToAt: to, DayFrom: from, DayTo: to, FloorAt: env.ReceivedFrom(),
-		})
-		return err
-	})
+	readings, err := loadTurnReadings(ctx, tx, env, turnsRead{from: from, to: to, bucketFrom: from, bucketTo: to})
 	if err != nil {
-		return nil, fmt.Errorf("turns by day: %w", err)
+		return nil, err
 	}
-	out := make(map[string]int, len(rows))
-	for _, r := range rows {
-		out[r.Day] = int(r.N)
+	out := make(map[string]int, len(readings))
+	for _, r := range readings {
+		if !r.isTotal {
+			out[r.day] = r.turns
+		}
 	}
 	return out, nil
 }
@@ -267,14 +262,11 @@ func loadAgents(ctx context.Context, tx db.TenantTx, env db.Environment, from, t
 	}
 	out := make([]AgentRef, len(rows))
 	for i, r := range rows {
-		var service, name *string
-		if !r.NoService {
-			service = &r.ServiceName
-		}
+		var name *string
 		if !r.NoName {
 			name = &r.Name
 		}
-		out[i] = agentRefOf(r.ID, service, name)
+		out[i] = agentRefOf(r.ID, name)
 	}
 	return out, nil
 }
