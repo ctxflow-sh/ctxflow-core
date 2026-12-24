@@ -176,7 +176,7 @@ func restrictKey(caller Caller, c Call) error {
 		return nil
 	}
 	if !c.Public {
-		return apierr.NewForbidden("This endpoint does not accept API keys")
+		return apierr.NewForbidden("This endpoint does not accept API keys or access tokens")
 	}
 	limited := caller.Tenant.ProjectID
 	if limited == "" {
