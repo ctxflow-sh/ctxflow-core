@@ -139,12 +139,12 @@ const planUrl = computed(() =>
           <AlertTitle>{{
             pasted
               ? `Your certificate ends on ${formatEpochDay(status.exp ?? status.subEnd)}`
-              : `Your subscription ends on ${formatEpochDay(status.subEnd)}`
+              : `Your paid period ends on ${formatEpochDay(status.subEnd)}`
           }}</AlertTitle>
           <AlertDescription>{{
             pasted
               ? "Paste the new one when it comes by email."
-              : "Renew it before then to keep paid features."
+              : "An active subscription renews by itself. If you cancelled it, paid features stop after the grace period."
           }}</AlertDescription>
         </Alert>
       </div>

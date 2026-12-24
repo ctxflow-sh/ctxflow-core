@@ -68,10 +68,10 @@ const panels: { label: string; status: LicenseStatus }[] = [
   { label: "Not licensed", status: base },
   { label: "Active", status: licensed },
   {
-    label: "Active · subscription ends in under 30 days",
+    label: "Active · subscription ends in under 7 days",
     status: {
       ...licensed,
-      subEnd: FIXTURE_EPOCH + 25 * DAY,
+      subEnd: FIXTURE_EPOCH + 5 * DAY,
       subEndWarning: true,
     },
   },

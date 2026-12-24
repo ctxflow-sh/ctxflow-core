@@ -13,8 +13,8 @@ import (
 const (
 	// GraceSeconds is how long a cert keeps its paid features after exp: 14 days.
 	GraceSeconds = 14 * 24 * 60 * 60
-	// SubEndWarningSeconds is how long before sub_end the subscription-end warning shows: 30 days.
-	SubEndWarningSeconds = 30 * 24 * 60 * 60
+	// SubEndWarningSeconds is how long before sub_end the subscription-end warning shows: 7 days.
+	SubEndWarningSeconds = 7 * 24 * 60 * 60
 	// RenewIntervalSeconds is the time between renewals of the cert: 7 days.
 	RenewIntervalSeconds = 7 * 24 * 60 * 60
 	// RenewRetrySeconds is the wait after a failed call to the hub before the next sync: 1 hour.
@@ -65,7 +65,7 @@ type Payload struct {
 // StateOf is the state of a license from its cert times and the clock, all in epoch seconds. maxSeenNow is the
 // highest time this instance ever saw: the state uses max(now, maxSeenNow), so setting the clock back never
 // lengthens a license. No cert is Unlicensed. The second result is true while the license is Active and sub_end is
-// less than 30 days away.
+// less than SubEndWarningSeconds away.
 func StateOf(cert *Payload, now, maxSeenNow int64) (State, bool) {
 	if cert == nil {
 		return Unlicensed, false
@@ -117,7 +117,7 @@ type Status struct {
 	Features   []string
 	Exp        *int64
 	SubEnd     *int64
-	// SubEndWarning is true when the license is Active and sub_end is less than 30 days away.
+	// SubEndWarning is true when the license is Active and sub_end is less than SubEndWarningSeconds away.
 	SubEndWarning bool
 	// LastRenewedAt is the epoch seconds of the last activation or renewal; nil for a pasted cert.
 	LastRenewedAt *int64
