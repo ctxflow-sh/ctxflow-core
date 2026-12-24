@@ -60,7 +60,7 @@ func loadCallReadings(ctx context.Context, tx db.TenantTx, env db.Environment, f
 	err := withoutNestedLoops(ctx, tx, func() (err error) {
 		rows, err = New(db.Q(tx)).ModelCallFigures(ctx, ModelCallFiguresParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-			FromAt: env.RaiseToFloor(from), ToAt: to, BucketFrom: first, BucketLast: bucketLast(end),
+			FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(), BucketFrom: first, BucketLast: bucketLast(end),
 		})
 		return err
 	})
