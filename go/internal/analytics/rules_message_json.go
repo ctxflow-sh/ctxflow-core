@@ -8,7 +8,8 @@ import (
 
 // The JSON of a stored text, whole or cut at the end by the size cap of a text. Pure.
 
-// cutKey marks, in a decoded object, that the value was cut before the object ended.
+// cutKey marks, in a decoded object, that the value was cut before the object ended. It holds the name of the member
+// the cut left with no value, or "".
 const cutKey = "\x00cut"
 
 // looksJSON is whether a text starts as a JSON object or list.
@@ -61,6 +62,7 @@ func (r *jsonReader) value() (v any, complete bool) {
 
 func (r *jsonReader) object() (map[string]any, bool) {
 	out := map[string]any{}
+	lost := ""
 	for r.decoder.More() {
 		key, err := r.decoder.Token()
 		name, isName := key.(string)
@@ -74,13 +76,15 @@ func (r *jsonReader) object() (map[string]any, bool) {
 		}
 		if v != nil || complete {
 			out[name] = v
+		} else {
+			lost = name
 		}
 		if !complete {
 			break
 		}
 	}
 	if _, err := r.decoder.Token(); err != nil {
-		out[cutKey] = true
+		out[cutKey] = lost
 		return out, false
 	}
 	return out, true
