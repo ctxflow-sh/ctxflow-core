@@ -47,7 +47,7 @@ const ERRORS: Record<
     action: "Open license page",
   },
   network: {
-    title: "Cannot reach the license server",
+    title: "Cannot reach the ctxflow hub",
     body: "Check the connection of this instance. For air-gapped setups, paste a certificate instead.",
     action: "Try again",
   },
@@ -95,7 +95,7 @@ const ERRORS: Record<
       <p class="text-sm text-muted-foreground">
         {{
           state === "loading"
-            ? "Contacting the license server."
+            ? "Contacting the ctxflow hub."
             : state === "confirm"
               ? "A link asked to activate a license on this instance. Activate it only if you expect it and trust where the link came from."
               : state === "success"

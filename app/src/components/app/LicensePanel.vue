@@ -91,8 +91,7 @@ const planUrl = computed(() =>
           <AlertDescription
             >Paid features stop on
             {{ formatEpochDay(status.exp + GRACE_SECONDS) }}. Check that this
-            instance can reach the license server, or renew
-            now.</AlertDescription
+            instance can reach the ctxflow hub, or renew now.</AlertDescription
           >
         </Alert>
       </div>
@@ -128,7 +127,7 @@ const planUrl = computed(() =>
         <Alert status="warning" data-testid="license-clock-skew">
           <AlertTitle>Clock out of sync</AlertTitle>
           <AlertDescription
-            >The clock of this instance differs from the license server by
+            >The clock of this instance differs from the ctxflow hub by
             {{ Math.abs(status.clockSkewSeconds ?? 0) }}
             seconds.</AlertDescription
           >
@@ -150,8 +149,8 @@ const planUrl = computed(() =>
         :label="buying ? 'Buy a license' : 'Manage plan'"
         :description="
           buying
-            ? `Opens the license server in a new tab. Come back with the ${expired ? 'new ' : ''}key and activate it below.`
-            : 'Opens your account on the license server in a new tab.'
+            ? `Opens the ctxflow hub in a new tab. Come back with the ${expired ? 'new ' : ''}key and activate it below.`
+            : 'Opens your account on the ctxflow hub in a new tab.'
         "
       >
         <Button
@@ -283,7 +282,7 @@ const planUrl = computed(() =>
         <SettingsRow
           label="License key"
           for="license-key"
-          description="Enter the key from your purchase email. This instance sends its id and domain to the license server."
+          description="Enter the key from your purchase email. This instance sends its id and domain to the ctxflow hub."
         >
           <div class="flex items-center gap-2">
             <Input

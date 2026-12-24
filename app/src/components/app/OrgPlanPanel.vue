@@ -18,7 +18,7 @@ import type {
 
 const props = defineProps<{
   entitlements: EntitlementsResponse;
-  /** Organization owner: may ask the license server for the current cert. */
+  /** Organization owner: may ask the ctxflow hub for the current cert. */
   canRefresh: boolean;
   busy?: boolean;
   /** Message of the last failed refresh. */
@@ -279,7 +279,7 @@ const planAction = computed(() => {
             data-testid="org-plan-overage"
             >{{ nf.format(overage) }}</span
           >
-          spans over the included volume. Billed by the license server.
+          spans over the included volume. Billed by the ctxflow hub.
         </p>
       </SettingsRow>
       <SettingsRow label="Features">
@@ -345,7 +345,7 @@ const planAction = computed(() => {
       <SettingsRow
         v-if="canRefresh"
         label="Refresh"
-        description="Asks the license server for the current certificate of this organization."
+        description="Asks the ctxflow hub for the current certificate of this organization."
       >
         <Button
           variant="outline"

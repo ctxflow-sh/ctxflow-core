@@ -23,10 +23,10 @@ const DAY = 86_400;
 const FIXTURE_EPOCH = 1_798_000_000;
 
 /** Example account link; the real one comes from the server. */
-const BUY_URL = "https://license.example.test/account/buy";
+const BUY_URL = "https://hub.example.test/buy";
 const ORG_BUY_URL =
-  "https://license.example.test/account/buy/org?instance_id=inst_7f3a9c21e0b4&org_id=org_1&instance_url=https%3A%2F%2Fctx.example.test";
-const ACCOUNT_URL = "https://license.example.test/account";
+  "https://hub.example.test/buy/org?instance_id=inst_7f3a9c21e0b4&org_id=org_1&instance_url=https%3A%2F%2Fctx.example.test";
+const ACCOUNT_URL = "https://hub.example.test/";
 
 /** Month usage shown under every organization plan of the kit. */
 const usage: InstanceUsageBody = {
