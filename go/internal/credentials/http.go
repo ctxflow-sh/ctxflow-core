@@ -135,6 +135,7 @@ type createPersonalTokenInput struct {
 func Register(a *api.API, svc *Service) {
 	registerServiceKeys(a, svc)
 	registerPersonalTokens(a, svc)
+	registerIdentity(a, svc)
 }
 
 func creatorOf(t guard.Tenant) Creator {

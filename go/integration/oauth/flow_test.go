@@ -62,7 +62,7 @@ func (o *oauthSuite) flowLifecycle(t *testing.T, clientID string) {
 	}
 
 	consent := o.assertAccepted(t, org, userID, clientID)
-	tokens := harness.Decode[tokenSet](t, o.exchange(t, granted{clientID, code, p.verifier, redirectURI}, nil).RequireStatus(t, http.StatusOK))
+	tokens := harness.Decode[tokenSet](t, o.exchange(t, granted{clientID: clientID, code: code, verifier: p.verifier, redirectURI: redirectURI}, nil).RequireStatus(t, http.StatusOK))
 	o.assertTokens(t, org, userID, clientID, tokens)
 	o.assertExchanged(t, org, userID, clientID, consent)
 	o.assertReadBack(t, org, cookie, consent, tokens)

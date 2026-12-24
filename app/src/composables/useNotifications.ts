@@ -23,6 +23,8 @@ import {
 import type {
   ListNotificationsData,
   NotificationsPageBody,
+  NotificationsPatchBody,
+  NotificationsSummaryBody,
 } from "@/generated/api/types.gen";
 import { cursorPages } from "@/lib/cursor-pages";
 import { errorMessage } from "@/lib/errors";
@@ -39,6 +41,9 @@ function useViewerKey() {
   ]);
 }
 
+/** When the latest summary was asked for, in ms: a list read after it already agrees with it. */
+let summaryAskedAt = 0;
+
 /**
  * The counts of the bell and the banner (`GET /api/v1/notifications/summary`). The key holds the user and the
  * organization, so every caller shares one request and a switch never shows the data of the old one.
@@ -51,8 +56,11 @@ export function useNotificationSummary() {
       ...getNotificationSummaryQueryKey(),
       ...viewer.value,
     ]),
-    queryFn: async ({ signal }) =>
-      (await getNotificationSummary({ signal, throwOnError: true })).data,
+    queryFn: async ({ signal }) => {
+      summaryAskedAt = Date.now();
+      return (await getNotificationSummary({ signal, throwOnError: true }))
+        .data;
+    },
     enabled: computed(() => session.value != null),
     refetchInterval: SUMMARY_REFRESH_MS,
   });
@@ -112,6 +120,40 @@ export function useReloadNotifications() {
 }
 
 /**
+ * Reads the lists of notifications again when a new read of the summary (the window regains focus, the polling, an
+ * action elsewhere) differs in its counts or its banner, so that an open list agrees with the bell and the banner.
+ */
+export function useListsFollowSummary(
+  summary: MaybeRefOrGetter<NotificationsSummaryBody | undefined>,
+): void {
+  const queryClient = useQueryClient();
+  watch(
+    () => {
+      const read = toValue(summary);
+      return read === undefined
+        ? null
+        : JSON.stringify([
+            read.unread,
+            read.critical,
+            read.banner?.ref ?? null,
+          ]);
+    },
+    (now, before) => {
+      // No summary before or after is a first load or a switch of user or organization: the lists load themselves.
+      if (now === null || before === null) return;
+      // An action reads the summary and the lists together: a list that is that new, or on its way, is not read twice.
+      void queryClient.invalidateQueries(
+        {
+          queryKey: listNotificationsQueryKey(),
+          predicate: (query) => query.state.dataUpdatedAt < summaryAskedAt,
+        },
+        { cancelRefetch: false },
+      );
+    },
+  );
+}
+
+/**
  * Reads the notifications again every 30 seconds while data is being rebuilt after an upgrade, so `rebuild.pending`
  * goes away by itself. The rebuild status is for instance admins only (the call is refused to anyone else).
  */
@@ -137,24 +179,43 @@ export function useRebuildRefresh(): void {
   );
 }
 
-/** What the user does with notifications; each action reads them again, also when it fails. */
+/**
+ * What the user does with notifications; each action reads them again, also when it fails, and says whether it
+ * worked.
+ */
 export function useNotificationActions() {
   const reload = useReloadNotifications();
-  async function run(request: () => Promise<unknown>): Promise<void> {
+  /** `done` runs after a success, before the notifications are read again. */
+  async function run(
+    request: () => Promise<unknown>,
+    done?: () => void,
+  ): Promise<boolean> {
+    let worked = true;
     try {
       await request();
+      done?.();
     } catch (e) {
+      worked = false;
       toast.error(errorMessage(e, "Could not update the notification."));
     }
     await reload();
+    return worked;
   }
-  const mark = (ref: string, body: { read?: boolean; archived?: boolean }) =>
-    run(() => updateNotification({ path: { ref }, body, throwOnError: true }));
+  const mark = (ref: string, body: NotificationsPatchBody, done?: () => void) =>
+    run(
+      () => updateNotification({ path: { ref }, body, throwOnError: true }),
+      done,
+    );
   return {
     setRead: (ref: string, read: boolean) => mark(ref, { read }),
-    setArchived: (ref: string, archived: boolean) => mark(ref, { archived }),
-    remove: (ref: string) =>
-      run(() => deleteNotification({ path: { ref }, throwOnError: true })),
+    setArchived: (ref: string, archived: boolean, done?: () => void) =>
+      mark(ref, { archived }, done),
+    remove: (ref: string, done?: () => void) =>
+      run(
+        () => deleteNotification({ path: { ref }, throwOnError: true }),
+        done,
+      ),
+    restore: (ref: string) => mark(ref, { deleted: false }),
     readAll: () => run(() => readAllNotifications({ throwOnError: true })),
   };
 }

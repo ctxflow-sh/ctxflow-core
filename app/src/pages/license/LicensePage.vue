@@ -5,9 +5,11 @@ import { useTitle } from "@vueuse/core";
 import { computed, ref, type Ref } from "vue";
 import { toast } from "vue-sonner";
 import EdgePage from "@/components/app/EdgePage.vue";
+import SettingsSection from "@/components/views/SettingsSection.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import LicensePanel from "@/components/app/LicensePanel.vue";
 import OrgPlanPanel from "@/components/app/OrgPlanPanel.vue";
+import OrgUsage from "@/components/app/OrgUsage.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,6 +19,7 @@ import {
   useLicenseStatus,
 } from "@/composables/useLicenseStatus";
 import { useReloadNotifications } from "@/composables/useNotifications";
+import { useSession } from "@/composables/useSession";
 import { useUsage } from "@/composables/useUsage";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { licenseErrorMessage } from "@/lib/license-view";
@@ -35,18 +38,45 @@ const {
   loading,
   refresh: refreshStatus,
 } = useLicenseStatus();
-const { entitlements, refresh: refreshEntitlements } = useEntitlements();
+const {
+  entitlements,
+  pending: entitlementsPending,
+  refresh: refreshEntitlements,
+} = useEntitlements();
 const { usage, isFetching: usageFetching, refresh: refreshUsage } = useUsage();
+const session = useSession();
+const organizationId = computed(
+  () => session.value?.session.activeOrganizationId ?? null,
+);
 const usageState = computed(() => {
+  // Without an active organization there is no usage to ask for.
+  if (organizationId.value === null) return "no-organization";
   if (usage.value) return "ready";
-  // A disabled query (no active organization) never fetches: it reads as unavailable, not loading.
   return usageFetching.value ? "loading" : "error";
 });
 const canManage = useCanManageLicense();
 const reloadNotifications = useReloadNotifications();
 // Org action: the owner of the active organization (what `org-cert/refresh` checks), not an instance admin.
-const { can } = useOrgRole();
+const { can, role } = useOrgRole();
 const canRefreshOrg = computed(() => can({ organization: ["delete"] }));
+/**
+ * Who can act, for a user who can change nothing on this page: not an instance admin, and no plan action (the owner of
+ * an organization with a plan has them). Null for everybody else, and until it is known.
+ */
+const askLine = computed(() => {
+  if (status.value?.canManage !== false || entitlementsPending.value) {
+    return null;
+  }
+  const admin = "Only an instance administrator can change the license.";
+  if (organizationId.value === null || !entitlements.value?.licenseSource) {
+    return admin;
+  }
+  if (role.value === null || canRefreshOrg.value) return null;
+  // The license of the instance covers every organization: its owner manages no plan of it.
+  return entitlements.value.license?.scope === "instance"
+    ? admin
+    : "Ask the organization owner to change the plan.";
+});
 
 const featureLabels = computed(() =>
   Object.fromEntries(
@@ -109,6 +139,13 @@ const refreshOrg = () =>
 <template>
   <EdgePage data-testid="license-page">
     <ViewHeader title="License" />
+    <p
+      v-if="askLine"
+      class="border-b border-border px-3.5 py-2 text-sm text-muted-foreground"
+      data-testid="license-ask-admin"
+    >
+      {{ askLine }}
+    </p>
     <div
       v-if="canManage && statusError && !status"
       class="flex flex-col items-start gap-3 px-3.5 py-4"
@@ -147,8 +184,17 @@ const refreshOrg = () =>
       @apply-cert="applyCert"
       @renew="renew"
     />
+    <!-- Which of the two comes is known once the entitlements are: neither shows before, so nothing jumps. -->
+    <div
+      v-if="entitlementsPending"
+      class="flex flex-col gap-3 px-3.5 py-4"
+      role="status"
+      aria-label="Loading the plan"
+    >
+      <Skeleton class="h-24 w-full" />
+    </div>
     <OrgPlanPanel
-      v-if="entitlements?.licenseSource"
+      v-else-if="entitlements?.licenseSource"
       :entitlements="entitlements"
       :can-refresh="canRefreshOrg"
       :busy="busy"
@@ -158,5 +204,13 @@ const refreshOrg = () =>
       @refresh="refreshOrg"
       @retry-usage="refreshUsage()"
     />
+    <!-- Without a plan of the organization the page still shows what every member may see: the usage. -->
+    <SettingsSection v-else title="Usage">
+      <OrgUsage
+        :usage="usage ?? null"
+        :usage-state="usageState"
+        @retry="refreshUsage()"
+      />
+    </SettingsSection>
   </EdgePage>
 </template>

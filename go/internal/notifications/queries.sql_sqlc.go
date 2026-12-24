@@ -315,30 +315,33 @@ func (q *Queries) ResolveEvent(ctx context.Context, arg ResolveEventParams) erro
 	return err
 }
 
-const updateReceipts = `-- name: UpdateReceipts :exec
+const updateReceipts = `-- name: UpdateReceipts :execrows
 UPDATE notification_receipt SET
     read_at = CASE WHEN $1::boolean IS NULL THEN read_at
         WHEN $1 THEN clock_timestamp() END,
     archived_at = CASE WHEN $2::boolean IS NULL THEN archived_at
         WHEN $2 THEN clock_timestamp() END,
-    deleted_at = CASE WHEN $3::boolean THEN clock_timestamp() ELSE deleted_at END,
+    deleted_at = CASE WHEN $3::boolean IS NULL THEN deleted_at
+        WHEN $3 THEN clock_timestamp() END,
     updated_at = now()
 WHERE user_id = $4
     AND (notification_id = ANY($5::text[]) OR condition_key = ANY($6::text[]))
+    AND ($3::boolean IS DISTINCT FROM false OR deleted_at IS NOT NULL)
 `
 
 type UpdateReceiptsParams struct {
 	IsRead          *bool
 	IsArchived      *bool
-	IsDeleted       bool
+	IsDeleted       *bool
 	ViewerID        string
 	NotificationIds []string
 	ConditionKeys   []string
 }
 
-// A null is_read or is_archived leaves that mark as it is.
-func (q *Queries) UpdateReceipts(ctx context.Context, arg UpdateReceiptsParams) error {
-	_, err := q.db.Exec(ctx, updateReceipts,
+// A null is_read, is_archived or is_deleted leaves that mark as it is; false clears it. Undoing a delete touches only
+// the receipts that hold one.
+func (q *Queries) UpdateReceipts(ctx context.Context, arg UpdateReceiptsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateReceipts,
 		arg.IsRead,
 		arg.IsArchived,
 		arg.IsDeleted,
@@ -346,7 +349,10 @@ func (q *Queries) UpdateReceipts(ctx context.Context, arg UpdateReceiptsParams) 
 		arg.NotificationIds,
 		arg.ConditionKeys,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertEvent = `-- name: UpsertEvent :one

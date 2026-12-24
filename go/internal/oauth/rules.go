@@ -1,7 +1,7 @@
-// Package oauth is the OAuth 2.1 authorization server for MCP clients, on the existing tables
+// Package oauth is the OAuth 2.1 authorization server for MCP clients and for the built-in command line client, on the existing tables
 // of the OAuth clients, signing keys and tokens (existing ones stay valid):
 // authorize, consent, token, revoke and the signing keys; client registration (dynamic and by metadata document);
-// the discovery documents; the consent screens; and the check of an access token on the MCP endpoint.
+// the discovery documents; the consent screens; and the check of an access token on the MCP endpoint and on the API.
 package oauth
 
 import (
@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,9 @@ import (
 
 // The scopes of the server, the lifetimes of its tokens and the paths of its pages.
 const (
-	ScopeMCP     = "mcp"
+	ScopeMCP = "mcp"
+	// ScopeAPI opens the REST API; only the built-in client has it.
+	ScopeAPI     = "api"
 	ScopeOffline = "offline_access"
 	// ConsentPath is the page of the SPA where the user approves a client.
 	ConsentPath = "/oauth/consent"
@@ -50,6 +53,8 @@ const (
 	CIMDMaxBytes = 5 * 1024
 )
 
+// supportedScopes are what a registered client may have and what the server metadata lists. ScopeAPI is not one of
+// them: it belongs to the built-in client alone.
 var supportedScopes = []string{ScopeMCP, ScopeOffline}
 
 // Config is what the operator switched on (CTXFLOW_OAUTH*).
@@ -127,38 +132,58 @@ func ParseEnv(lookup func(string) (string, bool)) (Config, error) {
 	return cfg, errors.Join(errs...)
 }
 
-// Identity is the issuer and the one protected resource of the instance.
+// Identity is the issuer and the protected resources of the instance.
 type Identity struct {
 	Issuer      string
 	MCPResource string
+	APIResource string
 	base        string
 }
 
 // NewIdentity returns the identity of the instance served at baseURL (CTXFLOW_BASE_URL).
 func NewIdentity(baseURL string) Identity {
 	base := strings.TrimRight(baseURL, "/")
-	return Identity{Issuer: base + "/api/auth", MCPResource: base + "/api/v1/mcp", base: base}
+	return Identity{Issuer: base + "/api/auth", MCPResource: base + "/api/v1/mcp", APIResource: base + "/api/v1", base: base}
+}
+
+// Surface is a protected resource of the instance and the scope that opens it.
+type Surface struct{ Resource, Scope string }
+
+// accessScope is the scope a grant for resources needs in its consent: the one of the API when the API is one of
+// them, else the one of the MCP endpoint.
+func (i Identity) accessScope(resources []string) string {
+	return i.surface(!slices.Contains(resources, i.APIResource)).Scope
+}
+
+// surface is the MCP endpoint (onMCP) or else the API.
+func (i Identity) surface(onMCP bool) Surface {
+	if onMCP {
+		return Surface{i.MCPResource, ScopeMCP}
+	}
+	return Surface{i.APIResource, ScopeAPI}
 }
 
 // Base is the public origin of the instance.
 func (i Identity) Base() string { return i.base }
 
-// ResourceMetadataURL is the address of the protected resource document of the MCP endpoint (RFC 9728).
-func (i Identity) ResourceMetadataURL() string {
-	return i.base + "/.well-known/oauth-protected-resource/api/v1/mcp"
+// ResourceMetadataURL is the address of the protected resource document (RFC 9728) of the MCP endpoint (onMCP) or
+// else of the API.
+func (i Identity) ResourceMetadataURL(onMCP bool) string {
+	return i.base + "/.well-known/oauth-protected-resource" + strings.TrimPrefix(i.surface(onMCP).Resource, i.base)
 }
 
-// Challenge is the WWW-Authenticate value of a refused MCP request: it points at the resource metadata, and names
-// invalid_token when a token was sent and refused. With OAuth off it is a plain Bearer challenge.
-func Challenge(enabled bool, id Identity, tokenSent bool) string {
+// Challenge is the WWW-Authenticate value of a refused request of the MCP endpoint (onMCP) or of the API: it points at
+// the resource metadata, and names invalid_token when a token was sent and refused. With OAuth off it is a plain
+// Bearer challenge.
+func Challenge(enabled bool, id Identity, onMCP, tokenSent bool) string {
 	if !enabled {
 		return "Bearer"
 	}
-	value := `Bearer resource_metadata="` + id.ResourceMetadataURL() + `"`
+	value := `resource_metadata="` + id.ResourceMetadataURL(onMCP) + `"`
 	if tokenSent {
-		value = `Bearer error="invalid_token", resource_metadata="` + id.ResourceMetadataURL() + `"`
+		value = `error="invalid_token", ` + value
 	}
-	return value
+	return "Bearer " + value
 }
 
 func symmetricKey(secret string) []byte {
@@ -253,12 +278,12 @@ func AuthServerMetadata(id Identity, cfg Config) map[string]any {
 	return doc
 }
 
-// ProtectedResourceMetadata is the RFC 9728 document of the MCP endpoint.
-func ProtectedResourceMetadata(id Identity) map[string]any {
+// ProtectedResourceMetadata is the RFC 9728 document of one protected resource.
+func ProtectedResourceMetadata(id Identity, s Surface) map[string]any {
 	return map[string]any{
-		"resource":                 id.MCPResource,
+		"resource":                 s.Resource,
 		"authorization_servers":    []string{id.Issuer},
-		"scopes_supported":         []string{ScopeMCP},
+		"scopes_supported":         []string{s.Scope},
 		"bearer_methods_supported": []string{"header"},
 	}
 }
@@ -266,7 +291,10 @@ func ProtectedResourceMetadata(id Identity) map[string]any {
 // Claims are what the server reads from a verified access token.
 type Claims struct {
 	UserID, ClientID, OrganizationID string
-	Scopes                           []string
+	// ConsentID is the consent the token was issued under; empty for a token that names none.
+	ConsentID string
+	Scopes    []string
+	ExpiresAt time.Time
 }
 
 // MaxAge is the cache lifetime a response allows (Cache-Control max-age), or def when it names none.

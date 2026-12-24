@@ -59,6 +59,7 @@ func TestCredentials(t *testing.T) {
 		t.Run("exempts a write with a key and no cookie, and keeps it for a cookie", cs.csrf)
 	})
 	t.Run("ingest keys stay apart", cs.ingestKeysApart)
+	t.Run("who a credential is", cs.whoami)
 	t.Run("service key lifecycle", func(t *testing.T) {
 		t.Run("walks create, use, rate limit, revoke and the use of a revoked key", cs.serviceKeyLifecycle)
 		t.Run("removes an expired key on its next use and answers 401", cs.expiredServiceKey)
