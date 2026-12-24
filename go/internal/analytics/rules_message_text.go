@@ -232,8 +232,8 @@ func readDocument(v any, strict bool, forms keyForms) ([]message, bool) {
 	return nil, false
 }
 
-// readBlocks reads the content blocks of one reply of the model that come with no message around them. strict takes
-// only the kinds of block the messages API writes; else one of them is enough.
+// readBlocks reads the content blocks of one message that come with no message around them, as a reply of the model (a
+// stored speaker replaces that role). strict takes only the kinds of block the form has; else one of them is enough.
 func readBlocks(list []any, strict bool, forms keyForms) ([]message, bool) {
 	m := message{role: "assistant"}
 	known := 0

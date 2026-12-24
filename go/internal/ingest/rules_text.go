@@ -138,8 +138,7 @@ func textPriority(r rawText) int {
 
 // draftTexts applies the caps to the texts of one span, in order: each value is cut to maxTextBytesPerAttribute; once
 // maxTextBytesPerSpan is spent, later values are not kept (their row keeps the key and size). The roles of the indexed
-// messages spend it first, so that each of them has its value. At most
-// maxTextRowsPerSpan rows, and no more than *rows (what is left of the request's rows): the rest is folded into one
+// messages spend it first, so that each of them has its value. At most maxTextRowsPerSpan rows, and no more than *rows (what is left of the request's rows): the rest is folded into one
 // OmittedTextKey row with their total size and the keys among them that a turn shows.
 func draftTexts(raw []rawText, rows *int) []spantext.Text {
 	limit := max(0, min(maxTextRowsPerSpan, *rows))

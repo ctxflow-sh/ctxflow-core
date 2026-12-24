@@ -292,9 +292,9 @@ func pickRole(sr *spanRows, role semconv.TextRole) found {
 	return silentReply(sr, role)
 }
 
-// silentReply is the output of a span that has no text of it.
+// silentReply is what a span with no text for the role has. An output that only reasons has an empty text, which is not
+// the same as a text that was never received.
 func silentReply(sr *spanRows, role semconv.TextRole) found {
-	// A reply that only reasons has no text, which is not the same as a text that was never received.
 	if r, ok := sr.keyed[reasoningKey]; ok && role == semconv.TextOutput {
 		return found{row: r, silent: true}
 	}

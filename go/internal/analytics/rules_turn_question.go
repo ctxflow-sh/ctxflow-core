@@ -17,14 +17,14 @@ func (s shownTexts) question(f found) TextValue {
 	}
 	v := s.text(f)
 	out := s.plain(f, messageValue.question, false)
-	if s.unroledValue(v) {
+	if unroledValue(v) {
 		return s.noQuestion(out)
 	}
 	return out
 }
 
 // unroledValue is whether the message that decides the question in a value has no role.
-func (s shownTexts) unroledValue(v TextValue) bool {
+func unroledValue(v TextValue) bool {
 	if v.Text == nil || v.Key == nil {
 		return false
 	}
