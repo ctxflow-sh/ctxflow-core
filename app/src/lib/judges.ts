@@ -81,7 +81,8 @@ export function reasonRows(
 const REASONS: Record<string, string> = {
   text_expired: "The stored text of the turn has expired",
   text_not_stored: "The text of the turn was not stored",
-  text_cut: "The whole text of this turn was not available",
+  text_cut:
+    "Part of the text of this turn was cut, or its question is not known",
   no_text: "The question or the answer of this turn has no text",
   no_context: "No context reached the model, and the prompt needs it",
   turn_not_found: "The turn is no longer there",

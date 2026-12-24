@@ -572,9 +572,20 @@ func assembledView(f found, values map[int64]string, fetched map[int64]bool) Tex
 	text := strings.Join(blocks, "\n\n")
 	base.Text, base.State = &text, "stored"
 	if truncated || f.incomplete {
-		base.State = "truncated"
+		base.State, base.KeptBytes = "truncated", storedBytes(texts, values)
 	}
 	return base
+}
+
+// storedBytes is the size of the stored values of these texts: without the speakers and blank lines they are joined
+// with, so that it compares with the size received.
+func storedBytes(texts []textPart, values map[int64]string) *int32 {
+	var size int
+	for _, p := range texts {
+		size += len(values[p.row.ID])
+	}
+	kept := wire.Int32(size)
+	return &kept
 }
 
 // assembledBase is what a text of many parts is before its values: its size is that of its texts, and it arrived with

@@ -47,6 +47,10 @@ func (s shownTexts) noQuestion(v TextValue, kept int) TextValue {
 	}
 	v.State = stateTruncated
 	if s.original {
+		// With nothing cut, the whole of what was received is kept.
+		if kept == 0 && v.KeptBytes == nil {
+			v.KeptBytes = v.Bytes
+		}
 		return v
 	}
 	empty := ""
@@ -67,7 +71,8 @@ func (s shownTexts) assembledQuestion(f found) TextValue {
 	switch {
 	case d.unknown:
 		kept := 0
-		if d.cut != nil {
+		// The original view shows all the parts, so its sizes are theirs.
+		if d.cut != nil && !s.original {
 			kept, v.Bytes = len(s.values[d.cut.ID]), &d.cut.Bytes
 		}
 		return s.noQuestion(v, kept)
@@ -76,9 +81,9 @@ func (s shownTexts) assembledQuestion(f found) TextValue {
 	case d.truncated || f.incomplete:
 		v.State = stateTruncated
 	case !s.original && *v.Text == "":
-		v.State = stateNoText
+		v.State, v.KeptBytes = stateNoText, nil
 	default:
-		v.State = "stored"
+		v.State, v.KeptBytes = "stored", nil
 	}
 	return v
 }

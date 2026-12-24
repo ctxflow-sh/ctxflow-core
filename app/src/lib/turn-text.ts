@@ -144,7 +144,7 @@ export function truncatedNote(v: TextValue): string | null {
   if (v.keptBytes === undefined && !v.text) return null;
   const kept = v.keptBytes ?? utf8Bytes(v.text ?? "");
   const received = v.bytes ?? 0;
-  if (kept === received) return null;
+  if (kept >= received) return null;
   return `First ${formatBytes(kept)} of ${formatBytes(received)} kept.`;
 }
 
