@@ -27,8 +27,10 @@ type Config struct {
 	TrustedIPHeader string
 	// Key is the license key of the environment (CTXFLOW_LICENSE_KEY); empty when none.
 	Key string
-	// HubURL is the ctxflow hub set by CTXFLOW_HUB_URL; empty means the public one (see hubURL).
-	HubURL string
+	// HubURL is the ctxflow hub set by CTXFLOW_HUB_URL; nil means the public one (see hub).
+	HubURL *url.URL
+	// Warning says which setting of the environment has no effect; empty otherwise. The server logs it at start.
+	Warning string
 	// Cert is the raw cert text of CTXFLOW_LICENSE_CERT; empty when none.
 	Cert string
 	// CacheTTL is how long a node keeps the license status before it reads the database again.
@@ -54,7 +56,7 @@ func (c Config) keyConfigured() bool { return strings.TrimSpace(c.Key) != "" }
 
 // envConfigured is true when the environment names a license source: a license key or an explicit hub URL.
 func (c Config) envConfigured() bool {
-	return c.keyConfigured() || strings.TrimSpace(c.HubURL) != ""
+	return c.keyConfigured() || c.HubURL != nil
 }
 
 // syncStale is how long a started sync blocks a new one on this node, in case it never settled.
@@ -86,7 +88,7 @@ type Service struct {
 // bg, so shutdown can wait for them.
 func NewService(pool *db.Pool, cfg Config, log *slog.Logger, bg *background.Group) *Service {
 	return &Service{
-		pool: pool, cfg: cfg, log: log, client: newClient(cfg.hubURL(), log), now: time.Now, bg: bg,
+		pool: pool, cfg: cfg, log: log, client: newClient(cfg.hub(), log), now: time.Now, bg: bg,
 		orgs: map[string]*orgEntry{},
 	}
 }
@@ -708,28 +710,6 @@ func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *
 	})
 }
 
-// linkBase is the base of the links to the hub: its URL without the user info. A configured URL that does not parse
-// gives the public hub: the links reach the browser.
-func linkBase(hubURL string) string {
-	base, ok := withoutUserinfo(strings.TrimRight(hubURL, "/"))
-	if !ok {
-		return defaultHubURL
-	}
-	return base
-}
-
-// withoutUserinfo is raw without the user name and password of its URL, and false unless raw is an http or https URL
-// with a host and no fragment (a password with an unescaped '#' or '?', or a URL with no scheme, would otherwise
-// leave parts of the credentials in place). url.URL.Redacted keeps the user name, so it is not used.
-func withoutUserinfo(raw string) (string, bool) {
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Opaque != "" || u.Fragment != "" {
-		return "", false
-	}
-	u.User = nil
-	return u.String(), true
-}
-
 // instanceOrigin is the origin (scheme and host) of the public URL of the app, and false unless it is an https URL with a host.
 func instanceOrigin(baseURL string) (string, bool) {
 	u, err := url.Parse(strings.TrimSpace(baseURL))
@@ -741,11 +721,11 @@ func instanceOrigin(baseURL string) (string, bool) {
 
 // orgBuyURL is the quick purchase page of the hub for one organization of an instance. It is empty when
 // the instance has no id or its public URL is not an https URL.
-func orgBuyURL(hubURL, instanceID, orgID, instanceBaseURL string) string {
+func orgBuyURL(hubBase, instanceID, orgID, instanceBaseURL string) string {
 	origin, ok := instanceOrigin(instanceBaseURL)
 	if instanceID == "" || orgID == "" || !ok {
 		return ""
 	}
 	q := url.Values{"instance_id": {instanceID}, "org_id": {orgID}, "instance_url": {origin}}
-	return linkBase(hubURL) + "/buy/org?" + q.Encode()
+	return hubBase + "/buy/org?" + q.Encode()
 }

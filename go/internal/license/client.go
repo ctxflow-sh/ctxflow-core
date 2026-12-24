@@ -70,15 +70,15 @@ type client struct {
 	now     func() time.Time
 }
 
-// newClient returns a client of the hub at hubURL.
-func newClient(hubURL string, log *slog.Logger) *client {
+// newClient returns a client of hub. Its log lines name the hub, without the user info.
+func newClient(hub url.URL, log *slog.Logger) *client {
 	return &client{
-		baseURL: strings.TrimRight(hubURL, "/"),
+		baseURL: hub.String(),
 		http: &http.Client{
 			Timeout:       callTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("the ctxflow hub redirected") },
 		},
-		log: log,
+		log: log.With("hub", withoutUserinfo(hub)),
 		now: time.Now,
 	}
 }
@@ -111,15 +111,11 @@ func orgCertFailure(status int) Reason {
 	return Unreachable
 }
 
-// logError is the text of err without the hub URL, which can hold credentials. A request error quotes
-// the URL, and a parse error can quote parts of it, so neither is logged as is.
+// logError is the text of err without the URL of the request, which can hold credentials: a request error quotes it.
 func logError(err error) string {
 	var uerr *url.Error
 	if !errors.As(err, &uerr) {
 		return err.Error()
-	}
-	if uerr.Op == "parse" {
-		return "the ctxflow hub URL does not parse"
 	}
 	return uerr.Op + ": " + uerr.Err.Error()
 }

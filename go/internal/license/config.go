@@ -1,6 +1,8 @@
 package license
 
 import (
+	"errors"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -10,15 +12,40 @@ import (
 
 const defaultCacheSeconds = 60
 
-// defaultHubURL is the public ctxflow hub, used when CTXFLOW_HUB_URL is empty.
-const defaultHubURL = "https://hub.ctxflow.sh"
+// publicHubURL is the public ctxflow hub, used when CTXFLOW_HUB_URL is empty.
+var publicHubURL = url.URL{Scheme: "https", Host: "hub.ctxflow.sh"}
 
-// hubURL is the ctxflow hub this instance talks to: the configured one, else the public one.
-func (c Config) hubURL() string {
-	if configured := strings.TrimSpace(c.HubURL); configured != "" {
-		return configured
+// ignoredHubVariable is a former name of CTXFLOW_HUB_URL; it has no effect.
+const ignoredHubVariable = "CTXFLOW_LICENSE_SERVER_URL"
+
+// hub is the ctxflow hub this instance talks to, without a final slash: the configured one, else the public one.
+func (c Config) hub() url.URL {
+	u := publicHubURL
+	if c.HubURL != nil {
+		u = *c.HubURL
 	}
-	return defaultHubURL
+	u.Path, u.RawPath = strings.TrimRight(u.Path, "/"), strings.TrimRight(u.RawPath, "/")
+	return u
+}
+
+// withoutUserinfo is u without its user name and password, for the browser and the log.
+func withoutUserinfo(u url.URL) string {
+	u.User = nil
+	return u.String()
+}
+
+// parseHubURL reads CTXFLOW_HUB_URL, nil when empty: an absolute http or https URL with a host, and no query or
+// fragment (the paths of the hub are appended to it). The error never carries the value, which can hold a password.
+func parseHubURL(raw string) (*url.URL, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || strings.ContainsAny(raw, "?#") {
+		return nil, errors.New("CTXFLOW_HUB_URL must be an absolute http or https URL with a host and no query or fragment, e.g. https://hub.ctxflow.sh")
+	}
+	return u, nil
 }
 
 // ConfigFromEnv reads the license configuration of the environment through getenv: the key, the hub, the
@@ -33,9 +60,18 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	hubURL, err := parseHubURL(getenv("CTXFLOW_HUB_URL"))
+	if err != nil {
+		return Config{}, err
+	}
+	var warning string
+	if strings.TrimSpace(getenv(ignoredHubVariable)) != "" {
+		warning = ignoredHubVariable + " is ignored: use CTXFLOW_HUB_URL"
+	}
 	return Config{
 		Key:                  strings.TrimSpace(getenv("CTXFLOW_LICENSE_KEY")),
-		HubURL:               strings.TrimSpace(getenv("CTXFLOW_HUB_URL")),
+		HubURL:               hubURL,
+		Warning:              warning,
 		Cert:                 strings.TrimSpace(getenv("CTXFLOW_LICENSE_CERT")),
 		CacheTTL:             envSeconds(getenv("CTXFLOW_LICENSE_CACHE_SECONDS"), defaultCacheSeconds),
 		EntitlementsCacheTTL: envSeconds(getenv("CTXFLOW_ENTITLEMENTS_CACHE_SECONDS"), defaultCacheSeconds),
