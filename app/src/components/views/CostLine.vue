@@ -139,16 +139,17 @@ const intent = computed<ModelPricesIntent | null>(() => {
   if (price !== null && price.id !== null) return { edit: price.id };
   if (model === null || (price === null && !missing.value)) return null;
   if (price === null) return { add: { model } };
-  const { inputUsd, outputUsd, cacheReadUsd, cacheWriteUsd } = price;
-  // The provider of the call, not of the list: a price limited to a provider only prices its calls.
+  // The provider of the call, not of the list: a price limited to a provider only prices its calls. The settings
+  // page takes the figures from the list: the ones here can be those of long context.
   return {
     add: {
       model,
       provider,
-      inputUsd,
-      outputUsd,
-      cacheReadUsd,
-      cacheWriteUsd,
+      ...(price.provider === null
+        ? {}
+        : {
+            list: { provider: price.provider, validFrom: price.validFrom },
+          }),
     },
   };
 });

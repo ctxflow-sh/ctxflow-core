@@ -2,18 +2,19 @@
 /** One price of a model: a row of the table, a card on a narrow screen. */
 import { computed } from "vue";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { priceDay, providerLabel, type ShownPrice } from "@/lib/model-prices";
+import {
+  priceDay,
+  providerLabel,
+  startsLater,
+  type ShownPrice,
+} from "@/lib/model-prices";
 import { CARDS_LG } from "@/lib/table-cards";
 import { formatPrice } from "@/lib/usd";
 
 const props = defineProps<{ price: ShownPrice; testid: string }>();
 
 /** A price with a later day does not price any call yet. */
-const later = computed(
-  () =>
-    props.price.validFrom !== null &&
-    Date.parse(props.price.validFrom) > Date.now(),
-);
+const later = computed(() => startsLater(props.price.validFrom));
 const from = computed(() =>
   props.price.validFrom === null ? "Always" : priceDay(props.price.validFrom),
 );

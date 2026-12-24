@@ -1,4 +1,5 @@
 /** Model prices of a project: the providers by name, the day a price starts and where the prices are managed. */
+import type { ModelpricesListModelPriceBody as ListPrice } from "@/generated/api/types.gen";
 import { MODEL_PRICES_SETTINGS_NAV, projectPath } from "@/lib/nav";
 
 /** Names of the providers as `gen_ai.provider.name` writes them. */
@@ -18,13 +19,31 @@ const PROVIDER_LABELS: Readonly<Record<string, string>> = {
   x_ai: "xAI",
 };
 
-/** Said where there is no list of prices. */
-export const NO_LIST_YET =
-  "ctxflow could not download the list prices yet. It tries again on its own.";
+/** Said where there is no list of prices; true whether the server renews the list or not. */
+export const NO_LIST_YET = "ctxflow has no list prices yet.";
 
 /** A call has no cost because no price applies to it: a price of the project can give it one. */
 export function lacksPrice(reason: string | null | undefined): boolean {
   return reason === "no_price" || reason === "price_list_unavailable";
+}
+
+/**
+ * What the list is asked for a search: it matches the ids of the providers, and the screen shows their names. A text
+ * that begins a word of a name, and is in none of the ids it names, is asked as what those ids begin with.
+ */
+export function listSearch(text: string): string {
+  const typed = text.trim();
+  const wanted = typed.toLowerCase();
+  const ids = Object.entries(PROVIDER_LABELS)
+    .filter(([, label]) => ` ${label.toLowerCase()}`.includes(` ${wanted}`))
+    .map(([id]) => id);
+  const [first] = ids;
+  if (first === undefined || ids.some((id) => id.includes(wanted)))
+    return typed;
+  let shared = first;
+  while (!ids.every((id) => id.startsWith(shared)))
+    shared = shared.slice(0, -1);
+  return shared || typed;
 }
 
 /** The providers a price can be limited to from the form. */
@@ -83,49 +102,70 @@ export function priceName({ model, provider, validFrom }: ShownPrice): string {
   return `${model}${of}${since}`;
 }
 
+/** A price that starts later than now does not price any call yet. */
+export function startsLater(validFrom: string | null): boolean {
+  return validFrom !== null && Date.parse(validFrom) > Date.now();
+}
+
 /** What the form of a new price starts with; the rest is left empty. */
 export type PriceStart = Pick<ShownPrice, "model"> &
-  Partial<Omit<ShownPrice, "model" | "validFrom">>;
+  Partial<Omit<ShownPrice, "model">> & {
+    /** The list has a higher price for long context, which an own price does not have. */
+    tiered?: boolean;
+  };
+
+/** A price of one's own that begins as a price of the list: its base prices, and its day when it is still to come. */
+export function startFromList(price: ListPrice): PriceStart {
+  const { tiers, validFrom, ...base } = price;
+  return {
+    ...base,
+    validFrom: startsLater(validFrom) ? validFrom : null,
+    tiered: tiers.length > 0,
+  };
+}
+
+/** A new price a turn asks for. */
+export interface PriceRequest {
+  model: string;
+  /** The provider of the calls. */
+  provider?: string | null;
+  /** The price of the list that priced them, to start from. */
+  list?: { provider: string; validFrom: string | null };
+}
 
 /** What the settings page opens with when it is reached from a turn. */
-export type ModelPricesIntent = { add: PriceStart } | { edit: string };
-
-/** The fields of a start besides the model, by their name in the address. */
-const START_QUERY = {
-  provider: "provider",
-  input: "inputUsd",
-  output: "outputUsd",
-  cacheRead: "cacheReadUsd",
-  cacheWrite: "cacheWriteUsd",
-} as const;
+export type ModelPricesIntent = { add: PriceRequest } | { edit: string };
 
 function intentQuery(intent: ModelPricesIntent): Record<string, string> {
   if ("edit" in intent) return { edit: intent.edit };
-  const query: Record<string, string> = { add: intent.add.model };
-  for (const [name, field] of Object.entries(START_QUERY)) {
-    const value = intent.add[field];
-    if (value) query[name] = value;
-  }
+  const { model, provider, list } = intent.add;
+  const query: Record<string, string> = { add: model };
+  if (provider) query["provider"] = provider;
+  if (list) query["list"] = list.provider;
+  if (list?.validFrom) query["listFrom"] = list.validFrom;
   return query;
 }
 
-/** The start the address asks for, if any, and the parameters that are not about it. */
-export function readPriceStart<T>(query: Readonly<Record<string, T>>): {
-  start: PriceStart | null;
+/** The new price the address asks for, if any, and the parameters that are not about it. */
+export function readPriceRequest<T>(query: Readonly<Record<string, T>>): {
+  request: PriceRequest | null;
   rest: Record<string, T>;
 } {
-  const start: PriceStart = { model: "" };
-  for (const [name, field] of Object.entries(START_QUERY)) {
+  const text = (name: string): string | null => {
     const value = query[name];
-    if (typeof value === "string") start[field] = value;
-  }
-  const taken = new Set(["add", ...Object.keys(START_QUERY)]);
+    return typeof value === "string" ? value : null;
+  };
+  const taken = new Set(["add", "provider", "list", "listFrom"]);
   const rest = Object.fromEntries(
     Object.entries(query).filter(([name]) => !taken.has(name)),
   );
-  const model = query["add"];
-  if (typeof model !== "string") return { start: null, rest };
-  return { start: { ...start, model }, rest };
+  const model = text("add");
+  if (model === null) return { request: null, rest };
+  const request: PriceRequest = { model, provider: text("provider") };
+  const list = text("list");
+  if (list !== null)
+    request.list = { provider: list, validFrom: text("listFrom") };
+  return { request, rest };
 }
 
 /** The settings page, opened on a form, with the way back to the page it is left from. */

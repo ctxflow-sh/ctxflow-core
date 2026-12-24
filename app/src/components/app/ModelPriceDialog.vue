@@ -179,7 +179,7 @@ watch(
     Object.assign(form, {
       model: p?.model ?? "",
       provider: p?.provider ?? ANY,
-      validFrom: dayOf(props.price?.validFrom),
+      validFrom: dayOf(p?.validFrom),
       input: p?.inputUsd ?? "",
       output: p?.outputUsd ?? "",
       cacheRead: p?.cacheReadUsd ?? "",
@@ -209,6 +209,13 @@ watch(
             >In US dollars per 1M tokens. It is used instead of the list
             price.</DialogDescription
           >
+          <p
+            v-if="price === null && start?.tiered"
+            class="text-sm text-warning"
+          >
+            The list has a higher price for long context, but your own price
+            applies to every call.
+          </p>
         </DialogHeader>
         <div class="grid grid-cols-2 items-start gap-3">
           <ModelPriceField

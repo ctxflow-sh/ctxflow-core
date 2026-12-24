@@ -26,7 +26,9 @@ import { errorMessage, errorStatus } from "@/lib/errors";
 import {
   priceDay,
   priceName,
-  readPriceStart,
+  readPriceRequest,
+  startFromList,
+  type PriceRequest,
   type PriceStart,
 } from "@/lib/model-prices";
 import { safeNext } from "@/lib/safe-next";
@@ -55,7 +57,7 @@ const list = useQuery(
 );
 const listed = computed(() => list.data.value?.status === "available");
 
-const { start, rest } = readPriceStart(route.query);
+const { request, rest } = readPriceRequest(route.query);
 const { edit, back: from, ...query } = rest;
 /** The page that opened a form here; null when the person came on their own. */
 const back = typeof from === "string" ? safeNext(from) : null;
@@ -94,11 +96,35 @@ function openDialog(
   dialogOpen.value = true;
 }
 
+/**
+ * What the form a turn asks for starts with. Without the price of the list it names, the prices are left to be written.
+ */
+async function startOf(asking: PriceRequest): Promise<PriceStart> {
+  const { model, provider = null, list: from } = asking;
+  const bare = { model, provider };
+  if (from === undefined) return bare;
+  const page = await queryClient
+    .query(
+      listModelPriceListOptions({
+        path: { projectId: props.projectId },
+        query: { q: model, limit: 500 },
+      }),
+    )
+    .catch(() => null);
+  const found = page?.items.find(
+    (p) =>
+      p.model === model &&
+      p.provider === from.provider &&
+      p.validFrom === from.validFrom,
+  );
+  return found ? { ...startFromList(found), provider } : bare;
+}
+
 /** Opens what the address asks for, once the role and, for an edit, the price are known. */
-const asked = ref(start !== null || typeof edit === "string");
+const asked = ref(request !== null || typeof edit === "string");
 watch(
   [asked, canConfigure, () => prices.data.value],
-  ([pending, allowed, loaded]) => {
+  async ([pending, allowed, loaded]) => {
     if (!pending || !allowed) return;
     const target =
       typeof edit === "string" ? loaded?.find((p) => p.id === edit) : undefined;
@@ -107,7 +133,10 @@ watch(
     // Reloading the page must not open the form again.
     void router.replace({ query });
     if (typeof edit === "string" && target === undefined) return;
-    openDialog(target ?? null, start);
+    openDialog(
+      target ?? null,
+      request === null ? null : await startOf(request),
+    );
     fromAddress.value = true;
   },
   { immediate: true },
@@ -296,7 +325,7 @@ function restoreFocus(event: Event, gone: boolean): void {
     <ListPrices
       :project-id="projectId"
       :can-configure="canConfigure"
-      @use="openDialog(null, $event)"
+      @use="openDialog(null, startFromList($event))"
     />
   </div>
 </template>

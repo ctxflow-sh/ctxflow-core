@@ -15,25 +15,44 @@ import { Skeleton } from "@/components/ui/skeleton";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { listModelPriceListOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import type { ModelpricesListModelPriceBody as ListPrice } from "@/generated/api/types.gen";
-import { NO_LIST_YET, priceDay, priceName } from "@/lib/model-prices";
+import { errorMessage } from "@/lib/errors";
+import {
+  NO_LIST_YET,
+  listSearch,
+  priceDay,
+  priceName,
+} from "@/lib/model-prices";
 
 const props = defineProps<{ projectId: string; canConfigure: boolean }>();
 defineEmits<{ use: [price: ListPrice] }>();
 
-const search = ref("");
-const asked = refDebounced(search, 250);
+const path = computed(() => ({ projectId: props.projectId }));
+/** The list itself: whether there is one, its date and its first prices. The page reads it under the same key. */
 const list = useQuery(
+  computed(() => listModelPriceListOptions({ path: path.value })),
+);
+
+const search = ref("");
+const typed = refDebounced(search, 250);
+const query = computed(() => listSearch(typed.value));
+const found = useQuery(
   computed(() => ({
     ...listModelPriceListOptions({
-      path: { projectId: props.projectId },
-      query: { q: asked.value.trim() || undefined },
+      path: path.value,
+      query: { q: query.value },
     }),
+    enabled: query.value !== "",
     placeholderData: keepPreviousData,
   })),
 );
 
 const fmt = new Intl.NumberFormat("en-GB");
 const data = computed(() => list.data.value);
+/** The prices on screen: those of the search, or the first of the list. Undefined while or when a search fails. */
+const shown = computed(() =>
+  query.value === "" ? data.value : found.data.value,
+);
+const failed = computed(() => (query.value === "" ? null : found.error.value));
 const checked = computed(() =>
   data.value?.checkedAt ? priceDay(data.value.checkedAt) : null,
 );
@@ -86,16 +105,26 @@ const checked = computed(() =>
               data-testid="list-price-search"
             />
           </div>
+          <div
+            v-if="failed"
+            role="alert"
+            class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3.5 py-3 text-sm text-destructive"
+          >
+            {{ errorMessage(failed, "Could not search the list.") }}
+            <Button variant="outline" size="sm" @click="found.refetch()"
+              >Try again</Button
+            >
+          </div>
           <p
-            v-if="data.items.length === 0"
+            v-else-if="shown && shown.items.length === 0"
             role="status"
             class="border-b border-border px-3.5 py-6 text-sm text-muted-foreground"
           >
             No model matches your search.
           </p>
-          <ModelPriceTable v-else>
+          <ModelPriceTable v-else-if="shown">
             <ModelPriceRow
-              v-for="price in data.items"
+              v-for="price in shown.items"
               :key="`${price.provider}/${price.model}/${price.validFrom}`"
               :price="price"
               testid="list-price-row"
@@ -111,11 +140,11 @@ const checked = computed(() =>
             </ModelPriceRow>
           </ModelPriceTable>
           <p
-            v-if="data.total > data.items.length"
+            v-if="shown && shown.total > shown.items.length"
             class="px-3.5 py-2 text-sm text-muted-foreground"
           >
-            Showing {{ fmt.format(data.items.length) }} of
-            {{ fmt.format(data.total) }} prices. Search to find the others.
+            Showing {{ fmt.format(shown.items.length) }} of
+            {{ fmt.format(shown.total) }} prices. Search to find the others.
           </p>
         </template>
       </QueryState>
