@@ -64,7 +64,7 @@ async function signIn(
   await context.addCookies([{ name, value, url: server.baseUrl }]);
 }
 
-test("metered banner vs cap banner: a Free org at the cap sees the cap notice, a metered org over its quota sees the overage notice", async ({
+test("metered notice vs cap banner: a Free org at the cap sees the cap banner, a metered org over its quota sees the overage notification", async ({
   page,
   context,
   admin,
@@ -75,8 +75,15 @@ test("metered banner vs cap banner: a Free org at the cap sees the cap notice, a
   await signIn(admin, context, free);
 
   await page.goto(`${server.baseUrl}/`);
-  await expect(page.getByTestId("volume-banner-over-cap")).toBeVisible();
-  await expect(page.getByTestId("volume-banner-overage")).toHaveCount(0);
+  // "/" redirects to the environment; the panel closes on a route change, so wait for it.
+  await expect(page).toHaveURL(/\/environments\//);
+  const banner = page.getByTestId("blocking-banner");
+  await expect(banner).toHaveAttribute("data-kind", "quota.cap");
+  await page.getByTestId("notification-bell").click();
+  await expect(page.getByTestId("notification-item-quota.cap")).toBeVisible();
+  await expect(page.getByTestId("notification-item-quota.overage")).toHaveCount(
+    0,
+  );
   await page.goto(`${server.baseUrl}/license`);
   await expect(page.getByTestId("org-plan-usage-capped")).toBeVisible();
   await expect(page.getByTestId("org-plan-overage")).toHaveCount(0);
@@ -102,19 +109,29 @@ test("metered banner vs cap banner: a Free org at the cap sees the cap notice, a
   await signIn(admin, context, metered);
 
   await page.goto(`${server.baseUrl}/`);
-  await expect(page.getByTestId("volume-banner-overage")).toBeVisible();
-  await expect(page.getByTestId("volume-banner-over-cap")).toHaveCount(0);
+  // "/" redirects to the environment; the panel closes on a route change, so wait for it.
+  await expect(page).toHaveURL(/\/environments\//);
+  await page.getByTestId("notification-bell").click();
+  const overage = page.getByTestId("notification-item-quota.overage");
+  await expect(overage).toBeVisible();
+  await expect(page.getByTestId("notification-item-quota.cap")).toHaveCount(0);
+  await expect(banner).toHaveCount(0);
 
   // "View plan" leads to the plan page.
-  await page.getByTestId("volume-banner-action").click();
+  await overage.getByTestId("notification-action").click();
   await expect(page).toHaveURL(/\/license$/);
   await expect(page.getByTestId("org-plan-overage")).toBeVisible();
   await expect(page.getByTestId("org-plan-usage-capped")).toHaveCount(0);
 
-  // Dismissing the overage notice hides it, also after a reload.
+  // Archiving the overage notification takes it out of the inbox, also after a reload.
   await page.goto(`${server.baseUrl}/`);
-  await page.getByTestId("volume-banner-overage-dismiss").click();
-  await expect(page.getByTestId("volume-banner-overage")).toHaveCount(0);
+  // "/" redirects to the environment; the panel closes on a route change, so wait for it.
+  await expect(page).toHaveURL(/\/environments\//);
+  await page.getByTestId("notification-bell").click();
+  await overage.getByTestId("notification-archive").click();
+  await expect(overage).toHaveCount(0);
   await page.reload();
-  await expect(page.getByTestId("volume-banner-overage")).toHaveCount(0);
+  await page.getByTestId("notification-bell").click();
+  await expect(page.getByTestId("notifications-empty")).toBeVisible();
+  await expect(overage).toHaveCount(0);
 });
