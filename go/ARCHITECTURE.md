@@ -6,7 +6,8 @@ This file covers how the Go code is laid out and which rules the linters enforce
 
 ```
 cmd/ctxflow/                 the binary (subcommands `serve`, `openapi`, `migrate`, `sweep`, `span rebuild`, `oauth-client`, `setup`,
-                             `reset-password`, `bootstrap-roles`, `help`)
+                             `reset-password`, `bootstrap-roles`, `help`) and the API client
+internal/cli/                the API client: commands built at start from the embedded public OpenAPI document
 internal/<module>/           one package per domain module
     service.go               use case: business rules, unit of work
     repo.go                  all database I/O of the module
@@ -49,6 +50,7 @@ The layer of a file is its name. The `layers` analyzer enforces it (see [Enforce
 | Logging                    | `log/slog` (JSON handler)                  |
 | OAuth client               | `golang.org/x/oauth2`                      |
 | HTTP contract              | `danielgtaylor/huma` v2 on `go-chi/chi` v5 |
+| Command line of the client | `spf13/cobra`                              |
 
 Only the libraries the code uses are in `go.mod`; the rest arrive with the work that needs them.
 
