@@ -169,17 +169,24 @@ func TestPurgeRun(t *testing.T) {
 	t.Run("read back: the lists hold what is left, and the old state reads as new", w.readBack)
 }
 
+// users are the users this case seeds states for. The database holds the rows of the other cases of the package too,
+// which the purge must keep, so the assertions on states read only these.
+func (w *purgeWorld) users() []string {
+	return []string{w.actor.id, w.other.id, w.full.UserID, w.atLimit.UserID, w.w.B.UserIDs[harness.RoleOwner]}
+}
+
 func (w *purgeWorld) eventStates(t *testing.T) {
 	bOwner := w.w.B.UserIDs[harness.RoleOwner]
-	harness.Equal(t, "states of events", statesOfEvents(t, `true`),
+	harness.Equal(t, "states of events", statesOfEvents(t, `r.user_id = any($1)`, w.users()),
 		sorted([]string{w.actor.id + " a-1", w.full.UserID + " full-1", bOwner + " b-500"}))
 }
 
 func (w *purgeWorld) conditionStates(t *testing.T) {
 	a, b := w.w.A.Tenant.TenantID, w.w.B.Tenant.TenantID
+	// The seeded keys: the ones of the year 2000 and the personal one, not the quota warning of this month.
 	keys := harness.Rows[string](t, `select condition_key from notification_receipt
-		where condition_key is not null and (condition_key like '%:2000-%' or condition_key like 'email.unverified%')
-		order by condition_key collate "C"`)
+		where user_id = any($1) and (condition_key like '%:2000-%' or condition_key like 'email.unverified%')
+		order by condition_key collate "C"`, w.users())
 	harness.Equal(t, "seeded condition states", keys,
 		sorted([]string{"quota.over:" + a + ":2000-02", "quota.over:" + b + ":2000-01"}))
 	harness.Equal(t, "states of the actor: the one of 179 days",
