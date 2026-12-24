@@ -1,24 +1,95 @@
 <script setup lang="ts">
-/** The rows of a list of notifications, with its loading, error and empty states. */
+/**
+ * The rows of a list of notifications, with its loading, error and empty states. A deleted row turns into an Undo
+ * notice, and the focus moves on when a row leaves.
+ */
+import { computed, nextTick, ref, useTemplateRef } from "vue";
 import NotificationItem from "@/components/app/NotificationItem.vue";
+import NotificationUndo from "@/components/app/NotificationUndo.vue";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClientNow } from "@/composables/useClientNow";
 import { useNotificationActions } from "@/composables/useNotifications";
+import { useUndoRows } from "@/composables/useUndoRows";
 import { errorMessage } from "@/lib/errors";
 import type { NotificationItemData } from "@/lib/notification-view";
 
-defineProps<{
+const props = defineProps<{
   items: readonly NotificationItemData[];
   pending: boolean;
   error: unknown;
   emptyText: string;
+  /** The list keeps only the unread ones, so a row marked read leaves it. */
+  unreadOnly?: boolean;
 }>();
 
-defineEmits<{ retry: []; navigate: [] }>();
+const emit = defineEmits<{
+  retry: [];
+  navigate: [];
+  /** No row is left to take the focus: the heading of the list should. */
+  emptied: [];
+}>();
 
 const now = useClientNow();
-const { setRead, setArchived, remove } = useNotificationActions();
+const { setRead, setArchived, remove, restore } = useNotificationActions();
+const { rows, hide, unhide } = useUndoRows(computed(() => props.items));
+const empty = computed(() => rows.value.every((row) => row.deleted));
+const root = useTemplateRef<HTMLElement>("root");
+
+/** The refs of the rows that hold a notification, in order; `also` counts as one. */
+function present(also?: string): string[] {
+  return rows.value
+    .filter((row) => !row.deleted || row.item.ref === also)
+    .map((row) => row.item.ref);
+}
+
+/** Focuses the row after `ref` in `order`, else the one before it, else `otherwise`, else the heading. */
+function focusNext(
+  ref: string,
+  order: readonly string[],
+  otherwise?: string,
+): void {
+  const at = order.indexOf(ref);
+  const target = order[at + 1] ?? order[at - 1] ?? otherwise;
+  if (target === undefined) return emit("emptied");
+  root.value
+    ?.querySelector<HTMLElement>(`[data-ref="${CSS.escape(target)}"]`)
+    ?.focus();
+}
+
+async function onRead(ref: string, read: boolean): Promise<void> {
+  const order = present();
+  if ((await setRead(ref, read)) && read && props.unreadOnly) {
+    focusNext(ref, order);
+  }
+}
+
+async function onArchive(ref: string, archived: boolean): Promise<void> {
+  const order = present();
+  if (await setArchived(ref, archived)) focusNext(ref, order);
+}
+
+async function onDelete(item: NotificationItemData): Promise<void> {
+  const order = present();
+  if (await remove(item.ref, () => hide(item))) focusNext(item.ref, order);
+}
+
+/** The ref being restored, so a second click on Undo sends nothing. */
+const restoring = ref<string | null>(null);
+
+async function onUndo(ref: string): Promise<void> {
+  if (restoring.value === ref) return;
+  restoring.value = ref;
+  const order = present(ref);
+  if (await restore(ref)) {
+    unhide(ref);
+    // The list that was read again reaches the page a task later.
+    await new Promise((resolve) => setTimeout(resolve));
+    await nextTick();
+    focusNext(ref, order, ref);
+  }
+  restoring.value = null;
+}
 </script>
 
 <template>
@@ -41,23 +112,32 @@ const { setRead, setArchived, remove } = useNotificationActions();
     </p>
     <Button size="sm" variant="outline" @click="$emit('retry')">Retry</Button>
   </div>
-  <p
-    v-else-if="items.length === 0"
-    class="px-3 py-6 text-center text-sm text-muted-foreground"
-    data-testid="notifications-empty"
-  >
-    {{ emptyText }}
-  </p>
-  <ul v-else>
-    <NotificationItem
-      v-for="item in items"
-      :key="item.ref"
-      :item="item"
-      :now="now"
-      @read="setRead(item.ref, $event)"
-      @archive="setArchived(item.ref, $event)"
-      @delete="remove(item.ref)"
-      @navigate="$emit('navigate')"
-    />
-  </ul>
+  <div v-else ref="root">
+    <ul v-if="rows.length > 0">
+      <template v-for="row in rows" :key="row.item.ref">
+        <NotificationUndo
+          v-if="row.deleted"
+          :item="row.item"
+          @undo="onUndo(row.item.ref)"
+          @expire="unhide(row.item.ref)"
+        />
+        <NotificationItem
+          v-else
+          :item="row.item"
+          :now="now"
+          @read="onRead(row.item.ref, $event)"
+          @archive="onArchive(row.item.ref, $event)"
+          @delete="onDelete(row.item)"
+          @navigate="$emit('navigate')"
+        />
+      </template>
+    </ul>
+    <p
+      v-if="empty"
+      class="px-3 py-6 text-center text-sm text-muted-foreground"
+      data-testid="notifications-empty"
+    >
+      {{ emptyText }}
+    </p>
+  </div>
 </template>

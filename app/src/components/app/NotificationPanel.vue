@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** What the bell opens: the first notifications of the inbox. Mounted while open, so each opening reads again. */
-import { computed } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { RouterLink } from "vue-router";
 import NotificationList from "@/components/app/NotificationList.vue";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ const { items, pending, error, refetch } = useNotificationList({
 });
 const first = computed(() => items.value.slice(0, SHOWN));
 const { readAll } = useNotificationActions();
+const heading = useTemplateRef("heading");
 </script>
 
 <template>
@@ -25,7 +26,13 @@ const { readAll } = useNotificationActions();
     <div
       class="flex shrink-0 items-center gap-2 border-b border-border py-2 pr-10 pl-3 md:pr-3"
     >
-      <h2 class="flex-1 text-sm font-semibold">Notifications</h2>
+      <h2
+        ref="heading"
+        class="flex-1 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        tabindex="-1"
+      >
+        Notifications
+      </h2>
       <Button
         size="sm"
         variant="ghost"
@@ -43,6 +50,7 @@ const { readAll } = useNotificationActions();
         empty-text="No notifications."
         @retry="refetch"
         @navigate="$emit('close')"
+        @emptied="heading?.focus()"
       />
     </div>
     <RouterLink

@@ -23,6 +23,8 @@ import {
 import type {
   ListNotificationsData,
   NotificationsPageBody,
+  NotificationsPatchBody,
+  NotificationsSummaryBody,
 } from "@/generated/api/types.gen";
 import { cursorPages } from "@/lib/cursor-pages";
 import { errorMessage } from "@/lib/errors";
@@ -112,6 +114,35 @@ export function useReloadNotifications() {
 }
 
 /**
+ * Reads the lists of notifications again when a new read of the summary (the window regains focus, the polling, an
+ * action elsewhere) differs in its counts or its banner, so that an open list agrees with the bell and the banner.
+ */
+export function useListsFollowSummary(
+  summary: MaybeRefOrGetter<NotificationsSummaryBody | undefined>,
+): void {
+  const queryClient = useQueryClient();
+  watch(
+    () => {
+      const read = toValue(summary);
+      return read === undefined
+        ? null
+        : JSON.stringify([
+            read.unread,
+            read.critical,
+            read.banner?.ref ?? null,
+          ]);
+    },
+    (now, before) => {
+      // No summary before or after is a first load or a switch of user or organization: the lists load themselves.
+      if (now === null || before === null) return;
+      void queryClient.invalidateQueries({
+        queryKey: listNotificationsQueryKey(),
+      });
+    },
+  );
+}
+
+/**
  * Reads the notifications again every 30 seconds while data is being rebuilt after an upgrade, so `rebuild.pending`
  * goes away by itself. The rebuild status is for instance admins only (the call is refused to anyone else).
  */
@@ -137,24 +168,39 @@ export function useRebuildRefresh(): void {
   );
 }
 
-/** What the user does with notifications; each action reads them again, also when it fails. */
+/**
+ * What the user does with notifications; each action reads them again, also when it fails, and says whether it
+ * worked.
+ */
 export function useNotificationActions() {
   const reload = useReloadNotifications();
-  async function run(request: () => Promise<unknown>): Promise<void> {
+  /** `done` runs after a success, before the notifications are read again. */
+  async function run(
+    request: () => Promise<unknown>,
+    done?: () => void,
+  ): Promise<boolean> {
+    let worked = true;
     try {
       await request();
+      done?.();
     } catch (e) {
+      worked = false;
       toast.error(errorMessage(e, "Could not update the notification."));
     }
     await reload();
+    return worked;
   }
-  const mark = (ref: string, body: { read?: boolean; archived?: boolean }) =>
+  const mark = (ref: string, body: NotificationsPatchBody) =>
     run(() => updateNotification({ path: { ref }, body, throwOnError: true }));
   return {
     setRead: (ref: string, read: boolean) => mark(ref, { read }),
     setArchived: (ref: string, archived: boolean) => mark(ref, { archived }),
-    remove: (ref: string) =>
-      run(() => deleteNotification({ path: { ref }, throwOnError: true })),
+    remove: (ref: string, done?: () => void) =>
+      run(
+        () => deleteNotification({ path: { ref }, throwOnError: true }),
+        done,
+      ),
+    restore: (ref: string) => mark(ref, { deleted: false }),
     readAll: () => run(() => readAllNotifications({ throwOnError: true })),
   };
 }

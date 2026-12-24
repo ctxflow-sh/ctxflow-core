@@ -5,9 +5,11 @@ import { useTitle } from "@vueuse/core";
 import { computed, ref, type Ref } from "vue";
 import { toast } from "vue-sonner";
 import EdgePage from "@/components/app/EdgePage.vue";
+import SettingsSection from "@/components/views/SettingsSection.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import LicensePanel from "@/components/app/LicensePanel.vue";
 import OrgPlanPanel from "@/components/app/OrgPlanPanel.vue";
+import OrgUsage from "@/components/app/OrgUsage.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -109,6 +111,13 @@ const refreshOrg = () =>
 <template>
   <EdgePage data-testid="license-page">
     <ViewHeader title="License" />
+    <p
+      v-if="status && !status.canManage"
+      class="border-b border-border px-3.5 py-2 text-sm text-muted-foreground"
+      data-testid="license-ask-admin"
+    >
+      Only an instance administrator can change the plan or the license.
+    </p>
     <div
       v-if="canManage && statusError && !status"
       class="flex flex-col items-start gap-3 px-3.5 py-4"
@@ -158,5 +167,13 @@ const refreshOrg = () =>
       @refresh="refreshOrg"
       @retry-usage="refreshUsage()"
     />
+    <!-- Without a plan of the organization the page still shows what every member may see: the usage. -->
+    <SettingsSection v-else title="Usage">
+      <OrgUsage
+        :usage="usage ?? null"
+        :usage-state="usageState"
+        @retry="refreshUsage()"
+      />
+    </SettingsSection>
   </EdgePage>
 </template>

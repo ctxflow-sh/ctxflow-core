@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Every notification of the signed-in user: inbox and archived, narrowed by severity and unread. */
 import { useTitle } from "@vueuse/core";
-import { computed, ref } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import NotificationList from "@/components/app/NotificationList.vue";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,7 @@ const { items, pending, error, hasMore, loadingMore, loadMore, refetch } =
     })),
   );
 const { readAll } = useNotificationActions();
+const heading = useTemplateRef("heading");
 const emptyText = computed(() => {
   if (severity.value !== "all" || unreadOnly.value) {
     return "No notifications match these filters.";
@@ -54,7 +55,13 @@ const emptyText = computed(() => {
     <div
       class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3.5 py-2"
     >
-      <h1 class="text-base font-semibold">Notifications</h1>
+      <h1
+        ref="heading"
+        class="text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        tabindex="-1"
+      >
+        Notifications
+      </h1>
       <Tabs v-model="box">
         <TabsList>
           <TabsTrigger value="inbox" data-testid="notifications-tab-inbox"
@@ -99,12 +106,16 @@ const emptyText = computed(() => {
       >
     </div>
     <div class="w-full max-w-3xl">
+      <!-- Keyed by the filters: an Undo notice belongs to the list it was deleted from. -->
       <NotificationList
+        :key="`${box}:${severity}:${unreadOnly}`"
+        :unread-only="unreadOnly"
         :items="items"
         :pending="pending"
         :error="error"
         :empty-text="emptyText"
         @retry="refetch"
+        @emptied="heading?.focus()"
       />
       <div v-if="hasMore" class="px-3 py-3">
         <Button
