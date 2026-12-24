@@ -125,7 +125,7 @@ func (a *Authenticator) SessionTenant(r *http.Request) (guard.SessionTenant, err
 	if err != nil {
 		return guard.SessionTenant{}, err
 	}
-	return guard.SessionTenant{User: user, TenantID: p.TenantID}, nil
+	return guard.SessionTenant{User: user, TenantID: p.TenantID, Role: string(p.Role)}, nil
 }
 
 // roleRefusal says which role a key or a token lacks. A session gets no text: the web app has its own for it.

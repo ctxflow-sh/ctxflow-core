@@ -35,8 +35,10 @@ type cappedList[T any] struct {
 
 // turnDelivery is the delivery of a turn, with the spans it was computed from.
 type turnDelivery struct {
-	in     turnCallInput
-	spans  []deliverySpan
+	in    turnCallInput
+	spans []deliverySpan
+	// rows are the item rows of each call, by span id.
+	rows   map[string][]deliveryRow
 	result deliveryResult
 }
 
@@ -46,22 +48,52 @@ func isSelectionStep(s *DetailSpan) bool { return isSelectionKind(s.ToolKind) }
 // all show their items whole needs no further read: items are the rows already read.
 func loadDelivery(ctx context.Context, tx db.TenantTx, env db.Environment, in turnCallInput, calls []*DetailSpan, items map[string][]ItemRow) (turnDelivery, error) {
 	needsKeys := slices.ContainsFunc(calls, func(s *DetailSpan) bool { return isSelectionStep(s) || len(items[s.SpanID]) > maxItemsPerCall })
-	var keys map[string][]deliveryRow
-	if needsKeys {
-		var err error
-		if keys, err = loadItemKeys(ctx, tx, env, calls); err != nil {
-			return turnDelivery{}, err
-		}
-	} else {
-		keys = keysOfItems(items)
+	if !needsKeys {
+		return deliveryOfCalls(in, calls, keysOfItems(items)), nil
 	}
-	out := turnDelivery{in: in, spans: make([]deliverySpan, len(calls))}
+	keys, err := loadItemKeys(ctx, tx, env, calls)
+	if err != nil {
+		return turnDelivery{}, err
+	}
+	return deliveryOfCalls(in, calls, rowsOfCalls(calls, keys)), nil
+}
+
+// loadDeliveries applies the rule to each of these turns; the items of all of them are read at once.
+func loadDeliveries(ctx context.Context, tx db.TenantTx, env db.Environment, views []TurnView) ([]turnDelivery, error) {
+	calls := make([][]*DetailSpan, len(views))
+	for i, v := range views {
+		calls[i] = callsOfTurn(v.Trace, v.SpanID)
+	}
+	keys, err := loadItemKeys(ctx, tx, env, slices.Concat(calls...))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]turnDelivery, len(views))
+	for i, v := range views {
+		in := turnCallInput{envID: env.EnvironmentID, trace: v.Trace, turnSpanID: v.SpanID}
+		out[i] = deliveryOfCalls(in, calls[i], rowsOfCalls(calls[i], keys))
+	}
+	return out, nil
+}
+
+// deliveryOfCalls applies the rule to the calls of a turn with these rows, by span id.
+func deliveryOfCalls(in turnCallInput, calls []*DetailSpan, rows map[string][]deliveryRow) turnDelivery {
+	out := turnDelivery{in: in, spans: make([]deliverySpan, len(calls)), rows: rows}
 	for i, s := range calls {
-		out.spans[i] = deliverySpanOf(s, keys[s.SpanID])
+		out.spans[i] = deliverySpanOf(s, rows[s.SpanID])
 		out.spans[i].Ancestors = ancestorsOf(in.trace, s)
 	}
 	out.result = deliveryOf(out.spans)
-	return out, nil
+	return out
+}
+
+// rowsOfCalls are the rows of these calls by span id, from those of many turns by span row id.
+func rowsOfCalls(calls []*DetailSpan, keys map[int64][]deliveryRow) map[string][]deliveryRow {
+	out := make(map[string][]deliveryRow, len(calls))
+	for _, c := range calls {
+		out[c.SpanID] = keys[c.ID]
+	}
+	return out
 }
 
 // ancestorsOf are the span ids above a span in its parent chain.
@@ -94,8 +126,7 @@ func deliverySpanOf(s *DetailSpan, rows []deliveryRow) deliverySpan {
 
 // position is where the row a discarded item is described by is stored.
 func (d turnDelivery) position(at rowRef) itemPosition {
-	i := slices.IndexFunc(d.spans, func(s deliverySpan) bool { return s.SpanID == at.SpanID })
-	return itemPosition{SpanRowID: d.in.trace.ByID[at.SpanID].ID, Rank: d.spans[i].Rows[at.Row].Rank}
+	return itemPosition{SpanRowID: d.in.trace.ByID[at.SpanID].ID, Rank: d.rows[at.SpanID][at.Row].Rank}
 }
 
 // shownSources are the items shown beside those of the calls: what each step left out (the first maxItemsPerCall), step

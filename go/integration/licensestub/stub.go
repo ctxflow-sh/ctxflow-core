@@ -193,17 +193,6 @@ func (s *Stub) tokenFor(l *license, instanceID string, counter int) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// jcs encodes v as canonical JSON (RFC 8785 for the values of the certs: sorted keys, integers, no HTML escaping).
-func jcs(v any) []byte {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		panic("licensestub: " + err.Error())
-	}
-	return bytes.TrimRight(buf.Bytes(), "\n")
-}
-
 // signed signs a payload as the cert envelope (raw JSON text).
 func (s *Stub) signed(payload map[string]any) string { return SignCert(s.key, payload) }
 

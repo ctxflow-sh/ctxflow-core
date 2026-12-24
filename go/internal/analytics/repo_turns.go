@@ -95,17 +95,15 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 	return out, nil
 }
 
-// loadItemKeys is what the delivery rule reads of every item row of these spans, by span id and rank.
-func loadItemKeys(ctx context.Context, tx db.TenantTx, env db.Environment, spans []*DetailSpan) (map[string][]deliveryRow, error) {
-	out := map[string][]deliveryRow{}
+// loadItemKeys is what the delivery rule reads of every item row of these spans, by span row id, in rank order.
+func loadItemKeys(ctx context.Context, tx db.TenantTx, env db.Environment, spans []*DetailSpan) (map[int64][]deliveryRow, error) {
+	out := map[int64][]deliveryRow{}
 	if len(spans) == 0 {
 		return out, nil
 	}
-	byRow := make(map[int64]string, len(spans))
-	ids := make([]int64, 0, len(spans))
-	for _, s := range spans {
-		byRow[s.ID] = s.SpanID
-		ids = append(ids, s.ID)
+	ids := make([]int64, len(spans))
+	for i, s := range spans {
+		ids[i] = s.ID
 	}
 	rows, err := New(db.Q(tx)).ItemKeys(ctx, ItemKeysParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: ids,
@@ -114,8 +112,7 @@ func loadItemKeys(ctx context.Context, tx db.TenantTx, env db.Environment, spans
 		return nil, fmt.Errorf("item keys: %w", err)
 	}
 	for _, r := range rows {
-		spanID := byRow[r.SpanID]
-		out[spanID] = append(out[spanID], deliveryRow{
+		out[r.SpanID] = append(out[r.SpanID], deliveryRow{
 			Key: itemKey{Kind: r.Kind, Ref: r.ItemRef}, Rank: int(r.Rank), TextHash: r.TextHash, Dropped: r.Dropped,
 		})
 	}
@@ -186,6 +183,8 @@ type candidateFilters struct {
 	Agent    string
 	User     string
 	Document string
+	// Keys, when not nil, keeps only these conversations.
+	Keys []string
 }
 
 // timeOfValue is the time a timestamptz expression scanned into an interface holds; nil for NULL.
@@ -203,6 +202,7 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 		HasFloor: env.Floor != nil, Floor: env.ReceivedFrom(),
 		HasAgent: f.Agent != "", Agent: f.Agent, HasUser: f.User != "", EndUser: f.User, HasDocument: f.Document != "", Document: f.Document,
 		FromAt: f.From, ToAt: f.To, MaxRows: wire.Int32(limit),
+		Keys: f.Keys,
 	}
 	if after != nil {
 		p.HasAfter, p.AfterFirst, p.AfterKey = true, after.First, after.Key
@@ -216,6 +216,17 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 		out[i] = candidate{Key: r.ConversationKey, FirstSeen: timeOfValue(r.FirstSeen), LastSeen: timeOfValue(r.LastSeen)}
 	}
 	return out, nil
+}
+
+// loadKeysOfTraces is the conversation keys of the spans of the traces.
+func loadKeysOfTraces(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]string, error) {
+	keys, err := New(db.Q(tx)).TraceConversationKeys(ctx, TraceConversationKeysParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs, Floor: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("conversations of traces: %w", err)
+	}
+	return keys, nil
 }
 
 // loadTracesOfKeys is the trace ids that carry each conversation key.

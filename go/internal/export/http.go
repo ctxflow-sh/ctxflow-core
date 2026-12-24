@@ -43,9 +43,9 @@ func Register(a *api.API, svc *Service, meter Meter, log *slog.Logger) {
 	api.Raw(a, http.MethodGet, exportPath, perm, h.export, api.AcceptKeys())
 }
 
-// export streams a project: NDJSON by default (a manifest, the ledger rows and the text rows of each environment, and
-// an `end` line with the counts), or one table as CSV with `format=csv&type=events|text`. It is streamed page by page,
-// never buffered. A stream that fails stops without the `end` line, so a broken download never looks complete.
+// export streams a project: NDJSON by default (a manifest, the score fields, the ledger rows, the text rows and the
+// scores of each environment, and an `end` line with the counts), or one table as CSV with
+// `format=csv&type=events|text|score_fields|scores`. It is streamed page by page, never buffered. A stream that fails stops without the `end` line, so a broken download never looks complete.
 func (h *Handler) export(w http.ResponseWriter, r *http.Request, t guard.Tenant) {
 	ctx := r.Context()
 	c := tenant.From(t)
@@ -161,8 +161,8 @@ func rawLineSeparators(b []byte) []byte {
 }
 
 // each walks the pages of fetch from the start of an environment and passes each page's lines to emit.
-func each[T any](fetch func(after int64) (Page[T], error), emit func([]T) error) error {
-	var after int64
+func each[T, C any](fetch func(after C) (Page[T, C], error), emit func([]T) error) error {
+	var after C
 	for {
 		page, err := fetch(after)
 		if err != nil {
@@ -182,19 +182,26 @@ func each[T any](fetch func(after int64) (Page[T], error), emit func([]T) error)
 
 func (s *stream) events(ctx context.Context, env EnvironmentRef, emit func([]EventLine) error) error {
 	cut := s.opened.Cut[env.ID]
-	return each(func(after int64) (Page[EventLine], error) {
+	return each(func(after int64) (Page[EventLine, int64], error) {
 		return s.h.svc.Events(ctx, s.c, s.projectID, env.ID, after, cut)
 	}, emit)
 }
 
 func (s *stream) texts(ctx context.Context, env EnvironmentRef, emit func([]TextLine) error) error {
 	cut := s.opened.Cut[env.ID]
-	return each(func(after int64) (Page[TextLine], error) {
+	return each(func(after int64) (Page[TextLine, int64], error) {
 		return s.h.svc.Texts(ctx, s.c, s.projectID, env.ID, after, cut)
 	}, emit)
 }
 
-// ndjson streams the manifest, each environment's events and text, then the `end` line with the counts.
+func (s *stream) scores(ctx context.Context, env EnvironmentRef, emit func([]ScoreLine) error) error {
+	return each(func(after ScorePosition) (Page[ScoreLine, ScorePosition], error) {
+		return s.h.svc.Scores(ctx, s.c, s.projectID, env.ID, after, s.opened.ScoresCut)
+	}, emit)
+}
+
+// ndjson streams the manifest, the score fields, each environment's events, text and scores, then the `end` line with
+// the counts.
 func (s *stream) ndjson(ctx context.Context) error {
 	var counts Counts
 	first, err := line(s.opened.Manifest)
@@ -202,6 +209,10 @@ func (s *stream) ndjson(ctx context.Context) error {
 		return err
 	}
 	if err := s.write(first); err != nil {
+		return err
+	}
+	counts.ScoreField = len(s.opened.Fields)
+	if err := writeLines(s, s.opened.Fields); err != nil {
 		return err
 	}
 	for _, env := range s.opened.Manifest.Environments {
@@ -214,6 +225,13 @@ func (s *stream) ndjson(ctx context.Context) error {
 		}
 		err = s.texts(ctx, env, func(lines []TextLine) error {
 			counts.Text += len(lines)
+			return writeLines(s, lines)
+		})
+		if err != nil {
+			return err
+		}
+		err = s.scores(ctx, env, func(lines []ScoreLine) error {
+			counts.Score += len(lines)
 			return writeLines(s, lines)
 		})
 		if err != nil {
@@ -246,13 +264,7 @@ func csvTable[T any](s *stream, columns []string, cells func(T) []any, walk func
 		return err
 	}
 	for _, env := range s.opened.Manifest.Environments {
-		err := walk(env, func(lines []T) error {
-			var out strings.Builder
-			for _, l := range lines {
-				out.WriteString(CSVRecord(cells(l)))
-			}
-			return s.write(out.String())
-		})
+		err := walk(env, func(lines []T) error { return writeRecords(s, lines, cells) })
 		if err != nil {
 			return err
 		}
@@ -260,16 +272,35 @@ func csvTable[T any](s *stream, columns []string, cells func(T) []any, walk func
 	return nil
 }
 
-// csv streams one table (`events` or `text`) of every environment.
+// writeRecords sends lines as CSV records.
+func writeRecords[T any](s *stream, lines []T, cells func(T) []any) error {
+	var out strings.Builder
+	for _, l := range lines {
+		out.WriteString(CSVRecord(cells(l)))
+	}
+	return s.write(out.String())
+}
+
+// csv streams one table of every environment, or the score fields of the project.
 func (s *stream) csv(ctx context.Context, table string) error {
-	if table == "events" {
+	switch table {
+	case "events":
 		return csvTable(s, EventColumns, EventCells, func(env EnvironmentRef, emit func([]EventLine) error) error {
 			return s.events(ctx, env, emit)
 		})
+	case "text":
+		return csvTable(s, TextColumns, TextCells, func(env EnvironmentRef, emit func([]TextLine) error) error {
+			return s.texts(ctx, env, emit)
+		})
+	case "scores":
+		return csvTable(s, ScoreColumns, ScoreCells, func(env EnvironmentRef, emit func([]ScoreLine) error) error {
+			return s.scores(ctx, env, emit)
+		})
 	}
-	return csvTable(s, TextColumns, TextCells, func(env EnvironmentRef, emit func([]TextLine) error) error {
-		return s.texts(ctx, env, emit)
-	})
+	if err := s.write(header(ScoreFieldColumns)); err != nil {
+		return err
+	}
+	return writeRecords(s, s.opened.Fields, ScoreFieldCells)
 }
 
 // header is the header row of a CSV table.

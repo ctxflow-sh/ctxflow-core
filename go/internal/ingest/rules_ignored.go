@@ -11,16 +11,18 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// The count of the attributes the ingest left out: per request, pending in the process, and as stored in
+// The count of what the ingest left out (attributes, and evaluation results that gave no score): per request, pending in the process, and as stored in
 // environment.ignored_attributes (one bucket per UTC day, the last IgnoredDays days).
 
 // Reasons an attribute is left out.
 const (
 	ReasonUnknownKey = "unknown_key"
 	ReasonOverLimit  = "over_limit"
+	// ReasonUnusableEvaluation counts the evaluation results that gave no score; the key says why.
+	ReasonUnusableEvaluation = "unusable_evaluation"
 )
 
-var reasons = []string{ReasonUnknownKey, ReasonOverLimit}
+var reasons = []string{ReasonUnknownKey, ReasonOverLimit, ReasonUnusableEvaluation}
 
 const (
 	// maxTallyKeys is the most distinct keys a tally keeps per reason; past it, only the count grows.
@@ -49,7 +51,13 @@ func NewTally() *Tally {
 }
 
 // Total is the attributes counted, all reasons.
-func (t *Tally) Total() int64 { return t.counts[ReasonUnknownKey] + t.counts[ReasonOverLimit] }
+func (t *Tally) Total() int64 {
+	var total int64
+	for _, reason := range reasons {
+		total += t.counts[reason]
+	}
+	return total
+}
 
 var (
 	unknownKeyShape = regexp.MustCompile(`^ctxflow\.[a-z0-9_.]+$`)

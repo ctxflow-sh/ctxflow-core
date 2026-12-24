@@ -62,6 +62,7 @@ export function useTurnSelection() {
     /** The location of a turn: keeps the panel, drops what belonged to the previous turn. */
     turnLocation: (ref: string) => ({
       query: {
+        ...(route.query.view === undefined ? {} : { view: route.query.view }),
         turn: ref,
         ...(route.query.panel === undefined ? {} : { panel: panel.value }),
       },

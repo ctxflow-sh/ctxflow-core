@@ -112,6 +112,19 @@ func orgCertFailure(status int) Reason {
 	return Unreachable
 }
 
+// logError is the text of err without the license server URL, which can hold credentials. A request error quotes
+// the URL, and a parse error can quote parts of it, so neither is logged as is.
+func logError(err error) string {
+	var uerr *url.Error
+	if !errors.As(err, &uerr) {
+		return err.Error()
+	}
+	if uerr.Op == "parse" {
+		return "the license server URL does not parse"
+	}
+	return uerr.Op + ": " + uerr.Err.Error()
+}
+
 // do sends the request and reads the answer; the reason is Unreachable when it cannot be done.
 func (c *client) do(ctx context.Context, method, path string, body any) (int, []byte, bool) {
 	if c.baseURL == "" {
@@ -122,14 +135,14 @@ func (c *client) do(ctx context.Context, method, path string, body any) (int, []
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
-			c.log.Error("license.request_encode_failed", "path", path, "error", err.Error())
+			c.log.Error("license.request_encode_failed", "path", path, "error", logError(err))
 			return 0, nil, false
 		}
 		reader = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
 	if err != nil {
-		c.log.Error("license.server_unreachable", "path", path, "error", err.Error())
+		c.log.Error("license.server_unreachable", "path", path, "error", logError(err))
 		return 0, nil, false
 	}
 	if body != nil {
@@ -137,7 +150,7 @@ func (c *client) do(ctx context.Context, method, path string, body any) (int, []
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		c.log.Error("license.server_unreachable", "path", path, "error", err.Error())
+		c.log.Error("license.server_unreachable", "path", path, "error", logError(err))
 		return 0, nil, false
 	}
 	defer func() { _ = res.Body.Close() }() // the answer is read; nothing to report on close

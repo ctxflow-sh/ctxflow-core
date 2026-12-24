@@ -43,20 +43,31 @@ var (
 		"project":      {"read"},
 		"environment":  {"read"},
 		"apiKey":       {"read"},
+		"score":        {"read"},
+		// A connection is read without its key.
+		"llmConnection": {"read"},
+		"evaluator":     {"read"},
 	}
 	adminStatements = statements{
-		"organization": {"update"},
-		"member":       {"create", "update", "delete"},
-		"invitation":   {"create", "cancel"},
-		"project":      {"create", "read", "update", "delete", "export", "erase"},
-		"environment":  {"create", "read", "update", "delete"},
-		"apiKey":       {"create", "read", "revoke"},
+		"organization":  {"update"},
+		"member":        {"create", "update", "delete"},
+		"invitation":    {"create", "cancel"},
+		"project":       {"create", "read", "update", "delete", "export", "erase"},
+		"environment":   {"create", "read", "update", "delete"},
+		"apiKey":        {"create", "read", "revoke"},
+		"score":         {"read", "annotate", "configure"},
+		"llmConnection": {"read", "configure"},
+		"evaluator":     {"read", "run", "configure"},
 	}
 	ownerStatements = withResource(adminStatements, "organization", "update", "delete")
-	// A member reads everything, creates environments and manages API keys.
+	// A member reads everything, creates environments, manages API keys, annotates and runs evaluators.
 	memberStatements = withResource(
-		withResource(viewerStatements, "environment", "create", "read"),
-		"apiKey", "create", "read", "revoke")
+		withResource(
+			withResource(
+				withResource(viewerStatements, "environment", "create", "read"),
+				"apiKey", "create", "read", "revoke"),
+			"score", "read", "annotate"),
+		"evaluator", "read", "run")
 )
 
 // withResource returns a copy of s where resource allows actions.

@@ -78,8 +78,10 @@ type TextLine struct {
 
 // Counts are the lines of each type that were written.
 type Counts struct {
-	Event int `json:"event"`
-	Text  int `json:"text"`
+	Event      int `json:"event"`
+	Text       int `json:"text"`
+	ScoreField int `json:"score_field"`
+	Score      int `json:"score"`
 }
 
 // EndLine is the last line: a file without it is incomplete.
@@ -141,6 +143,11 @@ func csvField(value any) string {
 		return strconv.FormatInt(v, 10)
 	case int32:
 		return strconv.FormatInt(int64(v), 10)
+	case *float64:
+		if v == nil {
+			return ""
+		}
+		return strconv.FormatFloat(*v, 'g', -1, 64)
 	case bool:
 		text = strconv.FormatBool(v)
 	default:
@@ -180,7 +187,7 @@ func CSVRecord(cells []any) string {
 type Query struct {
 	// CSV is true for `format=csv`; the default is NDJSON.
 	CSV bool
-	// Type is "events" or "text" (required for CSV, empty otherwise).
+	// Type is "events", "text", "score_fields" or "scores" (required for CSV, empty otherwise).
 	Type string
 }
 
@@ -208,10 +215,10 @@ func ParseQuery(values map[string][]string) (Query, []QueryIssue) {
 		return "", false
 	}
 	format, formatOK := one("format", "ndjson", "csv")
-	typ, typeOK := one("type", "events", "text")
+	typ, typeOK := one("type", "events", "text", "score_fields", "scores")
 	q.CSV, q.Type = format == "csv", typ
 	if formatOK && typeOK && q.CSV && q.Type == "" {
-		issues = append(issues, QueryIssue{"type", "format=csv requires type=events|text"})
+		issues = append(issues, QueryIssue{"type", "format=csv requires type=events|text|score_fields|scores"})
 	}
 	return q, issues
 }

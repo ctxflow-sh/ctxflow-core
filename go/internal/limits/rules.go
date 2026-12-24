@@ -23,6 +23,8 @@ const (
 	SpansPerMonth Name = "spans.per_month"
 	// SpansHardCapFactor multiplies SpansPerMonth to give the hard cap at which ingest answers 429.
 	SpansHardCapFactor Name = "spans.hard_cap_factor"
+	// SpansWarnPercent is the percent of SpansPerMonth at which the early warning starts (see WarnAtOf).
+	SpansWarnPercent Name = "spans.warn_percent"
 	// ExportPerDay is the manual project exports an organization may start per UTC day.
 	ExportPerDay Name = "export.per_day"
 	// VerifyPerDay is the evidence chain verifications an organization may start per UTC day.
@@ -33,6 +35,20 @@ const (
 	ProjectsMax Name = "projects.max"
 	// RetentionMaxDays is the most days a ledger retention may be set to.
 	RetentionMaxDays Name = "retention.max_days"
+	// ScoreFieldsMax is the active score fields a project may hold.
+	ScoreFieldsMax Name = "score_fields.max"
+	// ModelTestsPerDay is the model connection tests an organization may run per UTC day.
+	ModelTestsPerDay Name = "model_tests.per_day"
+	// ModelListsPerDay is the reads of the models of a connection an organization may make per UTC day.
+	ModelListsPerDay Name = "model_lists.per_day"
+	// AnnotationQueuesMax is the annotation queues, archived ones aside, a project may hold.
+	AnnotationQueuesMax Name = "annotation_queues.max"
+	// AnnotationQueuesTotalMax is the annotation queues a project may hold, archived ones included.
+	AnnotationQueuesTotalMax Name = "annotation_queues_total.max"
+	// AnnotationQueueItemsMax is the turns one annotation queue may hold.
+	AnnotationQueueItemsMax Name = "annotation_queue_items.max"
+	// EvalRunTurnsMax is the turns one evaluator run may judge.
+	EvalRunTurnsMax Name = "eval_run_turns.max"
 )
 
 // spec says where a limit is configured and which values it accepts.
@@ -48,10 +64,37 @@ type spec struct {
 const (
 	positiveInteger = "a positive integer"
 	atLeastOne      = "a number of at least 1"
+	percent         = "an integer from 1 to 100"
 )
 
 // defaultVerifyPerDay is verify.per_day when it is not configured: a verification reads the whole chain, so it is never unlimited by default.
 const defaultVerifyPerDay = 20
+
+// defaultSpansWarnPercent is spans.warn_percent when it is not configured: a UX default for the early warning.
+const defaultSpansWarnPercent = 80
+
+// defaultScoreFieldsMax is score_fields.max when it is not configured: every field of a project is offered at once.
+const defaultScoreFieldsMax = 50
+
+// defaultModelTestsPerDay is model_tests.per_day when it is not configured: a test calls another server, so it is never
+// unlimited by default.
+const defaultModelTestsPerDay = 100
+
+// defaultModelListsPerDay is model_lists.per_day when it is not configured: a read of the models calls another server,
+// so it is never unlimited by default.
+const defaultModelListsPerDay = 500
+
+// defaultAnnotationQueuesMax, defaultAnnotationQueuesTotalMax and defaultAnnotationQueueItemsMax bound the queues when they are not configured: a list of
+// queues counts the items of every one of them.
+const (
+	defaultAnnotationQueuesMax      = 50
+	defaultAnnotationQueuesTotalMax = 500
+	defaultAnnotationQueueItemsMax  = 5000
+)
+
+// defaultEvalRunTurnsMax is eval_run_turns.max when it is not configured: a run keeps the only background worker busy
+// and spends the model key of the organization, so it is never unlimited by default.
+const defaultEvalRunTurnsMax = 1000
 
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
@@ -60,11 +103,30 @@ var specs = []struct {
 }{
 	{SpansPerMonth, spec{"CTXFLOW_LIMITS_SPANS_PER_MONTH", true, 1, positiveInteger, 0}},
 	{SpansHardCapFactor, spec{"CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR", false, 1, atLeastOne, 0}},
+	{SpansWarnPercent, spec{"CTXFLOW_LIMITS_SPANS_WARN_PERCENT", true, 1, percent, defaultSpansWarnPercent}},
 	{ExportPerDay, spec{"CTXFLOW_LIMITS_EXPORT_PER_DAY", true, 1, positiveInteger, 0}},
 	{VerifyPerDay, spec{"CTXFLOW_LIMITS_VERIFY_PER_DAY", true, 1, positiveInteger, defaultVerifyPerDay}},
 	{MembersMax, spec{"CTXFLOW_LIMITS_MEMBERS_MAX", true, 1, positiveInteger, 0}},
 	{ProjectsMax, spec{"CTXFLOW_LIMITS_PROJECTS_MAX", true, 1, positiveInteger, 0}},
 	{RetentionMaxDays, spec{"CTXFLOW_LIMITS_RETENTION_MAX_DAYS", true, 1, positiveInteger, 0}},
+	{ScoreFieldsMax, spec{"CTXFLOW_LIMITS_SCORE_FIELDS_MAX", true, 1, positiveInteger, defaultScoreFieldsMax}},
+	{ModelTestsPerDay, spec{"CTXFLOW_LIMITS_MODEL_TESTS_PER_DAY", true, 1, positiveInteger, defaultModelTestsPerDay}},
+	{ModelListsPerDay, spec{"CTXFLOW_LIMITS_MODEL_LISTS_PER_DAY", true, 1, positiveInteger, defaultModelListsPerDay}},
+	{AnnotationQueuesMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUES_MAX", true, 1, positiveInteger, defaultAnnotationQueuesMax}},
+	{AnnotationQueuesTotalMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUES_TOTAL_MAX", true, 1, positiveInteger, defaultAnnotationQueuesTotalMax}},
+	{AnnotationQueueItemsMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUE_ITEMS_MAX", true, 1, positiveInteger, defaultAnnotationQueueItemsMax}},
+	{EvalRunTurnsMax, spec{"CTXFLOW_LIMITS_EVAL_RUN_TURNS_MAX", true, 1, positiveInteger, defaultEvalRunTurnsMax}},
+}
+
+// maxOf is the highest value of the limits that have a maximum.
+var maxOf = map[Name]float64{SpansWarnPercent: 100}
+
+// maxFor is the highest value of a limit; +Inf when it has no maximum.
+func maxFor(name Name) float64 {
+	if m, ok := maxOf[name]; ok {
+		return m
+	}
+	return math.Inf(1)
 }
 
 // Names lists the limit names.
@@ -103,7 +165,7 @@ func Parse(getenv func(string) string) (Configured, error) {
 			continue
 		}
 		n, err := strconv.ParseFloat(raw, 64)
-		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < s.spec.min || (s.spec.integer && n != math.Trunc(n)) {
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < s.spec.min || n > maxFor(s.name) || (s.spec.integer && n != math.Trunc(n)) {
 			problems = append(problems, fmt.Sprintf("%s must be %s (got %q)", s.spec.env, s.spec.rule, raw))
 			continue
 		}
@@ -115,6 +177,17 @@ func Parse(getenv func(string) string) (Configured, error) {
 	return out, nil
 }
 
+// Defaults is the limits with nothing configured.
+func Defaults() Effective {
+	out := Effective{}
+	for _, s := range specs {
+		if s.spec.def > 0 {
+			out[string(s.name)] = s.spec.def
+		}
+	}
+	return out
+}
+
 // HardCapOf is the spans at which ingest stops (SpansPerMonth times SpansHardCapFactor, rounded up) for the
 // effective limits, or false when either is unset (no cap).
 func HardCapOf(limits map[string]float64) (int64, bool) {
@@ -124,6 +197,17 @@ func HardCapOf(limits map[string]float64) (int64, bool) {
 		return 0, false
 	}
 	return int64(math.Ceil(quota * factor)), true
+}
+
+// WarnAtOf is the spans at which the early warning of the quota starts (SpansPerMonth times SpansWarnPercent over
+// 100, rounded up), or false when there is no quota or the warning is off (no percent).
+func WarnAtOf(limits map[string]float64) (int64, bool) {
+	quota, okQuota := limits[string(SpansPerMonth)]
+	pct, okPct := limits[string(SpansWarnPercent)]
+	if !okQuota || !okPct {
+		return 0, false
+	}
+	return int64(math.Ceil(quota * math.Min(pct, 100) / 100)), true
 }
 
 // UTCMonthStart is the start of the UTC month of at.

@@ -19,6 +19,8 @@ type SessionTenant struct {
 	User SessionUser
 	// TenantID is the active organization, checked against the user's membership; empty when the session has none.
 	TenantID string
+	// Role is the role of the user in TenantID; empty when the session has no active organization.
+	Role string
 }
 
 // ActorKind tells who acts: a person or a service key.

@@ -2,6 +2,8 @@ package trace
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 )
 
 // Refs ----------------------------------------------------------------------------------------------------------
@@ -139,4 +141,8 @@ type Detail struct {
 	MissingParentCount int           `json:"missingParentCount"`
 	Observation        string        `json:"observation" enum:"observed"`
 	Links              Links         `json:"links"`
+	// Scores are the current scores of the trace, newest first.
+	Scores []scoring.ScoreBody `json:"scores" nullable:"false"`
+	// ScoresTruncated is true when the trace has more scores than the ones listed.
+	ScoresTruncated bool `json:"scoresTruncated"`
 }

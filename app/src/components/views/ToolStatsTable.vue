@@ -32,7 +32,16 @@ import type {
   AnalyticsToolTargetBody as ToolTarget,
 } from "@/generated/api/types.gen";
 
-const props = defineProps<{ page: ToolStatsPage; environmentId: string }>();
+const props = defineProps<{
+  page: ToolStatsPage;
+  environmentId: string;
+  /** The tool a link points at; empty for none. */
+  linked?: string;
+}>();
+/** The linked row is brought into view when it shows up. */
+const vReveal = {
+  mounted: (el: Element) => el.scrollIntoView({ block: "center" }),
+};
 const queryClient = useQueryClient();
 
 /** The destinations of a tool read past the ones the page embeds (none is out of reach). */
@@ -121,12 +130,16 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
         <TableRow
           v-for="t in page.items"
           :key="t.toolName"
-          :class="CARD_ROW"
+          :class="[CARD_ROW, t.toolName === linked && 'bg-accent']"
           class="align-top"
+          :aria-current="t.toolName === linked ? 'true' : undefined"
           data-testid="tool-stats-row"
           :data-tool="t.toolName"
         >
           <TableCell :class="CARD_CELL" class="max-md:col-span-2">
+            <span v-if="t.toolName === linked" v-reveal class="sr-only"
+              >Linked tool:
+            </span>
             <span class="font-mono text-[13px]" data-testid="tool-stats-name">{{
               toolLabel(t.toolName)
             }}</span>

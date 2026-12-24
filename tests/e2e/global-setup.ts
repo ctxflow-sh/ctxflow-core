@@ -15,6 +15,7 @@ export const E2E_ENV = {
   baseUrl: "CTXFLOW_E2E_RUNTIME_BASE_URL",
   authSecret: "CTXFLOW_E2E_RUNTIME_AUTH_SECRET",
   licenseStubUrl: "CTXFLOW_E2E_RUNTIME_LICENSE_STUB_URL",
+  licenseServerUrl: "CTXFLOW_E2E_RUNTIME_LICENSE_SERVER_URL",
   emptyAppUrl: "CTXFLOW_E2E_RUNTIME_EMPTY_APP_URL",
 } as const;
 
@@ -55,12 +56,15 @@ export default async function globalSetup(
       ]),
       CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
       CTXFLOW_LICENSE_CACHE_SECONDS: "0",
+      // The judge-run spec serves its fake model on loopback.
+      CTXFLOW_ALLOW_PRIVATE_MODEL_ENDPOINTS: "1",
     });
     process.env[E2E_ENV.adminUrl] = stack.adminUrl;
     process.env[E2E_ENV.appUrl] = stack.appUrl;
     process.env[E2E_ENV.baseUrl] = server.baseUrl;
     process.env[E2E_ENV.authSecret] = authSecret;
     process.env[E2E_ENV.licenseStubUrl] = stub.controlUrl;
+    process.env[E2E_ENV.licenseServerUrl] = stub.baseUrl;
     const running = stub;
     const emptyInstance = empty;
     return async () => {
