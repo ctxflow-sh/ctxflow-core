@@ -21,6 +21,7 @@ import OperationLine from "@/components/views/OperationLine.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import TurnSelections from "@/components/views/TurnSelections.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
+import { DOCS } from "#shared/docs";
 import { ISSUES } from "@/lib/issues";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem } from "@/composables/useTurnSelection";
@@ -273,25 +274,35 @@ const highEvidenceIds = computed(
       </template>
     </section>
 
-    <section
-      v-if="missing.tools.length > 0 || tools.length > 0"
-      aria-labelledby="turn-tools"
-      data-testid="turn-tools"
-    >
+    <section aria-labelledby="turn-tools" data-testid="turn-tools">
       <h2 id="turn-tools" class="mb-2 px-3.5 text-sm font-medium">Tools</h2>
       <PlainUnavailable
         v-if="missing.tools.length > 0"
+        class="mx-3.5"
         text="Tool calls are not measured here. It needs the tool spans of the agent."
         label="tool calls"
         testid="unavailable-tools"
         :missing="missing.tools"
       />
       <CallRows
-        v-else
+        v-else-if="tools.length > 0"
         :rows="tools"
         :default-open="openCall ?? null"
         :texts="callRowTexts()"
       />
+      <PlainUnavailable v-else class="mx-3.5" testid="turn-tools-none">
+        No tool spans in this turn.
+        <br />
+        If the agent called a tool, its library did not send a span for it.
+        <a
+          :href="DOCS.agentTurnsTools"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-primary underline underline-offset-2"
+          data-testid="turn-tools-none-docs"
+          >How to instrument tools →</a
+        >
+      </PlainUnavailable>
     </section>
 
     <section

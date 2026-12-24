@@ -3,6 +3,7 @@ package ingest
 import (
 	"math/big"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
@@ -83,10 +84,12 @@ func checkAttributes(where string, list []KeyValue, counter *attributeCounter, t
 func keptAttributes(where string, list []KeyValue, counter *attributeCounter, tally *Tally, content *[]rawText, location string, position int) (trimmed, error) {
 	var split []KeyValue
 	result, err := trimList(where, list, tally, func(kept []KeyValue) ([]KeyValue, error) {
-		parts, err := splitContent(kept, counter)
+		parts, err := splitContent(kept, counter, location == LocationSpan)
 		if err != nil {
 			return nil, err
 		}
+		// Before the content: the row cap keeps the first rows, and a part of reasoning must never be kept without its mark.
+		*content = append(*content, reasoningMarks(parts, location, position)...)
 		for _, attribute := range parts.content {
 			// The stored text never holds a URL secret (query, fragment, userinfo).
 			for _, safe := range redactURLAttributes([]KeyValue{attribute}, tally) {
@@ -94,6 +97,7 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 			}
 		}
 		split = append(split, parts.content...)
+		*content = append(*content, roleCopies(parts, location, position)...)
 		return redactURLAttributes(parts.kept, tally), nil
 	}, nil)
 	if err != nil {
@@ -101,11 +105,67 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 	}
 	// Hashes and URL parts of what was taken off, added after the caps: they are the core's, not the producer's.
 	if location == LocationSpan {
-		hashes := derivedHashes(split)
+		documents, left := derivedGenAIDocuments(split, tally)
+		result.dropped += left
+		hashes := append(derivedHashes(split), documents...)
 		parts := derivedURLParts(split, result.kept)
 		result.kept = append(append(result.kept, hashes...), parts...)
 	}
 	return result, nil
+}
+
+// roleCopies is the roles of the indexed messages that stay on the span and are stored as texts too: they label the
+// content in a turn's text, and say who wrote a message with no text.
+func roleCopies(parts contentSplit, location string, position int) []rawText {
+	var out []rawText
+	for _, attribute := range parts.kept {
+		if semconv.IsTextCopyKey(attribute.Key) {
+			out = append(out, rawText{location: location, position: position, attribute: attribute})
+		}
+	}
+	return out
+}
+
+// reasoningMarks is the types of the content parts that hold reasoning, stored as texts beside the text of their part:
+// the row tells a reader that the text is not one of the message.
+func reasoningMarks(parts contentSplit, location string, position int) []rawText {
+	texts := map[semconv.MessageKey]bool{}
+	for _, attribute := range parts.content {
+		if k, ok := semconv.ParseIndexedMessageKey(attribute.Key); ok && k.Field == semconv.MessageContent {
+			texts[k] = true
+		}
+	}
+	var out []rawText
+	for _, attribute := range parts.kept {
+		k, ok := semconv.ParseIndexedMessageKey(attribute.Key)
+		if !ok || k.Field != semconv.MessagePartType || valueText(attribute.Value) != semconv.ReasoningPartType {
+			continue
+		}
+		if k.Field = semconv.MessageContent; texts[k] {
+			out = append(out, rawText{location: location, position: position, attribute: attribute})
+		}
+	}
+	return out
+}
+
+// eventAttributes is the attributes of a span event, with the text of a known event (`content` of a user message) under
+// a key that names the event, so the content gate and the text readers can tell it from any other `content` attribute.
+func eventAttributes(e Event) []KeyValue {
+	var out []KeyValue
+	for i, a := range e.Attributes {
+		key, ok := semconv.EventTextKey(e.Name, a.Key)
+		if !ok {
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(e.Attributes)
+		}
+		out[i] = KeyValue{Key: key, Value: a.Value}
+	}
+	if out == nil {
+		return e.Attributes
+	}
+	return out
 }
 
 // keptLists are the attribute lists of a span as the ledger keeps them (content taken off), with the attributes left
@@ -236,7 +296,7 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 		return kept, nil, err
 	}
 	for i, e := range span.Events {
-		t, err := keptAttributes(where+" event "+itoa(i), e.Attributes, counter, tally, &content, LocationEvent, i)
+		t, err := keptAttributes(where+" event "+itoa(i), eventAttributes(e), counter, tally, &content, LocationEvent, i)
 		if err != nil {
 			return kept, nil, err
 		}

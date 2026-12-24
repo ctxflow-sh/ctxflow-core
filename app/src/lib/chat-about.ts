@@ -1,5 +1,6 @@
 /** Who a conversation is with and how long it is, as the row above its tabs says it. */
 import { conversationsTo, type ChatAbout } from "@/lib/chat-links";
+import { agentLabel } from "@/lib/format";
 import type { PathOf } from "@/lib/trace-links";
 import type { SignalId } from "#shared/capabilities";
 import type { AnalyticsChatBody } from "@/generated/api/types.gen";
@@ -31,7 +32,7 @@ export function chatAbout(
         : {}),
     });
   if (head.agent !== null) {
-    const agent = head.agent.name ?? head.agent.serviceName;
+    const agent = agentLabel(head.agent);
     parts.push({
       id: "agent",
       text: agent,

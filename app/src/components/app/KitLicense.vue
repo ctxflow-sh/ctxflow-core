@@ -3,7 +3,6 @@
 import { ApiError } from "@/lib/errors";
 import FeatureGate from "@/components/app/FeatureGate.vue";
 import LicenseActivate from "@/components/app/LicenseActivate.vue";
-import LicenseBanner from "@/components/app/LicenseBanner.vue";
 import LicensePanel from "@/components/app/LicensePanel.vue";
 import OrgPlanPanel from "@/components/app/OrgPlanPanel.vue";
 import type { ActivationState } from "@/lib/license-view";
@@ -288,19 +287,6 @@ const orgPlans: {
             :current="{ state: 'active', plan: 'plan_b', exp: 1798761600 }"
           />
         </div>
-      </div>
-    </div>
-
-    <div>
-      <h3 class="mb-1 text-base font-semibold">App-wide banner</h3>
-      <p class="mb-5 text-sm text-muted-foreground">
-        Above the content, on every page. Only instance admins see it. Members
-        see nothing; paid areas show the empty state below.
-      </p>
-      <div class="flex flex-col gap-4">
-        <LicenseBanner kind="sub_end" date="20 Jan 2027" />
-        <LicenseBanner kind="grace" date="18 Jan 2027" />
-        <LicenseBanner kind="expired" date="18 Jan 2027" />
       </div>
     </div>
 

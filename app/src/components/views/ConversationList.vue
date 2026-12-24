@@ -25,7 +25,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import { formatDateTime, plural } from "@/lib/format";
+import { agentLabel, formatDateTime, plural } from "@/lib/format";
 import { displayName } from "#shared/display-name";
 import type { AnalyticsConversationSummaryBody as ConversationSummary } from "@/generated/api/types.gen";
 
@@ -36,8 +36,6 @@ defineProps<{
 
 const pathOf = useEnvPathOf();
 const { copy, copied, text } = useClipboard({ copiedDuring: 1500 });
-const agentName = (r: ConversationSummary): string =>
-  r.agent?.name ?? r.agent?.serviceName ?? "Unknown agent";
 /** The fallback "Conversation · date": no declared title and nothing the conversation was about. */
 const isFallback = (r: ConversationSummary): boolean =>
   nameOf(r).origin === "derived" &&
@@ -111,7 +109,7 @@ const nameOf = (r: ConversationSummary) =>
             >{{ r.principalRef }}</RouterLink><span v-else class="italic"
             >No user</span
           >
-          · {{ agentName(r)
+          · {{ agentLabel(r.agent)
           }}<span class="md:hidden"> · {{ plural(r.turnCount, "turn") }}</span>
         </TableCell>
         <TableCell

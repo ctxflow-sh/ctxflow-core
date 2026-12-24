@@ -1,0 +1,223 @@
+import type { BrowserContext, Page } from "@playwright/test";
+import type postgres from "postgres";
+import { startLicenseStub, type LicenseStub } from "./support/license-stub.ts";
+import { startBuiltServer, type RunningServer } from "./support/server.ts";
+import { seedUsage } from "./support/seed.ts";
+import { expect, test, type Seeder } from "./fixtures.ts";
+import { E2E_ENV, E2E_INSTANCE_ADMIN_EMAIL } from "./global-setup.ts";
+
+const QUOTA = 10;
+/** 80 percent of the quota: where the warning starts. */
+const WARN_AT = 8;
+
+/** A server of its own with a small span quota (the hard cap equal to it), and a license stub it trusts. */
+let server: RunningServer;
+let stub: LicenseStub;
+
+test.beforeAll(async () => {
+  const appUrl = process.env[E2E_ENV.appUrl];
+  const authSecret = process.env[E2E_ENV.authSecret];
+  if (appUrl === undefined || authSecret === undefined) {
+    throw new Error("the e2e stack is not set up");
+  }
+  stub = await startLicenseStub();
+  server = await startBuiltServer(appUrl, authSecret, {
+    CTXFLOW_LIMITS_SPANS_PER_MONTH: String(QUOTA),
+    CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR: "1",
+    CTXFLOW_INSTANCE_ADMINS: E2E_INSTANCE_ADMIN_EMAIL,
+    CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify([
+      { alg: "Ed25519", kid: stub.kid, publicKey: stub.publicKey },
+    ]),
+    CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
+    CTXFLOW_LICENSE_CACHE_SECONDS: "0",
+  });
+});
+
+test.afterAll(() => {
+  server?.process.kill("SIGTERM");
+  stub?.process.kill("SIGTERM");
+});
+
+/** The license is one for the whole instance: the other specs start without one. */
+test.afterEach(async ({ admin }) => {
+  await admin`delete from licensing.instance_license`;
+  await admin`delete from licensing.license_iat_seen`;
+  await admin`update licensing.instance set max_seen_now = 0`;
+});
+
+/** Activates, as the signed-in instance administrator, a license that the stub issued 60 days ago for 30. */
+async function activateExpiredLicense(page: Page): Promise<void> {
+  const key = `e2e-notifications-${process.pid}-${Date.now()}`;
+  await stub.control("/control/license", { key, plan: "paid", features: [] });
+  await stub.control("/control/clock", { offset_seconds: -60 * 86_400 });
+  const activated = await page.request.post(
+    `${server.baseUrl}/api/v1/license/activate`,
+    { data: { key }, headers: { origin: server.baseUrl } },
+  );
+  expect(activated.status()).toBe(200);
+  const status = await page.request.get(`${server.baseUrl}/api/v1/license`);
+  expect(await status.json()).toMatchObject({ state: "expired" });
+}
+
+/** The first link of the mail to `email` with `subject` that the log mail transport of the server wrote. */
+async function mailedLink(email: string, subject: string): Promise<string> {
+  const link = (): string =>
+    server
+      .output()
+      .split("\n")
+      .find((line) => line.includes(`mail: to ${email}: ${subject}`))
+      ?.match(/http:\/\/[^\s"\\]+/)?.[0] ?? "";
+  await expect.poll(link).not.toBe("");
+  return link();
+}
+
+/** Signs in the owner of a new organization whose month is at the warning of the quota. */
+async function signInWarned(
+  seed: Seeder,
+  admin: postgres.Sql,
+  context: BrowserContext,
+): Promise<void> {
+  const tenant = await seed.emptyTenant("e2e-notifications");
+  await seedUsage(admin, tenant, WARN_AT);
+  await seed.signIn(context, tenant);
+}
+
+test("the bell counts the quota warning; it is marked read in the panel and archived on the page", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  await signInWarned(seed, admin, context);
+  await page.goto(`${server.baseUrl}/`);
+
+  const count = page.getByTestId("notification-bell-count");
+  await expect(count).toHaveText("1");
+  await expect(page.getByTestId("notification-bell-critical")).toHaveCount(0);
+  await expect(page.getByTestId("blocking-banner")).toHaveCount(0);
+
+  await page.getByTestId("notification-bell").click();
+  const panel = page.getByTestId("notification-panel");
+  const inPanel = panel.getByTestId("notification-item-quota.warn");
+  await expect(inPanel).toHaveAttribute("data-unread", "true");
+  await expect(inPanel).toHaveAttribute("data-severity", "info");
+  await inPanel.getByTestId("notification-mark-read").click();
+  await expect(inPanel).toHaveAttribute("data-unread", "false");
+  await expect(count).toHaveCount(0);
+
+  await panel.getByTestId("notifications-view-all").click();
+  await expect(page).toHaveURL(/\/notifications$/);
+  const inbox = page.getByTestId("notifications-page");
+  const onPage = inbox.getByTestId("notification-item-quota.warn");
+  await expect(onPage).toHaveAttribute("data-unread", "false");
+  await onPage.getByTestId("notification-archive").click();
+  await expect(onPage).toHaveCount(0);
+
+  await page.getByTestId("notifications-tab-archived").click();
+  await expect(onPage).toBeVisible();
+  await expect(onPage.getByTestId("notification-unarchive")).toBeVisible();
+
+  // The state is the server's: it survives a reload.
+  await page.reload();
+  await expect(inbox).toBeVisible();
+  await expect(onPage).toHaveCount(0);
+  await expect(count).toHaveCount(0);
+  await page.getByTestId("notifications-tab-archived").click();
+  await expect(onPage).toBeVisible();
+});
+
+test("an unverified email is notified with Resend, and the notification goes once the link verifies it", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  const email = `e2e-unverified-${Date.now()}@example.test`;
+  await seed.signIn(
+    context,
+    await seed.emptyTenant("e2e-notifications-email"),
+    email,
+  );
+  await admin`update "user" set email_verified = false where email = ${email}`;
+  await page.goto(`${server.baseUrl}/`);
+  await expect(page).toHaveURL(/\/environments\//);
+  await expect(page.getByTestId("notification-bell-count")).toHaveText("1");
+  await expect(page.getByTestId("verify-banner")).toHaveCount(0);
+
+  await page.getByTestId("notification-bell").click();
+  const item = page.getByTestId("notification-item-email.unverified");
+  await item.getByTestId("notification-resend").click();
+  await page.goto(await mailedLink(email, "Confirm your email for ctxflow"));
+
+  await expect(page).toHaveURL(/\/environments\//);
+  await page.getByTestId("notification-bell").click();
+  await expect(page.getByTestId("notification-panel")).toBeVisible();
+  await expect(item).toHaveCount(0);
+  await expect(page.getByTestId("notification-bell-count")).toHaveCount(0);
+});
+
+test.describe("on a 375 px screen", () => {
+  const viewport = { width: 375, height: 812 };
+  test.use({ viewport });
+
+  test("an expired license and the quota at the hard cap give one banner, the license first, with +1 more", async ({
+    page,
+    context,
+    seed,
+    admin,
+  }) => {
+    const tenant = await seed.emptyTenant("e2e-notifications-blocking");
+    await seedUsage(admin, tenant, QUOTA);
+    await seed.signIn(context, tenant, E2E_INSTANCE_ADMIN_EMAIL);
+    await activateExpiredLicense(page);
+    await page.goto(`${server.baseUrl}/`);
+    // "/" redirects to the environment.
+    await expect(page).toHaveURL(/\/environments\//);
+
+    const banner = page.getByTestId("blocking-banner");
+    await expect(banner).toHaveCount(1);
+    await expect(banner).toBeInViewport();
+    await expect(banner).toHaveAttribute("data-kind", "license.expired");
+    await expect(page.getByTestId("blocking-banner-more")).toHaveText(
+      "+1 more",
+    );
+    await expect(page.locator('[data-testid^="license-banner-"]')).toHaveCount(
+      0,
+    );
+    await expect(page.getByTestId("rebuild-banner")).toHaveCount(0);
+
+    await page.getByTestId("blocking-banner-more").click();
+    await expect(page).toHaveURL(/\/notifications$/);
+    const inbox = page.getByTestId("notifications-page");
+    for (const kind of ["license.expired", "quota.cap"]) {
+      const item = inbox.getByTestId(`notification-item-${kind}`);
+      await expect(item).toBeVisible();
+      await expect(item.getByTestId("notification-archive")).toHaveCount(0);
+      await expect(item.getByTestId("notification-delete")).toHaveCount(0);
+    }
+  });
+
+  test("the bell is visible and opens a full-screen panel", async ({
+    page,
+    context,
+    seed,
+    admin,
+  }) => {
+    await signInWarned(seed, admin, context);
+    await page.goto(`${server.baseUrl}/`);
+
+    const bell = page.getByTestId("notification-bell");
+    await expect(bell).toBeInViewport();
+    await expect(page.getByTestId("notification-bell-count")).toHaveText("1");
+    await bell.click();
+
+    const panel = page.getByTestId("notification-panel");
+    await expect(
+      panel.getByTestId("notification-item-quota.warn"),
+    ).toBeVisible();
+    // Polled: the sheet may slide in.
+    await expect
+      .poll(() => panel.boundingBox())
+      .toEqual({ x: 0, y: 0, ...viewport });
+  });
+});

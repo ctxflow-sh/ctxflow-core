@@ -1,7 +1,7 @@
 // Package guard holds the access check of an API operation.
 //
 // A Guard is a value with unexported fields: the only ways to get one are the constructors of this
-// package (None, Session, InstanceAdmin, Permission), so an operation cannot be registered with a
+// package (None, Session, InstanceAdmin, Permission, ...), so an operation cannot be registered with a
 // made-up guard. The guard decides who may call; the credential checks themselves (session, key,
 // OAuth token) belong to the Authenticator the server is built with.
 package guard
@@ -92,21 +92,32 @@ func None() Guard[Anonymous] {
 	}
 }
 
+// RefuseCredential is the refusal of a key or an access token where it is not accepted.
+func RefuseCredential() error {
+	return apierr.NewForbidden("This endpoint does not accept API keys or access tokens")
+}
+
+// sessionErrors are the codes of a guard that takes only a session: the check of a key or a token that was sent
+// instead adds the refusals of that credential.
+func sessionErrors(extra ...apierr.Code) []apierr.Code {
+	return append([]apierr.Code{apierr.Unauthorized, apierr.Forbidden, apierr.RateLimited, apierr.Unavailable}, extra...)
+}
+
 // Session requires a signed-in user.
 func Session() Guard[SessionUser] {
 	return Guard[SessionUser]{
 		kind:  KindSession,
-		errs:  []apierr.Code{apierr.Unauthorized},
+		errs:  sessionErrors(),
 		check: func(a Authenticator, c Call) (SessionUser, error) { return a.Session(c.Request) },
 	}
 }
 
 // InstanceAdmin requires a signed-in instance administrator: 401 without a session, 403 for any
-// other user.
+// other user. Every session guard answers 403 to a usable key or access token.
 func InstanceAdmin() Guard[SessionUser] {
 	return Guard[SessionUser]{
 		kind:  KindInstanceAdmin,
-		errs:  []apierr.Code{apierr.Unauthorized, apierr.Forbidden},
+		errs:  sessionErrors(),
 		check: func(a Authenticator, c Call) (SessionUser, error) { return a.InstanceAdmin(c.Request) },
 	}
 }
@@ -117,7 +128,7 @@ func InstanceAdmin() Guard[SessionUser] {
 func OptionalTenant() Guard[SessionTenant] {
 	return Guard[SessionTenant]{
 		kind:  KindSessionTenant,
-		errs:  []apierr.Code{apierr.Unauthorized, apierr.NoActiveOrganization, apierr.Forbidden},
+		errs:  sessionErrors(apierr.NoActiveOrganization),
 		check: func(a Authenticator, c Call) (SessionTenant, error) { return a.SessionTenant(c.Request) },
 	}
 }
@@ -133,26 +144,38 @@ func Can(resource, action string) Guard[Tenant] {
 //   - a key limited to one project only reaches an operation of project scope (403 otherwise)
 //     and gets a 404 for any other project in the request, as for a project that does not exist.
 func Permission(want Permissions) Guard[Tenant] {
+	return permission(want, func(c Caller) Tenant { return c.Tenant })
+}
+
+// PermissionCaller is Permission, with the same checks, for the operation that also needs to know which credential
+// proved the caller.
+func PermissionCaller(want Permissions) Guard[Caller] {
+	return permission(want, func(c Caller) Caller { return c })
+}
+
+// permission is the check of Permission and PermissionCaller; principal picks what the handler receives.
+func permission[P any](want Permissions, principal func(Caller) P) Guard[P] {
 	wanted := make(Permissions, len(want))
 	for resource, actions := range want {
 		wanted[resource] = slices.Sorted(slices.Values(actions))
 	}
-	return Guard[Tenant]{
+	return Guard[P]{
 		kind:  KindPermission,
 		perms: wanted,
 		errs: []apierr.Code{
 			apierr.Unauthorized, apierr.NoActiveOrganization, apierr.Forbidden,
 			apierr.RateLimited, apierr.Unavailable,
 		},
-		check: func(a Authenticator, c Call) (Tenant, error) {
+		check: func(a Authenticator, c Call) (P, error) {
+			var zero P
 			caller, err := a.Caller(c.Request, wanted)
 			if err != nil {
-				return Tenant{}, refusalOf(caller, c, err)
+				return zero, refusalOf(caller, c, err)
 			}
 			if err := restrictKey(caller, c); err != nil {
-				return Tenant{}, err
+				return zero, err
 			}
-			return caller.Tenant, nil
+			return principal(caller), nil
 		},
 	}
 }
@@ -176,7 +199,7 @@ func restrictKey(caller Caller, c Call) error {
 		return nil
 	}
 	if !c.Public {
-		return apierr.NewForbidden("This endpoint does not accept API keys")
+		return RefuseCredential()
 	}
 	limited := caller.Tenant.ProjectID
 	if limited == "" {
@@ -195,7 +218,8 @@ func restrictKey(caller Caller, c Call) error {
 type mcpKey struct{}
 
 // WithMCP marks ctx as the context of a request to the MCP endpoint, or of a tool call made on its behalf. An
-// Authenticator may accept a credential that is valid only there (an OAuth access token, RFC 8707) when IsMCP is true.
+// Authenticator uses IsMCP to accept a credential only where it was issued for (an OAuth access token names the MCP
+// endpoint or the API, RFC 8707).
 // Only the MCP endpoint and the in-process invoker of the contract layer call it.
 func WithMCP(ctx context.Context) context.Context { return context.WithValue(ctx, mcpKey{}, true) }
 

@@ -37,6 +37,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/llmconnections"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/mcp"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/notifications"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/oauth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
@@ -55,6 +56,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/records"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/retention"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spa"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
@@ -174,6 +176,9 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
+	if err := semconv.Validate(); err != nil {
+		return err
+	}
 	st, err := loadSettings(cfg, logger)
 	if err != nil {
 		return err
@@ -269,7 +274,11 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if !offline && !webApp.HasApp() {
 		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
 	}
-	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version, Fallback: webApp})
+	oauthID := oauth.NewIdentity(cfg.BaseURL)
+	contract := api.New(api.Config{
+		Auth: authenticator, Logger: logger, Version: version, Fallback: webApp,
+		Challenge: bearerChallenge(st.oauth.Enabled, oauthID, false),
+	})
 	bg := &background.Group{}
 	licenses := license.NewService(pool, st.license, logger, bg)
 	meter := limits.NewService(pool, licenses, logger)
@@ -281,6 +290,12 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	instance.Register(contract, instances)
 	license.Register(contract, licenses)
+	admins := auth.InstanceAdmins(cfg.InstanceAdmins)
+	notices := notifications.NewService(pool, notifications.Sources{
+		Usage: instances, License: licenses, Rebuild: instances,
+		IsAdmin: func(email string, verified bool) bool { return auth.IsInstanceAdmin(admins, email, verified) },
+	})
+	notifications.Register(contract, notices)
 	runner := jobs.New(pool, logger)
 	trigger := jobclaim.NewTrigger(ctx, pool, runner, bg, logger, cfg.JobsEnabled())
 	executions, err := newExecutions(ctx, pool, bg, logger, cfg, offline)
@@ -334,13 +349,13 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	evals.RegisterQueues(contract, evals.NewQueueService(tenancy.evals, traces, conversationTurns{views}))
 	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
 	ledgerService := ledger.NewService(pool).WithVerifyDeadline(cfg.StatementTimeout())
-	verifications, err := ledger.NewVerifications(ledgerService, executions)
+	verifications, err := ledger.NewVerifications(ledgerService, executions, notices)
 	if err != nil {
 		return nil, err
 	}
 	ledger.Register(contract, ledgerService, meter, verifications)
 	records.Register(contract, records.NewService(pool))
-	mcp.Register(contract, mcp.Config{Version: version, Challenge: mcpChallenge(st.oauth.Enabled, oauth.NewIdentity(cfg.BaseURL))})
+	mcp.Register(contract, mcp.Config{Version: version, Challenge: bearerChallenge(st.oauth.Enabled, oauthID, true)})
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:        func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
 		PurgeIdle:     purger.WhenIdle,
@@ -505,10 +520,12 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 	if err != nil {
 		return nil, err
 	}
-	if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
+	if err := registerCleanups(executions, cfg.JobsHistoryDays); err != nil {
 		return nil, err
 	}
-	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions); err != nil {
+	// A step of a verification only records its failure, so the notifications need no sources here.
+	notices := notifications.NewService(pool, notifications.Sources{})
+	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions, notices); err != nil {
 		return nil, err
 	}
 	if cfg.AuthSecret == "" {
@@ -610,14 +627,21 @@ type tenancy struct {
 	evals    *evals.Service
 }
 
-// newExecutions is the runner of the background executions of the server, with the history of the finished ones.
+// registerCleanups registers the daily clean-ups: the history of executions and the notifications past keeping.
+func registerCleanups(executions *runs.Runner, historyDays int) error {
+	if _, err := runs.RegisterHistory(executions, historyDays); err != nil {
+		return err
+	}
+	return notifications.RegisterPurge(executions)
+}
+
+// newExecutions is the runner of the background executions of the server, with its daily clean-ups.
 func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, logger *slog.Logger, cfg config.Serve, offline bool) (*runs.Runner, error) {
 	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
 	if err != nil || offline { // the offline build has no configuration: it registers no kind
 		return executions, err
 	}
-	_, err = runs.RegisterHistory(executions, cfg.JobsHistoryDays)
-	return executions, err
+	return executions, registerCleanups(executions, cfg.JobsHistoryDays)
 }
 
 // registerReads declares the analytics reads on the contract, and the evaluator runs, which read the turns they judge
@@ -698,11 +722,11 @@ func verifySchema(ctx context.Context, logger *slog.Logger, url string) error {
 	return nil
 }
 
-// mcpChallenge is the WWW-Authenticate value of a 401 on the MCP endpoint: an access token was sent when the bearer has
-// the shape of one.
-func mcpChallenge(enabled bool, id oauth.Identity) func(r *http.Request) string {
+// bearerChallenge is the WWW-Authenticate value of a 401 on the MCP endpoint (onMCP) or on the API: an access token was
+// sent when the bearer has the shape of one.
+func bearerChallenge(enabled bool, id oauth.Identity, onMCP bool) func(r *http.Request) string {
 	return func(r *http.Request) string {
 		secret, ok := auth.BearerSecret(r.Header.Get("Authorization"))
-		return oauth.Challenge(enabled, id, ok && auth.LooksLikeJWT(secret))
+		return oauth.Challenge(enabled, id, onMCP, ok && auth.LooksLikeJWT(secret))
 	}
 }
