@@ -58,6 +58,8 @@ type TextValue struct {
 	KeptBytes *int32 `json:"keptBytes,omitempty"`
 	// cleaned is true when Text was taken out of a longer stored value.
 	cleaned bool
+	// whole is true when Text is complete although the value is truncated: what was cut is in other messages.
+	whole bool
 	// event is true when Text is the text of an event, and cut when it ends before its stored value does.
 	event, cut bool
 }
@@ -577,11 +579,22 @@ func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, boo
 		text = picked
 	}
 	v.cleaned = text != joined
+	v.whole = !latest && text != "" && !f.incomplete && s.wholeQuestion(f.parts)
 	if text == "" && v.State == "stored" {
 		v.State = stateNoText
 	}
 	v.Text = &text
 	return v
+}
+
+// wholeQuestion is whether the part the question comes from, the last with a text of the person, was stored whole.
+func (s shownTexts) wholeQuestion(parts []textPart) bool {
+	for i := range slices.Backward(parts) {
+		if messages, _ := s.onePart(parts[i]); slices.ContainsFunc(messages, message.fromPerson) {
+			return !parts[i].row.Truncated
+		}
+	}
+	return false
 }
 
 // areEvents is whether the parts of an assembled text are events, not the indexed messages of a span.
@@ -649,8 +662,8 @@ func (s shownTexts) onePart(p textPart) (messages []message, said bool) {
 		return parsed.messages, true
 	case len(parsed.messages) > 0:
 		return []message{spokenBy(speaker, parsed.messages)}, true
-	// Neither an attribute of messages nor an output event shows as text a value that holds none.
-	case ok, p.replies && isEmptyJSON(raw):
+	// Neither an attribute of messages, an indexed message nor an output event shows as text a value that holds none.
+	case ok, (!event || p.replies) && isEmptyJSON(raw):
 		return nil, said
 	}
 	m := message{role: speaker}
