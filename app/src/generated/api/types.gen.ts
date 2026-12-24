@@ -282,9 +282,11 @@ export type AnalyticsChatBody = {
 };
 
 export type AnalyticsChatChunk = {
+    callItems: number;
     dataSource: string | null;
     itemRef: string;
     kind: string;
+    position: number;
     rank: number;
     receivedAt: string;
     score: number | null;

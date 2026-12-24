@@ -22,7 +22,7 @@ import (
 // without `delta` or with no `blocks`, an Anthropic one with no content, a value past the size cap whose marks were cut.
 // A role outside the convention gives no text. A reasoning part beside a text part is the thinking. Pure.
 
-const stateNoText, stateTruncated = "no_text", "truncated"
+const stateNoText, stateTruncated, stateNotReceived = "no_text", "truncated", "not_received"
 
 // messageKey is whether the attribute holds messages by definition.
 func messageKey(key string) bool {

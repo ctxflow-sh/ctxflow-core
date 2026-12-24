@@ -1213,7 +1213,8 @@ type ItemKeysRow struct {
 	Dropped  bool
 }
 
-// What the delivery rule reads of every item row of these spans (span row ids of one turn), the left-out ones included.
+// What the delivery rule reads of every item row of these spans (span row ids of the turns of a page), the left-out ones
+// included.
 func (q *Queries) ItemKeys(ctx context.Context, arg ItemKeysParams) ([]ItemKeysRow, error) {
 	rows, err := q.db.Query(ctx, itemKeys,
 		arg.TenantID,

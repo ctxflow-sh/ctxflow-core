@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -217,6 +218,14 @@ func callNameOf(s *DetailSpan) string {
 		return *s.ToolName
 	}
 	return unnamedTool
+}
+
+// shownCallName is the name a reader sees of a call: a retrieval that names no tool goes by the name of its span.
+func shownCallName(s *DetailSpan) string {
+	if s.ToolName == nil && callKindOf(s) == semconv.ToolKindRetrieval && s.Name != "" {
+		return s.Name
+	}
+	return callNameOf(s)
 }
 
 // isToolRowOf is the one definition of a tool row (not a generic retrieval span or a rerank): kind `tool`, or a

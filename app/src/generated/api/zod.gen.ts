@@ -222,9 +222,11 @@ export const zAnalyticsChatText = z.object({
 });
 
 export const zAnalyticsChatChunk = z.object({
+    callItems: z.int(),
     dataSource: z.string().nullable(),
     itemRef: z.string(),
     kind: z.string(),
+    position: z.int(),
     rank: z.int(),
     receivedAt: z.iso.datetime(),
     score: z.number().nullable(),
