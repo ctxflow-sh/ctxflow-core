@@ -749,8 +749,8 @@ func (s shownTexts) speaker(p textPart) string {
 	return strings.ToLower(strings.TrimSpace(p.speakerName(s.values)))
 }
 
-// oneMessage is partMessages for the parts of one message: its content parts are one text, a line each. A message of the
-// person, or an indexed input one, is one also when nothing is read of it: an earlier one is not taken in its place.
+// oneMessage is partMessages for the parts of one message: its content parts are one text, a line each. A message with a
+// speaker is one also when nothing is read of it: an earlier one of the person is not taken in its place.
 func (s shownTexts) oneMessage(group []textPart) (messages []message, said bool) {
 	for _, p := range group {
 		read, saidPart := s.onePart(p)
@@ -760,10 +760,8 @@ func (s shownTexts) oneMessage(group []textPart) (messages []message, said bool)
 	if len(group) > 1 && len(messages) > 0 && speaker != "" {
 		messages = []message{spokenBy(speaker, messages)}
 	}
-	empty := message{role: speaker}
-	if len(messages) == 0 && (empty.isPerson() || (!areEvents(group) && indexedOf(group[0].row.Key) == semconv.TextInput)) {
-		empty.unroled = speaker == ""
-		messages = []message{empty}
+	if len(messages) == 0 && speaker != "" {
+		messages = []message{{role: speaker}}
 	}
 	return messages, said
 }
@@ -790,12 +788,12 @@ func (s shownTexts) onePart(p textPart) (messages []message, said bool) {
 	}
 	said = !event || speaker != "" || p.replies || quoted || ok
 	switch {
-	// An indexed message with no role is nobody's: an output one is left out, and oneMessage keeps an input one.
+	// An indexed message with no role is nobody's: it is left out.
 	case !event && speaker == "":
 		return nil, said
-	// A later message of the person was lost with the end of a cut history: the last one is not known.
-	case !p.replies && indexedOf(p.row.Key) != semconv.TextOutput && parsed.lostQuestion() && (speaker == "" || message{role: speaker}.isPerson()):
-		return append(parsed.messages, message{role: "user"}), true
+	// The end of a cut history is lost: its last message is not known.
+	case ok && !p.replies && indexedOf(p.row.Key) != semconv.TextOutput && (speaker == "" || message{role: speaker}.isPerson()) && parsed.cutList():
+		return []message{{lost: true}}, true
 	case len(parsed.messages) > 0 && speaker == "":
 		return parsed.messages, true
 	case len(parsed.messages) > 0:
@@ -827,6 +825,7 @@ func spokenBy(speaker string, read []message) message {
 		m.callLines = append(m.callLines, b.callLines...)
 		m.calls = m.calls || b.calls
 		m.redacted = m.redacted || b.redacted
+		m.lost = m.lost || b.lost
 	}
 	return m
 }
@@ -844,7 +843,7 @@ func isEmptyJSON(value string) bool {
 
 // pickMessage is the text of a role among messages: read out of them when one says who wrote it, else the last text.
 func pickMessage(messages []message, role func(messageValue) (string, bool)) string {
-	if slices.ContainsFunc(messages, func(m message) bool { return m.role != "" || m.unroled }) {
+	if slices.ContainsFunc(messages, func(m message) bool { return m.role != "" || m.lost }) {
 		// Messages that are read, not a value that may hold them: the text of the role stands.
 		text, _ := role(messageValue{messages: messages})
 		return text

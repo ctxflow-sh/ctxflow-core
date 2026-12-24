@@ -3,28 +3,31 @@ package analytics
 import (
 	"slices"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// The question of a turn: the message that decides it is the last of the input that is of the person, or that has no
-// role. What comes after it does not change it, and what comes before it is history. Pure.
+// The question of a turn: what the person wrote in the last message of theirs in the input. It is never an earlier one:
+// when the input does not hold the latest, the question is not known. Pure.
 
-// question is the text of a question, read out of the messages that hold it. When the message that decides it has no
-// role, no question was found: the text is empty, never an earlier one, and the input counts as not complete.
+// question is the text of a question, read out of the messages that hold it.
 func (s shownTexts) question(f found) TextValue {
 	if len(f.parts) > 0 {
 		return s.assembledQuestion(f)
 	}
 	v := s.text(f)
 	out := s.plain(f, messageValue.question, false)
-	if unroledValue(v) {
-		return s.noQuestion(out)
+	if !unknownValue(v) {
+		return out
 	}
-	return out
+	kept := 0
+	if v.State == stateTruncated {
+		kept = len(*v.Text)
+	}
+	return s.noQuestion(out, kept)
 }
 
-// unroledValue is whether the message that decides the question in a value has no role.
-func unroledValue(v TextValue) bool {
+// unknownValue is whether a value holds input messages that do not give their question.
+func unknownValue(v TextValue) bool {
 	if v.Text == nil || v.Key == nil {
 		return false
 	}
@@ -33,22 +36,24 @@ func unroledValue(v TextValue) bool {
 		return false
 	}
 	read, ok := readMessageValue(*v.Key, *v.Text, truncated, v.event)
-	if !ok {
-		return false
-	}
-	m, found := read.deciding()
-	return found && m.unroled
+	return ok && read.asked().unknown
 }
 
-// noQuestion is a question that was not found in what was kept of the input.
-func (s shownTexts) noQuestion(v TextValue) TextValue {
+// noQuestion is a question that is not known: the text is empty and the input counts as not complete. kept is the size of
+// the stored value when it was cut, else 0.
+func (s shownTexts) noQuestion(v TextValue, kept int) TextValue {
 	if v.State == "expired" || v.State == "not_shown" || (s.original && v.Text == nil) {
 		return v
 	}
 	v.State = stateTruncated
-	if !s.original {
-		empty := ""
-		v.Text, v.cleaned, v.KeptBytes = &empty, true, nil
+	if s.original {
+		return v
+	}
+	empty := ""
+	v.Text, v.cleaned, v.KeptBytes = &empty, true, nil
+	if kept > 0 {
+		size := wire.Int32(kept)
+		v.KeptBytes = &size
 	}
 	return v
 }
@@ -56,16 +61,19 @@ func (s shownTexts) noQuestion(v TextValue) TextValue {
 // assembledQuestion is the question of a text of many parts. Its state is that of the message that decides it: what was
 // cut or lost of other messages does not make it incomplete.
 func (s shownTexts) assembledQuestion(f found) TextValue {
-	decision := s.decide(f.parts)
-	if decision.parts != nil {
-		f.parts = decision.parts
-	}
+	d := s.decide(f.parts)
+	f.parts = d.parts
 	v := s.plain(f, messageValue.question, false)
 	switch {
-	case decision.unroled:
-		return s.noQuestion(v)
-	case decision.parts == nil || v.Text == nil:
-	case decision.cut || f.incomplete:
+	case d.unknown:
+		kept := 0
+		if d.cut != nil {
+			kept, v.Bytes = len(s.values[d.cut.ID]), &d.cut.Bytes
+		}
+		return s.noQuestion(v, kept)
+	// Parts that are not messages are shown as they are.
+	case !d.said || v.Text == nil:
+	case d.truncated || f.incomplete:
 		v.State = stateTruncated
 	case !s.original && *v.Text == "":
 		v.State = stateNoText
@@ -77,50 +85,48 @@ func (s shownTexts) assembledQuestion(f found) TextValue {
 
 // decision is what the parts of an assembled input say about its question.
 type decision struct {
-	// parts are those to read: all but the ones of other messages that have no value. nil when no message decides.
+	// parts are those to read: all but those of other messages that have no value.
 	parts []textPart
-	// unroled is true when the message that decides has no role, and cut when its value was not kept whole.
-	unroled, cut bool
+	// said is true when the parts are messages, unknown when they do not give the question, and truncated when the value of
+	// the message that decides was not kept whole.
+	said, unknown, truncated bool
+	// cut is the row of the list of messages whose end was lost, when that is why the question is not known.
+	cut *textRow
 }
 
-// decide looks for the message that decides the question, from the last one back. A later message of someone else that
-// has no value does not hide it.
+// decide looks for the message that decides the question, from the last one back.
 func (s shownTexts) decide(parts []textPart) decision {
 	groups := byMessage(parts)
 	out := decision{}
-	for at, group := range slices.Backward(groups) {
-		decided, unroled := s.decidesIn(group)
-		truncated := slices.ContainsFunc(group, func(p textPart) bool { return p.row.Truncated })
-		// A cut value that names no speaker may have lost a later message.
-		out.cut = out.cut || (truncated && (decided || s.speaker(group[0]) == ""))
-		if !decided {
+	var later []message
+	at := -1
+	for i, group := range slices.Backward(groups) {
+		messages, said := s.oneMessage(group)
+		later = append(slices.Clone(messages), later...)
+		out.said = out.said || said
+		a := messageValue{messages: later}.asked()
+		// A value of no known speaker that was not kept may be a later message of the person.
+		lostUnnamed := areEvents(group) && s.speaker(group[0]) == "" && s.lacksValue(group)
+		if !a.found && !lostUnnamed {
 			continue
 		}
-		out.unroled = unroled
-		for i, g := range groups {
-			if i == at || !s.lacksValue(g) {
-				out.parts = append(out.parts, g...)
-			}
+		at, out.unknown = i, a.unknown
+		out.truncated = slices.ContainsFunc(group, func(p textPart) bool { return p.row.Truncated })
+		if a.message.lost {
+			out.cut = group[0].row
 		}
-		return out
+		break
 	}
-	return decision{}
-}
-
-// decidesIn is whether the message of these parts decides the question, and whether it does with no role. One of the
-// person, or of nobody known, decides also when its value was not kept.
-func (s shownTexts) decidesIn(group []textPart) (decides, unroled bool) {
-	first, speaker := group[0], s.speaker(group[0])
-	expired := first.speakerRow != nil && first.speakerRow.Expired
-	if !areEvents(group) && speaker == "" && !expired && indexedOf(first.row.Key) == semconv.TextInput {
-		return true, true
+	for i, group := range groups {
+		if i == at || !s.lacksValue(group) {
+			out.parts = append(out.parts, group...)
+		}
 	}
-	if s.lacksValue(group) {
-		return speaker == "" || message{role: speaker}.isPerson(), false
+	// With no value at all the parts say why.
+	if len(out.parts) == 0 {
+		out.parts = parts
 	}
-	messages, _ := s.oneMessage(group)
-	m, found := messageValue{messages: messages}.deciding()
-	return found, m.unroled
+	return out
 }
 
 // lacksValue is whether a content of the message of these parts has no value.

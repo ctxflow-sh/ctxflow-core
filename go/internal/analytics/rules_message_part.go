@@ -24,15 +24,20 @@ type message struct {
 	marks []int
 	// results is true when the message holds the result of a tool.
 	results bool
-	// unroled is true when an input message was written with no role: whose it is is not known.
-	unroled bool
+	// blocks is true for content blocks that came with no message around them: one message, not a list of them.
+	blocks bool
+	// lost is true in the place of a list of messages that was cut: what came last is not known.
+	lost bool
 }
 
 func (m message) isPerson() bool { return m.role == "user" || m.role == "human" }
 
 // decides is whether the message decides the question of its input: one of the person, unless it only carries tool
-// results, or one with no role, which may be of the person.
-func (m message) decides() bool { return m.unroled || (m.isPerson() && !m.onlyResults()) }
+// results. One with no role never does.
+func (m message) decides() bool { return m.isPerson() && !m.onlyResults() }
+
+// ofTool is whether the message calls a tool or holds what one gave.
+func (m message) ofTool() bool { return m.calls || m.role == "tool" || m.role == "function" }
 
 func (m message) onlyResults() bool {
 	return m.results && !m.unknown && len(m.marks) == 0 && len(m.text) == 0

@@ -10,7 +10,8 @@ import (
 )
 
 // The plain text of a question or an answer that was recorded as chat messages in JSON: the last message of the person
-// is the question, the text of the model is the answer and its reasoning is the thinking.
+// is the question (see asked for when it is not known), the text of the model is the answer and its reasoning is the
+// thinking.
 //
 // An attribute that holds messages by definition and starts as JSON is always read as them, leniently, as far as it can
 // be decoded: what is not known is skipped, and with no text for the role the text is empty. It is never shown raw.
@@ -61,6 +62,8 @@ type messageValue struct {
 	// generic is true for the value of an attribute that only may hold messages, and unknown when its read skipped
 	// something.
 	generic, unknown bool
+	// run is true for a value that holds all the messages of a run, its replies too, not only what was sent to the model.
+	run bool
 }
 
 // readMessageValue is the messages of the value of an attribute; ok is false when it holds none. truncated says the value
@@ -70,7 +73,7 @@ func readMessageValue(key, value string, truncated, event bool) (out messageValu
 	if !looksJSON(value) {
 		return messageValue{}, false
 	}
-	out = messageValue{cut: truncated, generic: !named}
+	out = messageValue{cut: truncated, generic: !named, run: semconv.NormalizeKey(key) == "pydantic_ai.all_messages"}
 	parsed, decoded := decodeJSON(value, truncated || named)
 	if !decoded {
 		return out, named
@@ -95,7 +98,7 @@ func readMessageValue(key, value string, truncated, event bool) (out messageValu
 // certain, unless the key says it.
 func readChat(v any, strict bool, forms keyForms) ([]message, bool) {
 	messages, ok := readDocument(v, strict, forms)
-	named := func(m message) bool { return !m.unroled }
+	named := func(m message) bool { return m.role != "" }
 	if strict && !forms.prompt && len(messages) > 0 && !slices.ContainsFunc(messages, named) {
 		return nil, false
 	}
@@ -109,41 +112,57 @@ func (v messageValue) stands(text string) bool {
 	return !v.generic || (!v.unknown && (text != "" || called()))
 }
 
-// deciding is the message that decides the question: the last that may be of the person.
-func (v messageValue) deciding() (message, bool) {
-	for _, m := range slices.Backward(v.messages) {
-		if m.decides() {
-			return m, true
-		}
-	}
-	return message{}, false
+// asked is what a list of input messages says of its question.
+type asked struct {
+	// message is the one that decides it, when one is found.
+	message message
+	found   bool
+	// unknown is true when the latest message of the person is not in the list.
+	unknown bool
 }
 
-// question is the text written in the message that decides it; ok is false when the value stays as it is.
-func (v messageValue) question() (text string, ok bool) {
-	decided := false
-	if !v.lostQuestion() {
-		var m message
-		if m, decided = v.deciding(); decided {
-			text = strings.TrimSpace(strings.Join(m.written(), "\n"))
-		}
-	}
-	// A message of the person with nothing written is an empty question, not a value that holds no messages.
-	return text, v.stands(text) || (decided && !v.unknown)
+// cutList is whether the value is a list of messages that ends before its JSON does: later ones may be lost.
+func (v messageValue) cutList() bool {
+	return v.cut && (len(v.messages) != 1 || !v.messages[0].blocks)
 }
 
-// lostQuestion is whether a later message of the person was lost with the end of a cut history: a final reply after the
-// last one that is there with something written shows it.
-func (v messageValue) lostQuestion() bool {
-	if !v.cut {
-		return false
+// asked looks for the question from the last message back. It is not known when the list was cut, or when a final reply
+// follows the last message of the person: what the reply answers is then another one.
+func (v messageValue) asked() asked {
+	if v.cutList() {
+		return asked{found: true, unknown: true}
 	}
 	for i, m := range slices.Backward(v.messages) {
-		if m.isPerson() && len(m.written()) > 0 {
-			return slices.ContainsFunc(v.messages[i+1:], func(r message) bool { return r.fromModel() && !r.calls && len(r.text) > 0 })
+		switch {
+		case m.lost:
+			return asked{message: m, found: true, unknown: true}
+		case m.decides():
+			return asked{message: m, found: true, unknown: !v.run && answered(v.messages[i+1:])}
+		}
+	}
+	return asked{}
+}
+
+// answered is whether the messages hold a final reply of the model: one with a text that asks for no tool. A call is seen
+// in the reply itself or, where the stored texts do not keep it, in what follows the reply.
+func answered(messages []message) bool {
+	for i, m := range messages {
+		if m.fromModel() && !m.calls && len(m.text) > 0 && (i+1 == len(messages) || !messages[i+1].ofTool()) {
+			return true
 		}
 	}
 	return false
+}
+
+// question is the text written in the message that decides it, empty when none does or it is not known; ok is false when
+// the value stays as it is.
+func (v messageValue) question() (text string, ok bool) {
+	a := v.asked()
+	if a.found && !a.unknown {
+		text = strings.TrimSpace(strings.Join(a.message.written(), "\n"))
+	}
+	// Messages with nothing written by the person give an empty question, not a value that holds no messages.
+	return text, a.unknown || v.stands(text) || (!v.unknown && len(v.messages) > 0)
 }
 
 // replies is the messages of the model after the last message of the person.
@@ -235,7 +254,7 @@ func readDocument(v any, strict bool, forms keyForms) ([]message, bool) {
 // readBlocks reads the content blocks of one message that come with no message around them, as a reply of the model (a
 // stored speaker replaces that role). strict takes only the kinds of block the form has; else one of them is enough.
 func readBlocks(list []any, strict bool, forms keyForms) ([]message, bool) {
-	m := message{role: "assistant"}
+	m := message{role: "assistant", blocks: true}
 	known := 0
 	for _, item := range list {
 		part, ok := item.(map[string]any)
@@ -308,8 +327,9 @@ func readItem(o map[string]any, role string, strict bool, forms keyForms) (messa
 	case "function_call", "function_call_output":
 		return message{role: "assistant", calls: true}, !strict || onlyKeys(o, callItemKeys)
 	}
-	if forms.unroled && role == "" && isUnroled(o, strict) {
-		return message{unroled: true}, true
+	// An input message with no role stays with none: it is neither of the person nor a reply.
+	if forms.input && role == "" && isUnroled(o, strict) {
+		return message{}, true
 	}
 	// Read leniently, a message with no role is one of the model, so that its reasoning is not shown as text.
 	if !strict && (o["parts"] != nil || o["content"] != nil || o["blocks"] != nil || isBareReply(o)) {
@@ -478,8 +498,8 @@ func isTextBlock(part map[string]any) bool {
 
 // keyForms are the forms that only some attributes have: the content blocks of Strands (an untyped list of `{text}`),
 // in the texts of its events; the content of one message, in those and in indexed messages; the prompt object of the
-// Vercel AI SDK, in its keys; and, in an input, messages with no role.
-type keyForms struct{ textBlocks, content, prompt, unroled bool }
+// Vercel AI SDK, in its keys; and input is true for an input, where a message may have no role.
+type keyForms struct{ textBlocks, content, prompt, input bool }
 
 func formsOf(key string, event bool) keyForms {
 	textBlocks := event && (semconv.IsEventTextKey(semconv.TextInput, key) || semconv.IsEventTextKey(semconv.TextOutput, key))
@@ -488,6 +508,6 @@ func formsOf(key string, event bool) keyForms {
 		textBlocks: textBlocks,
 		content:    textBlocks || (isIndexed && indexed.Field == semconv.MessageContent),
 		prompt:     slices.Contains([]string{"ai.prompt", "ai.prompt.messages"}, semconv.NormalizeKey(key)),
-		unroled:    semconv.IsEventTextKey(semconv.TextInput, key) || slices.Contains(semconv.TextKeys(semconv.TextInput), semconv.NormalizeKey(key)),
+		input:      semconv.IsEventTextKey(semconv.TextInput, key) || slices.Contains(semconv.TextKeys(semconv.TextInput), semconv.NormalizeKey(key)),
 	}
 }
