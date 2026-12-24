@@ -19,6 +19,7 @@ import {
   useNotificationActions,
   useNotificationList,
 } from "@/composables/useNotifications";
+import type { ListView } from "@/composables/useUndoRows";
 import {
   SEVERITIES,
   SEVERITY_VIEW,
@@ -31,6 +32,11 @@ const box = ref<"inbox" | "archived">("inbox");
 /** "all" stands for no severity filter: a select cannot hold an empty value. */
 const severity = ref<NotificationSeverity | "all">("all");
 const unreadOnly = ref(false);
+const view = computed<ListView>(() => ({
+  box: box.value,
+  ...(severity.value === "all" ? {} : { severity: severity.value }),
+  unread: unreadOnly.value,
+}));
 
 const { items, pending, error, hasMore, loadingMore, loadMore, refetch } =
   useNotificationList(
@@ -106,10 +112,8 @@ const emptyText = computed(() => {
       >
     </div>
     <div class="w-full max-w-3xl">
-      <!-- Keyed by the filters: an Undo notice belongs to the list it was deleted from. -->
       <NotificationList
-        :key="`${box}:${severity}:${unreadOnly}`"
-        :unread-only="unreadOnly"
+        :view="view"
         :items="items"
         :pending="pending"
         :error="error"

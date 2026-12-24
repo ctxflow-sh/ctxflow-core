@@ -1,35 +1,41 @@
 <script setup lang="ts">
-/** The row of a notification that was just deleted: a success notice with Undo, gone after a while. */
-import { useTimeoutFn } from "@vueuse/core";
-import { useTemplateRef } from "vue";
+/** The notice of a notification that was just deleted or archived: a success notice with Undo. */
+import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
 import SuccessNotice from "@/components/app/SuccessNotice.vue";
 import { Button } from "@/components/ui/button";
+import { holdUndo, type UndoAction } from "@/composables/useUndoRows";
 import {
   hiddenUntil,
   type NotificationItemData,
 } from "@/lib/notification-view";
 
-const SHOWN_MS = 10_000;
+const props = defineProps<{ item: NotificationItemData; action: UndoAction }>();
 
-defineProps<{ item: NotificationItemData }>();
+defineEmits<{ undo: [] }>();
 
-const emit = defineEmits<{ undo: []; expire: [] }>();
+const DONE: Record<UndoAction, string> = {
+  delete: "deleted",
+  archive: "archived",
+};
 
 const root = useTemplateRef<HTMLElement>("root");
-// It stays while the pointer or the focus is on it: it does not leave under the hand.
-const { start } = useTimeoutFn(() => {
-  if (root.value?.matches(":hover, :focus-within")) start();
-  else emit("expire");
-}, SHOWN_MS);
+let release: (() => void) | undefined;
+onMounted(() => {
+  release = holdUndo(
+    props.item.ref,
+    () => root.value?.matches(":hover, :focus-within") ?? false,
+  );
+});
+onBeforeUnmount(() => release?.());
 </script>
 
 <template>
   <li ref="root">
     <SuccessNotice
       variant="row"
-      title="Notification deleted"
+      :title="`Notification ${DONE[action]}`"
       :detail="hiddenUntil(item)"
-      testid="notification-deleted"
+      :testid="`notification-${DONE[action]}`"
     >
       <template #action>
         <Button
@@ -37,8 +43,8 @@ const { start } = useTimeoutFn(() => {
           variant="outline"
           class="h-7 px-2 text-xs"
           data-testid="notification-undo"
-          :aria-label="`Undo delete of ${item.title}`"
-          @click="emit('undo')"
+          :aria-label="`Undo ${action} of ${item.title}`"
+          @click="$emit('undo')"
           >Undo</Button
         >
       </template>

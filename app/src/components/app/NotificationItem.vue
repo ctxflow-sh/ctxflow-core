@@ -9,6 +9,7 @@ import { formatAgo } from "@/lib/api-keys";
 import {
   BLOCKING_REASON,
   SEVERITY_VIEW,
+  hiddenUntil,
   type NotificationItemData,
 } from "@/lib/notification-view";
 
@@ -94,6 +95,13 @@ const actions = computed(() => {
         class="text-[13px] wrap-break-word text-muted-foreground"
       >
         {{ item.body }}
+      </p>
+      <p
+        v-if="item.archived && hiddenUntil(item)"
+        class="text-[13px] text-muted-foreground"
+        data-testid="notification-hidden-until"
+      >
+        {{ hiddenUntil(item) }}
       </p>
       <div class="mt-1 flex flex-wrap items-center gap-1">
         <span

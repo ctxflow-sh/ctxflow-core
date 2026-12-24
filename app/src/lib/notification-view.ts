@@ -41,18 +41,17 @@ export const BLOCKING_REASON: Readonly<Record<string, string>> = {
   "license.expired": "Stays here until the license is renewed",
 };
 
-/** How long a deleted condition stays hidden, by the first part of its kind. */
+/** How long a deleted or archived condition stays out, by the first part of its kind. */
 const HIDDEN_UNTIL: Readonly<Record<string, string>> = {
-  quota: "next month",
-  license: "the date changes",
-  rebuild: "the next rebuild",
-  email: "you change your email",
+  quota: "Hidden until next month.",
+  license: "Hidden until the date changes.",
+  rebuild: "Hidden until an upgrade needs a new rebuild.",
+  email: "Hidden. You can still confirm your email from Account.",
 };
 
-/** What the Undo notice says of a deleted condition; undefined for an event, which does not come back. */
+/** What is said of a deleted or archived condition; undefined for an event, which does not come back. */
 export function hiddenUntil(item: NotificationItemData): string | undefined {
-  const until = HIDDEN_UNTIL[item.kind.split(".")[0] ?? ""];
-  return item.type === "condition" && until !== undefined
-    ? `Hidden until ${until}.`
+  return item.type === "condition"
+    ? HIDDEN_UNTIL[item.kind.split(".")[0] ?? ""]
     : undefined;
 }

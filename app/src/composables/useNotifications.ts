@@ -201,11 +201,15 @@ export function useNotificationActions() {
     await reload();
     return worked;
   }
-  const mark = (ref: string, body: NotificationsPatchBody) =>
-    run(() => updateNotification({ path: { ref }, body, throwOnError: true }));
+  const mark = (ref: string, body: NotificationsPatchBody, done?: () => void) =>
+    run(
+      () => updateNotification({ path: { ref }, body, throwOnError: true }),
+      done,
+    );
   return {
     setRead: (ref: string, read: boolean) => mark(ref, { read }),
-    setArchived: (ref: string, archived: boolean) => mark(ref, { archived }),
+    setArchived: (ref: string, archived: boolean, done?: () => void) =>
+      mark(ref, { archived }, done),
     remove: (ref: string, done?: () => void) =>
       run(
         () => deleteNotification({ path: { ref }, throwOnError: true }),

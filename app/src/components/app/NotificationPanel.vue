@@ -45,6 +45,7 @@ const heading = useTemplateRef("heading");
     <div class="min-h-0 flex-1 overflow-y-auto">
       <NotificationList
         :items="first"
+        :view="{ box: 'inbox' }"
         :pending="pending"
         :error="error"
         empty-text="No notifications."
