@@ -106,21 +106,6 @@ func closePool(logger *slog.Logger, pool *db.Pool, clock *stopClock) {
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usage = `usage: ctxflow <command> [options]
-
-  serve                                       start the server
-  openapi [--public]                          print the OpenAPI document
-  migrate [up|status]                         apply or show the migrations
-  sweep [job...|runs]                         run the background jobs once
-  span rebuild [options]                      project the ledger into span again
-  oauth-client add|list|disable|remove ...    manage the OAuth clients
-  setup [options]                             first admin, organization, project, keys and sample data, no browser
-  reset-password --email <email> [--json]     print a single-use password reset link for a user, no mail
-  bootstrap-roles                             create the database roles (admin connection, run it once per database)
-  help                                        print this text and the API commands
-
-  "ctxflow <command> --help" has the options of a command (oauth-client, setup, reset-password, span rebuild, bootstrap-roles).`
-
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
@@ -136,45 +121,28 @@ func onSignalShutdown(ctx context.Context, logger *slog.Logger, stop func(), fin
 	})
 }
 
-// serverCommands are the commands of the server and the operator. Any other argument list is for the client of the API.
-var serverCommands = []string{"serve", "openapi", "migrate", "sweep", "span", "oauth-client", "setup", "reset-password", "bootstrap-roles"}
-
 // runClient runs a command of the API client (help and completion too). It needs no database, no configuration of the
 // server and no logger.
 func runClient(args []string) int {
 	return cli.Run(context.Background(), cli.Program{
-		Version: version, Usage: usage, Reserved: serverCommands,
+		Version: version, Usage: usage(), Reserved: commandNames(),
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv,
 	}, args)
 }
 
-// validCommandLine reports whether args name a command with the arguments it takes.
-func validCommandLine(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	switch args[0] {
-	case "serve":
-		return len(args) == 1
-	case "span":
-		return len(args) >= 2 && args[1] == "rebuild"
-	case "openapi", "migrate", "sweep", "oauth-client", "setup", "reset-password", "bootstrap-roles":
-		return true
-	}
-	return false
-}
-
 func run(args []string) int {
-	if len(args) == 0 || !slices.Contains(serverCommands, args[0]) {
+	cmd, ok := findCommand(args)
+	if !ok {
 		return runClient(args)
 	}
+	args = args[1:]
 	logOut := os.Stdout
-	if args[0] == "openapi" {
-		logOut = os.Stderr // stdout carries the document
+	if cmd.logsToStderr {
+		logOut = os.Stderr
 	}
 	logger := logging.New(logOut, os.Stderr, slog.LevelInfo)
-	if !validCommandLine(args) {
-		fmt.Fprintln(os.Stderr, usage)
+	if cmd.accepts != nil && !cmd.accepts(args) {
+		fmt.Fprintln(os.Stderr, usage())
 		return 2
 	}
 
@@ -185,38 +153,18 @@ func run(args []string) int {
 	defer finished.Store(true)
 	onSignalShutdown(ctx, logger, stop, &finished)
 
-	if args[0] != "serve" {
-		ctx = txmode.Background(ctx) // a command is not bound by the request limits of the database
+	if !cmd.requestLimits {
+		ctx = txmode.Background(ctx)
 	}
-	var err error
-	switch args[0] {
-	case "migrate":
-		err = migrate.Run(ctx, args[1:], os.Getenv, os.Stdout)
-	case "openapi":
-		err = writeOpenAPI(ctx, logger, args[1:], os.Stdout)
-	case "oauth-client":
-		return runOAuthClient(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
-	case "setup":
-		return runSetupCommand(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
-	case "reset-password":
-		return runResetPassword(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
-	case "bootstrap-roles":
-		return runBootstrapRoles(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
-	case "span":
-		return runSpanRebuild(ctx, args[2:], os.Getenv, os.Stdout, os.Stderr)
-	case "sweep":
-		err = sweep(ctx, logger, args[1:])
-	default:
-		err = serve(ctx, logger)
-	}
+	status, err := cmd.run(ctx, logger, args)
 	if err != nil {
-		logger.Error("command failed", "command", args[0], "error", err.Error())
+		logger.Error("command failed", "command", cmd.name, "error", err.Error())
 		if errors.Is(err, jobs.ErrUnknown) {
 			return 2
 		}
 		return 1
 	}
-	return 0
+	return status
 }
 
 func serve(ctx context.Context, logger *slog.Logger) error {
