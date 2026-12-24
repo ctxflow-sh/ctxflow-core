@@ -27,10 +27,12 @@ const props = withDefaults(
     what?: string;
     /** Why there is nothing to measure. */
     reason?: string | null;
+    /** The guide to what would measure it. */
+    docsPath?: string | null;
     /** A failure here is announced by another block of the same read. */
     quiet?: boolean;
   }>(),
-  { subHeight: 0, what: "the chart", reason: null },
+  { subHeight: 0, what: "the chart", reason: null, docsPath: null },
 );
 defineEmits<{ retry: [] }>();
 
@@ -71,6 +73,15 @@ const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
         <p v-if="reason" class="line-clamp-4 text-xs" :title="reason">
           {{ reason }}.
         </p>
+        <a
+          v-if="docsPath"
+          :href="docsPath"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-xs text-primary underline underline-offset-2"
+          data-testid="doc-link"
+          >guide</a
+        >
       </div>
       <template v-else>
         <div

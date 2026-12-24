@@ -6,7 +6,6 @@
 import { computed } from "vue";
 import HealthGroupPlaceholder from "@/components/views/HealthGroupPlaceholder.vue";
 import HealthKpiGroup from "@/components/views/HealthKpiGroup.vue";
-import InfoPopover from "@/components/views/InfoPopover.vue";
 import Pulse from "@/components/views/Pulse.vue";
 import { SIGNAL_CATALOG } from "#shared/capabilities";
 import type { AnalyticsHealthBody as Health } from "@/generated/api/types.gen";
@@ -16,6 +15,7 @@ import {
   type KpiGroup,
   type KpiLinks,
 } from "@/lib/health-data";
+import { missingSignal } from "@/lib/missing-signal";
 import type { BlockRead } from "@/lib/overview";
 
 const props = defineProps<{ health: BlockRead<Health>; links: KpiLinks }>();
@@ -27,9 +27,12 @@ const COLUMNS: ReadonlyArray<{ groups: KpiGroup["id"][]; class: string }> = [
   { groups: ["pipelines"], class: "md:col-span-2 lg:col-span-1 lg:border-b-0" },
 ];
 
-const groups = computed(() =>
-  props.health.data ? dataGroups(props.health.data.data, props.links) : null,
-);
+const groups = computed(() => {
+  const health = props.health.data;
+  return health
+    ? dataGroups(health.data, props.links, missingSignal(health, "stale"))
+    : null;
+});
 
 const columns = computed(() =>
   COLUMNS.map((column) => ({
@@ -96,12 +99,11 @@ const columns = computed(() =>
         Not measured:
         {{ health.data.notMeasured.map((n) => n.label).join(", ") }}
         <span class="text-primary">— how to enable</span>
-        <InfoPopover
-          label="not measured"
-          text="Each figure needs data your environment does not send yet."
-        />
       </summary>
-      <ul class="mt-2 flex flex-col gap-1 pl-3.5">
+      <p class="mt-2 pl-3.5 text-muted-foreground">
+        Each figure needs data your environment does not send yet.
+      </p>
+      <ul class="mt-1 flex flex-col gap-1 pl-3.5">
         <li
           v-for="n in health.data.notMeasured"
           :key="n.figure"

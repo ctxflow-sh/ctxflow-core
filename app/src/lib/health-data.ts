@@ -192,7 +192,12 @@ const RUN_TONE: Record<PipelineLastRun["status"], StateTone> = {
 };
 
 /** The four groups of the data side, in display order. */
-export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
+export function dataGroups(
+  data: HealthData,
+  links: KpiLinks,
+  /** A shorter "why" of the freshness figure than the one of the figure itself. */
+  freshnessWhy: KpiWhy | null = null,
+): KpiGroup[] {
   const { range, pathOf } = links;
   const to = (segment: string, query: Record<string, string> = {}) => ({
     path: pathOf(segment),
@@ -407,21 +412,24 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
       id: "freshness",
       title: GROUPS.freshness.title,
       kpis: [
-        tile(
-          freshness,
-          {
-            id: "stale-turns",
-            label: GROUPS.freshness.labels["stale-turns"],
-            subBelow: true,
-            to: to("conversations", { issue: "stale" }),
-          },
-          (v) => ({
-            value: formatRatio(v.turns.ratio) ?? NO_VALUE,
-            sub: `${v.turns.numerator} of ${plural(v.turns.denominator, "turn")} with a known source state`,
-            spark: v.byDay.map((d) => d.stale),
-            tone: v.turns.numerator === 0 ? "ok" : "attention",
-          }),
-        ),
+        {
+          ...tile(
+            freshness,
+            {
+              id: "stale-turns",
+              label: GROUPS.freshness.labels["stale-turns"],
+              subBelow: true,
+              to: to("conversations", { issue: "stale" }),
+            },
+            (v) => ({
+              value: formatRatio(v.turns.ratio) ?? NO_VALUE,
+              sub: `${v.turns.numerator} of ${plural(v.turns.denominator, "turn")} with a known source state`,
+              spark: v.byDay.map((d) => d.stale),
+              tone: v.turns.numerator === 0 ? "ok" : "attention",
+            }),
+          ),
+          why: freshnessWhy ?? whyOf(freshness),
+        },
       ],
       linesTitle: null,
       lines: [],

@@ -24,6 +24,7 @@ import {
   type BlockRead,
 } from "@/lib/overview";
 import { formatRatio, plural } from "@/lib/format";
+import { missingSignal } from "@/lib/missing-signal";
 
 const props = defineProps<{
   turns: BlockRead<TurnMetrics>;
@@ -141,6 +142,9 @@ const staleView = computed(() => {
     name: `Turns with stale context per day, ${span(labels)}: ${ratio} of turns with a known source state`,
   };
 });
+const staleWhy = computed(() =>
+  props.health.data ? missingSignal(props.health.data, "stale") : null,
+);
 const staleState = computed(() => {
   const state = stateOf(props.health);
   return state === "ready" &&
@@ -150,7 +154,7 @@ const staleState = computed(() => {
     : state;
 });
 
-const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
+const percent = (v: number): string => `${Math.round(v * 10) / 10} %`;
 </script>
 
 <template>
@@ -244,7 +248,8 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
       :labels="staleView.labels"
       what="the health figures"
       quiet
-      :reason="freshness?.reason"
+      :reason="staleWhy?.text ?? freshness?.reason"
+      :docs-path="staleWhy?.docsPath"
       class="border-b border-border"
       data-testid="stale-context-chart"
       @retry="health.retry()"
