@@ -25,7 +25,7 @@ import {
   daysOf,
   formatCount,
   formatDuration,
-  unmeasuredLead,
+  unmeasuredGap,
   type BlockRead,
 } from "@/lib/overview";
 
@@ -99,20 +99,15 @@ const band = computed(() => {
 });
 const max = computed(() => axisMax(series.value.flatMap((s) => s.values)));
 
-const gap = computed(() => {
-  if (props.metric !== "model-call" || !props.calls.data) return undefined;
-  const count = unmeasuredLead(
-    days.value,
-    props.turns.data?.days ?? null,
-    props.calls.data.days,
-  );
-  return count > 0
-    ? {
-        count,
-        text: `Not measured before ${labels.value[count] ?? ""}`,
-      }
-    : undefined;
-});
+const gap = computed(() =>
+  props.metric === "model-call" && props.calls.data
+    ? unmeasuredGap(
+        days.value,
+        props.turns.data?.days ?? null,
+        props.calls.data.days,
+      )
+    : undefined,
+);
 
 /** How much of the units carry a duration, when not all of them. */
 const coverage = computed(() => {

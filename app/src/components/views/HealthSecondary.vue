@@ -69,32 +69,40 @@ function indexLagWhy(f: AnalyticsFigureBodyIndexLagBody): SecondaryStat["why"] {
 }
 
 /** Label and drill-down of each figure, known before the values. */
-const PENDING = [
-  { id: "turns", label: "Turns", segment: "conversations" },
-  {
-    id: "failed-retrievals",
+const FIGURES = {
+  turns: { label: "Turns", segment: "conversations" },
+  "failed-retrievals": {
     label: HEALTH_FIGURE_LABEL["failed-retrievals"],
     segment: "conversations",
   },
-  {
-    id: "context-delivered",
+  "context-delivered": {
     label: HEALTH_FIGURE_LABEL["context-delivered"],
     segment: "usage",
   },
-  {
-    id: "index-lag",
+  "index-lag": {
     label: HEALTH_FIGURE_LABEL["index-lag"],
     segment: "index-health",
   },
-  { id: "data-received", label: "Data received", segment: "data-received" },
+  "data-received": { label: "Data received", segment: "data-received" },
+} as const;
+
+type FigureId = keyof typeof FIGURES;
+const IDS: readonly FigureId[] = [
+  "turns",
+  "failed-retrievals",
+  "context-delivered",
+  "index-lag",
+  "data-received",
 ];
 
-function pendingStat(p: (typeof PENDING)[number]): SecondaryStat {
+/** A figure before its value: what it is and where it leads. */
+function figure(id: FigureId): SecondaryStat {
+  const { label, segment } = FIGURES[id];
   return {
-    id: p.id,
-    label: p.label,
+    id,
+    label,
     value: undefined,
-    to: props.pathOf(p.segment),
+    to: props.pathOf(segment),
     spark: null,
     tone: "neutral",
     why: null,
@@ -103,29 +111,23 @@ function pendingStat(p: (typeof PENDING)[number]): SecondaryStat {
 
 const secondary = computed((): SecondaryStat[] => {
   const h = props.health.data;
-  if (!h) return PENDING.map(pendingStat);
+  if (!h) return IDS.map(figure);
   const delivered = h.contextDelivered.value;
   const failedRetrievals = h.failedRetrievals.value;
   const lag = h.indexLag.value?.fromChange.value;
   return [
     {
-      id: "turns",
-      label: "Turns",
+      ...figure("turns"),
       value: String(h.turns),
-      to: props.pathOf("conversations"),
       spark: h.turnsByDay.map((d) => d.turns),
-      tone: "neutral",
-      why: null,
     },
     {
-      id: "failed-retrievals",
-      label: HEALTH_FIGURE_LABEL["failed-retrievals"],
+      ...figure("failed-retrievals"),
       value:
         failedRetrievals === null
           ? "—"
           : `${failedRetrievals.numerator} of ${plural(failedRetrievals.denominator, "call")}`,
       to: conversations("failed-retrieval"),
-      spark: null,
       tone: (failedRetrievals?.numerator ?? 0) > 0 ? "failed" : "neutral",
       why: whyOf(
         h.failedRetrievals,
@@ -133,34 +135,22 @@ const secondary = computed((): SecondaryStat[] => {
       ),
     },
     {
-      id: "context-delivered",
-      label: HEALTH_FIGURE_LABEL["context-delivered"],
+      ...figure("context-delivered"),
       value: delivered === null ? "—" : formatPerTurn(delivered.perTurn),
-      to: props.pathOf("usage"),
-      spark: null,
-      tone: "neutral",
       why: whyOf(h.contextDelivered, "No items delivered in this range"),
     },
     {
-      id: "index-lag",
-      label: HEALTH_FIGURE_LABEL["index-lag"],
+      ...figure("index-lag"),
       value:
         lag?.medianSeconds == null
           ? "not measured"
           : `median ${formatSeconds(lag.medianSeconds)}`,
-      to: props.pathOf("index-health"),
-      spark: null,
-      tone: "neutral",
       why: indexLagWhy(h.indexLag),
     },
     {
-      id: "data-received",
-      label: "Data received",
+      ...figure("data-received"),
       value: `${h.dataReceived.active}/${h.dataReceived.collected}`,
-      to: props.pathOf("data-received"),
-      spark: null,
       tone: props.stoppedSignals > 0 ? "attention" : "neutral",
-      why: null,
     },
   ];
 });

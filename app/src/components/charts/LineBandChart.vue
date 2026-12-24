@@ -5,13 +5,12 @@
  */
 import { CurveType } from "@unovis/ts/types/curve";
 import VisArea from "@unovis/vue/components/area";
-import VisAxis from "@unovis/vue/components/axis";
 import VisLine, { VisLineSelectors } from "@unovis/vue/components/line";
 import VisXYContainer from "@unovis/vue/containers/xy-container";
 import { computed } from "vue";
 import ChartFrame from "./ChartFrame.vue";
+import ValueAxis from "./ValueAxis.vue";
 import {
-  axisTicks,
   frameOf,
   PLOT_MARGIN,
   type DayValue,
@@ -142,12 +141,11 @@ const lower = (d: Span): number => d.lower;
         :attributes="l.attributes"
         :curve-type="CurveType.Linear"
       />
-      <VisAxis
-        type="y"
-        :tick-values="axisTicks(max, whole)"
-        :tick-format="(v: number | Date) => (axisFormat ?? format)(Number(v))"
-        :tick-line="false"
-        :domain-line="false"
+      <ValueAxis
+        :max="max"
+        :whole="whole"
+        :format="format"
+        :axis-format="axisFormat"
       />
     </VisXYContainer>
     <span

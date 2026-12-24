@@ -22,7 +22,7 @@ export interface BarSeries {
 }
 
 /** The first points of a chart that hold no measure, marked with a text. */
-interface ChartGap {
+export interface ChartGap {
   count: number;
   text: string;
 }

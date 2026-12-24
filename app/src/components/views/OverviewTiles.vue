@@ -17,17 +17,15 @@ import type {
   AnalyticsHealthBody as Health,
   AnalyticsModelCallMetricsBody as CallMetrics,
   AnalyticsRatio as Ratio,
-  AnalyticsTokens as Tokens,
   AnalyticsTurnMetricsBody as TurnMetrics,
 } from "@/generated/api/types.gen";
 import type { Figure } from "@/lib/figure";
 import { formatRatio } from "@/lib/format";
 import { ISSUES } from "@/lib/issues";
 import {
-  formatCompact,
   formatCount,
   formatDuration,
-  tokenSum,
+  formatTokens,
   type BlockRead,
 } from "@/lib/overview";
 import type { StateTone } from "@/lib/state-tone";
@@ -86,11 +84,6 @@ const turnsTiles = computed(() => {
   } satisfies Record<string, LoadTile>;
 });
 
-function compactTokens(tokens: Tokens): string {
-  const sum = tokenSum(tokens);
-  return sum === null ? "—" : formatCompact(sum);
-}
-
 const callTiles = computed(() => {
   const total = props.calls.data?.total;
   const calls = total?.calls;
@@ -116,7 +109,7 @@ const callTiles = computed(() => {
       title: "Tokens",
       info: "Input and output tokens of the model calls.",
       read: "calls",
-      value: tokens?.value ? compactTokens(tokens.value) : undefined,
+      value: tokens?.value ? formatTokens(tokens.value) : undefined,
       sub:
         tokens?.status === "partial"
           ? `from ${formatCount(tokens.value.measured)} of ${formatCount(tokens.value.of)} calls`

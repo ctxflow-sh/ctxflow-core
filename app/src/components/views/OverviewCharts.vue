@@ -3,6 +3,7 @@
 import { computed } from "vue";
 import { LineBandChart, StackedBarChart } from "@/components/charts/lazy";
 import ChartBlock from "@/components/views/ChartBlock.vue";
+import FigureLine from "@/components/views/FigureLine.vue";
 import type {
   AnalyticsHealthBody as Health,
   AnalyticsModelCallMetricsBody as CallMetrics,
@@ -15,10 +16,11 @@ import {
   daysOf,
   formatCompact,
   formatCount,
+  formatTokens,
   lengthInDays,
   tokenSeries,
   tokenSum,
-  unmeasuredLead,
+  unmeasuredGap,
   type BlockRead,
 } from "@/lib/overview";
 import { formatRatio, plural } from "@/lib/format";
@@ -46,10 +48,19 @@ function span(labels: string[]): string {
   return `${labels[0] ?? ""} to ${labels.at(-1) ?? ""}`;
 }
 
+/** The days of a chart: of the window of its answer, else of the range asked for. */
+function axisOf(data: TurnMetrics | CallMetrics | null | undefined) {
+  const days = data ? daysOf(data.window) : props.requestedDays;
+  return {
+    days,
+    labels: dayLabels(days),
+    length: data ? lengthInDays(data.window) : 0,
+  };
+}
+
 const turnView = computed(() => {
   const data = props.turns.data;
-  const days = data ? daysOf(data.window) : props.requestedDays;
-  const labels = dayLabels(days);
+  const { days, labels, length } = axisOf(data);
   const values = byDay(days, data?.days ?? [], (d) => d.turns, undefined);
   const total = data?.total.turns ?? 0;
   const top = Math.max(0, ...values.filter((v) => v !== undefined));
@@ -57,7 +68,7 @@ const turnView = computed(() => {
     labels,
     values,
     total,
-    length: data ? lengthInDays(data.window) : 0,
+    length,
     max: axisMax(values),
     name: `Turns per day, ${span(labels)}: ${formatCount(total)} in total, at most ${formatCount(top)} on ${labels[values.indexOf(top)] ?? ""}`,
   };
@@ -65,40 +76,34 @@ const turnView = computed(() => {
 
 const tokenView = computed(() => {
   const data = props.calls.data;
-  const days = data ? daysOf(data.window) : props.requestedDays;
-  const labels = dayLabels(days);
+  const { days, labels, length } = axisOf(data);
   const series = data ? tokenSeries(data, days) : [];
   const figure = data?.total.tokens;
   const total = tokenSum(figure?.value ?? null);
-  const written = total === null ? "—" : formatCompact(total);
   const perDay = byDay(
     days,
     data?.days ?? [],
     (d) => tokenSum(d.tokens),
     undefined,
   );
-  const count = data
-    ? unmeasuredLead(days, props.turns.data?.days ?? null, data.days)
-    : 0;
   return {
     labels,
     figure,
-    written,
+    written: formatTokens(figure?.value ?? null),
     series: series.map((s) => ({
       ...s,
       color:
         s.rank === null ? "var(--series-other)" : `var(--series-${s.rank + 1})`,
     })),
-    length: data ? lengthInDays(data.window) : 0,
+    length,
     max: axisMax(perDay),
     coverage:
       figure?.status === "partial"
         ? `, from ${formatCount(figure.value.measured)} of ${formatCount(figure.value.of)} calls`
         : "",
-    gap:
-      count > 0
-        ? { count, text: `Not measured before ${labels[count] ?? ""}` }
-        : undefined,
+    gap: data
+      ? unmeasuredGap(days, props.turns.data?.days ?? null, data.days)
+      : undefined,
     name: `Tokens per day by model, ${span(labels)}: ${total === null ? "—" : formatCount(total)} in total${mostFrom(series[0]?.label)}`,
   };
 });
@@ -160,11 +165,9 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
       @retry="turns.retry()"
     >
       <template #sub>
-        <p class="truncate text-xs text-muted-foreground">
-          <strong class="mr-1.5 text-lg font-semibold text-foreground">{{
-            formatCount(turnView.total)
-          }}</strong>in {{ plural(turnView.length, "day") }}
-        </p>
+        <FigureLine :value="formatCount(turnView.total)">
+          in {{ plural(turnView.length, "day") }}
+        </FigureLine>
       </template>
       <StackedBarChart
         :name="turnView.name"
@@ -199,12 +202,9 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
       @retry="calls.retry()"
     >
       <template #sub>
-        <p class="truncate text-xs text-muted-foreground">
-          <strong class="mr-1.5 text-lg font-semibold text-foreground">{{
-            tokenView.written
-          }}</strong>in {{ plural(tokenView.length, "day")
-          }}{{ tokenView.coverage }}
-        </p>
+        <FigureLine :value="tokenView.written">
+          in {{ plural(tokenView.length, "day") }}{{ tokenView.coverage }}
+        </FigureLine>
         <ul class="grid grid-cols-2 gap-x-3 text-xs" aria-label="Models">
           <li
             v-for="s in tokenView.series"
@@ -247,11 +247,9 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
       @retry="health.retry()"
     >
       <template #sub>
-        <p class="truncate text-xs text-muted-foreground">
-          <strong class="mr-1.5 text-lg font-semibold text-foreground">{{
-            staleView.ratio
-          }}</strong>of turns with a known source state
-        </p>
+        <FigureLine :value="staleView.ratio">
+          of turns with a known source state
+        </FigureLine>
       </template>
       <LineBandChart
         :name="staleView.name"

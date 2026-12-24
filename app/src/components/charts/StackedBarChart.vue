@@ -1,17 +1,11 @@
 <script setup lang="ts">
 /** One bar per point, its series stacked from the bottom in the order given. */
-import VisAxis from "@unovis/vue/components/axis";
 import VisStackedBar from "@unovis/vue/components/stacked-bar";
 import VisXYContainer from "@unovis/vue/containers/xy-container";
 import { computed } from "vue";
 import ChartFrame from "./ChartFrame.vue";
-import {
-  axisTicks,
-  frameOf,
-  PLOT_MARGIN,
-  type BarSeries,
-  type FrameProps,
-} from "./types";
+import ValueAxis from "./ValueAxis.vue";
+import { frameOf, PLOT_MARGIN, type BarSeries, type FrameProps } from "./types";
 
 const props = defineProps<FrameProps & { series: BarSeries[] }>();
 
@@ -48,12 +42,11 @@ const color = (_: unknown, i: number): string => props.series[i]?.color ?? "";
         :bar-padding="0.2"
         :rounded-corners="false"
       />
-      <VisAxis
-        type="y"
-        :tick-values="axisTicks(max, whole)"
-        :tick-format="(v: number | Date) => (axisFormat ?? format)(Number(v))"
-        :tick-line="false"
-        :domain-line="false"
+      <ValueAxis
+        :max="max"
+        :whole="whole"
+        :format="format"
+        :axis-format="axisFormat"
       />
     </VisXYContainer>
   </ChartFrame>

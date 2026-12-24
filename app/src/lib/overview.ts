@@ -8,7 +8,7 @@ import type {
   AnalyticsModelLoadBody as ModelLoad,
   AnalyticsTokens as Tokens,
 } from "@/generated/api/types.gen";
-import type { DayValue } from "@/components/charts/types";
+import type { ChartGap, DayValue } from "@/components/charts/types";
 import { formatMs } from "@/lib/format";
 
 const DAY_MS = 86_400_000;
@@ -97,7 +97,7 @@ export function byDay<R extends { day: string }, T, F>(
  * How many first days are before the first model call and are not measured, not zero: they have turns,
  * or the turns are unknown (`turnDays` null), so nothing says that they are empty.
  */
-export function unmeasuredLead(
+function unmeasuredLead(
   days: string[],
   turnDays: readonly { day: string }[] | null,
   callDays: readonly { day: string }[],
@@ -109,6 +109,17 @@ export function unmeasuredLead(
   return days.slice(0, Math.max(0, first)).some((day) => turned.has(day))
     ? first
     : 0;
+}
+
+/** The mark of a chart of model calls over the days before the first one; undefined without any. */
+export function unmeasuredGap(
+  days: string[],
+  turnDays: readonly { day: string }[] | null,
+  callDays: readonly { day: string }[],
+): ChartGap | undefined {
+  const count = unmeasuredLead(days, turnDays, callDays);
+  if (count === 0) return undefined;
+  return { count, text: `Not measured before ${dayLabels(days)[count] ?? ""}` };
 }
 
 /** A top value for an axis: the first round number at or above the largest of `values`. */
@@ -146,6 +157,12 @@ export function tokenSum(tokens: Tokens | null): number | null {
     return null;
   }
   return (tokens.in ?? 0) + (tokens.out ?? 0);
+}
+
+/** `36K` tokens in both directions, `—` when not measured. */
+export function formatTokens(tokens: Tokens | null): string {
+  const sum = tokenSum(tokens);
+  return sum === null ? "—" : formatCompact(sum);
 }
 
 /** The name of a model row; the provider shows only when the same model is under two. */

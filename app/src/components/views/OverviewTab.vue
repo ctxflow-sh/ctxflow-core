@@ -6,14 +6,12 @@
  */
 import AttentionPlaceholder from "@/components/views/AttentionPlaceholder.vue";
 import AttentionRows from "@/components/views/AttentionRows.vue";
+import FailedPanel from "@/components/views/FailedPanel.vue";
 import HealthData from "@/components/views/HealthData.vue";
 import HealthSecondary from "@/components/views/HealthSecondary.vue";
 import LatencyPanel from "@/components/views/LatencyPanel.vue";
-import Panel from "@/components/views/Panel.vue";
-import PanelHeader from "@/components/views/PanelHeader.vue";
 import OverviewCharts from "@/components/views/OverviewCharts.vue";
 import OverviewTiles from "@/components/views/OverviewTiles.vue";
-import ViewError from "@/components/views/ViewError.vue";
 import type { RouteLocationRaw } from "vue-router";
 import type {
   AnalyticsHealthBody as Health,
@@ -91,17 +89,12 @@ const healthDays = computed(() =>
               :range="links.range"
               class="[grid-area:1/1]"
             />
-            <Panel v-else class="[grid-area:1/1]">
-              <template #header>
-                <PanelHeader title="Needs attention" />
-              </template>
-              <ViewError
-                compact
-                quiet
-                what="the health figures"
-                @retry="health.retry()"
-              />
-            </Panel>
+            <FailedPanel
+              v-else
+              title="Needs attention"
+              class="[grid-area:1/1]"
+              @retry="health.retry()"
+            />
           </template>
         </div>
       </div>
