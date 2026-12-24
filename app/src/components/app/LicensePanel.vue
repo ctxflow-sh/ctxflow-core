@@ -310,41 +310,47 @@ const planUrl = computed(() =>
           </div>
         </SettingsRow>
       </form>
-      <details
-        class="group border-b border-border px-3.5 py-3 text-sm"
-        data-testid="license-offline"
-      >
-        <summary
-          class="cursor-pointer text-muted-foreground hover:text-foreground"
-          data-testid="license-offline-toggle"
-        >
-          No internet on this instance? Paste a certificate
-        </summary>
-        <form
-          class="mt-3 flex max-w-xl flex-col gap-2"
-          @submit.prevent="cert.trim() !== '' && emit('applyCert', cert.trim())"
-        >
-          <Label for="license-cert">Certificate</Label>
-          <Textarea
-            id="license-cert"
-            v-model="cert"
-            rows="4"
-            class="font-mono text-xs"
-            placeholder="Paste the signed certificate (JSON)"
-            data-testid="license-cert"
-          />
-          <div>
-            <Button
-              type="submit"
-              variant="outline"
-              size="sm"
-              :disabled="busy || cert.trim() === ''"
-              data-testid="license-apply-cert"
-              >Apply certificate</Button
-            >
-          </div>
-        </form>
-      </details>
     </SettingsSection>
+    <!-- Also with a live license: a renewal certificate is pasted before the old one ends. -->
+    <details
+      v-if="!status.keyFromEnv"
+      class="group border-b border-border px-3.5 py-3 text-sm"
+      data-testid="license-offline"
+    >
+      <summary
+        class="cursor-pointer text-muted-foreground hover:text-foreground"
+        data-testid="license-offline-toggle"
+      >
+        No internet on this instance? Paste a certificate
+      </summary>
+      <form
+        class="mt-3 flex max-w-xl flex-col gap-2"
+        @submit.prevent="cert.trim() !== '' && emit('applyCert', cert.trim())"
+      >
+        <p class="text-muted-foreground">
+          Copy it from the email of your purchase or renewal, or get it on the
+          license page of the ctxflow hub.
+        </p>
+        <Label for="license-cert">Certificate</Label>
+        <Textarea
+          id="license-cert"
+          v-model="cert"
+          rows="4"
+          class="font-mono text-xs"
+          placeholder="Paste the signed certificate (JSON)"
+          data-testid="license-cert"
+        />
+        <div>
+          <Button
+            type="submit"
+            variant="outline"
+            size="sm"
+            :disabled="busy || cert.trim() === ''"
+            data-testid="license-apply-cert"
+            >Apply certificate</Button
+          >
+        </div>
+      </form>
+    </details>
   </div>
 </template>
