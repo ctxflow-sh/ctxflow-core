@@ -125,11 +125,25 @@ func (f *suite) usage(t *testing.T, p person) usage {
 	return harness.OK[usage](t, harness.Get(t, f.s, p.cred, "/api/v1/usage"))
 }
 
+// stable drops the display texts of n, whose figures may change while the notification stays the same, so that two
+// reads compare by what the contract keeps; the title must be there all the same.
+func stable(t *testing.T, n notification) notification {
+	t.Helper()
+	if n.Title == "" {
+		t.Errorf("notification %s has no title", n.Kind)
+	}
+	n.Title, n.Body, n.ActionLabel = "", "", ""
+	return n
+}
+
 // list reads one page of the notifications of p; query is empty or starts with "?".
 func (f *suite) list(t *testing.T, p person, query string) []notification {
 	t.Helper()
 	page := harness.OKExact[harness.Page[notification]](t, harness.Get(t, f.s, p.cred, route+query))
 	harness.Equal(t, "nextCursor of "+query, page.NextCursor, nil)
+	for i := range page.Items {
+		page.Items[i] = stable(t, page.Items[i])
+	}
 	return page.Items
 }
 
@@ -141,7 +155,11 @@ func (f *suite) only(t *testing.T, p person, box string) notification {
 
 func (f *suite) summary(t *testing.T, p person) summary {
 	t.Helper()
-	return harness.OKExact[summary](t, harness.Get(t, f.s, p.cred, route+"/summary"))
+	got := harness.OKExact[summary](t, harness.Get(t, f.s, p.cred, route+"/summary"))
+	if got.Banner != nil {
+		*got.Banner = stable(t, *got.Banner)
+	}
+	return got
 }
 
 // itemRoute is the path of the notification ref.
@@ -150,7 +168,7 @@ func itemRoute(ref string) string { return route + "/" + url.PathEscape(ref) }
 // patch changes the state of a notification and returns the answer, which must be 200.
 func (f *suite) patch(t *testing.T, p person, ref string, body map[string]any) notification {
 	t.Helper()
-	return harness.OKExact[notification](t, harness.API(t, f.s, p.cred, http.MethodPatch, itemRoute(ref), body))
+	return stable(t, harness.OKExact[notification](t, harness.API(t, f.s, p.cred, http.MethodPatch, itemRoute(ref), body)))
 }
 
 // markAllRead calls read-all as p and returns how many changed.
@@ -204,8 +222,8 @@ func assertQuota(t *testing.T, got notification, tenant harness.Tenant, kind, se
 	harness.Equal(t, "projectId, environmentId", [2]*string{got.ProjectID, got.EnvironmentID}, [2]*string{})
 	harness.Equal(t, "occurrences", got.Occurrences, 1)
 	harness.Equal(t, "expiresAt of a condition", got.ExpiresAt, nil)
-	if got.Ref == "" || len(got.Ref) > 512 || got.Title == "" {
-		t.Errorf("ref %q (1 to 512 characters) and title %q must be set", got.Ref, got.Title)
+	if got.Ref == "" || len(got.Ref) > 512 {
+		t.Errorf("ref %q is not 1 to 512 characters", got.Ref)
 	}
 	now := time.Now().UTC()
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)

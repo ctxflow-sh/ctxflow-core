@@ -44,6 +44,8 @@ func TestNotificationErrors(t *testing.T) {
 	t.Run("every role sees the quota and keeps its own read state", f.everyRole)
 	t.Run("a service key of each role and a personal token -> 403", f.keys)
 	t.Run("no session -> 401", f.noSession)
+	t.Run("an ingest key without a cookie -> 401", f.ingestKey)
+	t.Run("an OAuth access token -> 401", f.oauthToken)
 	t.Run("a session whose user left the active organization -> 403", f.formerMember)
 	t.Run("the ref of another organization -> 404", f.otherOrganization)
 	t.Run("invalid input -> 400", f.invalidInput)
@@ -81,14 +83,51 @@ func (f *errorSuite) refusedEverywhere(t *testing.T, cred harness.Credential, us
 }
 
 func (f *errorSuite) keys(t *testing.T) {
-	for _, c := range harness.APICredentials(f.w.A) {
-		if c.Credential.Bearer == "" {
-			continue
-		}
-		t.Run(c.Name, func(t *testing.T) {
-			f.refusedEverywhere(t, c.Credential, f.owner, http.StatusForbidden, "FORBIDDEN")
+	for _, role := range []harness.Role{harness.RoleViewer, harness.RoleMember, harness.RoleAdmin} {
+		t.Run("service-key:"+string(role), func(t *testing.T) {
+			f.keyRefused(t, "/api/v1/organization/service-keys", map[string]any{"name": "refused", "role": role})
 		})
 	}
+	t.Run("personal-token:owner", func(t *testing.T) {
+		f.keyRefused(t, "/api/v1/account/personal-tokens", map[string]any{"name": "refused", "expiresInDays": 30})
+	})
+}
+
+// keyRefused calls every operation, each with a key of its own minted at path, so that its counter starts at zero.
+func (f *errorSuite) keyRefused(t *testing.T, path string, body map[string]any) {
+	t.Helper()
+	for _, c := range everyOperation(f.ref) {
+		t.Run(c.name, func(t *testing.T) {
+			minted := harness.API(t, f.s, f.owner.cred, http.MethodPost, path, body).RequireStatus(t, http.StatusOK)
+			f.refusedKey(t, harness.Decode[harness.MintedSecret](t, minted), c)
+		})
+	}
+}
+
+// refusedKey is refused for a key, which by design records the use: one request counted on its row, and nothing else
+// changes, in that row or anywhere.
+func (f *errorSuite) refusedKey(t *testing.T, key harness.MintedSecret, c call) {
+	t.Helper()
+	others := func() []string {
+		return harness.Rows[string](t, `select to_jsonb(r)::text from apikey r where r.id <> $1 order by r.id`, key.ID)
+	}
+	before, row, rest := harness.SnapshotWorld(t, f.w), harness.RowDoc(t, "apikey", key.ID), others()
+	state := harness.RowsMentioning(t, f.owner.id, "session", "apikey")
+	r := harness.API(t, f.s, harness.Bearer(key.Secret), c.method, c.path, c.body)
+	harness.AssertCode(t, r, http.StatusForbidden, "FORBIDDEN")
+	before.AssertUnchanged(t, f.w)
+	harness.Equal(t, "rows of the user", harness.RowsMentioning(t, f.owner.id, "session", "apikey"), state)
+	harness.Equal(t, "other keys", others(), rest)
+
+	after := harness.RowDoc(t, "apikey", key.ID)
+	if after.IsNull("last_request") {
+		t.Error("the refused call did not record when the key was used")
+	}
+	want := row.With("request_count", row.Num(t, "request_count")+1)
+	for _, column := range []string{"last_request", "rate_window_start", "updated_at"} {
+		want = want.With(column, after[column])
+	}
+	harness.Equal(t, "key row", after, want)
 }
 
 func (f *errorSuite) noSession(t *testing.T) {
@@ -99,7 +138,26 @@ func (f *errorSuite) formerMember(t *testing.T) {
 	p := member(t, f.w.A.Tenant, harness.RoleAdmin)
 	// By SQL: removing a member through the API also moves their sessions, and the session must keep the organization.
 	harness.Exec(t, `delete from member where organization_id = $1 and user_id = $2`, p.tenant.TenantID, p.id)
-	f.refusedEverywhere(t, p.cred, p, http.StatusForbidden, "FORBIDDEN")
+	for _, c := range everyOperation(f.ref) {
+		t.Run(c.name, func(t *testing.T) {
+			// By SQL: the refusal clears the active organization of the session, so each call needs it set again.
+			harness.Exec(t, `update session set active_organization_id = $1 where user_id = $2`, p.tenant.TenantID, p.id)
+			f.refused(t, p.cred, p, c, http.StatusForbidden, "FORBIDDEN")
+			active := harness.One[*string](t, `select active_organization_id from session where user_id = $1`, p.id)
+			harness.Equal(t, "active organization of the session after the refusal", active, nil)
+		})
+	}
+}
+
+func (f *errorSuite) ingestKey(t *testing.T) {
+	f.refusedEverywhere(t, harness.Bearer(f.w.A.IngestKey), f.owner, http.StatusUnauthorized, "UNAUTHORIZED")
+}
+
+func (f *errorSuite) oauthToken(t *testing.T) {
+	token := harness.OAuthAccessToken(t, f.s, f.owner.cred.Cookie)
+	// The token is a working one where OAuth tokens are accepted.
+	harness.MCP(t, f.s, token, "tools/list", map[string]any{}).RequireStatus(t, http.StatusOK)
+	f.refusedEverywhere(t, harness.Bearer(token), f.owner, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 func (f *errorSuite) otherOrganization(t *testing.T) {

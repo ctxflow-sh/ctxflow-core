@@ -1,6 +1,11 @@
 import { startLicenseStub, type LicenseStub } from "./support/license-stub.ts";
 import { startBuiltServer, type RunningServer } from "./support/server.ts";
-import { seedSession, seedTenant, type Tenant } from "./support/seed.ts";
+import {
+  seedSession,
+  seedTenant,
+  seedUsage,
+  type Tenant,
+} from "./support/seed.ts";
 import { expect, test } from "./fixtures.ts";
 import { E2E_ENV, E2E_INSTANCE_ADMIN_EMAIL } from "./global-setup.ts";
 
@@ -34,17 +39,6 @@ test.afterAll(() => {
   stub?.process.kill("SIGTERM");
 });
 
-/** Puts `spans` in the usage counter of the current UTC month of `tenant`. */
-async function setSpans(
-  admin: import("postgres").Sql,
-  tenant: Tenant,
-  spans: number,
-): Promise<void> {
-  await admin`insert into usage_counter (tenant_id, project_id, environment_id, month, spans)
-    values (${tenant.tenantId}, ${tenant.projectId}, ${tenant.environmentId},
-            date_trunc('month', now() at time zone 'utc')::date, ${spans})`;
-}
-
 /** Signs in an owner of `tenant` on the server of this file. */
 async function signIn(
   admin: import("postgres").Sql,
@@ -71,7 +65,7 @@ test("metered notice vs cap banner: a Free org at the cap sees the cap banner, a
 }) => {
   // (a) Free org, spans at the hard cap.
   const free = await seedTenant(admin, "e2e-usage-free");
-  await setSpans(admin, free, QUOTA);
+  await seedUsage(admin, free, QUOTA);
   await signIn(admin, context, free);
 
   await page.goto(`${server.baseUrl}/`);
@@ -105,7 +99,7 @@ test("metered notice vs cap banner: a Free org at the cap sees the cap banner, a
     org_id: metered.tenantId,
     core_url: server.baseUrl,
   });
-  await setSpans(admin, metered, 15);
+  await seedUsage(admin, metered, 15);
   await signIn(admin, context, metered);
 
   await page.goto(`${server.baseUrl}/`);
