@@ -58,11 +58,29 @@ VALUES (@id, @client_id, @user_id, @reference_id, @resources, @scopes, @now, @no
 -- name: UpdateConsent :exec
 UPDATE oauth_consent SET resources = @resources, scopes = @scopes, updated_at = @now WHERE id = @id;
 
--- name: FindLiveConsentScopes :one
--- The scopes of a consent whose client is not disabled.
-SELECT c.scopes FROM oauth_consent c
+-- name: FindLiveConsent :one
+-- A consent whose client is not disabled.
+SELECT c.id, c.scopes FROM oauth_consent c
 JOIN oauth_client k ON k.client_id = c.client_id
 WHERE c.user_id = @user_id AND c.client_id = @client_id AND c.reference_id = @reference_id AND COALESCE(k.disabled, false) = false;
+
+-- name: LockUserKey :one
+-- With LockOrganizationKey and LockClientKey: holds the rows a new refresh token refers to until the transaction ends.
+SELECT id FROM "user" WHERE id = @id FOR KEY SHARE;
+
+-- name: LockOrganizationKey :one
+SELECT id FROM organization WHERE id = @id FOR KEY SHARE;
+
+-- name: LockClientKey :one
+SELECT id FROM oauth_client WHERE client_id = @client_id FOR KEY SHARE;
+
+-- name: LockLiveConsent :one
+-- FindLiveConsent, holding the consent row until the transaction ends: a revocation waits, and then also deletes what
+-- the transaction stored.
+SELECT c.id, c.scopes FROM oauth_consent c
+JOIN oauth_client k ON k.client_id = c.client_id
+WHERE c.user_id = @user_id AND c.client_id = @client_id AND c.reference_id = @reference_id AND COALESCE(k.disabled, false) = false
+FOR SHARE OF c;
 
 -- name: ListConsents :many
 -- The consents of a user with their client and organization, newest first.

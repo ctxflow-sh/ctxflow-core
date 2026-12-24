@@ -172,6 +172,8 @@ func (s *Service) requestParams(ctx context.Context, q url.Values, client *GetCl
 	switch {
 	case len(unlinked) > 0:
 		return fail("invalid_target", "client "+client.ClientID+" is not linked to resource(s) "+strings.Join(unlinked, ", "))
+	case slices.Contains(resources, s.id.APIResource) && !slices.Contains(scopes, ScopeAPI):
+		return fail("invalid_scope", "the resource "+s.id.APIResource+" needs the scope "+ScopeAPI)
 	case q.Get("code_challenge") == "" || q.Get("code_challenge_method") == "":
 		return fail("invalid_request", "pkce is required for this client")
 	case q.Get("code_challenge_method") != "S256":
@@ -286,8 +288,9 @@ func (s *Service) organizationStep(ctx context.Context, in AuthorizeRequest, req
 	return s.page(ConsentPath, req.q, ""), nil
 }
 
-// consentCovers is true when the user approved this client in this organization for all the scopes and resources.
-func (s *Service) consentCovers(ctx context.Context, sess *Session, ref string, req authRequest) (bool, error) {
+// coveringConsent is the id of the consent by which the user approved this client in this organization for all the
+// scopes and resources; "" when there is none.
+func (s *Service) coveringConsent(ctx context.Context, sess *Session, ref string, req authRequest) (string, error) {
 	var consent FindConsentRow
 	var none bool
 	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
@@ -297,19 +300,20 @@ func (s *Service) consentCovers(ctx context.Context, sess *Session, ref string, 
 			none, err = true, nil
 		}
 		return err
-	}); err != nil {
-		return false, err
+	}); err != nil || none || !scopesWithin(req.scopes, consent.Scopes) || !scopesWithin(req.resources, consent.Resources) {
+		return "", err
 	}
-	return !none && scopesWithin(req.scopes, consent.Scopes) && scopesWithin(req.resources, consent.Resources), nil
+	return consent.ID, nil
 }
 
-// consented is true when the code may be issued without the consent page: a consent covers the request. A request
-// for the API also needs the answer the user has just given, because a stored consent never stands for it.
-func (s *Service) consented(ctx context.Context, in AuthorizeRequest, ref string, req authRequest) (bool, error) {
+// consented is the id of the consent the code may be issued under without the consent page; "" when the page must be
+// shown. A request for the API also needs the answer the user has just given, because a stored consent never stands
+// for it.
+func (s *Service) consented(ctx context.Context, in AuthorizeRequest, ref string, req authRequest) (string, error) {
 	if req.prompts["consent"] || (!in.approved && slices.Contains(req.scopes, ScopeAPI)) {
-		return false, nil
+		return "", nil
 	}
-	return s.consentCovers(ctx, in.Session, ref, req)
+	return s.coveringConsent(ctx, in.Session, ref, req)
 }
 
 // afterChecks goes on with a valid request: login, the organization step, the consent, and the code.
@@ -325,13 +329,13 @@ func (s *Service) afterChecks(ctx context.Context, in AuthorizeRequest, req auth
 	if err != nil {
 		return "", err
 	}
-	covered, err := s.consented(ctx, in, ref, req)
+	consentID, err := s.consented(ctx, in, ref, req)
 	if err != nil {
 		return "", err
 	}
 	switch {
-	case covered:
-		return s.issueCode(ctx, req.q, req.scopes, req.resources, *sess, ref)
+	case consentID != "":
+		return s.issueCode(ctx, req, *sess, ref, consentID)
 	case req.prompts["none"]:
 		return s.clientError(req.q.Get("redirect_uri"), req.q.Get("state"), "consent_required", "End-User consent is required"), nil
 	}
@@ -380,9 +384,11 @@ type codeValue struct {
 	ReferenceID string         `json:"referenceId"`
 	AuthTime    int64          `json:"authTime"`
 	Resource    []string       `json:"resource"`
+	ConsentID   string         `json:"consentId"`
 }
 
-func (s *Service) issueCode(ctx context.Context, q url.Values, scopes, resources []string, sess Session, ref string) (string, error) {
+func (s *Service) issueCode(ctx context.Context, req authRequest, sess Session, ref, consentID string) (string, error) {
+	q, scopes, resources := req.q, req.scopes, req.resources
 	redirect := q.Get("redirect_uri")
 	if !IsAbsoluteRedirectURI(redirect) {
 		return s.errorPage("invalid_redirect", "invalid redirect uri"), nil
@@ -405,7 +411,7 @@ func (s *Service) issueCode(ctx context.Context, q url.Values, scopes, resources
 	query["resource"] = resources
 	value, err := json.Marshal(codeValue{
 		Type: "authorization_code", Query: query, UserID: sess.UserID, SessionID: sess.ID,
-		ReferenceID: ref, AuthTime: sess.CreatedAt.UnixMilli(), Resource: resources,
+		ReferenceID: ref, AuthTime: sess.CreatedAt.UnixMilli(), Resource: resources, ConsentID: consentID,
 	})
 	if err != nil {
 		return "", err

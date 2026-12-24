@@ -335,6 +335,7 @@ func (s *Service) VerifyAccessToken(ctx context.Context, token, resource string)
 		Azp   string `json:"azp"`
 		Org   string `json:"org"`
 		Scope string `json:"scope"`
+		Cid   string `json:"consent_id"`
 		Exp   *int64 `json:"exp"`
 		Nbf   *int64 `json:"nbf"`
 	}
@@ -345,7 +346,7 @@ func (s *Service) VerifyAccessToken(ctx context.Context, token, resource string)
 	if *c.Exp <= now || (c.Nbf != nil && *c.Nbf > now) || !audienceHas(c.Aud, resource) || c.Org == "" {
 		return Claims{}, apierr.NewUnauthorized()
 	}
-	return Claims{UserID: c.Sub, ClientID: c.Azp, OrganizationID: c.Org, Scopes: splitScopes(c.Scope)}, nil
+	return Claims{UserID: c.Sub, ClientID: c.Azp, OrganizationID: c.Org, ConsentID: c.Cid, Scopes: splitScopes(c.Scope)}, nil
 }
 
 func audienceHas(aud any, want string) bool {
@@ -390,7 +391,7 @@ func (s *Service) verifySignature(ctx context.Context, jws *jose.JSONWebSignatur
 // ResolveOAuthBearer returns the caller an OAuth access token stands for on the MCP endpoint (onMCP) or else on the
 // API. The token must be addressed to the resource of that surface and carry its scope (FORBIDDEN otherwise). It is
 // checked against the database now, on every request (the token is only a signed claim that lives 15 minutes): the
-// consent of the user for this client in this organization still exists, covers the scope and its client is not
+// consent the token was issued under (user, client, organization) still exists, covers the scope and its client is not
 // disabled (UNAUTHORIZED otherwise: revoking the consent ends the access at once); the user is still a member of the
 // organization, which is not deleted (FORBIDDEN otherwise). The role is the one of the membership now. On the API, a
 // user and client over their rate limit are refused (*auth.RateLimitError) before the database is read.
@@ -418,13 +419,19 @@ func (s *Service) ResolveOAuthBearer(ctx context.Context, token string, onMCP bo
 	return p, err
 }
 
-// requireLiveConsent is UNAUTHORIZED when the consent behind the token no longer covers scope.
+// requireLiveConsent is UNAUTHORIZED when the consent behind the token is gone or no longer covers scope. A consent
+// given after a revocation is another one: it does not bring back the tokens of the one before.
 func requireLiveConsent(ctx context.Context, tx db.Unscoped, c Claims, scope string) error {
-	scopes, err := liveConsentScopesTx(ctx, tx, c.UserID, c.ClientID, c.OrganizationID)
-	if errors.Is(err, errGone) || (err == nil && !slices.Contains(scopes, scope)) {
+	consent, err := liveConsentTx(ctx, tx, c.UserID, c.ClientID, c.OrganizationID)
+	if errors.Is(err, errGone) || (err == nil && !stands(consent, c.ConsentID, scope)) {
 		return apierr.NewUnauthorized()
 	}
 	return err
+}
+
+// stands is true when the live consent covers scope and is the one with id (any, when id is empty).
+func stands(c liveConsent, id, scope string) bool {
+	return (id == "" || id == c.ID) && slices.Contains(c.Scopes, scope)
 }
 
 // principalOf builds the caller from the membership of the user in the organization of the token, now.

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -148,6 +149,12 @@ func NewIdentity(baseURL string) Identity {
 // Surface is a protected resource of the instance and the scope that opens it.
 type Surface struct{ Resource, Scope string }
 
+// accessScope is the scope a grant for resources needs in its consent: the one of the API when the API is one of
+// them, else the one of the MCP endpoint.
+func (i Identity) accessScope(resources []string) string {
+	return i.surface(!slices.Contains(resources, i.APIResource)).Scope
+}
+
 // surface is the MCP endpoint (onMCP) or else the API.
 func (i Identity) surface(onMCP bool) Surface {
 	if onMCP {
@@ -282,7 +289,9 @@ func ProtectedResourceMetadata(id Identity, s Surface) map[string]any {
 // Claims are what the server reads from a verified access token.
 type Claims struct {
 	UserID, ClientID, OrganizationID string
-	Scopes                           []string
+	// ConsentID is the consent the token was issued under; empty for a token that names none.
+	ConsentID string
+	Scopes    []string
 }
 
 // MaxAge is the cache lifetime a response allows (Cache-Control max-age), or def when it names none.

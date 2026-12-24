@@ -223,24 +223,29 @@ func (q *Queries) FindConsent(ctx context.Context, arg FindConsentParams) (FindC
 	return i, err
 }
 
-const findLiveConsentScopes = `-- name: FindLiveConsentScopes :one
-SELECT c.scopes FROM oauth_consent c
+const findLiveConsent = `-- name: FindLiveConsent :one
+SELECT c.id, c.scopes FROM oauth_consent c
 JOIN oauth_client k ON k.client_id = c.client_id
 WHERE c.user_id = $1 AND c.client_id = $2 AND c.reference_id = $3 AND COALESCE(k.disabled, false) = false
 `
 
-type FindLiveConsentScopesParams struct {
+type FindLiveConsentParams struct {
 	UserID      *string
 	ClientID    string
 	ReferenceID *string
 }
 
-// The scopes of a consent whose client is not disabled.
-func (q *Queries) FindLiveConsentScopes(ctx context.Context, arg FindLiveConsentScopesParams) ([]string, error) {
-	row := q.db.QueryRow(ctx, findLiveConsentScopes, arg.UserID, arg.ClientID, arg.ReferenceID)
-	var scopes []string
-	err := row.Scan(&scopes)
-	return scopes, err
+type FindLiveConsentRow struct {
+	ID     string
+	Scopes []string
+}
+
+// A consent whose client is not disabled.
+func (q *Queries) FindLiveConsent(ctx context.Context, arg FindLiveConsentParams) (FindLiveConsentRow, error) {
+	row := q.db.QueryRow(ctx, findLiveConsent, arg.UserID, arg.ClientID, arg.ReferenceID)
+	var i FindLiveConsentRow
+	err := row.Scan(&i.ID, &i.Scopes)
+	return i, err
 }
 
 const findMembership = `-- name: FindMembership :one
@@ -793,6 +798,67 @@ func (q *Queries) ListLiveMemberships(ctx context.Context, userID string) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockClientKey = `-- name: LockClientKey :one
+SELECT id FROM oauth_client WHERE client_id = $1 FOR KEY SHARE
+`
+
+func (q *Queries) LockClientKey(ctx context.Context, clientID string) (string, error) {
+	row := q.db.QueryRow(ctx, lockClientKey, clientID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockLiveConsent = `-- name: LockLiveConsent :one
+SELECT c.id, c.scopes FROM oauth_consent c
+JOIN oauth_client k ON k.client_id = c.client_id
+WHERE c.user_id = $1 AND c.client_id = $2 AND c.reference_id = $3 AND COALESCE(k.disabled, false) = false
+FOR SHARE OF c
+`
+
+type LockLiveConsentParams struct {
+	UserID      *string
+	ClientID    string
+	ReferenceID *string
+}
+
+type LockLiveConsentRow struct {
+	ID     string
+	Scopes []string
+}
+
+// FindLiveConsent, holding the consent row until the transaction ends: a revocation waits, and then also deletes what
+// the transaction stored.
+func (q *Queries) LockLiveConsent(ctx context.Context, arg LockLiveConsentParams) (LockLiveConsentRow, error) {
+	row := q.db.QueryRow(ctx, lockLiveConsent, arg.UserID, arg.ClientID, arg.ReferenceID)
+	var i LockLiveConsentRow
+	err := row.Scan(&i.ID, &i.Scopes)
+	return i, err
+}
+
+const lockOrganizationKey = `-- name: LockOrganizationKey :one
+SELECT id FROM organization WHERE id = $1 FOR KEY SHARE
+`
+
+func (q *Queries) LockOrganizationKey(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, lockOrganizationKey, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const lockUserKey = `-- name: LockUserKey :one
+SELECT id FROM "user" WHERE id = $1 FOR KEY SHARE
+`
+
+// With LockOrganizationKey and LockClientKey: holds the rows a new refresh token refers to until the transaction ends.
+func (q *Queries) LockUserKey(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, lockUserKey, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const revokeRefresh = `-- name: RevokeRefresh :execrows
