@@ -62,6 +62,11 @@ const expDate = computed(() => {
 const expired = computed(() => props.status.state === "expired");
 /** Buy when there is no live license; manage when there is one. */
 const buying = computed(() => showActivation.value);
+/** A key that comes from the environment leaves no field to enter one. */
+const buyHint = computed(
+  () =>
+    `Opens the ctxflow hub in a new tab. After the purchase, open the activation link from the email${props.status.keyFromEnv ? "" : ", or enter a license key below if you have one"}.`,
+);
 const planUrl = computed(() =>
   buying.value ? props.status.purchaseUrl : props.status.accountUrl,
 );
@@ -149,7 +154,7 @@ const planUrl = computed(() =>
         :label="buying ? 'Buy a license' : 'Manage plan'"
         :description="
           buying
-            ? `Opens the ctxflow hub in a new tab. Come back with the ${expired ? 'new ' : ''}key and activate it below.`
+            ? buyHint
             : 'Opens your account on the ctxflow hub in a new tab.'
         "
       >
@@ -282,7 +287,7 @@ const planUrl = computed(() =>
         <SettingsRow
           label="License key"
           for="license-key"
-          description="Enter the key from your purchase email. This instance sends its id and domain to the ctxflow hub."
+          description="Enter a license key if you have one. This instance sends its id and domain to the ctxflow hub."
         >
           <div class="flex items-center gap-2">
             <Input
