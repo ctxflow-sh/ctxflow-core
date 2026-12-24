@@ -616,6 +616,133 @@ func (f *dialectSuite) indexedInputBeatsRawRequest(t *testing.T) {
 	harness.Equal(t, "indexed input: question of the judge", sent.questions, []string{question})
 }
 
+// assertQuestion checks the question of a turn in Detail, in the chat, in the questions list and for the judge, and that
+// the judge never receives any of the texts banned. An empty want means no question on any surface.
+func (r ruleTurn) assertQuestion(t *testing.T, want string, banned ...string) {
+	t.Helper()
+	detail, chat := r.detail(t, false).Prompt, r.chat(t).Question
+	t.Logf("Detail question %s %.120q; chat question %s %.120q", detail.State, textOf(detail), chat.State, chat.text())
+	harness.Equal(t, "question in Detail", textOf(detail), want)
+	harness.Equal(t, "question in the chat", chat.text(), want)
+	harness.Equal(t, "question in the questions list", r.listedQuestion(t), want)
+	sent := r.judged(t)
+	for _, question := range sent.questions {
+		harness.Equal(t, "question of the judge", question, want)
+	}
+	if want != "" && len(sent.questions) == 0 {
+		t.Errorf("the judge received no question, want %q", want)
+	}
+	for _, text := range banned {
+		harness.AssertNoSubstring(t, "request to the judge", &sent.raw, text)
+	}
+}
+
+// cutHistoryKeepsItsRule: a messages value cut by the size limit inside its last message gives, as an event and as an
+// indexed value, the same as the span attribute: no question, state truncated, and never the old question of the history.
+func (f *dialectSuite) cutHistoryKeepsItsRule(t *testing.T) {
+	const old = "How do I reset my password?"
+	history := `[{"role":"user","parts":[{"type":"text","content":"` + old + `"}]},` +
+		`{"role":"assistant","parts":[{"type":"text","content":"Go to settings."}]},` +
+		`{"role":"user","parts":[{"type":"text","content":"And how do I delete my acc` + strings.Repeat("o", 70_000) + `"}]}]`
+	for _, tc := range []struct {
+		name   string
+		attrs  []harness.KeyValue
+		events []any
+	}{
+		{"span attribute", []harness.KeyValue{harness.Attribute("gen_ai.input.messages", history)}, nil},
+		{"event", nil, []any{eventAt("gen_ai.input.messages", 1, harness.Attribute("gen_ai.input.messages", history))}},
+		{"indexed", []harness.KeyValue{
+			harness.Attribute("gen_ai.prompt.0.role", "user"), harness.Attribute("gen_ai.prompt.0.content", history),
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := f.recentTurn(t, append([]harness.KeyValue{harness.Attribute("output.value", replied)}, tc.attrs...), tc.events)
+			harness.Equal(t, "state of the question in Detail", r.detail(t, false).Prompt.State, "truncated")
+			harness.Equal(t, "state of the question in the chat", r.chat(t).Question.State, "truncated")
+			r.assertQuestion(t, "", old)
+		})
+	}
+}
+
+// noMessagesGiveNoQuestion: [] and {} under a messages key read as zero messages, so the question is empty and never the
+// stored value.
+func (f *dialectSuite) noMessagesGiveNoQuestion(t *testing.T) {
+	for _, value := range []string{"[]", "{}"} {
+		for _, tc := range []struct {
+			name   string
+			attrs  []harness.KeyValue
+			events []any
+		}{
+			{"span attribute", []harness.KeyValue{harness.Attribute("gen_ai.input.messages", value)}, nil},
+			{"event", nil, []any{eventAt("gen_ai.input.messages", 1, harness.Attribute("gen_ai.input.messages", value))}},
+			{"indexed", []harness.KeyValue{
+				harness.Attribute("gen_ai.prompt.0.role", "user"), harness.Attribute("gen_ai.prompt.0.content", value),
+			}, nil},
+		} {
+			t.Run(value+" "+tc.name, func(t *testing.T) {
+				r := f.recentTurn(t, append([]harness.KeyValue{harness.Attribute("output.value", replied)}, tc.attrs...), tc.events)
+				r.assertQuestion(t, "")
+			})
+		}
+	}
+}
+
+// toolUseChoiceGivesNoStoredValue: a choice event that holds only a toolUse block gives an empty answer or the line of the
+// call, never the stored value.
+func (f *dialectSuite) toolUseChoiceGivesNoStoredValue(t *testing.T) {
+	const stored = `[{"toolUse":{"toolUseId":"t1","name":"get_weather","input":{"city":"Madrid"}}}]`
+	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)},
+		[]any{eventAt("gen_ai.choice", 1, harness.Attribute("message", stored))})
+	detail, chat := r.detail(t, false).Answer, r.chat(t).Answer
+	t.Logf("Detail answer %s %q; chat answer %s %q", detail.State, textOf(detail), chat.State, chat.text())
+	answers := append([]string{textOf(detail), chat.text()}, r.judged(t).answers...)
+	for i, answer := range answers {
+		if answer != "" && !strings.HasPrefix(answer, "Tool call requested: get_weather") {
+			t.Errorf("the answer of surface %d (Detail, chat, judge) must be empty or the tool-call line: %q", i, answer)
+		}
+	}
+}
+
+// quotedStringsAreDecoded: a JSON-quoted string is decoded in an event and in an indexed value as in a span attribute.
+func (f *dialectSuite) quotedStringsAreDecoded(t *testing.T) {
+	t.Run("event gen_ai.choice", func(t *testing.T) {
+		r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)},
+			[]any{eventAt("gen_ai.choice", 1, harness.Attribute("message", `"NEW"`))})
+		harness.Equal(t, "answer in Detail", textOf(r.detail(t, false).Answer), "NEW")
+		harness.Equal(t, "answer in the chat", r.chat(t).Answer.text(), "NEW")
+		harness.Equal(t, "answer of the judge", r.judged(t).answers, []string{"NEW"})
+	})
+	t.Run("indexed gen_ai.prompt.0.content", func(t *testing.T) {
+		r := f.recentTurn(t, []harness.KeyValue{
+			harness.Attribute("gen_ai.prompt.0.role", "user"), harness.Attribute("gen_ai.prompt.0.content", `"Real question"`),
+			harness.Attribute("output.value", replied),
+		}, nil)
+		r.assertQuestion(t, "Real question")
+	})
+}
+
+// genericReasoningIsNoAnswer: a generic key that holds only reasoning gives an empty answer, the reasoning in Thinking,
+// and nothing of it in the answer of the judge.
+func (f *dialectSuite) genericReasoningIsNoAnswer(t *testing.T) {
+	const thought = "just thinking"
+	const stored = `[{"role":"assistant","parts":[{"type":"reasoning","content":"` + thought + `"}]}]`
+	for _, key := range []string{"output.value", "ai.response.text"} {
+		t.Run(key, func(t *testing.T) {
+			r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute(key, stored)}, nil)
+			detail, chat := r.detail(t, false), r.chat(t)
+			t.Logf("Detail answer %s %q, thinking %q; chat answer %s %q, thinking %q", detail.Answer.State, textOf(detail.Answer),
+				textOf(detail.Thinking), chat.Answer.State, chat.Answer.text(), chat.Thinking.text())
+			harness.Equal(t, "answer in Detail", textOf(detail.Answer), "")
+			harness.Equal(t, "answer in the chat", chat.Answer.text(), "")
+			harness.Equal(t, "thinking in Detail", textOf(detail.Thinking), thought)
+			harness.Equal(t, "thinking in the chat", chat.Thinking.text(), thought)
+			for _, answer := range r.judged(t).answers {
+				harness.Equal(t, "answer of the judge", answer, "")
+			}
+		})
+	}
+}
+
 // TestTurnTextRules is the rules of the one turn-text reader, through the API.
 func TestTurnTextRules(t *testing.T) {
 	f := &dialectSuite{s: harness.StartServer(t, harness.PrivateModels())}
@@ -636,4 +763,9 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("E-2 an event with no message passes to the one before", f.eventWithNoMessagePasses)
 	t.Run("E-2 thinking of indexed messages and of an assistant event", f.thinkingOfEveryForm)
 	t.Run("indexed input messages give the question, not the raw request", f.indexedInputBeatsRawRequest)
+	t.Run("a cut history keeps its rule in an event and in an indexed value", f.cutHistoryKeepsItsRule)
+	t.Run("a messages value with no messages gives no question", f.noMessagesGiveNoQuestion)
+	t.Run("a toolUse choice never shows its stored value", f.toolUseChoiceGivesNoStoredValue)
+	t.Run("a quoted string is decoded in events and indexed values", f.quotedStringsAreDecoded)
+	t.Run("reasoning under a generic key is no answer", f.genericReasoningIsNoAnswer)
 }
