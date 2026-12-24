@@ -25,6 +25,15 @@ type PriceList struct {
 // Len is how many prices the list has.
 func (l *PriceList) Len() int { return len(l.entries) }
 
+// The dates of a list, in Unix seconds: those of the years 1 to 9999 in UTC, the ones a date-time of the API can hold.
+const (
+	minListDate = -62135596800
+	maxListDate = 253402300799
+)
+
+// maxClockSkew is how far ahead of the clock of this server the date of a list may be.
+const maxClockSkew = 24 * time.Hour
+
 // ParsePriceList reads the body of an answer of the hub with the list prices. The list is refused as a whole when any
 // of it is not valid.
 func ParsePriceList(body []byte) (*PriceList, error) {
@@ -35,29 +44,26 @@ func ParsePriceList(body []byte) (*PriceList, error) {
 	if list.CheckedAt <= 0 {
 		return nil, errors.New("the price list has no date")
 	}
+	checkedAt, err := listCheckedAt(int64(list.CheckedAt))
+	if err != nil {
+		return nil, err
+	}
 	if len(list.Prices) == 0 {
 		return nil, errors.New("the price list is empty")
 	}
 	out := &PriceList{
-		CheckedAt: time.Unix(int64(list.CheckedAt), 0).UTC(), entries: make([]Price, 0, len(list.Prices)),
+		CheckedAt: checkedAt, entries: make([]Price, 0, len(list.Prices)),
 		byProvider: map[priceKey][]Price{}, byOwner: map[string][]Price{},
 	}
-	type dated struct {
-		provider, model string
-		from            int
-		hasFrom         bool
-	}
-	seen := make(map[dated]bool, len(list.Prices))
+	seen := make(map[datedKey]bool, len(list.Prices))
+	creators := creators{}
 	for i, raw := range list.Prices {
 		p, err := listPrice(raw)
 		if err != nil {
 			return nil, fmt.Errorf("price %d of the list: %w", i, err)
 		}
 		p.CheckedAt = &out.CheckedAt
-		key := dated{provider: p.Provider, model: p.Model}
-		if raw.ValidFrom != nil {
-			key.from, key.hasFrom = *raw.ValidFrom, true
-		}
+		key := datedKeyOf(p.Provider, p.Model, raw.ValidFrom)
 		if seen[key] {
 			return nil, fmt.Errorf("price %d of the list repeats a provider, model and date", i)
 		}
@@ -66,11 +72,28 @@ func ParsePriceList(body []byte) (*PriceList, error) {
 		at := priceKey{p.Provider, p.Model}
 		out.byProvider[at] = append(out.byProvider[at], p)
 		if raw.ModelOwner {
+			if !creators.claim(p.Model, p.Provider) {
+				return nil, fmt.Errorf("price %d of the list names a second creator of its model", i)
+			}
 			out.byOwner[p.Model] = append(out.byOwner[p.Model], p)
 		}
 	}
 	slices.SortStableFunc(out.entries, compareListPrices)
 	return out, nil
+}
+
+// datedKey tells apart the prices of a list, of which no two may share a provider, a model and a start date.
+type datedKey struct {
+	provider, model string
+	from            int
+	hasFrom         bool
+}
+
+func datedKeyOf(provider, model string, from *int) datedKey {
+	if from == nil {
+		return datedKey{provider: provider, model: model}
+	}
+	return datedKey{provider: provider, model: model, from: *from, hasFrom: true}
 }
 
 func compareListPrices(a, b Price) int {
@@ -93,7 +116,10 @@ func listPrice(raw hubapi.ModelPrice) (Price, error) {
 		return Price{}, errors.New("no provider or model")
 	}
 	if raw.ValidFrom != nil {
-		at := time.Unix(int64(*raw.ValidFrom), 0).UTC()
+		at, err := listDate(int64(*raw.ValidFrom))
+		if err != nil {
+			return Price{}, err
+		}
 		p.ValidFrom = &at
 	}
 	var err error
@@ -113,6 +139,38 @@ func listPrice(raw hubapi.ModelPrice) (Price, error) {
 		p.Tiers = append(p.Tiers, tier)
 	}
 	return p, nil
+}
+
+// listCheckedAt reads the date of the whole list, which may not be ahead of this server by more than maxClockSkew.
+func listCheckedAt(seconds int64) (time.Time, error) {
+	at, err := listDate(seconds)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("the date of the price list: %w", err)
+	}
+	if time.Until(at) > maxClockSkew {
+		return time.Time{}, errors.New("the date of the price list is in the future")
+	}
+	return at, nil
+}
+
+// creators is the provider that the list names as the creator of each model.
+type creators map[string]string
+
+// claim names provider as the creator of model; false when the list already named another one.
+func (c creators) claim(model, provider string) bool {
+	if other, ok := c[model]; ok && other != provider {
+		return false
+	}
+	c[model] = provider
+	return true
+}
+
+// listDate reads a date of the list. The bounds are checked on the number: time.Unix wraps around far from them.
+func listDate(seconds int64) (time.Time, error) {
+	if seconds < minListDate || seconds > maxListDate {
+		return time.Time{}, errors.New("a date is outside the years 1 to 9999")
+	}
+	return time.Unix(seconds, 0).UTC(), nil
 }
 
 func listRates(input, output string, cacheRead, cacheWrite *string) (Rates, error) {
