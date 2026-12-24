@@ -221,8 +221,9 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   `ctxflow_notification_purge` (a definer function of the purger role, the only way the rows are deleted on their own),
   1000 rows per step: first every expired event, then, of the live ones, the oldest above the count of their scope (500
   per organization, 200 for the instance, 100 personal ones per user), then the receipts of conditions not changed for
-  180 days. The receipts of a deleted event go with it. It finds the organizations and users by skipping through their
-  index and ranks only what is past the count, so it never ranks the table. An expired event is hidden from every read
+  180 days. The receipts of a deleted event go with it. There is no counter: a step skips through the index from one
+  organization or user to the next, reads and orders the events of each on its own, and ranks against each other only
+  those past the count. Its cost grows with the events kept, not only with those to delete. An expired event is hidden from every read
   before any purge. The events of an organization, a project, an environment or a user are also deleted with it, by
   their foreign keys. `runs.history` and this kind share `runs.RegisterCleanup` (a daily clean-up in batches).
 - **Chain verification (`ledger.verify`, kind of `internal/ledger`).** An environment kind with three phases: `floor` (the

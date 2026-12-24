@@ -166,15 +166,22 @@ GRANT CREATE ON SCHEMA public TO ctxflow_purger;
 -- Deletes up to p_limit rows: the expired events, then the oldest events above the count of their organization, of the
 -- instance or of a user, then the receipts of conditions not changed for p_receipt_days days. The receipts of a deleted
 -- event go with it. Returns how many events and receipts it deleted itself.
+--
+-- It crosses organizations with the rights of the purger, so it does not trust its caller: a step deletes from 1 to 1000
+-- rows, and a count or an age below 1, which would delete everything, is an error.
 CREATE FUNCTION public.ctxflow_notification_purge(p_limit integer, p_tenant_max integer, p_instance_max integer, p_user_max integer, p_receipt_days integer) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
 DECLARE
-  v_limit bigint := greatest(p_limit, 1);
+  v_limit bigint := least(greatest(p_limit, 1), 1000);
   v_total bigint := 0;
   v_n bigint;
 BEGIN
+  IF (p_tenant_max >= 1 AND p_instance_max >= 1 AND p_user_max >= 1 AND p_receipt_days >= 1) IS NOT TRUE THEN
+    RAISE EXCEPTION 'ctxflow_notification_purge: the counts kept and the days of the receipts are at least 1';
+  END IF;
+
   DELETE FROM public.notification x
   WHERE x.id IN (
     SELECT n.id FROM public.notification n
@@ -186,9 +193,10 @@ BEGIN
 
   IF v_total < v_limit THEN
     -- Only live events are left to count: a step reaches this only when the delete above took every expired one.
-    -- Narrow first, never a pass over the table: the organizations and the users with events are found by skipping
-    -- from one to the next on their index, and only what is past the count in each, newest first on that same index,
-    -- is ranked (the instance is one scope). Of those rows, the oldest go first.
+    -- There is no counter, so a step reads the events of every organization and user to know which are past their count:
+    -- it finds the organizations and users by skipping from one to the next on their index, reads and orders each one
+    -- on its own (the instance is one scope) and drops the newest that are kept. Only the rows left are ranked against
+    -- each other, and of those the oldest go first. The table is never ordered or ranked as a whole.
     WITH RECURSIVE organizations AS (
       (SELECT n.tenant_id FROM public.notification n WHERE n.tenant_id IS NOT NULL ORDER BY n.tenant_id LIMIT 1)
       UNION ALL
@@ -227,11 +235,11 @@ BEGIN
 
   IF v_total < v_limit THEN
     DELETE FROM public.notification_receipt x
-    WHERE x.ctid IN (
+    WHERE x.ctid = ANY (ARRAY(
       SELECT r.ctid FROM public.notification_receipt r
       WHERE r.condition_key IS NOT NULL AND r.updated_at < now() - make_interval(days => p_receipt_days)
       ORDER BY r.updated_at
-      LIMIT v_limit - v_total);
+      LIMIT v_limit - v_total));
     GET DIAGNOSTICS v_n = ROW_COUNT;
     v_total := v_total + v_n;
   END IF;
