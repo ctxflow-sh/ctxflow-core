@@ -124,10 +124,14 @@ type textPart struct {
 	bare bool
 }
 
-// speakerName is the speaker of a part: the value of its role row when it has one, else its fixed speaker.
+// speakerName is the speaker of a part: the value of its role row when it has one, else its fixed speaker. A role sent
+// with no value is stored as "null", and names nobody.
 func (p textPart) speakerName(values map[int64]string) string {
 	if p.speakerRow != nil {
 		if v, ok := values[p.speakerRow.ID]; ok {
+			if v == "null" {
+				return ""
+			}
 			return v
 		}
 	}
