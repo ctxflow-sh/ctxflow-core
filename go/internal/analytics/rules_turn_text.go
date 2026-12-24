@@ -55,7 +55,9 @@ type TextValue struct {
 	Key        *string `json:"key" nullable:"true"`
 	Bytes      *int32  `json:"bytes" nullable:"true"`
 	ReceivedAt *string `json:"receivedAt" nullable:"true" format:"date-time"`
-	// KeptBytes is the size of the stored value of a truncated text that Text was taken out of.
+	// KeptBytes is the size of the stored value of a truncated text that Text was taken out of; for a text of many parts
+	// it is the sum of their stored values. In the original view of a question that is not known, with nothing cut, it
+	// equals Bytes.
 	KeptBytes *int32 `json:"keptBytes,omitempty"`
 	// cleaned is true when Text was taken out of a longer stored value.
 	cleaned bool
