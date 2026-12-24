@@ -49,6 +49,7 @@ func TestEndUserErasureScores(t *testing.T) {
 	t.Run("closes one of two pending requests of a shared conversation, then the other", f.chainedErasures)
 	t.Run("deletes the scores of a shared conversation also when the other person was erased before", f.lastOfTheConversation)
 	t.Run("accepts a user known only as the author of a score, and no user that nothing names", f.authorOnly)
+	t.Run("erases the scores, judge run items and queue items of a user named only under a compatibility key", f.evalsDataUnderCompatKey)
 }
 
 func endUserScore(trace int, field, author string, number float64) map[string]any {
@@ -729,4 +730,62 @@ func (c *sharedConversation) assertAudit(t *testing.T, scores ...int) {
 		want[i] = audit{true, n}
 	}
 	harness.Equal(t, "audits", got, want)
+}
+
+// evalsDataUnderCompatKey checks that the erasure of a user whose traces name them only under a key of the compatibility
+// table (the Vercel AI SDK metadata userId) takes the Evals data of those traces: scores, judge run items and annotation
+// queue items. Another user's data stays.
+func (f *eraseSuite) evalsDataUnderCompatKey(t *testing.T) {
+	const key = "ai.telemetry.metadata.userId"
+	const mine, theirs = 31, 32
+	tenant, cookie := harness.SeedOwnedTenant(t, "sc-compat-key")
+	cred := harness.Credential{Cookie: cookie}
+	user, other := f.user("compat-key"), f.user("compat-key-other")
+	turn := func(u string) []harness.KeyValue {
+		return []harness.KeyValue{
+			harness.Attribute("openinference.span.kind", "AGENT"), harness.Attribute(key, u), harness.Attribute("session.id", "conv-"+u),
+			harness.Attribute("input.value", "private text of "+u), harness.Attribute("output.value", "answer to "+u),
+		}
+	}
+	harness.IngestAll(t, f.s, tenant.Secret,
+		f.traceBody("erase-compat", "it.erasure.compat", mine, traceSpan{n: 1, attrs: turn(user)}),
+		f.traceBody("erase-compat", "it.erasure.compat", theirs, traceSpan{n: 1, attrs: turn(other)}))
+	harness.SendScores(t, f.s, tenant.Secret, apiScore(mine, "quality", "", 0.7), apiScore(theirs, "quality", "", 0.3))
+	judge := harness.NewJudge(t, f.s, cred, tenant, harness.NewFakeModel(t, nil))
+	run := judge.Launch(t, map[string]any{}, 2)
+	harness.Equal(t, "scored turns of the run", judge.Wait(t, run.ID, 2*time.Minute).Scored, 2)
+	c := &scoreErasure{eraseSuite: f, owner: cred}
+	queue := c.seedQueue(t, cred, tenant, mine, theirs)
+
+	// seeded: the user is found, and every kind of Evals data holds a row of their trace
+	harness.Equal(t, "traces found under the key", f.searchRow(t, cred, tenant.ProjectID, user).Traces, 1)
+	mineID, theirID := harness.TraceOf(mine), harness.TraceOf(theirs)
+	count := func(table, trace string) int { return traceRows(t, table, tenant.EnvironmentID, trace) }
+	for _, table := range []string{"score", "evaluator_run_item", "annotation_queue_item"} {
+		if count(table, mineID) == 0 || count(table, theirID) == 0 {
+			t.Fatalf("%s holds no row of both traces before the erasure: the case would prove nothing", table)
+		}
+	}
+	theirScores, theirItems := count("score", theirID), count("evaluator_run_item", theirID)
+
+	f.act(t, cred, tenant.ProjectID, "erase", user).RequireStatus(t, http.StatusOK)
+	// pending: the reads already hide the trace of the user
+	harness.AssertLacks(t, "traces while pending", f.traces(t, cred, tenant), mineID)
+	ageErasures(t, tenant.TenantID, user)
+	harness.RunTaskUntil(t, f.s, harness.TaskPurgeSweep, func() bool { return erasuresDone(t, tenant.TenantID) == 1 }, 0)
+
+	for _, table := range []string{"score", "evaluator_run_item", "annotation_queue_item"} {
+		harness.Equal(t, table+" rows of the user after the erasure", count(table, mineID), 0)
+	}
+	harness.Equal(t, "scores of the other user", count("score", theirID), theirScores)
+	harness.Equal(t, "judge run items of the other user", count("evaluator_run_item", theirID), theirItems)
+	harness.Equal(t, "queued traces", harness.QueuedTraces(t, queue), []string{theirID})
+	harness.Equal(t, "tables that mention the user", harness.TablesMentioning(t, user), []string(nil))
+	// read back
+	harness.Equal(t, "traces", f.traces(t, cred, tenant), []string{theirID})
+	for _, sc := range harness.ListScores(t, f.s, cred, tenant) {
+		if sc.TraceID == mineID {
+			t.Errorf("the score list shows the score %s of the erased trace", sc.ID)
+		}
+	}
 }

@@ -792,7 +792,7 @@ func (q *Queries) LastActivity(ctx context.Context, arg LastActivityParams) ([]*
 
 const listAgents = `-- name: ListAgents :many
 with recursive cand as (
-  select s.id, s.trace_id, s.span_id, s.parent_span_id, s.turn_kind, s.agent_name, s.agent_key, s.service_name
+  select s.id, s.trace_id, s.span_id, s.parent_span_id, s.turn_kind, s.agent_name, s.agent_key
   from span s
   where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3
     and s.received_at >= $4::timestamptz and s.received_at < $5::timestamptz
@@ -813,7 +813,7 @@ sub_up(id, trace_id, next, state, depth) as (
     order by p.seq desc nulls last limit 1) p
   where u.state = 0 and u.next is not null and u.depth < 32),
 sub_roots as (select distinct id from sub_up where state = 1)
-select coalesce(c.agent_name, c.agent_key)::text as id, coalesce(min(c.service_name), '')::text as service_name, (count(c.service_name) = 0)::boolean as no_service,
+select coalesce(c.agent_name, c.agent_key)::text as id,
        coalesce(min(c.agent_name), '')::text as name, (count(c.agent_name) = 0)::boolean as no_name
 from cand c
 where not exists (select 1 from sub_roots r where r.id = c.id)
@@ -832,11 +832,9 @@ type ListAgentsParams struct {
 }
 
 type ListAgentsRow struct {
-	ID          string
-	ServiceName string
-	NoService   bool
-	Name        string
-	NoName      bool
+	ID     string
+	Name   string
+	NoName bool
 }
 
 // The agents with a turn span received in the window: the distinct agent id (agent name, else agent key) of the turn
@@ -857,13 +855,7 @@ func (q *Queries) ListAgents(ctx context.Context, arg ListAgentsParams) ([]ListA
 	var items []ListAgentsRow
 	for rows.Next() {
 		var i ListAgentsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ServiceName,
-			&i.NoService,
-			&i.Name,
-			&i.NoName,
-		); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.NoName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1150,17 +1142,17 @@ sub_up(id, trace_id, next, state, depth) as (
 sub_roots as (select distinct id from sub_up where state = 1),
 agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
-         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
+         false as trace_turn, a.span_id as ref_span, a.agent_name
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
   where a.turn_kind = 'agent' and p.span_id is null and not exists (select 1 from sub_roots r where r.id = a.id)),
 turns as materialized (
-  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name, agent_service from agent_turn
+  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name from agent_turn
   union all
   select a.trace_id, null::text, min(a.started_at), null::text, true,
          (array_agg(a.span_id order by (a.parent_span_id is not null), a.started_at nulls last, a.span_id))[1],
-         null::text, null::text
+         null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 raw_calls as (
@@ -1218,7 +1210,7 @@ trace_facts as materialized (
   select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
   from act a group by a.trace_id),
 tstat as (
-  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
+  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
          coalesce(bool_or(c.kind = 'retrieval'), false) as has_retrieval,
          coalesce(bool_or(c.is_tool), false) as has_action,
          coalesce(bool_or(c.side = 'client'), false) as has_client,
@@ -1229,7 +1221,7 @@ tstat as (
   left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-           t.agent_service, f.conv, f.has_user),
+           f.conv, f.has_user),
 g as (select bool_or(c.is_tool) as tool, bool_or(c.status = 'error') as errored
       from calls c group by c.trace_id, c.turn_span, c.lkey),
 failed as (
@@ -1238,25 +1230,25 @@ failed as (
   from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
   group by c.trace_id, c.turn_span, t.ref_span, t.trace_turn, t.started_at, c.lkey
   having bool_or(c.is_tool and c.status = 'error'))
-select 'turns'::text as k, count(*)::bigint as n, null::text as agent, null::text as agent_name, null::text as agent_service,
+select 'turns'::text as k, count(*)::bigint as n, null::text as agent, null::text as agent_name,
        null::text as tool, null::text as trace_id, null::text as span, null::boolean as trace_turn
 from turns
 union all
-select 'tool_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::text, null::boolean
+select 'tool_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean
 from g where tool
 union all
-select 'other_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::text, null::boolean
+select 'other_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean
 from g where not tool
 union all
-select 'failed_other', count(*), null::text, null::text, null::text, null::text, null::text, null::text, null::boolean
+select 'failed_other', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean
 from g where errored and not tool
 union all
-select 'no_retrieval', count(*), t.agent, min(t.agent_name), min(t.agent_service), null::text, null::text, null::text, null::boolean
+select 'no_retrieval', count(*), t.agent, min(t.agent_name), null::text, null::text, null::text, null::boolean
 from tstat t where (not t.has_retrieval and not t.has_unlinked
   and (not t.trace_turn or t.has_client)
   and (t.agent is null or t.agent in (select r.agent from tstat r where r.has_retrieval and r.agent is not null))) and not t.has_action group by t.agent
 union all
-select 'failed_tool', count(*), null::text, null::text, null::text, f.tool,
+select 'failed_tool', count(*), null::text, null::text, f.tool,
        (array_agg(f.trace_id order by f.started_at desc nulls last, f.trace_id))[1],
        (array_agg(f.ref_span order by f.started_at desc nulls last, f.trace_id))[1],
        (array_agg(f.trace_turn order by f.started_at desc nulls last, f.trace_id))[1]
@@ -1273,15 +1265,14 @@ type WindowFiguresParams struct {
 }
 
 type WindowFiguresRow struct {
-	K            string
-	N            int64
-	Agent        *string
-	AgentName    *string
-	AgentService *string
-	Tool         *string
-	TraceID      *string
-	Span         *string
-	TraceTurn    *bool
+	K         string
+	N         int64
+	Agent     *string
+	AgentName *string
+	Tool      *string
+	TraceID   *string
+	Span      *string
+	TraceTurn *bool
 }
 
 // Every figure of Health that reads the turns and calls of the range, in one statement: the turn count, the logical
@@ -1308,7 +1299,6 @@ func (q *Queries) WindowFigures(ctx context.Context, arg WindowFiguresParams) ([
 			&i.N,
 			&i.Agent,
 			&i.AgentName,
-			&i.AgentService,
 			&i.Tool,
 			&i.TraceID,
 			&i.Span,

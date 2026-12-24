@@ -39,6 +39,10 @@ func JIT(on bool) Setting { return setting("jit", onOff(on)) }
 // WorkMem sets work_mem, in megabytes.
 func WorkMem(mb int) Setting { return setting("work_mem", strconv.Itoa(mb)+"MB") }
 
+// EndUserKeys sets app.end_user_keys: the attributes that name an end user, as a JSON array of text. The trigger that
+// follows a pending erasure reads it, because a trigger takes no parameters. It is the compiled list, never input.
+func EndUserKeys(keysJSON string) Setting { return setting("app.end_user_keys", keysJSON) }
+
 // Reset returns a Setting that puts the same setting back to its default.
 func (s Setting) Reset() Setting { return Setting{name: s.name} }
 
