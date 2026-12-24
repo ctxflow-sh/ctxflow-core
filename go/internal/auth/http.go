@@ -151,7 +151,7 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 	case isKey:
 		cred = guard.CredentialKey
 		p, err = a.svc.KeyPrincipal(r.Context(), kind, secret)
-		a.keyFailure(r.Context(), err)
+		a.bearerFailure(r.Context(), err, "Bearer")
 	case !a.oauthOff && presentedToken(r):
 		cred = guard.CredentialOAuth
 		p, err = a.tokenPrincipal(r)
@@ -191,26 +191,19 @@ func (a *Authenticator) tokenPrincipal(r *http.Request) (Principal, error) {
 		secret, _ := BearerSecret(r.Header.Get("Authorization"))
 		p, err = a.bearer(ctx, secret, onMCP)
 	}
-	var rl *RateLimitError
-	var de *apierr.Error
-	switch {
-	case errors.As(err, &rl):
-		setHeader(ctx, "Retry-After", strconv.Itoa(rl.RetryAfter))
-	case !onMCP && errors.As(err, &de) && de.Code == apierr.Unauthorized:
-		setHeader(ctx, "WWW-Authenticate", `Bearer error="invalid_token"`)
-	}
+	a.bearerFailure(ctx, err, `Bearer error="invalid_token"`)
 	return p, err
 }
 
-// keyFailure sets the response headers a refused key asks for.
-func (a *Authenticator) keyFailure(ctx context.Context, err error) {
+// bearerFailure sets the response headers a refused key or access token asks for: when to retry, or the challenge.
+func (a *Authenticator) bearerFailure(ctx context.Context, err error, challenge string) {
 	var rl *RateLimitError
 	var de *apierr.Error
 	switch {
 	case errors.As(err, &rl):
 		setHeader(ctx, "Retry-After", strconv.Itoa(rl.RetryAfter))
 	case errors.As(err, &de) && de.Code == apierr.Unauthorized && !guard.IsMCP(ctx):
-		setHeader(ctx, "WWW-Authenticate", "Bearer")
+		setHeader(ctx, "WWW-Authenticate", challenge)
 	}
 }
 
