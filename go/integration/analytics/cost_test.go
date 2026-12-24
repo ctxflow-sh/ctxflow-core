@@ -156,7 +156,7 @@ func (c *costSuite) partial(t *testing.T) {
 	// 1000×2 + 100×10 = 0.003
 	harness.AssertCost(t, harness.ReadCostTurn(t, c.s, c.w.A.As(harness.RoleViewer), project, 1).Cost.TurnCost, harness.TurnCost{
 		Status: "partial", Amount: new("0.003"), Currency: "USD", PricedCalls: 1, TotalCalls: 3,
-		Reasons: []string{"no_price", "no_tokens"},
+		Reasons: []string{"no_tokens", "no_price"},
 	})
 }
 
@@ -184,18 +184,30 @@ func (c *costSuite) chargedOnce(t *testing.T) {
 			harness.Attribute("llm.token_count.prompt", 1000), harness.Attribute("llm.token_count.completion", 100),
 		},
 	})
-	provider := harness.NewSpan(harness.SpanOptions{
-		Name: "chat model-a", Trace: 1, Span: 3, Parent: 2, From: 200, To: 800,
-		Attributes: append([]harness.KeyValue{
-			harness.Attribute("gen_ai.operation.name", "chat"), harness.Attribute("gen_ai.provider.name", "openai"),
-			harness.Attribute("gen_ai.request.model", "model-a"),
-		}, harness.TokenUsage(1000, 100)...),
-	})
-	harness.SendCostTurn(t, c.s, project, 1, "", framework, provider)
+	for _, row := range []struct {
+		name  string
+		trace int
+		usage []harness.KeyValue
+	}{
+		{"both spans report the usage", 1, harness.TokenUsage(1000, 100)},
+		{"the provider span reports no usage", 2, nil},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			framework["traceId"] = harness.TraceOf(row.trace)
+			provider := harness.NewSpan(harness.SpanOptions{
+				Name: "chat model-a", Trace: row.trace, Span: 3, Parent: 2, From: 200, To: 800,
+				Attributes: append([]harness.KeyValue{
+					harness.Attribute("gen_ai.operation.name", "chat"), harness.Attribute("gen_ai.provider.name", "openai"),
+					harness.Attribute("gen_ai.request.model", "model-a"),
+				}, row.usage...),
+			})
+			harness.SendCostTurn(t, c.s, project, row.trace, "", framework, provider)
 
-	turn := harness.ReadCostTurn(t, c.s, c.w.A.As(harness.RoleViewer), project, 1)
-	harness.Equal(t, "tokens in of the turn", turn.TokensIn, new(1000))
-	harness.AssertCost(t, turn.Cost.TurnCost, harness.AvailableCost("0.003", 1))
+			turn := harness.ReadCostTurn(t, c.s, c.w.A.As(harness.RoleViewer), project, row.trace)
+			harness.Equal(t, "tokens in of the turn", turn.TokensIn, new(1000))
+			harness.AssertCost(t, turn.Cost.TurnCost, harness.AvailableCost("0.003", 1))
+		})
+	}
 }
 
 // whichOwnPrice sends one call of model-a by openai with 1,000,000 input tokens, so the amount is the input price.
