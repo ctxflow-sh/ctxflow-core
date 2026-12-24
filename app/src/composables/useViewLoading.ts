@@ -74,15 +74,22 @@ export function useViewLoading(reads: ViewReads) {
   const indicator = computed(() => waited(INDICATOR_AFTER_MS));
   /** The skeleton, for a view with nothing to show yet. */
   const skeleton = computed(() => busy.value && indicator.value);
+  /** Something on screen is about to be replaced. A blockwise view dims only then. */
+  const replacing = computed(() =>
+    reads.blockwise ? primary.value.some((r) => r.stale.value) : !initial.value,
+  );
   const dimmed = computed(
-    () => busy.value && !initial.value && indicator.value,
+    () => busy.value && replacing.value && indicator.value,
   );
   const stepText = computed(() =>
     waited(STEP_AFTER_MS) ? `Reading ${reads.describeRange()}…` : null,
   );
   /** Cancel needs a place to come back to: a first load has none. */
   const canCancel = computed(
-    () => !initial.value && reads.lastGood.value !== null,
+    () =>
+      // A blockwise view has one when figures are being replaced, even if a read never answered.
+      (reads.blockwise ? replacing.value : !initial.value) &&
+      reads.lastGood.value !== null,
   );
   /** What the progress card shows (null until the wait is long enough). */
   const progressCard = computed(() => {
@@ -124,7 +131,15 @@ export function useViewLoading(reads: ViewReads) {
         if (answer !== undefined) queryClient.setQueryData(key, answer);
       }
       cancelReads(reads);
-      await reads.env.restoreRange(point.range, () => {
+      const query = Object.fromEntries([
+        ...Object.entries(point.range.query).filter(
+          ([name]) => !reads.keep.includes(name),
+        ),
+        ...Object.entries(reads.router.currentRoute.value.query).filter(
+          ([name]) => reads.keep.includes(name),
+        ),
+      ]);
+      await reads.env.restoreRange({ ...point.range, query }, () => {
         for (const restore of point.extras) restore();
       });
     } finally {
