@@ -612,8 +612,8 @@ func (s shownTexts) readParts(parts []textPart, role func(messageValue) (string,
 }
 
 // latestRead is the latest part of events that can be read for a role (it gives a message with text, reasoning or a
-// tool call), and its text; at is -1 when a value was not read or none can be. It is the one rule of the event that
-// decides an answer and its reasoning.
+// tool call, or it was cut after a message of the model started), and its text; at is -1 when a value was not read or
+// none can be. It is the one rule of the event that decides an answer and its reasoning.
 func (s shownTexts) latestRead(parts []textPart, role func(messageValue) (string, bool)) (at int, text string) {
 	for _, p := range parts {
 		if _, ok := s.values[p.row.ID]; !ok {
@@ -621,7 +621,9 @@ func (s shownTexts) latestRead(parts []textPart, role func(messageValue) (string
 		}
 	}
 	for i := range slices.Backward(parts) {
-		if messages, _ := s.partMessages(parts[i : i+1]); slices.ContainsFunc(messages, message.says) {
+		cut := parts[i].row.Truncated
+		readable := func(m message) bool { return m.says() || (cut && m.fromModel()) }
+		if messages, _ := s.partMessages(parts[i : i+1]); slices.ContainsFunc(messages, readable) {
 			return i, pickMessage(messages, role)
 		}
 	}
