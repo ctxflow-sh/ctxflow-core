@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -205,4 +206,42 @@ func rowsAt(t *testing.T, answer map[string]any, path []string) []any {
 		t.Fatalf("%v is not a list", path)
 	}
 	return rows
+}
+
+// TestAllPagesWithoutAWindow checks --all on an operation paged by offset that reads a default time window, when the
+// user gives neither --from nor --to: every row comes once.
+func TestAllPagesWithoutAWindow(t *testing.T) {
+	// A page holds 200 tools: one more makes a second page.
+	const tools = 201
+	s := harness.StartServer(t)
+	w := harness.SeedWorld(t, s)
+	at := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	names := make([]string, tools)
+	spans := make([]harness.OTLPSpan, tools)
+	for i := range tools {
+		names[i] = fmt.Sprintf("tool-%03d", i)
+		spans[i] = harness.ToolSpan(names[i], harness.SpanOptions{At: at, Trace: 1, Span: 0x1000 + i})
+	}
+	harness.IngestOK(t, s, w.A.Tenant.Secret, harness.RequestBody("many-tools", spans...))
+
+	first := harness.Get(t, s, harness.Bearer(w.A.PersonalToken.Secret), w.A.Tenant.API()+"/actions/tools").
+		RequireStatus(t, http.StatusOK).Map(t)
+	harness.Equal(t, "the data takes two pages", []any{first["toolCount"], first["nextOffset"]}, []any{float64(tools), 200.0})
+
+	stdout := run(t, client(s, w.A.PersonalToken.Secret),
+		"actions", "list-tool-stats", "--environment-id", w.A.Tenant.EnvironmentID, "--all", "--json")
+
+	answer := decodeOutput[struct {
+		Items []struct {
+			ToolName string `json:"toolName"`
+		} `json:"items"`
+		NextOffset *int `json:"nextOffset"`
+	}](t, stdout)
+	got := make([]string, len(answer.Items))
+	for i, item := range answer.Items {
+		got[i] = item.ToolName
+	}
+	slices.Sort(got)
+	harness.Equal(t, "tools, each once", got, names)
+	harness.Equal(t, "forward cursor", answer.NextOffset, (*int)(nil))
 }
