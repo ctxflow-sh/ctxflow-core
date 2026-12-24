@@ -1,0 +1,84 @@
+<script setup lang="ts">
+/**
+ * A panel around one chart. Its body keeps one height while the values are on their way, when the read
+ * failed, when there is nothing to measure and with the chart, so nothing moves when data lands.
+ */
+import { computed } from "vue";
+import ChartPlaceholder from "@/components/charts/ChartPlaceholder.vue";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
+import Pulse from "@/components/views/Pulse.vue";
+import ViewError from "@/components/views/ViewError.vue";
+
+/** Height of the axis labels under a plot, px. */
+const AXIS_HEIGHT = 18;
+
+const props = withDefaults(
+  defineProps<{
+    title: string;
+    state: "pending" | "failed" | "unavailable" | "ready";
+    /** Height of the plot, px. */
+    height: number;
+    /** Labels of the points, for the placeholder. */
+    labels: string[];
+    /** Height of the lines above the plot, px. */
+    subHeight?: number;
+    /** What could not be loaded. */
+    what?: string;
+    /** Why there is nothing to measure. */
+    reason?: string | null;
+  }>(),
+  { subHeight: 0, what: "the chart", reason: null },
+);
+defineEmits<{ retry: [] }>();
+
+const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
+</script>
+
+<template>
+  <Panel>
+    <template #header>
+      <PanelHeader :title="title"><slot name="actions" /></PanelHeader>
+    </template>
+    <slot name="controls" />
+    <div class="flex flex-col pr-2.5" :style="{ minHeight: `${bodyHeight}px` }">
+      <template v-if="state === 'pending'">
+        <p
+          v-if="subHeight > 0"
+          class="px-3.5 pt-2 text-lg"
+          :style="{ height: `${subHeight}px` }"
+        >
+          <Pulse class="w-28" />
+        </p>
+        <ChartPlaceholder :height="height" :labels="labels" />
+      </template>
+      <ViewError
+        v-else-if="state === 'failed'"
+        compact
+        class="flex-1"
+        :what="what"
+        @retry="$emit('retry')"
+      />
+      <div
+        v-else-if="state === 'unavailable'"
+        class="flex flex-1 flex-col items-center justify-center px-4 py-4 text-center text-sm text-muted-foreground"
+        data-testid="chart-unavailable"
+      >
+        <p>Not measured here.</p>
+        <p v-if="reason" class="line-clamp-4 text-xs" :title="reason">
+          {{ reason }}.
+        </p>
+      </div>
+      <template v-else>
+        <div
+          v-if="subHeight > 0"
+          class="overflow-hidden px-3.5 pt-2"
+          :style="{ height: `${subHeight}px` }"
+        >
+          <slot name="sub" />
+        </div>
+        <slot />
+      </template>
+    </div>
+  </Panel>
+</template>

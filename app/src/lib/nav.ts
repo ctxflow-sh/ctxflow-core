@@ -55,7 +55,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
   {
     label: null,
     items: [
-      { id: "health", segment: "", label: "Health", icon: HeartPulse },
+      { id: "health", segment: "", label: "Overview", icon: HeartPulse },
       {
         id: "data-received",
         segment: "data-received",
