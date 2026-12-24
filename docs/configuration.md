@@ -64,7 +64,9 @@ The cost of a model call is its tokens times a price per 1M tokens: the price th
 
 **Turn it off** with `CTXFLOW_PRICE_LIST_REFRESH_DAYS=0`. The bundled list and the prices of each project are still used. `CTXFLOW_JOBS=off` does not turn it off.
 
-**Where it is kept.** In memory, and in `ctxflow/model-prices.json` in the temporary directory (`TMPDIR`), so that a restart has it. Between that copy, a new download and the bundled list, the one with the newest prices is used. When the file cannot be written the list stays in memory only. A list that is not valid as a whole is refused and the one in use stays.
+**Where it is kept.** In memory, and in `ctxflow/model-prices.json` in the temporary directory (`TMPDIR`), so that a restart has it. At start, the newer of that copy and the bundled list is used, by the date its prices were checked. While the server runs, every list it downloads replaces the one in use, also with an earlier date. When the file cannot be written the list stays in memory only. A copy or a bundled path that is not a regular file is ignored.
+
+**A list is taken as a whole or not at all.** It is refused when any price is not valid, when a date falls outside the years 1 to 9999, when the date of the list is more than 24 hours ahead of the clock of the server, or when two providers are named as the creator of one model. The one in use stays.
 
 With no list at all and no price of its own, a call has no cost (`price_list_unavailable`).
 

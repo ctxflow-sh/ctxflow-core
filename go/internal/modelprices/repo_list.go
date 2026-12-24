@@ -29,8 +29,16 @@ type listCopy struct {
 	List      json.RawMessage `json:"list"`
 }
 
-// readListFile reads a file of at most maxBytes.
+// readListFile reads a regular file of at most maxBytes. Anything else is refused before it is opened: the open of a
+// FIFO waits for a writer.
 func readListFile(path string, maxBytes int64) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("find the price list: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("the price list file is not a regular file")
+	}
 	f, err := os.Open(path) //gosec:disable G304 -- a path the operator configured, or the copy of this program
 	if err != nil {
 		return nil, fmt.Errorf("open the price list: %w", err)
