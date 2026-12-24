@@ -61,7 +61,8 @@ func passing(res response, err error) bool {
 	return false
 }
 
-// retryAfter is the number of seconds the server asks to wait, given as such or as the date to wait for.
+// retryAfter is the number of seconds the server asks to wait, given as such or as the date to wait for. A date is
+// counted from the Date of the same answer when it has one: the clock of this machine may be wrong.
 func retryAfter(header http.Header) (int, bool) {
 	value := header.Get("Retry-After")
 	if seconds, err := strconv.Atoi(value); err == nil {
@@ -71,5 +72,9 @@ func retryAfter(header http.Header) (int, bool) {
 	if err != nil {
 		return 0, false
 	}
-	return int(math.Ceil(max(time.Until(date), 0).Seconds())), true
+	now, err := http.ParseTime(header.Get("Date"))
+	if err != nil {
+		now = time.Now()
+	}
+	return int(math.Ceil(max(date.Sub(now), 0).Seconds())), true
 }
