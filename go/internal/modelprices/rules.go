@@ -24,6 +24,7 @@ const (
 
 	priceInvalid     = "Enter a price of at most 1000000 with at most 6 decimals"
 	validFromInvalid = "Enter an ISO date and time"
+	validFromOutside = "Enter a date from year 1 to year 9999 in UTC"
 	hasNulCharacter  = "The text may not contain the null character"
 )
 
@@ -78,6 +79,10 @@ func parsePrice(in PriceInput) (Price, error) {
 		}
 		// The precision of the dates of the API.
 		at = at.UTC().Truncate(time.Millisecond)
+		// An offset can move a date out of the years that the API can write back.
+		if year := at.Year(); year < 1 || year > 9999 {
+			report("validFrom", validFromOutside)
+		}
 		out.ValidFrom = &at
 	}
 	out.Rates = Rates{
