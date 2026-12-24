@@ -104,6 +104,12 @@ const reason = computed(() => props.calls.data?.total.calls.reason ?? null);
             >
               <th scope="row" class="px-3.5 py-1.5 text-left font-normal">
                 <code class="text-xs">{{ r.name }}</code>
+                <span
+                  v-if="r.partial"
+                  class="block text-xs whitespace-nowrap text-muted-foreground"
+                  data-testid="latency-models-coverage"
+                  >{{ r.partial }}</span
+                >
               </th>
               <td class="px-3.5 py-1.5 text-right tabular-nums">
                 {{ r.calls }}
@@ -112,7 +118,6 @@ const reason = computed(() => props.calls.data?.total.calls.reason ?? null);
                 v-for="(cell, i) in r.cells"
                 :key="i"
                 class="px-3.5 py-1.5 text-right whitespace-nowrap tabular-nums"
-                :title="r.partial"
               >
                 {{ cell }}
               </td>
@@ -125,8 +130,7 @@ const reason = computed(() => props.calls.data?.total.calls.reason ?? null);
         class="px-3.5 py-1.5 text-xs text-muted-foreground"
         data-testid="latency-models-more"
       >
-        {{ formatCount(calls.data.moreModels) }} more models with fewer calls
-        are not listed.
+        {{ formatCount(calls.data.moreModels) }} more models are not listed.
       </p>
     </template>
   </Panel>
