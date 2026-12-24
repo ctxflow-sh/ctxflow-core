@@ -9,6 +9,8 @@ import AttentionRows from "@/components/views/AttentionRows.vue";
 import HealthData from "@/components/views/HealthData.vue";
 import HealthSecondary from "@/components/views/HealthSecondary.vue";
 import LatencyPanel from "@/components/views/LatencyPanel.vue";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
 import OverviewCharts from "@/components/views/OverviewCharts.vue";
 import OverviewTiles from "@/components/views/OverviewTiles.vue";
 import ViewError from "@/components/views/ViewError.vue";
@@ -68,25 +70,40 @@ const healthDays = computed(() =>
           class="border-b border-border lg:col-span-2 lg:border-r"
           @metric="metric = $event"
         />
-        <ViewError
-          v-if="health.failed"
-          compact
-          class="border-b border-border"
-          what="the health figures"
-          @retry="health.retry()"
-        />
-        <AttentionPlaceholder
-          v-else-if="!health.data"
-          class="border-b border-border"
-        />
-        <AttentionRows
-          v-else
-          :items="health.data.attention"
-          :more="health.data.moreAttention"
-          :path-of="links.pathOf"
-          :range="links.range"
-          class="border-b border-border"
-        />
+        <!-- Below `lg` the list sits over the charts: the unseen placeholder keeps its height, so nothing
+             under it moves when Health answers with fewer rows, none or a failure. -->
+        <div class="grid grid-cols-1 border-b border-border">
+          <AttentionPlaceholder
+            v-if="!health.data && !health.failed"
+            class="[grid-area:1/1]"
+          />
+          <template v-else>
+            <AttentionPlaceholder
+              ghost
+              class="invisible [grid-area:1/1] lg:hidden"
+              aria-hidden="true"
+            />
+            <AttentionRows
+              v-if="health.data"
+              :items="health.data.attention"
+              :more="health.data.moreAttention"
+              :path-of="links.pathOf"
+              :range="links.range"
+              class="[grid-area:1/1]"
+            />
+            <Panel v-else class="[grid-area:1/1]">
+              <template #header>
+                <PanelHeader title="Needs attention" />
+              </template>
+              <ViewError
+                compact
+                quiet
+                what="the health figures"
+                @retry="health.retry()"
+              />
+            </Panel>
+          </template>
+        </div>
       </div>
       <OverviewCharts
         :turns="turns"
@@ -96,22 +113,13 @@ const healthDays = computed(() =>
         :health-days="healthDays"
       />
     </template>
-    <ViewError
-      v-if="health.failed"
-      compact
-      class="border-b border-border py-10"
-      what="the health figures"
-      @retry="health.retry()"
+    <HealthSecondary
+      v-if="!empty && !health.failed"
+      :health="health"
+      :range="links.range"
+      :path-of="links.pathOf"
+      :stopped-signals="stoppedSignals"
     />
-    <template v-else>
-      <HealthSecondary
-        v-if="!empty"
-        :health="health"
-        :range="links.range"
-        :path-of="links.pathOf"
-        :stopped-signals="stoppedSignals"
-      />
-      <HealthData :health="health" :links="links" />
-    </template>
+    <HealthData :health="health" :links="links" />
   </div>
 </template>

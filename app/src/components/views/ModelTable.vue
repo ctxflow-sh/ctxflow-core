@@ -47,6 +47,7 @@ const reason = computed(() => props.calls.data?.total.calls.reason ?? null);
     <ViewError
       v-if="calls.failed"
       compact
+      quiet
       what="the model calls"
       @retry="calls.retry()"
     />

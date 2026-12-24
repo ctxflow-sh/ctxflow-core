@@ -28,6 +28,8 @@ interface Kpi {
   label: string;
   value: string;
   sub?: string;
+  /** The sub-line is too long to share the row: it has a line of its own, kept when there is none. */
+  subBelow?: boolean;
   to: RouteLocationRaw;
   spark: number[] | null;
   tone: StateTone;
@@ -79,6 +81,8 @@ export const PENDING_GROUPS: ReadonlyArray<{
   title: string;
   labels: readonly string[];
   linesTitle: string | null;
+  /** Its rows have their sub-line on a line of its own. */
+  subBelow?: boolean;
 }> = [
   {
     id: "ingest",
@@ -113,6 +117,7 @@ export const PENDING_GROUPS: ReadonlyArray<{
     title: "Context freshness",
     labels: ["Turns with stale context"],
     linesTitle: null,
+    subBelow: true,
   },
 ];
 
@@ -130,7 +135,7 @@ function whyOf(f: Figure<unknown>): KpiWhy | null {
 /** A tile of a figure: the value of `show` when there is one, else "—" and the why. */
 function tile<T>(
   f: Figure<T>,
-  base: Pick<Kpi, "id" | "label" | "to" | "hint">,
+  base: Pick<Kpi, "id" | "label" | "to" | "hint" | "subBelow">,
   show: (
     v: T,
   ) => Pick<Kpi, "value"> & Partial<Pick<Kpi, "sub" | "spark" | "tone">>,
@@ -379,6 +384,7 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           {
             id: "stale-turns",
             label: "Turns with stale context",
+            subBelow: true,
             to: to("conversations", { issue: "stale" }),
           },
           (v) => ({
