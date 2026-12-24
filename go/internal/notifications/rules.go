@@ -225,7 +225,9 @@ type licenseFacts struct {
 	// State is the state of the license: "active", "grace", "expired" or "unlicensed".
 	State         string
 	SubEndWarning bool
-	Exp, SubEnd   *int64
+	// Pasted is true for a pasted certificate, which never renews online.
+	Pasted      bool
+	Exp, SubEnd *int64
 	// Grace is how long after Exp paid features stay on; Warning how long before SubEnd the warning starts.
 	Grace, Warning int64
 }
@@ -239,10 +241,13 @@ func licenseNotification(f licenseFacts) (Notification, bool) {
 	switch {
 	case f.State == "active" && f.SubEndWarning && f.SubEnd != nil:
 		kind, date, since = KindLicenseSubEnd, *f.SubEnd, *f.SubEnd-f.Warning
-		title, body = "Your subscription ends soon", "It ends on "+day(date)+". Renew to keep paid features."
+		title, body = "Your paid period ends on "+day(date), "An active subscription renews by itself. If you cancelled it, paid features stop after the grace period."
+		if f.Pasted && f.Exp != nil {
+			title, body = "Your certificate ends on "+day(*f.Exp), "Paid features stop after the grace period. Paste the new certificate from the email, or get it on the license page of the ctxflow hub."
+		}
 	case f.State == "grace" && f.Exp != nil:
 		kind, date, since = KindLicenseGrace, *f.Exp, *f.Exp
-		title, body = "License not renewed", "Paid features stop on "+day(date+f.Grace)+". Check the connection or renew now."
+		title, body = "License not renewed", "Paid features stop on "+day(date+f.Grace)+". Check the connection, or paste a new certificate on the License page."
 	case f.State == "expired" && f.Exp != nil:
 		kind, date, since = KindLicenseExpired, *f.Exp, *f.Exp+f.Grace
 		title, body = "License expired", "Paid features are off since "+day(since)+". Your data and ingest are not affected."

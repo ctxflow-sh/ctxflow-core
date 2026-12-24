@@ -246,6 +246,9 @@ func loadSettings(cfg config.Serve, logger *slog.Logger) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("invalid configuration:\n%w", err)
 	}
+	if st.license.Warning != "" {
+		logger.Warn("license: " + st.license.Warning)
+	}
 	st.license.TrustedIPHeader = cfg.TrustedIPHeader
 	st.license.AuthSecret, st.license.BaseURL, st.license.Version = cfg.AuthSecret, cfg.BaseURL, version
 	st.license.InstanceAdmins = auth.InstanceAdmins(cfg.InstanceAdmins)

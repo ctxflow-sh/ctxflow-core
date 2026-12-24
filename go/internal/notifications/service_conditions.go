@@ -47,7 +47,7 @@ func (s *Service) instanceConditions(ctx context.Context) ([]Notification, error
 	}
 	out := []Notification{}
 	if n, ok := licenseNotification(licenseFacts{
-		State: string(status.State), SubEndWarning: status.SubEndWarning, Exp: status.Exp, SubEnd: status.SubEnd,
+		State: string(status.State), SubEndWarning: status.SubEndWarning, Pasted: status.LastRenewedAt == nil, Exp: status.Exp, SubEnd: status.SubEnd,
 		Grace: license.GraceSeconds, Warning: license.SubEndWarningSeconds,
 	}); ok {
 		out = append(out, n)

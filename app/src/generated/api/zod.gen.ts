@@ -2377,7 +2377,8 @@ export const zAuthTokenBody = z.object({
 });
 
 export const zCertInputBody = z.object({
-    cert: z.string().max(65536)
+    cert: z.string().max(65536),
+    replace: z.boolean().optional()
 });
 
 export const zConflictError = z.object({
@@ -3165,7 +3166,6 @@ export const zInstanceEntitlementsBody = z.object({
     accountUrl: z.string().nullable(),
     features: z.array(zInstanceFeatureBody),
     license: zInstanceEntitlementLicenseBody.nullable(),
-    licenseSource: z.boolean(),
     limits: z.record(z.string(), z.number()),
     plan: z.string(),
     purchaseUrl: z.string().nullable()

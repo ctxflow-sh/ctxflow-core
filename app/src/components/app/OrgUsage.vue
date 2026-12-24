@@ -161,7 +161,7 @@ const barLabel = computed(() => {
           data-testid="org-plan-overage"
           >{{ nf.format(overage) }}</span
         >
-        spans over the included volume. Billed by the license server.
+        spans over the included volume. Billed by the ctxflow hub.
       </p>
     </SettingsRow>
   </div>

@@ -92,6 +92,13 @@ func (c *certSuite) accept(t *testing.T, cert string) harness.Resp {
 	return c.postCert(t, cert).RequireStatus(t, http.StatusOK)
 }
 
+// replace posts a cert of another license than the stored one, confirms that it replaces it and requires 200.
+func (c *certSuite) replace(t *testing.T, cert string) {
+	t.Helper()
+	harness.API(t, c.s, c.cookie, http.MethodPost, "/api/v1/license/cert", map[string]any{"cert": cert, "replace": true}).
+		RequireStatus(t, http.StatusOK)
+}
+
 func (c *certSuite) status(t *testing.T) status { return licenseStatus(t, c.s, c.cookie) }
 
 // expectRejected checks a refused cert: status, reason, and that the instance stays unlicensed.
@@ -251,7 +258,7 @@ func (c *certSuite) rejectsOlderCert(t *testing.T) {
 	harness.Equal(t, "plan", *c.status(t).Plan, "paid")
 	// The same cert again, and another license with an older iat, are fine.
 	c.accept(t, newer)
-	c.accept(t, c.cert(t, map[string]any{"license_id": "lic_b", "iat": now() - 900}))
+	c.replace(t, c.cert(t, map[string]any{"license_id": "lic_b", "iat": now() - 900}))
 }
 
 func (c *certSuite) derivesStates(t *testing.T) {
@@ -259,8 +266,8 @@ func (c *certSuite) derivesStates(t *testing.T) {
 		t.Helper()
 		harness.Equal(t, "state", c.status(t).State, want)
 	}
-	// active, with the sub_end warning inside 30 days
-	c.accept(t, c.cert(t, map[string]any{"exp": now() + daySeconds, "sub_end": now() + 10*daySeconds}))
+	// active, with the sub_end warning inside 7 days
+	c.accept(t, c.cert(t, map[string]any{"exp": now() + daySeconds, "sub_end": now() + 5*daySeconds}))
 	got := c.status(t)
 	harness.Equal(t, "active with a warning", [2]any{got.State, got.SubEndWarning}, [2]any{"active", true})
 
@@ -329,7 +336,7 @@ func (c *certSuite) persistedLifecycle(t *testing.T) {
 	harness.Equal(t, "plan", *c.status(t).Plan, "paid-2")
 
 	// Another license: both are cleared and the high-water mark of each license is kept.
-	c.accept(t, c.cert(t, map[string]any{"license_id": "lic_other", "iat": iat + 60}))
+	c.replace(t, c.cert(t, map[string]any{"license_id": "lic_other", "iat": iat + 60}))
 	swapped := harness.One[storedLicense](t, storedLicenseSQL)
 	harness.Equal(t, "swapped license", [3]any{swapped.LicenseID, swapped.RenewalToken, swapped.LastRenewedAt}, [3]any{"lic_other", (*string)(nil), (*time.Time)(nil)})
 	marks := harness.Rows[string](t, `select license_id from licensing.license_iat_seen where license_id in ('lic_test', 'lic_other') order by license_id`)

@@ -16,7 +16,7 @@ import type {
 
 const props = defineProps<{
   entitlements: EntitlementsResponse;
-  /** Organization owner: may ask the license server for the current cert. */
+  /** Organization owner: may ask the ctxflow hub for the current cert. */
   canRefresh: boolean;
   busy?: boolean;
   /** Message of the last failed refresh. */
@@ -54,6 +54,18 @@ const planAction = computed(() => {
   return buy
     ? ({ kind: "buy", label: "Upgrade", href } as const)
     : ({ kind: "manage", label: "Manage plan", href } as const);
+});
+/** Where the plan comes from, and what "Upgrade" buys when it shows. */
+const planDescription = computed(() => {
+  if (license.value?.scope === "instance") {
+    return "Covered by the license of this instance.";
+  }
+  const source = license.value
+    ? "Certificate of this organization."
+    : "No certificate for this organization.";
+  return planAction.value?.kind === "buy"
+    ? `${source} Upgrade covers only this organization.`
+    : source;
 });
 </script>
 
@@ -97,16 +109,7 @@ const planAction = computed(() => {
         </Alert>
       </div>
 
-      <SettingsRow
-        label="Plan"
-        :description="
-          license?.scope === 'instance'
-            ? 'Covered by the license of this instance.'
-            : license
-              ? 'Certificate of this organization.'
-              : 'No certificate for this organization.'
-        "
-      >
+      <SettingsRow label="Plan" :description="planDescription">
         <div class="flex items-center gap-2">
           <span class="font-mono text-sm" data-testid="org-plan-name">{{
             entitlements.plan
@@ -213,7 +216,7 @@ const planAction = computed(() => {
       <SettingsRow
         v-if="canRefresh"
         label="Refresh"
-        description="Asks the license server for the current certificate of this organization."
+        description="Asks the ctxflow hub for the current certificate of this organization."
       >
         <Button
           variant="outline"

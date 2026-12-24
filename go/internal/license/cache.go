@@ -95,34 +95,28 @@ func (s *Service) LicenseStatus(ctx context.Context) (Status, error) {
 	return c.status, err
 }
 
-// SourceConfigured is true when a license key or server URL is set, the instance holds a cert, or the org does
-// (orgHasCert).
-func (s *Service) SourceConfigured(ctx context.Context, orgHasCert bool) (bool, error) {
-	if orgHasCert || s.cfg.envConfigured() {
-		return true, nil
-	}
-	status, err := s.LicenseStatus(ctx)
-	return status.State != Unlicensed, err
-}
-
-// BuyURL is the purchase form of the license server (no query values).
-func (s *Service) BuyURL() *string {
-	link := accountBase(s.cfg.ServerURL) + "/account/buy"
+// BuyURL is the purchase form of the hub for this instance. It carries the instance id and, when the public
+// URL of the instance (CTXFLOW_BASE_URL) is https, its origin as instance_url.
+func (s *Service) BuyURL(instanceID string) *string {
+	q, _ := instanceQuery(instanceID, s.cfg.BaseURL)
+	link := withoutUserinfo(s.cfg.hub()) + "/buy?" + q.Encode()
 	return &link
 }
 
-// AccountURL is the account page of the license server, where the buyer manages licenses.
+// AccountURL is the account page of the hub, where the buyer manages licenses.
 func (s *Service) AccountURL() *string {
-	link := accountBase(s.cfg.ServerURL) + "/account"
+	link := withoutUserinfo(s.cfg.hub()) + "/"
 	return &link
 }
 
-// OrgBuyURL is the quick purchase page for one organization. It is nil while the instance has no id, and when the public
-// URL of the instance (CTXFLOW_BASE_URL) is not https: the license server accepts only an https URL there.
+// OrgBuyURL is the quick purchase page for one organization. It is nil when the public URL of the instance
+// (CTXFLOW_BASE_URL) is not https: the hub accepts only an https URL there.
 func (s *Service) OrgBuyURL(instanceID, orgID string) *string {
-	link := orgBuyURL(s.cfg.ServerURL, instanceID, orgID, s.cfg.BaseURL)
-	if link == "" {
+	q, https := instanceQuery(instanceID, s.cfg.BaseURL)
+	if !https {
 		return nil
 	}
+	q.Set("org_id", orgID)
+	link := withoutUserinfo(s.cfg.hub()) + "/buy/org?" + q.Encode()
 	return &link
 }

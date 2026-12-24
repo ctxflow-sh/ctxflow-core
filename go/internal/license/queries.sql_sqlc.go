@@ -16,7 +16,7 @@ WHERE singleton = true AND (lock_until IS NULL OR lock_until < now())
 RETURNING id
 `
 
-// Takes the lease on the license server calls for 2 minutes; no row when another node holds it.
+// Takes the lease on the hub calls for 2 minutes; no row when another node holds it.
 func (q *Queries) AcquireLease(ctx context.Context, owner string) (string, error) {
 	row := q.db.QueryRow(ctx, acquireLease, owner)
 	var id string
@@ -201,7 +201,7 @@ type StoreGrantedCertParams struct {
 	RenewalToken *string
 }
 
-// Stores a cert from the license server with its renewal token; the renewal clock restarts.
+// Stores a cert from the hub with its renewal token; the renewal clock restarts.
 func (q *Queries) StoreGrantedCert(ctx context.Context, arg StoreGrantedCertParams) error {
 	_, err := q.db.Exec(ctx, storeGrantedCert,
 		arg.CertRaw,

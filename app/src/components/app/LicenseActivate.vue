@@ -13,9 +13,15 @@ defineProps<{
   state: ActivationState;
   plan?: string | null;
   current?: CurrentLicense | null;
+  /** Account page of the ctxflow hub, where a new activation link is made. */
+  accountUrl?: string | null;
 }>();
 
 const emit = defineEmits<{ action: []; confirm: []; cancel: [] }>();
+
+/** A link that no longer works: the way on is a new one, made on the hub. */
+const NEW_LINK =
+  "The link was already used, has expired or is incomplete. Create a new activation link on the license page of the ctxflow hub.";
 
 const ERRORS: Record<
   Exclude<ActivationState, "loading" | "confirm" | "success">,
@@ -23,7 +29,7 @@ const ERRORS: Record<
 > = {
   invalid: {
     title: "This link is not valid",
-    body: "The token was not accepted. Use the latest email, or enter the key by hand.",
+    body: NEW_LINK,
     action: "Open license page",
   },
   full: {
@@ -43,12 +49,22 @@ const ERRORS: Record<
   },
   "no-token": {
     title: "Nothing to activate",
-    body: "This link has no activation token: it is incomplete or was already used. Open the link from the latest email again, or enter the key on the license page.",
+    body: NEW_LINK,
     action: "Open license page",
   },
   network: {
-    title: "Cannot reach the license server",
-    body: "Check the connection of this instance. For air-gapped setups, paste a certificate instead.",
+    title: "Cannot reach the ctxflow hub",
+    body: "Check CTXFLOW_HUB_URL and the outbound network of the server. For air-gapped setups, paste a certificate instead.",
+    action: "Try again",
+  },
+  busy: {
+    title: "Another request is in progress",
+    body: "Try again in a moment.",
+    action: "Try again",
+  },
+  failed: {
+    title: "Activation failed",
+    body: "Something went wrong. Try again.",
     action: "Try again",
   },
 };
@@ -95,7 +111,7 @@ const ERRORS: Record<
       <p class="text-sm text-muted-foreground">
         {{
           state === "loading"
-            ? "Contacting the license server."
+            ? "Contacting the ctxflow hub."
             : state === "confirm"
               ? "A link asked to activate a license on this instance. Activate it only if you expect it and trust where the link came from."
               : state === "success"
@@ -105,6 +121,15 @@ const ERRORS: Record<
                 : ERRORS[state].body
         }}
       </p>
+      <a
+        v-if="accountUrl && (state === 'invalid' || state === 'no-token')"
+        :href="accountUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="text-sm text-primary underline-offset-4 hover:underline"
+        data-testid="activate-hub"
+        >Open the ctxflow hub</a
+      >
     </div>
     <div
       v-if="state === 'confirm' || (state === 'no-token' && current)"

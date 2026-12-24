@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /** Active organization and switcher, at the top of the sidebar. */
 import { usePendingOrganizations } from "@/composables/usePendingOrganizations";
-import { useEntitlements } from "@/composables/useEntitlements";
 import { useOrganizations } from "@/composables/useOrganizations";
 import { useOrganizationChange } from "@/composables/useOrganizationChange";
 import { setActiveOrganization } from "@/generated/api/sdk.gen";
@@ -32,13 +31,6 @@ const pageActive = computed(() =>
 
 const afterOrganizationChange = useOrganizationChange();
 const router = useRouter();
-const { entitlements } = useEntitlements();
-const items = computed(() =>
-  ORGANIZATION_NAV.filter(
-    (i) => i.licenseOnly !== true || entitlements.value?.licenseSource === true,
-  ),
-);
-
 const { activeId, organizations, active, refresh } = useOrganizations();
 const { pending: pendingOrganizations } = usePendingOrganizations();
 
@@ -74,7 +66,7 @@ async function select(organizationId: string): Promise<void> {
     </DropdownMenuTrigger>
     <DropdownMenuContent align="start" class="w-56">
       <DropdownMenuItem
-        v-for="item in items"
+        v-for="item in ORGANIZATION_NAV"
         :key="item.id"
         as-child
         :data-testid="`nav-${item.id}`"

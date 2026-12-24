@@ -145,8 +145,7 @@ func (s *Service) grantOf(ctx context.Context, tenantID string) (*grantedEntitle
 	if c.payload != nil && isLive(*c.payload, now, c.maxSeenNow) {
 		return fromCert(*c.payload, now, c.maxSeenNow), nil
 	}
-	// No instance row: nothing was ever licensed here, so no org cert can be stored.
-	if tenantID == "" || c.status.InstanceID == "" {
+	if tenantID == "" {
 		return nil, nil
 	}
 	org, err := s.orgCertOf(ctx, tenantID, c.status.InstanceID)
