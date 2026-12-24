@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -122,11 +123,26 @@ func newestList(t *testing.T) {
 	noBundled := harness.BundledList(t, nil)
 	s = server(t, dir, noBundled, hub.URL)
 	p.assertCost(t, s, 1, "3")
-	harness.Eventually(t, refreshWait, func() (bool, bool) { return true, len(hub.Calls()) > 1 })
+	// the 304 has been dealt with once the copy is written again: it renews the time of the last successful check
+	awaitRewritten(t, dir)
 	p.assertCost(t, s, 1, "3")
 	s.Stop()
 	harness.Equal(t, "If-None-Match of the calls", hub.Calls(), []string{"", etag})
+
+	s = server(t, dir, noBundled, hub.URL)
+	p.assertCost(t, s, 1, "3")
+	s.Stop()
+	harness.Equal(t, "no call after the 304", hub.Calls(), []string{"", etag})
 	p.assertCost(t, server(t, dir, noBundled, closedHub(t)), 1, "3")
+}
+
+// awaitRewritten waits until the downloaded copy, dated in the past by ageCopy, has been written again.
+func awaitRewritten(t *testing.T, dir string) {
+	t.Helper()
+	harness.Eventually(t, refreshWait, func() (bool, bool) {
+		info, err := os.Stat(filepath.Join(dir, copyPath))
+		return true, err == nil && time.Since(info.ModTime()) < 24*time.Hour
+	})
 }
 
 // ageCopy moves every time of the downloaded copy by into the past. Nothing else can make a copy old: the period is in
