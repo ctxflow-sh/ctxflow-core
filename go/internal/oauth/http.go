@@ -59,8 +59,9 @@ func Register(a *api.API, svc *Service, sessions Sessions, log *slog.Logger) {
 		raw(http.MethodGet, p, rt.document(AuthServerMetadata(svc.id, svc.cfg)))
 	}
 	for _, p := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/api/v1/mcp"} {
-		raw(http.MethodGet, p, rt.document(ProtectedResourceMetadata(svc.id)))
+		raw(http.MethodGet, p, rt.document(ProtectedResourceMetadata(svc.id, svc.id.surface(true))))
 	}
+	raw(http.MethodGet, "/.well-known/oauth-protected-resource/api/v1", rt.document(ProtectedResourceMetadata(svc.id, svc.id.surface(false))))
 }
 
 // fail answers an error of the OAuth wire: the RFC 6749 body, or `{message}` for a refusal with no error code.
@@ -277,7 +278,7 @@ type organizationDTO struct {
 type consentClientDTO struct {
 	ClientID              string            `json:"clientId"`
 	Name                  string            `json:"name"`
-	Origin                string            `json:"origin" enum:"cimd,cli,dcr"`
+	Origin                string            `json:"origin" enum:"cimd,cli,dcr,builtin"`
 	Host                  *string           `json:"host" nullable:"true"`
 	RedirectsBound        bool              `json:"redirectsBound"`
 	RedirectURIRegistered bool              `json:"redirectUriRegistered"`
@@ -287,7 +288,7 @@ type consentClientDTO struct {
 type connectedAppDTO struct {
 	ID               string  `json:"id" minLength:"1"`
 	ClientName       string  `json:"clientName"`
-	Origin           string  `json:"origin" enum:"cimd,cli,dcr"`
+	Origin           string  `json:"origin" enum:"cimd,cli,dcr,builtin"`
 	Host             *string `json:"host" nullable:"true"`
 	RedirectsBound   bool    `json:"redirectsBound"`
 	OrganizationID   *string `json:"organizationId" nullable:"true" minLength:"1"`

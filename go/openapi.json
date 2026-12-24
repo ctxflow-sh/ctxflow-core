@@ -1061,6 +1061,63 @@
         ],
         "type": "object"
       },
+      "AnalyticsCallDayBody": {
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "type": "string"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsLatency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsTokens"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "day",
+          "calls",
+          "latency",
+          "tokens"
+        ],
+        "type": "object"
+      },
+      "AnalyticsCallTotalBody": {
+        "properties": {
+          "calls": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
+          },
+          "latency": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatency"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyTokens"
+          }
+        },
+        "required": [
+          "calls",
+          "latency",
+          "tokens"
+        ],
+        "type": "object"
+      },
       "AnalyticsCatalogChunk": {
         "properties": {
           "filteredMostlyBy": {
@@ -4074,6 +4131,131 @@
         ],
         "type": "object"
       },
+      "AnalyticsFigureBodyLatency": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatencyAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatencyPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatencyUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyLatencyAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsLatency"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyLatencyPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsLatency"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyLatencyUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
       "AnalyticsFigureBodyListIDStabilityRowBody": {
         "oneOf": [
           {
@@ -4920,6 +5102,131 @@
         "type": "object"
       },
       "AnalyticsFigureBodySelectionStepListUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyTokens": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyTokensAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyTokensPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyTokensUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyTokensAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsTokens"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyTokensPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsTokens"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyTokensUnavailable": {
         "properties": {
           "docsPath": {
             "anyOf": [
@@ -5830,6 +6137,48 @@
         ],
         "type": "object"
       },
+      "AnalyticsLatency": {
+        "properties": {
+          "avgMs": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxMs": {
+            "format": "double",
+            "type": "number"
+          },
+          "measured": {
+            "description": "Units with a duration.",
+            "type": "integer"
+          },
+          "minMs": {
+            "format": "double",
+            "type": "number"
+          },
+          "of": {
+            "description": "Units counted.",
+            "type": "integer"
+          },
+          "p95Ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "p99Ms": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "measured",
+          "of",
+          "minMs",
+          "avgMs",
+          "maxMs",
+          "p95Ms",
+          "p99Ms"
+        ],
+        "type": "object"
+      },
       "AnalyticsLatestSourceBody": {
         "properties": {
           "deleted": {
@@ -6014,6 +6363,95 @@
         "required": [
           "from",
           "to"
+        ],
+        "type": "object"
+      },
+      "AnalyticsModelCallMetricsBody": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsCallDayBody"
+            },
+            "type": "array"
+          },
+          "models": {
+            "description": "Most calls first, then provider, then model; at most 50.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsModelLoadBody"
+            },
+            "type": "array"
+          },
+          "moreModels": {
+            "description": "Models past the ones listed; the totals include them.",
+            "type": "integer"
+          },
+          "total": {
+            "$ref": "#/components/schemas/AnalyticsCallTotalBody"
+          },
+          "window": {
+            "$ref": "#/components/schemas/AnalyticsAppliedWindow"
+          }
+        },
+        "required": [
+          "window",
+          "total",
+          "days",
+          "models",
+          "moreModels"
+        ],
+        "type": "object"
+      },
+      "AnalyticsModelLoadBody": {
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsCallDayBody"
+            },
+            "type": "array"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsLatency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsTokens"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "calls",
+          "latency",
+          "tokens",
+          "days"
         ],
         "type": "object"
       },
@@ -9018,6 +9456,39 @@
         ],
         "type": "object"
       },
+      "AnalyticsTokens": {
+        "properties": {
+          "in": {
+            "description": "Null when no call reports input tokens.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "measured": {
+            "description": "Calls that report token usage.",
+            "type": "integer"
+          },
+          "of": {
+            "description": "Calls counted.",
+            "type": "integer"
+          },
+          "out": {
+            "description": "Null when no call reports output tokens.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "measured",
+          "of",
+          "in",
+          "out"
+        ],
+        "type": "object"
+      },
       "AnalyticsToolActionsBody": {
         "properties": {
           "calls": {
@@ -9398,6 +9869,33 @@
         ],
         "type": "object"
       },
+      "AnalyticsTurnDayBody": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "type": "string"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsLatency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "turns": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "turns",
+          "latency"
+        ],
+        "type": "object"
+      },
       "AnalyticsTurnDetailBody": {
         "properties": {
           "agent": {
@@ -9616,6 +10114,28 @@
         ],
         "type": "object"
       },
+      "AnalyticsTurnMetricsBody": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsTurnDayBody"
+            },
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/AnalyticsTurnTotalBody"
+          },
+          "window": {
+            "$ref": "#/components/schemas/AnalyticsAppliedWindow"
+          }
+        },
+        "required": [
+          "window",
+          "total",
+          "days"
+        ],
+        "type": "object"
+      },
       "AnalyticsTurnNode": {
         "properties": {
           "conversationRef": {
@@ -9813,6 +10333,21 @@
           "thinking",
           "toolCalls",
           "toolCallsTruncated"
+        ],
+        "type": "object"
+      },
+      "AnalyticsTurnTotalBody": {
+        "properties": {
+          "latency": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatency"
+          },
+          "turns": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turns",
+          "latency"
         ],
         "type": "object"
       },
@@ -10830,6 +11365,160 @@
           "expiresAt",
           "lastUsedAt",
           "revokedAt"
+        ],
+        "type": "object"
+      },
+      "CredentialsCurrent": {
+        "properties": {
+          "credential": {
+            "$ref": "#/components/schemas/CredentialsCurrentCredential",
+            "description": "The credential of the request."
+          },
+          "organization": {
+            "$ref": "#/components/schemas/CredentialsCurrentOrganization",
+            "description": "The organization where the credential is valid."
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CredentialsCurrentProject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The only project the credential may use. Null unless the key is limited to one project."
+          },
+          "role": {
+            "description": "The role of the credential in the organization.",
+            "enum": [
+              "owner",
+              "admin",
+              "member",
+              "viewer"
+            ],
+            "type": "string"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CredentialsCurrentUser"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The user the credential stands for. Null for a service key."
+          }
+        },
+        "required": [
+          "credential",
+          "user",
+          "organization",
+          "role",
+          "project"
+        ],
+        "type": "object"
+      },
+      "CredentialsCurrentCredential": {
+        "properties": {
+          "expiresAt": {
+            "description": "When the key expires; for oauth, when the access token of this request expires. Null for a session and for a key that never expires.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The id of the service key or personal token; for oauth, the client id. Null for a session.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name of the key, or of the OAuth client. Null for a session, and for a key with no name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "description": "What proved the request: a service key, a personal token, an OAuth access token or the session of the browser.",
+            "enum": [
+              "service_key",
+              "personal_token",
+              "oauth",
+              "session"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "CredentialsCurrentOrganization": {
+        "properties": {
+          "id": {
+            "description": "The id of the organization.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of the organization.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CredentialsCurrentProject": {
+        "properties": {
+          "id": {
+            "description": "The id of the project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of the project.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CredentialsCurrentUser": {
+        "properties": {
+          "email": {
+            "description": "The email of the user.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The id of the user.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of the user.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email"
         ],
         "type": "object"
       },
@@ -15263,7 +15952,8 @@
             "enum": [
               "cimd",
               "cli",
-              "dcr"
+              "dcr",
+              "builtin"
             ],
             "type": "string"
           },
@@ -15308,7 +15998,8 @@
             "enum": [
               "cimd",
               "cli",
-              "dcr"
+              "dcr",
+              "builtin"
             ],
             "type": "string"
           },
@@ -17841,6 +18532,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "What deleting the signed-in account removes and what blocks it",
@@ -17849,7 +18591,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -17889,6 +18634,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Apps the caller approved, newest first",
@@ -17897,7 +18693,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -17963,6 +18762,23 @@
             },
             "description": "401"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -17979,6 +18795,40 @@
               }
             },
             "description": "404"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Revokes an app the caller approved",
@@ -17987,8 +18837,11 @@
         ],
         "x-audience": "internal",
         "x-errors": [
+          "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -18029,6 +18882,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Personal access tokens of the caller, newest first",
@@ -18037,7 +18941,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -18251,6 +19158,23 @@
             },
             "description": "401"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -18267,6 +19191,40 @@
               }
             },
             "description": "404"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Revokes a personal access token of the caller",
@@ -18275,8 +19233,11 @@
         ],
         "x-audience": "internal",
         "x-errors": [
+          "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -21127,6 +22088,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Whether the signed-in user can change a password",
@@ -21135,7 +22147,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -22631,6 +23646,40 @@
               }
             },
             "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "What the active organization may use",
@@ -22641,7 +23690,9 @@
         "x-errors": [
           "FORBIDDEN",
           "NO_ACTIVE_ORGANIZATION",
-          "UNAUTHORIZED"
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session-tenant",
         "x-status": "done"
@@ -29290,6 +30341,384 @@
         "x-status": "done"
       }
     },
+    "/environments/{environmentId}/metrics/model-calls": {
+      "get": {
+        "description": "The model calls, their latency and their tokens per UTC day, per provider and model and over the whole range, from `from` (inclusive) to `to` (exclusive). A call that wraps another call that reports tokens is counted once. Without `from` and `to` the window is the last 24 hours.",
+        "operationId": "getModelCallMetrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsModelCallMetricsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Model calls of an environment",
+        "tags": [
+          "Environments"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/metrics/turns": {
+      "get": {
+        "description": "The turns and their latency per UTC day of their start and over the whole range, from `from` (inclusive) to `to` (exclusive). The turns are the ones the health of the environment counts over the same range. Without `from` and `to` the window is the last 24 hours.",
+        "operationId": "getTurnMetrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsTurnMetricsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Turns of an environment",
+        "tags": [
+          "Environments"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
     "/environments/{environmentId}/omissions": {
       "get": {
         "description": "Newest first (keyset on time, turn, kind, subject), filtered by `kind`, `from` (inclusive), `to` (exclusive) and `agent`. Kinds whose signals are missing are listed in `unavailable` and give no rows. Without `from` and `to` the window is the last 24 hours.",
@@ -33115,6 +34544,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "License status of the instance",
@@ -33123,7 +34603,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -33242,6 +34725,23 @@
             },
             "description": "410"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -33258,6 +34758,23 @@
               }
             },
             "description": "502"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Activate the instance with a license key or an activation token",
@@ -33271,7 +34788,9 @@
           "LICENSE_CONFLICT",
           "LICENSE_REJECTED",
           "LICENSE_SERVER_UNREACHABLE",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "instance-admin",
@@ -33391,6 +34910,23 @@
             },
             "description": "410"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -33407,6 +34943,23 @@
               }
             },
             "description": "502"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Store a pasted cert",
@@ -33420,7 +34973,9 @@
           "LICENSE_CONFLICT",
           "LICENSE_REJECTED",
           "LICENSE_SERVER_UNREACHABLE",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "instance-admin",
@@ -33736,6 +35291,23 @@
             },
             "description": "410"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -33752,6 +35324,23 @@
               }
             },
             "description": "502"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Renew the cert now",
@@ -33765,7 +35354,9 @@
           "LICENSE_CONFLICT",
           "LICENSE_REJECTED",
           "LICENSE_SERVER_UNREACHABLE",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "instance-admin",
@@ -33895,6 +35486,23 @@
             },
             "description": "403"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -33911,6 +35519,23 @@
               }
             },
             "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Notifications of the signed-in user",
@@ -33920,8 +35545,10 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
+          "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session-tenant",
@@ -33977,6 +35604,23 @@
             },
             "description": "403"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -33993,6 +35637,23 @@
               }
             },
             "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Mark every notification read",
@@ -34002,8 +35663,10 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
+          "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
-          "UNAUTHORIZED"
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session-tenant",
         "x-status": "done"
@@ -34058,6 +35721,23 @@
             },
             "description": "403"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -34074,6 +35754,23 @@
               }
             },
             "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Unread counts and the banner",
@@ -34083,8 +35780,10 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
+          "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
-          "UNAUTHORIZED"
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session-tenant",
         "x-status": "done"
@@ -34187,6 +35886,9 @@
                       "$ref": "#/components/schemas/ConflictError"
                     },
                     {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/UndefinedError"
                     }
                   ]
@@ -34211,6 +35913,23 @@
               }
             },
             "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Delete a notification",
@@ -34222,8 +35941,10 @@
           "CONFLICT",
           "FORBIDDEN",
           "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session-tenant",
@@ -34342,6 +36063,9 @@
                       "$ref": "#/components/schemas/ConflictError"
                     },
                     {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/UndefinedError"
                     }
                   ]
@@ -34366,6 +36090,23 @@
               }
             },
             "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Mark a notification",
@@ -34377,8 +36118,10 @@
           "CONFLICT",
           "FORBIDDEN",
           "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session-tenant",
@@ -34457,6 +36200,23 @@
             },
             "description": "401"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -34473,6 +36233,40 @@
               }
             },
             "description": "404"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "The client of an authorization request, for the consent page",
@@ -34481,8 +36275,11 @@
         ],
         "x-audience": "internal",
         "x-errors": [
+          "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -34785,6 +36582,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Deleted organizations that can still be restored",
@@ -34793,7 +36641,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -35018,6 +36869,40 @@
               }
             },
             "description": "404"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "What \"Delete now\" removes for an organization pending deletion",
@@ -35028,7 +36913,9 @@
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -35144,6 +37031,40 @@
               }
             },
             "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Delete an organization pending deletion now",
@@ -35155,7 +37076,9 @@
           "CONFLICT",
           "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -35271,6 +37194,40 @@
               }
             },
             "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Undo the delete of an organization inside its grace period",
@@ -35282,7 +37239,9 @@
           "CONFLICT",
           "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -49780,6 +51739,40 @@
               }
             },
             "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Chains still waiting to be rebuilt after an upgrade",
@@ -49789,7 +51782,9 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
-          "UNAUTHORIZED"
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "instance-admin",
         "x-status": "done"
@@ -50029,6 +52024,40 @@
               }
             },
             "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Create a password reset link for a user",
@@ -50040,10 +52069,154 @@
           "CREDENTIAL_ACCOUNT_NOT_FOUND",
           "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "instance-admin",
+        "x-status": "done"
+      }
+    },
+    "/whoami": {
+      "get": {
+        "description": "The credential, the user it stands for, its organization and role, and the project it is limited to. Never includes the secret or its hash. An ingest key is not accepted here: use GET /v1/whoami.",
+        "operationId": "getCurrentCredential",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialsCurrent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Who the credential of the request is",
+        "tags": [
+          "Credentials"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "project": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
         "x-status": "done"
       }
     }

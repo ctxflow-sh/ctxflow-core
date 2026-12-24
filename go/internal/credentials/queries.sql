@@ -38,3 +38,21 @@ SELECT id FROM project WHERE tenant_id = @tenant_id AND id = @id;
 -- name: DeleteOwnedKey :exec
 -- Deletes a credential of a reference (the compensation of a failed creation); no error when it is gone.
 DELETE FROM apikey WHERE config_id = @config_id AND reference_id = @reference_id AND id = @id;
+
+-- name: FindOrganizationName :one
+SELECT name FROM organization WHERE id = @id;
+
+-- name: FindUser :one
+SELECT id, name, email FROM "user" WHERE id = @id;
+
+-- name: FindOwnedKey :one
+-- The name and expiry of one credential of a kind and a reference; never the hash.
+SELECT name, expires_at FROM apikey WHERE config_id = @config_id AND reference_id = @reference_id AND id = @id;
+
+-- name: FindOAuthClientName :one
+-- The name of an OAuth client by its public id.
+SELECT name FROM oauth_client WHERE client_id = @client_id;
+
+-- name: FindProjectName :one
+-- The name of a project of the tenant (the row-level security policy of the transaction applies too).
+SELECT name FROM project WHERE tenant_id = @tenant_id AND id = @id;

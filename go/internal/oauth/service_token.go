@@ -145,6 +145,8 @@ type storedCode struct {
 	ReferenceID string `json:"referenceId"`
 	AuthTime    int64  `json:"authTime"`
 	Resource    any    `json:"resource"`
+	// ConsentID is the consent the code was issued under.
+	ConsentID string `json:"consentId"`
 }
 
 func resourceList(v any) []string {
@@ -296,7 +298,7 @@ func (s *Service) codeGrant(ctx context.Context, in TokenRequest) (map[string]an
 	sid, ref := v.SessionID, v.ReferenceID
 	return s.issue(ctx, issueParams{
 		client: client, userID: v.UserID, scopes: scopes, resources: resources, sessionID: &sid, referenceID: &ref,
-		codeID: &codeID, authTime: time.UnixMilli(v.AuthTime),
+		codeID: &codeID, authTime: time.UnixMilli(v.AuthTime), consentID: v.ConsentID,
 	})
 }
 
@@ -310,20 +312,46 @@ type issueParams struct {
 	codeID      *string
 	authTime    time.Time
 	old         *FindRefreshRow
+	// consentID is the consent the grant was made under; empty when it names none (then any live one of the same
+	// user, client and organization).
+	consentID string
 }
 
-// issueRefresh stores a new refresh token and, on a refresh, rotates the old row in the same transaction.
-func (s *Service) issueRefresh(ctx context.Context, p issueParams, now time.Time) (string, error) {
-	raw, err := randx.String(32, randx.Letters)
-	if err != nil {
-		return "", err
+var errNoConsent = refuse("invalid_grant", "the grant was revoked or never approved")
+
+// requireGrantTx locks the consent behind a grant and returns its id. It is invalid_grant when that consent is gone or
+// does not cover the access scope of the resources.
+func (s *Service) requireGrantTx(ctx context.Context, tx db.Unscoped, p issueParams) (string, error) {
+	var organization string
+	if p.referenceID != nil {
+		organization = *p.referenceID
 	}
+	consent, err := lockLiveConsentTx(ctx, tx, p.userID, p.client.ClientID, organization)
+	if errors.Is(err, errGone) || (err == nil && !stands(consent, p.consentID, s.id.accessScope(p.resources))) {
+		return "", errNoConsent
+	}
+	return consent.ID, err
+}
+
+// storeGrant requires the consent of the grant and, when refresh is set, stores a new refresh token and rotates the
+// old row, all in one transaction: a revocation either comes first and nothing is stored, or waits and deletes what was
+// stored. It returns the refresh token ("" without one) and the id of the consent.
+func (s *Service) storeGrant(ctx context.Context, p issueParams, refresh bool, now time.Time) (raw, consentID string, err error) {
 	id, err := randx.String(32, randx.Alphanumeric)
 	if err != nil {
-		return "", err
+		return "", "", err
+	}
+	if refresh {
+		if raw, err = randx.String(32, randx.Letters); err != nil {
+			return "", "", err
+		}
 	}
 	authTime := p.authTime
 	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		var err error
+		if consentID, err = s.requireGrantTx(ctx, tx, p); err != nil || !refresh {
+			return err
+		}
 		if p.old != nil {
 			ok, err := rotateRefreshTx(ctx, tx, p.old.ID, now, now.Add(ReuseInterval))
 			if err != nil {
@@ -339,7 +367,7 @@ func (s *Service) issueRefresh(ctx context.Context, p issueParams, now time.Time
 			AuthTime: &authTime, Now: now, ExpiresAt: now.Add(RefreshTokenTTL),
 		})
 	})
-	return raw, err
+	return raw, consentID, err
 }
 
 // accessClaims are the claims of an access token (RFC 9068), with the organization of the grant.
@@ -350,7 +378,7 @@ func (s *Service) accessClaims(p issueParams, iat, exp int64) (map[string]any, e
 	}
 	claims := map[string]any{
 		"sub": p.userID, "client_id": p.client.ClientID, "azp": p.client.ClientID, "scope": strings.Join(p.scopes, " "),
-		"iss": s.id.Issuer, "iat": iat, "exp": exp, "jti": jti, "aud": p.resources[0],
+		"iss": s.id.Issuer, "iat": iat, "exp": exp, "jti": jti, "aud": p.resources[0], "consent_id": p.consentID,
 	}
 	if len(p.resources) > 1 {
 		claims["aud"] = p.resources
@@ -373,14 +401,12 @@ func (s *Service) issue(ctx context.Context, p issueParams) (map[string]any, err
 	now := s.now()
 	iat := now.Unix()
 	exp := iat + int64(AccessTokenTTL.Seconds())
-	var refresh string
 	offline := slices.Contains(p.scopes, ScopeOffline) || (p.old != nil && slices.Contains(p.old.Scopes, ScopeOffline))
-	if offline && clientGrants(p.client.GrantTypes, "refresh_token") {
-		var err error
-		if refresh, err = s.issueRefresh(ctx, p, now); err != nil {
-			return nil, err
-		}
+	refresh, consentID, err := s.storeGrant(ctx, p, offline && clientGrants(p.client.GrantTypes, "refresh_token"), now)
+	if err != nil {
+		return nil, err
 	}
+	p.consentID = consentID
 	claims, err := s.accessClaims(p, iat, exp)
 	if err != nil {
 		return nil, err
@@ -487,10 +513,17 @@ func refreshScopes(old FindRefreshRow, client *GetClientRow, asked string) ([]st
 	return scopes, nil
 }
 
-// reused answers a refresh token that was already revoked: inside the window a retry gets the stored response;
-// otherwise the grant is refused and, past the window, every refresh token of the client and user ends.
+// reused answers a refresh token that was already revoked: inside the window a retry gets the stored response, while
+// the consent of the grant stands; otherwise the grant is refused and, past the window, every refresh token of the client and user ends.
 func (s *Service) reused(ctx context.Context, old FindRefreshRow, scopes, resources []string) (map[string]any, error) {
 	if body, ok := s.replay(old, scopes, resources); ok {
+		grant := issueParams{client: &GetClientRow{ClientID: old.ClientID}, userID: old.UserID, referenceID: old.ReferenceID, resources: resources}
+		if err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+			_, err := s.requireGrantTx(ctx, tx, grant)
+			return err
+		}); err != nil {
+			return nil, err
+		}
 		return body, nil
 	}
 	if old.RotationReplayExpiresAt == nil || old.RotationReplayExpiresAt.Before(s.now()) {
