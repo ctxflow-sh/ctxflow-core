@@ -629,6 +629,14 @@ export const zAnalyticsFigureBodyLastRunsUnavailable = z.object({
     value: z.null()
 });
 
+export const zAnalyticsFigureBodyLatencyUnavailable = z.object({
+    docsPath: z.string().nullable(),
+    reason: z.string(),
+    status: z.literal('unavailable'),
+    unlockedBy: z.string().nullable(),
+    value: z.null()
+});
+
 export const zAnalyticsFigureBodyListIdStabilityRowBodyUnavailable = z.object({
     docsPath: z.string().nullable(),
     reason: z.string(),
@@ -678,6 +686,14 @@ export const zAnalyticsFigureBodyRunDurationUnavailable = z.object({
 });
 
 export const zAnalyticsFigureBodySelectionStepListUnavailable = z.object({
+    docsPath: z.string().nullable(),
+    reason: z.string(),
+    status: z.literal('unavailable'),
+    unlockedBy: z.string().nullable(),
+    value: z.null()
+});
+
+export const zAnalyticsFigureBodyTokensUnavailable = z.object({
     docsPath: z.string().nullable(),
     reason: z.string(),
     status: z.literal('unavailable'),
@@ -832,6 +848,38 @@ export const zAnalyticsLastReceivedBody = z.object({
     agent: z.string().nullable(),
     ingestion: z.string().nullable()
 });
+
+export const zAnalyticsLatency = z.object({
+    avgMs: z.number(),
+    maxMs: z.number(),
+    measured: z.int(),
+    minMs: z.number(),
+    of: z.int(),
+    p95Ms: z.number(),
+    p99Ms: z.number()
+});
+
+export const zAnalyticsFigureBodyLatencyAvailable = z.object({
+    docsPath: z.null(),
+    reason: z.null(),
+    status: z.literal('available'),
+    unlockedBy: z.null(),
+    value: zAnalyticsLatency
+});
+
+export const zAnalyticsFigureBodyLatencyPartial = z.object({
+    docsPath: z.string().nullable(),
+    reason: z.string(),
+    status: z.literal('partial'),
+    unlockedBy: z.string().nullable(),
+    value: zAnalyticsLatency
+});
+
+export const zAnalyticsFigureBodyLatency = z.union([
+    zAnalyticsFigureBodyLatencyAvailable,
+    zAnalyticsFigureBodyLatencyPartial,
+    zAnalyticsFigureBodyLatencyUnavailable
+]);
 
 export const zAnalyticsMetricsRangeBody = z.object({
     from: z.string(),
@@ -1725,6 +1773,65 @@ export const zAnalyticsItemText = z.object({
     rank: z.int()
 });
 
+export const zAnalyticsTokens = z.object({
+    in: z.int().nullable(),
+    measured: z.int(),
+    of: z.int(),
+    out: z.int().nullable()
+});
+
+export const zAnalyticsCallDayBody = z.object({
+    calls: z.int(),
+    day: z.iso.date(),
+    latency: zAnalyticsLatency.nullable(),
+    tokens: zAnalyticsTokens.nullable()
+});
+
+export const zAnalyticsFigureBodyTokensAvailable = z.object({
+    docsPath: z.null(),
+    reason: z.null(),
+    status: z.literal('available'),
+    unlockedBy: z.null(),
+    value: zAnalyticsTokens
+});
+
+export const zAnalyticsFigureBodyTokensPartial = z.object({
+    docsPath: z.string().nullable(),
+    reason: z.string(),
+    status: z.literal('partial'),
+    unlockedBy: z.string().nullable(),
+    value: zAnalyticsTokens
+});
+
+export const zAnalyticsFigureBodyTokens = z.union([
+    zAnalyticsFigureBodyTokensAvailable,
+    zAnalyticsFigureBodyTokensPartial,
+    zAnalyticsFigureBodyTokensUnavailable
+]);
+
+export const zAnalyticsCallTotalBody = z.object({
+    calls: zAnalyticsFigureBodyInt,
+    latency: zAnalyticsFigureBodyLatency,
+    tokens: zAnalyticsFigureBodyTokens
+});
+
+export const zAnalyticsModelLoadBody = z.object({
+    calls: z.int(),
+    days: z.array(zAnalyticsCallDayBody),
+    latency: zAnalyticsLatency.nullable(),
+    model: z.string().nullable(),
+    provider: z.string().nullable(),
+    tokens: zAnalyticsTokens.nullable()
+});
+
+export const zAnalyticsModelCallMetricsBody = z.object({
+    days: z.array(zAnalyticsCallDayBody),
+    models: z.array(zAnalyticsModelLoadBody),
+    moreModels: z.int(),
+    total: zAnalyticsCallTotalBody,
+    window: zAnalyticsAppliedWindow
+});
+
 export const zAnalyticsToolActionsBody = z.object({
     calls: z.int(),
     failures: z.int(),
@@ -1796,6 +1903,12 @@ export const zAnalyticsToolTargetsPageBody = z.object({
     window: zAnalyticsAppliedWindow
 });
 
+export const zAnalyticsTurnDayBody = z.object({
+    day: z.iso.date(),
+    latency: zAnalyticsLatency.nullable(),
+    turns: z.int()
+});
+
 export const zAnalyticsTurnNode = z.object({
     conversationRef: z.string().nullable(),
     conversationStartedAt: z.string().nullable(),
@@ -1852,6 +1965,17 @@ export const zAnalyticsTurnText = z.object({
     thinking: zAnalyticsTextValue,
     toolCalls: z.array(zAnalyticsToolCallText),
     toolCallsTruncated: z.boolean()
+});
+
+export const zAnalyticsTurnTotalBody = z.object({
+    latency: zAnalyticsFigureBodyLatency,
+    turns: z.int()
+});
+
+export const zAnalyticsTurnMetricsBody = z.object({
+    days: z.array(zAnalyticsTurnDayBody),
+    total: zAnalyticsTurnTotalBody,
+    window: zAnalyticsAppliedWindow
 });
 
 export const zAnalyticsTurnsDay = z.object({
@@ -5187,6 +5311,28 @@ export const zGetEnvironmentMetricsQuery = z.object({
 });
 
 export const zGetEnvironmentMetricsResponse = zAnalyticsEnvironmentMetricsBody;
+
+export const zGetModelCallMetricsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetModelCallMetricsQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zGetModelCallMetricsResponse = zAnalyticsModelCallMetricsBody;
+
+export const zGetTurnMetricsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetTurnMetricsQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zGetTurnMetricsResponse = zAnalyticsTurnMetricsBody;
 
 export const zListOmissionsPath = z.object({
     environmentId: z.string().min(1)
