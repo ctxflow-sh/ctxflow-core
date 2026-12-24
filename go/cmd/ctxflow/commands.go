@@ -14,17 +14,19 @@ import (
 // command is a command of the server or the operator.
 type command struct {
 	name string
+	// subcommand is the word that must follow the name, empty when there is none.
+	subcommand string
 	// arguments and summary are its line in the help.
 	arguments, summary string
-	// ownHelp is what takes --help to print its options, empty when nothing does.
-	ownHelp string
-	// accepts reports whether the command takes args, nil when it checks them itself.
-	accepts func(args []string) bool
+	// ownHelp is set when the command prints its options with --help.
+	ownHelp bool
+	// noArguments is set when the command takes none; the others check theirs.
+	noArguments bool
 	// logsToStderr is set when the standard output carries a document.
 	logsToStderr bool
 	// requestLimits is set when the request limits of the database apply; a command that runs once is not bound by them.
 	requestLimits bool
-	// run gets the arguments after the name. It returns the exit status, or an error that is still to be logged.
+	// run gets the arguments after the name and the subcommand. It returns the exit status, or an error that is still to be logged.
 	run func(ctx context.Context, logger *slog.Logger, args []string) (int, error)
 }
 
@@ -32,8 +34,7 @@ type command struct {
 // the API commands cannot take come from it. Any other argument list is for the client of the API.
 var serverCommands = []command{
 	{
-		name: "serve", summary: "start the server", requestLimits: true,
-		accepts: func(args []string) bool { return len(args) == 0 },
+		name: "serve", summary: "start the server", requestLimits: true, noArguments: true,
 		run: func(ctx context.Context, logger *slog.Logger, _ []string) (int, error) {
 			return 0, serve(ctx, logger)
 		},
@@ -57,31 +58,44 @@ var serverCommands = []command{
 		},
 	},
 	{
-		name: "span", arguments: "rebuild [options]", summary: "project the ledger into span again", ownHelp: "span rebuild",
-		accepts: func(args []string) bool { return len(args) > 0 && args[0] == "rebuild" },
-		run: func(ctx context.Context, logger *slog.Logger, args []string) (int, error) {
-			return operator(runSpanRebuild)(ctx, logger, args[1:])
-		},
+		name: "span", subcommand: "rebuild", arguments: "[options]", summary: "project the ledger into span again", ownHelp: true,
+		run: operator(runSpanRebuild),
 	},
 	{
-		name: "oauth-client", arguments: "add|list|disable|remove ...", summary: "manage the OAuth clients", ownHelp: "oauth-client",
+		name: "oauth-client", arguments: "add|list|disable|remove ...", summary: "manage the OAuth clients", ownHelp: true,
 		run: operator(runOAuthClient),
 	},
 	{
-		name: "setup", arguments: "[options]", ownHelp: "setup",
+		name: "setup", arguments: "[options]", ownHelp: true,
 		summary: "first admin, organization, project, keys and sample data, no browser",
 		run:     operator(runSetupCommand),
 	},
 	{
-		name: "reset-password", arguments: "--email <email> [--json]", ownHelp: "reset-password",
+		name: "reset-password", arguments: "--email <email> [--json]", ownHelp: true,
 		summary: "print a single-use password reset link for a user, no mail",
 		run:     operator(runResetPassword),
 	},
 	{
-		name: "bootstrap-roles", ownHelp: "bootstrap-roles",
+		name: "bootstrap-roles", ownHelp: true,
 		summary: "create the database roles (admin connection, run it once per database)",
 		run:     operator(runBootstrapRoles),
 	},
+}
+
+// title is the command as it is typed, without its arguments.
+func (c command) title() string {
+	return strings.TrimSpace(c.name + " " + c.subcommand)
+}
+
+// parse takes the arguments after the name and returns those for run, false when the command does not take them.
+func (c command) parse(args []string) ([]string, bool) {
+	if c.subcommand != "" {
+		if len(args) == 0 || args[0] != c.subcommand {
+			return nil, false
+		}
+		args = args[1:]
+	}
+	return args, !c.noArguments || len(args) == 0
 }
 
 // operator adapts a command that prints its own errors and returns its exit status.
@@ -118,9 +132,9 @@ func usage() string {
 	text.WriteString("usage: ctxflow <command> [options]\n\n")
 	var withHelp []string
 	for _, c := range serverCommands {
-		line(strings.TrimSpace(c.name+" "+c.arguments), c.summary)
-		if c.ownHelp != "" {
-			withHelp = append(withHelp, c.ownHelp)
+		line(strings.TrimSpace(c.title()+" "+c.arguments), c.summary)
+		if c.ownHelp {
+			withHelp = append(withHelp, c.title())
 		}
 	}
 	line("help", "print this text and the API commands")

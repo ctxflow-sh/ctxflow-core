@@ -135,13 +135,13 @@ func run(args []string) int {
 	if !ok {
 		return runClient(args)
 	}
-	args = args[1:]
 	logOut := os.Stdout
 	if cmd.logsToStderr {
 		logOut = os.Stderr
 	}
 	logger := logging.New(logOut, os.Stderr, slog.LevelInfo)
-	if cmd.accepts != nil && !cmd.accepts(args) {
+	args, ok = cmd.parse(args[1:])
+	if !ok {
 		fmt.Fprintln(os.Stderr, usage())
 		return 2
 	}
