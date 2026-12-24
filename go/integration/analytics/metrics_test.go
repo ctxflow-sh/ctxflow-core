@@ -168,10 +168,9 @@ func (m metricsSuite) turns(t *testing.T, a dataAccount, window string) turnMetr
 	return got
 }
 
-// calls reads the model calls over the whole range.
-func (m metricsSuite) calls(t *testing.T, a dataAccount) callMetrics {
+func (m metricsSuite) calls(t *testing.T, a dataAccount, window string) callMetrics {
 	t.Helper()
-	got := harness.OK[callMetrics](t, harness.Get(t, m.s, a.cred, a.tenant.API()+"/metrics/model-calls?"+harness.Window))
+	got := harness.OK[callMetrics](t, harness.Get(t, m.s, a.cred, a.tenant.API()+"/metrics/model-calls?"+window))
 	got.Total.Latency.Value = round3(got.Total.Latency.Value)
 	roundCallDays(got.Days)
 	for i := range got.Models {
@@ -233,7 +232,8 @@ const (
 	endField   = "endTimeUnixNano"
 )
 
-// knownDrafts are first versions of a turn and a model call, with figures that the later versions replace (rule 7).
+// knownDrafts are first versions of a turn and a model call, with figures that the later versions replace: a span received several
+// times counts once, with its latest version.
 func knownDrafts() []harness.OTLPSpan {
 	return []harness.OTLPSpan{
 		agentTurnAt(1, metricDay1, 0, 50000),
@@ -305,12 +305,24 @@ func (m metricsSuite) knownAccount(t *testing.T) dataAccount {
 	return m.account(t, "metrics-known", knownDrafts(), append(knownTurns(), knownCalls()...))
 }
 
+// receivedOnOneDay seeds an account and returns it with the UTC date on which all its data was received, the day of the
+// units with no start time. When midnight passes while the data is sent, it starts again with a fresh account.
+func receivedOnOneDay(seed func() dataAccount) (dataAccount, string) {
+	for {
+		before := time.Now().UTC().Format(time.DateOnly)
+		a := seed()
+		if time.Now().UTC().Format(time.DateOnly) == before {
+			return a, before
+		}
+	}
+}
+
 func (m metricsSuite) turnFigures(t *testing.T, a dataAccount, today string) {
 	got := m.turns(t, a, harness.Window)
 	assertFullWindow(t, got.Window)
 	harness.Equal(t, "total turns", got.Total.Turns, 9)
-	harness.Equal(t, "health turns (rule 1)", m.healthTurns(t, a, harness.Window), 9)
-	// Six measured: 1, 2, 3, 4, 7 and 10 s. The percentiles are over all of them, not over the daily ones (rule 10).
+	harness.Equal(t, "health turns are the same", m.healthTurns(t, a, harness.Window), 9)
+	// Six measured: 1, 2, 3, 4, 7 and 10 s. The percentiles are over all of them, not over the daily ones.
 	assertFigure(t, "turn latency", got.Total.Latency, "partial", 6, 9)
 	assertSame(t, "total latency", got.Total.Latency.Value, latencyOf(6, 9, 1000, 4500, 10000, 9250, 9850))
 	assertSame(t, "days", got.Days, []turnDay{
@@ -321,7 +333,7 @@ func (m metricsSuite) turnFigures(t *testing.T, a dataAccount, today string) {
 }
 
 func (m metricsSuite) callTotals(t *testing.T, a dataAccount, today string) {
-	got := m.calls(t, a)
+	got := m.calls(t, a, harness.Window)
 	assertFullWindow(t, got.Window)
 	assertFigure(t, "calls", got.Total.Calls, "available")
 	assertSame(t, "calls", got.Total.Calls.Value, 17)
@@ -349,7 +361,7 @@ func modelName(row modelLoad) string {
 }
 
 func (m metricsSuite) modelRows(t *testing.T, a dataAccount, today string) {
-	got := m.calls(t, a)
+	got := m.calls(t, a, harness.Window)
 	rows, position := map[string]modelLoad{}, map[string]int{}
 	for i, row := range got.Models {
 		rows[modelName(row)], position[modelName(row)] = row, i
@@ -393,7 +405,8 @@ func (m metricsSuite) modelRows(t *testing.T, a dataAccount, today string) {
 	}
 }
 
-// nothingMeasured is a turn with no end and a call with neither end nor tokens (rules 8 and 9).
+// nothingMeasured is a turn with no end and a call with neither end nor tokens: a unit that lacks a signal is still counted,
+// and a figure no unit carries is unavailable, not zero.
 func (m metricsSuite) nothingMeasured(t *testing.T) {
 	a := m.account(t, "metrics-unmeasured", []harness.OTLPSpan{
 		without(agentTurnAt(1, metricDay1, 0, 1000), endField),
@@ -404,7 +417,7 @@ func (m metricsSuite) nothingMeasured(t *testing.T) {
 	assertFigure(t, "turn latency", turns.Total.Latency, "unavailable")
 	assertSame(t, "turn days", turns.Days, []turnDay{{Day: metricDay1, Turns: 1}})
 
-	calls := m.calls(t, a)
+	calls := m.calls(t, a, harness.Window)
 	assertFigure(t, "calls", calls.Total.Calls, "available")
 	assertSame(t, "calls", calls.Total.Calls.Value, 1)
 	assertFigure(t, "call latency", calls.Total.Latency, "unavailable")
@@ -414,13 +427,13 @@ func (m metricsSuite) nothingMeasured(t *testing.T) {
 	assertSame(t, "models", calls.Models, []modelLoad{{Provider: new("openai"), Model: new("gpt-a"), Calls: 1, Days: day}})
 }
 
-// noModelCall is an agent turn whose only model-like span is an embedding (rules 5 and 9).
+// noModelCall is an agent turn whose only model-like span is an embedding, which is not a model call.
 func (m metricsSuite) noModelCall(t *testing.T) {
 	a := m.account(t, "metrics-no-calls", []harness.OTLPSpan{
 		agentTurnAt(1, metricDay1, 0, 1000, usage(100, 10)...),
 		spanAt(1, 2, 1, metricDay1, "embeddings", 0, 100, modelAttrs("embeddings", "openai", "embedder", usage(9, 0)...)...),
 	})
-	got := m.calls(t, a)
+	got := m.calls(t, a, harness.Window)
 	assertFigure(t, "calls", got.Total.Calls, "unavailable")
 	assertFigure(t, "call latency", got.Total.Latency, "unavailable")
 	assertFigure(t, "tokens", got.Total.Tokens, "unavailable")
@@ -432,14 +445,14 @@ func (m metricsSuite) noModelCall(t *testing.T) {
 	harness.Equal(t, "moreModels", got.MoreModels, 0)
 }
 
-// manyModels is 52 models of one call each: 50 rows, two more, and totals that include all (rule 11).
+// manyModels is 52 models of one call each: 50 rows, two more, and totals that include all.
 func (m metricsSuite) manyModels(t *testing.T) {
 	spans := []harness.OTLPSpan{agentTurnAt(1, metricDay1, 0, 1000)}
 	for i := range 52 {
 		name := "model-" + strconv.Itoa(100+i)
 		spans = append(spans, spanAt(1, i+2, 1, metricDay1, "chat", 0, 100, modelAttrs("chat", "openai", name, usage(2, 1)...)...))
 	}
-	got := m.calls(t, m.account(t, "metrics-many-models", spans))
+	got := m.calls(t, m.account(t, "metrics-many-models", spans), harness.Window)
 	assertSame(t, "calls", got.Total.Calls.Value, 52)
 	assertSame(t, "tokens", got.Total.Tokens.Value, tokensOf(52, 52, 104, 52))
 	harness.Equal(t, "moreModels", got.MoreModels, 2)
@@ -448,8 +461,7 @@ func (m metricsSuite) manyModels(t *testing.T) {
 	harness.Equal(t, "last row", modelName(got.Models[len(got.Models)-1]), "openai/model-149")
 }
 
-// wholeTrace is a trace with no agent whose first span was received before the range: its duration still counts it
-// (rule 4).
+// wholeTrace is a trace with no agent whose first span was received before the range: its duration still counts it.
 func (m metricsSuite) wholeTrace(t *testing.T) {
 	a := m.account(t, "metrics-whole-trace", []harness.OTLPSpan{spanAt(1, 1, 0, metricDay1, "POST /chat", 0, 500)})
 	time.Sleep(1100 * time.Millisecond)
@@ -465,8 +477,7 @@ func (m metricsSuite) wholeTrace(t *testing.T) {
 func TestMetricsFigures(t *testing.T) {
 	t.Parallel()
 	m := metricsSuite{s: harness.StartServer(t)}
-	today := time.Now().UTC().Format(time.DateOnly)
-	a := m.knownAccount(t)
+	a, today := receivedOnOneDay(func() dataAccount { return m.knownAccount(t) })
 	t.Run("turns: totals, days and latency of known turns", func(t *testing.T) { m.turnFigures(t, a, today) })
 	t.Run("model calls: totals and days of known calls", func(t *testing.T) { m.callTotals(t, a, today) })
 	t.Run("model calls: a row per provider and model", func(t *testing.T) { m.modelRows(t, a, today) })
@@ -476,8 +487,8 @@ func TestMetricsFigures(t *testing.T) {
 	t.Run("a trace with no agent lasts over all its spans", m.wholeTrace)
 }
 
-// seriesData is nine turns received now whose starts fall before, inside and after the range of yesterday to tomorrow,
-// with and without an agent, plus a trace with no activity, which is no turn.
+// seriesData is nine turns and five model calls received now whose starts fall before, inside and after the range of
+// yesterday to tomorrow, the turns with and without an agent, plus a trace with no activity, which is no turn.
 func seriesData(today time.Time) [][]harness.OTLPSpan {
 	day := func(offset int) string { return today.AddDate(0, 0, offset).Format(time.DateOnly) }
 	noAgent := func(trace, offset int) []harness.OTLPSpan {
@@ -485,6 +496,9 @@ func seriesData(today time.Time) [][]harness.OTLPSpan {
 			spanAt(trace, 1, 0, day(offset), "POST /chat", 1000, 3000),
 			spanAt(trace, 2, 1, day(offset), "chat", 1500, 2000, modelAttrs("chat", "openai", "gpt-a", usage(1, 1)...)...),
 		}
+	}
+	call := func(trace, offset int) harness.OTLPSpan {
+		return spanAt(trace, 2, 1, day(offset), "chat", 1100, 1600, modelAttrs("chat", "openai", "gpt-a", usage(1, 1)...)...)
 	}
 	repeated := noAgent(7, 0)
 	spans := []harness.OTLPSpan{
@@ -495,6 +509,8 @@ func seriesData(today time.Time) [][]harness.OTLPSpan {
 		agentTurnAt(5, day(-10), 1000, 2000),
 		agentTurnAt(8, day(10), 1000, 2000),
 		spanAt(10, 1, 0, day(0), "index build", 1000, 2000),
+		call(3, -1),
+		call(8, 10),
 	}
 	spans = append(spans, noAgent(6, -10)...)
 	spans = append(spans, noAgent(9, 1)...)
@@ -521,20 +537,67 @@ func (m metricsSuite) seriesAddsUp(t *testing.T, a dataAccount, window string, t
 	assertSame(t, "days", got.Days, days)
 }
 
+// callSeriesAddsUp fails unless the days of the total and of the one model hold the calls, and add up to the total.
+func (m metricsSuite) callSeriesAddsUp(t *testing.T, a dataAccount, window string, total int, days []callDay) {
+	t.Helper()
+	got := m.calls(t, a, window)
+	assertSame(t, "calls", got.Total.Calls.Value, total)
+	assertCallDays(t, "days", got.Days, total, days)
+	row := harness.Only(t, got.Models, "models")
+	harness.Equal(t, "calls of the model", row.Calls, total)
+	assertCallDays(t, "days of the model", row.Days, total, days)
+}
+
+// assertCallDays compares the days and their calls, without latency and tokens, and the sum of the calls.
+func assertCallDays(t *testing.T, what string, got []callDay, total int, want []callDay) {
+	t.Helper()
+	sum := 0
+	for i := range got {
+		sum += got[i].Calls
+		got[i].Latency, got[i].Tokens = nil, nil
+	}
+	harness.Equal(t, what+": sum of calls", sum, total)
+	assertSame(t, what, got, want)
+}
+
+// seriesSuite reads an account that holds the series data.
+type seriesSuite struct {
+	metricsSuite
+	a     dataAccount
+	today time.Time
+}
+
+func (r seriesSuite) day(offset int) string {
+	return r.today.AddDate(0, 0, offset).Format(time.DateOnly)
+}
+
+// window is from yesterday (inclusive) to the day after tomorrow (exclusive): its last day is tomorrow.
+func (r seriesSuite) window() string {
+	return "from=" + r.day(-1) + "T00:00:00Z&to=" + r.day(2) + "T00:00:00Z"
+}
+
+// edgeDays reads the turns and the model calls over the same range: units that start outside it count on its edge days.
+func (r seriesSuite) edgeDays(t *testing.T) {
+	var turns []turnDay
+	var calls []callDay
+	// Yesterday, today and tomorrow.
+	for i, want := range []struct{ turns, calls int }{{4, 2}, {3, 1}, {2, 2}} {
+		turns = append(turns, turnDay{Day: r.day(i - 1), Turns: want.turns})
+		calls = append(calls, callDay{Day: r.day(i - 1), Calls: want.calls})
+	}
+	r.seriesAddsUp(t, r.a, r.window(), 9, turns)
+	r.callSeriesAddsUp(t, r.a, r.window(), 5, calls)
+}
+
+func (r seriesSuite) emptyRange(t *testing.T) {
+	r.seriesAddsUp(t, r.a, "from="+r.day(-20)+"T00:00:00Z&to="+r.day(-15)+"T00:00:00Z", 0, []turnDay{})
+}
+
 func TestMetricsTurnSeries(t *testing.T) {
 	t.Parallel()
 	m := metricsSuite{s: harness.StartServer(t)}
 	today := time.Now().UTC().Truncate(24 * time.Hour)
-	day := func(offset int) string { return today.AddDate(0, 0, offset).Format(time.DateOnly) }
-	a := m.account(t, "metrics-series", seriesData(today)...)
-	// From yesterday (inclusive) to the day after tomorrow (exclusive): the last day of the range is tomorrow.
-	window := "from=" + day(-1) + "T00:00:00Z&to=" + day(2) + "T00:00:00Z"
-	t.Run("the days add up to the turns of health, and units that start outside count on the edge days", func(t *testing.T) {
-		m.seriesAddsUp(t, a, window, 9, []turnDay{
-			{Day: day(-1), Turns: 4}, {Day: day(0), Turns: 3}, {Day: day(1), Turns: 2},
-		})
-	})
-	t.Run("a range in which nothing was received has no turn and no day", func(t *testing.T) {
-		m.seriesAddsUp(t, a, "from="+day(-20)+"T00:00:00Z&to="+day(-15)+"T00:00:00Z", 0, []turnDay{})
-	})
+	r := seriesSuite{metricsSuite: m, a: m.account(t, "metrics-series", seriesData(today)...), today: today}
+	t.Run("the days of turns and model calls add up to their totals, with the turns of health", r.edgeDays)
+	t.Run("a range in which nothing was received has no turn and no day", r.emptyRange)
 }
