@@ -29,13 +29,22 @@ const props = withDefaults(
     reason?: string | null;
     /** The guide to what would measure it. */
     docsPath?: string | null;
+    /** What to know about the values, under the chart: two lines, taken from the height of the plot. */
+    note?: string | null;
     /** A failure here is announced by another block of the same read. */
     quiet?: boolean;
   }>(),
-  { subHeight: 0, what: "the chart", reason: null, docsPath: null },
+  { subHeight: 0, what: "the chart", reason: null, docsPath: null, note: null },
 );
 defineEmits<{ retry: [] }>();
 
+/** Two lines of the note, px. */
+const NOTE_HEIGHT = 32;
+
+/** The plot gives its place to the note, so the panel keeps one height. */
+const plotHeight = computed(
+  () => props.height - (props.note ? NOTE_HEIGHT : 0),
+);
 const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
 </script>
 
@@ -82,6 +91,9 @@ const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
           data-testid="doc-link"
           >guide</a
         >
+        <p v-if="note" class="text-xs" data-testid="started-outside">
+          {{ note }}.
+        </p>
       </div>
       <template v-else>
         <div
@@ -91,7 +103,15 @@ const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
         >
           <slot name="sub" />
         </div>
-        <slot />
+        <slot :height="plotHeight" />
+        <p
+          v-if="note"
+          class="overflow-hidden px-3.5 text-xs text-muted-foreground"
+          :style="{ height: `${NOTE_HEIGHT}px` }"
+          data-testid="started-outside"
+        >
+          {{ note }}.
+        </p>
       </template>
     </div>
   </Panel>

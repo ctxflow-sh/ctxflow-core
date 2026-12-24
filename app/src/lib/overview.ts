@@ -80,6 +80,22 @@ export function changeText(current: number, previous: number): string | null {
   return `${change > 0 ? "+" : ""}${change} %`;
 }
 
+/**
+ * What the daily charts leave out: the units of the totals that started outside the range, on no day of it.
+ * Null when there are none.
+ */
+export function outsideNote(turns: number, calls: number): string | null {
+  const parts = [
+    { n: turns, unit: "turn" },
+    { n: calls, unit: "model call" },
+  ]
+    .filter(({ n }) => n > 0)
+    .map(({ n, unit }) => `${formatCount(n)} ${unit}${n === 1 ? "" : "s"}`);
+  return parts.length === 0
+    ? null
+    : `${parts.join(" and ")} received in this range started outside it`;
+}
+
 /** The value of each day of `days`, `fallback` for a day the API does not list. */
 export function byDay<R extends { day: string }, T, F>(
   days: string[],

@@ -20,7 +20,7 @@ import type {
 } from "@/generated/api/types.gen";
 import type { KpiLinks } from "@/lib/health-data";
 import type { LatencyLineKey, LatencyMetric } from "@/lib/latency-lines";
-import { daysOf, type BlockRead } from "@/lib/overview";
+import { daysOf, outsideNote, type BlockRead } from "@/lib/overview";
 import { computed } from "vue";
 
 const props = defineProps<{
@@ -38,6 +38,13 @@ const props = defineProps<{
 }>();
 const lines = defineModel<LatencyLineKey[]>("lines", { required: true });
 const metric = defineModel<LatencyMetric>("metric", { required: true });
+
+const outside = computed(() =>
+  outsideNote(
+    props.turns.data?.total.startedOutside ?? 0,
+    props.calls.data?.total.startedOutside ?? 0,
+  ),
+);
 
 const healthDays = computed(() =>
   props.health.data ? daysOf(props.health.data.range) : props.requestedDays,
@@ -105,10 +112,13 @@ const healthDays = computed(() =>
         :requested-days="requestedDays"
         :health-days="healthDays"
       />
+      <!-- Room for two lines under `lg`: what the answers add must not move what follows. -->
       <p
-        class="border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground"
+        class="min-h-11 border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground lg:min-h-0"
+        data-testid="chart-days-note"
       >
         Days are in UTC.
+        <span v-if="outside" data-testid="started-outside">{{ outside }}.</span>
       </p>
     </template>
     <HealthSecondary
