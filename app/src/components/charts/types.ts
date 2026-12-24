@@ -15,7 +15,8 @@ export interface BarSeries {
   key: string;
   label: string;
   color: string;
-  values: number[];
+  /** Null where the value is not measured. */
+  values: (number | null)[];
 }
 
 /** The first points of a chart that hold no measure, marked with a text. */
@@ -34,10 +35,26 @@ export interface FrameProps {
   height: number;
   /** Top of the value axis. */
   max: number;
-  /** A value as the axis, the readout and the table write it. */
+  /** A value as the readout and the table write it. */
   format: (value: number) => string;
+  /** A value as the axis writes it; `format` without it. */
+  axisFormat?: (value: number) => string;
+  /** The values are counts: the axis marks whole numbers only. */
+  whole?: boolean;
   gap?: ChartGap;
 }
 
 /** Space of the value labels left of the plot and the air on its right and top, px. */
 export const PLOT_MARGIN = { left: 50, right: 8, top: 6, bottom: 4 } as const;
+
+/** The frame part of the props of a chart: the rest must not reach the DOM as attributes. */
+export function frameOf(props: FrameProps): FrameProps {
+  const { name, labels, height, max, format, gap } = props;
+  return { name, labels, height, max, format, gap };
+}
+
+/** The values the axis marks: the two ends and the middle, when it can be written. */
+export function axisTicks(max: number, whole?: boolean): number[] {
+  const middle = max / 2;
+  return whole && !Number.isInteger(middle) ? [0, max] : [0, middle, max];
+}

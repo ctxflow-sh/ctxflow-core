@@ -11,7 +11,7 @@ import type {
 import {
   axisMax,
   byDay,
-  dayLabel,
+  dayLabels,
   daysOf,
   formatCompact,
   formatCount,
@@ -21,7 +21,7 @@ import {
   unmeasuredLead,
   type BlockRead,
 } from "@/lib/overview";
-import { formatRatio } from "@/lib/format";
+import { formatRatio, plural } from "@/lib/format";
 
 const props = defineProps<{
   turns: BlockRead<TurnMetrics>;
@@ -49,7 +49,7 @@ function span(labels: string[]): string {
 const turnView = computed(() => {
   const data = props.turns.data;
   const days = data ? daysOf(data.window) : props.requestedDays;
-  const labels = days.map(dayLabel);
+  const labels = dayLabels(days);
   const values = byDay(days, data?.days ?? [], (d) => d.turns, 0);
   const total = data?.total.turns ?? 0;
   const top = Math.max(0, ...values);
@@ -66,18 +66,19 @@ const turnView = computed(() => {
 const tokenView = computed(() => {
   const data = props.calls.data;
   const days = data ? daysOf(data.window) : props.requestedDays;
-  const labels = days.map(dayLabel);
+  const labels = dayLabels(days);
   const series = data ? tokenSeries(data, days) : [];
   const figure = data?.total.tokens;
   const total = tokenSum(figure?.value ?? null);
+  const written = total === null ? "—" : formatCompact(total);
   const perDay = byDay(days, data?.days ?? [], (d) => tokenSum(d.tokens), 0);
   const count = data
-    ? unmeasuredLead(days, props.turns.data?.days ?? [], data.days)
+    ? unmeasuredLead(days, props.turns.data?.days ?? null, data.days)
     : 0;
   return {
     labels,
     figure,
-    total,
+    written,
     series: series.map((s) => ({
       ...s,
       color:
@@ -93,7 +94,7 @@ const tokenView = computed(() => {
       count > 0
         ? { count, text: `Not measured before ${labels[count] ?? ""}` }
         : undefined,
-    name: `Tokens per day by model, ${span(labels)}: ${formatCompact(total)} in total${mostFrom(series[0]?.label)}`,
+    name: `Tokens per day by model, ${span(labels)}: ${total === null ? "—" : formatCount(total)} in total${mostFrom(series[0]?.label)}`,
   };
 });
 
@@ -110,7 +111,7 @@ const tokenState = computed(() => {
 const freshness = computed(() => props.health.data?.data.freshness);
 const staleView = computed(() => {
   const days = props.healthDays;
-  const labels = days.map(dayLabel);
+  const labels = dayLabels(days);
   const trend = freshness.value?.value;
   const values = byDay(
     days,
@@ -148,6 +149,7 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
       :sub-height="40"
       :labels="turnView.labels"
       what="the turns"
+      quiet
       class="border-b border-border lg:border-r"
       data-testid="turns-chart"
       @retry="turns.retry()"
@@ -156,7 +158,7 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
         <p class="truncate text-xs text-muted-foreground">
           <strong class="mr-1.5 text-lg font-semibold text-foreground">{{
             formatCount(turnView.total)
-          }}</strong>in {{ turnView.length }} days
+          }}</strong>in {{ plural(turnView.length, "day") }}
         </p>
       </template>
       <StackedBarChart
@@ -164,7 +166,9 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
         :labels="turnView.labels"
         :height="HEIGHT"
         :max="turnView.max"
-        :format="formatCompact"
+        :format="formatCount"
+        :axis-format="formatCompact"
+        whole
         :series="[
           {
             key: 'turns',
@@ -183,6 +187,7 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
       :sub-height="SUB_WITH_LEGEND"
       :labels="tokenView.labels"
       what="the model calls"
+      quiet
       :reason="tokenView.figure?.reason"
       class="border-b border-border lg:border-r"
       data-testid="tokens-by-model-chart"
@@ -191,8 +196,9 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
       <template #sub>
         <p class="truncate text-xs text-muted-foreground">
           <strong class="mr-1.5 text-lg font-semibold text-foreground">{{
-            formatCompact(tokenView.total)
-          }}</strong>in {{ tokenView.length }} days{{ tokenView.coverage }}
+            tokenView.written
+          }}</strong>in {{ plural(tokenView.length, "day")
+          }}{{ tokenView.coverage }}
         </p>
         <ul class="grid grid-cols-2 gap-x-3 text-xs" aria-label="Models">
           <li
@@ -214,7 +220,9 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
         :labels="tokenView.labels"
         :height="HEIGHT"
         :max="tokenView.max"
-        :format="formatCompact"
+        :format="formatCount"
+        :axis-format="formatCompact"
+        whole
         :gap="tokenView.gap"
         :series="tokenView.series"
       />
@@ -227,6 +235,7 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10}%`;
       :sub-height="40"
       :labels="staleView.labels"
       what="the health figures"
+      quiet
       :reason="freshness?.reason"
       class="border-b border-border"
       data-testid="stale-context-chart"

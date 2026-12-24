@@ -5,7 +5,13 @@ import VisStackedBar from "@unovis/vue/components/stacked-bar";
 import VisXYContainer from "@unovis/vue/containers/xy-container";
 import { computed } from "vue";
 import ChartFrame from "./ChartFrame.vue";
-import { PLOT_MARGIN, type BarSeries, type FrameProps } from "./types";
+import {
+  axisTicks,
+  frameOf,
+  PLOT_MARGIN,
+  type BarSeries,
+  type FrameProps,
+} from "./types";
 
 const props = defineProps<FrameProps & { series: BarSeries[] }>();
 
@@ -22,7 +28,7 @@ const color = (_: unknown, i: number): string => props.series[i]?.color ?? "";
 </script>
 
 <template>
-  <ChartFrame v-bind="props" :series="series" slotted>
+  <ChartFrame v-bind="frameOf(props)" :series="series" slotted>
     <VisXYContainer
       :height="props.height"
       :margin="PLOT_MARGIN"
@@ -44,8 +50,8 @@ const color = (_: unknown, i: number): string => props.series[i]?.color ?? "";
       />
       <VisAxis
         type="y"
-        :tick-values="[0, max / 2, max]"
-        :tick-format="(v: number | Date) => format(Number(v))"
+        :tick-values="axisTicks(max, whole)"
+        :tick-format="(v: number | Date) => (axisFormat ?? format)(Number(v))"
         :tick-line="false"
         :domain-line="false"
       />

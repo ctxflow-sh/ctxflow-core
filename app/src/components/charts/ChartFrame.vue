@@ -68,7 +68,7 @@ function valueAt(values: (number | null)[], i: number): string {
   const value = values[i];
   if (i < (props.gap?.count ?? 0)) return "not measured";
   return value === null || value === undefined
-    ? "no data"
+    ? "not measured"
     : props.format(value);
 }
 
@@ -89,6 +89,14 @@ const spoken = computed(() => {
   return `${props.labels[i] ?? ""}: ${values.join(", ")}`;
 });
 
+/** Where the points with no measure are. */
+const gapStyle = computed(() => ({
+  left: `${PLOT_MARGIN.left}px`,
+  top: `${PLOT_MARGIN.top}px`,
+  bottom: `${PLOT_MARGIN.bottom}px`,
+  width: `calc((100% - ${PLOT_MARGIN.left + PLOT_MARGIN.right}px) * ${(props.gap?.count ?? 0) / count.value})`,
+}));
+
 /** Left edge of a point of the plot as a CSS length. */
 function leftOf(at: number): string {
   return `calc(${PLOT_MARGIN.left}px + (100% - ${PLOT_MARGIN.left + PLOT_MARGIN.right}px) * ${at})`;
@@ -100,19 +108,21 @@ function leftOf(at: number): string {
     <div class="relative" :style="{ height: `${height}px` }">
       <div
         v-if="gap && gap.count > 0"
-        class="absolute flex items-center justify-center bg-muted px-1 text-center font-mono text-[11px] text-muted-foreground"
-        :style="{
-          left: `${PLOT_MARGIN.left}px`,
-          top: `${PLOT_MARGIN.top}px`,
-          bottom: `${PLOT_MARGIN.bottom}px`,
-          width: `calc((100% - ${PLOT_MARGIN.left + PLOT_MARGIN.right}px) * ${gap.count / count})`,
-        }"
+        class="absolute bg-muted"
+        :style="gapStyle"
         aria-hidden="true"
-      >
-        {{ gap.text }}
-      </div>
+      />
       <div class="chart-plot relative h-full" aria-hidden="true">
         <slot />
+      </div>
+      <!-- Its text sits over the plot, so no grid line crosses it. -->
+      <div
+        v-if="gap && gap.count > 0"
+        class="pointer-events-none absolute flex items-center justify-center px-1 text-center font-mono text-[11px] text-muted-foreground"
+        :style="gapStyle"
+        aria-hidden="true"
+      >
+        <span class="bg-muted px-1">{{ gap.text }}</span>
       </div>
       <div
         class="absolute rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -184,7 +194,7 @@ function leftOf(at: number): string {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(label, i) in labels" :key="label">
+          <tr v-for="(label, i) in labels" :key="i">
             <th scope="row">{{ label }}</th>
             <td v-for="s in series" :key="s.key">{{ valueAt(s.values, i) }}</td>
           </tr>

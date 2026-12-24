@@ -17,6 +17,7 @@ import type {
   AnalyticsHealthBody as Health,
   AnalyticsModelCallMetricsBody as CallMetrics,
   AnalyticsRatio as Ratio,
+  AnalyticsTokens as Tokens,
   AnalyticsTurnMetricsBody as TurnMetrics,
 } from "@/generated/api/types.gen";
 import type { Figure } from "@/lib/figure";
@@ -63,7 +64,7 @@ const turnsTiles = computed(() => {
     turns: {
       id: "turns",
       title: "Turns",
-      info: "Agent turns that started in the range.",
+      info: "Agent turns received in the range.",
       read: "turns",
       value: total ? formatCount(total.turns) : undefined,
       sub: props.turnsChange ?? undefined,
@@ -84,6 +85,11 @@ const turnsTiles = computed(() => {
     },
   } satisfies Record<string, LoadTile>;
 });
+
+function compactTokens(tokens: Tokens): string {
+  const sum = tokenSum(tokens);
+  return sum === null ? "—" : formatCompact(sum);
+}
 
 const callTiles = computed(() => {
   const total = props.calls.data?.total;
@@ -110,7 +116,7 @@ const callTiles = computed(() => {
       title: "Tokens",
       info: "Input and output tokens of the model calls.",
       read: "calls",
-      value: tokens?.value ? formatCompact(tokenSum(tokens.value)) : undefined,
+      value: tokens?.value ? compactTokens(tokens.value) : undefined,
       sub:
         tokens?.status === "partial"
           ? `from ${formatCount(tokens.value.measured)} of ${formatCount(tokens.value.of)} calls`
@@ -217,6 +223,7 @@ const tiles = computed(() => {
         :unavailable="t.unavailable"
         :pending="!(t.read === 'turns' ? turns.data : calls.data)"
         :failed="t.read === 'turns' ? turns.failed : calls.failed"
+        :quiet="t.id !== 'turns' && t.id !== 'model-calls'"
         show-reason
         steady
         :testid="`load-${t.id}`"
@@ -225,7 +232,7 @@ const tiles = computed(() => {
     </KpiStrip>
     <KpiStrip :cols="4" data-testid="health-tiles">
       <KpiTile
-        v-for="t in tiles"
+        v-for="(t, i) in tiles"
         :key="t.id"
         :title="HEALTH_FIGURE_LABEL[t.id]"
         :value="t.value"
@@ -238,6 +245,7 @@ const tiles = computed(() => {
         "
         :pending="!health.data"
         :failed="health.failed"
+        :quiet="i > 0"
         steady
         :testid="`tile-${t.id}`"
         @retry="health.retry()"

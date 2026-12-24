@@ -10,7 +10,13 @@ import VisLine, { VisLineSelectors } from "@unovis/vue/components/line";
 import VisXYContainer from "@unovis/vue/containers/xy-container";
 import { computed } from "vue";
 import ChartFrame from "./ChartFrame.vue";
-import { PLOT_MARGIN, type FrameProps, type LineSeries } from "./types";
+import {
+  axisTicks,
+  frameOf,
+  PLOT_MARGIN,
+  type FrameProps,
+  type LineSeries,
+} from "./types";
 
 const props = defineProps<
   FrameProps & {
@@ -62,6 +68,40 @@ const bands = computed(() => {
   return runs.filter((run) => run.length > 1);
 });
 
+/** One label is one point, in the middle of the plot. */
+const xDomain = computed((): [number, number] =>
+  props.labels.length > 1 ? [0, props.labels.length - 1] : [-0.5, 0.5],
+);
+
+/**
+ * The points with no value on either side: no line reaches them, so each gets its own mark. The marks of
+ * the lines of one day can sit on each other; the thinner ones are on top and smaller.
+ */
+const lone = computed(() =>
+  props.series.flatMap((s) =>
+    s.values.flatMap((v, i) => {
+      const before = s.values[i - 1] ?? null;
+      const after = s.values[i + 1] ?? null;
+      if (v === null || before !== null || after !== null) return [];
+      const [from, to] = xDomain.value;
+      return [
+        {
+          key: `${s.key}-${i}`,
+          series: s.key,
+          color: s.color,
+          size: s.width > 2 ? 11 : 7,
+          x: (i - from) / (to - from),
+          y: 1 - v / props.max,
+        },
+      ];
+    }),
+  ),
+);
+
+/** A CSS length `at` of the way (0 to 1) through the plot, between its margins. */
+const within = (start: number, end: number, at: number): string =>
+  `calc(${start}px + (100% - ${start + end}px) * ${at})`;
+
 const x = (d: { i: number }): number => d.i;
 const value = (d: Point): number | undefined => d.value;
 const thickness = (d: Span): number => d.upper - d.lower;
@@ -69,13 +109,13 @@ const lower = (d: Span): number => d.lower;
 </script>
 
 <template>
-  <ChartFrame v-bind="props" :series="series">
+  <ChartFrame v-bind="frameOf(props)" :series="series">
     <VisXYContainer
       :height="props.height"
       :margin="PLOT_MARGIN"
       :auto-margin="false"
       :duration="0"
-      :x-domain="[0, Math.max(1, labels.length - 1)]"
+      :x-domain="xDomain"
       :y-domain="[0, max]"
     >
       <VisArea
@@ -103,11 +143,24 @@ const lower = (d: Span): number => d.lower;
       />
       <VisAxis
         type="y"
-        :tick-values="[0, max / 2, max]"
-        :tick-format="(v: number | Date) => format(Number(v))"
+        :tick-values="axisTicks(max, whole)"
+        :tick-format="(v: number | Date) => (axisFormat ?? format)(Number(v))"
         :tick-line="false"
         :domain-line="false"
       />
     </VisXYContainer>
+    <span
+      v-for="p in lone"
+      :key="p.key"
+      class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full ring-1 ring-background"
+      :style="{
+        left: within(PLOT_MARGIN.left, PLOT_MARGIN.right, p.x),
+        top: within(PLOT_MARGIN.top, PLOT_MARGIN.bottom, p.y),
+        width: `${p.size}px`,
+        height: `${p.size}px`,
+        background: p.color,
+      }"
+      :data-testid="testidPrefix && `${testidPrefix}-${p.series}-point`"
+    />
   </ChartFrame>
 </template>
