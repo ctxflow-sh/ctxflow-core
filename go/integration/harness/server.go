@@ -62,6 +62,10 @@ func (s *Server) stop() {
 	}
 }
 
+// Stop ends the process as a deploy does (SIGTERM) and waits for it to be gone: what it was doing in the background has
+// ended too.
+func (s *Server) Stop() { s.stop() }
+
 // Kill ends the process at once with SIGKILL, as a crash or a deploy that does not wait would, and waits for it to be
 // gone. The database keeps whatever the process had not committed.
 func (s *Server) Kill() {
@@ -188,8 +192,8 @@ func serverEnv(c *serverConfig, port int) []string {
 		"CTXFLOW_SPA_DIR":        spaDir,
 		// The test database is migrated by the harness: the server must not (the binary migrates at start by default).
 		"CTXFLOW_UPGRADE_MODE": "manual",
-		// A test server calls no real hub.
-		"CTXFLOW_PRICE_LIST_REFRESH_DAYS": "0",
+		// No test server may reach the real price hub: nothing listens on this port.
+		"CTXFLOW_HUB_URL": "http://127.0.0.1:1",
 	}
 	maps.Copy(env, c.env)
 	for k := range c.unset {
@@ -265,6 +269,10 @@ func healthy(baseURL string) bool {
 func StartServer(t testing.TB, opts ...ServerOption) *Server {
 	t.Helper()
 	c := newConfig(opts)
+	// Each server has its own temporary directory, where it keeps its copy of the price list, unless the test gives one.
+	if c.env["TMPDIR"] == "" {
+		c.env["TMPDIR"] = t.TempDir()
+	}
 	for attempt := 1; ; attempt++ {
 		s, err := spawn(c)
 		if err != nil {
