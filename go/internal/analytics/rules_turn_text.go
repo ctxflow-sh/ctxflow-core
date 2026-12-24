@@ -509,7 +509,8 @@ func (s shownTexts) question(f found) TextValue { return s.plain(f, messageValue
 // answer is the text of an answer, read out of the messages that hold it.
 func (s shownTexts) answer(f found) TextValue { return s.plain(f, messageValue.answer, true) }
 
-// plain is the text of a role; with latest, the latest event that has one is the text (the earlier ones are history).
+// plain is the text of a role. latest is for events only: the latest output event that can be read decides, also when its
+// text is empty (the earlier ones are history). Indexed messages on the span are read as one list.
 func (s shownTexts) plain(f found, role func(messageValue) (string, bool), latest bool) TextValue {
 	if s.original {
 		return s.text(f)
@@ -550,13 +551,14 @@ func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, boo
 	}
 	joined := *v.Text
 	text := strings.TrimSpace(joined)
-	picked, read := s.readParts(f.parts, role)
-	if latest && len(f.parts) > 1 && f.parts[0].row.Location == ingest.LocationEvent {
-		// The latest event that can be read decides, also when it has no text; an earlier one is history.
-		picked, read = "", false
-		if at, text := s.latestRead(f.parts, role); at >= 0 {
-			picked, read = text, true
-		}
+	var picked string
+	var read bool
+	if latest && areEvents(f.parts) {
+		var at int
+		at, picked = s.latestRead(f.parts, role)
+		read = at >= 0
+	} else {
+		picked, read = s.readParts(f.parts, role)
 	}
 	// A text the messages hold nothing of for the role is empty: it is not shown as the messages are stored.
 	if read {
@@ -568,6 +570,11 @@ func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, boo
 	}
 	v.Text = &text
 	return v
+}
+
+// areEvents is whether the parts of an assembled text are events, not the indexed messages of a span.
+func areEvents(parts []textPart) bool {
+	return len(parts) > 0 && parts[0].row.Location == ingest.LocationEvent
 }
 
 // readParts is the text of a role in the parts of an assembled text; ok is false when no part says what it is.
@@ -582,7 +589,7 @@ func (s shownTexts) readParts(parts []textPart, role func(messageValue) (string,
 // latestRead is the latest part of events that can be read for a role, and its text; at is -1 when the parts are not
 // events or none can be read. It is the one rule of the event that decides an answer and its reasoning.
 func (s shownTexts) latestRead(parts []textPart, role func(messageValue) (string, bool)) (at int, text string) {
-	if len(parts) == 0 || parts[0].row.Location != ingest.LocationEvent {
+	if !areEvents(parts) {
 		return -1, ""
 	}
 	for _, p := range parts {

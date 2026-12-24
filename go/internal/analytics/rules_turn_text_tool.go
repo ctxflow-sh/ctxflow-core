@@ -44,8 +44,8 @@ func callLine(name string, args any, hasArgs bool) (string, bool) {
 func callLinesOf(o map[string]any) []string {
 	// A missing key, null and an empty list mean no calls; any other value that is not a list is not read.
 	calls, _ := o["tool_calls"].([]any)
-	if _, has := o["parts"]; has {
-		list, _ := o["parts"].([]any)
+	if parts, has := o["parts"]; has {
+		list, _ := parts.([]any)
 		return partCallLines(list)
 	}
 	if _, has := o["content"]; has {
@@ -54,18 +54,12 @@ func callLinesOf(o map[string]any) []string {
 	return nil
 }
 
-// isToolCallPart reports whether a part is of the type `tool_call`.
-func isToolCallPart(e any) bool {
-	p, _ := e.(map[string]any)
-	return p["type"] == "tool_call"
-}
-
 // partCallLines is the lines of the valid `tool_call` parts of a `parts` list. A part the value was cut in says nothing:
 // what it is may be in what is missing.
 func partCallLines(list []any) (lines []string) {
 	for _, e := range list {
 		p, _ := e.(map[string]any)
-		if !isToolCallPart(e) || isCut(p) {
+		if p["type"] != "tool_call" || isCut(p) {
 			continue
 		}
 		name, _ := p["name"].(string)

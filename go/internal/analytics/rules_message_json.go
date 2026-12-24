@@ -3,7 +3,6 @@ package analytics
 import (
 	"bytes"
 	"encoding/json"
-	"slices"
 	"strings"
 )
 
@@ -19,12 +18,9 @@ func looksJSON(text string) bool {
 }
 
 // storedJSON is the JSON of a value kept as it was stored, with only its insignificant whitespace removed: its numbers keep
-// their digits and its members their order. The decoder keeps it for the members that hold tool arguments.
+// their digits and its members their order. The decoder gives it for the `arguments` member of a tool call, unless that is
+// a text or a null.
 type storedJSON string
-
-// storedKeys are the members whose value is kept as storedJSON: the value of `arguments` is a storedJSON, not the string,
-// map or number that the decoder gives for the other members.
-var storedKeys = []string{"arguments"}
 
 // jsonReader decodes a text token by token, so that it can read a value as far as the text goes.
 type jsonReader struct {
@@ -73,7 +69,7 @@ func (r *jsonReader) object() (map[string]any, bool) {
 		}
 		start := int(r.decoder.InputOffset())
 		v, complete := r.value()
-		if complete && slices.Contains(storedKeys, name) {
+		if complete && name == "arguments" {
 			v = r.stored(start, v)
 		}
 		if v != nil || complete {
