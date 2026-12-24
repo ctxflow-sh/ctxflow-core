@@ -68,7 +68,9 @@ func listOf(root object, paged bool) (page, bool) {
 		return p, true
 	}
 	nested := slices.ContainsFunc(root, func(m member) bool { _, is := m.value.(object); return is })
-	return p, !nested && allObjects(p.items(root))
+	items := p.items(root)
+	// An empty array beside other fields may be a detail of the answer, not its result: it is shown as a field.
+	return p, !nested && allObjects(items) && (len(items) > 0 || len(root) == 1)
 }
 
 // without is a copy of o with no list of p and, for a page, no cursors beside it; an object left empty goes too.
