@@ -17,6 +17,7 @@ import (
 	"golang.org/x/text/message"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // Type says whether a notification is a state computed now or something that happened.
@@ -207,12 +208,7 @@ func compareConditions(a, b Notification) int {
 
 // banner is the blocking notification with the highest priority, nil when there is none, and how many others block.
 func banner(conditions []Notification) (first *Notification, more int) {
-	blocking := []Notification{}
-	for _, n := range conditions {
-		if n.Blocking {
-			blocking = append(blocking, n)
-		}
-	}
+	blocking := slicesx.Filter(conditions, func(n Notification) bool { return n.Blocking })
 	if len(blocking) == 0 {
 		return nil, 0
 	}

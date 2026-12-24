@@ -221,8 +221,10 @@ func (s *Service) receipts(ctx context.Context, v Viewer, found []Notification) 
 	out := map[string]ReadConditionReceiptsRow{}
 	for _, tenantID := range v.scopes() {
 		keys := []string{}
-		for _, n := range slicesx.Filter(found, func(n Notification) bool { return n.Scope.TenantID == tenantID }) {
-			keys = append(keys, n.ID)
+		for _, n := range found {
+			if n.Scope.TenantID == tenantID {
+				keys = append(keys, n.ID)
+			}
 		}
 		if len(keys) == 0 {
 			continue

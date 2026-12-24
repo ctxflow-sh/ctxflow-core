@@ -18,8 +18,8 @@ const (
 )
 
 // purgeEvents deletes up to limit rows of what is past keeping and returns how many it deleted.
-func purgeEvents(ctx context.Context, h db.Handle, limit int) (int64, error) {
-	n, err := New(db.Q(h)).PurgeNotifications(ctx, PurgeNotificationsParams{
+func purgeEvents(ctx context.Context, tx db.Unscoped, limit int) (int64, error) {
+	n, err := New(db.Q(tx)).PurgeNotifications(ctx, PurgeNotificationsParams{
 		RowLimit: wire.Int32(limit), TenantMax: organizationEventsKept, InstanceMax: instanceEventsKept,
 		UserMax: userEventsKept, ReceiptDays: conditionReceiptDays,
 	})

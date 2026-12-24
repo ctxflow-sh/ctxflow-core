@@ -509,10 +509,7 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 	if err != nil {
 		return nil, err
 	}
-	if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
-		return nil, err
-	}
-	if err := notifications.RegisterPurge(executions); err != nil {
+	if err := registerCleanups(executions, cfg.JobsHistoryDays); err != nil {
 		return nil, err
 	}
 	// A step of a verification only records its failure, so the notifications need no sources here.
@@ -619,17 +616,21 @@ type tenancy struct {
 	evals    *evals.Service
 }
 
-// newExecutions is the runner of the background executions of the server, with the history of the finished ones and
-// the purge of the notifications.
+// registerCleanups registers the daily clean-ups: the history of executions and the notifications past keeping.
+func registerCleanups(executions *runs.Runner, historyDays int) error {
+	if _, err := runs.RegisterHistory(executions, historyDays); err != nil {
+		return err
+	}
+	return notifications.RegisterPurge(executions)
+}
+
+// newExecutions is the runner of the background executions of the server, with its daily clean-ups.
 func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, logger *slog.Logger, cfg config.Serve, offline bool) (*runs.Runner, error) {
 	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
 	if err != nil || offline { // the offline build has no configuration: it registers no kind
 		return executions, err
 	}
-	if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
-		return executions, err
-	}
-	return executions, notifications.RegisterPurge(executions)
+	return executions, registerCleanups(executions, cfg.JobsHistoryDays)
 }
 
 // registerReads declares the analytics reads on the contract, and the evaluator runs, which read the turns they judge
