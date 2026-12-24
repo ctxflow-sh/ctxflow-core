@@ -16,6 +16,7 @@ Download the archive of your platform from the [release](https://github.com/ctxf
 sha256sum --check --ignore-missing SHA256SUMS
 tar xzf ctxflow_<version>_linux_amd64.tar.gz
 sudo install -m 755 ctxflow_<version>_linux_amd64/ctxflow /usr/local/bin/ctxflow
+sudo install -D -m 644 ctxflow_<version>_linux_amd64/model-prices.json /usr/local/share/ctxflow/model-prices.json
 ctxflow help
 ```
 
@@ -49,9 +50,13 @@ CTXFLOW_DATABASE_URL=postgres://ctxflow_app:<app password>@<host>:5432/ctxflow?s
 CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow?sslmode=require
 CTXFLOW_SMTP_URL=smtps://user:pass@smtp.example.com:465
 CTXFLOW_MAIL_FROM=ctxflow@example.com
+# The list prices of the models that came in the archive (below).
+CTXFLOW_PRICE_LIST_FILE=/usr/local/share/ctxflow/model-prices.json
 # Behind the proxy below: the header it sets with the client address.
 CTXFLOW_TRUSTED_IP_HEADER=x-real-ip
 ```
+
+`model-prices.json` holds the list prices of the models, used for the cost of a turn when the project has no price of its own. `CTXFLOW_PRICE_LIST_FILE` is its path; unset, the server looks for it next to the executable, so a run from the extracted folder needs no setting. The server also asks for a newer list from time to time: [what it sends, how often and how to turn it off](https://github.com/ctxflow-sh/ctxflow-core/blob/main/docs/configuration.md#list-prices). It keeps that copy in its temporary directory, which `PrivateTmp=true` below empties on each restart; the server then downloads it again.
 
 ## Run the migrations
 
@@ -140,6 +145,7 @@ Read the release notes (`CHANGELOG.md`) and take a backup first: migrations do n
 ```sh
 tar xzf ctxflow_<new version>_linux_amd64.tar.gz
 sudo install -m 755 ctxflow_<new version>_linux_amd64/ctxflow /usr/local/bin/ctxflow
+sudo install -D -m 644 ctxflow_<new version>_linux_amd64/model-prices.json /usr/local/share/ctxflow/model-prices.json
 sudo systemctl restart ctxflow
 ```
 

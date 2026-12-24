@@ -71,6 +71,10 @@ only library it adds to the binary is `oapi-codegen/runtime`.
   (`oapi-codegen.yaml`) and formats the result. `type-names.yaml` names the inline schemas of the answer.
 - **Transport.** No credential, no redirect, 30 seconds per call, at most 5 MB (a longer answer is an error), and no error
   quotes the base URL. A failure is a `*hub.Error` with the status and the `Retry-After` of the answer.
+- **List prices** (`internal/modelprices`, `Catalog`). The one caller. Each process holds the list in memory behind an
+  atomic pointer, indexed by model, and keeps a copy of the download in `TMPDIR`. The hub validates nothing for us:
+  `ParsePriceList` takes a list as a whole or not at all. `go run ./tools/pricelist -out <file>` downloads and checks the
+  list a release carries. The refresh is not a claimed job: see [Background work](#background-work-without-crons).
 
 ## The HTTP contract layer
 
@@ -126,6 +130,10 @@ sweeps) runs as named jobs of the process (`internal/platform/jobs`), started by
 Correctness never depends on a job: what a job does late, or not at all, only delays the removal of data that is
 already hidden from every read.
 
+- **The list prices are refreshed per replica**, so the claim below (one replica runs a job) does not fit: each process
+  has its own copy. The activity that kicks the jobs also calls `Catalog.Activity`: one comparison with the date the
+  next refresh is due, then at most one refresh at a time in the background group, under the context of the process,
+  so a stop aborts it. `CTXFLOW_JOBS` does not apply to it; `CTXFLOW_PRICE_LIST_REFRESH_DAYS=0` turns it off.
 - A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
   build route answers with). A module registers its jobs on the runner when it is built:
 

@@ -76,6 +76,8 @@ services:
       CTXFLOW_DATABASE_MIGRATION_URL: postgres://ctxflow:${CTXFLOW_OWNER_PASSWORD:?set CTXFLOW_OWNER_PASSWORD in .env}@postgres:5432/ctxflow?sslmode=disable
       CTXFLOW_DATABASE_URL: postgres://ctxflow_app:${CTXFLOW_APP_PASSWORD:?set CTXFLOW_APP_PASSWORD in .env}@postgres:5432/ctxflow?sslmode=disable
       CTXFLOW_UPGRADE_MODE: auto
+      # Days before the list prices of the models are asked for again; 0 never calls (docs/configuration.md).
+      CTXFLOW_PRICE_LIST_REFRESH_DAYS: ${CTXFLOW_PRICE_LIST_REFRESH_DAYS:-}
       CTXFLOW_AUTH_SECRET: ${CTXFLOW_AUTH_SECRET:?set CTXFLOW_AUTH_SECRET in .env}
       # The server accepts plain http only for localhost.
       CTXFLOW_BASE_URL: http://localhost:${CTXFLOW_PORT:-3000}
