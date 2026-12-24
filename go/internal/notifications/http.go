@@ -124,7 +124,7 @@ func Register(a *api.API, s *Service) {
 func registerReads(a *api.API, s *Service) {
 	api.Register(a, operation("listNotifications", http.MethodGet, listPath, "Notifications of the signed-in user",
 		"The conditions that are true now, on the first page only, then the events, newest first."),
-		guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, in *listInput) (*pageOutput, error) {
+		guard.OptionalTenant(), func(ctx context.Context, t guard.SessionTenant, in *listInput) (*pageOutput, error) {
 			q := Query{Box: in.Box, Severity: in.Severity, Cursor: in.Cursor, Limit: in.Limit}
 			if in.Unread.IsSet {
 				q.Unread = &in.Unread.Value
@@ -137,7 +137,7 @@ func registerReads(a *api.API, s *Service) {
 		})
 	api.Register(a, operation("getNotificationSummary", http.MethodGet, listPath+"/summary", "Unread counts and the banner",
 		"What the bell and the banner slot show."),
-		guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, _ *struct{}) (*summaryOutput, error) {
+		guard.OptionalTenant(), func(ctx context.Context, t guard.SessionTenant, _ *struct{}) (*summaryOutput, error) {
 			summary, err := s.Summary(ctx, s.viewerOf(t))
 			if err != nil {
 				return nil, err
@@ -154,7 +154,7 @@ func registerChanges(a *api.API, s *Service) {
 	api.Register(a, operation("updateNotification", http.MethodPatch, itemPath, "Mark a notification",
 		"Read or unread, archived or not, for the signed-in user only. A blocking notification cannot be archived.",
 		apierr.NotFound, apierr.Conflict),
-		guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, in *patchInput) (*notificationOutput, error) {
+		guard.OptionalTenant(), func(ctx context.Context, t guard.SessionTenant, in *patchInput) (*notificationOutput, error) {
 			if in.Body.Read == nil && in.Body.Archived == nil {
 				return nil, apierr.NewValidation([]apierr.ValidationIssue{{Message: "give read or archived", Path: []any{}}})
 			}
@@ -167,7 +167,7 @@ func registerChanges(a *api.API, s *Service) {
 	remove := operation("deleteNotification", http.MethodDelete, itemPath, "Delete a notification",
 		"Hides it from the signed-in user for good. Not for a blocking notification.", apierr.NotFound, apierr.Conflict)
 	remove.SuccessStatus = http.StatusNoContent
-	api.Register(a, remove, guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, in *refInput) (*emptyOutput, error) {
+	api.Register(a, remove, guard.OptionalTenant(), func(ctx context.Context, t guard.SessionTenant, in *refInput) (*emptyOutput, error) {
 		if err := s.Delete(ctx, s.viewerOf(t), in.Ref); err != nil {
 			return nil, err
 		}
@@ -175,7 +175,7 @@ func registerChanges(a *api.API, s *Service) {
 	})
 	api.Register(a, operation("readAllNotifications", http.MethodPost, listPath+"/read-all", "Mark every notification read",
 		"Every unread notification of the inbox the signed-in user sees now."),
-		guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, _ *struct{}) (*readAllOutput, error) {
+		guard.OptionalTenant(), func(ctx context.Context, t guard.SessionTenant, _ *struct{}) (*readAllOutput, error) {
 			updated, err := s.ReadAll(ctx, s.viewerOf(t))
 			if err != nil {
 				return nil, err

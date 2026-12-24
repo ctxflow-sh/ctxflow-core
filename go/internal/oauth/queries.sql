@@ -39,11 +39,12 @@ ON CONFLICT (client_id, resource_id) DO NOTHING;
 SELECT EXISTS (SELECT 1 FROM oauth_client_resource WHERE client_id = @client_id AND resource_id = @resource_id) AS linked;
 
 -- name: CountDynamicClients :one
--- The clients that registered themselves through the registration endpoint (not by document, not by the CLI)
--- in the window (since, until].
+-- The clients that registered themselves through the registration endpoint (not by document, not by the CLI, not
+-- the built-in one) in the window (since, until].
 SELECT count(*) FROM oauth_client
 WHERE client_discovery_id IS NULL
   AND (metadata->>'registration') IS DISTINCT FROM 'cli'
+  AND (metadata->>'registration') IS DISTINCT FROM 'builtin'
   AND created_at > @since AND created_at <= @until;
 
 -- name: FindConsent :one
@@ -57,11 +58,29 @@ VALUES (@id, @client_id, @user_id, @reference_id, @resources, @scopes, @now, @no
 -- name: UpdateConsent :exec
 UPDATE oauth_consent SET resources = @resources, scopes = @scopes, updated_at = @now WHERE id = @id;
 
--- name: FindLiveConsentScopes :one
--- The scopes of a consent whose client is not disabled.
-SELECT c.scopes FROM oauth_consent c
+-- name: FindLiveConsent :one
+-- A consent whose client is not disabled.
+SELECT c.id, c.scopes FROM oauth_consent c
 JOIN oauth_client k ON k.client_id = c.client_id
 WHERE c.user_id = @user_id AND c.client_id = @client_id AND c.reference_id = @reference_id AND COALESCE(k.disabled, false) = false;
+
+-- name: LockUserKey :one
+-- With LockOrganizationKey and LockClientKey: holds the rows a new refresh token refers to until the transaction ends.
+SELECT id FROM "user" WHERE id = @id FOR KEY SHARE;
+
+-- name: LockOrganizationKey :one
+SELECT id FROM organization WHERE id = @id FOR KEY SHARE;
+
+-- name: LockClientKey :one
+SELECT id FROM oauth_client WHERE client_id = @client_id FOR KEY SHARE;
+
+-- name: LockLiveConsent :one
+-- FindLiveConsent, holding the consent row until the transaction ends: a revocation waits, and then also deletes what
+-- the transaction stored.
+SELECT c.id, c.scopes FROM oauth_consent c
+JOIN oauth_client k ON k.client_id = c.client_id
+WHERE c.user_id = @user_id AND c.client_id = @client_id AND c.reference_id = @reference_id AND COALESCE(k.disabled, false) = false
+FOR SHARE OF c;
 
 -- name: ListConsents :many
 -- The consents of a user with their client and organization, newest first.
@@ -174,6 +193,7 @@ DELETE FROM oauth_client_assertion d WHERE d.id IN (SELECT x.id FROM oauth_clien
 DELETE FROM oauth_client WHERE id IN (
   SELECT k.id FROM oauth_client k
   WHERE (k.client_discovery_id IS NOT NULL OR (k.metadata->>'registration') IS DISTINCT FROM 'cli')
+    AND (k.metadata->>'registration') IS DISTINCT FROM 'builtin'
     AND k.created_at < @cutoff
     AND NOT EXISTS (SELECT 1 FROM oauth_consent c WHERE c.client_id = k.client_id AND c.updated_at >= @cutoff)
     AND NOT EXISTS (SELECT 1 FROM oauth_refresh_token t WHERE t.client_id = k.client_id AND t.created_at >= @cutoff)
@@ -189,6 +209,22 @@ INSERT INTO oauth_client (
   @id, @client_id, sqlc.narg('client_secret'), @name, @redirect_uris, @grant_types, @response_types, @token_endpoint_auth_method,
   @application_type, @scopes, true, '{"registration":"cli"}'::jsonb, now(), now()
 );
+
+-- name: UpsertBuiltinClient :exec
+-- The client the server creates itself, marked `registration: builtin`. A second call restores its definition and
+-- leaves `disabled` as it is.
+INSERT INTO oauth_client (
+  id, client_id, disabled, name, redirect_uris, grant_types, response_types, token_endpoint_auth_method,
+  application_type, scopes, require_pkce, metadata, created_at, updated_at
+) VALUES (
+  @id, @client_id, false, @name, @redirect_uris, @grant_types, @response_types, @token_endpoint_auth_method,
+  @application_type, @scopes, true, '{"registration":"builtin"}'::jsonb, now(), now()
+)
+ON CONFLICT (client_id) DO UPDATE SET
+  client_secret = NULL, client_discovery_id = NULL, name = EXCLUDED.name, redirect_uris = EXCLUDED.redirect_uris,
+  grant_types = EXCLUDED.grant_types, response_types = EXCLUDED.response_types,
+  token_endpoint_auth_method = EXCLUDED.token_endpoint_auth_method, application_type = EXCLUDED.application_type,
+  scopes = EXCLUDED.scopes, require_pkce = EXCLUDED.require_pkce, metadata = EXCLUDED.metadata, updated_at = now();
 
 -- name: ListAdminClients :many
 -- Every client, oldest first, with what the command line shows.

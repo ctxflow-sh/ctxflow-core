@@ -271,7 +271,11 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if !offline && !webApp.HasApp() {
 		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
 	}
-	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version, Fallback: webApp})
+	oauthID := oauth.NewIdentity(cfg.BaseURL)
+	contract := api.New(api.Config{
+		Auth: authenticator, Logger: logger, Version: version, Fallback: webApp,
+		Challenge: bearerChallenge(st.oauth.Enabled, oauthID, false),
+	})
 	bg := &background.Group{}
 	licenses := license.NewService(pool, st.license, logger, bg)
 	meter := limits.NewService(pool, licenses, logger)
@@ -348,7 +352,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	ledger.Register(contract, ledgerService, meter, verifications)
 	records.Register(contract, records.NewService(pool))
-	mcp.Register(contract, mcp.Config{Version: version, Challenge: mcpChallenge(st.oauth.Enabled, oauth.NewIdentity(cfg.BaseURL))})
+	mcp.Register(contract, mcp.Config{Version: version, Challenge: bearerChallenge(st.oauth.Enabled, oauthID, true)})
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:        func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
 		PurgeIdle:     purger.WhenIdle,
@@ -715,11 +719,11 @@ func verifySchema(ctx context.Context, logger *slog.Logger, url string) error {
 	return nil
 }
 
-// mcpChallenge is the WWW-Authenticate value of a 401 on the MCP endpoint: an access token was sent when the bearer has
-// the shape of one.
-func mcpChallenge(enabled bool, id oauth.Identity) func(r *http.Request) string {
+// bearerChallenge is the WWW-Authenticate value of a 401 on the MCP endpoint (onMCP) or on the API: an access token was
+// sent when the bearer has the shape of one.
+func bearerChallenge(enabled bool, id oauth.Identity, onMCP bool) func(r *http.Request) string {
 	return func(r *http.Request) string {
 		secret, ok := auth.BearerSecret(r.Header.Get("Authorization"))
-		return oauth.Challenge(enabled, id, ok && auth.LooksLikeJWT(secret))
+		return oauth.Challenge(enabled, id, onMCP, ok && auth.LooksLikeJWT(secret))
 	}
 }

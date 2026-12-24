@@ -146,15 +146,21 @@ const (
 	OriginCIMD Origin = "cimd"
 	OriginCLI  Origin = "cli"
 	OriginDCR  Origin = "dcr"
+	// OriginBuiltin is the client the server creates itself.
+	OriginBuiltin Origin = "builtin"
 )
 
-// OriginOf tells how a stored client registered: by its discovery id, by the CLI mark in its metadata, or itself.
+// OriginOf tells how a stored client registered: by its discovery id, by the CLI or built-in mark in its metadata,
+// or itself.
 func OriginOf(discoveryID *string, metadata []byte) Origin {
 	if discoveryID != nil {
 		return OriginCIMD
 	}
-	if strings.Contains(strings.ReplaceAll(string(metadata), " ", ""), `"registration":"cli"`) {
+	switch mark := strings.ReplaceAll(string(metadata), " ", ""); {
+	case strings.Contains(mark, `"registration":"cli"`):
 		return OriginCLI
+	case strings.Contains(mark, `"registration":"builtin"`):
+		return OriginBuiltin
 	}
 	return OriginDCR
 }

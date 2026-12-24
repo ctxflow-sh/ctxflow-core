@@ -2438,6 +2438,47 @@ export const zCredentialsCreatedServiceKey = z.object({
     start: z.string().nullable()
 });
 
+export const zCredentialsCurrentCredential = z.object({
+    expiresAt: z.iso.datetime().nullable(),
+    id: z.string().nullable(),
+    name: z.string().nullable(),
+    type: z.enum([
+        'service_key',
+        'personal_token',
+        'oauth',
+        'session'
+    ])
+});
+
+export const zCredentialsCurrentOrganization = z.object({
+    id: z.string().min(1),
+    name: z.string()
+});
+
+export const zCredentialsCurrentProject = z.object({
+    id: z.string().min(1),
+    name: z.string()
+});
+
+export const zCredentialsCurrentUser = z.object({
+    email: z.string(),
+    id: z.string().min(1),
+    name: z.string()
+});
+
+export const zCredentialsCurrent = z.object({
+    credential: zCredentialsCurrentCredential,
+    organization: zCredentialsCurrentOrganization,
+    project: zCredentialsCurrentProject.nullable(),
+    role: z.enum([
+        'owner',
+        'admin',
+        'member',
+        'viewer'
+    ]),
+    user: zCredentialsCurrentUser.nullable()
+});
+
 export const zCredentialsPersonalToken = z.object({
     createdAt: z.iso.datetime(),
     expiresAt: z.iso.datetime().nullable(),
@@ -3611,7 +3652,8 @@ export const zOauthConnectedAppDto = z.object({
     origin: z.enum([
         'cimd',
         'cli',
-        'dcr'
+        'dcr',
+        'builtin'
     ]),
     redirectsBound: z.boolean()
 });
@@ -3634,7 +3676,8 @@ export const zOauthConsentClientDto = z.object({
     origin: z.enum([
         'cimd',
         'cli',
-        'dcr'
+        'dcr',
+        'builtin'
     ]),
     redirectUriRegistered: z.boolean(),
     redirectsBound: z.boolean()
@@ -6304,3 +6347,5 @@ export const zCreatePasswordResetLinkPath = z.object({
 });
 
 export const zCreatePasswordResetLinkResponse = zAuthResetLinkBody;
+
+export const zGetCurrentCredentialResponse = zCredentialsCurrent;
