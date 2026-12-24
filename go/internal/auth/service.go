@@ -61,7 +61,7 @@ type Principal struct {
 	ProjectID string
 }
 
-// RateLimitError is the refusal of a key that used its rate limit; it wraps the RATE_LIMITED error.
+// RateLimitError is the refusal of a key or an access token that used its rate limit; it wraps the RATE_LIMITED error.
 type RateLimitError struct {
 	// RetryAfter is the seconds until the current window ends.
 	RetryAfter int
@@ -72,7 +72,7 @@ func (e *RateLimitError) Error() string { return e.Unwrap().Error() }
 
 // Unwrap returns the domain error the client sees.
 func (e *RateLimitError) Unwrap() error {
-	return apierr.New(apierr.RateLimited, "Too many requests for this key")
+	return apierr.New(apierr.RateLimited, "Too many requests for this credential")
 }
 
 // OpenSession returns the session of a cookie token, it is

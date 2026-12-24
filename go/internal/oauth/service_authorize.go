@@ -26,6 +26,9 @@ type AuthorizeRequest struct {
 	// IssuedAt is when the signed query of the request was issued (zero for a request that came with none). A session
 	// that started after it satisfies prompt=login and max_age: that is how a request resumes after the sign-in.
 	IssuedAt time.Time
+	// approved is true when the user has just answered the consent page. Only Consent sets it: it is never read
+	// from a request.
+	approved bool
 }
 
 func (s *Service) errorPage(code, description string) string {
@@ -154,8 +157,9 @@ func (s *Service) requestParams(ctx context.Context, q url.Values, client *GetCl
 	}
 	if len(scopes) == 0 {
 		scopes = slices.Clone(allowed)
-		q.Set("scope", strings.Join(scopes, " "))
 	}
+	// One scope parameter goes on to the pages, so they show the scopes this request is checked with.
+	q.Set("scope", strings.Join(scopes, " "))
 	resources := slices.DeleteFunc(slices.Clone(q["resource"]), func(r string) bool { return r == "" })
 	if len(resources) == 0 {
 		resources = []string{s.id.MCPResource}
@@ -273,7 +277,11 @@ func (s *Service) organizationStep(ctx context.Context, in AuthorizeRequest, req
 		return "", err
 	}
 	if req.prompts["none"] {
-		return s.clientError(req.q.Get("redirect_uri"), req.q.Get("state"), "interaction_required", "End-User interaction is required"), nil
+		code, text := "interaction_required", "End-User interaction is required"
+		if slices.Contains(req.scopes, ScopeAPI) {
+			code, text = "consent_required", "End-User consent is required"
+		}
+		return s.clientError(req.q.Get("redirect_uri"), req.q.Get("state"), code, text), nil
 	}
 	return s.page(ConsentPath, req.q, ""), nil
 }
@@ -295,6 +303,15 @@ func (s *Service) consentCovers(ctx context.Context, sess *Session, ref string, 
 	return !none && scopesWithin(req.scopes, consent.Scopes) && scopesWithin(req.resources, consent.Resources), nil
 }
 
+// consented is true when the code may be issued without the consent page: a consent covers the request. A request
+// for the API also needs the answer the user has just given, because a stored consent never stands for it.
+func (s *Service) consented(ctx context.Context, in AuthorizeRequest, ref string, req authRequest) (bool, error) {
+	if req.prompts["consent"] || (!in.approved && slices.Contains(req.scopes, ScopeAPI)) {
+		return false, nil
+	}
+	return s.consentCovers(ctx, in.Session, ref, req)
+}
+
 // afterChecks goes on with a valid request: login, the organization step, the consent, and the code.
 func (s *Service) afterChecks(ctx context.Context, in AuthorizeRequest, req authRequest) (string, error) {
 	if early := s.loginStep(in, &req); early != "" {
@@ -308,11 +325,9 @@ func (s *Service) afterChecks(ctx context.Context, in AuthorizeRequest, req auth
 	if err != nil {
 		return "", err
 	}
-	covered := false
-	if !req.prompts["consent"] {
-		if covered, err = s.consentCovers(ctx, sess, ref, req); err != nil {
-			return "", err
-		}
+	covered, err := s.consented(ctx, in, ref, req)
+	if err != nil {
+		return "", err
 	}
 	switch {
 	case covered:
@@ -475,6 +490,7 @@ func (s *Service) Consent(ctx context.Context, in ConsentRequest) (string, error
 		q.Set("scope", strings.Join(granted, " "))
 	}
 	removePrompt(q, "consent")
+	again.approved = true
 	return s.Authorize(ctx, again)
 }
 

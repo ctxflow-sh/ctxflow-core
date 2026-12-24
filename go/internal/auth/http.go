@@ -39,8 +39,8 @@ type Authenticator struct {
 	admins map[string]bool
 	// oauthOff: a JWT-shaped bearer is not an access token (see Config.OAuthOff).
 	oauthOff bool
-	// bearer resolves an OAuth access token on an MCP request; set with SetBearerResolver.
-	bearer func(ctx context.Context, token string) (Principal, error)
+	// bearer resolves an OAuth access token; set with SetBearerResolver.
+	bearer func(ctx context.Context, token string, onMCP bool) (Principal, error)
 	// activity is called when a session or a credential resolved: the request has reached the database. It starts the
 	// background jobs that are due and must return at once; set with SetActivity.
 	activity func()
@@ -54,8 +54,9 @@ func NewAuthenticator(svc *Service, cfg Config) *Authenticator {
 }
 
 // SetBearerResolver plugs in the check of an OAuth access token (the oauth module, which imports this package). The
-// Authenticator calls it only for a request marked with guard.IsMCP: the token is valid on the MCP endpoint alone.
-func (a *Authenticator) SetBearerResolver(resolve func(ctx context.Context, token string) (Principal, error)) {
+// Authenticator tells it whether the request is marked with guard.IsMCP: a token is valid on the MCP endpoint or on
+// the API, never on both.
+func (a *Authenticator) SetBearerResolver(resolve func(ctx context.Context, token string, onMCP bool) (Principal, error)) {
 	a.bearer = resolve
 }
 
@@ -151,15 +152,9 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 		cred = guard.CredentialKey
 		p, err = a.svc.KeyPrincipal(r.Context(), kind, secret)
 		a.keyFailure(r.Context(), err)
-	case !a.oauthOff && presentedToken(r) && guard.IsMCP(r.Context()) && a.bearer != nil:
-		// An OAuth access token is valid on the MCP server only (RFC 8707); the MCP endpoint writes its own challenge.
-		cred = guard.CredentialOAuth
-		secret, _ := BearerSecret(r.Header.Get("Authorization"))
-		p, err = a.bearer(r.Context(), secret)
 	case !a.oauthOff && presentedToken(r):
-		// There is no access token on a contract route.
-		setHeader(r.Context(), "WWW-Authenticate", `Bearer error="invalid_token"`)
-		err = apierr.NewUnauthorized()
+		cred = guard.CredentialOAuth
+		p, err = a.tokenPrincipal(r)
 	default:
 		cred = guard.CredentialSession
 		var sess Session
@@ -183,6 +178,28 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 		return caller, apierr.NewForbidden(roleRefusal(cred, p.Role, Permissions(want)))
 	}
 	return caller, nil
+}
+
+// tokenPrincipal resolves the OAuth access token of a request for its surface (RFC 8707) and sets the response
+// headers a refusal asks for. The MCP endpoint writes its own challenge.
+func (a *Authenticator) tokenPrincipal(r *http.Request) (Principal, error) {
+	ctx := r.Context()
+	onMCP := guard.IsMCP(ctx)
+	var p Principal
+	var err error = apierr.NewUnauthorized()
+	if a.bearer != nil {
+		secret, _ := BearerSecret(r.Header.Get("Authorization"))
+		p, err = a.bearer(ctx, secret, onMCP)
+	}
+	var rl *RateLimitError
+	var de *apierr.Error
+	switch {
+	case errors.As(err, &rl):
+		setHeader(ctx, "Retry-After", strconv.Itoa(rl.RetryAfter))
+	case !onMCP && errors.As(err, &de) && de.Code == apierr.Unauthorized:
+		setHeader(ctx, "WWW-Authenticate", `Bearer error="invalid_token"`)
+	}
+	return p, err
 }
 
 // keyFailure sets the response headers a refused key asks for.

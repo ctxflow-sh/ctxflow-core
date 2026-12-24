@@ -195,7 +195,8 @@ func restrictKey(caller Caller, c Call) error {
 type mcpKey struct{}
 
 // WithMCP marks ctx as the context of a request to the MCP endpoint, or of a tool call made on its behalf. An
-// Authenticator may accept a credential that is valid only there (an OAuth access token, RFC 8707) when IsMCP is true.
+// Authenticator uses IsMCP to accept a credential only where it was issued for (an OAuth access token names the MCP
+// endpoint or the API, RFC 8707).
 // Only the MCP endpoint and the in-process invoker of the contract layer call it.
 func WithMCP(ctx context.Context) context.Context { return context.WithValue(ctx, mcpKey{}, true) }
 

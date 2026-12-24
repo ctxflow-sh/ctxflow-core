@@ -15077,7 +15077,8 @@
             "enum": [
               "cimd",
               "cli",
-              "dcr"
+              "dcr",
+              "builtin"
             ],
             "type": "string"
           },
@@ -15122,7 +15123,8 @@
             "enum": [
               "cimd",
               "cli",
-              "dcr"
+              "dcr",
+              "builtin"
             ],
             "type": "string"
           },

@@ -227,6 +227,10 @@ func insertAssertionTx(ctx context.Context, tx db.Unscoped, id string, expires t
 	return n == 1, db.Wrap(err, "insert assertion")
 }
 
+func upsertBuiltinClientTx(ctx context.Context, tx db.Unscoped, p UpsertBuiltinClientParams) error {
+	return db.Wrap(queries(tx).UpsertBuiltinClient(ctx, p), "store built-in client")
+}
+
 func insertCLIClientTx(ctx context.Context, tx db.Unscoped, p InsertCLIClientParams) error {
 	return db.Wrap(queries(tx).InsertCLIClient(ctx, p), "insert client")
 }

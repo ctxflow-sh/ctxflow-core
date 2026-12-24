@@ -1,7 +1,7 @@
-// Package oauth is the OAuth 2.1 authorization server for MCP clients, on the existing tables
+// Package oauth is the OAuth 2.1 authorization server for MCP clients and for the built-in command line client, on the existing tables
 // of the OAuth clients, signing keys and tokens (existing ones stay valid):
 // authorize, consent, token, revoke and the signing keys; client registration (dynamic and by metadata document);
-// the discovery documents; the consent screens; and the check of an access token on the MCP endpoint.
+// the discovery documents; the consent screens; and the check of an access token on the MCP endpoint and on the API.
 package oauth
 
 import (
@@ -21,7 +21,9 @@ import (
 
 // The scopes of the server, the lifetimes of its tokens and the paths of its pages.
 const (
-	ScopeMCP     = "mcp"
+	ScopeMCP = "mcp"
+	// ScopeAPI opens the REST API; only the built-in client has it.
+	ScopeAPI     = "api"
 	ScopeOffline = "offline_access"
 	// ConsentPath is the page of the SPA where the user approves a client.
 	ConsentPath = "/oauth/consent"
@@ -50,6 +52,8 @@ const (
 	CIMDMaxBytes = 5 * 1024
 )
 
+// supportedScopes are what a registered client may have and what the server metadata lists. ScopeAPI is not one of
+// them: it belongs to the built-in client alone.
 var supportedScopes = []string{ScopeMCP, ScopeOffline}
 
 // Config is what the operator switched on (CTXFLOW_OAUTH*).
@@ -127,17 +131,29 @@ func ParseEnv(lookup func(string) (string, bool)) (Config, error) {
 	return cfg, errors.Join(errs...)
 }
 
-// Identity is the issuer and the one protected resource of the instance.
+// Identity is the issuer and the protected resources of the instance.
 type Identity struct {
 	Issuer      string
 	MCPResource string
+	APIResource string
 	base        string
 }
 
 // NewIdentity returns the identity of the instance served at baseURL (CTXFLOW_BASE_URL).
 func NewIdentity(baseURL string) Identity {
 	base := strings.TrimRight(baseURL, "/")
-	return Identity{Issuer: base + "/api/auth", MCPResource: base + "/api/v1/mcp", base: base}
+	return Identity{Issuer: base + "/api/auth", MCPResource: base + "/api/v1/mcp", APIResource: base + "/api/v1", base: base}
+}
+
+// Surface is a protected resource of the instance and the scope that opens it.
+type Surface struct{ Resource, Scope string }
+
+// surface is the MCP endpoint (onMCP) or else the API.
+func (i Identity) surface(onMCP bool) Surface {
+	if onMCP {
+		return Surface{i.MCPResource, ScopeMCP}
+	}
+	return Surface{i.APIResource, ScopeAPI}
 }
 
 // Base is the public origin of the instance.
@@ -253,12 +269,12 @@ func AuthServerMetadata(id Identity, cfg Config) map[string]any {
 	return doc
 }
 
-// ProtectedResourceMetadata is the RFC 9728 document of the MCP endpoint.
-func ProtectedResourceMetadata(id Identity) map[string]any {
+// ProtectedResourceMetadata is the RFC 9728 document of one protected resource.
+func ProtectedResourceMetadata(id Identity, s Surface) map[string]any {
 	return map[string]any{
-		"resource":                 id.MCPResource,
+		"resource":                 s.Resource,
 		"authorization_servers":    []string{id.Issuer},
-		"scopes_supported":         []string{ScopeMCP},
+		"scopes_supported":         []string{s.Scope},
 		"bearer_methods_supported": []string{"header"},
 	}
 }

@@ -3436,7 +3436,8 @@ export const zOauthConnectedAppDto = z.object({
     origin: z.enum([
         'cimd',
         'cli',
-        'dcr'
+        'dcr',
+        'builtin'
     ]),
     redirectsBound: z.boolean()
 });
@@ -3459,7 +3460,8 @@ export const zOauthConsentClientDto = z.object({
     origin: z.enum([
         'cimd',
         'cli',
-        'dcr'
+        'dcr',
+        'builtin'
     ]),
     redirectUriRegistered: z.boolean(),
     redirectsBound: z.boolean()

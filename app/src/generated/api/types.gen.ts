@@ -3258,7 +3258,7 @@ export type OauthConnectedAppDto = {
     lastUsedAt: string | null;
     organizationId: string | null;
     organizationName: string | null;
-    origin: 'cimd' | 'cli' | 'dcr';
+    origin: 'cimd' | 'cli' | 'dcr' | 'builtin';
     redirectsBound: boolean;
 };
 
@@ -3267,7 +3267,7 @@ export type OauthConsentClientDto = {
     host: string | null;
     name: string;
     organizations: Array<OauthOrganizationDto>;
-    origin: 'cimd' | 'cli' | 'dcr';
+    origin: 'cimd' | 'cli' | 'dcr' | 'builtin';
     redirectUriRegistered: boolean;
     redirectsBound: boolean;
 };

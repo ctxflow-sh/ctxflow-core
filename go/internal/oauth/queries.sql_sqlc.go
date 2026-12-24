@@ -55,6 +55,7 @@ const countDynamicClients = `-- name: CountDynamicClients :one
 SELECT count(*) FROM oauth_client
 WHERE client_discovery_id IS NULL
   AND (metadata->>'registration') IS DISTINCT FROM 'cli'
+  AND (metadata->>'registration') IS DISTINCT FROM 'builtin'
   AND created_at > $1 AND created_at <= $2
 `
 
@@ -63,8 +64,8 @@ type CountDynamicClientsParams struct {
 	Until *time.Time
 }
 
-// The clients that registered themselves through the registration endpoint (not by document, not by the CLI)
-// in the window (since, until].
+// The clients that registered themselves through the registration endpoint (not by document, not by the CLI, not
+// the built-in one) in the window (since, until].
 func (q *Queries) CountDynamicClients(ctx context.Context, arg CountDynamicClientsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countDynamicClients, arg.Since, arg.Until)
 	var count int64
@@ -901,6 +902,7 @@ const sweepIdleClients = `-- name: SweepIdleClients :execrows
 DELETE FROM oauth_client WHERE id IN (
   SELECT k.id FROM oauth_client k
   WHERE (k.client_discovery_id IS NOT NULL OR (k.metadata->>'registration') IS DISTINCT FROM 'cli')
+    AND (k.metadata->>'registration') IS DISTINCT FROM 'builtin'
     AND k.created_at < $1
     AND NOT EXISTS (SELECT 1 FROM oauth_consent c WHERE c.client_id = k.client_id AND c.updated_at >= $1)
     AND NOT EXISTS (SELECT 1 FROM oauth_refresh_token t WHERE t.client_id = k.client_id AND t.created_at >= $1)
@@ -1022,6 +1024,50 @@ func (q *Queries) UpdateConsent(ctx context.Context, arg UpdateConsentParams) er
 		arg.Scopes,
 		arg.Now,
 		arg.ID,
+	)
+	return err
+}
+
+const upsertBuiltinClient = `-- name: UpsertBuiltinClient :exec
+INSERT INTO oauth_client (
+  id, client_id, disabled, name, redirect_uris, grant_types, response_types, token_endpoint_auth_method,
+  application_type, scopes, require_pkce, metadata, created_at, updated_at
+) VALUES (
+  $1, $2, false, $3, $4, $5, $6, $7,
+  $8, $9, true, '{"registration":"builtin"}'::jsonb, now(), now()
+)
+ON CONFLICT (client_id) DO UPDATE SET
+  client_secret = NULL, client_discovery_id = NULL, name = EXCLUDED.name, redirect_uris = EXCLUDED.redirect_uris,
+  grant_types = EXCLUDED.grant_types, response_types = EXCLUDED.response_types,
+  token_endpoint_auth_method = EXCLUDED.token_endpoint_auth_method, application_type = EXCLUDED.application_type,
+  scopes = EXCLUDED.scopes, require_pkce = EXCLUDED.require_pkce, metadata = EXCLUDED.metadata, updated_at = now()
+`
+
+type UpsertBuiltinClientParams struct {
+	ID                      string
+	ClientID                string
+	Name                    *string
+	RedirectUris            []string
+	GrantTypes              []string
+	ResponseTypes           []string
+	TokenEndpointAuthMethod *string
+	ApplicationType         *string
+	Scopes                  []string
+}
+
+// The client the server creates itself, marked `registration: builtin`. A second call restores its definition and
+// leaves `disabled` as it is.
+func (q *Queries) UpsertBuiltinClient(ctx context.Context, arg UpsertBuiltinClientParams) error {
+	_, err := q.db.Exec(ctx, upsertBuiltinClient,
+		arg.ID,
+		arg.ClientID,
+		arg.Name,
+		arg.RedirectUris,
+		arg.GrantTypes,
+		arg.ResponseTypes,
+		arg.TokenEndpointAuthMethod,
+		arg.ApplicationType,
+		arg.Scopes,
 	)
 	return err
 }
