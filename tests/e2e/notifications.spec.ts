@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { startLicenseStub, type LicenseStub } from "./support/license-stub.ts";
@@ -149,6 +150,19 @@ test("a member over the quota follows the notification action to a plan page wit
   await expect(page).toHaveURL(/\/license$/);
   await expect(page.getByTestId("org-usage")).toBeVisible();
   await expect(page.getByTestId("license-ask-admin")).toBeVisible();
+  // The parts of the instance: activation, its license and the plan actions.
+  for (const testId of [
+    "license-key",
+    "license-activate",
+    "license-state",
+    "license-unlicensed",
+    "license-active",
+    "license-plan",
+    "license-buy",
+    "license-manage",
+  ]) {
+    await expect(page.getByTestId(testId)).toHaveCount(0);
+  }
 });
 
 test("a deleted notification comes back with Undo", async ({
@@ -176,6 +190,54 @@ test("a deleted notification comes back with Undo", async ({
   // The server brought it back: it survives a reload.
   await page.reload();
   await expect(item).toBeVisible();
+});
+
+test("two deletes in a row keep each Undo in the place of its item", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  // Three kinds, so that each item has a test id of its own: two conditions, then an event.
+  const email = `e2e-two-deletes-${Date.now()}@example.test`;
+  const tenant = await seed.emptyTenant("e2e-notifications-undo");
+  await seedUsage(admin, tenant, WARN_AT);
+  await seed.signIn(context, tenant, email);
+  await admin`update "user" set email_verified = false where email = ${email}`;
+  // By SQL: a stored event otherwise needs a tampered ledger.
+  await admin`insert into notification (id, tenant_id, user_id, kind, severity, dedup_key, title, created_at, last_at, expires_at)
+    select ${randomUUID()}, ${tenant.tenantId}, id, 'ledger.verify_failed', 'critical', '', 'e2e', now(), now(), now() + interval '30 days'
+    from "user" where email = ${email}`;
+  await page.goto(`${server.baseUrl}/notifications`);
+
+  const inbox = page.getByTestId("notifications-page");
+  const rows = inbox.locator(
+    '[data-testid^="notification-item-"], [data-testid="notification-undo"]',
+  );
+  /** The test ids of the items and Undo buttons of the list, in the order of the page. */
+  const order = () =>
+    rows.evaluateAll((elements) =>
+      elements.map((element) => element.getAttribute("data-testid")),
+    );
+  const unverified = "notification-item-email.unverified";
+  const warning = "notification-item-quota.warn";
+  const event = "notification-item-ledger.verify_failed";
+  const undo = "notification-undo";
+  await expect.poll(order).toEqual([unverified, warning, event]);
+
+  await inbox.getByTestId(warning).getByTestId("notification-delete").click();
+  await expect.poll(order).toEqual([unverified, undo, event]);
+  await inbox
+    .getByTestId(unverified)
+    .getByTestId("notification-delete")
+    .click();
+  await expect.poll(order).toEqual([undo, undo, event]);
+
+  // The older notice first: it brings back its own item, not the last one deleted.
+  await inbox.getByTestId(undo).nth(1).click();
+  await expect.poll(order).toEqual([undo, warning, event]);
+  await inbox.getByTestId(undo).click();
+  await expect.poll(order).toEqual([unverified, warning, event]);
 });
 
 test("the open page shows what changed outside it once the window has the focus again", async ({
