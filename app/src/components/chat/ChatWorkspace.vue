@@ -11,6 +11,7 @@ import {
   useIntersectionObserver,
 } from "@vueuse/core";
 import { computed, nextTick, ref, watch } from "vue";
+import type { RouteLocationRaw } from "vue-router";
 import ChatPanel from "@/components/chat/ChatPanel.vue";
 import ChatTurn from "@/components/chat/ChatTurn.vue";
 import ViewError from "@/components/views/ViewError.vue";
@@ -362,6 +363,17 @@ const links = computed<ChatLinkContext>(() => ({
   blind: props.blind,
 }));
 
+/** A turn of a conversation opens in its Detail tab; one without keeps its own address. */
+function costTo(turn: AnalyticsChatTurn): RouteLocationRaw {
+  const conversation = head.value?.conversationRef ?? null;
+  return conversation === null
+    ? { path: pathOf(`turns/${turn.turnRef}`), query: { cost: "1" } }
+    : {
+        path: pathOf(`conversations/${conversation}`),
+        query: { view: "detail", turn: turn.turnRef, cost: "1" },
+      };
+}
+
 const panel = computed(() => {
   const turn = selected.value;
   if (turn === undefined) return null;
@@ -514,6 +526,7 @@ defineExpose({ like, save, refuses });
             :annotate="annotate"
             :reader-button="readerButton === true"
             :own="ownOf(t)"
+            :cost-to="costTo(t)"
             @select="select(t)"
             @like="(v) => setLike(t, v)"
             @undo="undo(t)"
