@@ -80,8 +80,7 @@ var judgeMarks = map[string]*regexp.Regexp{
 	"answer":   regexp.MustCompile(`(?s)<answer-\w+>\n(.*?)\n</answer-\w+>`),
 }
 
-// judged runs the judge over the environment. The contract does not say that a turn with an empty answer is judged or skipped,
-// so a turn that is not sent to the model must be skipped with a reason; one that is sent must be scored. Anything else fails.
+// judged runs the judge over the environment. A case where the contract does not say that the turn is skipped accepts both: a turn that is not sent to the model must be skipped with a reason; one that is sent must be scored. Anything else fails.
 func (r ruleTurn) judged(t *testing.T) judgeInput {
 	t.Helper()
 	model := harness.NewFakeModel(t, harness.JudgeAnswer)
@@ -620,8 +619,8 @@ func (f *dialectSuite) indexedInputBeatsRawRequest(t *testing.T) {
 }
 
 // assertQuestion checks the question of a turn in Detail, in the chat, in the questions list and for the judge, and that
-// the judge never receives any of the texts banned. An empty want means no question on any surface.
-func (r ruleTurn) assertQuestion(t *testing.T, want string, banned ...string) {
+// the judge never receives any of the texts banned. An empty want means no question on any surface. It returns what the judge got.
+func (r ruleTurn) assertQuestion(t *testing.T, want string, banned ...string) judgeInput {
 	t.Helper()
 	detail, chat := r.detail(t, false).Prompt, r.chat(t).Question
 	t.Logf("Detail question %s %.120q; chat question %s %.120q", detail.State, textOf(detail), chat.State, chat.text())
@@ -638,6 +637,7 @@ func (r ruleTurn) assertQuestion(t *testing.T, want string, banned ...string) {
 	for _, text := range banned {
 		harness.AssertNoSubstring(t, "request to the judge", &sent.raw, text)
 	}
+	return sent
 }
 
 // inputForm is one way to send a messages value as the input of a turn.
@@ -786,8 +786,8 @@ func (f *dialectSuite) cutOutputEventDecides(t *testing.T) {
 }
 
 // assertCutAnswer checks an empty, truncated answer in Detail and in the chat, and that the judge gets no answer and never
-// "OLD"; a skipped turn says that its text was cut.
-func (r ruleTurn) assertCutAnswer(t *testing.T) {
+// "OLD" nor any of the texts banned; a skipped turn says that its text was cut.
+func (r ruleTurn) assertCutAnswer(t *testing.T, banned ...string) {
 	t.Helper()
 	detail, chat := r.detail(t, false).Answer, r.chat(t).Answer
 	t.Logf("Detail answer %s %.120q; chat answer %s %.120q", detail.State, textOf(detail), chat.State, chat.text())
@@ -801,7 +801,116 @@ func (r ruleTurn) assertCutAnswer(t *testing.T) {
 	for _, answer := range sent.answers {
 		harness.Equal(t, "C-1 answer of the judge", answer, "")
 	}
-	harness.AssertNoSubstring(t, "C-1 request to the judge", &sent.raw, "OLD")
+	for _, text := range append(banned, "OLD") {
+		harness.AssertNoSubstring(t, "C-1 request to the judge", &sent.raw, text)
+	}
+}
+
+// indexedPartsAreOneMessage is R9-1: the content parts of an indexed message are read in order, joined with a new line, as
+// one message of its role, and win over the raw request; the older question of the history is never the question.
+func (f *dialectSuite) indexedPartsAreOneMessage(t *testing.T) {
+	const request = `{"model":"gpt-4o-mini","messages":[{"role":"user","content":"OLDQ"},{"role":"assistant","content":"OLDA"},` +
+		`{"role":"user","content":[{"type":"text","text":"NEWQ part one"},{"type":"text","text":"part two"}]}]}`
+	f.answeredHistory(t,
+		harness.Attribute("llm.input_messages.3.message.contents.0.message_content.text", "NEWQ part one"),
+		harness.Attribute("llm.input_messages.3.message.contents.1.message_content.text", "part two"),
+		harness.Attribute("input.value", request),
+	).assertQuestion(t, "NEWQ part one\npart two", "OLDQ")
+}
+
+// answeredHistory is a turn whose indexed input holds the history "OLDQ", "OLDA" and then a user message with the
+// attributes given.
+func (f *dialectSuite) answeredHistory(t *testing.T, third ...harness.KeyValue) ruleTurn {
+	t.Helper()
+	return f.recentTurn(t, append([]harness.KeyValue{
+		harness.Attribute("llm.input_messages.1.message.role", "user"), harness.Attribute("llm.input_messages.1.message.content", "OLDQ"),
+		harness.Attribute("llm.input_messages.2.message.role", "assistant"), harness.Attribute("llm.input_messages.2.message.content", "OLDA"),
+		harness.Attribute("llm.input_messages.3.message.role", "user"), harness.Attribute("output.value", replied),
+	}, third...), nil)
+}
+
+// indexedImageMessageLeavesNoQuestion is R9-1b: a later person message with no text leaves the question empty (no_text).
+func (f *dialectSuite) indexedImageMessageLeavesNoQuestion(t *testing.T) {
+	r := f.answeredHistory(t, harness.Attribute("llm.input_messages.3.message.contents.0.message_content.image.image.url",
+		"https://example.com/cat.png"))
+	harness.Equal(t, "R9-1b state of the question in Detail", r.detail(t, false).Prompt.State, "no_text")
+	harness.Equal(t, "R9-1b state of the question in the chat", r.chat(t).Question.State, "no_text")
+	sent := r.assertQuestion(t, "", "OLDQ")
+	harness.Equal(t, "R9-1b skip reason of the judge", sent.skipped, "no_text")
+}
+
+// inputMessageWithoutRoleCutsTheQuestion is R9-2: an indexed input message with no role leaves the question incomplete:
+// state truncated, and the judge skips the turn.
+func (f *dialectSuite) inputMessageWithoutRoleCutsTheQuestion(t *testing.T) {
+	r := f.recentTurn(t, []harness.KeyValue{
+		harness.Attribute("gen_ai.prompt.0.role", "user"), harness.Attribute("gen_ai.prompt.0.content", "Q1"),
+		harness.Attribute("gen_ai.prompt.1.role", "assistant"), harness.Attribute("gen_ai.prompt.1.content", "A1"),
+		harness.Attribute("gen_ai.prompt.2.content", "Q2"), harness.Attribute("output.value", replied),
+	}, nil)
+	detail, chat := r.detail(t, false).Prompt, r.chat(t).Question
+	harness.Equal(t, "R9-2 question and state in Detail", [2]string{detail.State, textOf(detail)}, [2]string{"truncated", "Q1"})
+	harness.Equal(t, "R9-2 question and state in the chat", [2]string{chat.State, chat.text()}, [2]string{"truncated", "Q1"})
+	harness.Equal(t, "R9-2 question in the questions list", r.listedQuestion(t), "Q1")
+	r.assertSkipped(t, "text_cut")
+}
+
+// assertSkipped checks that the judge makes no model call for the turn and skips it with the reason.
+func (r ruleTurn) assertSkipped(t *testing.T, reason string) {
+	t.Helper()
+	sent := r.judged(t)
+	t.Logf("judge questions %.120q, answers %.120q, skip reason %q", sent.questions, sent.answers, sent.skipped)
+	harness.Equal(t, "model calls of the judge", len(sent.questions), 0)
+	harness.Equal(t, "skip reason of the judge", sent.skipped, reason)
+}
+
+// indexedOutputBeatsRawResponse is R9-3: with output.value and llm.output_messages on a span, the answer comes from
+// llm.output_messages, also when both are cut.
+func (f *dialectSuite) indexedOutputBeatsRawResponse(t *testing.T) {
+	turn := func(t *testing.T, output, content string) ruleTurn {
+		t.Helper()
+		return f.recentTurn(t, []harness.KeyValue{
+			harness.Attribute("input.value", asked), harness.Attribute("output.value", output),
+			harness.Attribute("llm.output_messages.0.message.role", "assistant"),
+			harness.Attribute("llm.output_messages.0.message.content", content),
+		}, nil)
+	}
+	t.Run("both cut", func(t *testing.T) {
+		long := "LONGMARK start " + strings.Repeat("y", 70_000)
+		r := turn(t, `{"id":"chatcmpl-1","choices":[{"finish_reason":"stop","index":0,"message":{"content":"`+long+`","role":"assistant"}}]}`, long)
+		detail, chat := r.detail(t, false).Answer, r.chat(t).Answer
+		t.Logf("Detail answer %s %.120q; chat answer %s %.120q", detail.State, textOf(detail), chat.State, chat.text())
+		for where, got := range map[string][2]string{"Detail": {detail.State, textOf(detail)}, "the chat": {chat.State, chat.text()}} {
+			if got[0] != "truncated" || !strings.HasPrefix(got[1], "LONGMARK start") {
+				t.Errorf("R9-3 the answer in %s must be the cut text of llm.output_messages: state %q, %.120q", where, got[0], got[1])
+			}
+		}
+		r.assertSkipped(t, "text_cut")
+	})
+	t.Run("output.value is an empty list", func(t *testing.T) {
+		r := turn(t, "[]", "Real answer")
+		harness.Equal(t, "R9-3 answer in Detail", textOf(r.detail(t, false).Answer), "Real answer")
+		harness.Equal(t, "R9-3 answer in the chat", r.chat(t).Answer.text(), "Real answer")
+		harness.Equal(t, "R9-3 answer of the judge", r.judged(t).answers, []string{"Real answer"})
+	})
+}
+
+// cutOutputEventWithNoMessageDecides is R9-4: a cut output event decides the answer even when it gives no readable message.
+func (f *dialectSuite) cutOutputEventWithNoMessageDecides(t *testing.T) {
+	value := `[{"reasoning_content":"SECRET thinking` + strings.Repeat(" and more", 10_000) + `","finish_reason":"stop"}]`
+	f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
+		eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
+		eventAt("gen_ai.output.messages", 2, harness.Attribute("gen_ai.output.messages", value)),
+	}).assertCutAnswer(t, secret)
+}
+
+// emptyAnswerIsNotJudged is R9-5: a turn with no answer text is not sent to the judge, and is skipped with reason no_text.
+func (f *dialectSuite) emptyAnswerIsNotJudged(t *testing.T) {
+	r := f.recentTurn(t, []harness.KeyValue{
+		harness.Attribute("input.value", asked),
+		harness.Attribute("gen_ai.output.messages", `[{"role":"assistant","parts":[{"type":"reasoning","content":"thinking"}]}]`),
+	}, nil)
+	harness.Equal(t, "R9-5 state of the answer in Detail", r.detail(t, false).Answer.State, "no_text")
+	r.assertSkipped(t, "no_text")
 }
 
 // TestTurnTextRules is the rules of the one turn-text reader, through the API.
@@ -830,4 +939,10 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("a quoted string is decoded in events and indexed values", f.quotedStringsAreDecoded)
 	t.Run("reasoning under a generic key is no answer", f.genericReasoningIsNoAnswer)
 	t.Run("a cut output event decides the answer", f.cutOutputEventDecides)
+	t.Run("R9-1 the content parts of an indexed message are one question", f.indexedPartsAreOneMessage)
+	t.Run("R9-1b an indexed person message with no text leaves the question empty", f.indexedImageMessageLeavesNoQuestion)
+	t.Run("R9-2 an input message with no role cuts the question", f.inputMessageWithoutRoleCutsTheQuestion)
+	t.Run("R9-3 indexed output messages beat the raw response", f.indexedOutputBeatsRawResponse)
+	t.Run("R9-4 a cut output event with no message decides the answer", f.cutOutputEventWithNoMessageDecides)
+	t.Run("R9-5 a turn with no answer text is not judged", f.emptyAnswerIsNotJudged)
 }
