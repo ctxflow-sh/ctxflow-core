@@ -59,8 +59,6 @@ type TextValue struct {
 	KeptBytes *int32 `json:"keptBytes,omitempty"`
 	// cleaned is true when Text was taken out of a longer stored value.
 	cleaned bool
-	// whole is true when Text is complete although the value is truncated: what was cut is in other messages.
-	whole bool
 	// event is true when Text is the text of an event, and cut when it ends before its stored value does.
 	event, cut bool
 }
@@ -147,6 +145,8 @@ type found struct {
 	unread bool
 	// incomplete is an assembled text that lacks parts the row caps left out.
 	incomplete bool
+	// silent is a row that shows there was an output with no text: the text is empty.
+	silent bool
 }
 
 // empty is a text with nothing to show: no row, no part, and nothing left unread.
@@ -238,6 +238,15 @@ func roleKeys(roles ...semconv.TextRole) (keys, patterns, eventKeys []string) {
 	return keys, patterns, eventKeys
 }
 
+// fallbackKeys is the whole-text keys of a role, and for an output the reasoning, which stands for a reply with no text.
+func fallbackKeys(role semconv.TextRole) []string {
+	keys := slices.Clone(semconv.TextKeys(role))
+	if role == semconv.TextOutput {
+		keys = append(keys, reasoningKey)
+	}
+	return keys
+}
+
 // pickRole is the input or the output of a span, first of: a whole-text key (the first of the list that is there); the
 // indexed messages; the event texts; the omitted marker when it stands for one of these. The OpenInference messages come
 // before the raw request or response they were read from. The assembled texts come from the latest copy of the span that
@@ -256,8 +265,8 @@ func pickRole(sr *spanRows, role semconv.TextRole) found {
 		documented := slices.DeleteFunc(slices.Clone(sr.multi), func(r *textRow) bool {
 			return !strings.HasPrefix(semconv.NormalizeKey(r.Key), openInferencePrefix)
 		})
-		// A response is left for its messages only when one of them has a content.
-		if f := indexedMessages(documented, role); len(f.parts) > 0 && (role == semconv.TextInput || hasContent(f.parts)) {
+		// A request is left for its messages only when one of them has a content row, a response only when one has a content.
+		if f := indexedMessages(documented, role); (role == semconv.TextInput && hasContentRow(f.parts)) || hasContent(f.parts) {
 			f.incomplete = indexedOmitted
 			return f
 		}
@@ -280,6 +289,15 @@ func pickRole(sr *spanRows, role semconv.TextRole) found {
 	if wholeOmitted || indexedOmitted || eventOmitted {
 		return found{row: marker}
 	}
+	return silentReply(sr, role)
+}
+
+// silentReply is the output of a span that has no text of it.
+func silentReply(sr *spanRows, role semconv.TextRole) found {
+	// A reply that only reasons has no text, which is not the same as a text that was never received.
+	if r, ok := sr.keyed[reasoningKey]; ok && role == semconv.TextOutput {
+		return found{row: r, silent: true}
+	}
 	return found{}
 }
 
@@ -289,6 +307,12 @@ func rawKey(role semconv.TextRole) string {
 		return "input.value"
 	}
 	return "output.value"
+}
+
+// hasContentRow is whether one of the parts is a content of its message, also an empty one: roles alone say less than
+// the raw request.
+func hasContentRow(parts []textPart) bool {
+	return slices.ContainsFunc(parts, func(p textPart) bool { return !p.bare })
 }
 
 // hasContent is whether one of the parts holds something.
@@ -319,8 +343,8 @@ type indexedRows struct {
 	reasoning map[int]bool
 }
 
-// indexedMessages is the messages of a role in index order, each as its contents with its role; empty when there are no
-// contents. An input message with no content row is bare; an output one is left out.
+// indexedMessages is the messages of a role in index order, each as its contents with its role. An input message with no
+// content row is bare; an output one is left out.
 func indexedMessages(rows []*textRow, role semconv.TextRole) found {
 	var mine []*textRow
 	for _, r := range rows {
@@ -333,7 +357,7 @@ func indexedMessages(rows []*textRow, role semconv.TextRole) found {
 	for _, i := range slices.Sorted(maps.Keys(messages)) {
 		m := messages[i]
 		parts := m.parts(role)
-		if f.label == "" && len(m.contents) > 0 {
+		if f.label == "" && len(parts) > 0 {
 			f.label = indexedPrefix(parts[0].row.Key)
 		}
 		f.parts = append(f.parts, parts...)
@@ -495,6 +519,10 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 		return TextValue{State: "not_shown"}
 	}
 	r := f.row
+	if f.silent && !r.Expired {
+		key, empty, at := r.Key, "", wire.ISO(r.ReceivedAt)
+		return TextValue{State: stateNoText, Text: &empty, Key: &key, ReceivedAt: &at}
+	}
 	at := wire.ISO(r.ReceivedAt)
 	base := TextValue{Key: &r.Key, Bytes: &r.Bytes, ReceivedAt: &at, event: r.Location == ingest.LocationEvent}
 	if text, ok := values[r.ID]; ok {
@@ -520,19 +548,14 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 // shown only when every content is there; else it has the state of the first part that is not.
 func assembledView(f found, values map[int64]string, fetched map[int64]bool) TextValue {
 	var blocks []string
-	var size int64
-	var at time.Time
-	truncated := false
 	texts := slices.DeleteFunc(slices.Clone(f.parts), func(p textPart) bool { return p.bare })
-	for _, p := range texts {
-		size += int64(p.row.Bytes)
-		if p.row.ReceivedAt.After(at) {
-			at = p.row.ReceivedAt
-		}
-		truncated = truncated || p.row.Truncated
+	truncated := slices.ContainsFunc(texts, func(p textPart) bool { return p.row.Truncated })
+	base := assembledBase(f.label, f.parts, texts)
+	// Messages with no content still expire, as their role rows do.
+	if len(texts) == 0 && f.parts[0].row.Expired {
+		base.State = "expired"
+		return base
 	}
-	label, bytes, received := f.label, int32(min(size, math.MaxInt32)), wire.ISO(at)
-	base := TextValue{Key: &label, Bytes: &bytes, ReceivedAt: &received}
 	for _, p := range texts {
 		content, ok := values[p.row.ID]
 		if !ok {
@@ -555,6 +578,23 @@ func assembledView(f found, values map[int64]string, fetched map[int64]bool) Tex
 		base.State = "truncated"
 	}
 	return base
+}
+
+// assembledBase is what a text of many parts is before its values: its size is that of its texts, and it arrived with
+// the last of its parts.
+func assembledBase(label string, parts, texts []textPart) TextValue {
+	var size int64
+	for _, p := range texts {
+		size += int64(p.row.Bytes)
+	}
+	var at time.Time
+	for _, p := range parts {
+		if p.row.ReceivedAt.After(at) {
+			at = p.row.ReceivedAt
+		}
+	}
+	bytes, received := int32(min(size, math.MaxInt32)), wire.ISO(at)
+	return TextValue{Key: &label, Bytes: &bytes, ReceivedAt: &received}
 }
 
 // shownTexts is the values read for a response, by row id, and the rows they were asked for.
@@ -580,9 +620,6 @@ func (s shownTexts) cutRow(r *textRow, value string) bool {
 	limit := s.limits[r.ID]
 	return r.Truncated || (limit > 0 && utf8.RuneCountInString(value) >= limit)
 }
-
-// question is the text of a question, read out of the messages that hold it.
-func (s shownTexts) question(f found) TextValue { return s.plain(f, messageValue.question, false) }
 
 // answer is the text of an answer, read out of the messages that hold it.
 func (s shownTexts) answer(f found) TextValue { return s.plain(f, messageValue.answer, true) }
@@ -624,7 +661,7 @@ func (s shownTexts) tool(f found) TextValue {
 // parts are read as the messages of the speaker they are stored under, and the role is read out of them. With no part
 // that says what it is, the parts are shown as they were joined. With latest, events are read from the last: the
 // first that can be read decides, also with no text, and when none can the text is empty. Indexed messages are one
-// list, read whole; an input one with no role leaves the list not complete.
+// list, read whole.
 func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, bool), latest bool) TextValue {
 	v := s.text(f)
 	if v.Text == nil {
@@ -645,33 +682,11 @@ func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, boo
 		text = picked
 	}
 	v.cleaned = text != joined
-	unroled := s.unroledInput(f.parts)
-	v.whole = !latest && text != "" && !f.incomplete && !unroled && s.wholeQuestion(f.parts)
-	switch {
-	case unroled && v.State == "stored":
-		v.State = stateTruncated
-	case text == "" && v.State == "stored":
+	if text == "" && v.State == "stored" {
 		v.State = stateNoText
 	}
 	v.Text = &text
 	return v
-}
-
-// unroledInput is whether an indexed input message has no role: whose it is, and so which the question is, is not known.
-func (s shownTexts) unroledInput(parts []textPart) bool {
-	return !areEvents(parts) && slices.ContainsFunc(parts, func(p textPart) bool {
-		return indexedOf(p.row.Key) == semconv.TextInput && strings.TrimSpace(p.speakerName(s.values)) == ""
-	})
-}
-
-// wholeQuestion is whether the message the question comes from, the last with a text of the person, was stored whole.
-func (s shownTexts) wholeQuestion(parts []textPart) bool {
-	for _, group := range slices.Backward(byMessage(parts)) {
-		if messages, _ := s.oneMessage(group); slices.ContainsFunc(messages, message.fromPerson) {
-			return !slices.ContainsFunc(group, func(p textPart) bool { return p.row.Truncated })
-		}
-	}
-	return false
 }
 
 // byMessage is the parts grouped by the message they belong to.
@@ -729,22 +744,26 @@ func (s shownTexts) partMessages(parts []textPart) (messages []message, said boo
 	return messages, said
 }
 
-// oneMessage is partMessages for the parts of one message: its content parts are one text, a line each. An indexed
-// message of the person with no text has an empty one: an earlier one is not shown in its place.
+// speaker is the speaker of a part as a role.
+func (s shownTexts) speaker(p textPart) string {
+	return strings.ToLower(strings.TrimSpace(p.speakerName(s.values)))
+}
+
+// oneMessage is partMessages for the parts of one message: its content parts are one text, a line each. A message of the
+// person, or an indexed input one, is one also when nothing is read of it: an earlier one is not taken in its place.
 func (s shownTexts) oneMessage(group []textPart) (messages []message, said bool) {
-	textless := !areEvents(group)
 	for _, p := range group {
 		read, saidPart := s.onePart(p)
 		messages, said = append(messages, read...), said || saidPart
-		value := strings.TrimSpace(s.values[p.row.ID])
-		textless = textless && (p.bare || value == "" || value == `""` || isEmptyJSON(value))
 	}
-	speaker := strings.ToLower(strings.TrimSpace(group[0].speakerName(s.values)))
-	if len(group) > 1 && len(messages) > 0 {
+	speaker := s.speaker(group[0])
+	if len(group) > 1 && len(messages) > 0 && speaker != "" {
 		messages = []message{spokenBy(speaker, messages)}
 	}
-	if textless && (message{role: speaker}).isPerson() && !slices.ContainsFunc(messages, message.fromPerson) {
-		messages = append(messages, message{role: speaker, text: []string{""}})
+	empty := message{role: speaker}
+	if len(messages) == 0 && (empty.isPerson() || (!areEvents(group) && indexedOf(group[0].row.Key) == semconv.TextInput)) {
+		empty.unroled = speaker == ""
+		messages = []message{empty}
 	}
 	return messages, said
 }
@@ -752,7 +771,7 @@ func (s shownTexts) oneMessage(group []textPart) (messages []message, said bool)
 // onePart is partMessages for one part. A quoted string is the string, and a value of an attribute of messages that
 // gives none says nothing, as in a whole attribute.
 func (s shownTexts) onePart(p textPart) (messages []message, said bool) {
-	speaker := strings.ToLower(strings.TrimSpace(p.speakerName(s.values)))
+	speaker := s.speaker(p)
 	raw, event := s.values[p.row.ID], p.row.Location == ingest.LocationEvent
 	switch {
 	case p.bare:
@@ -771,18 +790,18 @@ func (s shownTexts) onePart(p textPart) (messages []message, said bool) {
 	}
 	said = !event || speaker != "" || p.replies || quoted || ok
 	switch {
-	// An indexed message with no role is nobody's: it is left out.
+	// An indexed message with no role is nobody's: an output one is left out, and oneMessage keeps an input one.
 	case !event && speaker == "":
 		return nil, said
 	// A later message of the person was lost with the end of a cut history: the last one is not known.
 	case !p.replies && indexedOf(p.row.Key) != semconv.TextOutput && parsed.lostQuestion() && (speaker == "" || message{role: speaker}.isPerson()):
-		return append(parsed.messages, message{role: "user", text: []string{""}}), true
+		return append(parsed.messages, message{role: "user"}), true
 	case len(parsed.messages) > 0 && speaker == "":
 		return parsed.messages, true
 	case len(parsed.messages) > 0:
 		return []message{spokenBy(speaker, parsed.messages)}, true
 	// Neither an attribute of messages, an indexed message nor an output event shows as text a value that holds none.
-	case ok, (!event || p.replies) && isEmptyJSON(raw):
+	case ok, (!event || p.replies || message{role: speaker}.isPerson()) && isEmptyJSON(raw):
 		return nil, said
 	}
 	m := message{role: speaker}
@@ -798,6 +817,11 @@ func (s shownTexts) onePart(p textPart) (messages []message, said bool) {
 func spokenBy(speaker string, read []message) message {
 	m := message{role: speaker}
 	for _, b := range read {
+		for _, i := range b.marks {
+			m.marks = append(m.marks, len(m.text)+i)
+		}
+		m.results = m.results || b.results
+		m.unknown = m.unknown || b.unknown
 		m.text = append(m.text, b.text...)
 		m.thinking = append(m.thinking, b.thinking...)
 		m.callLines = append(m.callLines, b.callLines...)
@@ -820,7 +844,7 @@ func isEmptyJSON(value string) bool {
 
 // pickMessage is the text of a role among messages: read out of them when one says who wrote it, else the last text.
 func pickMessage(messages []message, role func(messageValue) (string, bool)) string {
-	if slices.ContainsFunc(messages, func(m message) bool { return m.role != "" }) {
+	if slices.ContainsFunc(messages, func(m message) bool { return m.role != "" || m.unroled }) {
 		// Messages that are read, not a value that may hold them: the text of the role stands.
 		text, _ := role(messageValue{messages: messages})
 		return text
