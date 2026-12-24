@@ -149,6 +149,7 @@ func (f *dialectSuite) roleOfKeyWins(t *testing.T) {
 		harness.Attribute("gen_ai.prompt.1.role", "tool"), harness.Attribute("gen_ai.prompt.1.content", `[{"role":"user","content":"`+document+`"}]`),
 		harness.Attribute("output.value", replied),
 	}, nil)
+	r.assertQuestionState(t, "stored")
 	harness.Equal(t, "E-1 question in Detail", textOf(r.detail(t, false).Prompt), person)
 	harness.Equal(t, "E-1 question in the chat", r.chat(t).Question.text(), person)
 	harness.Equal(t, "E-1 question in the questions list", r.listedQuestion(t), person)
@@ -443,9 +444,10 @@ func mustQuote(t *testing.T, s string) string {
 	return string(b)
 }
 
-// missingRoleRowNeverSpeaks is E-1 (role row missing): an indexed message whose role row was dropped by the per-span size
-// limit has no speaker, so the role written inside its content never makes it the person.
-func (f *dialectSuite) missingRoleRowNeverSpeaks(t *testing.T) {
+// droppedContentKeepsItsRole is E-1 with AC-4: the role rows of indexed messages are stored before their contents, so
+// tool messages over the per-span size limit keep their role: the question of the person shows, is scored, and the role
+// written inside a tool content never makes it the person.
+func (f *dialectSuite) droppedContentKeepsItsRole(t *testing.T) {
 	const person, document = "Real question", "From a document"
 	attrs := []harness.KeyValue{
 		harness.Attribute("llm.input_messages.0.message.role", "user"), harness.Attribute("llm.input_messages.0.message.content", person),
@@ -453,8 +455,8 @@ func (f *dialectSuite) missingRoleRowNeverSpeaks(t *testing.T) {
 	}
 	const perValue, perSpan = 64 << 10, 512 << 10
 	big := strings.Repeat("x", 70_000)
-	// the first tool message is a little under the limit of a value, so that after the eight contents the limit of the span
-	// has room for one role row only: the one of the person
+	// the first tool message is a little under the limit of a value, so that the eight contents, the question, the answer
+	// and one role fill the limit of the span: the other roles fit only when they are stored before the contents
 	first := strings.Repeat("x", perSpan-7*perValue-len(person)-len(replied)-len("user"))
 	last := `[{"role":"user","content":"` + document + `"},{"role":"user","content":"` + big + `"}]`
 	for i := 1; i <= 8; i++ {
@@ -472,22 +474,21 @@ func (f *dialectSuite) missingRoleRowNeverSpeaks(t *testing.T) {
 	}
 	r := f.recentTurn(t, attrs, nil)
 	// SQL on purpose: no read of the API says which text rows the limit of the span dropped
-	kept := harness.Rows[string](t, `select key from span_text where environment_id = $1 and value is not null order by key`,
-		r.tenant.EnvironmentID)
-	want := []string{"llm.input_messages.0.message.content", "llm.input_messages.0.message.role"}
-	for i := 1; i <= 8; i++ {
-		want = append(want, fmt.Sprintf("llm.input_messages.%d.message.content", i))
+	// which tool contents the limit drops is not part of the rule, so they are left out
+	kept := harness.Rows[string](t, `select key from span_text where environment_id = $1 and value is not null
+		and key !~ '^llm\.input_messages\.[1-8]\.message\.content$' order by key`, r.tenant.EnvironmentID)
+	want := []string{"llm.input_messages.0.message.content"}
+	for i := 0; i <= 8; i++ {
+		want = append(want, fmt.Sprintf("llm.input_messages.%d.message.role", i))
 	}
 	want = append(want, "output.value")
-	harness.Equal(t, "E-1 texts kept by the span limit (all but the role rows of the tool messages)", kept, want)
+	harness.Equal(t, "AC-4 texts kept by the span limit, the tool contents aside", kept, want)
 	if t.Failed() {
-		t.Fatal("E-1 the case would prove nothing")
+		t.Fatal("AC-4 the role rows of the tool messages are not stored")
 	}
-	harness.Equal(t, "E-1 question in Detail", textOf(r.detail(t, false).Prompt), person)
-	harness.Equal(t, "E-1 question in the chat", r.chat(t).Question.text(), person)
-	harness.Equal(t, "E-1 question in the questions list", r.listedQuestion(t), person)
-	// a message after the question lost its role row, so the judge does not get the question
-	r.assertSkipped(t, "text_cut")
+	r.assertQuestionState(t, "stored")
+	sent := r.assertQuestion(t, person, document)
+	harness.Equal(t, "E-1 model calls of the judge", len(sent.questions), 1)
 }
 
 const secret = "SECRET"
@@ -786,25 +787,15 @@ func (f *dialectSuite) cutOutputEventDecides(t *testing.T) {
 	}
 }
 
-// assertCutAnswer checks an empty, truncated answer in Detail and in the chat, and that the judge gets no answer and never
-// "OLD" nor any of the texts banned; a skipped turn says that its text was cut.
-func (r ruleTurn) assertCutAnswer(t *testing.T, banned ...string) {
+// assertCutAnswer checks an empty, truncated answer in Detail and in the chat, and that the judge makes no model call and
+// skips the turn because its text was cut.
+func (r ruleTurn) assertCutAnswer(t *testing.T) {
 	t.Helper()
 	detail, chat := r.detail(t, false).Answer, r.chat(t).Answer
 	t.Logf("Detail answer %s %.120q; chat answer %s %.120q", detail.State, textOf(detail), chat.State, chat.text())
 	harness.Equal(t, "C-1 answer and state in Detail", [2]string{detail.State, textOf(detail)}, [2]string{"truncated", ""})
 	harness.Equal(t, "C-1 answer and state in the chat", [2]string{chat.State, chat.text()}, [2]string{"truncated", ""})
-	sent := r.judged(t)
-	t.Logf("judge answers %q, skip reason %q", sent.answers, sent.skipped)
-	if len(sent.answers) == 0 {
-		harness.Equal(t, "C-1 reason of the skipped turn", sent.skipped, "text_cut")
-	}
-	for _, answer := range sent.answers {
-		harness.Equal(t, "C-1 answer of the judge", answer, "")
-	}
-	for _, text := range append(banned, "OLD") {
-		harness.AssertNoSubstring(t, "C-1 request to the judge", &sent.raw, text)
-	}
+	r.assertSkipped(t, "text_cut")
 }
 
 // indexedPartsAreOneMessage is R9-1: the content parts of an indexed message are read in order, joined with a new line, as
@@ -834,14 +825,11 @@ func (f *dialectSuite) answeredHistory(t *testing.T, third ...harness.KeyValue) 
 func (f *dialectSuite) indexedImageMessageLeavesNoQuestion(t *testing.T) {
 	r := f.answeredHistory(t, harness.Attribute("llm.input_messages.3.message.contents.0.message_content.image.image.url",
 		"https://example.com/cat.png"))
-	harness.Equal(t, "R9-1b state of the question in Detail", r.detail(t, false).Prompt.State, "no_text")
-	harness.Equal(t, "R9-1b state of the question in the chat", r.chat(t).Question.State, "no_text")
-	sent := r.assertQuestion(t, "", "OLDQ")
-	harness.Equal(t, "R9-1b skip reason of the judge", sent.skipped, "no_text")
+	r.assertNoQuestion(t, "no_text", "no_text")
 }
 
-// inputMessageWithoutRoleCutsTheQuestion is R9-2: an indexed input message with no role value (row absent, or present
-// without value) leaves the question incomplete: state truncated, and the judge skips the turn.
+// inputMessageWithoutRoleCutsTheQuestion is R9-2 with AC-1: a last indexed input message with no role value (row absent,
+// or present without value) leaves no question, never the earlier one: state truncated, and the judge skips the turn.
 func (f *dialectSuite) inputMessageWithoutRoleCutsTheQuestion(t *testing.T) {
 	const role = "gen_ai.prompt.2.role"
 	for _, tc := range []struct {
@@ -861,11 +849,7 @@ func (f *dialectSuite) inputMessageWithoutRoleCutsTheQuestion(t *testing.T) {
 			// SQL on purpose, only to report it: no read of the API says whether the role has a row
 			t.Logf("stored rows of the role: %q", harness.Rows[string](t,
 				`select coalesce(value::text, '<null>') from span_text where environment_id = $1 and key = $2`, r.tenant.EnvironmentID, role))
-			detail, chat := r.detail(t, false).Prompt, r.chat(t).Question
-			harness.Equal(t, "R9-2 question and state in Detail", [2]string{detail.State, textOf(detail)}, [2]string{"truncated", "Q1"})
-			harness.Equal(t, "R9-2 question and state in the chat", [2]string{chat.State, chat.text()}, [2]string{"truncated", "Q1"})
-			harness.Equal(t, "R9-2 question in the questions list", r.listedQuestion(t), "Q1")
-			r.assertSkipped(t, "text_cut")
+			r.assertNoQuestion(t, "truncated", "text_cut")
 		})
 	}
 }
@@ -916,7 +900,7 @@ func (f *dialectSuite) cutOutputEventWithNoMessageDecides(t *testing.T) {
 	f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
 		eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
 		eventAt("gen_ai.output.messages", 2, harness.Attribute("gen_ai.output.messages", value)),
-	}).assertCutAnswer(t, secret)
+	}).assertCutAnswer(t)
 }
 
 // emptyAnswerIsNotJudged is R9-5: a turn with no answer text is not sent to the judge, and is skipped with reason no_text.
@@ -927,6 +911,340 @@ func (f *dialectSuite) emptyAnswerIsNotJudged(t *testing.T) {
 	}, nil)
 	harness.Equal(t, "R9-5 state of the answer in Detail", r.detail(t, false).Answer.State, "no_text")
 	r.assertSkipped(t, "no_text")
+}
+
+// assertQuestionState checks the state of the question in Detail and in the chat.
+func (r ruleTurn) assertQuestionState(t *testing.T, state string) {
+	t.Helper()
+	harness.Equal(t, "state of the question in Detail", r.detail(t, false).Prompt.State, state)
+	harness.Equal(t, "state of the question in the chat", r.chat(t).Question.State, state)
+}
+
+// assertNoQuestion checks an empty question with the state on every surface, and that the judge makes no model call and
+// skips the turn with the reason: no earlier question reaches anything.
+func (r ruleTurn) assertNoQuestion(t *testing.T, state, reason string) {
+	t.Helper()
+	r.assertQuestionState(t, state)
+	harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), "")
+	harness.Equal(t, "question in the chat", r.chat(t).Question.text(), "")
+	harness.Equal(t, "question in the questions list", r.listedQuestion(t), "")
+	r.assertSkipped(t, reason)
+}
+
+// assertStoredQuestion checks a stored question on every surface, scored by the judge, and never the earlier one. It
+// returns what the judge got.
+func (r ruleTurn) assertStoredQuestion(t *testing.T, want string) judgeInput {
+	t.Helper()
+	r.assertQuestionState(t, "stored")
+	sent := r.assertQuestion(t, want, earlierQuestion)
+	harness.Equal(t, "model calls of the judge", len(sent.questions), 1)
+	return sent
+}
+
+const (
+	earlierQuestion = "OLDQ"
+	mediaQuestion   = "What is this?"
+	imageData       = "iVBORw0KGgo="
+	// chatHistory is an earlier question and answer as chat messages with a content.
+	chatHistory = `{"role":"user","content":"OLDQ"},{"role":"assistant","content":"OLDA"},`
+	// partsHistory is a system prompt, an earlier question and its answer as GenAI messages with parts.
+	partsHistory = `{"role":"system","parts":[{"type":"text","content":"Be brief."}]},` +
+		`{"role":"user","parts":[{"type":"text","content":"OLDQ"}]},{"role":"assistant","parts":[{"type":"text","content":"OLDA"}]},`
+)
+
+// attributeForm sends value as the span attribute key.
+func attributeForm(name, key, value string) inputForm {
+	return inputForm{name: name, attrs: []harness.KeyValue{harness.Attribute(key, value)}}
+}
+
+// genaiForm sends the GenAI messages given after the earlier history, as a span attribute.
+func genaiForm(name, messages string) inputForm {
+	return attributeForm(name, "gen_ai.input.messages", "["+partsHistory+messages+"]")
+}
+
+// detailsEvent is the event of the latest GenAI conventions with the messages given.
+func detailsEvent(name, messages string) inputForm {
+	return inputForm{name: name, events: []any{eventAt("gen_ai.client.inference.operation.details", 1,
+		harness.Attribute("gen_ai.input.messages", "["+messages+"]"))}}
+}
+
+// vercelForms are the chat messages given after the earlier history, under the two prompt attributes of the Vercel AI SDK.
+func vercelForms(name, messages string) []inputForm {
+	list := "[" + chatHistory + messages + "]"
+	return []inputForm{
+		attributeForm(name+" in ai.prompt", "ai.prompt", `{"system":"Be brief.","messages":`+list+`}`),
+		attributeForm(name+" in ai.prompt.messages", "ai.prompt.messages", list),
+	}
+}
+
+// indexedForm is the indexed messages of keys (with one %d for the index and one %s for "role" or "content"), one pair of
+// role and content each; a "" role sends no role attribute.
+func indexedForm(name, keys string, messages ...[2]string) inputForm {
+	form := inputForm{name: name}
+	for i, m := range messages {
+		if m[0] != "" {
+			form.attrs = append(form.attrs, harness.Attribute(fmt.Sprintf(keys, i, "role"), m[0]))
+		}
+		form.attrs = append(form.attrs, harness.Attribute(fmt.Sprintf(keys, i, "content"), m[1]))
+	}
+	return form
+}
+
+const (
+	openLLMetryKeys   = "gen_ai.prompt.%d.%s"
+	openInferenceKeys = "llm.input_messages.%d.message.%s"
+)
+
+// openLLMetryForm is the earlier history and then a user message with the content given, as OpenLLMetry indexes it.
+func openLLMetryForm(name, content string) inputForm {
+	return indexedForm(name, openLLMetryKeys, [2]string{"user", earlierQuestion}, [2]string{"assistant", "OLDA"}, [2]string{"user", content})
+}
+
+// strandsEvents is the earlier history and then the events given, as the Strands events of the older conventions.
+func strandsEvents(name string, later ...[2]string) inputForm {
+	form := inputForm{name: name}
+	history := [][2]string{{"user", `[{"text":"OLDQ"}]`}, {"assistant", `[{"text":"OLDA"}]`}}
+	for i, m := range append(history, later...) {
+		form.events = append(form.events, eventAt("gen_ai."+m[0]+".message", i+1, harness.Attribute("content", m[1])))
+	}
+	return form
+}
+
+// eachForm runs check over a turn of its own for every input form.
+func (f *dialectSuite) eachForm(t *testing.T, forms []inputForm, check func(*testing.T, ruleTurn)) {
+	t.Helper()
+	for _, form := range forms {
+		t.Run(form.name, func(t *testing.T) { check(t, f.answeredTurn(t, form)) })
+	}
+}
+
+// emptyMessageForms are the last messages of the person with no text, in every format (AC-1).
+func emptyMessageForms() []inputForm {
+	var forms []inputForm
+	for _, m := range []struct{ name, message string }{
+		{"empty string", `{"role":"user","content":""}`},
+		{"only blanks", `{"role":"user","content":"  \n "}`},
+		{"one empty text part", `{"role":"user","parts":[{"type":"text","content":""}]}`},
+		{"one blank text part", `{"role":"user","parts":[{"type":"text","content":"  \n "}]}`},
+		{"no parts", `{"role":"user"}`},
+		{"empty parts list", `{"role":"user","parts":[]}`},
+		{"empty content list", `{"role":"user","content":[]}`},
+	} {
+		forms = append(forms, genaiForm(m.name+" in the GenAI attribute", m.message),
+			detailsEvent(m.name+" in the GenAI event", partsHistory+m.message))
+	}
+	for _, m := range []struct{ name, content string }{
+		{"empty string", `""`},
+		{"only blanks", `"  \n "`},
+		{"one empty text part", `[{"type":"text","text":""}]`},
+		{"empty content list", `[]`},
+	} {
+		forms = append(forms, vercelForms(m.name, `{"role":"user","content":`+m.content+`}`)...)
+	}
+	return append(forms, attributeForm("empty prompt in ai.prompt", "ai.prompt", `{"system":"Be brief.","prompt":""}`))
+}
+
+// emptyMessageLeavesNoQuestion is AC-1: a last message of the person with no text leaves the question empty (no_text).
+func (f *dialectSuite) emptyMessageLeavesNoQuestion(t *testing.T) {
+	f.eachForm(t, emptyMessageForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "no_text", "no_text") })
+}
+
+// toolResultMessageIsSkipped is AC-1: a message of the person that only carries tool results is not the question.
+func (f *dialectSuite) toolResultMessageIsSkipped(t *testing.T) {
+	const question = "Q real question"
+	const result = `[{"type":"tool_result","tool_use_id":"t1","content":"TOOLRESULT"}]`
+	const call = `[{"type":"tool_use","id":"t1","name":"get_weather","input":{}}]`
+	anthropic := chatHistory + `{"role":"user","content":"` + question + `"},{"role":"assistant","content":` + call +
+		`},{"role":"user","content":` + result + `}`
+	forms := []inputForm{
+		attributeForm("tool_result part in the GenAI attribute", "gen_ai.input.messages", "["+anthropic+"]"),
+		attributeForm("tool_result part in input.value", "input.value", `{"model":"claude","messages":[`+anthropic+`]}`),
+		indexedForm("tool_result part in gen_ai.prompt", openLLMetryKeys, [2]string{"user", earlierQuestion}, [2]string{"assistant", "OLDA"},
+			[2]string{"user", question}, [2]string{"assistant", call}, [2]string{"user", result}),
+		detailsEvent("Strands latest tool_call_response part", partsHistory+
+			`{"role":"user","parts":[{"type":"text","content":"`+question+`"}]},`+
+			`{"role":"assistant","parts":[{"type":"tool_call","name":"get_weather","id":"t1","arguments":{}}]},`+
+			`{"role":"user","parts":[{"type":"tool_call_response","id":"t1","response":[{"text":"TOOLRESULT"}]}]}`),
+		strandsEvents("Strands toolResult block in a user event",
+			[2]string{"user", `[{"text":"` + question + `"}]`},
+			[2]string{"assistant", `[{"toolUse":{"toolUseId":"t1","name":"get_weather","input":{}}}]`},
+			[2]string{"user", `[{"toolResult":{"toolUseId":"t1","status":"success","content":[{"text":"TOOLRESULT"}]}}]`}),
+	}
+	f.eachForm(t, forms, func(t *testing.T, r ruleTurn) { r.assertStoredQuestion(t, question) })
+}
+
+// noRoleMessageForms are inputs that end in a message with no role after an earlier question.
+func noRoleMessageForms() []inputForm {
+	const last = `{"parts":[{"type":"text","content":"QNOROLE"}]}`
+	const request = `{"model":"gpt-4o-mini","messages":[` + chatHistory + `{"content":"QNOROLE"}]}`
+	history := [][2]string{{"user", earlierQuestion}, {"assistant", "OLDA"}}
+	indexed := indexedForm("OpenInference Chat Completions, indexed", openInferenceKeys, append(history, [2]string{"", "QNOROLE"})...)
+	indexed.attrs = append(indexed.attrs, harness.Attribute("input.value", request))
+	parts := indexedForm("OpenInference Chat Completions, indexed content parts", openInferenceKeys, history...)
+	parts.attrs = append(parts.attrs, harness.Attribute("llm.input_messages.2.message.contents.0.message_content.type", "text"),
+		harness.Attribute("llm.input_messages.2.message.contents.0.message_content.text", "QNOROLE"),
+		harness.Attribute("input.value", request))
+	return []inputForm{
+		genaiForm("GenAI message with no role", last),
+		attributeForm("GenAI, only one message with no role", "gen_ai.input.messages", "["+last+"]"),
+		indexed, parts,
+	}
+}
+
+// lastMessageWithoutRoleCutsTheQuestion is AC-1: a deciding message with no role leaves no question: truncated, text_cut.
+func (f *dialectSuite) lastMessageWithoutRoleCutsTheQuestion(t *testing.T) {
+	f.eachForm(t, noRoleMessageForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
+}
+
+// earlierMessageWithoutRoleChangesNothing is AC-1: a message with no role before the deciding message changes nothing.
+func (f *dialectSuite) earlierMessageWithoutRoleChangesNothing(t *testing.T) {
+	const question = "Q complete"
+	indexed := indexedForm("OpenInference Chat Completions, indexed", openInferenceKeys,
+		[2]string{"", "No role first"}, [2]string{"user", earlierQuestion}, [2]string{"assistant", "OLDA"}, [2]string{"user", question})
+	indexed.attrs = append(indexed.attrs, harness.Attribute("input.value",
+		`{"model":"gpt-4o-mini","messages":[{"content":"No role first"},`+chatHistory+`{"role":"user","content":"`+question+`"}]}`))
+	forms := []inputForm{
+		attributeForm("GenAI message with no role", "gen_ai.input.messages", `[{"parts":[{"type":"text","content":"No role first"}]},`+
+			partsHistory+`{"role":"user","parts":[{"type":"text","content":"`+question+`"}]}]`),
+		indexed,
+	}
+	f.eachForm(t, forms, func(t *testing.T, r ruleTurn) { r.assertStoredQuestion(t, question) })
+}
+
+// mediaFormat is one format of a user message: form sends its content (a list of parts), text is its text part with the
+// question, and media are its media parts by name.
+type mediaFormat struct {
+	name  string
+	form  func(name, content string) []inputForm
+	text  string
+	media map[string]string
+}
+
+// mediaFormats are the media of a question in every format (AC-2).
+func mediaFormats() []mediaFormat {
+	one := func(form func(name, content string) inputForm) func(string, string) []inputForm {
+		return func(name, content string) []inputForm { return []inputForm{form(name, content)} }
+	}
+	openai := `{"type":"text","text":"` + mediaQuestion + `"}`
+	genai := `{"type":"text","content":"` + mediaQuestion + `"}`
+	const source = `{"format":"png","source":{"bytes":"<replaced>"}}`
+	return []mediaFormat{
+		{"OpenLLMetry gen_ai.prompt", one(openLLMetryForm), openai, map[string]string{
+			"image_url": `{"type":"image_url","image_url":{"url":"data:image/png;base64,` + imageData + `"}}`,
+		}},
+		{"Vercel", func(name, content string) []inputForm {
+			return vercelForms(name, `{"role":"user","content":`+content+`}`)
+		}, openai, map[string]string{
+			"image": `{"type":"image","image":"` + imageData + `","mediaType":"image/png"}`,
+			"file":  `{"type":"file","data":"` + imageData + `","mediaType":"image/png"}`,
+		}},
+		{"GenAI", one(func(name, content string) inputForm { return genaiForm(name, `{"role":"user","parts":`+content+`}`) }), genai, map[string]string{
+			"uri":  `{"type":"uri","modality":"image","uri":"https://example.com/cat.png"}`,
+			"blob": `{"type":"blob","modality":"image","mime_type":"image/png","content":"` + imageData + `"}`,
+		}},
+		{
+			"Strands events", one(func(name, content string) inputForm { return strandsEvents(name, [2]string{"user", content}) }),
+			`{"text":"` + mediaQuestion + `"}`,
+			map[string]string{
+				"image":    `{"image":` + source + `}`,
+				"document": `{"document":{"format":"pdf","name":"report","source":{"bytes":"<replaced>"}}}`,
+				"video":    `{"video":{"format":"mp4","source":{"bytes":"<replaced>"}}}`,
+			},
+		},
+		{"Strands latest", one(func(name, content string) inputForm {
+			return detailsEvent(name, partsHistory+`{"role":"user","parts":`+content+`}`)
+		}), genai, map[string]string{
+			"image":    `{"type":"image","content":` + source + `}`,
+			"document": `{"type":"document","content":{"format":"pdf","name":"report","source":{"bytes":"<replaced>"}}}`,
+			"video":    `{"type":"video","content":{"format":"mp4","source":{"bytes":"<replaced>"}}}`,
+		}},
+	}
+}
+
+// mediaIsNeverTheQuestion is AC-2: a question of media only is empty (no_text), and beside a text only the text shows.
+func (f *dialectSuite) mediaIsNeverTheQuestion(t *testing.T) {
+	for _, format := range mediaFormats() {
+		for kind, part := range format.media {
+			name := format.name + " " + kind
+			f.eachForm(t, format.form(name+" only", "["+part+"]"), func(t *testing.T, r ruleTurn) {
+				r.assertNoQuestion(t, "no_text", "no_text")
+			})
+			f.eachForm(t, format.form(name+" with text", "["+format.text+","+part+"]"), func(t *testing.T, r ruleTurn) {
+				r.assertStoredQuestion(t, mediaQuestion)
+			})
+		}
+	}
+}
+
+// historyThenAsked is the indexed OpenInference history and then the question of the turn.
+func historyThenAsked(extra ...harness.KeyValue) []harness.KeyValue {
+	form := indexedForm("", openInferenceKeys, [2]string{"user", earlierQuestion}, [2]string{"assistant", "OLDA"}, [2]string{"user", asked})
+	return append(form.attrs, extra...)
+}
+
+// vercelReasoningOnlyIsNoText is AC-3: a Vercel answer of reasoning only has no text, and Thinking shows the reasoning.
+func (f *dialectSuite) vercelReasoningOnlyIsNoText(t *testing.T) {
+	const thought = "Only reasoning here"
+	r := f.recentTurn(t, []harness.KeyValue{
+		harness.Attribute("ai.operationId", "ai.generateText"),
+		harness.Attribute("ai.prompt", `{"messages":[`+chatHistory+`{"role":"user","content":"`+asked+`"}]}`),
+		harness.Attribute("ai.response.reasoning", thought),
+	}, nil)
+	detail, chat := r.detail(t, false), r.chat(t)
+	harness.Equal(t, "AC-3 answer and state in Detail", [2]string{detail.Answer.State, textOf(detail.Answer)}, [2]string{"no_text", ""})
+	harness.Equal(t, "AC-3 answer and state in the chat", [2]string{chat.Answer.State, chat.Answer.text()}, [2]string{"no_text", ""})
+	harness.Equal(t, "AC-3 thinking in Detail", textOf(detail.Thinking), thought)
+	harness.Equal(t, "AC-3 thinking in the chat", chat.Thinking.text(), thought)
+	r.assertQuestionState(t, "stored")
+	harness.Equal(t, "AC-3 question in Detail", textOf(detail.Prompt), asked)
+	harness.Equal(t, "AC-3 question in the chat", chat.Question.text(), asked)
+	harness.Equal(t, "AC-3 question in the questions list", r.listedQuestion(t), asked)
+	r.assertSkipped(t, "no_text")
+}
+
+// manyToolMessagesKeepTheQuestion is AC-4: tool messages over the per-span size limit after the question do not hide it.
+func (f *dialectSuite) manyToolMessagesKeepTheQuestion(t *testing.T) {
+	const question = "Q before the tools"
+	result := strings.Repeat("TOOLRESULT ", (45<<10)/11)
+	messages := [][2]string{{"user", earlierQuestion}, {"assistant", "OLDA"}, {"user", question}}
+	for range 14 {
+		messages = append(messages, [2]string{"tool", result})
+	}
+	request := make([]map[string]string, 0, len(messages))
+	for _, m := range messages {
+		request = append(request, map[string]string{"role": m[0], "content": m[1]})
+	}
+	body, err := json.Marshal(map[string]any{"model": "gpt-4o-mini", "messages": request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := indexedForm("", openInferenceKeys, messages...)
+	attrs := append([]harness.KeyValue{harness.Attribute("input.value", string(body))}, form.attrs...)
+	r := f.recentTurn(t, append(attrs,
+		harness.Attribute("llm.output_messages.0.message.role", "assistant"),
+		harness.Attribute("llm.output_messages.0.message.content", replied),
+		harness.Attribute("output.value", replied)), nil)
+	r.assertStoredQuestion(t, question)
+}
+
+// outputReasoningPartIsThinking is AC-6: a content part of type reasoning of an indexed OpenInference output message is
+// Thinking, and only the text part is the answer.
+func (f *dialectSuite) outputReasoningPartIsThinking(t *testing.T) {
+	const thought, answer = "Weigh the options.", "Only the text part"
+	const part = "llm.output_messages.0.message.contents.%d.message_content.%s"
+	r := f.recentTurn(t, historyThenAsked(
+		harness.Attribute("llm.output_messages.0.message.role", "assistant"),
+		harness.Attribute(fmt.Sprintf(part, 0, "type"), "reasoning"), harness.Attribute(fmt.Sprintf(part, 0, "text"), thought),
+		harness.Attribute(fmt.Sprintf(part, 1, "type"), "text"), harness.Attribute(fmt.Sprintf(part, 1, "text"), answer),
+	), nil)
+	detail, chat := r.detail(t, false), r.chat(t)
+	harness.Equal(t, "answer in Detail", textOf(detail.Answer), answer)
+	harness.Equal(t, "answer in the chat", chat.Answer.text(), answer)
+	harness.Equal(t, "thinking in Detail", textOf(detail.Thinking), thought)
+	harness.Equal(t, "thinking in the chat", chat.Thinking.text(), thought)
+	sent := r.assertStoredQuestion(t, asked)
+	harness.Equal(t, "answer of the judge", sent.answers, []string{answer})
+	harness.AssertNoSubstring(t, "request to the judge", &sent.raw, thought)
 }
 
 // TestTurnTextRules is the rules of the one turn-text reader, through the API.
@@ -944,7 +1262,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("E-5 a long tool result shows the same text in the chat and in Detail", f.longToolResultSameText)
 	t.Run("E-6 every cleaned tool text carries the cleaned mark", f.cleanedToolTexts)
 	t.Run("E-7 tool-call lines keep the stored arguments", f.toolCallLinesKeepArguments)
-	t.Run("E-1 a message with no role row has no speaker", f.missingRoleRowNeverSpeaks)
+	t.Run("E-1 tool messages over the span limit keep their role (AC-4)", f.droppedContentKeepsItsRole)
 	t.Run("E-3 an unreadable output event never shows its stored value", f.unreadableOutputNeverShowsStored)
 	t.Run("E-2 an event with no message passes to the one before", f.eventWithNoMessagePasses)
 	t.Run("E-2 thinking of indexed messages and of an assistant event", f.thinkingOfEveryForm)
@@ -961,4 +1279,12 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("R9-3 indexed output messages beat the raw response", f.indexedOutputBeatsRawResponse)
 	t.Run("R9-4 a cut output event with no message decides the answer", f.cutOutputEventWithNoMessageDecides)
 	t.Run("R9-5 a turn with no answer text is not judged", f.emptyAnswerIsNotJudged)
+	t.Run("AC-1 an empty message of the person leaves no question", f.emptyMessageLeavesNoQuestion)
+	t.Run("AC-1 a message of tool results only is not the question", f.toolResultMessageIsSkipped)
+	t.Run("AC-1 a last message with no role cuts the question", f.lastMessageWithoutRoleCutsTheQuestion)
+	t.Run("AC-1 an earlier message with no role changes nothing", f.earlierMessageWithoutRoleChangesNothing)
+	t.Run("AC-2 media is never the question", f.mediaIsNeverTheQuestion)
+	t.Run("AC-3 a Vercel answer of reasoning only has no text", f.vercelReasoningOnlyIsNoText)
+	t.Run("AC-4 many tool messages keep the question", f.manyToolMessagesKeepTheQuestion)
+	t.Run("an OpenInference output reasoning part is Thinking", f.outputReasoningPartIsThinking)
 }
