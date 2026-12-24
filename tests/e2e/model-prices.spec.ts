@@ -83,7 +83,9 @@ test("a turn with no cost gets one from the price its admin adds", async ({
   await page.getByTestId("turn-cost-price-link").click();
   await expect(page.getByTestId("model-price-dialog")).toBeVisible();
   await expect(page.getByTestId("model-price-model")).toHaveValue("model-x");
-  await expect(page.getByTestId("model-price-provider")).toHaveValue("");
+  await expect(page.getByTestId("model-price-provider")).toHaveText(
+    "Any provider",
+  );
 
   await page.getByTestId("model-price-input").fill("2");
   await page.getByTestId("model-price-output").fill("10");
