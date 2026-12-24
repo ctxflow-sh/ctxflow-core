@@ -105,6 +105,11 @@ const healthDays = computed(() =>
         :requested-days="requestedDays"
         :health-days="healthDays"
       />
+      <p
+        class="border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground"
+      >
+        Days are in UTC.
+      </p>
     </template>
     <HealthSecondary
       v-if="!empty && !health.failed"
