@@ -4,7 +4,6 @@ import (
 	"math/big"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
@@ -89,6 +88,8 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 		if err != nil {
 			return nil, err
 		}
+		// Before the content: the row cap keeps the first rows, and a part of reasoning must never be kept without its mark.
+		*content = append(*content, reasoningMarks(parts, location, position)...)
 		for _, attribute := range parts.content {
 			// The stored text never holds a URL secret (query, fragment, userinfo).
 			for _, safe := range redactURLAttributes([]KeyValue{attribute}, tally) {
@@ -114,18 +115,33 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 }
 
 // roleCopies is the roles of the indexed messages that stay on the span and are stored as texts too: they label the
-// content in a turn's text. Only a message with a content stored has one.
+// content in a turn's text, and say who wrote a message with no text.
 func roleCopies(parts contentSplit, location string, position int) []rawText {
-	contents := map[string]bool{}
+	var out []rawText
+	for _, attribute := range parts.kept {
+		if semconv.IsTextCopyKey(attribute.Key) {
+			out = append(out, rawText{location: location, position: position, attribute: attribute})
+		}
+	}
+	return out
+}
+
+// reasoningMarks is the types of the content parts that hold reasoning, stored as texts beside the text of their part:
+// the row tells a reader that the text is not one of the message.
+func reasoningMarks(parts contentSplit, location string, position int) []rawText {
+	texts := map[semconv.MessageKey]bool{}
 	for _, attribute := range parts.content {
-		if role, index, field, ok := semconv.ParseIndexedMessageKey(attribute.Key); ok && field == semconv.MessageContent {
-			contents[string(role)+strconv.Itoa(index)] = true
+		if k, ok := semconv.ParseIndexedMessageKey(attribute.Key); ok && k.Field == semconv.MessageContent {
+			texts[k] = true
 		}
 	}
 	var out []rawText
 	for _, attribute := range parts.kept {
-		role, index, _, _ := semconv.ParseIndexedMessageKey(attribute.Key)
-		if semconv.IsTextCopyKey(attribute.Key) && contents[string(role)+strconv.Itoa(index)] {
+		k, ok := semconv.ParseIndexedMessageKey(attribute.Key)
+		if !ok || k.Field != semconv.MessagePartType || valueText(attribute.Value) != semconv.ReasoningPartType {
+			continue
+		}
+		if k.Field = semconv.MessageContent; texts[k] {
 			out = append(out, rawText{location: location, position: position, attribute: attribute})
 		}
 	}
