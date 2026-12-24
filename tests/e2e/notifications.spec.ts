@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { startLicenseStub, type LicenseStub } from "./support/license-stub.ts";
 import { startBuiltServer, type RunningServer } from "./support/server.ts";
@@ -192,14 +192,24 @@ test("a deleted notification comes back with Undo", async ({
   await expect(item).toBeVisible();
 });
 
-test("two deletes in a row keep each Undo in the place of its item", async ({
-  page,
-  context,
-  seed,
-  admin,
-}) => {
-  // Three kinds, so that each item has a test id of its own: two conditions, then an event.
-  const email = `e2e-two-deletes-${Date.now()}@example.test`;
+/** The test ids of the three items of `openThreeItems`, in the order of the list, and of an Undo button. */
+const UNVERIFIED = "notification-item-email.unverified";
+const WARNING = "notification-item-quota.warn";
+const EVENT = "notification-item-ledger.verify_failed";
+const UNDO = "notification-undo";
+
+/**
+ * Opens /notifications for the owner of a new organization with three notifications of three kinds, so that each item
+ * has a test id of its own: two conditions, then an event. `order` reads the test ids of the items and Undo buttons of
+ * the list, in the order of the page.
+ */
+async function openThreeItems(
+  page: Page,
+  context: BrowserContext,
+  seed: Seeder,
+  admin: postgres.Sql,
+): Promise<{ inbox: Locator; order: () => Promise<(string | null)[]> }> {
+  const email = `e2e-three-items-${randomUUID()}@example.test`;
   const tenant = await seed.emptyTenant("e2e-notifications-undo");
   await seedUsage(admin, tenant, WARN_AT);
   await seed.signIn(context, tenant, email);
@@ -212,32 +222,84 @@ test("two deletes in a row keep each Undo in the place of its item", async ({
 
   const inbox = page.getByTestId("notifications-page");
   const rows = inbox.locator(
-    '[data-testid^="notification-item-"], [data-testid="notification-undo"]',
+    `[data-testid^="notification-item-"], [data-testid="${UNDO}"]`,
   );
-  /** The test ids of the items and Undo buttons of the list, in the order of the page. */
   const order = () =>
     rows.evaluateAll((elements) =>
       elements.map((element) => element.getAttribute("data-testid")),
     );
-  const unverified = "notification-item-email.unverified";
-  const warning = "notification-item-quota.warn";
-  const event = "notification-item-ledger.verify_failed";
-  const undo = "notification-undo";
-  await expect.poll(order).toEqual([unverified, warning, event]);
+  await expect.poll(order).toEqual([UNVERIFIED, WARNING, EVENT]);
+  return { inbox, order };
+}
 
-  await inbox.getByTestId(warning).getByTestId("notification-delete").click();
-  await expect.poll(order).toEqual([unverified, undo, event]);
+test("two deletes in a row keep each Undo in the place of its item", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  const { inbox, order } = await openThreeItems(page, context, seed, admin);
+
+  await inbox.getByTestId(WARNING).getByTestId("notification-delete").click();
+  await expect.poll(order).toEqual([UNVERIFIED, UNDO, EVENT]);
   await inbox
-    .getByTestId(unverified)
+    .getByTestId(UNVERIFIED)
     .getByTestId("notification-delete")
     .click();
-  await expect.poll(order).toEqual([undo, undo, event]);
+  await expect.poll(order).toEqual([UNDO, UNDO, EVENT]);
 
   // The older notice first: it brings back its own item, not the last one deleted.
-  await inbox.getByTestId(undo).nth(1).click();
-  await expect.poll(order).toEqual([undo, warning, event]);
-  await inbox.getByTestId(undo).click();
-  await expect.poll(order).toEqual([unverified, warning, event]);
+  await inbox.getByTestId(UNDO).nth(1).click();
+  await expect.poll(order).toEqual([UNDO, WARNING, EVENT]);
+  await inbox.getByTestId(UNDO).click();
+  await expect.poll(order).toEqual([UNVERIFIED, WARNING, EVENT]);
+});
+
+test("an archived condition comes back with Undo, and in the Archived tab says until when it stays there", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  const { inbox, order } = await openThreeItems(page, context, seed, admin);
+  const warning = inbox.getByTestId(WARNING);
+  const count = page.getByTestId("notification-bell-count");
+
+  await warning.getByTestId("notification-archive").click();
+  await expect.poll(order).toEqual([UNVERIFIED, UNDO, EVENT]);
+  await expect(count).toHaveText("2");
+  await inbox.getByTestId(UNDO).click();
+  await expect.poll(order).toEqual([UNVERIFIED, WARNING, EVENT]);
+  await expect(warning).toHaveAttribute("data-unread", "true");
+  await expect(count).toHaveText("3");
+
+  await warning.getByTestId("notification-archive").click();
+  await expect(count).toHaveText("2");
+  // A reload drops the pending Undo, so that the Archived tab holds the item alone.
+  await page.reload();
+  await page.getByTestId("notifications-tab-archived").click();
+  await expect(warning).toBeVisible();
+  await expect(warning.getByTestId("notification-hidden-until")).toBeVisible();
+});
+
+test("a pending Undo survives a change of tab", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  const { inbox, order } = await openThreeItems(page, context, seed, admin);
+
+  await inbox.getByTestId(WARNING).getByTestId("notification-delete").click();
+  await expect.poll(order).toEqual([UNVERIFIED, UNDO, EVENT]);
+
+  await page.getByTestId("notifications-tab-archived").click();
+  await expect(inbox.getByTestId(EVENT)).toHaveCount(0);
+  await page.getByTestId("notifications-tab-inbox").click();
+  await expect.poll(order).toEqual([UNVERIFIED, UNDO, EVENT]);
+
+  await inbox.getByTestId(UNDO).click();
+  await expect.poll(order).toEqual([UNVERIFIED, WARNING, EVENT]);
 });
 
 test("the open page shows what changed outside it once the window has the focus again", async ({
