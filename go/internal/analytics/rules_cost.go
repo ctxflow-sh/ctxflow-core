@@ -7,8 +7,12 @@ import "github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 func costOfTurn(v TurnView, book modelprices.Book) *modelprices.Cost {
 	var turn modelprices.Turn
 	providers := map[string]bool{}
+	counted := map[string]bool{}
 	for _, id := range v.Turn.CountedLlmSpanIDs {
-		if s := v.Trace.ByID[id]; s != nil {
+		counted[id] = true
+	}
+	for _, id := range v.Turn.CountedLlmSpanIDs {
+		if s := v.Trace.ByID[id]; s != nil && !repeatsParent(s, counted) {
 			call := callOfSpan(s)
 			turn.Calls = append(turn.Calls, call)
 			providers[modelprices.NormalProvider(call.Provider)] = true
@@ -27,6 +31,11 @@ func costOfTurn(v TurnView, book modelprices.Book) *modelprices.Cost {
 		}
 	}
 	return modelprices.CostOf(turn, book)
+}
+
+// repeatsParent says that s describes the logical call of its parent: it has no tokens and its parent is a counted call.
+func repeatsParent(s *DetailSpan, counted map[string]bool) bool {
+	return s.LlmTokensIn == nil && s.LlmTokensOut == nil && s.ParentSpanID != nil && counted[*s.ParentSpanID]
 }
 
 // callOfSpan is an LLM span as the cost rules read it.
