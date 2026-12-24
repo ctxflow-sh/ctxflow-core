@@ -3365,6 +3365,49 @@ export type NotInstanceAdminError = {
     status: 403;
 };
 
+export type NotificationsNotificationBody = {
+    actionLabel: string;
+    archived: boolean;
+    blocking: boolean;
+    body: string;
+    createdAt: string;
+    environmentId: string | null;
+    expiresAt: string | null;
+    kind: string;
+    lastAt: string;
+    link: string;
+    occurrences: number;
+    organizationId: string | null;
+    projectId: string | null;
+    read: boolean;
+    ref: string;
+    scope: 'instance' | 'organization' | 'environment' | 'user';
+    severity: 'info' | 'warning' | 'critical';
+    title: string;
+    type: 'condition' | 'event';
+};
+
+export type NotificationsPageBody = {
+    items: Array<NotificationsNotificationBody>;
+    nextCursor: string | null;
+};
+
+export type NotificationsPatchBody = {
+    archived?: boolean;
+    read?: boolean;
+};
+
+export type NotificationsReadAllBody = {
+    updated: number;
+};
+
+export type NotificationsSummaryBody = {
+    banner: NotificationsNotificationBody | null;
+    critical: number;
+    more: number;
+    unread: number;
+};
+
 export type OauthConnectedAppDto = {
     approvedAt: string;
     clientName: string;
@@ -6858,6 +6901,128 @@ export type RenewLicenseResponses = {
 };
 
 export type RenewLicenseResponse = RenewLicenseResponses[keyof RenewLicenseResponses];
+
+export type ListNotificationsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        box?: 'inbox' | 'archived';
+        severity?: 'info' | 'warning' | 'critical';
+        unread?: boolean;
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/notifications';
+};
+
+export type ListNotificationsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+};
+
+export type ListNotificationsError = ListNotificationsErrors[keyof ListNotificationsErrors];
+
+export type ListNotificationsResponses = {
+    200: NotificationsPageBody;
+};
+
+export type ListNotificationsResponse = ListNotificationsResponses[keyof ListNotificationsResponses];
+
+export type ReadAllNotificationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/notifications/read-all';
+};
+
+export type ReadAllNotificationsErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+};
+
+export type ReadAllNotificationsError = ReadAllNotificationsErrors[keyof ReadAllNotificationsErrors];
+
+export type ReadAllNotificationsResponses = {
+    200: NotificationsReadAllBody;
+};
+
+export type ReadAllNotificationsResponse = ReadAllNotificationsResponses[keyof ReadAllNotificationsResponses];
+
+export type GetNotificationSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/notifications/summary';
+};
+
+export type GetNotificationSummaryErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+};
+
+export type GetNotificationSummaryError = GetNotificationSummaryErrors[keyof GetNotificationSummaryErrors];
+
+export type GetNotificationSummaryResponses = {
+    200: NotificationsSummaryBody;
+};
+
+export type GetNotificationSummaryResponse = GetNotificationSummaryResponses[keyof GetNotificationSummaryResponses];
+
+export type DeleteNotificationData = {
+    body?: never;
+    path: {
+        ref: string;
+    };
+    query?: never;
+    url: '/notifications/{ref}';
+};
+
+export type DeleteNotificationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+};
+
+export type DeleteNotificationError = DeleteNotificationErrors[keyof DeleteNotificationErrors];
+
+export type DeleteNotificationResponses = {
+    204: void;
+};
+
+export type DeleteNotificationResponse = DeleteNotificationResponses[keyof DeleteNotificationResponses];
+
+export type UpdateNotificationData = {
+    body: NotificationsPatchBody;
+    path: {
+        ref: string;
+    };
+    query?: never;
+    url: '/notifications/{ref}';
+};
+
+export type UpdateNotificationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+};
+
+export type UpdateNotificationError = UpdateNotificationErrors[keyof UpdateNotificationErrors];
+
+export type UpdateNotificationResponses = {
+    200: NotificationsNotificationBody;
+};
+
+export type UpdateNotificationResponse = UpdateNotificationResponses[keyof UpdateNotificationResponses];
 
 export type GetOAuthConsentClientData = {
     body?: never;
