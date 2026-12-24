@@ -3,6 +3,7 @@ package analytics
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
@@ -73,7 +74,7 @@ func turnPageBody(p TurnRows) TurnPage {
 
 func costOf(c modelprices.Cost) Cost {
 	return Cost{
-		Status: string(c.Status), Amount: amountText(c.Amount), Currency: modelprices.Currency, PricedCalls: c.PricedCalls,
+		Status: string(c.Status), Amount: ptrx.Text(c.Amount), Currency: modelprices.Currency, PricedCalls: c.PricedCalls,
 		TotalCalls: c.TotalCalls, Reasons: slicesx.Map(c.Reasons, func(r modelprices.Reason) string { return string(r) }),
 	}
 }
@@ -96,7 +97,7 @@ func costLineBody(l modelprices.Line) CostLine {
 	out := CostLine{
 		Provider: textOrNull(l.Provider), Model: textOrNull(l.Model), Calls: l.Calls, TokensIn: l.TokensIn,
 		TokensOut: l.TokensOut, TokensCacheRead: l.TokensCacheRead, TokensCacheWrite: l.TokensCacheWrite,
-		Amount: amountText(l.Amount), Reason: textOrNull(string(l.Reason)),
+		Amount: ptrx.Text(l.Amount), Reason: textOrNull(string(l.Reason)),
 	}
 	if p := l.Price; p != nil {
 		out.Price = api.Some(CostPrice{
@@ -106,14 +107,6 @@ func costLineBody(l modelprices.Line) CostLine {
 		})
 	}
 	return out
-}
-
-func amountText(a *modelprices.Amount) *string {
-	if a == nil {
-		return nil
-	}
-	text := a.String()
-	return &text
 }
 
 func textOrNull(s string) *string {

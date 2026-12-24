@@ -7,6 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -33,8 +34,8 @@ type RateFields struct {
 // RateFieldsOf is r as the API writes it.
 func RateFieldsOf(r Rates) RateFields {
 	return RateFields{
-		InputUSD: r.Input.String(), OutputUSD: r.Output.String(), CacheReadUSD: rateText(r.CacheRead),
-		CacheWriteUSD: rateText(r.CacheWrite),
+		InputUSD: r.Input.String(), OutputUSD: r.Output.String(), CacheReadUSD: ptrx.Text(r.CacheRead),
+		CacheWriteUSD: ptrx.Text(r.CacheWrite),
 	}
 }
 

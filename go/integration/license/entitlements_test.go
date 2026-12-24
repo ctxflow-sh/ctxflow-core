@@ -62,7 +62,7 @@ func (e entitlementsBody) withoutDates(t *testing.T) entitlementsBody {
 
 // freeNoLimits is what an instance with no named limit configured and no cert answers: only the limits that have a
 // default (verify.per_day, score_fields.max, model_tests.per_day, model_lists.per_day, eval_run_turns.max,
-// annotation_queues.max, annotation_queues_total.max, annotation_queue_items.max, spans.warn_percent) appear, with their effective value.
+// annotation_queues.max, annotation_queues_total.max, annotation_queue_items.max, model_prices.max, spans.warn_percent) appear, with their effective value.
 var freeNoLimits = entitlementsBody{Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"verify.per_day": 20, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80}}
 
 // entSuite is what the cases of TestEntitlements share.

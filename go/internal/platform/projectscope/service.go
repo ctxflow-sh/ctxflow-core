@@ -20,3 +20,10 @@ func Run(ctx context.Context, pool *db.Pool, c tenant.Context, projectID string,
 		return err
 	})
 }
+
+// Delete removes one thing of a live project of the caller with remove.
+func Delete(ctx context.Context, pool *db.Pool, c tenant.Context, projectID, id string, remove func(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) error) error {
+	return Run(ctx, pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+		return remove(ctx, tx, c.TenantID, projectID, id)
+	})
+}

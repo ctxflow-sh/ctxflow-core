@@ -73,13 +73,8 @@ func (s *Service) view(r LlmConnection) Connection {
 	}
 }
 
-// inProject runs fn in a transaction on a live project of the caller.
-func (s *Service) inProject(ctx context.Context, c tenant.Context, projectID string, snapshot bool, fn func(context.Context, db.TenantTx) error) error {
-	return projectscope.Run(ctx, s.pool, c, projectID, snapshot, fn)
-}
-
 func (s *Service) row(ctx context.Context, c tenant.Context, projectID, id string) (out LlmConnection, err error) {
-	err = s.inProject(ctx, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
+	err = projectscope.Run(ctx, s.pool, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
 		out, err = find(ctx, tx, keyOf(c, projectID, id), false)
 		return err
 	})
@@ -93,7 +88,7 @@ func keyOf(c tenant.Context, projectID, id string) GetConnectionParams {
 
 // List returns the connections of a project, oldest first.
 func (s *Service) List(ctx context.Context, c tenant.Context, projectID string) (out []Connection, err error) {
-	err = s.inProject(ctx, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
+	err = projectscope.Run(ctx, s.pool, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
 		rows, err := list(ctx, tx, c.TenantID, projectID)
 		out = slicesx.Map(rows, s.view)
 		return err
@@ -134,7 +129,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID string
 	}
 	createdBy := c.AuditRef()
 	var row LlmConnection
-	err = s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		row, err = insert(ctx, tx, InsertConnectionParams{
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, Provider: string(n.Provider),
 			BaseUrl: baseURL, SecretSealed: sealed, SecretLast4: lastCharacters(key), CreatedBy: &createdBy,
@@ -195,7 +190,7 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 		}
 	}
 	var row LlmConnection
-	err = s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		current, err := find(ctx, tx, keyOf(c, projectID, id), true)
 		if err != nil {
 			return err
@@ -264,7 +259,5 @@ func apply(current LlmConnection, p Patch, sealed string) (UpdateConnectionParam
 
 // Delete removes a connection and its key.
 func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, id string) error {
-	return s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
-		return remove(ctx, tx, c.TenantID, projectID, id)
-	})
+	return projectscope.Delete(ctx, s.pool, c, projectID, id, remove)
 }

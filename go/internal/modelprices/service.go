@@ -10,6 +10,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/projectscope"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
@@ -93,7 +94,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID string
 		out, err = insert(ctx, tx, InsertPriceParams{
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Provider: p.Provider, Model: p.Model,
 			ValidFrom: p.ValidFrom, InputUsd: p.Rates.Input.String(), OutputUsd: p.Rates.Output.String(),
-			CacheReadUsd: rateText(p.Rates.CacheRead), CacheWriteUsd: rateText(p.Rates.CacheWrite), CreatedBy: &createdBy,
+			CacheReadUsd: ptrx.Text(p.Rates.CacheRead), CacheWriteUsd: ptrx.Text(p.Rates.CacheWrite), CreatedBy: &createdBy,
 		})
 		return err
 	})
@@ -110,7 +111,7 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 		out, err = update(ctx, tx, UpdatePriceParams{
 			TenantID: c.TenantID, ProjectID: projectID, ID: id, Provider: p.Provider, Model: p.Model,
 			ValidFrom: p.ValidFrom, InputUsd: p.Rates.Input.String(), OutputUsd: p.Rates.Output.String(),
-			CacheReadUsd: rateText(p.Rates.CacheRead), CacheWriteUsd: rateText(p.Rates.CacheWrite),
+			CacheReadUsd: ptrx.Text(p.Rates.CacheRead), CacheWriteUsd: ptrx.Text(p.Rates.CacheWrite),
 		})
 		return err
 	})
@@ -119,16 +120,5 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 
 // Delete removes a price.
 func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, id string) error {
-	return projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
-		return remove(ctx, tx, c.TenantID, projectID, id)
-	})
-}
-
-// rateText is a price as it is stored; nil for none.
-func rateText(r *Rate) *string {
-	if r == nil {
-		return nil
-	}
-	text := r.String()
-	return &text
+	return projectscope.Delete(ctx, s.pool, c, projectID, id, remove)
 }
