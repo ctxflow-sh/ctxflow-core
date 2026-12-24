@@ -32,6 +32,9 @@ type licenseSuite struct {
 	owner person
 	// iat grows with each cert, so that none is older than the stored one.
 	iat int64
+	// base is the one instant the dates of every cert count from, so that two certs of the same offsets hold the
+	// same dates.
+	base time.Time
 }
 
 // resetLicense leaves the instance with no license, as the other tests of the package expect it.
@@ -52,7 +55,7 @@ func TestLicenseNotifications(t *testing.T) {
 		"CTXFLOW_LICENSE_CACHE_SECONDS":        "0",
 		"CTXFLOW_INSTANCE_ADMINS":              adminEmail + "," + secondEmail,
 	}))
-	f := &licenseSuite{suite: &suite{s: s, w: harness.SeedWorld(t, s)}, key: key, iat: time.Now().Add(-100 * day).Unix()}
+	f := &licenseSuite{suite: &suite{s: s, w: harness.SeedWorld(t, s)}, key: key, iat: time.Now().Add(-100 * day).Unix(), base: time.Now()}
 	tenant := harness.SeedTenant(t, "license-notices")
 	admin := func(email string) person {
 		m := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleViewer, Email: email})
@@ -73,16 +76,15 @@ func TestLicenseNotifications(t *testing.T) {
 	t.Run("expired and the quota at the hard cap: the license first in the banner and one more", f.bannerPriority)
 }
 
-// paste stores a cert that expires expIn from now and whose subscription ends subEndIn from now, and checks the state
-// the license answers.
+// paste stores a cert that expires expIn after base and whose subscription ends subEndIn after base, and checks the
+// state the license answers.
 func (f *licenseSuite) paste(t *testing.T, expIn, subEndIn time.Duration, state string) {
 	t.Helper()
 	f.iat++
-	now := time.Now()
 	cert := f.key.Sign(map[string]any{
 		"v": 1, "license_id": "lic_" + uuid.NewString(), "scope": "instance", "instance_id": f.instanceID, "plan": "paid",
-		"features": []string{}, "limits": map[string]any{}, "iat": f.iat, "exp": now.Add(expIn).Unix(),
-		"sub_end": now.Add(subEndIn).Unix(),
+		"features": []string{}, "limits": map[string]any{}, "iat": f.iat, "exp": f.base.Add(expIn).Unix(),
+		"sub_end": f.base.Add(subEndIn).Unix(),
 	})
 	harness.API(t, f.s, f.admin.cred, http.MethodPost, "/api/v1/license/cert", map[string]any{"cert": cert}).
 		RequireStatus(t, http.StatusOK)
