@@ -222,8 +222,8 @@ func readBlocks(list []any, strict bool, forms keyForms) ([]message, bool) {
 			return nil, false
 		}
 		switch kind := partKind(part); {
-		// The reasoning and tool blocks of Strands, read where its text blocks are and by every lenient read.
-		case kind == "" && (!strict || forms.textBlocks) && m.addStrandsBlock(part):
+		// Read where the text blocks of Strands are, and by every lenient read.
+		case (!strict || forms.textBlocks) && m.addReplyBlock(part):
 			known++
 			continue
 		case slices.Contains([]string{"text", "reasoning", "thinking", "redacted_thinking", "tool_use"}, kind):
@@ -282,7 +282,17 @@ func readItem(o map[string]any, role string, strict bool) (message, bool) {
 			role = cmp.Or(role, "assistant")
 		}
 	}
-	return readMessage(o, role, strict)
+	return readMessageOrCall(o, role, strict)
+}
+
+// readMessageOrCall is readMessage; read leniently, an object cut in a tool call is a reply that calls, whatever else it
+// holds.
+func readMessageOrCall(o map[string]any, role string, strict bool) (message, bool) {
+	m, ok := readMessage(o, role, strict)
+	if !ok && !strict && startsCall(o) {
+		return message{role: "assistant", calls: true}, true
+	}
+	return m, ok
 }
 
 // isBareReply is whether an object is a reply with no role and no content: it reasons or calls a tool, and has no key

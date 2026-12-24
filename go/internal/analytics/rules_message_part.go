@@ -59,7 +59,22 @@ func onlyKeys(o map[string]any, lists ...[]string) bool {
 	return true
 }
 
-func isCut(o map[string]any) bool { return o[cutKey] == true }
+func isCut(o map[string]any) bool {
+	_, cut := o[cutKey]
+	return cut
+}
+
+// startsCall is whether an object the value was cut in is seen to be a tool call, or to hold one: its type is that of a
+// tool part, it has the member of a call with no type, or its `tool_calls` list has begun.
+func startsCall(o map[string]any) bool {
+	if !isCut(o) {
+		return false
+	}
+	calls, _ := o["tool_calls"].([]any)
+	has := func(key string) bool { return o[key] != nil || o[cutKey] == key }
+	return len(calls) > 0 || o[cutKey] == "tool_calls" || slices.Contains(toolParts, partKind(o)) ||
+		has("toolUse") || slices.ContainsFunc(untypedCalls, has)
+}
 
 // readMessage is the message an object is; role is that of one that names none. ok is false when it is no message.
 func readMessage(o map[string]any, role string, strict bool) (m message, ok bool) {
@@ -187,9 +202,10 @@ func partKind(part map[string]any) string {
 }
 
 // addPart adds one part by its kind; false when a strict read does not know it. A part cut before its end says nothing:
-// what it is may be in what is missing.
+// what it is may be in what is missing, except that a tool call it is seen to start was requested.
 func (m *message) addPart(part map[string]any, strict bool) bool {
 	if isCut(part) {
+		m.calls = m.calls || startsCall(part)
 		return true
 	}
 	kind := partKind(part)
@@ -236,6 +252,16 @@ func (m *message) addUntypedPart(part map[string]any, strict bool) bool {
 		return !strict
 	}
 	return true
+}
+
+// addReplyBlock adds a block that only a reply has: a tool call the value was cut in, or a Strands block of reasoning or
+// of a tool; false for any other part.
+func (m *message) addReplyBlock(part map[string]any) bool {
+	if startsCall(part) {
+		m.calls = true
+		return true
+	}
+	return partKind(part) == "" && m.addStrandsBlock(part)
 }
 
 // addStrandsBlock adds a Strands block that holds reasoning or a tool call; false for any other part.

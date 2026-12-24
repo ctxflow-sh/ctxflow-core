@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -612,8 +611,9 @@ func (s shownTexts) readParts(parts []textPart, role func(messageValue) (string,
 	return pickMessage(messages, role), true
 }
 
-// latestRead is the latest part of events that can be read for a role (it gives a message with text, reasoning or a
-// tool call, or it was cut after a message of the model or a tool call started), and its text; at is -1 when a value was not read or
+// latestRead is the latest part of events that can be read for a role: it gives a message with text, reasoning or a
+// tool call, or it was cut and the read holds a message of the model. A tool call of a known form that the cut left
+// open counts as a call (see startsCall). Also its text; at is -1 when a value was not read or
 // none can be. It is the one rule of the event that decides an answer and its reasoning.
 func (s shownTexts) latestRead(parts []textPart, role func(messageValue) (string, bool)) (at int, text string) {
 	for _, p := range parts {
@@ -622,21 +622,14 @@ func (s shownTexts) latestRead(parts []textPart, role func(messageValue) (string
 		}
 	}
 	for i := range slices.Backward(parts) {
-		cut, value := parts[i].row.Truncated, s.values[parts[i].row.ID]
+		cut := parts[i].row.Truncated
 		readable := func(m message) bool { return m.says() || (cut && m.fromModel()) }
-		if messages, _ := s.partMessages(parts[i : i+1]); slices.ContainsFunc(messages, readable) || (cut && startsReply(value)) {
+		if messages, _ := s.partMessages(parts[i : i+1]); slices.ContainsFunc(messages, readable) {
 			return i, pickMessage(messages, role)
 		}
 	}
 	return -1, ""
 }
-
-// replyStartRe finds, in the text of a cut value, the start of a tool call or of a message of the model. A quote inside
-// a JSON string is escaped, so a text that only mentions one does not match.
-var replyStartRe = regexp.MustCompile(`"(tool_calls|toolUse)"|"function"\s*:\s*\{|"type"\s*:\s*"(tool_call|tool_use|function_call|function)"|"role"\s*:\s*"(assistant|model|ai)"`)
-
-// startsReply is whether a cut JSON value shows that the model replied, even when the cut leaves no message to read.
-func startsReply(value string) bool { return looksJSON(value) && replyStartRe.MatchString(value) }
 
 // partMessages is the parts of an assembled text as messages, in order; said is false when no part says what it is: a
 // recognised structure, a speaker, an indexed message or an output event.
