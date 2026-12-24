@@ -184,6 +184,8 @@ const LONG_TOPS = [2, 4, 6, 10, 20, 30, 60, 120, 240, 360, 600, 1200, 1440].map(
 /** {@link axisMax} for durations: over a minute the marks are round in time, over a day in even days. */
 export function durationAxisMax(values: readonly DayValue[]): number {
   const top = Math.max(0, ...values.filter((v) => typeof v === "number"));
+  // Under 2 ms, or with no value at all, half of the top would read the same as the top.
+  if (top <= 1) return 2;
   if (top <= MINUTE_MS) return axisMax(values);
   return (
     LONG_TOPS.find((t) => t >= top) ??
