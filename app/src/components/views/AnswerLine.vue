@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
  * The answer in one line: tokens out; the tokens in and the model live in the (i), the model
- * shows in the line only when it is known. The text is in the block under the turn header.
+ * shows in the line only when it is known. A turn with model calls also has its cost. The text is in the block
+ * under the turn header.
  */
 
 import { Bot } from "@lucide/vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
+import TurnCost from "@/components/views/TurnCost.vue";
 import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
 
 defineProps<{ turn: TurnDetail }>();
@@ -28,6 +30,7 @@ const fmt = new Intl.NumberFormat("en-GB");
         data-testid="answer-tokens"
         >{{ fmt.format(turn.tokensOut) }} tokens</span
       >
+      <TurnCost v-if="turn.cost" :key="turn.ref" :cost="turn.cost" />
       <span class="ml-auto inline-flex items-center gap-2">
         <span
           v-if="turn.model"
