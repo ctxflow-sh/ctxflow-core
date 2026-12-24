@@ -225,6 +225,27 @@ func (f *dialectSuite) thinkingOfTheSameOutput(t *testing.T) {
 	harness.AssertNoSubstring(t, "E-2 request to the judge", &sent.raw, old)
 }
 
+// indexedMessagesAreOneList is E-2 (scope): the indexed output messages of a span are one output read as a list, so every
+// assistant message gives its text, in index order, joined with a new line, in Detail, in the chat and for the judge.
+func (f *dialectSuite) indexedMessagesAreOneList(t *testing.T) {
+	const want = "First part\nSecond part"
+	for _, tc := range []struct{ name, role, content string }{
+		{"gen_ai.completion", "gen_ai.completion.%d.role", "gen_ai.completion.%d.content"},
+		{"llm.output_messages", "llm.output_messages.%d.message.role", "llm.output_messages.%d.message.content"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attrs := []harness.KeyValue{harness.Attribute("input.value", asked)}
+			for i, part := range []string{"First part", "Second part"} {
+				attrs = append(attrs, harness.Attribute(fmt.Sprintf(tc.role, i), "assistant"), harness.Attribute(fmt.Sprintf(tc.content, i), part))
+			}
+			r := f.recentTurn(t, attrs, nil)
+			harness.Equal(t, "E-2 answer in Detail", textOf(r.detail(t, false).Answer), want)
+			harness.Equal(t, "E-2 answer in the chat", r.chat(t).Answer.text(), want)
+			harness.Equal(t, "E-2 answer of the judge", r.judged(t).answers, []string{want})
+		})
+	}
+}
+
 const reasoningOnly = "Reasoning that is no answer"
 
 // reasoningIsNeverTheAnswer is E-3: an output with reasoning parts only gives Thinking and no answer, in Detail, in the
@@ -420,6 +441,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("E-2 the latest answer event wins", f.latestAnswerWins)
 	t.Run("E-2 the latest event decides the answer even when it has only reasoning", f.latestEventDecidesEvenWithoutText)
 	t.Run("E-2 thinking comes from the same output as the answer, never from history", f.thinkingOfTheSameOutput)
+	t.Run("E-2 indexed output messages of a span are one output read as a list", f.indexedMessagesAreOneList)
 	t.Run("E-1 a value under a speaker keeps its text, with no tool-call line", f.speakerKeepsItsText)
 	t.Run("E-3 reasoning is never the answer", f.reasoningIsNeverTheAnswer)
 	t.Run("E-8 reasoning never shows as the answer when a text part and an invalid tool call are there", f.reasoningNeverShowsWithText)
