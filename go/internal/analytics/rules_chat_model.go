@@ -1,6 +1,9 @@
 package analytics
 
-import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
+import (
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
+)
 
 // The read model of the chat of a conversation.
 
@@ -53,8 +56,8 @@ type ChatChunk struct {
 	Text       ChatText `json:"text"`
 }
 
-// ChatTurn is one turn as the chat draws it.
-type ChatTurn struct {
+// ChatTurnFields is what one turn of the chat says on the wire, but its cost.
+type ChatTurnFields struct {
 	TurnRef   string   `json:"turnRef"`
 	TraceID   string   `json:"traceId"`
 	TraceRef  string   `json:"traceRef"`
@@ -76,20 +79,28 @@ type ChatTurn struct {
 	ScoresTruncated bool                `json:"scoresTruncated"`
 }
 
+// ChatTurnRow is one turn as the chat draws it.
+type ChatTurnRow struct {
+	ChatTurnFields
+	// Cost is nil for a turn with no LLM call.
+	Cost *modelprices.Cost
+}
+
 // Chat is one page of a conversation as a chat, oldest turn first.
 type Chat struct {
 	// ConversationRef is null for a turn that has no conversation: a chat of one turn.
 	ConversationRef *string `json:"conversationRef" nullable:"true"`
 	Title           *string `json:"title" nullable:"true"`
 	// Agent is put on the wire by the transport, which declares it nullable.
-	Agent         *AgentRef  `json:"-"`
-	PrincipalRef  *string    `json:"principalRef" nullable:"true"`
-	TurnCount     int        `json:"turnCount"`
-	StoreText     bool       `json:"storeText"`
-	RetentionDays int        `json:"retentionDays"`
-	Turns         []ChatTurn `json:"turns"`
-	PrevCursor    *string    `json:"prevCursor" nullable:"true" minLength:"1"`
-	NextCursor    *string    `json:"nextCursor" nullable:"true" minLength:"1"`
+	Agent         *AgentRef `json:"-"`
+	PrincipalRef  *string   `json:"principalRef" nullable:"true"`
+	TurnCount     int       `json:"turnCount"`
+	StoreText     bool      `json:"storeText"`
+	RetentionDays int       `json:"retentionDays"`
+	// Turns are put on the wire by the transport, with their costs.
+	Turns      []ChatTurnRow `json:"-"`
+	PrevCursor *string       `json:"prevCursor" nullable:"true" minLength:"1"`
+	NextCursor *string       `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // ChatQuery names the chat and the page: exactly one of ConversationRef, TurnRef and TraceID.

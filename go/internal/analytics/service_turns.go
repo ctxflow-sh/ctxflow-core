@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
@@ -543,10 +544,12 @@ func nextConversationCursor(full bool, page []ConversationSummary, firstText map
 	return &c
 }
 
-// turnSummaryOf is the wire form of a turn. seq is its 1-based place in its conversation.
-func turnSummaryOf(v TurnView, seq *int, counts OmissionCounts) TurnSummary {
-	return TurnSummary{
-		ID: v.Ref, Ref: v.Ref, ConversationRef: v.ConversationRef, Seq: seq, TraceID: v.TraceID,
+// turnRowOf is a turn as the lists show it, with its cost by the prices of book. seq is its 1-based place in its
+// conversation.
+func turnRowOf(v TurnView, seq *int, counts OmissionCounts, book modelprices.Book) TurnRow {
+	return TurnRow{
+		Cost: costOfTurn(v, book),
+		ID:   v.Ref, Ref: v.Ref, ConversationRef: v.ConversationRef, Seq: seq, TraceID: v.TraceID,
 		StartedAt: isoPtr(v.Turn.StartedAt), EndedAt: isoPtr(v.Turn.EndedAt), TokensIn: v.Turn.TokensIn, TokensOut: v.Turn.TokensOut,
 		Model: v.Turn.Model, Status: shownStatus(&v.Turn.Status, v.Turn.EndedAt), OmissionsByKind: counts,
 	}
