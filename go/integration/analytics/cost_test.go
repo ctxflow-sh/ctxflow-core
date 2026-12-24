@@ -5,6 +5,7 @@ package analytics
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
@@ -18,7 +19,7 @@ type costSuite struct {
 
 func TestTurnCost(t *testing.T) {
 	t.Parallel()
-	s := harness.StartServer(t)
+	s := startCostServer(t)
 	c := &costSuite{s: s, w: harness.SeedWorld(t, s)}
 	t.Run("two models and cache give the exact amount, the same in every read", c.exactAmount)
 	t.Run("a later price does not change the cost of an earlier turn", c.priceHistory)
@@ -27,6 +28,14 @@ func TestTurnCost(t *testing.T) {
 	t.Run("a framework span and a provider span of one call are charged once", c.chargedOnce)
 	t.Run("the own price that applies is chosen by provider and date", c.whichOwnPrice)
 	t.Run("a price with no cache price charges those tokens as input", c.noCachePrice)
+}
+
+// startCostServer starts a server that has a price list with none of the models of the tests: a call with no own price
+// has no price, rather than no list to look in.
+func startCostServer(t *testing.T) *harness.Server {
+	t.Helper()
+	list := harness.PriceList(t, time.Now(), harness.NewListPrice("openai", "model-of-no-test", "1"))
+	return harness.StartServer(t, harness.BundledList(t, list))
 }
 
 // project is a project of organization A of its own, because prices belong to the project.
