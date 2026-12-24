@@ -21,6 +21,15 @@ func parseTurnRef(ref string) (traceID, spanID string, ok bool) {
 	return m[1], m[2], true
 }
 
+// requireTurn is loadTurn, with NOT_FOUND when the ref is no turn of the environment.
+func requireTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref string) (*TurnView, error) {
+	view, err := loadTurn(ctx, tx, env, ref)
+	if err == nil && view == nil {
+		err = apierr.New(apierr.NotFound, "Turn not found")
+	}
+	return view, err
+}
+
 // loadTurn is the turn of a ref and its trace, labelled; nil when the ref is no turn of the environment.
 func loadTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref string) (*TurnView, error) {
 	traceID, spanID, ok := parseTurnRef(ref)
@@ -121,12 +130,9 @@ func turnPage(facts conversationFacts, kinds kindSet, match func(TurnView) bool,
 // kind; NOT_FOUND when the environment has no such turn.
 func (s *Service) TurnNeighbours(ctx context.Context, c tenant.Context, environmentID, turnRef string, radius int) (out []TurnSummary, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		open, err := loadTurn(ctx, tx, env, turnRef)
+		open, err := requireTurn(ctx, tx, env, turnRef)
 		if err != nil {
 			return err
-		}
-		if open == nil {
-			return apierr.New(apierr.NotFound, "Turn not found")
 		}
 		out = []TurnSummary{}
 		if open.ConversationKey == nil {

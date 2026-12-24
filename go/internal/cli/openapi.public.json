@@ -216,12 +216,9 @@
           },
           "name": {
             "type": ["string", "null"]
-          },
-          "serviceName": {
-            "type": "string"
           }
         },
-        "required": ["id", "serviceName", "name"],
+        "required": ["id", "name"],
         "type": "object"
       },
       "AnalyticsAmbiguousCandidates": {

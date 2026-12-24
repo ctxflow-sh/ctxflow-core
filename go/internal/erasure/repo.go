@@ -10,6 +10,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // SQLSTATEs the erasure functions raise on purpose.
@@ -92,7 +93,7 @@ func readFoundTraces(ctx context.Context, tx db.TenantTx, scope Scope, userID st
 		}
 		return out, nil
 	}
-	rows, err := q.FoundTraces(ctx, FoundTracesParams{TenantID: scope.TenantID, ProjectID: scope.ProjectID, UserRef: userID})
+	rows, err := q.FoundTraces(ctx, FoundTracesParams{TenantID: scope.TenantID, ProjectID: scope.ProjectID, UserRef: userID, Keys: semconv.EndUserKeys()})
 	if err != nil {
 		return nil, fmt.Errorf("find the traces of the user: %w", err)
 	}
@@ -125,7 +126,7 @@ func translate(err error, notFoundMessage string) error {
 func callRequest(ctx context.Context, tx db.TenantTx, scope Scope, userID, requestedBy string) (environments []string, requestedAt time.Time, err error) {
 	q := New(db.Q(tx))
 	rows, err := q.RequestErasure(ctx, RequestErasureParams{
-		TenantID: scope.TenantID, ProjectID: scope.ProjectID, UserRef: userID, RequestedBy: requestedBy,
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, UserRef: userID, RequestedBy: requestedBy, Keys: semconv.EndUserKeys(),
 	})
 	if err != nil {
 		return nil, time.Time{}, translate(err, "Nothing found for this user.id")
@@ -262,7 +263,7 @@ func readDue(ctx context.Context, tx db.Unscoped, limit int32) ([]due, error) {
 
 // runStep does one bounded step of an erasure: complete once nothing is left.
 func runStep(ctx context.Context, tx db.Handle, id string, batch int32) (rows int64, complete bool, err error) {
-	row, err := New(db.Q(tx)).ErasureStep(ctx, ErasureStepParams{ID: id, Batch: batch})
+	row, err := New(db.Q(tx)).ErasureStep(ctx, ErasureStepParams{ID: id, Batch: batch, Keys: semconv.EndUserKeys()})
 	if err != nil {
 		return 0, false, fmt.Errorf("erasure step: %w", err)
 	}

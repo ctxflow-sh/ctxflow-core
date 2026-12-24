@@ -154,7 +154,7 @@ List the conversations of an environment, newest first (the user id is shown as 
 ```sh
 curl -H "Authorization: Bearer <key>" \
   "<core>/api/v1/environments/<environmentId>/conversations?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
-# {"items":[{"id":12,"key":"...","agent":{"id":3,"serviceName":"my-agent",...},"principalRef":"alice",
+# {"items":[{"id":12,"key":"...","agent":{"id":"my-agent","name":"my-agent"},"principalRef":"alice",
 #            "firstSeen":"...","lastSeen":"...","turnCount":2}],"nextCursor":"..."}
 ```
 
@@ -162,7 +162,7 @@ curl -H "Authorization: Bearer <key>" \
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/agents?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
-# [{"id":3,"serviceName":"my-agent","name":null}]
+# [{"id":"my-agent","name":"my-agent"}]
 ```
 
 List pages use `limit` (1-100, default 50) and `cursor`: pass the previous `nextCursor` to get the next page; it is `null` on the last page.

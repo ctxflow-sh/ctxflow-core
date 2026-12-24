@@ -92,7 +92,7 @@ func agentOfRow(row WindowFiguresRow) *AgentRef {
 	if row.Agent == nil {
 		return nil
 	}
-	a := agentRefOf(*row.Agent, row.AgentService, row.AgentName)
+	a := agentRefOf(*row.Agent, row.AgentName)
 	return &a
 }
 

@@ -18,8 +18,8 @@ func TestProjectRoundTrip(t *testing.T) {
 	env := client(s, token)
 	other := harness.SnapshotTenant(t, w.B.Tenant.TenantID)
 
-	// create: the answer of the API on stdout, ending in a newline, and nothing else
-	created := run(t, env, "projects", "create", "--name", "From the terminal")
+	// create with --json: the answer of the API on stdout, ending in a newline, and nothing else
+	created := run(t, env, "projects", "create", "--name", "From the terminal", "--json")
 	project := decodeOutput[harness.Project](t, created)
 	harness.Equal(t, "created name", project.Name, "From the terminal")
 	harness.Equal(t, "created organization", project.TenantID, w.A.Tenant.TenantID)

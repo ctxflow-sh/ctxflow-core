@@ -26,7 +26,7 @@ WITH given AS (
     GROUP BY s.environment_id
 )
 SELECT e.id::text AS env_id, e.name::text AS environment,
-    ARRAY(SELECT t.trace_id FROM ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, @user_ref::text) AS t(trace_id))::text[] AS trace_ids,
+    ARRAY(SELECT t.trace_id FROM ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, @user_ref::text, @keys::text[]) AS t(trace_id))::text[] AS trace_ids,
     coalesce(g.scores, 0)::int AS scores
 FROM environment e
 LEFT JOIN given g ON g.environment_id = e.id
@@ -48,7 +48,7 @@ FROM m GROUP BY m.env_id, m.env_name ORDER BY m.env_name;
 -- name: RequestErasure :many
 -- ctxflow_erasure_request: records the request, lists the traces and deletes their span rows. One row per environment.
 SELECT erasure_id::text AS erasure_id, environment_id::text AS environment_id
-FROM ctxflow_erasure_request(@tenant_id::text, @project_id::text, @user_ref::text, @requested_by::text);
+FROM ctxflow_erasure_request(@tenant_id::text, @project_id::text, @user_ref::text, @requested_by::text, @keys::text[]);
 
 -- name: ListErasureTraces :many
 -- The traces of a request, per environment. with_arrivals adds the traces of its user that arrived since and that the
@@ -71,7 +71,7 @@ SELECT id::text AS id, tenant_id::text AS tenant_id, project_id::text AS project
 
 -- name: ErasureStep :one
 -- One bounded step of an erasure: complete once nothing is left.
-SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflow_erasure_step(@id::text, @batch::integer);
+SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflow_erasure_step(@id::text, @batch::integer, @keys::text[]);
 
 -- name: FinishErasure :one
 -- Closes the request, adding to its counts the conversation scores deleted with it. False: a span arrived since the last

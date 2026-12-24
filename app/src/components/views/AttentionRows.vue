@@ -17,7 +17,7 @@ import {
   WrenchOff,
 } from "@lucide/vue";
 import type { AnalyticsHealthBody } from "@/generated/api/types.gen";
-import { documentName, plural } from "@/lib/format";
+import { agentLabel, documentName, plural } from "@/lib/format";
 import { toolLabel } from "@/lib/turn-view";
 import { UNNAMED_TOOL } from "#shared/agent-read";
 import Panel from "@/components/views/Panel.vue";
@@ -87,7 +87,7 @@ function rowOf(a: AttentionItem): Row {
       return {
         icon: SearchX,
         tone: "attention",
-        subject: a.agent.name ?? a.agent.serviceName,
+        subject: agentLabel(a.agent),
         code: false,
         what: "answered without retrieval",
         count: plural(a.turns, "turn"),

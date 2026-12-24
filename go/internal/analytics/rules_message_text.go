@@ -2,8 +2,11 @@ package analytics
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // The plain text of a question or an answer that was recorded as chat messages in JSON: the last message of the person
@@ -26,7 +29,28 @@ const stateNoText, stateTruncated, stateNotReceived = "no_text", "truncated", "n
 
 // messageKey is whether the attribute holds messages by definition.
 func messageKey(key string) bool {
-	return key == "gen_ai.input.messages" || key == "gen_ai.output.messages"
+	return key == "gen_ai.input.messages" || key == "gen_ai.output.messages" || key == "gen_ai.choice.message"
+}
+
+// completionKey is whether the attribute holds what the model wrote by definition, though not always as messages.
+func completionKey(key string) bool {
+	if k, ok := semconv.ParseIndexedMessageKey(key); ok {
+		return k.Role == semconv.TextOutput && k.Field == semconv.MessageContent
+	}
+	normalized := semconv.NormalizeKey(key)
+	return normalized == "gen_ai.completion" || normalized == "gen_ai.assistant.message.content"
+}
+
+// outputKey is whether the attribute holds, or may hold, what the model wrote.
+func outputKey(key string) bool {
+	return completionKey(key) || slices.Contains(semconv.TextKeys(semconv.TextOutput), semconv.NormalizeKey(key))
+}
+
+// reasonsAsReply is whether the lenient read of an output stands for it: it holds reasoning and, unless the attribute is
+// a completion by definition, nothing else that could be data of an application.
+func reasonsAsReply(messages []message, completion bool) bool {
+	other := func(m message) bool { return m.unknown || len(m.text) > 0 }
+	return slices.ContainsFunc(messages, message.reasons) && (completion || !slices.ContainsFunc(messages, other))
 }
 
 // messageValue is a stored value read as messages.
@@ -41,7 +65,7 @@ type messageValue struct {
 
 // readMessageValue is the messages of the value of an attribute; ok is false when it holds none. truncated says the value
 // was cut when it was stored.
-func readMessageValue(key, value string, truncated bool) (out messageValue, ok bool) {
+func readMessageValue(key, value string, truncated, event bool) (out messageValue, ok bool) {
 	named := messageKey(key)
 	if !looksJSON(value) {
 		return messageValue{}, false
@@ -51,7 +75,15 @@ func readMessageValue(key, value string, truncated bool) (out messageValue, ok b
 	if !decoded {
 		return out, named
 	}
-	messages, ok := readDocument(parsed, !named && !isEnvelope(parsed))
+	envelope := isEnvelope(parsed)
+	strict, forms := !named && !envelope, formsOf(key, event)
+	messages, ok := readDocument(parsed, strict, forms)
+	// Reasoning is never a text: an output that is not in the exact form of messages, and holds some, is read leniently.
+	if strict && (!ok || len(messages) == 0) && outputKey(key) {
+		if lenient, read := readDocument(parsed, false, forms); read && reasonsAsReply(lenient, completionKey(key)) {
+			messages, ok, out.generic = lenient, true, false
+		}
+	}
 	if ok {
 		out.messages = messages
 	}
@@ -68,17 +100,29 @@ func (v messageValue) stands(text string) bool {
 
 // question is the text of the last message of the person; ok is false when the value stays as it is.
 func (v messageValue) question() (text string, ok bool) {
-	for i, m := range slices.Backward(v.messages) {
-		if !m.fromPerson() {
-			continue
+	if !v.lostQuestion() {
+		for _, m := range slices.Backward(v.messages) {
+			if m.fromPerson() {
+				text = strings.TrimSpace(strings.Join(m.text, "\n"))
+				break
+			}
 		}
-		// In a cut history, a final reply after the message shows that a later one was lost with the end.
-		if !v.cut || !slices.ContainsFunc(v.messages[i+1:], func(r message) bool { return r.fromModel() && !r.calls && len(r.text) > 0 }) {
-			text = strings.Join(m.text, "\n")
-		}
-		break
 	}
 	return text, v.stands(text)
+}
+
+// lostQuestion is whether a later message of the person was lost with the end of a cut history: a final reply after the
+// last one that is there shows it.
+func (v messageValue) lostQuestion() bool {
+	if !v.cut {
+		return false
+	}
+	for i, m := range slices.Backward(v.messages) {
+		if m.fromPerson() {
+			return slices.ContainsFunc(v.messages[i+1:], func(r message) bool { return r.fromModel() && !r.calls && len(r.text) > 0 })
+		}
+	}
+	return false
 }
 
 // replies is the messages of the model after the last message of the person.
@@ -95,14 +139,24 @@ func (v messageValue) replies() []message {
 	return out
 }
 
-// answer is what the model wrote for the person, which can be nothing; ok is false when the value stays as it is.
+// answer is what the model wrote for the person, which can be nothing; ok is false when the value stays as it is. A reply
+// that only reasons has an empty answer: the value is never shown as one.
 func (v messageValue) answer() (text string, ok bool) {
 	var texts []string
 	for _, m := range v.replies() {
 		texts = append(texts, m.text...)
 	}
-	text = strings.Join(texts, "\n")
-	return text, v.stands(text)
+	text = strings.TrimSpace(strings.Join(texts, "\n"))
+	// A reply that only calls tools says which ones.
+	if text == "" {
+		var lines []string
+		for _, m := range v.replies() {
+			lines = append(lines, m.callLines...)
+		}
+		text = strings.Join(lines, "\n")
+	}
+	reasoned := !v.unknown && slices.ContainsFunc(v.replies(), message.reasons)
+	return text, v.stands(text) || reasoned
 }
 
 // thinking is the reasoning of the model, part by part.
@@ -118,8 +172,12 @@ func (v messageValue) thinking() []string {
 }
 
 // readRole is the text of a role in the value of an attribute: the value itself when it stays as it is.
-func readRole(key, value string, truncated bool, role func(messageValue) (string, bool)) string {
-	if messages, ok := readMessageValue(key, value, truncated); ok {
+func readRole(key, value string, truncated, event bool, role func(messageValue) (string, bool)) string {
+	// A text that was JSON-encoded as a string is the string.
+	if quoted, ok := quotedString(value, truncated); ok {
+		return quoted
+	}
+	if messages, ok := readMessageValue(key, value, truncated, event); ok {
 		if text, ok := role(messages); ok {
 			return text
 		}
@@ -140,22 +198,22 @@ var (
 )
 
 // readDocument is the messages a whole value is; ok is false when it is something else.
-func readDocument(v any, strict bool) ([]message, bool) {
+func readDocument(v any, strict bool, forms keyForms) ([]message, bool) {
 	switch v := v.(type) {
 	case []any:
-		if blocks, ok := readBlocks(v, strict); ok {
+		if blocks, ok := readBlocks(v, strict, forms); ok {
 			return blocks, true
 		}
 		return readList(v, "", strict)
 	case map[string]any:
-		return readEnvelope(v, strict)
+		return readEnvelope(v, strict, forms)
 	}
 	return nil, false
 }
 
 // readBlocks reads the content blocks of one reply of the model that come with no message around them. strict takes
 // only the kinds of block the messages API writes; else one of them is enough.
-func readBlocks(list []any, strict bool) ([]message, bool) {
+func readBlocks(list []any, strict bool, forms keyForms) ([]message, bool) {
 	m := message{role: "assistant"}
 	known := 0
 	for _, item := range list {
@@ -163,8 +221,15 @@ func readBlocks(list []any, strict bool) ([]message, bool) {
 		if !ok || part["role"] != nil || typeRole(part) != "" {
 			return nil, false
 		}
-		switch partKind(part) {
-		case "text", "reasoning", "thinking", "redacted_thinking", "tool_use":
+		switch kind := partKind(part); {
+		// Read where the text blocks of Strands are, and by every lenient read.
+		case (!strict || forms.textBlocks) && m.addReplyBlock(part):
+			known++
+			continue
+		case slices.Contains([]string{"text", "reasoning", "thinking", "redacted_thinking", "tool_use"}, kind):
+			known++
+		// The content blocks of Strands: `{"text": ...}` and nothing else.
+		case kind == "" && forms.textBlocks && isTextBlock(part):
 			known++
 		default:
 			if strict {
@@ -213,15 +278,36 @@ func readItem(o map[string]any, role string, strict bool) (message, bool) {
 			return message{role: "assistant", calls: true}, !strict || onlyKeys(o, callItemKeys)
 		}
 		// Read leniently, a message with no role is one of the model, so that its reasoning is not shown as text.
-		if !strict && (o["parts"] != nil || o["content"] != nil || o["blocks"] != nil) {
+		if !strict && (o["parts"] != nil || o["content"] != nil || o["blocks"] != nil || isBareReply(o)) {
 			role = cmp.Or(role, "assistant")
 		}
 	}
-	return readMessage(o, role, strict)
+	return readMessageOrCall(o, role, strict)
+}
+
+// readMessageOrCall is readMessage; read leniently, an object cut in a tool call is a reply that calls, whatever else it
+// holds.
+func readMessageOrCall(o map[string]any, role string, strict bool) (message, bool) {
+	m, ok := readMessage(o, role, strict)
+	if !ok && !strict && startsCall(o) {
+		return message{role: "assistant", calls: true}, true
+	}
+	return m, ok
+}
+
+// isBareReply is whether an object is a reply with no role and no content: it reasons or calls a tool, and has no key
+// but those of a message, so that data of an application with a `reasoning` member stays as it is.
+func isBareReply(o map[string]any) bool {
+	has := func(key string) bool { return o[key] != nil }
+	return onlyKeys(o, messageKeys, responseKeys) &&
+		(slices.ContainsFunc(payloadKeys, has) || has("reasoning_details"))
 }
 
 // readEnvelope reads an object: a request that holds messages or one message, and leniently any envelope.
-func readEnvelope(o map[string]any, strict bool) ([]message, bool) {
+func readEnvelope(o map[string]any, strict bool, forms keyForms) ([]message, bool) {
+	if messages, ok := readPrompt(o, strict, forms); ok {
+		return messages, true
+	}
 	fits := func(keys []string) bool { return !strict || onlyKeys(o, keys) }
 	if list, ok := o["messages"].([]any); ok && fits(requestKeys) {
 		return readList(list, "", strict)
@@ -275,4 +361,86 @@ func readEach(list []any, member, role string) []message {
 		}
 	}
 	return out
+}
+
+// quotedString is the string a value is when all of it is a JSON-encoded string. A value cut before its end is read as far
+// as it goes.
+func quotedString(value string, cut bool) (string, bool) {
+	trimmed := strings.TrimSpace(value)
+	if !strings.HasPrefix(trimmed, `"`) {
+		return "", false
+	}
+	var text string
+	if err := json.Unmarshal([]byte(trimmed), &text); err == nil {
+		return text, true
+	}
+	if !cut {
+		return "", false
+	}
+	// A string that was cut has no closing quote: it runs to the end of the value.
+	body := trimmed[1:]
+	for i := 0; i < len(body); i++ {
+		switch body[i] {
+		case '\\':
+			i++
+		case '"':
+			return "", false
+		}
+	}
+	if strings.HasSuffix(body, `\`) && !strings.HasSuffix(body, `\\`) {
+		body = body[:len(body)-1]
+	}
+	if err := json.Unmarshal([]byte(`"`+body+`"`), &text); err != nil {
+		return "", false
+	}
+	return text, true
+}
+
+// readPrompt reads the prompt object of the Vercel AI SDK: a `system` text, `messages` and a `prompt` text, with no other
+// key. It is a prompt when it has a `prompt` or a `system` text; a `messages` list alone is a request.
+func readPrompt(o map[string]any, strict bool, forms keyForms) ([]message, bool) {
+	if !forms.prompt {
+		return nil, false
+	}
+	system, hasSystem := o["system"].(string)
+	prompt, hasPrompt := o["prompt"].(string)
+	if (!hasSystem && !hasPrompt) || !onlyKeys(o, []string{"system", "prompt", "messages"}) {
+		return nil, false
+	}
+	var out []message
+	if hasSystem {
+		m := message{role: "system"}
+		add(&m.text, system)
+		out = append(out, m)
+	}
+	if list, ok := o["messages"].([]any); ok {
+		messages, ok := readList(list, "", strict)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, messages...)
+	}
+	if hasPrompt {
+		m := message{role: "user"}
+		add(&m.text, prompt)
+		out = append(out, m)
+	}
+	return out, true
+}
+
+// isTextBlock is whether a part is a content block of Strands that only has a text.
+func isTextBlock(part map[string]any) bool {
+	_, isText := part["text"].(string)
+	return isText && len(part) == 1
+}
+
+// keyForms are the forms that only some attributes have: the content blocks of Strands (an untyped list of `{text}`),
+// in the texts of its events, and the prompt object of the Vercel AI SDK, in its keys.
+type keyForms struct{ textBlocks, prompt bool }
+
+func formsOf(key string, event bool) keyForms {
+	return keyForms{
+		textBlocks: event && (semconv.IsEventTextKey(semconv.TextInput, key) || semconv.IsEventTextKey(semconv.TextOutput, key)),
+		prompt:     slices.Contains([]string{"ai.prompt", "ai.prompt.messages"}, semconv.NormalizeKey(key)),
+	}
 }

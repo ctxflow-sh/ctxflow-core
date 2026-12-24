@@ -48,7 +48,9 @@ type field struct {
 	enum     []any
 	required bool
 	explode  bool
-	help     string
+	// writeOnly is a secret: the API takes it and never gives it back.
+	writeOnly bool
+	help      string
 }
 
 // newField describes the input name from its schema, references inlined.
@@ -56,6 +58,7 @@ func newField(name string, in place, schema any, help string) field {
 	f := field{name: name, flag: kebab(name), in: in, help: help}
 	s := f.unwrap(schema)
 	f.kind, f.enum = f.typeOf(s), f.enumOf(s)
+	f.writeOnly = s["writeOnly"] == true
 	if f.kind == kindArray && in != inBody {
 		items := f.unwrap(s["items"])
 		f.item, f.enum = f.typeOf(items), f.enumOf(items)
@@ -137,6 +140,9 @@ func (f field) usage() string {
 	}
 	if len(f.enum) > 0 {
 		parts = append(parts, "One of: "+f.choices()+".")
+	}
+	if f.writeOnly {
+		parts = append(parts, "Takes only "+fromStdin+": the value is read from the standard input.")
 	}
 	switch {
 	case f.in == inBody && !f.untypedEnum() && (f.kind == kindArray || f.kind == kindObject || f.kind == kindAny):
@@ -268,10 +274,11 @@ func parseJSON(k kind, value string) (json.RawMessage, error) {
 
 // input is the value of one flag (a pflag.Value): it checks what it is given and keeps what the request will carry.
 type input struct {
-	field field
-	given bool
-	texts []string        // path and query values
-	raw   json.RawMessage // body value
+	field   field
+	given   bool
+	texts   []string        // path and query values
+	raw     json.RawMessage // body value
+	exposed bool            // a write-only field got a value on the command line
 }
 
 // String is empty so that the help shows no default.
@@ -285,10 +292,20 @@ func (in *input) Type() string {
 	return string(in.field.kind)
 }
 
-// Set checks and keeps a value of the flag.
+// Set takes a value of the flag. It refuses none for a write-only field: the flag parser repeats a refused value.
 func (in *input) Set(value string) error {
-	f := in.field
 	in.given = true
+	if in.field.writeOnly {
+		// One value on the command line is enough: a later "-" does not take it out of the shell history.
+		in.exposed = in.exposed || value != fromStdin
+		return nil
+	}
+	return in.set(value)
+}
+
+// set checks and keeps a value of the field.
+func (in *input) set(value string) error {
+	f := in.field
 	if f.in == inBody {
 		raw, err := f.raw(value)
 		in.raw = raw
