@@ -746,6 +746,50 @@ func (f *dialectSuite) genericReasoningIsNoAnswer(t *testing.T) {
 	}
 }
 
+// cutOutputEventDecides is C-1: an output event cut by the size limit where an assistant message with a tool call is seen
+// to start decides the answer, which is empty and truncated, the same as that value as a span attribute; the earlier event
+// "OLD" is never the answer.
+func (f *dialectSuite) cutOutputEventDecides(t *testing.T) {
+	// the value goes on after more white space than the store keeps, so the cut leaves nothing after the text shown here
+	pad := strings.Repeat(" ", 70_000)
+	for _, tc := range []struct{ name, event, attribute, value string }{
+		{
+			"tool_call part", "gen_ai.output.messages", "gen_ai.output.messages",
+			`[{"role":"assistant","parts":[{"type":"tool_call",` + pad + `"name":"get_weather","arguments":{}}]}]`,
+		},
+		{
+			"chat tool_calls", "gen_ai.choice", "message",
+			`[{"role":"assistant","content":null,"tool_calls":[` + pad + `{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]}]`,
+		},
+	} {
+		t.Run(tc.name+" as an event", func(t *testing.T) {
+			f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
+				eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
+				eventAt(tc.event, 2, harness.Attribute(tc.attribute, tc.value)),
+			}).assertCutAnswer(t)
+		})
+		t.Run(tc.name+" as a span attribute", func(t *testing.T) {
+			f.recentTurn(t, []harness.KeyValue{
+				harness.Attribute("input.value", asked), harness.Attribute("gen_ai.output.messages", tc.value),
+			}, nil).assertCutAnswer(t)
+		})
+	}
+}
+
+// assertCutAnswer checks an empty, truncated answer in Detail and in the chat, and that the judge gets no answer and never "OLD".
+func (r ruleTurn) assertCutAnswer(t *testing.T) {
+	t.Helper()
+	detail, chat := r.detail(t, false).Answer, r.chat(t).Answer
+	t.Logf("Detail answer %s %.120q; chat answer %s %.120q", detail.State, textOf(detail), chat.State, chat.text())
+	harness.Equal(t, "C-1 answer and state in Detail", [2]string{detail.State, textOf(detail)}, [2]string{"truncated", ""})
+	harness.Equal(t, "C-1 answer and state in the chat", [2]string{chat.State, chat.text()}, [2]string{"truncated", ""})
+	sent := r.judged(t)
+	for _, answer := range sent.answers {
+		harness.Equal(t, "C-1 answer of the judge", answer, "")
+	}
+	harness.AssertNoSubstring(t, "C-1 request to the judge", &sent.raw, "OLD")
+}
+
 // TestTurnTextRules is the rules of the one turn-text reader, through the API.
 func TestTurnTextRules(t *testing.T) {
 	f := &dialectSuite{s: harness.StartServer(t, harness.PrivateModels())}
@@ -771,4 +815,5 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("a toolUse choice never shows its stored value", f.toolUseChoiceGivesNoStoredValue)
 	t.Run("a quoted string is decoded in events and indexed values", f.quotedStringsAreDecoded)
 	t.Run("reasoning under a generic key is no answer", f.genericReasoningIsNoAnswer)
+	t.Run("a cut output event decides the answer", f.cutOutputEventDecides)
 }
