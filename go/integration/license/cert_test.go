@@ -154,6 +154,7 @@ func TestLicenseCert(t *testing.T) {
 	t.Run("pasted cert: persisted effects (`license.cert.create`)", func(t *testing.T) {
 		each(t, "lifecycle: stores the cert, keeps the renewal state for the same license and clears it for another", c.persistedLifecycle)
 		each(t, "a rejected cert leaves the stored license and every licensing row as they were", c.rejectedLeavesRows)
+		each(t, "a cert of another license asks before it replaces the stored one", c.asksBeforeReplacing)
 	})
 	t.Run("license routes by role (`license.*`)", func(t *testing.T) {
 		w := harness.SeedWorld(t, c.s)
@@ -369,4 +370,45 @@ func (c *certSuite) rejectedLeavesRows(t *testing.T) {
 		t.Errorf("max_seen_now = %d, want at least now - 5", clock)
 	}
 	harness.Equal(t, "state", c.status(t).State, "active")
+}
+
+// asksBeforeReplacing checks that only a cert of another license needs `replace`, that the question changes
+// neither the license nor its renewal, and that a bad cert gets its own error and not the question.
+func (c *certSuite) asksBeforeReplacing(t *testing.T) {
+	iat := now() - 100
+	c.accept(t, c.cert(t, map[string]any{"iat": iat}))
+	// The stored license renews, as an activation would leave it.
+	harness.Exec(t, `update licensing.instance_license set renewal_token = 'tok-kept', last_renewed_at = now()`)
+	// A newer cert of the same license needs no confirmation.
+	c.accept(t, c.cert(t, map[string]any{"iat": iat + 10, "plan": "paid-2"}))
+	before, read := licensingDigest(t), c.status(t)
+	harness.Equal(t, "plan", harness.Deref(t, read.Plan, "plan"), "paid-2")
+
+	other := map[string]any{"license_id": "lic_other", "iat": iat + 20, "plan": "other"}
+	for _, body := range []map[string]any{
+		{"cert": c.cert(t, other)},
+		{"cert": c.cert(t, other), "replace": false},
+	} {
+		r := harness.API(t, c.s, c.cookie, http.MethodPost, "/api/v1/license/cert", body)
+		assertFailure(t, r, http.StatusConflict, "replace_required")
+	}
+	forged := strings.Replace(c.cert(t, other), `"other"`, `"othes"`, 1)
+	assertFailure(t, c.postCert(t, forged), http.StatusBadRequest, "bad_signature")
+	foreign := maps.Clone(other)
+	foreign["instance_id"] = "inst_other"
+	assertFailure(t, c.postCert(t, c.cert(t, foreign)), http.StatusBadRequest, "wrong_instance")
+	harness.Equal(t, "licensing rows", licensingDigest(t), before)
+	harness.Equal(t, "read back", c.status(t), read)
+
+	c.replace(t, c.cert(t, other))
+	stored := harness.One[storedLicense](t, storedLicenseSQL)
+	harness.Equal(t, "replaced license", [4]any{stored.LicenseID, stored.Iat, stored.RenewalToken, stored.LastRenewedAt},
+		[4]any{"lic_other", fmt.Sprint(iat + 20), (*string)(nil), (*time.Time)(nil)})
+	replaced := c.status(t)
+	harness.Equal(t, "plan after the replacement", harness.Deref(t, replaced.Plan, "plan"), "other")
+
+	// An older cert of the license that was replaced is refused as older, without the question.
+	after := licensingDigest(t)
+	assertFailure(t, c.postCert(t, c.cert(t, map[string]any{"iat": iat})), http.StatusConflict, "older_cert")
+	harness.Equal(t, "licensing rows after the older cert", licensingDigest(t), after)
 }
