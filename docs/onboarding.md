@@ -87,6 +87,23 @@ The views:
 
 Ingestion and Target system are **not collected as signals of their own**: the Data received page shows them as such, not as "n/a". The ingestion spans count as index writes and source reads.
 
+### Notifications
+
+The bell in the top bar counts your unread notifications and shows a red dot when one of them is critical. It opens a panel with the ten first ones of the inbox. **View all**, or **Notifications** in the user menu, opens the page with the inbox, the archived ones and filters by severity and unread.
+
+**Read, archive and delete are yours alone**: they change nothing for other users. Most notifications are conditions, a state that is true now: it leaves every list as soon as it stops being true, and shows no time. **Delete** can be undone from the notice that appears for a few seconds. A deleted or archived condition does not come back while it is the same one: a quota notice stays hidden until next month, a license one until the date changes, a rebuild one until the next rebuild, the email one until you change your email. A new one, for example the quota going from the warning to over, shows again as unread. A failed ledger verification is an event, with the time it happened; a repeated one of the same environment counts one more and is unread again.
+
+| Notification               | Who sees it                                                              |
+| -------------------------- | ------------------------------------------------------------------------ |
+| Span quota                 | Every member of the organization                                         |
+| License, data rebuild      | Instance administrators                                                  |
+| Email not verified         | The user                                                                 |
+| Failed ledger verification | Who started it; when a service key did, every member of the organization |
+
+Two notifications **block**: the span cap (new data is refused) and an expired license (paid features are off). They show as a banner under the top bar while they are true, read or not, and cannot be archived or deleted.
+
+An `info` or `warning` event is kept for 30 days after it last happened and a `critical` one for 90. At most 500 events are kept per organization, 200 for the instance and 100 personal ones per user, the oldest removed first. What you did with a condition is forgotten after 180 days without a change; a condition that is still true then shows as unread again.
+
 ## 7. Read the results through the API
 
 Everything the web views show is also available through the API. Every read endpoint below needs the permission `environment:read` and answers `404` for a project, environment or conversation of another organization.
