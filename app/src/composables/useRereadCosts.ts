@@ -10,6 +10,7 @@ export function useRereadCosts(): () => Promise<void> {
         [{ _id: "getTurn" }],
         [{ _id: "getTurnNeighbours" }],
         [{ _id: "listConversationTurns" }],
+        [{ _id: "listConversations" }],
         [{ _id: "getChat" }],
       ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );

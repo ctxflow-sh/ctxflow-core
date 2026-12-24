@@ -10,6 +10,7 @@ import Toolbar from "@/components/views/Toolbar.vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import type { ChatAbout } from "@/lib/chat-links";
 import type { TurnSelection } from "@/lib/queues";
+import type { AnalyticsCost } from "@/generated/api/types.gen";
 
 defineProps<{
   current: "chat" | "detail" | "scores";
@@ -21,11 +22,13 @@ defineProps<{
   what: string;
   /** Who the conversation is with. */
   about?: ChatAbout[];
+  /** What the conversation cost, said after who it is with. */
+  cost?: AnalyticsCost | null;
 }>();
 
 const view = useEnvironmentView();
-/** On a phone there is no room in the row: who the conversation is with goes under it. */
-const inRow = useMediaQuery("(min-width: 768px)");
+/** Below `lg` there is no room in the row: who the conversation is with and its cost go under it. */
+const inRow = useMediaQuery("(min-width: 1024px)");
 </script>
 
 <template>
@@ -55,7 +58,7 @@ const inRow = useMediaQuery("(min-width: 768px)");
           testid="conversation-tabs"
           item-testid="conversation-tab-"
         />
-        <ChatMeta v-if="inRow && about?.length" :about="about" />
+        <ChatMeta v-if="inRow && about?.length" :about="about" :cost="cost" />
       </template>
       <template v-if="selection !== null" #trailing>
         <SendToQueue
@@ -69,6 +72,7 @@ const inRow = useMediaQuery("(min-width: 768px)");
     <ChatMeta
       v-if="!inRow && about?.length"
       :about="about"
+      :cost="cost"
       class="border-b border-border px-3 py-1"
     />
   </div>

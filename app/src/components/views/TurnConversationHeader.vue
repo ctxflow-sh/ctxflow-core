@@ -26,5 +26,6 @@ defineProps<{ turn: TurnDetail }>();
     :omissions-by-kind="
       turn.conversation?.omissionsByKind ?? turn.omissionsByKind
     "
+    :cost="turn.conversation?.cost ?? null"
   />
 </template>
