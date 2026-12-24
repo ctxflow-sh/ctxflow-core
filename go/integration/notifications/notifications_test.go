@@ -184,19 +184,24 @@ func stateOf(t *testing.T, p person) map[string][]string {
 }
 
 // persists runs a change of actor and checks its side effects: rows of the actor changed; the rows of bystander and of
-// organization B did not; and no table of the actor's organization changed that holds no row of the actor.
+// an organization of the world that is not the actor's did not; and no table of the actor's organization changed that
+// holds no row of the actor.
 func (f *suite) persists(t *testing.T, actor, bystander person, change func()) {
 	t.Helper()
 	actorBefore, bystanderBefore := stateOf(t, actor), stateOf(t, bystander)
 	orgBefore := harness.SnapshotTenant(t, actor.tenant.TenantID)
-	otherBefore := harness.SnapshotTenant(t, f.w.B.Tenant.TenantID)
+	other := f.w.B.Tenant.TenantID
+	if other == actor.tenant.TenantID {
+		other = f.w.A.Tenant.TenantID
+	}
+	otherBefore := harness.SnapshotTenant(t, other)
 	change()
 	actorAfter := stateOf(t, actor)
 	if reflect.DeepEqual(actorBefore, actorAfter) {
 		t.Error("the change persisted nothing for the user")
 	}
 	harness.Equal(t, "rows of another member", stateOf(t, bystander), bystanderBefore)
-	harness.AssertUnchanged(t, f.w.B.Tenant.TenantID, otherBefore)
+	harness.AssertUnchanged(t, other, otherBefore)
 	for _, table := range harness.ChangedTables(orgBefore, harness.SnapshotTenant(t, actor.tenant.TenantID)) {
 		if actorBefore[table] == nil && actorAfter[table] == nil {
 			t.Errorf("table %s of the organization changed and holds no row of the user", table)
