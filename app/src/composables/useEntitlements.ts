@@ -37,6 +37,8 @@ export function useEntitlements() {
     getLimit,
     /** True until the first answer or error. */
     pending: query.isPending,
+    /** True while a request runs, the first one or a retry. */
+    fetching: query.isFetching,
     refresh: () => query.refetch(),
   };
 }

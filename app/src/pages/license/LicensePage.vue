@@ -5,6 +5,7 @@ import { useTitle } from "@vueuse/core";
 import { computed, ref, type Ref } from "vue";
 import { toast } from "vue-sonner";
 import EdgePage from "@/components/app/EdgePage.vue";
+import SettingsRow from "@/components/views/SettingsRow.vue";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import LicensePanel from "@/components/app/LicensePanel.vue";
@@ -41,6 +42,7 @@ const {
 const {
   entitlements,
   pending: entitlementsPending,
+  fetching: entitlementsFetching,
   refresh: refreshEntitlements,
 } = useEntitlements();
 const { usage, isFetching: usageFetching, refresh: refreshUsage } = useUsage();
@@ -68,9 +70,9 @@ const askLine = computed(() => {
     return null;
   }
   const admin = "Only an instance administrator can change the license.";
-  if (organizationId.value === null || !entitlements.value) {
-    return admin;
-  }
+  if (organizationId.value === null) return admin;
+  // Without the plan, nobody knows yet who can change what.
+  if (!entitlements.value) return null;
   if (role.value === null || canRefreshOrg.value) return null;
   // The license of the instance covers every organization: its owner manages no plan of it.
   return entitlements.value.license?.scope === "instance"
@@ -191,7 +193,7 @@ const refreshOrg = () =>
     />
     <!-- Which of the two comes is known once the entitlements are: neither shows before, so nothing jumps. -->
     <div
-      v-if="entitlementsPending"
+      v-if="organizationId !== null && entitlementsPending"
       class="flex flex-col gap-3 px-3.5 py-4"
       role="status"
       aria-label="Loading the plan"
@@ -199,7 +201,7 @@ const refreshOrg = () =>
       <Skeleton class="h-24 w-full" />
     </div>
     <OrgPlanPanel
-      v-else-if="entitlements"
+      v-else-if="organizationId !== null && entitlements"
       :entitlements="entitlements"
       :can-refresh="canRefreshOrg"
       :busy="busy"
@@ -209,13 +211,31 @@ const refreshOrg = () =>
       @refresh="refreshOrg"
       @retry-usage="refreshUsage()"
     />
-    <!-- When the plan could not be read, the page still shows what every member may see: the usage. -->
-    <SettingsSection v-else title="Usage">
-      <OrgUsage
-        :usage="usage ?? null"
-        :usage-state="usageState"
-        @retry="refreshUsage()"
-      />
-    </SettingsSection>
+    <!-- Without an organization, or when its plan could not be read, the page still shows the usage section. -->
+    <template v-else>
+      <SettingsSection v-if="organizationId !== null" title="Organization plan">
+        <SettingsRow label="Plan">
+          <Skeleton v-if="entitlementsFetching" class="h-4 w-48" />
+          <p v-else class="text-sm text-muted-foreground">
+            The plan is not available.
+            <button
+              type="button"
+              class="text-primary underline-offset-4 hover:underline"
+              data-testid="org-plan-retry"
+              @click="refreshEntitlements()"
+            >
+              Try again
+            </button>
+          </p>
+        </SettingsRow>
+      </SettingsSection>
+      <SettingsSection title="Usage">
+        <OrgUsage
+          :usage="usage ?? null"
+          :usage-state="usageState"
+          @retry="refreshUsage()"
+        />
+      </SettingsSection>
+    </template>
   </EdgePage>
 </template>
