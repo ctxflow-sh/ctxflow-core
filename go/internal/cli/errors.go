@@ -124,7 +124,7 @@ func refusal(to server, c call, res response) *failure {
 	} else {
 		f.message, f.envelope = apiMessage(to, c, res.status, e), res.body
 	}
-	if seconds, ok := retryAfter(res.header); ok && res.status == http.StatusTooManyRequests {
+	if seconds, _ := retryAfter(res.header); seconds > 0 && (res.status == http.StatusTooManyRequests || status == exitUnavailable) {
 		f.message += fmt.Sprintf("\n  The server asks to wait %d s before the next try.", seconds)
 	}
 	return f

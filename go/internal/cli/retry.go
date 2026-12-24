@@ -31,6 +31,7 @@ func (r *retries) next(method string, res response, err error) (time.Duration, s
 			return 0, "", false
 		}
 		r.waits++
+		seconds = max(seconds, 1) // never at once, also when the date has passed
 		return time.Duration(seconds) * time.Second,
 			fmt.Sprintf("Too many requests: trying again in %d s (%d of %d).", seconds, r.waits, maxWaits), true
 	}
@@ -38,11 +39,15 @@ func (r *retries) next(method string, res response, err error) (time.Duration, s
 	if method != http.MethodGet || r.failures == len(backoff) || !passing(res, err) {
 		return 0, "", false
 	}
+	seconds, _ := retryAfter(res.header)
+	if seconds > longestWait {
+		return 0, "", false
+	}
 	reason := "No complete answer"
 	if err == nil {
 		reason = fmt.Sprintf("The server is not available (HTTP %d)", res.status)
 	}
-	wait := backoff[r.failures]
+	wait := max(backoff[r.failures], time.Duration(seconds)*time.Second)
 	r.failures++
 	return wait, fmt.Sprintf("%s: trying again in %s (%d of %d).", reason, wait, r.failures, len(backoff)), true
 }
