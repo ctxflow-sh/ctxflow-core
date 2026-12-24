@@ -75,6 +75,8 @@ func TestTurnCost(t *testing.T) {
 	t.Run("a turn with calls that have no cost is partial", c.partial)
 	t.Run("a turn with no priced call is unavailable, never zero", c.unavailable)
 	t.Run("a framework span and a provider span of one call are charged once", c.chargedOnce)
+	t.Run("the own price that applies is chosen by provider and date", c.whichOwnPrice)
+	t.Run("a price with no cache price charges those tokens as input", c.noCachePrice)
 }
 
 // project is a project of organization A of its own, because prices belong to the project.
@@ -97,12 +99,17 @@ func modelAPrice(t *testing.T, c *costSuite, project harness.Tenant) harness.Mod
 
 // chatCall is the span of one LLM call (GenAI) of the turn whose span is 1; usage holds its token attributes.
 func chatCall(trace, span int, model string, usage ...harness.KeyValue) harness.OTLPSpan {
+	return chatCallAt("", trace, span, model, usage...)
+}
+
+// chatCallAt is chatCall for a turn that starts at at: the price of a call is the one of its own start.
+func chatCallAt(at string, trace, span int, model string, usage ...harness.KeyValue) harness.OTLPSpan {
 	attrs := append([]harness.KeyValue{
 		harness.Attribute("gen_ai.operation.name", "chat"), harness.Attribute("gen_ai.provider.name", "openai"),
 		harness.Attribute("gen_ai.request.model", model),
 	}, usage...)
 	return harness.NewSpan(harness.SpanOptions{
-		Name: "chat " + model, Trace: trace, Span: span, Parent: 1, From: 100 * span, To: 100*span + 50, Attributes: attrs,
+		Name: "chat " + model, Trace: trace, Span: span, Parent: 1, At: at, From: 100 * span, To: 100*span + 50, Attributes: attrs,
 	})
 }
 
@@ -156,7 +163,7 @@ func available(amount string, calls int) turnCost {
 
 func projectPrice(p harness.ModelPrice) *linePrice {
 	return &linePrice{
-		Source: "project_price", ID: &p.ID, InputUsd: p.InputUsd, OutputUsd: p.OutputUsd,
+		Source: "project_price", ID: &p.ID, Provider: p.Provider, ValidFrom: p.ValidFrom, InputUsd: p.InputUsd, OutputUsd: p.OutputUsd,
 		CacheReadUsd: p.CacheReadUsd, CacheWriteUsd: p.CacheWriteUsd,
 	}
 }
@@ -222,8 +229,8 @@ func (c *costSuite) priceHistory(t *testing.T) {
 	later := c.price(t, project, map[string]any{
 		"model": "model-a", "inputUsd": "1", "outputUsd": "10", "validFrom": "2026-06-01T00:00:00Z",
 	})
-	c.send(t, project, 1, "2026-05-31T12:00:00Z", chatCall(1, 2, "model-a", tokens(1_000_000, 0)...))
-	c.send(t, project, 2, "2026-06-01T12:00:00Z", chatCall(2, 2, "model-a", tokens(1_000_000, 0)...))
+	c.send(t, project, 1, "2026-05-31T12:00:00Z", chatCallAt("2026-05-31T12:00:00Z", 1, 2, "model-a", tokens(1_000_000, 0)...))
+	c.send(t, project, 2, "2026-06-01T12:00:00Z", chatCallAt("2026-06-01T12:00:00Z", 2, 2, "model-a", tokens(1_000_000, 0)...))
 
 	assertCost(t, c.read(t, project, 1).Cost.turnCost, available("2", 1))
 	assertCost(t, c.read(t, project, 2).Cost.turnCost, available("1", 1))
@@ -286,4 +293,64 @@ func (c *costSuite) chargedOnce(t *testing.T) {
 	turn := c.read(t, project, 1)
 	harness.Equal(t, "tokens in of the turn", turn.TokensIn, new(1000))
 	assertCost(t, turn.Cost.turnCost, available("0.003", 1))
+}
+
+// whichOwnPrice sends one call of model-a by openai with 1,000,000 input tokens, so the amount is the input price.
+func (c *costSuite) whichOwnPrice(t *testing.T) {
+	price := func(input string, extra ...string) map[string]any {
+		body := map[string]any{"model": "model-a", "inputUsd": input, "outputUsd": "10"}
+		for i := 0; i+1 < len(extra); i += 2 {
+			body[extra[i]] = extra[i+1]
+		}
+		return body
+	}
+	for _, row := range []struct {
+		name, label string
+		prices      []map[string]any
+		// applied is the index in prices of the price that the call takes.
+		applied int
+		amount  string
+	}{
+		{
+			"the price of the provider wins over the price with no provider", "cost-provider",
+			[]map[string]any{price("2"), price("3", "provider", "openai")},
+			1, "3",
+		},
+		{
+			"the price of another provider is not used", "cost-other-provider",
+			[]map[string]any{price("2"), price("3", "provider", "anthropic")},
+			0, "2",
+		},
+		{
+			"a price with a future date is not used yet", "cost-future",
+			[]map[string]any{price("2"), price("1", "validFrom", "2099-01-01T00:00:00Z")},
+			0, "2",
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			project := c.project(t, row.label)
+			var created []harness.ModelPrice
+			for _, body := range row.prices {
+				created = append(created, c.price(t, project, body))
+			}
+			c.send(t, project, 1, "", chatCall(1, 2, "model-a", tokens(1_000_000, 0)...))
+
+			detail := c.read(t, project, 1)
+			assertCost(t, detail.Cost.turnCost, available(row.amount, 1))
+			line := harness.Only(t, detail.Cost.Lines, "lines")
+			harness.Equal(t, "applied price", line.Price, projectPrice(created[row.applied]))
+		})
+	}
+}
+
+// noCachePrice: model-b has no cache prices, so its 2,000 input tokens, cache read included, all cost the input price.
+func (c *costSuite) noCachePrice(t *testing.T) {
+	project := c.project(t, "cost-no-cache-price")
+	b := c.price(t, project, map[string]any{"model": "model-b", "inputUsd": "1", "outputUsd": "3"})
+	c.send(t, project, 1, "", chatCall(1, 2, "model-b", append(tokens(2000, 0), cacheRead(1000))...))
+
+	detail := c.read(t, project, 1)
+	assertCost(t, detail.Cost.turnCost, available("0.002", 1))
+	line := harness.Only(t, detail.Cost.Lines, "lines")
+	harness.Equal(t, "price, with null cache prices", line.Price, projectPrice(b))
 }
