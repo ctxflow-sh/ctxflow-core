@@ -828,10 +828,10 @@ func (f *dialectSuite) indexedImageMessageLeavesNoQuestion(t *testing.T) {
 	r.assertNoQuestion(t, "no_text", "no_text")
 }
 
-// inputMessageWithoutRoleCutsTheQuestion is R9-2 with AC-1 and AC-1b: a last indexed input message with no role value
+// replyBeforeNoRoleMessageAnswersTheQuestion is R9-2 with AC-1 and AC-1b: a last indexed input message with no role value
 // (row absent, or present without value) is never the person, so the reply before it answers the earlier question: no
 // question, state truncated, and the judge skips the turn.
-func (f *dialectSuite) inputMessageWithoutRoleCutsTheQuestion(t *testing.T) {
+func (f *dialectSuite) replyBeforeNoRoleMessageAnswersTheQuestion(t *testing.T) {
 	const role = "gen_ai.prompt.2.role"
 	for _, tc := range []struct {
 		name string
@@ -1095,9 +1095,35 @@ func answeredForms() []inputForm {
 	}
 }
 
+// assertPromptSize checks the sizes of the question in Detail: of a cut value it keeps less than it received, and of a
+// whole one it has no kept size, or the size received (AC-5).
+func (r ruleTurn) assertPromptSize(t *testing.T, cut bool) {
+	t.Helper()
+	got := harness.OK[struct {
+		Prompt struct{ Bytes, KeptBytes *int }
+	}](t,
+		harness.Get(t, r.f.s, r.cred, r.tenant.API()+"/turns/"+r.ref+"/text")).Prompt
+	received, kept := "none", "none"
+	if got.Bytes != nil {
+		received = fmt.Sprint(*got.Bytes)
+	}
+	if got.KeptBytes != nil {
+		kept = fmt.Sprint(*got.KeptBytes)
+	}
+	if cut && (got.Bytes == nil || got.KeptBytes == nil || *got.KeptBytes >= *got.Bytes) {
+		t.Errorf("AC-5 the cut question must keep less than it received: kept %s of %s bytes", kept, received)
+	}
+	if !cut && got.KeptBytes != nil && kept != received {
+		t.Errorf("AC-5 nothing was cut, and the question says it kept %s of %s bytes", kept, received)
+	}
+}
+
 // answeredQuestionIsNotShown is AC-1b: an earlier question the model already answered is never the question.
 func (f *dialectSuite) answeredQuestionIsNotShown(t *testing.T) {
-	f.eachForm(t, answeredForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
+	f.eachForm(t, answeredForms(), func(t *testing.T, r ruleTurn) {
+		r.assertNoQuestion(t, "truncated", "text_cut")
+		r.assertPromptSize(t, false)
+	})
 }
 
 // toolCallForms are inputs where the reply after the question has a text and calls a tool, followed by its result.
@@ -1120,6 +1146,23 @@ func toolCallForms(question string) []inputForm {
 		`"toolCallId":"t1","toolName":"get_weather","output":{"type":"text","value":"` + result + `"}}]}`
 	forms := []inputForm{attributeForm("GenAI attribute", "gen_ai.input.messages", "["+genai+"]"), prompt, indexed}
 	return append(forms, vercelForms("Vercel", vercel)...)
+}
+
+// textThenToolResultForms are inputs where the reply after the question shows only a text (its tool call is not in it),
+// followed by a user message that only carries the tool result.
+func textThenToolResultForms(question string) []inputForm {
+	const reply = "Let me check"
+	const result = `[{"type":"tool_result","tool_use_id":"t1","content":"TOOLRESULT"}]`
+	anthropic := chatHistory + `{"role":"user","content":"` + question + `"},{"role":"assistant","content":"` + reply +
+		`"},{"role":"user","content":` + result + `}`
+	return []inputForm{
+		indexedForm("OpenInference indexed", openInferenceKeys, [2]string{"user", earlierQuestion}, [2]string{"assistant", "OLDA"},
+			[2]string{"user", question}, [2]string{"assistant", reply}, [2]string{"user", result}),
+		attributeForm("GenAI attribute", "gen_ai.input.messages", "["+anthropic+"]"),
+		strandsEvents("Strands toolResult block", [2]string{"user", `[{"text":"` + question + `"}]`},
+			[2]string{"assistant", `[{"text":"` + reply + `"}]`},
+			[2]string{"user", `[{"toolResult":{"toolUseId":"t1","status":"success","content":[{"text":"TOOLRESULT"}]}}]`}),
+	}
 }
 
 // keepsTheQuestion checks that every input built around a question gives it, stored and scored.
@@ -1200,7 +1243,10 @@ func (f *dialectSuite) cutMessageListGivesNoQuestion(t *testing.T) {
 				detailsEvent("GenAI event", messageList(parts, tc.last)),
 			}
 			forms = append(forms, vercelForms("Vercel", messageList(chat, tc.last))...)
-			f.eachForm(t, forms, func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
+			f.eachForm(t, forms, func(t *testing.T, r ruleTurn) {
+				r.assertNoQuestion(t, "truncated", "text_cut")
+				r.assertPromptSize(t, true)
+			})
 		})
 	}
 }
@@ -1388,7 +1434,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("a cut output event decides the answer", f.cutOutputEventDecides)
 	t.Run("R9-1 the content parts of an indexed message are one question", f.indexedPartsAreOneMessage)
 	t.Run("R9-1b an indexed person message with no text leaves the question empty", f.indexedImageMessageLeavesNoQuestion)
-	t.Run("R9-2 AC-1b a last input message with no role after a reply", f.inputMessageWithoutRoleCutsTheQuestion)
+	t.Run("R9-2 AC-1b a last input message with no role after a reply", f.replyBeforeNoRoleMessageAnswersTheQuestion)
 	t.Run("R9-3 indexed output messages beat the raw response", f.indexedOutputBeatsRawResponse)
 	t.Run("R9-4 a cut output event with no message decides the answer", f.cutOutputEventWithNoMessageDecides)
 	t.Run("R9-5 a turn with no answer text is not judged", f.emptyAnswerIsNotJudged)
@@ -1397,6 +1443,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("AC-1 a message with no role changes nothing", f.keepsTheQuestion(noRoleForms))
 	t.Run("AC-1b an answered question is not shown", f.answeredQuestionIsNotShown)
 	t.Run("AC-1b a reply that calls a tool does not answer the question", f.keepsTheQuestion(toolCallForms))
+	t.Run("AC-1b a tool result after a text reply keeps the question", f.keepsTheQuestion(textThenToolResultForms))
 	t.Run("AC-1c with no message of the person there is no text", f.noPersonMessageGivesNoText)
 	t.Run("AC-1d a cut message list gives no question", f.cutMessageListGivesNoQuestion)
 	t.Run("AC-1d a long indexed chat keeps the question", f.longIndexedChatKeepsTheQuestion)
