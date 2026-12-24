@@ -34,6 +34,7 @@ const activateMutation = useMutation(activateLicenseMutation());
 const state = ref<ActivationState>("loading");
 const plan = ref<string | null>(null);
 const current = ref<CurrentLicense | null>(null);
+const accountUrl = ref<string | null>(null);
 /** The token waiting for the admin's confirmation (kept in memory only). */
 const pendingToken = ref<string | null>(null);
 
@@ -45,6 +46,7 @@ async function showNoToken(): Promise<void> {
   try {
     const status = await queryClient.query(getLicenseStatusOptions());
     current.value = { state: status.state, plan: status.plan, exp: status.exp };
+    accountUrl.value = status.canManage ? status.accountUrl : null;
   } catch {
     current.value = null;
   }
@@ -63,6 +65,7 @@ onMounted(async () => {
       state.value = "forbidden";
       return;
     }
+    accountUrl.value = status.accountUrl;
     askToConfirm(token, status);
   } catch (e) {
     state.value = activationFailure(e);
@@ -135,6 +138,7 @@ function cancel(): void {
         :state="state"
         :plan="plan"
         :current="current"
+        :account-url="accountUrl"
         @action="router.push('/license')"
         @confirm="confirm"
         @cancel="cancel"
