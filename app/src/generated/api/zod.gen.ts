@@ -2999,7 +2999,6 @@ export const zInstanceEntitlementsBody = z.object({
     accountUrl: z.string().nullable(),
     features: z.array(zInstanceFeatureBody),
     license: zInstanceEntitlementLicenseBody.nullable(),
-    licenseSource: z.boolean(),
     limits: z.record(z.string(), z.number()),
     plan: z.string(),
     purchaseUrl: z.string().nullable()

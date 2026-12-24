@@ -122,12 +122,9 @@ type entitlementsBody struct {
 	// Limits are the named limits that have a value; one that is absent has no limit.
 	Limits map[string]float64 `json:"limits"`
 	// License is the cert the plan comes from (or the last org cert, when it expired); null when there is none.
-	License api.Nullable[entitlementLicenseBody] `json:"license"`
-	// LicenseSource says whether a license source is configured (a license key or hub URL in the environment, or a
-	// cert of the instance or of this organization): the UI shows the license page and the plan only then.
-	LicenseSource bool    `json:"licenseSource"`
-	PurchaseURL   *string `json:"purchaseUrl" nullable:"true" doc:"Quick purchase page of the ctxflow hub for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https."`
-	AccountURL    *string `json:"accountUrl" nullable:"true" doc:"Account page of the ctxflow hub, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else."`
+	License     api.Nullable[entitlementLicenseBody] `json:"license"`
+	PurchaseURL *string                              `json:"purchaseUrl" nullable:"true" doc:"Quick purchase page of the ctxflow hub for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https."`
+	AccountURL  *string                              `json:"accountUrl" nullable:"true" doc:"Account page of the ctxflow hub, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else."`
 }
 
 type entitlementsOutput struct{ Body entitlementsBody }
@@ -264,11 +261,7 @@ func registerOrganization(a *api.API, svc *Service) {
 		if err != nil {
 			return nil, err
 		}
-		source, err := svc.ent.SourceConfigured(ctx, ent.License != nil)
-		if err != nil {
-			return nil, err
-		}
-		body := entitlementsBodyOf(ent, source)
+		body := entitlementsBodyOf(ent)
 		if s.TenantID != "" && s.Role == string(auth.RoleOwner) {
 			status, err := svc.ent.LicenseStatus(ctx)
 			if err != nil {
@@ -281,7 +274,7 @@ func registerOrganization(a *api.API, svc *Service) {
 	})
 }
 
-func entitlementsBodyOf(ent license.Entitlements, source bool) entitlementsBody {
+func entitlementsBodyOf(ent license.Entitlements) entitlementsBody {
 	labels := map[string]string{}
 	for _, f := range license.ActiveFeatures() {
 		labels[f.Name] = f.Label
@@ -294,7 +287,7 @@ func entitlementsBodyOf(ent license.Entitlements, source bool) entitlementsBody 
 		}
 		features = append(features, featureBody{Name: name, Label: label})
 	}
-	body := entitlementsBody{Plan: ent.Plan, Features: features, Limits: ent.Limits, LicenseSource: source}
+	body := entitlementsBody{Plan: ent.Plan, Features: features, Limits: ent.Limits}
 	if body.Limits == nil {
 		body.Limits = map[string]float64{}
 	}

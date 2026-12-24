@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
@@ -53,11 +52,6 @@ type Config struct {
 
 // keyConfigured is true when the environment has a license key.
 func (c Config) keyConfigured() bool { return strings.TrimSpace(c.Key) != "" }
-
-// envConfigured is true when the environment names a license source: a license key or an explicit hub URL.
-func (c Config) envConfigured() bool {
-	return c.keyConfigured() || c.HubURL != nil
-}
 
 // syncStale is how long a started sync blocks a new one on this node, in case it never settled.
 const syncStale = 60 * time.Second
@@ -149,40 +143,6 @@ func (s *Service) readLicense(ctx context.Context, tx db.Unscoped, snap *Snapsho
 	return nil
 }
 
-// readSnapshot reads the license state for the hot path. With a license source in the environment, or a stored cert,
-// it is loadSnapshot (the clock reading is raised). With neither it only reads: it creates no row and writes nothing,
-// and an instance that never stored a license has the empty snapshot.
-func (s *Service) readSnapshot(ctx context.Context) (Snapshot, error) {
-	if s.cfg.envConfigured() {
-		return s.loadSnapshot(ctx)
-	}
-	var snap Snapshot
-	var stored bool
-	err := db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error {
-		rec, found, err := findInstanceLicense(ctx, tx)
-		if err != nil {
-			return err
-		}
-		stored = found
-		if found {
-			snap.License = &rec
-			return nil
-		}
-		inst, exists, err := findInstance(ctx, tx)
-		if exists {
-			snap.Instance = inst
-		}
-		return err
-	})
-	if err != nil {
-		return Snapshot{}, err
-	}
-	if stored {
-		return s.loadSnapshot(ctx)
-	}
-	return snap, nil
-}
-
 // verifiedPayload verifies the stored cert of a snapshot; nil when there is none or it does not verify.
 func (s *Service) verifiedPayload(snap Snapshot) *Payload {
 	if snap.License == nil {
@@ -207,16 +167,6 @@ func (s *Service) readLicenseStatus(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	return s.statusOf(snap, s.verifiedPayload(snap)), nil
-}
-
-// InitializeInstance creates the instance row if it does not exist yet (an admin looking at the page creates it) and
-// returns the fresh status.
-func (s *Service) InitializeInstance(ctx context.Context) (Status, error) {
-	if _, err := s.touch(ctx); err != nil {
-		return Status{}, err
-	}
-	s.dropLicenseCache()
-	return s.LicenseStatus(ctx)
 }
 
 // sealToken encrypts a renewal token with the app secret; it is stored as it is when there is none.
@@ -440,17 +390,8 @@ func orElse(err, otherwise error) error {
 	return otherwise
 }
 
-// RefreshOrgCert asks the hub for the cert of an organization and stores it. It is NOT_FOUND when the
-// instance has no license source (nothing is written, the hub is not called); orgHasCert says whether the
-// org already holds a cert.
-func (s *Service) RefreshOrgCert(ctx context.Context, tenantID string, orgHasCert bool) (string, error) {
-	configured, err := s.SourceConfigured(ctx, orgHasCert)
-	if err != nil {
-		return "", err
-	}
-	if !configured {
-		return "", apierr.NewNotFound("")
-	}
+// RefreshOrgCert asks the hub for the cert of an organization and stores it.
+func (s *Service) RefreshOrgCert(ctx context.Context, tenantID string) (string, error) {
 	inst, err := s.touch(ctx)
 	if err != nil {
 		return "", err

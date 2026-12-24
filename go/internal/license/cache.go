@@ -72,7 +72,7 @@ func (s *Service) getLicenseCert(ctx context.Context) (licenseCert, error) {
 	c := s.cached
 	s.mu.Unlock()
 	if c == nil || s.now().Sub(c.at) >= s.cfg.CacheTTL {
-		snap, err := s.readSnapshot(ctx)
+		snap, err := s.loadSnapshot(ctx)
 		if err != nil {
 			return licenseCert{}, err
 		}
@@ -95,16 +95,6 @@ func (s *Service) LicenseStatus(ctx context.Context) (Status, error) {
 	return c.status, err
 }
 
-// SourceConfigured is true when a license key or hub URL is set, the instance holds a cert, or the org does
-// (orgHasCert).
-func (s *Service) SourceConfigured(ctx context.Context, orgHasCert bool) (bool, error) {
-	if orgHasCert || s.cfg.envConfigured() {
-		return true, nil
-	}
-	status, err := s.LicenseStatus(ctx)
-	return status.State != Unlicensed, err
-}
-
 // BuyURL is the purchase form of the hub (no query values).
 func (s *Service) BuyURL() *string {
 	link := withoutUserinfo(s.cfg.hub()) + "/buy"
@@ -117,8 +107,8 @@ func (s *Service) AccountURL() *string {
 	return &link
 }
 
-// OrgBuyURL is the quick purchase page for one organization. It is nil while the instance has no id, and when the public
-// URL of the instance (CTXFLOW_BASE_URL) is not https: the hub accepts only an https URL there.
+// OrgBuyURL is the quick purchase page for one organization. It is nil when the public URL of the instance
+// (CTXFLOW_BASE_URL) is not https: the hub accepts only an https URL there.
 func (s *Service) OrgBuyURL(instanceID, orgID string) *string {
 	link := orgBuyURL(withoutUserinfo(s.cfg.hub()), instanceID, orgID, s.cfg.BaseURL)
 	if link == "" {

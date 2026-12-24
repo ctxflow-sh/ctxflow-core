@@ -167,8 +167,6 @@ export function projectPath(projectId: string, segment: string): string {
 
 interface LinkNavItem {
   id: string;
-  /** Listed only when the server reports a license source (`licenseSource` of `GET /api/v1/entitlements`). */
-  licenseOnly?: boolean;
   href: string;
   label: string;
   icon: Component;
@@ -200,7 +198,6 @@ export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
     href: "/license",
     label: "License",
     icon: ShieldCheck,
-    licenseOnly: true,
   },
 ];
 

@@ -21,7 +21,6 @@ const maxPendingRebuild = 1000
 // Entitler gives what an organization may use; the license module implements it.
 type Entitler interface {
 	Entitlements(ctx context.Context, tenantID string) (license.Entitlements, error)
-	SourceConfigured(ctx context.Context, orgHasCert bool) (bool, error)
 	LicenseStatus(ctx context.Context) (license.Status, error)
 	OrgBuyURL(instanceID, orgID string) *string
 	AccountURL() *string

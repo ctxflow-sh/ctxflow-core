@@ -13325,9 +13325,6 @@
               }
             ]
           },
-          "licenseSource": {
-            "type": "boolean"
-          },
           "limits": {
             "additionalProperties": {
               "format": "double",
@@ -13351,7 +13348,6 @@
           "features",
           "limits",
           "license",
-          "licenseSource",
           "purchaseUrl",
           "accountUrl"
         ],
@@ -32893,7 +32889,7 @@
     },
     "/license": {
       "get": {
-        "description": "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). An admin also gets `purchaseUrl` and `accountUrl`, the purchase and account pages of the ctxflow hub. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
+        "description": "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). An admin also gets `purchaseUrl` and `accountUrl`, the purchase and account pages of the ctxflow hub. Non-admins get the reduced shape.",
         "operationId": "getLicenseStatus",
         "responses": {
           "200": {
@@ -33243,7 +33239,7 @@
     },
     "/license/org-cert/refresh": {
       "post": {
-        "description": "Owner of the active organization only. The cert is verified and stored as for a push, and must name this organization. 404 when the instance has no license source: nothing is written and the ctxflow hub is not called.",
+        "description": "Owner of the active organization only. The cert is verified and stored as for a push, and must name this organization.",
         "operationId": "refreshOrgCert",
         "responses": {
           "200": {
@@ -33317,9 +33313,6 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/LicenseNotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
                     },
                     {
                       "$ref": "#/components/schemas/UndefinedError"
@@ -33431,7 +33424,6 @@
           "LICENSE_NOT_FOUND",
           "LICENSE_REJECTED",
           "LICENSE_SERVER_UNREACHABLE",
-          "NOT_FOUND",
           "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
           "UNAUTHORIZED",

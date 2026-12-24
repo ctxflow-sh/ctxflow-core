@@ -2902,7 +2902,6 @@ export type InstanceEntitlementsBody = {
     accountUrl: string | null;
     features: Array<InstanceFeatureBody>;
     license: InstanceEntitlementLicenseBody | null;
-    licenseSource: boolean;
     limits: {
         [key: string]: number;
     };
@@ -6644,7 +6643,7 @@ export type RefreshOrgCertErrors = {
     400: LicenseRejectedError | ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
-    404: LicenseNotFoundError | NotFoundError | UndefinedError;
+    404: LicenseNotFoundError | UndefinedError;
     409: LicenseConflictError | NoActiveOrganizationError | UndefinedError;
     410: LicenseCancelledError | UndefinedError;
     429: RateLimitedError | UndefinedError;

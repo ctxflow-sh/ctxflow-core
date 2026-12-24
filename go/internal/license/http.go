@@ -135,7 +135,7 @@ func registerStatus(a *api.API, svc *Service) {
 		ID: "getLicenseStatus", Method: http.MethodGet, Path: "/license", Tags: []string{licenseTag},
 		Summary: "License status of the instance",
 		Description: "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an " +
-			"instance admin). An admin also gets `purchaseUrl` and `accountUrl`, the purchase and account pages of the ctxflow hub. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
+			"instance admin). An admin also gets `purchaseUrl` and `accountUrl`, the purchase and account pages of the ctxflow hub. Non-admins get the reduced shape.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
 	}, guard.Session(), func(ctx context.Context, u guard.SessionUser, _ *struct{}) (*statusResponse, error) {
 		status, err := svc.LicenseStatus(ctx)
@@ -145,12 +145,6 @@ func registerStatus(a *api.API, svc *Service) {
 		if !auth.IsInstanceAdmin(svc.cfg.InstanceAdmins, u.Email, u.EmailVerified) {
 			reduced := reducedStatusBodyOf(status)
 			return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{B: &reduced}}, nil
-		}
-		// An instance that never stored a license has no id yet: an admin looking at the page creates it.
-		if status.InstanceID == "" {
-			if status, err = svc.InitializeInstance(ctx); err != nil {
-				return nil, err
-			}
 		}
 		return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{A: &adminStatusBody{StatusBody: statusBodyOf(status, svc), CanManage: true}}}, nil
 	})
@@ -208,20 +202,14 @@ func registerInstanceCert(a *api.API, svc *Service) {
 func registerRefresh(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "refreshOrgCert", Method: http.MethodPost, Path: "/license/org-cert/refresh", Tags: []string{licenseTag},
-		Summary: "Ask the ctxflow hub for the current cert of the active organization",
-		Description: "Owner of the active organization only. The cert is verified and stored as for a push, and must name this organization. " +
-			"404 when the instance has no license source: nothing is written and the ctxflow hub is not called.",
-		Audience: api.AudienceInternal, Status: api.StatusDone,
-		Errors: append([]apierr.Code{apierr.NotFound, apierr.LicenseNotFound}, licenseCallErrors...),
+		Summary:     "Ask the ctxflow hub for the current cert of the active organization",
+		Description: "Owner of the active organization only. The cert is verified and stored as for a push, and must name this organization.",
+		Audience:    api.AudienceInternal, Status: api.StatusDone,
+		Errors: append([]apierr.Code{apierr.LicenseNotFound}, licenseCallErrors...),
 		// Owner only (the admin role cannot delete the organization).
 	}, guard.Can("organization", "delete"),
 		func(ctx context.Context, t guard.Tenant, _ *struct{}) (*orgOutput, error) {
-			ent, err := svc.Entitlements(ctx, t.TenantID)
-			if err != nil {
-				return nil, err
-			}
-			// Without a license source the route does not exist: nothing is written, the hub is not called.
-			orgID, err := svc.RefreshOrgCert(ctx, t.TenantID, ent.License != nil)
+			orgID, err := svc.RefreshOrgCert(ctx, t.TenantID)
 			if err != nil {
 				return nil, err
 			}
