@@ -118,10 +118,7 @@ function clicked(event: MouseEvent): void {
       <span class="sr-only">Person, turn {{ turn.seq }}: </span>
       <template v-if="unasked === null">{{ texts.question.text }}</template>
       <span v-else class="text-muted-foreground italic">{{ unasked }}</span>
-      <p
-        v-if="unasked === null && kept('question')"
-        class="text-xs text-muted-foreground"
-      >
+      <p v-if="kept('question')" class="text-xs text-muted-foreground">
         {{ kept("question") }}
       </p>
       <CutText
