@@ -828,8 +828,9 @@ func (f *dialectSuite) indexedImageMessageLeavesNoQuestion(t *testing.T) {
 	r.assertNoQuestion(t, "no_text", "no_text")
 }
 
-// inputMessageWithoutRoleCutsTheQuestion is R9-2 with AC-1: a last indexed input message with no role value (row absent,
-// or present without value) leaves no question, never the earlier one: state truncated, and the judge skips the turn.
+// inputMessageWithoutRoleCutsTheQuestion is R9-2 with AC-1 and AC-1b: a last indexed input message with no role value
+// (row absent, or present without value) is never the person, so the reply before it answers the earlier question: no
+// question, state truncated, and the judge skips the turn.
 func (f *dialectSuite) inputMessageWithoutRoleCutsTheQuestion(t *testing.T) {
 	const role = "gen_ai.prompt.2.role"
 	for _, tc := range []struct {
@@ -1073,41 +1074,145 @@ func (f *dialectSuite) toolResultMessageIsSkipped(t *testing.T) {
 	f.eachForm(t, forms, func(t *testing.T, r ruleTurn) { r.assertStoredQuestion(t, question) })
 }
 
-// noRoleMessageForms are inputs that end in a message with no role after an earlier question.
-func noRoleMessageForms() []inputForm {
+// answeredForms are inputs where a reply of the model with no tool call follows the last message of the person that is
+// there: the latest message was left out, or says no role (AC-1b).
+func answeredForms() []inputForm {
 	const last = `{"parts":[{"type":"text","content":"QNOROLE"}]}`
 	const request = `{"model":"gpt-4o-mini","messages":[` + chatHistory + `{"content":"QNOROLE"}]}`
 	history := [][2]string{{"user", earlierQuestion}, {"assistant", "OLDA"}}
-	indexed := indexedForm("OpenInference Chat Completions, indexed", openInferenceKeys, append(history, [2]string{"", "QNOROLE"})...)
+	indexed := indexedForm("OpenInference Chat Completions, indexed, no role", openInferenceKeys, append(history, [2]string{"", "QNOROLE"})...)
 	indexed.attrs = append(indexed.attrs, harness.Attribute("input.value", request))
-	parts := indexedForm("OpenInference Chat Completions, indexed content parts", openInferenceKeys, history...)
+	parts := indexedForm("OpenInference Chat Completions, indexed content parts, no role", openInferenceKeys, history...)
 	parts.attrs = append(parts.attrs, harness.Attribute("llm.input_messages.2.message.contents.0.message_content.type", "text"),
 		harness.Attribute("llm.input_messages.2.message.contents.0.message_content.text", "QNOROLE"),
 		harness.Attribute("input.value", request))
+	left := strings.TrimSuffix(partsHistory, ",")
 	return []inputForm{
-		genaiForm("GenAI message with no role", last),
+		genaiForm("GenAI message with no role", last), indexed, parts,
+		attributeForm("message left out of gen_ai.input.messages", "gen_ai.input.messages", "["+left+"]"),
+		detailsEvent("message left out of the GenAI event", left),
+		indexedForm("message left out of gen_ai.prompt", openLLMetryKeys, history...),
+	}
+}
+
+// answeredQuestionIsNotShown is AC-1b: an earlier question the model already answered is never the question.
+func (f *dialectSuite) answeredQuestionIsNotShown(t *testing.T) {
+	f.eachForm(t, answeredForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
+}
+
+// toolCallForms are inputs where the reply after the question has a text and calls a tool, followed by its result.
+func toolCallForms(question string) []inputForm {
+	const reply, result = "Let me check", "TOOLRESULT"
+	genai := partsHistory + `{"role":"user","parts":[{"type":"text","content":"` + question + `"}]},` +
+		`{"role":"assistant","parts":[{"type":"text","content":"` + reply + `"},{"type":"tool_call","name":"get_weather","id":"t1","arguments":{}}]},` +
+		`{"role":"tool","parts":[{"type":"tool_call_response","id":"t1","response":"` + result + `"}]}`
+	messages := [][2]string{{"user", earlierQuestion}, {"assistant", "OLDA"}, {"user", question}, {"assistant", reply}, {"tool", result}}
+	prompt := indexedForm("gen_ai.prompt", openLLMetryKeys, messages...)
+	prompt.attrs = append(prompt.attrs, harness.Attribute("gen_ai.prompt.3.tool_calls.0.name", "get_weather"),
+		harness.Attribute("gen_ai.prompt.3.tool_calls.0.id", "t1"), harness.Attribute("gen_ai.prompt.3.tool_calls.0.arguments", "{}"))
+	indexed := indexedForm("OpenInference indexed", openInferenceKeys, messages...)
+	indexed.attrs = append(indexed.attrs,
+		harness.Attribute("llm.input_messages.3.message.tool_calls.0.tool_call.id", "t1"),
+		harness.Attribute("llm.input_messages.3.message.tool_calls.0.tool_call.function.name", "get_weather"),
+		harness.Attribute("llm.input_messages.3.message.tool_calls.0.tool_call.function.arguments", "{}"))
+	vercel := `{"role":"user","content":"` + question + `"},{"role":"assistant","content":[{"type":"text","text":"` + reply +
+		`"},{"type":"tool-call","toolCallId":"t1","toolName":"get_weather","input":{}}]},{"role":"tool","content":[{"type":"tool-result",` +
+		`"toolCallId":"t1","toolName":"get_weather","output":{"type":"text","value":"` + result + `"}}]}`
+	forms := []inputForm{attributeForm("GenAI attribute", "gen_ai.input.messages", "["+genai+"]"), prompt, indexed}
+	return append(forms, vercelForms("Vercel", vercel)...)
+}
+
+// keepsTheQuestion checks that every input built around a question gives it, stored and scored.
+func (f *dialectSuite) keepsTheQuestion(forms func(question string) []inputForm) func(*testing.T) {
+	return func(t *testing.T) {
+		const question = "Q complete"
+		f.eachForm(t, forms(question), func(t *testing.T, r ruleTurn) { r.assertStoredQuestion(t, question) })
+	}
+}
+
+// noPersonForms are inputs with no message of the person.
+func noPersonForms() []inputForm {
+	const last = `{"parts":[{"type":"text","content":"QNOROLE"}]}`
+	const system = `{"role":"system","parts":[{"type":"text","content":"Be brief."}]},`
+	return []inputForm{
 		attributeForm("GenAI, only one message with no role", "gen_ai.input.messages", "["+last+"]"),
-		indexed, parts,
+		attributeForm("GenAI, system and no role", "gen_ai.input.messages", "["+system+last+"]"),
+		indexedForm("OpenInference indexed, only one message with no role", openInferenceKeys, [2]string{"", "QNOROLE"}),
+		indexedForm("gen_ai.prompt, system and no role", openLLMetryKeys, [2]string{"system", "Be brief."}, [2]string{"", "QNOROLE"}),
 	}
 }
 
-// lastMessageWithoutRoleCutsTheQuestion is AC-1: a deciding message with no role leaves no question: truncated, text_cut.
-func (f *dialectSuite) lastMessageWithoutRoleCutsTheQuestion(t *testing.T) {
-	f.eachForm(t, noRoleMessageForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
+// noPersonMessageGivesNoText is AC-1c: with no message of the person the question is empty (no_text).
+func (f *dialectSuite) noPersonMessageGivesNoText(t *testing.T) {
+	f.eachForm(t, noPersonForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "no_text", "no_text") })
 }
 
-// earlierMessageWithoutRoleChangesNothing is AC-1: a message with no role before the deciding message changes nothing.
-func (f *dialectSuite) earlierMessageWithoutRoleChangesNothing(t *testing.T) {
-	const question = "Q complete"
-	indexed := indexedForm("OpenInference Chat Completions, indexed", openInferenceKeys,
-		[2]string{"", "No role first"}, [2]string{"user", earlierQuestion}, [2]string{"assistant", "OLDA"}, [2]string{"user", question})
-	indexed.attrs = append(indexed.attrs, harness.Attribute("input.value",
-		`{"model":"gpt-4o-mini","messages":[{"content":"No role first"},`+chatHistory+`{"role":"user","content":"`+question+`"}]}`))
+// noRoleForms are inputs with a message with no role before or after the question, which no reply answered.
+func noRoleForms(question string) []inputForm {
+	const noRole = "No role message"
+	const parts = `{"parts":[{"type":"text","content":"` + noRole + `"}]}`
+	asks := `{"role":"user","parts":[{"type":"text","content":"` + question + `"}]}`
+	chat := `{"role":"user","content":"` + question + `"}`
+	history := [][2]string{{"user", earlierQuestion}, {"assistant", "OLDA"}, {"user", question}}
+	before := indexedForm("OpenInference indexed, before", openInferenceKeys, append([][2]string{{"", noRole}}, history...)...)
+	before.attrs = append(before.attrs, harness.Attribute("input.value",
+		`{"model":"gpt-4o-mini","messages":[{"content":"`+noRole+`"},`+chatHistory+chat+`]}`))
+	after := indexedForm("OpenInference indexed, after", openInferenceKeys, append(history, [2]string{"", noRole})...)
+	after.attrs = append(after.attrs, harness.Attribute("input.value",
+		`{"model":"gpt-4o-mini","messages":[`+chatHistory+chat+`,{"content":"`+noRole+`"}]}`))
 	forms := []inputForm{
-		attributeForm("GenAI message with no role", "gen_ai.input.messages", `[{"parts":[{"type":"text","content":"No role first"}]},`+
-			partsHistory+`{"role":"user","parts":[{"type":"text","content":"`+question+`"}]}]`),
-		indexed,
+		attributeForm("GenAI, before", "gen_ai.input.messages", "["+parts+","+partsHistory+asks+"]"),
+		genaiForm("GenAI, after", asks+","+parts),
+		before, after,
+		indexedForm("gen_ai.prompt, after", openLLMetryKeys, append(history, [2]string{"", noRole})...),
 	}
+	return append(forms, vercelForms("Vercel, after", chat+`,{"content":"`+noRole+`"}`)...)
+}
+
+// longChat is 20 earlier questions with answers of about 5 KB, over the limit of a stored value in total.
+func longChat() [][2]string {
+	var messages [][2]string
+	for i := 1; i <= 20; i++ {
+		messages = append(messages, [2]string{"user", fmt.Sprintf("%s number %d?", earlierQuestion, i)},
+			[2]string{"assistant", fmt.Sprintf("OLDA %d ", i) + strings.Repeat("Detail line. ", 400)})
+	}
+	return messages
+}
+
+// messageList is the long chat and then a user message with last, as the elements of a JSON list in the shape of message
+// (one %q for the role and one for the text).
+func messageList(message, last string) string {
+	var list []string
+	for _, m := range append(longChat(), [2]string{"user", last}) {
+		list = append(list, fmt.Sprintf(message, m[0], m[1]))
+	}
+	return strings.Join(list, ",")
+}
+
+// cutMessageListGivesNoQuestion is AC-1d: a message list in one value over the limit of a stored value lost its end, so
+// no question shows, never an earlier one.
+func (f *dialectSuite) cutMessageListGivesNoQuestion(t *testing.T) {
+	const parts, chat = `{"role":%q,"parts":[{"type":"text","content":%q}]}`, `{"role":%q,"content":%q}`
+	for _, tc := range []struct{ name, last string }{{"a real last question", "Q the real last question"}, {"an empty last message", ""}} {
+		t.Run(tc.name, func(t *testing.T) {
+			forms := []inputForm{
+				attributeForm("gen_ai.input.messages", "gen_ai.input.messages", "["+messageList(parts, tc.last)+"]"),
+				detailsEvent("GenAI event", messageList(parts, tc.last)),
+			}
+			forms = append(forms, vercelForms("Vercel", messageList(chat, tc.last))...)
+			f.eachForm(t, forms, func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
+		})
+	}
+}
+
+// longIndexedChatKeepsTheQuestion is AC-1d: messages stored one per row are no cut list, so the last question stays.
+func (f *dialectSuite) longIndexedChatKeepsTheQuestion(t *testing.T) {
+	const question = "Q the real last question"
+	messages := append(longChat(), [2]string{"user", question})
+	indexed := indexedForm("OpenInference indexed", openInferenceKeys, messages...)
+	indexed.attrs = append(indexed.attrs, harness.Attribute("input.value",
+		`{"model":"gpt-4o-mini","messages":[`+messageList(`{"role":%q,"content":%q}`, question)+`]}`))
+	forms := []inputForm{indexed, indexedForm("gen_ai.prompt", openLLMetryKeys, messages...)}
 	f.eachForm(t, forms, func(t *testing.T, r ruleTurn) { r.assertStoredQuestion(t, question) })
 }
 
@@ -1283,14 +1388,18 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("a cut output event decides the answer", f.cutOutputEventDecides)
 	t.Run("R9-1 the content parts of an indexed message are one question", f.indexedPartsAreOneMessage)
 	t.Run("R9-1b an indexed person message with no text leaves the question empty", f.indexedImageMessageLeavesNoQuestion)
-	t.Run("R9-2 an input message with no role cuts the question", f.inputMessageWithoutRoleCutsTheQuestion)
+	t.Run("R9-2 AC-1b a last input message with no role after a reply", f.inputMessageWithoutRoleCutsTheQuestion)
 	t.Run("R9-3 indexed output messages beat the raw response", f.indexedOutputBeatsRawResponse)
 	t.Run("R9-4 a cut output event with no message decides the answer", f.cutOutputEventWithNoMessageDecides)
 	t.Run("R9-5 a turn with no answer text is not judged", f.emptyAnswerIsNotJudged)
 	t.Run("AC-1 an empty message of the person leaves no question", f.emptyMessageLeavesNoQuestion)
 	t.Run("AC-1 a message of tool results only is not the question", f.toolResultMessageIsSkipped)
-	t.Run("AC-1 a last message with no role cuts the question", f.lastMessageWithoutRoleCutsTheQuestion)
-	t.Run("AC-1 an earlier message with no role changes nothing", f.earlierMessageWithoutRoleChangesNothing)
+	t.Run("AC-1 a message with no role changes nothing", f.keepsTheQuestion(noRoleForms))
+	t.Run("AC-1b an answered question is not shown", f.answeredQuestionIsNotShown)
+	t.Run("AC-1b a reply that calls a tool does not answer the question", f.keepsTheQuestion(toolCallForms))
+	t.Run("AC-1c with no message of the person there is no text", f.noPersonMessageGivesNoText)
+	t.Run("AC-1d a cut message list gives no question", f.cutMessageListGivesNoQuestion)
+	t.Run("AC-1d a long indexed chat keeps the question", f.longIndexedChatKeepsTheQuestion)
 	t.Run("AC-2 media is never the question", f.mediaIsNeverTheQuestion)
 	t.Run("AC-3 a Vercel answer of reasoning only has no text", f.vercelReasoningOnlyIsNoText)
 	t.Run("AC-4 many tool messages keep the question", f.manyToolMessagesKeepTheQuestion)
