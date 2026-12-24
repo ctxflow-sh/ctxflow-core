@@ -49,7 +49,7 @@ const options = listModelPricesOptions({
   path: { projectId: props.projectId },
 });
 const prices = useQuery(options);
-/** Whether there is a list to fall back on; the list section reads the same answer. */
+/** Whether there is a list to fall back on. */
 const list = useQuery(
   listModelPriceListOptions({ path: { projectId: props.projectId } }),
 );
@@ -83,10 +83,13 @@ const editing = ref<Price | null>(null);
 const starting = ref<PriceStart | null>(null);
 /** The open form came from the address: what it saves has a way back. */
 const fromAddress = ref(false);
-function openDialog(price: Price | null, from: PriceStart | null = null): void {
+function openDialog(
+  price: Price | null,
+  prefill: PriceStart | null = null,
+): void {
   notice.value = null;
   editing.value = price;
-  starting.value = from;
+  starting.value = prefill;
   fromAddress.value = false;
   dialogOpen.value = true;
 }
@@ -95,11 +98,11 @@ function openDialog(price: Price | null, from: PriceStart | null = null): void {
 const asked = ref(start !== null || typeof edit === "string");
 watch(
   [asked, canConfigure, () => prices.data.value],
-  ([pending, allowed, list]) => {
+  ([pending, allowed, loaded]) => {
     if (!pending || !allowed) return;
     const target =
-      typeof edit === "string" ? list?.find((p) => p.id === edit) : undefined;
-    if (typeof edit === "string" && list === undefined) return;
+      typeof edit === "string" ? loaded?.find((p) => p.id === edit) : undefined;
+    if (typeof edit === "string" && loaded === undefined) return;
     asked.value = false;
     // Reloading the page must not open the form again.
     void router.replace({ query });

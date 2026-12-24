@@ -18,6 +18,15 @@ const PROVIDER_LABELS: Readonly<Record<string, string>> = {
   x_ai: "xAI",
 };
 
+/** Said where there is no list of prices. */
+export const NO_LIST_YET =
+  "ctxflow could not download the list prices yet. It tries again on its own.";
+
+/** A call has no cost because no price applies to it: a price of the project can give it one. */
+export function lacksPrice(reason: string | null | undefined): boolean {
+  return reason === "no_price" || reason === "price_list_unavailable";
+}
+
 /** The providers a price can be limited to from the form. */
 export const PRICE_PROVIDERS: readonly string[] = Object.keys(PROVIDER_LABELS);
 

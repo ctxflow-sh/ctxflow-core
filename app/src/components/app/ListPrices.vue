@@ -15,7 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { listModelPriceListOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import type { ModelpricesListModelPriceBody as ListPrice } from "@/generated/api/types.gen";
-import { priceDay, priceName } from "@/lib/model-prices";
+import { NO_LIST_YET, priceDay, priceName } from "@/lib/model-prices";
 
 const props = defineProps<{ projectId: string; canConfigure: boolean }>();
 defineEmits<{ use: [price: ListPrice] }>();
@@ -63,8 +63,7 @@ const checked = computed(() =>
           v-if="data?.status === 'unavailable'"
           class="border-b border-border px-3.5 py-6 text-sm text-muted-foreground"
         >
-          ctxflow could not download the list prices yet. It tries again on its
-          own.
+          {{ NO_LIST_YET }}
         </p>
         <template v-else-if="data">
           <p

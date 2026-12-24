@@ -6,9 +6,11 @@
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import type { AnalyticsCostLine } from "@/generated/api/types.gen";
-import { DOCS } from "#shared/docs";
+import TokensGuideLink from "@/components/views/TokensGuideLink.vue";
 import { plural } from "@/lib/format";
 import {
+  NO_LIST_YET,
+  lacksPrice,
   modelPricesLink,
   priceDay,
   providerLabel,
@@ -97,7 +99,7 @@ const unpriced = computed(() => {
     case "price_list_unavailable":
       return {
         label: "No price",
-        text: "ctxflow could not download the list prices yet. It tries again on its own.",
+        text: NO_LIST_YET,
       };
     case "no_price":
       return {
@@ -129,11 +131,7 @@ const unpriced = computed(() => {
 });
 
 /** The calls have no price that the project could give them. */
-const missing = computed(
-  () =>
-    props.line.reason === "no_price" ||
-    props.line.reason === "price_list_unavailable",
-);
+const missing = computed(() => lacksPrice(props.line.reason));
 
 /** Where the settings page starts: on the price of the project, or on a new one of its own. */
 const intent = computed<ModelPricesIntent | null>(() => {
@@ -214,14 +212,7 @@ const LINK =
     <p v-else class="text-muted-foreground">
       {{ unpriced?.text }}
     </p>
-    <a
-      v-if="line.reason === 'no_tokens'"
-      :href="DOCS.tokens"
-      target="_blank"
-      rel="noopener noreferrer"
-      :class="LINK"
-      >How to send tokens</a
-    >
+    <TokensGuideLink v-if="line.reason === 'no_tokens'" />
     <RouterLink
       v-if="to !== null && canConfigure"
       :to="to"

@@ -9,8 +9,8 @@ import CostLine from "@/components/views/CostLine.vue";
 import { Button } from "@/components/ui/button";
 import { useOrgRole } from "@/composables/useOrgRole";
 import type { AnalyticsCostDetail } from "@/generated/api/types.gen";
-import { DOCS } from "#shared/docs";
-import { modelPricesLink } from "@/lib/model-prices";
+import TokensGuideLink from "@/components/views/TokensGuideLink.vue";
+import { NO_LIST_YET, lacksPrice, modelPricesLink } from "@/lib/model-prices";
 
 const props = defineProps<{ cost: AnalyticsCostDetail }>();
 
@@ -23,9 +23,10 @@ const canConfigure = computed(() =>
 /** The one line, when all there is to say is that it has no price. */
 const unpriced = computed(() => {
   const [only, ...rest] = props.cost.lines;
-  const bare =
-    only?.reason === "no_price" || only?.reason === "price_list_unavailable";
-  return rest.length === 0 && bare && only.model !== null
+  return rest.length === 0 &&
+    lacksPrice(only?.reason) &&
+    only &&
+    only.model !== null
     ? { model: only.model, noList: only.reason === "price_list_unavailable" }
     : null;
 });
@@ -52,10 +53,7 @@ const repeated = computed(() => {
     <template v-if="unpriced !== null">
       <div class="flex flex-col gap-2.5" data-testid="turn-cost-line">
         <template v-if="unpriced.noList">
-          <p>
-            ctxflow could not download the list prices yet. It tries again on
-            its own.
-          </p>
+          <p>{{ NO_LIST_YET }}</p>
           <p v-if="canConfigure">
             You can add your own price for
             <b class="break-all">{{ unpriced.model }}</b> now.
@@ -85,13 +83,7 @@ const repeated = computed(() => {
         The model calls of this turn report no tokens, so there is nothing to
         price.
       </p>
-      <a
-        :href="DOCS.tokens"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="w-fit rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        >How to send tokens</a
-      >
+      <TokensGuideLink />
     </template>
     <template v-else>
       <p v-if="cost.status === 'partial'">
