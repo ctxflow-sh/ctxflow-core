@@ -103,10 +103,10 @@ function leftOf(at: number): string {
 </script>
 
 <template>
-  <div class="min-w-0" role="figure" :aria-label="name">
+  <div class="min-w-0 pl-2.5" role="figure" :aria-label="name">
     <div class="relative" :style="{ height: `${height}px` }">
       <div
-        v-if="gap && gap.count > 0"
+        v-if="gap?.text && gap.count > 0"
         class="absolute bg-muted"
         :style="gapStyle"
         aria-hidden="true"
@@ -116,12 +116,15 @@ function leftOf(at: number): string {
       </div>
       <!-- Its text sits over the plot, so no grid line crosses it. -->
       <div
-        v-if="gap && gap.count > 0"
-        class="pointer-events-none absolute flex items-center justify-center px-1 text-center font-mono text-[11px] text-muted-foreground"
+        v-if="gap?.text && gap.count > 0"
+        class="@container pointer-events-none absolute flex items-center justify-center overflow-hidden px-1 text-center font-mono text-[11px] text-muted-foreground"
         :style="gapStyle"
         aria-hidden="true"
       >
-        <span class="bg-muted px-1">{{ gap.text }}</span>
+        <!-- An area too narrow for the words stays unlabelled: the text never covers a value. -->
+        <span class="hidden bg-muted px-1 @min-[4.5rem]:inline">{{
+          gap.text
+        }}</span>
       </div>
       <div
         class="absolute rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"

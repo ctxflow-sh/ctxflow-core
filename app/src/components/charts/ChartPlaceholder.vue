@@ -13,7 +13,7 @@ defineProps<{ height: number; labels: string[] }>();
 </script>
 
 <template>
-  <div data-testid="chart-placeholder">
+  <div class="pl-2.5" data-testid="chart-placeholder">
     <div
       class="relative border-y border-border"
       :style="{

@@ -73,11 +73,11 @@ export function cutByRetention(from: string, floor: string | null): boolean {
   return floor !== null && Date.parse(from) < Date.parse(floor);
 }
 
-/** `+6.2%` of a count against the one before; null when there is nothing to compare with. */
+/** `+6 %` of a count against the one before; null when there is nothing to compare with. */
 export function changeText(current: number, previous: number): string | null {
   if (previous <= 0) return null;
-  const change = ((current - previous) / previous) * 100;
-  return `${change > 0 ? "+" : ""}${change.toFixed(1)}%`;
+  const change = Math.round(((current - previous) / previous) * 100);
+  return `${change > 0 ? "+" : ""}${change} %`;
 }
 
 /** The value of each day of `days`, `fallback` for a day the API does not list. */
@@ -121,6 +121,8 @@ export function unmeasuredGap(
 ): ChartGap | undefined {
   const count = unmeasuredLead(days, turnDays, callDays);
   if (count === 0) return undefined;
+  // With the turns unknown, nothing says those days had any: no area over the chart.
+  if (turnDays === null) return { count };
   return { count, text: `Not measured before ${dayLabels(days)[count] ?? ""}` };
 }
 
