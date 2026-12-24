@@ -1339,6 +1339,17 @@
               "null"
             ]
           },
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCost"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every turn of the conversation, not only those of the page; null when no turn has a cost."
+          },
           "nextCursor": {
             "minLength": 1,
             "type": [
@@ -1383,6 +1394,7 @@
         },
         "required": [
           "agent",
+          "cost",
           "turns",
           "conversationRef",
           "title",
@@ -1808,6 +1820,17 @@
       },
       "AnalyticsConversationContextBody": {
         "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCost"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every turn of the conversation; null when no turn has a cost."
+          },
           "endedAt": {
             "format": "date-time",
             "type": [
@@ -1867,7 +1890,8 @@
           "firstSeen",
           "topics",
           "title",
-          "omissionsByKind"
+          "omissionsByKind",
+          "cost"
         ],
         "type": "object"
       },
@@ -2080,6 +2104,17 @@
               }
             ]
           },
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCost"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every turn of the conversation; null when no turn has a cost."
+          },
           "firstSeen": {
             "format": "date-time",
             "type": "string"
@@ -2137,7 +2172,8 @@
           "topics",
           "title",
           "omissionsByKind",
-          "omissionKindsUnavailable"
+          "omissionKindsUnavailable",
+          "cost"
         ],
         "type": "object"
       },

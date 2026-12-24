@@ -320,13 +320,17 @@ func (s *Service) ListConversations(ctx context.Context, c tenant.Context, envir
 		if err != nil {
 			return ConversationPage{}, err
 		}
-		return listConversations(ctx, tx, env, q, scope, s.scoredKeys(tx, env, q.Score))
+		book, err := s.book(ctx, tx, env)
+		if err != nil {
+			return ConversationPage{}, err
+		}
+		return listConversations(ctx, tx, env, q, book, scope, s.scoredKeys(tx, env, q.Score))
 	})
 }
 
 // listConversations reads candidate batches of the filters and keeps the conversations whose turns pass them.
-func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery, scores conversationScope,
-	scored scoredMatcher,
+func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery, book modelprices.Book,
+	scores conversationScope, scored scoredMatcher,
 ) (ConversationPage, error) {
 	kinds, err := loadKindSet(ctx, tx, env)
 	if err != nil {
@@ -337,7 +341,7 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 		return ConversationPage{Items: []ConversationSummary{}, OmissionKindsUnavailable: kinds.Unavailable}, nil
 	}
 	scan := &conversationScan{
-		tx: tx, env: env, q: q, kinds: kinds, firstText: map[string]string{}, items: []ConversationSummary{}, scored: scored,
+		tx: tx, env: env, q: q, kinds: kinds, book: book, firstText: map[string]string{}, items: []ConversationSummary{}, scored: scored,
 		filters: candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document, Keys: scores.keys},
 	}
 	if q.Cursor != "" {
@@ -364,6 +368,7 @@ type conversationScan struct {
 	env     db.Environment
 	q       ConversationQuery
 	kinds   kindSet
+	book    modelprices.Book
 	filters candidateFilters
 	after   *position
 	items   []ConversationSummary
@@ -465,7 +470,7 @@ func (c *conversationScan) keep(cand candidate, f conversationFacts, match func(
 	if cand.FirstSeen != nil {
 		c.firstText[f.Key] = pgTime(*cand.FirstSeen)
 	}
-	c.items = append(c.items, conversationSummaryOf(c.env, cand, f, counts, c.kinds))
+	c.items = append(c.items, conversationSummaryOf(c.env, cand, f, counts, c.kinds, c.book))
 }
 
 // matchesTurnFilters is whether the turns of a candidate conversation satisfy the agent, user and kind filters.
@@ -487,7 +492,9 @@ func anyTurn(turns []TurnView, f func(TurnView) bool) bool {
 	return slices.ContainsFunc(turns, f)
 }
 
-func conversationSummaryOf(env db.Environment, cand candidate, f conversationFacts, counts map[string]int, kinds kindSet) ConversationSummary {
+func conversationSummaryOf(env db.Environment, cand candidate, f conversationFacts, counts map[string]int, kinds kindSet,
+	book modelprices.Book,
+) ConversationSummary {
 	first := f.Turns[0]
 	var principal *string
 	for _, t := range f.Turns {
@@ -510,6 +517,7 @@ func conversationSummaryOf(env db.Environment, cand candidate, f conversationFac
 		ID: ref, Ref: ref, Key: f.Key, Agent: agentRefOfTurn(first), PrincipalRef: principal,
 		FirstSeen: at(cand.FirstSeen), LastSeen: at(cand.LastSeen), TurnCount: len(f.Turns), Topics: f.Topics, Title: f.Title,
 		OmissionsByKind: omissionCountsOf(kinds.Available, counts), OmissionKindsUnavailable: kinds.Unavailable,
+		Cost: costOfConversation(f.Turns, book),
 	}
 }
 

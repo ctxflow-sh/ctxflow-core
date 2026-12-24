@@ -38,6 +38,16 @@ func repeatsParent(s *DetailSpan, counted map[string]bool) bool {
 	return s.LlmTokensIn == nil && s.LlmTokensOut == nil && s.ParentSpanID != nil && counted[*s.ParentSpanID]
 }
 
+// costOfConversation is what the turns of a conversation cost together: every one of them, whatever page is shown; nil
+// when no turn has a cost.
+func costOfConversation(turns []TurnView, book modelprices.Book) *modelprices.Cost {
+	costs := make([]*modelprices.Cost, len(turns))
+	for i, v := range turns {
+		costs[i] = costOfTurn(v, book)
+	}
+	return modelprices.Total(costs)
+}
+
 // callOfSpan is an LLM span as the cost rules read it.
 func callOfSpan(s *DetailSpan) modelprices.Call {
 	call := modelprices.Call{

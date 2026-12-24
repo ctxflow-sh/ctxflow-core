@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * A success notice with a check, a title and an optional second line. As a bar it is full width, with a close button
+ * A success notice with a check, a title and an optional second line or content. As a bar it is full width, with a close button
  * (it sits at the top of a page); as a block it has the radius of the card it sits in and no button.
  */
 import { CircleCheck, X } from "@lucide/vue";
@@ -38,6 +38,7 @@ defineEmits<{ close: [] }>();
       <p v-if="detail" class="text-[13px] text-muted-foreground">
         {{ detail }}
       </p>
+      <slot />
     </div>
     <button
       v-if="variant === 'bar'"

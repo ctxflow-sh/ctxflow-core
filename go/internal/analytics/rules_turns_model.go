@@ -68,6 +68,8 @@ type ConversationSummary struct {
 	Title                    *string
 	OmissionsByKind          OmissionCounts
 	OmissionKindsUnavailable []UnavailableOmissionKind
+	// Cost adds up every turn; nil when none has a cost.
+	Cost *modelprices.Cost
 }
 
 // ConversationPage is one page of conversations.
@@ -104,4 +106,6 @@ type ConversationContext struct {
 	Topics          ConversationTopics
 	Title           *string
 	OmissionsByKind OmissionCounts
+	// Cost adds up every turn of the conversation; nil when none has a cost.
+	Cost *modelprices.Cost
 }

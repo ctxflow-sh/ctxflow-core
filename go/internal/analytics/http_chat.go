@@ -23,6 +23,7 @@ type chatInput struct {
 type ChatBody struct {
 	Chat
 	Agent api.Nullable[AgentRef] `json:"agent"`
+	Cost  api.Nullable[Cost]     `json:"cost" doc:"Every turn of the conversation, not only those of the page; null when no turn has a cost."`
 	Turns []ChatTurn             `json:"turns"`
 }
 
@@ -33,7 +34,7 @@ type ChatTurn struct {
 }
 
 func chatBody(c Chat) ChatBody {
-	return ChatBody{Chat: c, Agent: nullableOf(c.Agent), Turns: slicesx.Map(c.Turns, func(t ChatTurnRow) ChatTurn {
+	return ChatBody{Chat: c, Agent: nullableOf(c.Agent), Cost: costBody(c.Cost), Turns: slicesx.Map(c.Turns, func(t ChatTurnRow) ChatTurn {
 		return ChatTurn{ChatTurnFields: t.ChatTurnFields, Cost: costBody(t.Cost)}
 	})}
 }
