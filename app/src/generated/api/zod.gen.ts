@@ -2375,7 +2375,8 @@ export const zAuthTokenBody = z.object({
 });
 
 export const zCertInputBody = z.object({
-    cert: z.string().max(65536)
+    cert: z.string().max(65536),
+    replace: z.boolean().optional()
 });
 
 export const zConflictError = z.object({

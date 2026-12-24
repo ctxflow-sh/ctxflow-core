@@ -243,7 +243,7 @@ func licenseNotification(f licenseFacts) (Notification, bool) {
 		kind, date, since = KindLicenseSubEnd, *f.SubEnd, *f.SubEnd-f.Warning
 		title, body = "Your paid period ends on "+day(date), "An active subscription renews by itself. If you cancelled it, paid features stop after the grace period."
 		if f.Pasted && f.Exp != nil {
-			title, body = "Your certificate ends on "+day(*f.Exp), "Paste the new one when it comes by email."
+			title, body = "Your certificate ends on "+day(*f.Exp), "Paid features stop after the grace period. Paste the new certificate from the email, or get it on the license page of the ctxflow hub."
 		}
 	case f.State == "grace" && f.Exp != nil:
 		kind, date, since = KindLicenseGrace, *f.Exp, *f.Exp

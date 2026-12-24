@@ -97,6 +97,8 @@ type certWrite struct {
 	// storedToken is the (sealed) renewal token of a grant.
 	storedToken string
 	grant       *grantWrite
+	// replaces, when set, reports that the write would replace the stored license; it is then refused.
+	replaces func(CertRecord) bool
 }
 
 // storeResult is the outcome of storeInstanceCert.
@@ -107,6 +109,9 @@ const (
 	storedOlder
 	storedLeaseLost
 )
+
+// errReplaceRefused rolls the instance cert write back: it would replace a license without a confirmation.
+var errReplaceRefused = errors.New("license: replacement not confirmed")
 
 // storeInstanceCert stores a verified cert as the license of the instance, in the transaction tx. The high-water iat
 // of the license is raised first: older than it is refused, whatever was stored since. With a grant the renewal token
@@ -129,6 +134,9 @@ func storeInstanceCert(ctx context.Context, tx db.Unscoped, in certWrite) (store
 	if raised == 0 {
 		return storedOlder, nil
 	}
+	if err := refuseReplacement(ctx, tx, in); err != nil {
+		return 0, err
+	}
 	if in.grant == nil {
 		err = q.StorePastedCert(ctx, StorePastedCertParams{CertRaw: in.raw, LicenseID: in.licenseID, Iat: in.iat})
 	} else {
@@ -139,6 +147,21 @@ func storeInstanceCert(ctx context.Context, tx db.Unscoped, in certWrite) (store
 		return 0, fmt.Errorf("store cert: %w", err)
 	}
 	return stored, nil
+}
+
+// refuseReplacement returns errReplaceRefused when in may not replace the license the instance holds now.
+func refuseReplacement(ctx context.Context, tx db.Unscoped, in certWrite) error {
+	if in.replaces == nil {
+		return nil
+	}
+	held, found, err := findInstanceLicense(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if found && in.replaces(held) {
+		return errReplaceRefused
+	}
+	return nil
 }
 
 // orgExists is true when the organization exists.

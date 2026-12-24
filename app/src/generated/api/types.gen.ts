@@ -2371,6 +2371,7 @@ export type AuthUserJson = {
 
 export type CertInputBody = {
     cert: string;
+    replace?: boolean;
 };
 
 export type CompleteInputBody = {

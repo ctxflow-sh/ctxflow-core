@@ -30,11 +30,14 @@ const props = defineProps<{
   error?: string | null;
   /** Count of pasted certificates that were applied: each one empties and closes the paste form. */
   certApplied?: number;
+  /** A pasted certificate of another license that waits for a confirmation; asked while the field still holds it. */
+  certToReplace?: string | null;
 }>();
 
 const emit = defineEmits<{
   activate: [key: string];
-  applyCert: [cert: string];
+  applyCert: [cert: string, replace: boolean];
+  keepLicense: [];
   renew: [];
 }>();
 
@@ -75,6 +78,7 @@ const expDate = computed(() => {
   if (exp === null) return "-";
   return formatEpochDay(state === "grace" ? exp + GRACE_SECONDS : exp);
 });
+const asksReplace = computed(() => props.certToReplace === cert.value.trim());
 const expired = computed(() => props.status.state === "expired");
 /** Buy when there is no live license; manage when there is one. */
 const buying = computed(() => showActivation.value);
@@ -143,7 +147,7 @@ const planUrl = computed(() =>
           }}</AlertTitle>
           <AlertDescription>{{
             pasted
-              ? "Paste the new one when it comes by email."
+              ? "Paid features stop after the grace period. Paste the new certificate from the email, or get it on the license page of the ctxflow hub."
               : "An active subscription renews by itself. If you cancelled it, paid features stop after the grace period."
           }}</AlertDescription>
         </Alert>
@@ -354,7 +358,9 @@ const planUrl = computed(() =>
       </summary>
       <form
         class="mt-3 flex max-w-xl flex-col gap-2"
-        @submit.prevent="cert.trim() !== '' && emit('applyCert', cert.trim())"
+        @submit.prevent="
+          cert.trim() !== '' && emit('applyCert', cert.trim(), false)
+        "
       >
         <p class="text-muted-foreground">
           Copy it from the email of your purchase or renewal, or get it on the
@@ -369,7 +375,43 @@ const planUrl = computed(() =>
           placeholder="Paste the signed certificate (JSON)"
           data-testid="license-cert"
         />
-        <div>
+        <template v-if="asksReplace">
+          <p
+            class="rounded-md border border-warning p-3"
+            role="alert"
+            data-testid="license-cert-replaces"
+          >
+            This instance already has a license: plan
+            <strong>{{ status.plan ?? "unknown" }}</strong>
+            ({{ STATE_LABEL[status.state].toLowerCase()
+            }}<template v-if="status.exp !== null"
+              >, {{ expired ? "expired" : "expires" }}
+              {{ formatEpochDay(status.exp) }}</template
+            >). This certificate belongs to another license and replaces
+            it.<template v-if="!pasted">
+              This instance then stops renewing by itself.</template
+            >
+          </p>
+          <div class="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="license-cert-keep"
+              @click="emit('keepLicense')"
+              >Cancel</Button
+            >
+            <Button
+              type="button"
+              size="sm"
+              :disabled="busy"
+              data-testid="license-cert-replace"
+              @click="emit('applyCert', cert.trim(), true)"
+              >Replace license</Button
+            >
+          </div>
+        </template>
+        <div v-else>
           <Button
             type="submit"
             variant="outline"

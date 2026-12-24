@@ -100,6 +100,8 @@ type activateInput struct {
 type certInput struct {
 	Body struct {
 		Cert string `json:"cert" maxLength:"65536"`
+		// Replace confirms that the cert may replace a license with another id that the instance holds.
+		Replace *bool `json:"replace,omitempty"`
 	}
 }
 
@@ -176,14 +178,16 @@ func registerInstanceCert(a *api.API, svc *Service) {
 		ID: "pasteLicenseCert", Method: http.MethodPost, Path: "/license/cert", Tags: []string{licenseTag},
 		Summary: "Store a pasted cert",
 		Description: "Instance admin only. For air-gapped instances or the cert of our own deployment. 400 with the rejection code when it does not " +
-			"verify; 409 `older_cert` when the license already had a newer one.",
+			"verify; 409 `older_cert` when the license already had a newer one; 409 `replace_required` when the instance holds another license " +
+			"and `replace` is not `true`.",
 		Audience: api.AudienceInternal, Status: api.StatusDone, Errors: licenseCallErrors,
 	}, guard.InstanceAdmin(), func(ctx context.Context, _ guard.SessionUser, in *certInput) (*statusOutput, error) {
 		cert := strings.TrimSpace(in.Body.Cert)
 		if cert == "" {
 			return nil, issue("cert", "expected length >= 1")
 		}
-		status, err := svc.InstallInstanceCert(ctx, cert)
+		replace := in.Body.Replace != nil && *in.Body.Replace
+		status, err := svc.InstallInstanceCert(ctx, cert, replace)
 		return statusOutputOf(svc, status, err)
 	})
 

@@ -11048,6 +11048,9 @@
           "cert": {
             "maxLength": 65536,
             "type": "string"
+          },
+          "replace": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -34795,7 +34798,7 @@
     },
     "/license/cert": {
       "post": {
-        "description": "Instance admin only. For air-gapped instances or the cert of our own deployment. 400 with the rejection code when it does not verify; 409 `older_cert` when the license already had a newer one.",
+        "description": "Instance admin only. For air-gapped instances or the cert of our own deployment. 400 with the rejection code when it does not verify; 409 `older_cert` when the license already had a newer one; 409 `replace_required` when the instance holds another license and `replace` is not `true`.",
         "operationId": "pasteLicenseCert",
         "requestBody": {
           "content": {

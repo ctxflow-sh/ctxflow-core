@@ -23,6 +23,7 @@ import { useReloadNotifications } from "@/composables/useNotifications";
 import { useSession } from "@/composables/useSession";
 import { useUsage } from "@/composables/useUsage";
 import { useOrgRole } from "@/composables/useOrgRole";
+import { errorReason } from "@/lib/errors";
 import { licenseErrorMessage } from "@/lib/license-view";
 import {
   activateLicenseMutation,
@@ -90,6 +91,8 @@ const busy = ref(false);
 const instanceError = ref<string | null>(null);
 const orgError = ref<string | null>(null);
 const certApplied = ref(0);
+/** The pasted certificate the server refused to apply without a confirmation. */
+const certToReplace = ref<string | null>(null);
 
 const activateMutation = useMutation(activateLicenseMutation());
 const certMutation = useMutation(pasteLicenseCertMutation());
@@ -101,7 +104,9 @@ async function run(
   request: () => Promise<unknown>,
   error: Ref<string | null>,
   done: string,
+  onReplaceRequired?: () => Promise<void>,
 ): Promise<void> {
+  certToReplace.value = null;
   busy.value = true;
   error.value = null;
   try {
@@ -115,7 +120,11 @@ async function run(
     ]);
     toast.success(done);
   } catch (e) {
-    error.value = licenseErrorMessage(e);
+    if (onReplaceRequired && errorReason(e) === "replace_required") {
+      await onReplaceRequired();
+    } else {
+      error.value = licenseErrorMessage(e);
+    }
   } finally {
     busy.value = false;
   }
@@ -127,14 +136,19 @@ const activate = (key: string) =>
     instanceError,
     "License activated.",
   );
-const applyCert = (cert: string) =>
+const applyCert = (cert: string, replace: boolean) =>
   run(
     async () => {
-      await certMutation.mutateAsync({ body: { cert } });
+      await certMutation.mutateAsync({ body: { cert, replace } });
       certApplied.value += 1;
     },
     instanceError,
     "Certificate applied.",
+    // Another license is installed, maybe since the page loaded: show the one there is now, then ask.
+    async () => {
+      await refreshStatus();
+      certToReplace.value = cert;
+    },
   );
 const renew = () =>
   run(() => renewMutation.mutateAsync({}), instanceError, "License renewed.");
@@ -187,6 +201,8 @@ const refreshOrg = () =>
       :busy="busy"
       :error="instanceError"
       :cert-applied="certApplied"
+      :cert-to-replace="certToReplace"
+      @keep-license="certToReplace = null"
       @activate="activate"
       @apply-cert="applyCert"
       @renew="renew"

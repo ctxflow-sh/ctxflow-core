@@ -226,9 +226,10 @@ type installResult struct {
 
 // installCert verifies a cert and stores it as the license of the instance. A cert with an iat older than the stored
 // one of the same license is refused (older_cert), so a cert from before a plan downgrade cannot be pasted back. An
-// invalid cert changes nothing. With a grant (a cert from the hub) the renewal token is stored too, the
+// invalid cert changes nothing. With refuseReplace, a cert of another license than the one the instance holds is
+// refused (replace_required), checked in the transaction of the write. With a grant (a cert from the hub) the renewal token is stored too, the
 // renewal clock restarts, and the write is guarded by the lease owner (lease_lost when another node took it).
-func (s *Service) installCert(ctx context.Context, raw string, g *grantInput) (installResult, error) {
+func (s *Service) installCert(ctx context.Context, raw string, g *grantInput, refuseReplace bool) (installResult, error) {
 	inst, err := s.touch(ctx)
 	if err != nil {
 		return installResult{}, err
@@ -238,6 +239,12 @@ func (s *Service) installCert(ctx context.Context, raw string, g *grantInput) (i
 		return installResult{reason: reason}, nil
 	}
 	write := certWrite{raw: raw, licenseID: payload.LicenseID, iat: payload.Iat}
+	if refuseReplace {
+		write.replaces = func(held CertRecord) bool {
+			current := s.verifiedPayload(Snapshot{Instance: inst, License: &held})
+			return current != nil && current.LicenseID != payload.LicenseID
+		}
+	}
 	if g != nil {
 		if write.storedToken, err = s.sealToken(g.renewalToken); err != nil {
 			return installResult{}, err
@@ -249,6 +256,9 @@ func (s *Service) installCert(ctx context.Context, raw string, g *grantInput) (i
 		outcome, err = storeInstanceCert(ctx, tx, write)
 		return err
 	})
+	if errors.Is(err, errReplaceRefused) {
+		return installResult{reason: ReplaceRequired}, nil
+	}
 	if err != nil {
 		return installResult{}, err
 	}
@@ -271,7 +281,7 @@ func (s *Service) InstallEnvCert(ctx context.Context) {
 	if raw == "" {
 		return
 	}
-	result, err := s.installCert(ctx, raw, nil)
+	result, err := s.installCert(ctx, raw, nil, false)
 	switch {
 	case err != nil:
 		s.log.Error("license.env_cert_failed", "error", err.Error())
@@ -324,12 +334,13 @@ func (s *Service) leased(ctx context.Context, fn func(owner, instanceID string) 
 }
 
 // InstallInstanceCert stores a cert pasted by an instance admin, under the lease so it cannot land between a
-// renewal's call and its write. It returns the refusal as a domain error.
-func (s *Service) InstallInstanceCert(ctx context.Context, raw string) (Status, error) {
+// renewal's call and its write. A cert of another license than the one the instance holds is refused
+// (replace_required) unless replace confirms. It returns the refusal as a domain error.
+func (s *Service) InstallInstanceCert(ctx context.Context, raw string, replace bool) (Status, error) {
 	if _, err := s.touch(ctx); err != nil {
 		return Status{}, err
 	}
-	result, held, err := withLease(ctx, s, func(string) (installResult, error) { return s.installCert(ctx, raw, nil) })
+	result, held, err := withLease(ctx, s, func(string) (installResult, error) { return s.installCert(ctx, raw, nil, !replace) })
 	if err != nil {
 		return Status{}, err
 	}
@@ -452,7 +463,7 @@ func (s *Service) store(ctx context.Context, call hubCall, owner string) (lifecy
 	}
 	result, err := s.installCert(ctx, call.grant.cert, &grantInput{
 		renewalToken: call.grant.renewalToken, leaseOwner: owner, skewSeconds: call.grant.skewSeconds,
-	})
+	}, false)
 	s.dropLicenseCache()
 	if err != nil {
 		return lifecycle{}, err
