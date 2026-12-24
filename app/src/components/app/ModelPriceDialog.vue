@@ -29,14 +29,19 @@ import type {
   ModelpricesModelPriceBody as Price,
   ModelpricesModelPriceInputBody as PriceInput,
 } from "@/generated/api/types.gen";
-import { PRICE_PROVIDERS, priceDay, providerLabel } from "@/lib/model-prices";
+import {
+  PRICE_PROVIDERS,
+  priceDay,
+  providerLabel,
+  type PriceStart,
+} from "@/lib/model-prices";
 
 const props = defineProps<{
   projectId: string;
   /** The price that is edited; null to add one. */
   price: Price | null;
-  /** The model a new price starts with. */
-  model: string;
+  /** What a new price starts with, if anything. */
+  start: PriceStart | null;
 }>();
 const emit = defineEmits<{
   saved: [message: string];
@@ -62,9 +67,9 @@ const form = reactive({
 const dayOf = (iso: string | null | undefined): string =>
   iso ? new Date(iso).toISOString().slice(0, 10) : "";
 
-/** The known providers, and the one of the edited price when it is another. */
+/** The known providers, and the one the form starts with when it is another. */
 const providers = computed(() => {
-  const own = props.price?.provider;
+  const own = props.price?.provider ?? props.start?.provider;
   return own && !PRICE_PROVIDERS.includes(own)
     ? [...PRICE_PROVIDERS, own]
     : PRICE_PROVIDERS;
@@ -147,11 +152,11 @@ watch(
   open,
   (isOpen) => {
     if (!isOpen) return;
-    const p = props.price;
+    const p = props.price ?? props.start;
     Object.assign(form, {
-      model: p?.model ?? props.model,
+      model: p?.model ?? "",
       provider: p?.provider ?? ANY,
-      validFrom: dayOf(p?.validFrom),
+      validFrom: dayOf(props.price?.validFrom),
       input: p?.inputUsd ?? "",
       output: p?.outputUsd ?? "",
       cacheRead: p?.cacheReadUsd ?? "",
@@ -177,7 +182,10 @@ watch(
           <DialogTitle>{{
             price === null ? "Add a price" : "Edit price"
           }}</DialogTitle>
-          <DialogDescription>In US dollars per 1M tokens.</DialogDescription>
+          <DialogDescription
+            >In US dollars per 1M tokens. It is used instead of the list
+            price.</DialogDescription
+          >
         </DialogHeader>
         <div class="grid grid-cols-2 items-start gap-3">
           <ModelPriceField

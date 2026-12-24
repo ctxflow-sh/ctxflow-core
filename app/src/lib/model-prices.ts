@@ -38,8 +38,68 @@ export function priceDay(validFrom: string): string {
   return DAY.format(new Date(validFrom));
 }
 
+/** A price as the tables show it: one of the project, or one of the list. */
+export interface ShownPrice {
+  model: string;
+  provider: string | null;
+  validFrom: string | null;
+  inputUsd: string;
+  outputUsd: string;
+  cacheReadUsd: string | null;
+  cacheWriteUsd: string | null;
+}
+
+/** Names a price for its buttons: a model can have several. */
+export function priceName({ model, provider, validFrom }: ShownPrice): string {
+  const of = provider === null ? "" : `, ${providerLabel(provider)}`;
+  const since = validFrom === null ? "" : `, from ${priceDay(validFrom)}`;
+  return `${model}${of}${since}`;
+}
+
+/** What the form of a new price starts with; the rest is left empty. */
+export type PriceStart = Pick<ShownPrice, "model"> &
+  Partial<Omit<ShownPrice, "model" | "validFrom">>;
+
 /** What the settings page opens with when it is reached from a turn. */
-export type ModelPricesIntent = { add: string } | { edit: string };
+export type ModelPricesIntent = { add: PriceStart } | { edit: string };
+
+/** The fields of a start besides the model, by their name in the address. */
+const START_QUERY = {
+  provider: "provider",
+  input: "inputUsd",
+  output: "outputUsd",
+  cacheRead: "cacheReadUsd",
+  cacheWrite: "cacheWriteUsd",
+} as const;
+
+function intentQuery(intent: ModelPricesIntent): Record<string, string> {
+  if ("edit" in intent) return { edit: intent.edit };
+  const query: Record<string, string> = { add: intent.add.model };
+  for (const [name, field] of Object.entries(START_QUERY)) {
+    const value = intent.add[field];
+    if (value) query[name] = value;
+  }
+  return query;
+}
+
+/** The start the address asks for, if any, and the parameters that are not about it. */
+export function readPriceStart<T>(query: Readonly<Record<string, T>>): {
+  start: PriceStart | null;
+  rest: Record<string, T>;
+} {
+  const start: PriceStart = { model: "" };
+  for (const [name, field] of Object.entries(START_QUERY)) {
+    const value = query[name];
+    if (typeof value === "string") start[field] = value;
+  }
+  const taken = new Set(["add", ...Object.keys(START_QUERY)]);
+  const rest = Object.fromEntries(
+    Object.entries(query).filter(([name]) => !taken.has(name)),
+  );
+  const model = query["add"];
+  if (typeof model !== "string") return { start: null, rest };
+  return { start: { ...start, model }, rest };
+}
 
 /** The settings page, opened on a form, with the way back to the page it is left from. */
 export function modelPricesLink(
@@ -49,6 +109,6 @@ export function modelPricesLink(
 ): { path: string; query: Record<string, string> } {
   return {
     path: projectPath(projectId, MODEL_PRICES_SETTINGS_NAV.segment),
-    query: { ...intent, back },
+    query: { ...intentQuery(intent), back },
   };
 }

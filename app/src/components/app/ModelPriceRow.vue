@@ -1,16 +1,19 @@
 <script setup lang="ts">
 /** One price of a model: a row of the table, a card on a narrow screen. */
 import { computed } from "vue";
-import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
-import type { ModelpricesModelPriceBody as Price } from "@/generated/api/types.gen";
-import { priceDay, providerLabel } from "@/lib/model-prices";
+import { priceDay, providerLabel, type ShownPrice } from "@/lib/model-prices";
 import { CARDS_LG } from "@/lib/table-cards";
 import { formatPrice } from "@/lib/usd";
 
-const props = defineProps<{ price: Price; canConfigure: boolean }>();
-defineEmits<{ edit: []; delete: [] }>();
+const props = defineProps<{ price: ShownPrice; testid: string }>();
 
+/** A price with a later day does not price any call yet. */
+const later = computed(
+  () =>
+    props.price.validFrom !== null &&
+    Date.parse(props.price.validFrom) > Date.now(),
+);
 const from = computed(() =>
   props.price.validFrom === null ? "Always" : priceDay(props.price.validFrom),
 );
@@ -20,13 +23,6 @@ const rates = computed(() => [
   { label: "Cache read", value: props.price.cacheReadUsd },
   { label: "Cache write", value: props.price.cacheWriteUsd },
 ]);
-/** Names the price for the buttons: a model can have several. */
-const name = computed(() => {
-  const { model, provider, validFrom } = props.price;
-  const of = provider === null ? "" : `, ${providerLabel(provider)}`;
-  const since = validFrom === null ? "" : `, from ${priceDay(validFrom)}`;
-  return `${model}${of}${since}`;
-});
 const cell = [CARDS_LG.cell, CARDS_LG.labelled];
 </script>
 
@@ -34,13 +30,18 @@ const cell = [CARDS_LG.cell, CARDS_LG.labelled];
   <TableRow
     :class="CARDS_LG.row"
     :data-model="price.model"
-    data-testid="model-price-row"
+    :data-testid="testid"
   >
     <TableCell
       :class="CARDS_LG.cell"
       class="font-medium break-all max-lg:col-span-2"
     >
       {{ price.model }}
+      <span
+        v-if="later"
+        class="ml-1.5 inline-block rounded-sm border border-border px-1 text-xs font-normal whitespace-nowrap text-muted-foreground"
+        >Not yet in use</span
+      >
     </TableCell>
     <TableCell :class="cell" data-label="Provider">{{
       price.provider === null ? "Any" : providerLabel(price.provider)
@@ -64,27 +65,8 @@ const cell = [CARDS_LG.cell, CARDS_LG.labelled];
       :class="CARDS_LG.cell"
       class="text-right max-lg:col-span-2 max-lg:pt-1"
     >
-      <div
-        v-if="canConfigure"
-        class="flex justify-end gap-1.5 max-lg:justify-start"
-      >
-        <Button
-          variant="outline"
-          size="sm"
-          :aria-label="`Edit the price of ${name}`"
-          data-testid="model-price-edit"
-          @click="$emit('edit')"
-          >Edit</Button
-        >
-        <Button
-          variant="outline"
-          size="sm"
-          class="border-destructive/50 text-destructive"
-          :aria-label="`Delete the price of ${name}`"
-          data-testid="model-price-delete"
-          @click="$emit('delete')"
-          >Delete</Button
-        >
+      <div class="flex justify-end gap-1.5 max-lg:justify-start">
+        <slot />
       </div>
     </TableCell>
   </TableRow>

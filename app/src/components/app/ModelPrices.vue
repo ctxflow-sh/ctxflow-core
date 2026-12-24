@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * The prices of models set in a project, in US dollars per 1M tokens. Every role reads them; an owner or an admin
- * adds, edits and deletes them. The address can open a form: `?add=<model>` or `?edit=<priceId>`, with `back` as the
- * page to return to once it is saved.
+ * adds, edits and deletes them. The list prices ctxflow brings are under them. The address can open a form:
+ * `?add=<model>` (with the prices to start with) or `?edit=<priceId>`, with `back` as the page to return to once it
+ * is saved.
  */
 import { Plus } from "@lucide/vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
@@ -10,28 +11,28 @@ import { computed, ref, useTemplateRef, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import ModelPriceDialog from "@/components/app/ModelPriceDialog.vue";
+import ListPrices from "@/components/app/ListPrices.vue";
 import ModelPriceRow from "@/components/app/ModelPriceRow.vue";
+import ModelPriceTable from "@/components/app/ModelPriceTable.vue";
 import QueryState from "@/components/app/QueryState.vue";
 import SuccessNotice from "@/components/app/SuccessNotice.vue";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useRereadCosts } from "@/composables/useRereadCosts";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
-import { priceDay } from "@/lib/model-prices";
+import {
+  priceDay,
+  priceName,
+  readPriceStart,
+  type PriceStart,
+} from "@/lib/model-prices";
 import { safeNext } from "@/lib/safe-next";
-import { CARDS_LG } from "@/lib/table-cards";
 import {
   deleteModelPriceMutation,
+  listModelPriceListOptions,
   listModelPricesOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
 import type { ModelpricesModelPriceBody as Price } from "@/generated/api/types.gen";
@@ -48,8 +49,14 @@ const options = listModelPricesOptions({
   path: { projectId: props.projectId },
 });
 const prices = useQuery(options);
+/** Whether there is a list to fall back on; the list section reads the same answer. */
+const list = useQuery(
+  listModelPriceListOptions({ path: { projectId: props.projectId } }),
+);
+const listed = computed(() => list.data.value?.status === "available");
 
-const { add, edit, back: from, ...query } = route.query;
+const { start, rest } = readPriceStart(route.query);
+const { edit, back: from, ...query } = rest;
 /** The page that opened a form here; null when the person came on their own. */
 const back = typeof from === "string" ? safeNext(from) : null;
 
@@ -66,19 +73,19 @@ async function done(text: string, way: string | null): Promise<void> {
 const dialogOpen = ref(false);
 /** The price in the form; null to add one. */
 const editing = ref<Price | null>(null);
-const addedModel = ref("");
+const starting = ref<PriceStart | null>(null);
 /** The open form came from the address: what it saves has a way back. */
 const fromAddress = ref(false);
-function openDialog(price: Price | null, model = ""): void {
+function openDialog(price: Price | null, from: PriceStart | null = null): void {
   notice.value = null;
   editing.value = price;
-  addedModel.value = model;
+  starting.value = from;
   fromAddress.value = false;
   dialogOpen.value = true;
 }
 
 /** Opens what the address asks for, once the role and, for an edit, the price are known. */
-const asked = ref(typeof add === "string" || typeof edit === "string");
+const asked = ref(start !== null || typeof edit === "string");
 watch(
   [asked, canConfigure, () => prices.data.value],
   ([pending, allowed, list]) => {
@@ -90,7 +97,7 @@ watch(
     // Reloading the page must not open the form again.
     void router.replace({ query });
     if (typeof edit === "string" && target === undefined) return;
-    openDialog(target ?? null, typeof add === "string" ? add : "");
+    openDialog(target ?? null, start);
     fromAddress.value = true;
   },
   { immediate: true },
@@ -143,26 +150,26 @@ function restoreFocus(event: Event, gone: boolean): void {
   event.preventDefault();
   el.focus();
 }
-
-const HEADS = ["Input", "Output", "Cache read", "Cache write"] as const;
 </script>
 
 <template>
   <div class="flex flex-col">
-    <SuccessNotice
-      v-if="notice"
-      :title="notice.text"
-      testid="model-price-notice"
-      @close="notice = null"
-    >
-      <RouterLink
-        v-if="notice.back !== null"
-        :to="notice.back"
-        class="text-[13px] text-primary underline underline-offset-2"
-        data-testid="model-price-back"
-        >Back to the turn</RouterLink
+    <!-- Stays in sight: a price can be started from far down the list. -->
+    <div v-if="notice" class="sticky top-0 z-20 bg-background">
+      <SuccessNotice
+        :title="notice.text"
+        testid="model-price-notice"
+        @close="notice = null"
       >
-    </SuccessNotice>
+        <RouterLink
+          v-if="notice.back !== null"
+          :to="notice.back"
+          class="text-[13px] text-primary underline underline-offset-2"
+          data-testid="model-price-back"
+          >Back to the turn</RouterLink
+        >
+      </SuccessNotice>
+    </div>
     <SettingsSection title="Your prices" :count="prices.data.value?.length">
       <template #actions>
         <Button
@@ -178,8 +185,8 @@ const HEADS = ["Input", "Output", "Cache read", "Cache write"] as const;
       <p
         class="border-b border-border px-3.5 py-2 text-sm text-muted-foreground"
       >
-        In US dollars per 1M tokens. A change also updates the cost of past
-        calls from its date.
+        In US dollars per 1M tokens. Your price is used instead of the list
+        price. A change also updates the cost of past calls from its date.
         <span v-if="!canConfigure">{{ OWNER_OR_ADMIN_ONLY }}</span>
       </p>
 
@@ -199,40 +206,50 @@ const HEADS = ["Input", "Output", "Cache read", "Cache write"] as const;
           class="border-b border-border px-3.5 py-6 text-sm text-muted-foreground"
           data-testid="model-prices-empty"
         >
-          No prices of your own.<template v-if="canConfigure">
+          No prices of your own.<template v-if="listed">
+            ctxflow uses the list prices below.<template v-if="canConfigure">
+              Add one if you pay a different price or use your own
+              model.</template
+            ></template
+          ><template v-else-if="canConfigure">
             Add one to see what your turns cost.</template
           >
         </p>
-        <Table v-else size="dense" :class="[CARDS_LG.table, 'border-b']">
-          <TableHeader class="max-lg:sr-only">
-            <TableRow>
-              <TableHead>Model</TableHead>
-              <TableHead>Provider</TableHead>
-              <TableHead>Valid from</TableHead>
-              <TableHead v-for="head in HEADS" :key="head" class="text-right">{{
-                head
-              }}</TableHead>
-              <TableHead><span class="sr-only">Actions</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody :class="CARDS_LG.body">
-            <ModelPriceRow
-              v-for="price in prices.data.value"
-              :key="price.id"
-              :price="price"
-              :can-configure="canConfigure"
-              @edit="openDialog(price)"
-              @delete="askDelete(price)"
-            />
-          </TableBody>
-        </Table>
+        <ModelPriceTable v-else>
+          <ModelPriceRow
+            v-for="price in prices.data.value"
+            :key="price.id"
+            :price="price"
+            testid="model-price-row"
+          >
+            <template v-if="canConfigure">
+              <Button
+                variant="outline"
+                size="sm"
+                :aria-label="`Edit the price of ${priceName(price)}`"
+                data-testid="model-price-edit"
+                @click="openDialog(price)"
+                >Edit</Button
+              >
+              <Button
+                variant="outline"
+                size="sm"
+                class="border-destructive/50 text-destructive"
+                :aria-label="`Delete the price of ${priceName(price)}`"
+                data-testid="model-price-delete"
+                @click="askDelete(price)"
+                >Delete</Button
+              >
+            </template>
+          </ModelPriceRow>
+        </ModelPriceTable>
       </QueryState>
 
       <ModelPriceDialog
         v-model:open="dialogOpen"
         :project-id="projectId"
         :price="editing"
-        :model="addedModel"
+        :start="starting"
         @saved="saved"
         @close-auto-focus="restoreFocus($event, fromAddress)"
       />
@@ -253,13 +270,19 @@ const HEADS = ["Input", "Output", "Cache read", "Cache write"] as const;
           }}</b><template v-if="deleting?.validFrom">
             from {{ priceDay(deleting.validFrom) }}</template
           >
-          will be deleted. Its past calls will use your earlier price, if you
-          have one. With no other price, their cost will not be available.
+          will be deleted. Its past calls will use your earlier price, or the
+          list price if you have none. With no other price, their cost will not
+          be available.
         </p>
         <p v-if="deleteError" role="alert" class="text-destructive">
           {{ deleteError }}
         </p>
       </ConfirmDialog>
     </SettingsSection>
+    <ListPrices
+      :project-id="projectId"
+      :can-configure="canConfigure"
+      @use="openDialog(null, $event)"
+    />
   </div>
 </template>

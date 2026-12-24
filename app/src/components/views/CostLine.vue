@@ -70,9 +70,23 @@ const rows = computed<Row[]>(() => {
   ];
 });
 
+/** Whose price it is: the one of the project, or one of the list with its date and its tier. */
 const source = computed(() => {
-  const from = props.line.price?.validFrom ?? null;
-  return from === null ? "Your price" : `Your price, since ${priceDay(from)}`;
+  const price = props.line.price;
+  if (price === null) return "";
+  if (price.source === "project_price")
+    return price.validFrom === null
+      ? "Your price"
+      : `Your price, since ${priceDay(price.validFrom)}`;
+  const of =
+    price.provider === null ? "List" : `${providerLabel(price.provider)} list`;
+  const tier =
+    price.aboveInputTokens === null
+      ? ""
+      : ` for calls above ${fmt.format(price.aboveInputTokens)} input tokens`;
+  const checked =
+    price.checkedAt === null ? "" : `, checked ${priceDay(price.checkedAt)}`;
+  return `${of} price${tier}${checked}`;
 });
 
 /** What the label and the sentence of a line without cost say. */
@@ -80,6 +94,11 @@ const unpriced = computed(() => {
   const { reason, tokensIn, tokensOut, tokensCacheRead, tokensCacheWrite } =
     props.line;
   switch (reason) {
+    case "price_list_unavailable":
+      return {
+        label: "No price",
+        text: "ctxflow could not download the list prices yet. It tries again on its own.",
+      };
     case "no_price":
       return {
         label: "No price",
@@ -109,11 +128,35 @@ const unpriced = computed(() => {
   return null;
 });
 
-/** Where the settings page starts, when this line has a price to add or to edit. */
+/** The calls have no price that the project could give them. */
+const missing = computed(
+  () =>
+    props.line.reason === "no_price" ||
+    props.line.reason === "price_list_unavailable",
+);
+
+/** Where the settings page starts: on the price of the project, or on a new one of its own. */
 const intent = computed<ModelPricesIntent | null>(() => {
-  const { reason, model, price } = props.line;
+  const { model, provider, price } = props.line;
   if (price !== null && price.id !== null) return { edit: price.id };
-  return reason === "no_price" && model !== null ? { add: model } : null;
+  if (model === null || (price === null && !missing.value)) return null;
+  if (price === null) return { add: { model } };
+  const { inputUsd, outputUsd, cacheReadUsd, cacheWriteUsd } = price;
+  // The provider of the call, not of the list: a price limited to a provider only prices its calls.
+  return {
+    add: {
+      model,
+      provider,
+      inputUsd,
+      outputUsd,
+      cacheReadUsd,
+      cacheWriteUsd,
+    },
+  };
+});
+const action = computed(() => {
+  if (props.line.price === null) return "Add a price";
+  return props.line.price.id === null ? "Use my own price" : "Edit price";
 });
 const to = computed(() =>
   intent.value === null
@@ -184,10 +227,10 @@ const LINK =
       :to="to"
       :class="LINK"
       data-testid="turn-cost-price-link"
-      >{{ line.price === null ? "Add a price" : "Edit price" }}</RouterLink
+      >{{ action }}</RouterLink
     >
     <p
-      v-else-if="line.reason === 'no_price' && canConfigure === false"
+      v-else-if="missing && canConfigure === false"
       class="text-muted-foreground"
     >
       Ask an owner or an admin of the project to add one.
