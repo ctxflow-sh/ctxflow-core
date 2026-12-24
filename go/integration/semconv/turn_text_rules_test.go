@@ -1159,6 +1159,9 @@ func textThenToolResultForms(question string) []inputForm {
 		indexedForm("OpenInference indexed", openInferenceKeys, [2]string{"user", earlierQuestion}, [2]string{"assistant", "OLDA"},
 			[2]string{"user", question}, [2]string{"assistant", reply}, [2]string{"user", result}),
 		attributeForm("GenAI attribute", "gen_ai.input.messages", "["+anthropic+"]"),
+		indexedForm("Bedrock toolResult block in gen_ai.prompt", openLLMetryKeys, [2]string{"user", earlierQuestion},
+			[2]string{"assistant", "OLDA"}, [2]string{"user", question}, [2]string{"assistant", reply},
+			[2]string{"user", `[{"toolResult":{"toolUseId":"t1","status":"success","content":[{"text":"TOOLRESULT"}]}}]`}),
 		strandsEvents("Strands toolResult block", [2]string{"user", `[{"text":"` + question + `"}]`},
 			[2]string{"assistant", `[{"text":"` + reply + `"}]`},
 			[2]string{"user", `[{"toolResult":{"toolUseId":"t1","status":"success","content":[{"text":"TOOLRESULT"}]}}]`}),
@@ -1260,6 +1263,26 @@ func (f *dialectSuite) longIndexedChatKeepsTheQuestion(t *testing.T) {
 		`{"model":"gpt-4o-mini","messages":[`+messageList(`{"role":%q,"content":%q}`, question)+`]}`))
 	forms := []inputForm{indexed, indexedForm("gen_ai.prompt", openLLMetryKeys, messages...)}
 	f.eachForm(t, forms, func(t *testing.T, r ruleTurn) { r.assertStoredQuestion(t, question) })
+}
+
+// cutToolResultForms are indexed inputs whose last message of the person holds a tool result over the limit of a stored
+// value and then the new question, which the cut loses.
+func cutToolResultForms() []inputForm {
+	messages := [][2]string{
+		{"user", earlierQuestion},
+		{"assistant", `[{"type":"tool_use","id":"t1","name":"get_weather","input":{}}]`},
+		{"user", `[{"type":"tool_result","tool_use_id":"t1","content":"` + strings.Repeat("x", 70_000) + `"},{"type":"text","text":"Q2"}]`},
+	}
+	return []inputForm{
+		indexedForm("gen_ai.prompt", openLLMetryKeys, messages...),
+		indexedForm("OpenInference indexed", openInferenceKeys, messages...),
+	}
+}
+
+// cutToolResultMessageGivesNoQuestion is AC-1d: a person message cut inside its tool result may hold a later question, so
+// no question shows, never the earlier one.
+func (f *dialectSuite) cutToolResultMessageGivesNoQuestion(t *testing.T) {
+	f.eachForm(t, cutToolResultForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
 }
 
 // mediaFormat is one format of a user message: form sends its content (a list of parts), text is its text part with the
@@ -1447,6 +1470,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("AC-1c with no message of the person there is no text", f.noPersonMessageGivesNoText)
 	t.Run("AC-1d a cut message list gives no question", f.cutMessageListGivesNoQuestion)
 	t.Run("AC-1d a long indexed chat keeps the question", f.longIndexedChatKeepsTheQuestion)
+	t.Run("AC-1d a person message cut in its tool result gives no question", f.cutToolResultMessageGivesNoQuestion)
 	t.Run("AC-2 media is never the question", f.mediaIsNeverTheQuestion)
 	t.Run("AC-3 a Vercel answer of reasoning only has no text", f.vercelReasoningOnlyIsNoText)
 	t.Run("AC-4 many tool messages keep the question", f.manyToolMessagesKeepTheQuestion)
