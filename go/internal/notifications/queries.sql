@@ -1,38 +1,33 @@
 -- name: ListEvents :many
 -- The events one user sees in one scope, newest first. Each optional filter is off when null; with id the answer is
--- that one event.
+-- that one event. The function picks the page, and only its rows are then read in full.
 SELECT n.id, n.tenant_id, n.project_id, n.environment_id, n.user_id, n.kind, n.severity, n.title, n.body, n.link,
-    n.action_label, n.occurrences, n.created_at, n.last_at, n.expires_at,
-    v.is_read::boolean AS is_read, v.is_archived::boolean AS is_archived
-FROM ctxflow_notification_visible(sqlc.narg('tenant_id')::text, @viewer_id::text, @include_instance::boolean)
-    AS v(id, is_read, is_archived)
-JOIN notification n ON n.id = v.id::text
-WHERE (sqlc.narg('id')::text IS NULL OR n.id = sqlc.narg('id'))
-    AND (sqlc.narg('severity')::text IS NULL OR n.severity = sqlc.narg('severity'))
-    AND (sqlc.narg('is_read')::boolean IS NULL OR v.is_read = sqlc.narg('is_read'))
-    AND (sqlc.narg('is_archived')::boolean IS NULL OR v.is_archived = sqlc.narg('is_archived'))
-    -- After the cursor; with no after_at, from the newest.
-    AND n.last_at <= COALESCE(sqlc.narg('after_at'), 'infinity'::timestamptz)
-    AND (n.last_at < COALESCE(sqlc.narg('after_at'), 'infinity'::timestamptz) OR n.id > @after_id::text)
-ORDER BY n.last_at DESC, n.id
-LIMIT @row_limit::int;
+    n.action_label, n.occurrences, n.created_at, n.last_at, n.expires_at, page.is_read::boolean AS is_read,
+    page.is_archived::boolean AS is_archived
+FROM (
+    SELECT * FROM ctxflow_notification_visible(sqlc.narg('tenant_id')::text, @viewer_id::text, @include_instance::boolean,
+        sqlc.narg('id')::text, sqlc.narg('severity')::text, sqlc.narg('is_read')::boolean,
+        sqlc.narg('is_archived')::boolean, sqlc.narg('after_at')::timestamp with time zone, @after_id::text, @row_limit::int)
+        AS v(id, severity, last_at, is_read, is_archived)
+    ORDER BY last_at DESC, id
+    LIMIT @row_limit::int
+) AS page
+JOIN notification n ON n.id = page.id::text
+ORDER BY n.last_at DESC, n.id;
 
 -- name: CountUnreadEvents :one
 -- The unread events of the inbox in one scope.
-SELECT count(*) AS unread, count(*) FILTER (WHERE n.severity = 'critical') AS critical
-FROM ctxflow_notification_visible(sqlc.narg('tenant_id')::text, @viewer_id::text, @include_instance::boolean)
-    AS v(id, is_read, is_archived)
-JOIN notification n ON n.id = v.id::text
-WHERE NOT v.is_read AND NOT v.is_archived;
+SELECT count(*) AS unread, count(*) FILTER (WHERE v.severity = 'critical') AS critical
+FROM ctxflow_notification_visible(sqlc.narg('tenant_id')::text, @viewer_id::text, @include_instance::boolean,
+    NULL, NULL, false, false, NULL, '', NULL) AS v(id, severity, last_at, is_read, is_archived);
 
 -- name: ReadAllEvents :execrows
--- Marks read the unread events of the inbox in one scope.
+-- Marks read the unread events of the inbox in one scope. Every event of the scope of an organization is of that
+-- organization, and the other scopes have none.
 INSERT INTO notification_receipt (user_id, tenant_id, notification_id, read_at)
-SELECT @viewer_id::text, n.tenant_id, n.id, clock_timestamp()
-FROM ctxflow_notification_visible(sqlc.narg('tenant_id')::text, @viewer_id::text, @include_instance::boolean)
-    AS v(id, is_read, is_archived)
-JOIN notification n ON n.id = v.id::text
-WHERE NOT v.is_read AND NOT v.is_archived
+SELECT @viewer_id::text, sqlc.narg('tenant_id')::text, v.id::text, clock_timestamp()
+FROM ctxflow_notification_visible(sqlc.narg('tenant_id')::text, @viewer_id::text, @include_instance::boolean,
+    NULL, NULL, false, false, NULL, '', NULL) AS v(id, severity, last_at, is_read, is_archived)
 ON CONFLICT (user_id, notification_id) WHERE notification_id IS NOT NULL
 DO UPDATE SET read_at = excluded.read_at, updated_at = now();
 
@@ -87,3 +82,8 @@ WHERE kind = @kind AND dedup_key = @dedup_key AND dedup_key <> ''
     AND COALESCE(tenant_id, '') = @tenant_id::text AND COALESCE(project_id, '') = @project_id::text
     AND COALESCE(environment_id, '') = @environment_id::text AND COALESCE(user_id, '') = @user_id::text
     AND resolved_at IS NULL AND expires_at > now();
+
+-- name: PurgeNotifications :one
+-- Deletes up to row_limit expired events, events over their count and old condition receipts, across organizations.
+SELECT ctxflow_notification_purge(@row_limit::int, @tenant_max::int, @instance_max::int, @user_max::int,
+    @receipt_days::int)::bigint AS deleted;
