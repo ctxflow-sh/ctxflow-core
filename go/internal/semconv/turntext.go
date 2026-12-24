@@ -75,48 +75,73 @@ func IsTextKey(key string) bool { return textKeySet()[NormalizeKey(key)] }
 
 // Field of an indexed message.
 const (
-	MessageContent = "content"
-	MessageRole    = "role"
+	MessageContent  = "content"
+	MessageRole     = "role"
+	MessagePartType = "type"
 )
 
+// ReasoningPartType is the type of a content part of an indexed message that holds reasoning, not a text of the message.
+const ReasoningPartType = "reasoning"
+
 // IndexedMessageKeyPattern is the POSIX regular expression of the keys of the indexed messages of a role: the
-// OpenInference `llm.{input,output}_messages.{i}.message.{content,role}` and the legacy
+// OpenInference `llm.{input,output}_messages.{i}.message.{content,role}`, with the text and the type of its content
+// parts (`message.contents.{j}.message_content.{text,type}`), and the legacy
 // `gen_ai.{prompt,completion}.{i}.{content,role}`.
 func IndexedMessageKeyPattern(role TextRole) string {
 	if role == TextInput {
-		return `^(llm\.input_messages\.[0-9]+\.message\.(content|role)|gen_ai\.prompt\.[0-9]+\.(content|role))$`
+		return `^(llm\.input_messages\.[0-9]+\.message\.(content|role|contents\.[0-9]+\.message_content\.(text|type))|gen_ai\.prompt\.[0-9]+\.(content|role))$`
 	}
-	return `^(llm\.output_messages\.[0-9]+\.message\.(content|role)|gen_ai\.completion\.[0-9]+\.(content|role))$`
+	return `^(llm\.output_messages\.[0-9]+\.message\.(content|role|contents\.[0-9]+\.message_content\.(text|type))|gen_ai\.completion\.[0-9]+\.(content|role))$`
 }
 
-var indexedMessageRe = regexp.MustCompile(`^(?:llm\.(input|output)_messages\.([0-9]+)\.message\.(content|role)|gen_ai\.(prompt|completion)\.([0-9]+)\.(content|role))$`)
+var indexedMessageRe = regexp.MustCompile(`^(?:llm\.(input|output)_messages\.([0-9]+)\.message\.(content|role|contents\.([0-9]+)\.message_content\.(text|type))|gen_ai\.(prompt|completion)\.([0-9]+)\.(content|role))$`)
 
-// ParseIndexedMessageKey splits the key of an indexed message into the role of the text, the message index and the
-// field (MessageContent or MessageRole).
-func ParseIndexedMessageKey(key string) (role TextRole, index int, field string, ok bool) {
+// MessageKey is what the key of an indexed message says.
+type MessageKey struct {
+	// Role is the role of the text, not the speaker of the message.
+	Role  TextRole
+	Index int
+	// Part is the place of a content part in its message, or -1 for a field of the message itself.
+	Part int
+	// Field is MessageContent (also the text of a part), MessageRole or MessagePartType.
+	Field string
+}
+
+// ParseIndexedMessageKey splits the key of an indexed message.
+func ParseIndexedMessageKey(key string) (MessageKey, bool) {
 	m := indexedMessageRe.FindStringSubmatch(NormalizeKey(key))
 	if m == nil {
-		return "", 0, "", false
+		return MessageKey{}, false
 	}
 	kind, number, field := m[1], m[2], m[3]
 	if kind == "" {
-		kind, number, field = m[4], m[5], m[6]
+		kind, number, field = m[6], m[7], m[8]
 	}
-	index, err := strconv.Atoi(number)
-	if err != nil {
-		return "", 0, "", false
-	}
+	out := MessageKey{Role: TextOutput, Part: -1, Field: field}
 	if kind == "input" || kind == "prompt" {
-		return TextInput, index, field, true
+		out.Role = TextInput
 	}
-	return TextOutput, index, field, true
+	var err error
+	if out.Index, err = strconv.Atoi(number); err != nil {
+		return MessageKey{}, false
+	}
+	if part := m[4]; part != "" {
+		if out.Part, err = strconv.Atoi(part); err != nil {
+			return MessageKey{}, false
+		}
+		out.Field = MessagePartType
+		if m[5] == "text" {
+			out.Field = MessageContent
+		}
+	}
+	return out, true
 }
 
 // IsTextCopyKey reports whether an attribute that stays on the span is also stored as a text: the role of an
 // indexed message, which a reader needs to label its content.
 func IsTextCopyKey(key string) bool {
-	_, _, field, ok := ParseIndexedMessageKey(key)
-	return ok && field == MessageRole
+	k, ok := ParseIndexedMessageKey(key)
+	return ok && k.Field == MessageRole
 }
 
 // EventText says which attribute of which span event is an input or an output of the span, and the key it is stored
@@ -192,7 +217,7 @@ func IsTurnTextKey(event bool, key string) bool {
 	if event {
 		return IsEventTextKey(TextInput, key) || IsEventTextKey(TextOutput, key)
 	}
-	if _, _, _, ok := ParseIndexedMessageKey(key); ok {
+	if _, ok := ParseIndexedMessageKey(key); ok {
 		return true
 	}
 	return IsTextKey(key)

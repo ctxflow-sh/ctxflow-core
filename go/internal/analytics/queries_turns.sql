@@ -250,7 +250,7 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
 -- name: TextFallbackRows :many
 -- For each of some turns, the text rows of one role of its own spans: the role rows of the latest copy of the span that
 -- starts first (or last) among those that have a text, at most row_limit. A role row is a whole-text key, an indexed
--- message or an event text; only a content key (not an indexed role) makes a span have one.
+-- message or an event text; only a content key (not an indexed role or part type) makes a span have one.
 -- wanted is [{"turn", "trace_id", "span_ids"}].
 SELECT w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated,
        r.received_at, r.omitted_keys, r.live, r.expired, ''::text AS value
@@ -267,7 +267,7 @@ JOIN LATERAL (
       FROM span_text p
       WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_id = @environment_id
         AND p.trace_id = w.trace_id AND p.span_id = ANY(w.span_ids) AND p.received_at >= @floor
-        AND ((p.location = 'span' AND (lower(p.key) = ANY(@keys::text[]) OR (lower(p.key) ~ @key_pattern::text AND lower(p.key) !~ '[.]role$')))
+        AND ((p.location = 'span' AND (lower(p.key) = ANY(@keys::text[]) OR (lower(p.key) ~ @key_pattern::text AND lower(p.key) !~ '[.](role|type)$')))
              OR (p.location = 'event' AND lower(p.key) = ANY(@event_keys::text[])))
       GROUP BY p.span_id
       ORDER BY CASE WHEN @first::bool THEN min(p.started_at) END ASC NULLS LAST,
@@ -325,7 +325,7 @@ JOIN LATERAL (
       FROM span_text z
       WHERE z.tenant_id = @tenant_id AND z.project_id = @project_id AND z.environment_id = @environment_id
         AND z.trace_id = w.trace_id AND z.span_id = ANY(w.span_ids) AND z.received_at >= @floor
-        AND ((z.location = 'span' AND (lower(z.key) = ANY(@keys::text[]) OR (lower(z.key) ~ @key_pattern::text AND lower(z.key) !~ '[.]role$')))
+        AND ((z.location = 'span' AND (lower(z.key) = ANY(@keys::text[]) OR (lower(z.key) ~ @key_pattern::text AND lower(z.key) !~ '[.](role|type)$')))
              OR (z.location IN ('span', 'status') AND z.key = @omitted_key::text)
              OR (z.location = 'event' AND lower(z.key) = ANY(@event_keys::text[])))
       GROUP BY z.span_id

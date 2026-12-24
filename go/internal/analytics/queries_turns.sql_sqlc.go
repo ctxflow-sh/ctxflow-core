@@ -1390,7 +1390,7 @@ JOIN LATERAL (
       FROM span_text z
       WHERE z.tenant_id = $4 AND z.project_id = $5 AND z.environment_id = $6
         AND z.trace_id = w.trace_id AND z.span_id = ANY(w.span_ids) AND z.received_at >= $7
-        AND ((z.location = 'span' AND (lower(z.key) = ANY($8::text[]) OR (lower(z.key) ~ $9::text AND lower(z.key) !~ '[.]role$')))
+        AND ((z.location = 'span' AND (lower(z.key) = ANY($8::text[]) OR (lower(z.key) ~ $9::text AND lower(z.key) !~ '[.](role|type)$')))
              OR (z.location IN ('span', 'status') AND z.key = $10::text)
              OR (z.location = 'event' AND lower(z.key) = ANY($11::text[])))
       GROUP BY z.span_id
@@ -1583,7 +1583,7 @@ JOIN LATERAL (
       FROM span_text p
       WHERE p.tenant_id = $3 AND p.project_id = $4 AND p.environment_id = $5
         AND p.trace_id = w.trace_id AND p.span_id = ANY(w.span_ids) AND p.received_at >= $6
-        AND ((p.location = 'span' AND (lower(p.key) = ANY($7::text[]) OR (lower(p.key) ~ $8::text AND lower(p.key) !~ '[.]role$')))
+        AND ((p.location = 'span' AND (lower(p.key) = ANY($7::text[]) OR (lower(p.key) ~ $8::text AND lower(p.key) !~ '[.](role|type)$')))
              OR (p.location = 'event' AND lower(p.key) = ANY($9::text[])))
       GROUP BY p.span_id
       ORDER BY CASE WHEN $10::bool THEN min(p.started_at) END ASC NULLS LAST,
@@ -1633,7 +1633,7 @@ type TextFallbackRowsRow struct {
 
 // For each of some turns, the text rows of one role of its own spans: the role rows of the latest copy of the span that
 // starts first (or last) among those that have a text, at most row_limit. A role row is a whole-text key, an indexed
-// message or an event text; only a content key (not an indexed role) makes a span have one.
+// message or an event text; only a content key (not an indexed role or part type) makes a span have one.
 // wanted is [{"turn", "trace_id", "span_ids"}].
 func (q *Queries) TextFallbackRows(ctx context.Context, arg TextFallbackRowsParams) ([]TextFallbackRowsRow, error) {
 	rows, err := q.db.Query(ctx, textFallbackRows,

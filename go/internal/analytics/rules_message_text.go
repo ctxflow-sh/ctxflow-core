@@ -34,8 +34,8 @@ func messageKey(key string) bool {
 
 // completionKey is whether the attribute holds what the model wrote by definition, though not always as messages.
 func completionKey(key string) bool {
-	if role, _, field, ok := semconv.ParseIndexedMessageKey(key); ok {
-		return role == semconv.TextOutput && field == semconv.MessageContent
+	if k, ok := semconv.ParseIndexedMessageKey(key); ok {
+		return k.Role == semconv.TextOutput && k.Field == semconv.MessageContent
 	}
 	normalized := semconv.NormalizeKey(key)
 	return normalized == "gen_ai.completion" || normalized == "gen_ai.assistant.message.content"
