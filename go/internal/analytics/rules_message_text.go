@@ -10,7 +10,7 @@ import (
 )
 
 // The plain text of a question or an answer that was recorded as chat messages in JSON: the last message of the person
-// is the question (see asked for when it is not known), the text of the model is the answer and its reasoning is the
+// is the question (asked says when it is not known), the text of the model is the answer and its reasoning is the
 // thinking.
 //
 // An attribute that holds messages by definition and starts as JSON is always read as them, leniently, as far as it can
@@ -158,7 +158,7 @@ func answered(messages []message) bool {
 // the value stays as it is.
 func (v messageValue) question() (text string, ok bool) {
 	a := v.asked()
-	if a.found && !a.unknown {
+	if !a.unknown {
 		text = strings.TrimSpace(strings.Join(a.message.written(), "\n"))
 	}
 	// Messages with nothing written by the person give an empty question, not a value that holds no messages.
@@ -338,7 +338,7 @@ func readItem(o map[string]any, role string, strict bool, forms keyForms) (messa
 	return readMessageOrCall(o, role, strict)
 }
 
-// isUnroled is whether an object is a message written with no role. One cut in a tool call is a reply that calls.
+// isUnroled is whether an object is a message written with no role. One cut in a tool call or result is a reply that calls.
 func isUnroled(o map[string]any, strict bool) bool {
 	has := func(key string) bool { return o[key] != nil }
 	if strict {
@@ -347,8 +347,8 @@ func isUnroled(o map[string]any, strict bool) bool {
 	return !startsCall(o) && (has("parts") || has("content") || has("blocks") || isBareReply(o))
 }
 
-// readMessageOrCall is readMessage; read leniently, an object cut in a tool call is a reply that calls, whatever else it
-// holds.
+// readMessageOrCall is readMessage; read leniently, an object cut in a tool call or result is a reply that calls,
+// whatever else it holds.
 func readMessageOrCall(o map[string]any, role string, strict bool) (message, bool) {
 	m, ok := readMessage(o, role, strict)
 	if !ok && !strict && startsCall(o) {

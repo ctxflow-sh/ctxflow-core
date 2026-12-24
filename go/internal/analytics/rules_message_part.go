@@ -42,7 +42,7 @@ func (m message) decides() bool { return m.isPerson() && !m.onlyResults() }
 func (m message) ofTool() bool { return m.calls || m.role == "tool" || m.role == "function" }
 
 func (m message) onlyResults() bool {
-	return m.results && !m.unknown && !m.cut && len(m.marks) == 0 && len(m.text) == 0
+	return m.results && !m.unknown && !m.cut && len(m.text) == 0
 }
 
 // written is the texts of the message without its media marks.
@@ -100,8 +100,8 @@ func isCut(o map[string]any) bool {
 	return cut
 }
 
-// startsCall is whether an object the value was cut in is seen to be a tool call, or to hold one: its type is that of a
-// tool part, it has the member of a call with no type, or its `tool_calls` list has begun.
+// startsCall is whether an object the value was cut in is seen to be a tool call or result, or to hold one: its type is
+// that of a tool part, it has the member of one with no type, or its `tool_calls` list has begun.
 func startsCall(o map[string]any) bool {
 	if !isCut(o) {
 		return false
@@ -244,7 +244,7 @@ func partKind(part map[string]any) string {
 }
 
 // addPart adds one part by its kind; false when a strict read does not know it. A part cut before its end says nothing:
-// what it is may be in what is missing, except that a tool call it is seen to start was requested.
+// what it is may be in what is missing, except for a tool call or result it is seen to start.
 func (m *message) addPart(part map[string]any, strict bool) bool {
 	if isCut(part) {
 		m.calls = m.calls || startsCall(part)
@@ -298,8 +298,8 @@ func (m *message) addUntypedPart(part map[string]any, strict bool) bool {
 	return true
 }
 
-// addReplyBlock adds a block that comes with no message around it: a tool call the value was cut in, or a Strands block
-// of reasoning, of a tool or of media; false for any other part.
+// addReplyBlock adds a block that comes with no message around it: a tool call or result the value was cut in, or a
+// Strands block of reasoning, of a tool or of media; false for any other part.
 func (m *message) addReplyBlock(part map[string]any) bool {
 	if startsCall(part) {
 		m.calls = true

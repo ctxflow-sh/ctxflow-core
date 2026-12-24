@@ -362,9 +362,6 @@ func indexedMessages(rows []*textRow, role semconv.TextRole) found {
 		}
 		f.parts = append(f.parts, parts...)
 	}
-	if f.label == "" {
-		return found{}
-	}
 	return f
 }
 
