@@ -5,6 +5,7 @@ package semconv
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -434,7 +435,188 @@ func mustQuote(t *testing.T, s string) string {
 	return string(b)
 }
 
-// TestTurnTextRules is E-1 to E-7 of the review of the one turn-text reader, through the API.
+// missingRoleRowNeverSpeaks is E-1 (role row missing): an indexed message whose role row was dropped by the per-span size
+// limit has no speaker, so the role written inside its content never makes it the person.
+func (f *dialectSuite) missingRoleRowNeverSpeaks(t *testing.T) {
+	const person, document = "Real question", "From a document"
+	attrs := []harness.KeyValue{
+		harness.Attribute("llm.input_messages.0.message.role", "user"), harness.Attribute("llm.input_messages.0.message.content", person),
+		harness.Attribute("output.value", replied),
+	}
+	const perValue, perSpan = 64 << 10, 512 << 10
+	big := strings.Repeat("x", 70_000)
+	// the first tool message is a little under the limit of a value, so that after the eight contents the limit of the span
+	// has room for one role row only: the one of the person
+	first := strings.Repeat("x", perSpan-7*perValue-len(person)-len(replied)-len("user"))
+	last := `[{"role":"user","content":"` + document + `"},{"role":"user","content":"` + big + `"}]`
+	for i := 1; i <= 8; i++ {
+		content := big
+		switch i {
+		case 1:
+			content = first
+		case 8:
+			content = last
+		}
+		attrs = append(attrs, harness.Attribute(fmt.Sprintf("llm.input_messages.%d.message.content", i), content))
+	}
+	for i := 1; i <= 8; i++ {
+		attrs = append(attrs, harness.Attribute(fmt.Sprintf("llm.input_messages.%d.message.role", i), "tool"))
+	}
+	r := f.recentTurn(t, attrs, nil)
+	// SQL on purpose: no read of the API says which text rows the limit of the span dropped
+	kept := harness.Rows[string](t, `select key from span_text where environment_id = $1 and value is not null order by key`,
+		r.tenant.EnvironmentID)
+	want := []string{"llm.input_messages.0.message.content", "llm.input_messages.0.message.role"}
+	for i := 1; i <= 8; i++ {
+		want = append(want, fmt.Sprintf("llm.input_messages.%d.message.content", i))
+	}
+	want = append(want, "output.value")
+	harness.Equal(t, "E-1 texts kept by the span limit (all but the role rows of the tool messages)", kept, want)
+	if t.Failed() {
+		t.Fatal("E-1 the case would prove nothing")
+	}
+	harness.Equal(t, "E-1 question in Detail", textOf(r.detail(t, false).Prompt), person)
+	harness.Equal(t, "E-1 question in the chat", r.chat(t).Question.text(), person)
+	harness.Equal(t, "E-1 question in the questions list", r.listedQuestion(t), person)
+	sent := r.judged(t)
+	harness.Equal(t, "E-1 question of the judge", sent.questions, []string{person})
+}
+
+const secret = "SECRET"
+
+// unreadableOutputNeverShowsStored is E-3 (unreadable output event): an output that holds only reasoning (and maybe tool
+// calls without text) never shows its stored value: the answer is empty (no_text) or the tool-call lines, Thinking holds the
+// reasoning, and the same value gives the same answer as a span attribute and as an event.
+func (f *dialectSuite) unreadableOutputNeverShowsStored(t *testing.T) {
+	const strands = `[{"reasoningContent":{"reasoningText":{"text":"SECRET"}}},{"toolUse":{"toolUseId":"t1","name":"get_weather","input":{"city":"Paris"}}}]`
+	const loose = `[{"reasoning_content":"SECRET","finish_reason":"stop"}]`
+	for _, tc := range []struct{ name, event, attribute, value string }{
+		{"gen_ai.choice with reasoningContent and toolUse", "gen_ai.choice", "message", strands},
+		{"gen_ai.output.messages with reasoning_content", "gen_ai.output.messages", "gen_ai.output.messages", loose},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asEvent := f.reasoningOnlyAnswer(t, []harness.KeyValue{harness.Attribute("input.value", asked)},
+				[]any{eventAt(tc.event, 1, harness.Attribute(tc.attribute, tc.value))})
+			asAttribute := f.reasoningOnlyAnswer(t,
+				[]harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute("gen_ai.output.messages", tc.value)}, nil)
+			harness.Equal(t, "E-3 the same answer as a span attribute and as an event", asAttribute, asEvent)
+		})
+	}
+}
+
+// reasoningOnlyAnswer checks a turn whose output holds only the reasoning "SECRET" and returns its answer in Detail.
+func (f *dialectSuite) reasoningOnlyAnswer(t *testing.T, attrs []harness.KeyValue, events []any) string {
+	t.Helper()
+	r := f.recentTurn(t, attrs, events)
+	detail, chat := r.detail(t, false), r.chat(t)
+	answer := textOf(detail.Answer)
+	t.Logf("Detail answer %s %q, thinking %q; chat answer %s %q, thinking %q", detail.Answer.State, answer,
+		textOf(detail.Thinking), chat.Answer.State, chat.Answer.text(), chat.Thinking.text())
+	assertEmptyOrToolLine(t, "Detail", answer)
+	assertEmptyOrToolLine(t, "the chat", chat.Answer.text())
+	if answer == "" {
+		harness.Equal(t, "E-3 state of the empty answer in Detail", detail.Answer.State, "no_text")
+	}
+	harness.Equal(t, "E-3 thinking in Detail", textOf(detail.Thinking), secret)
+	harness.Equal(t, "E-3 thinking in the chat", chat.Thinking.text(), secret)
+	for _, judged := range r.judged(t).answers {
+		if strings.Contains(judged, secret) {
+			t.Errorf("E-3 the answer of the judge holds the reasoning: %q", judged)
+		}
+	}
+	return answer
+}
+
+// assertEmptyOrToolLine checks that an answer is empty or the line of the tool call, and never shows the reasoning.
+func assertEmptyOrToolLine(t *testing.T, where, answer string) {
+	t.Helper()
+	if answer != "" && !strings.HasPrefix(answer, "Tool call requested: get_weather") {
+		t.Errorf("E-3 the answer in %s must be empty or the tool-call line: %q", where, answer)
+	}
+	if strings.Contains(answer, secret) {
+		t.Errorf("E-3 the answer in %s shows the reasoning: %q", where, answer)
+	}
+}
+
+// eventWithNoMessagePasses is E-2 (readable): an output event that gives no message passes to the one before.
+func (f *dialectSuite) eventWithNoMessagePasses(t *testing.T) {
+	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
+		eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
+		eventAt("gen_ai.choice", 2, harness.Attribute("message", "[]")),
+	})
+	harness.Equal(t, "E-2 answer in Detail", textOf(r.detail(t, false).Answer), "OLD")
+	harness.Equal(t, "E-2 answer in the chat", r.chat(t).Answer.text(), "OLD")
+	harness.Equal(t, "E-2 answer of the judge", r.judged(t).answers, []string{"OLD"})
+}
+
+// thinkingOfEveryForm is Thinking (E-2 clarified, completed): indexed output messages of a span and an assistant event that
+// hold reasoning give that reasoning in Thinking.
+func (f *dialectSuite) thinkingOfEveryForm(t *testing.T) {
+	const thought = "Weigh the capitals."
+	const withText = `[{"type":"thinking","thinking":"` + thought + `"},{"type":"text","text":"A"}]`
+	const onlyThought = `[{"role":"assistant","parts":[{"type":"reasoning","content":"` + thought + `"}]}]`
+	for _, tc := range []struct {
+		name   string
+		attrs  []harness.KeyValue
+		events []any
+		answer string
+	}{
+		{"indexed gen_ai.completion", []harness.KeyValue{
+			harness.Attribute("gen_ai.completion.0.role", "assistant"), harness.Attribute("gen_ai.completion.0.content", withText),
+		}, nil, "A"},
+		{"indexed llm.output_messages", []harness.KeyValue{
+			harness.Attribute("llm.output_messages.0.message.role", "assistant"), harness.Attribute("llm.output_messages.0.message.content", withText),
+		}, nil, "A"},
+		{"gen_ai.assistant.message with only reasoning", nil, []any{eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", onlyThought))}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := f.recentTurn(t, append([]harness.KeyValue{harness.Attribute("input.value", asked)}, tc.attrs...), tc.events)
+			detail, chat := r.detail(t, false), r.chat(t)
+			harness.Equal(t, "Thinking in Detail", textOf(detail.Thinking), thought)
+			harness.Equal(t, "Thinking in the chat", chat.Thinking.text(), thought)
+			harness.Equal(t, "answer in Detail", textOf(detail.Answer), tc.answer)
+			harness.Equal(t, "answer in the chat", chat.Answer.text(), tc.answer)
+			for _, answer := range r.judged(t).answers {
+				harness.Equal(t, "answer of the judge", answer, tc.answer)
+			}
+		})
+	}
+}
+
+// indexedInputBeatsRawRequest: with the raw Responses request in input.value and llm.input_messages starting at 1,
+// the question is the text of the user message, never the system prompt, on every surface.
+func (f *dialectSuite) indexedInputBeatsRawRequest(t *testing.T) {
+	const question, system, session = "What is X?", "Be brief.", "responses-session"
+	r := f.recentTurn(t, []harness.KeyValue{
+		harness.Attribute("session.id", session), harness.Attribute("user.id", "reader"),
+		harness.Attribute("input.value", `{"model":"gpt-4o-mini","input":[{"role":"system","content":"`+system+`"},{"role":"user","content":"`+question+`"}]}`),
+		harness.Attribute("llm.input_messages.1.message.role", "system"), harness.Attribute("llm.input_messages.1.message.content", system),
+		harness.Attribute("llm.input_messages.2.message.role", "user"), harness.Attribute("llm.input_messages.2.message.content", question),
+		harness.Attribute("output.value", replied),
+	}, nil)
+	harness.Equal(t, "indexed input: question in Detail", textOf(r.detail(t, false).Prompt), question)
+	harness.Equal(t, "indexed input: question in the chat", r.chat(t).Question.text(), question)
+	harness.Equal(t, "indexed input: question in the questions list", r.listedQuestion(t), question)
+
+	// the "title" of the conversation reads is only the declared title, so the question of a conversation is read from the
+	// questions list above and from the queue
+	harness.ConversationRefOf(t, f.s, r.cred, r.tenant, session, 1)
+
+	field := harness.OK[struct {
+		ID string `json:"id"`
+	}](t, harness.API(t, f.s, r.cred, http.MethodPost, harness.ProjectsPath+"/"+r.tenant.ProjectID+"/score-configs",
+		map[string]any{"name": "reviewed", "valueType": "like"}))
+	queue := harness.CreateQueue(t, f.s, r.cred, r.tenant, "review", field.ID)
+	harness.AddToQueue(t, f.s, r.cred, r.tenant, queue, r.traceID)
+	queued := harness.OK[harness.Page[struct{ Question string }]](t,
+		harness.Get(t, f.s, r.cred, harness.QueuesRoute(r.tenant)+"/"+queue+"/conversations"))
+	harness.Equal(t, "indexed input: question of the queued conversation", harness.Only(t, queued.Items, "queued conversation").Question, question)
+
+	sent := r.judged(t)
+	harness.Equal(t, "indexed input: question of the judge", sent.questions, []string{question})
+}
+
+// TestTurnTextRules is the rules of the one turn-text reader, through the API.
 func TestTurnTextRules(t *testing.T) {
 	f := &dialectSuite{s: harness.StartServer(t, harness.PrivateModels())}
 	t.Run("E-1 the role of the key wins over the role in the value", f.roleOfKeyWins)
@@ -449,4 +631,9 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("E-5 a long tool result shows the same text in the chat and in Detail", f.longToolResultSameText)
 	t.Run("E-6 every cleaned tool text carries the cleaned mark", f.cleanedToolTexts)
 	t.Run("E-7 tool-call lines keep the stored arguments", f.toolCallLinesKeepArguments)
+	t.Run("E-1 a message with no role row has no speaker", f.missingRoleRowNeverSpeaks)
+	t.Run("E-3 an unreadable output event never shows its stored value", f.unreadableOutputNeverShowsStored)
+	t.Run("E-2 an event with no message passes to the one before", f.eventWithNoMessagePasses)
+	t.Run("E-2 thinking of indexed messages and of an assistant event", f.thinkingOfEveryForm)
+	t.Run("indexed input messages give the question, not the raw request", f.indexedInputBeatsRawRequest)
 }
