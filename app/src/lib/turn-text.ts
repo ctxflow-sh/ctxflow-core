@@ -142,9 +142,10 @@ export function truncatedNote(v: TextValue): string | null {
   if (v.state !== "truncated") return null;
   // With no text and no kept size, nothing of a stored value was cut.
   if (v.keptBytes === undefined && !v.text) return null;
-  const kept = formatBytes(v.keptBytes ?? utf8Bytes(v.text ?? ""));
-  const received = formatBytes(v.bytes ?? 0);
-  return kept === received ? null : `First ${kept} of ${received} kept.`;
+  const kept = v.keptBytes ?? utf8Bytes(v.text ?? "");
+  const received = v.bytes ?? 0;
+  if (kept === received) return null;
+  return `First ${formatBytes(kept)} of ${formatBytes(received)} kept.`;
 }
 
 /** How a question is named where only its text is shown. */
