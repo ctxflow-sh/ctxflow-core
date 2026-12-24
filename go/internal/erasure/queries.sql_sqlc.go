@@ -122,12 +122,13 @@ func (q *Queries) DeleteScoresOfUserConversations(ctx context.Context, arg Delet
 }
 
 const erasureStep = `-- name: ErasureStep :one
-SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflow_erasure_step($1::text, $2::integer)
+SELECT rows_done::bigint AS rows_done, complete::boolean AS complete FROM ctxflow_erasure_step($1::text, $2::integer, $3::text[])
 `
 
 type ErasureStepParams struct {
 	ID    string
 	Batch int32
+	Keys  []string
 }
 
 type ErasureStepRow struct {
@@ -137,7 +138,7 @@ type ErasureStepRow struct {
 
 // One bounded step of an erasure: complete once nothing is left.
 func (q *Queries) ErasureStep(ctx context.Context, arg ErasureStepParams) (ErasureStepRow, error) {
-	row := q.db.QueryRow(ctx, erasureStep, arg.ID, arg.Batch)
+	row := q.db.QueryRow(ctx, erasureStep, arg.ID, arg.Batch, arg.Keys)
 	var i ErasureStepRow
 	err := row.Scan(&i.RowsDone, &i.Complete)
 	return i, err
@@ -182,20 +183,21 @@ const foundTraces = `-- name: FoundTraces :many
 WITH given AS (
     SELECT s.environment_id, count(*) AS scores
     FROM score s
-    WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.source IN ('end_user', 'api') AND s.author_key = $1::text
+    WHERE s.tenant_id = $3 AND s.project_id = $4 AND s.source IN ('end_user', 'api') AND s.author_key = $1::text
     GROUP BY s.environment_id
 )
 SELECT e.id::text AS env_id, e.name::text AS environment,
-    ARRAY(SELECT t.trace_id FROM ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, $1::text) AS t(trace_id))::text[] AS trace_ids,
+    ARRAY(SELECT t.trace_id FROM ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, $1::text, $2::text[]) AS t(trace_id))::text[] AS trace_ids,
     coalesce(g.scores, 0)::int AS scores
 FROM environment e
 LEFT JOIN given g ON g.environment_id = e.id
-WHERE e.tenant_id = $2 AND e.project_id = $3 AND e.deleted_at IS NULL
+WHERE e.tenant_id = $3 AND e.project_id = $4 AND e.deleted_at IS NULL
 ORDER BY e.name
 `
 
 type FoundTracesParams struct {
 	UserRef   string
+	Keys      []string
 	TenantID  string
 	ProjectID string
 }
@@ -210,7 +212,12 @@ type FoundTracesRow struct {
 // What each live environment holds of the user: the traces found by the end-user lookup, and the scores the user gave
 // (source end_user or api with the user as author, current and replaced, on any trace). An environment with neither has a row too.
 func (q *Queries) FoundTraces(ctx context.Context, arg FoundTracesParams) ([]FoundTracesRow, error) {
-	rows, err := q.db.Query(ctx, foundTraces, arg.UserRef, arg.TenantID, arg.ProjectID)
+	rows, err := q.db.Query(ctx, foundTraces,
+		arg.UserRef,
+		arg.Keys,
+		arg.TenantID,
+		arg.ProjectID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -529,7 +536,7 @@ func (q *Queries) PendingOf(ctx context.Context, arg PendingOfParams) (PendingOf
 
 const requestErasure = `-- name: RequestErasure :many
 SELECT erasure_id::text AS erasure_id, environment_id::text AS environment_id
-FROM ctxflow_erasure_request($1::text, $2::text, $3::text, $4::text)
+FROM ctxflow_erasure_request($1::text, $2::text, $3::text, $4::text, $5::text[])
 `
 
 type RequestErasureParams struct {
@@ -537,6 +544,7 @@ type RequestErasureParams struct {
 	ProjectID   string
 	UserRef     string
 	RequestedBy string
+	Keys        []string
 }
 
 type RequestErasureRow struct {
@@ -551,6 +559,7 @@ func (q *Queries) RequestErasure(ctx context.Context, arg RequestErasureParams) 
 		arg.ProjectID,
 		arg.UserRef,
 		arg.RequestedBy,
+		arg.Keys,
 	)
 	if err != nil {
 		return nil, err

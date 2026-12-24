@@ -121,6 +121,7 @@ const (
 	SkipTextExpired  = "text_expired"
 	SkipTextNotKept  = "text_not_stored"
 	SkipTextCut      = "text_cut"
+	SkipNoText       = "no_text"
 	SkipNoContext    = "no_context"
 	SkipNoTurn       = "turn_not_found"
 	SkipUnderErasure = "erasure_pending"

@@ -14,15 +14,27 @@ type message struct {
 	text     []string
 	thinking []string
 	calls    bool
+	// redacted is true when the message holds reasoning that cannot be read.
+	redacted bool
+	// callLines is one line per tool call the message requests in a documented shape (see callLinesOf).
+	callLines []string
 	// unknown is true when a lenient read skipped something of it.
 	unknown bool
 }
 
-func (m message) fromPerson() bool { return (m.role == "user" || m.role == "human") && len(m.text) > 0 }
+func (m message) isPerson() bool { return m.role == "user" || m.role == "human" }
+
+func (m message) fromPerson() bool { return m.isPerson() && len(m.text) > 0 }
 
 func (m message) fromModel() bool {
 	return m.role == "assistant" || m.role == "model" || m.role == "ai"
 }
+
+// reasons is whether the message holds reasoning.
+func (m message) reasons() bool { return len(m.thinking) > 0 || m.redacted }
+
+// says is whether the message holds a text, reasoning or a tool call.
+func (m message) says() bool { return len(m.text) > 0 || m.calls || m.reasons() }
 
 var (
 	knownRoles = []string{"user", "human", "assistant", "model", "ai", "system", "developer", "tool", "function"}
@@ -47,7 +59,22 @@ func onlyKeys(o map[string]any, lists ...[]string) bool {
 	return true
 }
 
-func isCut(o map[string]any) bool { return o[cutKey] == true }
+func isCut(o map[string]any) bool {
+	_, cut := o[cutKey]
+	return cut
+}
+
+// startsCall is whether an object the value was cut in is seen to be a tool call, or to hold one: its type is that of a
+// tool part, it has the member of a call with no type, or its `tool_calls` list has begun.
+func startsCall(o map[string]any) bool {
+	if !isCut(o) {
+		return false
+	}
+	calls, _ := o["tool_calls"].([]any)
+	has := func(key string) bool { return o[key] != nil || o[cutKey] == key }
+	return len(calls) > 0 || o[cutKey] == "tool_calls" || slices.Contains(toolParts, partKind(o)) ||
+		has("toolUse") || slices.ContainsFunc(untypedCalls, has)
+}
 
 // readMessage is the message an object is; role is that of one that names none. ok is false when it is no message.
 func readMessage(o map[string]any, role string, strict bool) (m message, ok bool) {
@@ -70,6 +97,9 @@ func readMessage(o map[string]any, role string, strict bool) (m message, ok bool
 		if !m.addContent(o[key], strict) {
 			return message{}, false
 		}
+	}
+	if typeRole(o) == "" {
+		m.callLines = callLinesOf(o)
 	}
 	return m, true
 }
@@ -172,9 +202,10 @@ func partKind(part map[string]any) string {
 }
 
 // addPart adds one part by its kind; false when a strict read does not know it. A part cut before its end says nothing:
-// what it is may be in what is missing.
+// what it is may be in what is missing, except that a tool call it is seen to start was requested.
 func (m *message) addPart(part map[string]any, strict bool) bool {
 	if isCut(part) {
+		m.calls = m.calls || startsCall(part)
 		return true
 	}
 	kind := partKind(part)
@@ -188,7 +219,8 @@ func (m *message) addPart(part map[string]any, strict bool) bool {
 		return !strict || onlyKeys(part, thinkingPartKeys)
 	case kind == "refusal":
 		addString(&m.text, part, "refusal", "content")
-	case kind == "redacted_thinking": // Nothing to show.
+	case kind == "redacted_thinking":
+		m.redacted = true
 	case slices.Contains(toolParts, kind):
 		m.calls = true
 	case mediaParts[kind] != "":
@@ -208,6 +240,7 @@ func (m *message) addPart(part map[string]any, strict bool) bool {
 func (m *message) addUntypedPart(part map[string]any, strict bool) bool {
 	has := func(key string) bool { return part[key] != nil }
 	switch {
+	case !strict && m.addStrandsBlock(part):
 	case has("text"):
 		return m.addTextPart(part, strict)
 	case slices.ContainsFunc(untypedCalls, has):
@@ -218,6 +251,34 @@ func (m *message) addUntypedPart(part map[string]any, strict bool) bool {
 		m.unknown = true
 		return !strict
 	}
+	return true
+}
+
+// addReplyBlock adds a block that only a reply has: a tool call the value was cut in, or a Strands block of reasoning or
+// of a tool; false for any other part.
+func (m *message) addReplyBlock(part map[string]any) bool {
+	if startsCall(part) {
+		m.calls = true
+		return true
+	}
+	return partKind(part) == "" && m.addStrandsBlock(part)
+}
+
+// addStrandsBlock adds a Strands block that holds reasoning or a tool call; false for any other part.
+func (m *message) addStrandsBlock(part map[string]any) bool {
+	if len(part) != 1 {
+		return false
+	}
+	if content, ok := part["reasoningContent"].(map[string]any); ok {
+		text, _ := content["reasoningText"].(map[string]any)
+		addString(&m.thinking, text, "text")
+		m.redacted = true
+		return true
+	}
+	if part["toolUse"] == nil && part["toolResult"] == nil {
+		return false
+	}
+	m.calls = true
 	return true
 }
 

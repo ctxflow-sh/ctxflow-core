@@ -2,24 +2,23 @@ package analytics
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // ReadTurnText is the text of one turn; NOT_FOUND when the environment has no such turn. With original, the question,
 // the answer and the thinking are the stored values.
 func (s *Service) ReadTurnText(ctx context.Context, c tenant.Context, environmentID, turnRef string, original bool) (out TurnText, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		view, err := loadTurn(ctx, tx, env, turnRef)
+		view, err := requireTurn(ctx, tx, env, turnRef)
 		if err != nil {
 			return err
-		}
-		if view == nil {
-			return apierr.New(apierr.NotFound, "Turn not found")
 		}
 		text, ok, err := readTurnText(ctx, tx, env, *view, original)
 		if err != nil {
@@ -84,9 +83,12 @@ type turnFound struct {
 
 // rows is every row the turn can show.
 func (f turnFound) rows() []*textRow {
-	out := append([]*textRow{f.prompt.row, f.answer.row}, f.thinking...)
+	out := append(f.prompt.rows(), f.answer.rows()...)
+	out = append(out, f.thinking...)
 	for _, c := range f.calls {
-		out = append(out, c.in.row, c.out.row, c.errText.row)
+		out = append(out, c.in.rows()...)
+		out = append(out, c.out.rows()...)
+		out = append(out, c.errText.rows()...)
 		for _, it := range c.items {
 			out = append(out, it.f.row)
 		}
@@ -102,14 +104,6 @@ type turnSpans struct {
 	Turn    string   `json:"turn"`
 	TraceID string   `json:"trace_id"`
 	SpanIDs []string `json:"span_ids"`
-}
-
-// fallbackRead says which rows of the own spans of a turn are read.
-type fallbackRead struct {
-	// first reads the first start first (the input), else the last (the output).
-	first bool
-	// thinking reads only the rows that can hold reasoning.
-	thinking bool
 }
 
 // wantOf is a turn with at most maxTextCalls of its calls and the items they returned.
@@ -143,14 +137,14 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	}
 	f := all[0]
 	fetched := withinBudget(liveRows(f.rows()))
-	values, _, err := scope.values(ctx, tx, sortedIDs(fetched), nil, false)
+	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), nil, false)
 	if err != nil {
 		return TurnText{}, false, err
 	}
 	show := shownTexts{values: values, fetched: fetched, original: original}
 	out := TurnText{
 		StoreText: store, RetentionDays: days, Prompt: show.question(f.prompt), Answer: show.answer(f.answer),
-		Thinking: show.thinking(f.thinking), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,
+		Thinking: show.thinking(f.thinking, f.answer), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,
 	}
 	for i, c := range f.calls {
 		out.ToolCalls[i] = show.call(c)
@@ -160,7 +154,7 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 
 // call is the text of a tool call and of its items.
 func (s shownTexts) call(c callFound) ToolCallText {
-	out := ToolCallText{ToolCallID: c.id, Input: s.text(c.in), Output: s.text(c.out), Error: s.text(c.errText), Items: make([]ItemText, len(c.items))}
+	out := ToolCallText{ToolCallID: c.id, Input: s.tool(c.in), Output: s.tool(c.out), Error: s.text(c.errText), Items: make([]ItemText, len(c.items))}
 	for i, it := range c.items {
 		out.Items[i] = ItemText{Rank: it.rank, Content: s.text(it.f)}
 	}
@@ -176,7 +170,7 @@ type callFound struct {
 
 // foundCalls is the texts of the calls shown and of their items.
 func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []callFound {
-	callTexts := bySpanKey(rows.callRows)
+	callTexts := bySpan(rows.callRows)
 	perCall := map[string][]itemFound{}
 	for _, it := range shown {
 		perCall[it.callID] = append(perCall[it.callID], itemFound{rank: it.rank, f: rows.item(it)})
@@ -184,9 +178,9 @@ func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []call
 	out := make([]callFound, len(calls))
 	for i, c := range calls {
 		t := callTexts[c.SpanID]
-		out[i] = callFound{
-			id: c.SpanID, in: found{row: pickText(t, inputKeys)}, out: found{row: pickText(t, outputKeys)},
-			errText: found{row: pickText(t, []string{ingest.StatusMessageKey})}, items: perCall[c.SpanID],
+		out[i] = callFound{id: c.SpanID, in: pickRole(t, semconv.TextInput), out: pickRole(t, semconv.TextOutput), items: perCall[c.SpanID]}
+		if t != nil {
+			out[i].errText = found{row: pickText(t.keyed, []string{ingest.StatusMessageKey})}
 		}
 	}
 	return out
@@ -203,15 +197,6 @@ func liveRows(rows []*textRow) []*textRow {
 	return live
 }
 
-func sortedIDs(set map[int64]bool) []int64 {
-	ids := make([]int64, 0, len(set))
-	for id := range set {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	return ids
-}
-
 type itemFound struct {
 	rank int
 	f    found
@@ -226,8 +211,8 @@ func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWa
 	out := make([]turnFound, len(wants))
 	for i, w := range wants {
 		out[i].calls, out[i].items = foundCalls(w.calls, w.shown, rows[i]), foundContext(w.context.items, rows[i])
-		root := bySpanKey(rows[i].root)[w.view.SpanID]
-		out[i].prompt.row, out[i].answer.row = pickText(root, inputKeys), pickText(root, outputKeys)
+		root := bySpan(rows[i].root)[w.view.SpanID]
+		out[i].prompt, out[i].answer = pickRole(root, semconv.TextInput), pickRole(root, semconv.TextOutput)
 	}
 	return out, s.fillFromOwnSpans(ctx, tx, wants, out)
 }
@@ -238,34 +223,34 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 	var firsts, lasts, all []turnSpans
 	for i, w := range wants {
 		spans := ownSpansOf(w)
-		if len(spans.SpanIDs) > 0 && out[i].prompt.row == nil {
+		if len(spans.SpanIDs) > 0 && out[i].prompt.empty() {
 			firsts = append(firsts, spans)
 		}
-		if len(spans.SpanIDs) > 0 && out[i].answer.row == nil {
+		if len(spans.SpanIDs) > 0 && out[i].answer.empty() {
 			lasts = append(lasts, spans)
 		}
 		spans.SpanIDs = append([]string{w.view.SpanID}, spans.SpanIDs...)
 		all = append(all, spans)
 	}
-	prompts, err := s.fallback(ctx, tx, firsts, inputKeys, fallbackRead{first: true})
+	prompts, err := s.fallback(ctx, tx, firsts, semconv.TextInput, true)
 	if err != nil {
 		return err
 	}
-	answers, err := s.fallback(ctx, tx, lasts, outputKeys, fallbackRead{})
+	answers, err := s.fallback(ctx, tx, lasts, semconv.TextOutput, false)
 	if err != nil {
 		return err
 	}
-	thinkingKeys := append(slices.Clone(outputKeys), reasoningKey)
-	thinking, err := s.fallback(ctx, tx, all, thinkingKeys, fallbackRead{first: true, thinking: true})
+	thinkingKeys := append(slices.Clone(semconv.TextKeys(semconv.TextOutput)), reasoningKey)
+	thinking, err := s.thinkingRows(ctx, tx, all, thinkingKeys)
 	if err != nil {
 		return err
 	}
 	for i, w := range wants {
 		if r := prompts[w.view.Ref]; len(r) > 0 {
-			out[i].prompt.row = ownPick(r, inputKeys)
+			out[i].prompt = ownRole(r, semconv.TextInput)
 		}
 		if r := answers[w.view.Ref]; len(r) > 0 {
-			out[i].answer.row = ownPick(r, outputKeys)
+			out[i].answer = ownRole(r, semconv.TextOutput)
 		}
 		out[i].thinking = latestRows(thinking[w.view.Ref])
 	}
@@ -281,8 +266,8 @@ func ownSpansOf(w turnWant) turnSpans {
 	return turnSpans{Turn: w.view.Ref, TraceID: w.view.TraceID, SpanIDs: ownLlmSpans(w.view.Trace, w.view.SpanID, calls)}
 }
 
-// ownPick is the text of a role among the rows of the own spans: that of the span of the first row.
-func ownPick(rows []textRow, keys []string) *textRow {
+// ownRole is the text of a role among the rows of the own spans: that of the span of the first row.
+func ownRole(rows []textRow, role semconv.TextRole) found {
 	span := rows[0].SpanID
 	var mine []textRow
 	for _, r := range rows {
@@ -290,16 +275,16 @@ func ownPick(rows []textRow, keys []string) *textRow {
 			mine = append(mine, r)
 		}
 	}
-	return pickText(bySpanKey(mine)[span], keys)
+	return pickRole(bySpan(mine)[span], role)
 }
 
 // latestRows keeps the latest copy of each (span, key), in the order each first appears.
 func latestRows(rows []textRow) []*textRow {
-	latest := bySpanKey(rows)
+	latest := bySpan(rows)
 	seen := map[*textRow]bool{}
 	var out []*textRow
 	for _, r := range rows {
-		if l := latest[r.SpanID][r.Key]; !seen[l] {
+		if l := latest[r.SpanID].keyed[semconv.NormalizeKey(r.Key)]; l != nil && !seen[l] {
 			seen[l] = true
 			out = append(out, l)
 		}
@@ -320,8 +305,9 @@ func (s textScope) readRows(ctx context.Context, tx db.TenantTx, wants []turnWan
 		}
 		shown = append(shown, w.pairs()...)
 	}
-	keys := append(append([]string{ingest.OmittedTextKey, ingest.StatusMessageKey}, inputKeys...), outputKeys...)
-	bySpan, err := s.rowsBySpan(ctx, tx, traceIDs, spanIDs, keys)
+	keys, patterns, eventKeys := roleKeys(semconv.TextInput, semconv.TextOutput)
+	keys = append([]string{ingest.OmittedTextKey, ingest.StatusMessageKey}, keys...)
+	stored, err := s.rowsBySpan(ctx, tx, traceIDs, spanIDs, keys, patterns, eventKeys)
 	if err != nil {
 		return nil, err
 	}
@@ -330,7 +316,7 @@ func (s textScope) readRows(ctx context.Context, tx db.TenantTx, wants []turnWan
 		return nil, err
 	}
 	perSpan := map[string][]textRow{}
-	for _, r := range bySpan {
+	for _, r := range stored {
 		perSpan[r.TraceID+"-"+r.SpanID] = append(perSpan[r.TraceID+"-"+r.SpanID], r)
 	}
 	out := make([]turnTextRows, len(wants))
@@ -351,27 +337,15 @@ func (s textScope) readItemRows(ctx context.Context, tx db.TenantTx, traceIDs []
 		return out, nil
 	}
 	seqs, pairs := itemKeyPairs(shown)
-	rows, err := s.rowsByPair(ctx, tx, traceIDs, uniqueSeqs(seqs), pairs, limit+1)
+	rows, err := s.rowsByPair(ctx, tx, traceIDs, seqs, pairs, limit+1)
 	if err != nil {
 		return out, err
 	}
-	markers, err := s.markers(ctx, tx, traceIDs, uniqueSeqs(seqs), ingest.OmittedTextKey)
+	markers, err := s.markers(ctx, tx, traceIDs, seqs, ingest.OmittedTextKey)
 	if err != nil {
 		return out, err
 	}
 	out.cut = len(rows) > limit
 	out.bySeq = bySeqKey(slices.Concat(rows[:min(len(rows), limit)], markers))
 	return out, nil
-}
-
-func uniqueSeqs(in []int64) []int64 {
-	seen := map[int64]bool{}
-	var out []int64
-	for _, s := range in {
-		if !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	return out
 }

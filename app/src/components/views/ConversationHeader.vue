@@ -17,7 +17,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { formatDateTime, formatSeconds } from "@/lib/format";
+import { agentLabel, formatDateTime, formatSeconds } from "@/lib/format";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import type {
@@ -103,9 +103,7 @@ const duration = computed(() =>
         <span v-else class="italic" data-testid="conversation-user-missing"
           >No user</span
         >
-        <template v-if="agent">
-          · {{ agent.name ?? agent.serviceName }}</template
-        >
+        · {{ agentLabel(agent) }}
         <template v-if="startedAt"> · {{ formatDateTime(startedAt) }}</template>
         <template v-if="duration"> · {{ duration }}</template>
         · {{ turnCount }} {{ turnCount === 1 ? "turn" : "turns" }}
