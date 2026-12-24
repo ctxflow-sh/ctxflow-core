@@ -53,8 +53,9 @@ type turnDay struct {
 type turnMetrics struct {
 	Window metricWindow `json:"window"`
 	Total  struct {
-		Turns   int                     `json:"turns"`
-		Latency figureOf[metricLatency] `json:"latency"`
+		Turns          int                     `json:"turns"`
+		StartedOutside int                     `json:"startedOutside"`
+		Latency        figureOf[metricLatency] `json:"latency"`
 	} `json:"total"`
 	Days []turnDay `json:"days"`
 }
@@ -78,9 +79,10 @@ type modelLoad struct {
 type callMetrics struct {
 	Window metricWindow `json:"window"`
 	Total  struct {
-		Calls   figureOf[int]           `json:"calls"`
-		Latency figureOf[metricLatency] `json:"latency"`
-		Tokens  figureOf[metricTokens]  `json:"tokens"`
+		Calls          figureOf[int]           `json:"calls"`
+		StartedOutside int                     `json:"startedOutside"`
+		Latency        figureOf[metricLatency] `json:"latency"`
+		Tokens         figureOf[metricTokens]  `json:"tokens"`
 	} `json:"total"`
 	Days       []callDay   `json:"days"`
 	Models     []modelLoad `json:"models"`
@@ -180,12 +182,28 @@ func (m metricsSuite) calls(t *testing.T, a dataAccount, window string) callMetr
 	return got
 }
 
-func (m metricsSuite) healthTurns(t *testing.T, a dataAccount, window string) int {
+// healthSeries is the part of the environment health that the series of turns must agree with.
+type healthSeries struct {
+	Turns      int `json:"turns"`
+	TurnsByDay []struct {
+		Day   string `json:"day"`
+		Turns int    `json:"turns"`
+	} `json:"turnsByDay"`
+}
+
+// on is the turns that health gives for the day.
+func (h healthSeries) on(day string) int {
+	for _, d := range h.TurnsByDay {
+		if d.Day == day {
+			return d.Turns
+		}
+	}
+	return 0
+}
+
+func (m metricsSuite) health(t *testing.T, a dataAccount, window string) healthSeries {
 	t.Helper()
-	body := harness.OK[struct {
-		Turns int `json:"turns"`
-	}](t, harness.Get(t, m.s, a.cred, a.tenant.API()+"/health?"+window))
-	return body.Turns
+	return harness.OK[healthSeries](t, harness.Get(t, m.s, a.cred, a.tenant.API()+"/health?"+window))
 }
 
 // spanAt is the span of the trace that runs from `from` to `to` ms after the start of the day.
@@ -260,7 +278,7 @@ func knownTurns() []harness.OTLPSpan {
 	}
 }
 
-// knownCalls are seventeen counted model calls (plus a wrapper and an embedding that are not counted).
+// knownCalls are sixteen counted model calls (plus two wrappers and an embedding that are not counted).
 func knownCalls() []harness.OTLPSpan {
 	const h = 3600000
 	gpt := func(in, out int) []harness.KeyValue { return modelAttrs("chat", "openai", "gpt-a", usage(in, out)...) }
@@ -289,7 +307,7 @@ func knownCalls() []harness.OTLPSpan {
 		// A wrapper whose child reports no tokens: it is counted, and so is the child.
 		spanAt(5, 7, 1, metricDay2, "chat", 10*h, 10*h+700, claude(usage(70, 7)...)...),
 		spanAt(5, 8, 7, metricDay2, "chat", 10*h, 10*h+650, claude()...),
-		// Only a grandchild reports tokens: no direct child does, so both model spans count.
+		// A plain span between two model calls, the outer one still open: only the inner one (900 ms, 6/6) counts.
 		spanAt(5, 9, 1, metricDay2, "chat", 10*h, 10*h+800, claude(usage(5, 5)...)...),
 		spanAt(5, 10, 9, metricDay2, "chain", 10*h, 10*h+800),
 		spanAt(5, 11, 10, metricDay2, "chat", 10*h, 10*h+900, claude(usage(6, 6)...)...),
@@ -321,7 +339,8 @@ func (m metricsSuite) turnFigures(t *testing.T, a dataAccount, today string) {
 	got := m.turns(t, a, harness.Window)
 	assertFullWindow(t, got.Window)
 	harness.Equal(t, "total turns", got.Total.Turns, 9)
-	harness.Equal(t, "health turns are the same", m.healthTurns(t, a, harness.Window), 9)
+	harness.Equal(t, "health turns are the same", m.health(t, a, harness.Window).Turns, 9)
+	harness.Equal(t, "turns started outside", got.Total.StartedOutside, 0)
 	// Six measured: 1, 2, 3, 4, 7 and 10 s. The percentiles are over all of them, not over the daily ones.
 	assertFigure(t, "turn latency", got.Total.Latency, "partial", 6, 9)
 	assertSame(t, "total latency", got.Total.Latency.Value, latencyOf(6, 9, 1000, 4500, 10000, 9250, 9850))
@@ -336,14 +355,15 @@ func (m metricsSuite) callTotals(t *testing.T, a dataAccount, today string) {
 	got := m.calls(t, a, harness.Window)
 	assertFullWindow(t, got.Window)
 	assertFigure(t, "calls", got.Total.Calls, "available")
-	assertSame(t, "calls", got.Total.Calls.Value, 17)
-	assertFigure(t, "call latency", got.Total.Latency, "partial", 14, 17)
-	assertSame(t, "total latency", got.Total.Latency.Value, latencyOf(14, 17, 100, 625, 2000, 1350, 1870))
-	assertFigure(t, "tokens", got.Total.Tokens, "partial", 14, 17)
-	assertSame(t, "total tokens", got.Total.Tokens.Value, tokensOf(14, 17, 430, 76))
+	assertSame(t, "calls", got.Total.Calls.Value, 16)
+	harness.Equal(t, "calls started outside", got.Total.StartedOutside, 0)
+	assertFigure(t, "call latency", got.Total.Latency, "partial", 13, 16)
+	assertSame(t, "total latency", got.Total.Latency.Value, latencyOf(13, 16, 100, 611.538, 2000, 1400, 1880))
+	assertFigure(t, "tokens", got.Total.Tokens, "partial", 13, 16)
+	assertSame(t, "total tokens", got.Total.Tokens.Value, tokensOf(13, 16, 425, 71))
 	assertSame(t, "days", got.Days, []callDay{
 		{Day: metricDay1, Calls: 6, Latency: latencyOf(6, 6, 100, 266.667, 400, 387.5, 397.5), Tokens: tokensOf(6, 6, 124, 36)},
-		{Day: metricDay2, Calls: 10, Latency: latencyOf(8, 10, 500, 893.75, 2000, 1650, 1930), Tokens: tokensOf(8, 10, 306, 40)},
+		{Day: metricDay2, Calls: 9, Latency: latencyOf(7, 9, 500, 907.143, 2000, 1700, 1940), Tokens: tokensOf(7, 9, 301, 35)},
 		{Day: today, Calls: 1},
 	})
 	harness.Equal(t, "moreModels", got.MoreModels, 0)
@@ -387,21 +407,83 @@ func (m metricsSuite) modelRows(t *testing.T, a dataAccount, today string) {
 		latency, tokens := latencyOf(1, 1, ms, ms, ms, ms, ms), tokensOf(1, 1, in, out)
 		return row(provider, model, 1, latency, tokens, callDay{Day: day, Calls: 1, Latency: latency, Tokens: tokens})
 	}
-	claude, claudeTokens := latencyOf(4, 4, 650, 762.5, 900, 885, 897), tokensOf(3, 4, 81, 18)
+	claude, claudeTokens := latencyOf(3, 3, 650, 750, 900, 880, 896), tokensOf(2, 3, 76, 13)
 	azure := latencyOf(1, 1, 500, 500, 500, 500, 500)
 	azureTokens := &metricTokens{Measured: 1, Of: 1, In: new(7)}
 	for _, want := range []modelLoad{
 		row("openai", "gpt-a", 9, latencyOf(7, 9, 100, 657.143, 2000, 1700, 1940), tokensOf(8, 9, 318, 32),
 			callDay{Day: metricDay1, Calls: 4, Latency: latencyOf(4, 4, 100, 250, 400, 385, 397), Tokens: tokensOf(4, 4, 100, 10)},
 			callDay{Day: metricDay2, Calls: 5, Latency: latencyOf(3, 5, 600, 1200, 2000, 1900, 1980), Tokens: tokensOf(4, 5, 218, 22)}),
-		row("anthropic", "claude-x", 4, claude, claudeTokens,
-			callDay{Day: metricDay2, Calls: 4, Latency: claude, Tokens: claudeTokens}),
+		row("anthropic", "claude-x", 3, claude, claudeTokens,
+			callDay{Day: metricDay2, Calls: 3, Latency: claude, Tokens: claudeTokens}),
 		row("azure", "gpt-a", 1, azure, azureTokens, callDay{Day: metricDay2, Calls: 1, Latency: azure, Tokens: azureTokens}),
 		one("openai", "-", metricDay1, 250, 11, 12),
 		one("-", "local", metricDay1, 350, 13, 14),
 		row("openai", "lost", 1, nil, nil, callDay{Day: today, Calls: 1}),
 	} {
 		assertSame(t, modelName(want), rows[modelName(want)], want)
+	}
+}
+
+// wrappedCase is one turn, the trace with its label, whose model calls wrap each other in one way, and its tokens.
+type wrappedCase struct {
+	name    string
+	spans   []harness.OTLPSpan
+	in, out int
+}
+
+// wrappedCases are seven counted calls of 400, 300, 100, 500, 1000, 600 and 700 ms.
+func wrappedCases() []wrappedCase {
+	at := func(trace, span, parent, from, to int, attrs ...harness.KeyValue) harness.OTLPSpan {
+		return spanAt(trace, span, parent, metricDay1, "work", from, to, attrs...)
+	}
+	llm := func(in, out int) []harness.KeyValue { return modelAttrs("chat", "openai", "gpt-a", usage(in, out)...) }
+	turn := func(trace int) harness.OTLPSpan { return agentTurnAt(trace, metricDay1, 0, 2000) }
+	return []wrappedCase{
+		{"a plain span between, the outer call open: one call", []harness.OTLPSpan{
+			turn(1), at(1, 2, 1, 0, 1000, llm(100, 10)...), at(1, 3, 2, 100, 900), at(1, 4, 3, 200, 600, llm(1, 2)...),
+		}, 1, 2},
+		{"an outer call with no end is open: one call", []harness.OTLPSpan{
+			turn(2), without(at(2, 2, 1, 0, 1000, llm(200, 20)...), endField), at(2, 3, 2, 100, 900),
+			at(2, 4, 3, 200, 500, llm(3, 4)...),
+		}, 3, 4},
+		{"the outer call ended before the inner one starts: two", []harness.OTLPSpan{
+			turn(3), at(3, 2, 1, 0, 100, llm(10, 1)...), at(3, 3, 2, 50, 500), at(3, 4, 3, 200, 700, llm(20, 2)...),
+		}, 30, 3},
+		{"a tool between: two", []harness.OTLPSpan{
+			turn(4), at(4, 2, 1, 0, 1000, llm(30, 5)...),
+			at(4, 3, 2, 100, 900, harness.Attribute("gen_ai.operation.name", "execute_tool"),
+				harness.Attribute("gen_ai.tool.name", "lookup")),
+			at(4, 4, 3, 200, 800, llm(40, 6)...),
+		}, 70, 11},
+		{"a direct child needs no time condition: one call", []harness.OTLPSpan{
+			turn(5), at(5, 2, 1, 0, 100, llm(500, 50)...), at(5, 3, 2, 200, 900, llm(5, 6)...),
+		}, 5, 6},
+	}
+}
+
+// wrappedCalls reads the wrapped cases in the model calls and, turn by turn, in the turn view.
+func (m metricsSuite) wrappedCalls(t *testing.T) {
+	cases := wrappedCases()
+	var spans []harness.OTLPSpan
+	for _, c := range cases {
+		spans = append(spans, c.spans...)
+	}
+	a := m.account(t, "metrics-wrapped", spans)
+	got := m.calls(t, a, harness.Window)
+	latency, tokens := latencyOf(7, 7, 100, 514.286, 1000, 910, 982), tokensOf(7, 7, 109, 26)
+	assertSame(t, "calls", got.Total.Calls.Value, 7)
+	assertSame(t, "latency", got.Total.Latency.Value, latency)
+	assertSame(t, "tokens", got.Total.Tokens.Value, tokens)
+	day := []callDay{{Day: metricDay1, Calls: 7, Latency: latency, Tokens: tokens}}
+	assertSame(t, "days", got.Days, day)
+	assertSame(t, "models", got.Models, []modelLoad{
+		{Provider: new("openai"), Model: new("gpt-a"), Calls: 7, Latency: latency, Tokens: tokens, Days: day},
+	})
+	for i, c := range cases {
+		view := harness.TraceTurns[harness.TurnDetail](t, m.s, a.cred, a.tenant, harness.TraceOf(i+1))
+		turn := harness.Only(t, view, c.name)
+		assertSame(t, c.name+": turn view tokens", []*int{turn.TokensIn, turn.TokensOut}, []int{c.in, c.out})
 	}
 }
 
@@ -482,13 +564,14 @@ func TestMetricsFigures(t *testing.T) {
 	t.Run("model calls: totals and days of known calls", func(t *testing.T) { m.callTotals(t, a, today) })
 	t.Run("model calls: a row per provider and model", func(t *testing.T) { m.modelRows(t, a, today) })
 	t.Run("a signal that no unit carries is not measured, never zero", m.nothingMeasured)
+	t.Run("a wrapped call is counted once, as in the turn view", m.wrappedCalls)
 	t.Run("no model call in the range", m.noModelCall)
 	t.Run("models past the 50", m.manyModels)
 	t.Run("a trace with no agent lasts over all its spans", m.wholeTrace)
 }
 
-// seriesData is nine turns and five model calls received now whose starts fall before, inside and after the range of
-// yesterday to tomorrow, the turns with and without an agent, plus a trace with no activity, which is no turn.
+// seriesData is nine turns and five model calls received now whose starts fall before, inside and after the days of
+// the range, yesterday to tomorrow, the turns with and without an agent, plus a trace with no activity, which is no turn.
 func seriesData(today time.Time) [][]harness.OTLPSpan {
 	day := func(offset int) string { return today.AddDate(0, 0, offset).Format(time.DateOnly) }
 	noAgent := func(trace, offset int) []harness.OTLPSpan {
@@ -523,29 +606,43 @@ func seriesData(today time.Time) [][]harness.OTLPSpan {
 	}
 }
 
-func (m metricsSuite) seriesAddsUp(t *testing.T, a dataAccount, window string, total int, days []turnDay) {
+// seriesAddsUp fails unless the days and the units that started outside add up to the total, and each day has the
+// turns that health gives for it.
+func (m metricsSuite) seriesAddsUp(t *testing.T, a dataAccount, window string, total, outside int, days []turnDay) {
 	t.Helper()
 	got := m.turns(t, a, window)
-	harness.Equal(t, "health turns", m.healthTurns(t, a, window), total)
+	health := m.health(t, a, window)
+	harness.Equal(t, "health turns", health.Turns, total)
 	harness.Equal(t, "total turns", got.Total.Turns, total)
 	sum := 0
 	for i := range got.Days {
 		sum += got.Days[i].Turns
 		got.Days[i].Latency = nil
 	}
-	harness.Equal(t, "turns of the days", sum, total)
+	harness.Equal(t, "turns started outside", got.Total.StartedOutside, outside)
+	harness.Equal(t, "turns of the days and outside", sum+got.Total.StartedOutside, total)
+	for _, d := range days {
+		harness.Equal(t, "health turns of "+d.Day, health.on(d.Day), d.Turns)
+	}
 	assertSame(t, "days", got.Days, days)
 }
 
-// callSeriesAddsUp fails unless the days of the total and of the one model hold the calls, and add up to the total.
-func (m metricsSuite) callSeriesAddsUp(t *testing.T, a dataAccount, window string, total int, days []callDay) {
+// callSeriesAddsUp fails unless the days of the total and of the one model hold the calls and add up, with the ones
+// that started outside, to the total. The calls that no day lists stay in the latency and the tokens.
+func (m metricsSuite) callSeriesAddsUp(t *testing.T, a dataAccount, window string, total, outside int, days []callDay) {
 	t.Helper()
 	got := m.calls(t, a, window)
 	assertSame(t, "calls", got.Total.Calls.Value, total)
-	assertCallDays(t, "days", got.Days, total, days)
+	harness.Equal(t, "calls started outside", got.Total.StartedOutside, outside)
+	latency, tokens := latencyOf(total, total, 500, 500, 500, 500, 500), tokensOf(total, total, total, total)
+	assertSame(t, "latency", got.Total.Latency.Value, latency)
+	assertSame(t, "tokens", got.Total.Tokens.Value, tokens)
+	assertCallDays(t, "days", got.Days, total-outside, days)
 	row := harness.Only(t, got.Models, "models")
 	harness.Equal(t, "calls of the model", row.Calls, total)
-	assertCallDays(t, "days of the model", row.Days, total, days)
+	assertSame(t, "latency of the model", row.Latency, latency)
+	assertSame(t, "tokens of the model", row.Tokens, tokens)
+	assertCallDays(t, "days of the model", row.Days, total-outside, days)
 }
 
 // assertCallDays compares the days and their calls, without latency and tokens, and the sum of the calls.
@@ -576,21 +673,25 @@ func (r seriesSuite) window() string {
 	return "from=" + r.day(-1) + "T00:00:00Z&to=" + r.day(2) + "T00:00:00Z"
 }
 
-// edgeDays reads the turns and the model calls over the same range: units that start outside it count on its edge days.
-func (r seriesSuite) edgeDays(t *testing.T) {
+// daysAndOutside reads the turns and the model calls over the same range: units that start on a day it does not touch
+// are on no day, and stay in the totals.
+func (r seriesSuite) daysAndOutside(t *testing.T) {
 	var turns []turnDay
 	var calls []callDay
 	// Yesterday, today and tomorrow.
-	for i, want := range []struct{ turns, calls int }{{4, 2}, {3, 1}, {2, 2}} {
+	for i, want := range []struct{ turns, calls int }{{1, 1}, {3, 1}, {1, 1}} {
 		turns = append(turns, turnDay{Day: r.day(i - 1), Turns: want.turns})
 		calls = append(calls, callDay{Day: r.day(i - 1), Calls: want.calls})
 	}
-	r.seriesAddsUp(t, r.a, r.window(), 9, turns)
-	r.callSeriesAddsUp(t, r.a, r.window(), 5, calls)
+	r.seriesAddsUp(t, r.a, r.window(), 9, 4, turns)
+	// Six agent turns of 1 s and three traces of 2 s, whether a day lists them or not.
+	assertSame(t, "turn latency", r.turns(t, r.a, r.window()).Total.Latency.Value,
+		latencyOf(9, 9, 1000, 1333.333, 2000, 2000, 2000))
+	r.callSeriesAddsUp(t, r.a, r.window(), 5, 2, calls)
 }
 
 func (r seriesSuite) emptyRange(t *testing.T) {
-	r.seriesAddsUp(t, r.a, "from="+r.day(-20)+"T00:00:00Z&to="+r.day(-15)+"T00:00:00Z", 0, []turnDay{})
+	r.seriesAddsUp(t, r.a, "from="+r.day(-20)+"T00:00:00Z&to="+r.day(-15)+"T00:00:00Z", 0, 0, []turnDay{})
 }
 
 func TestMetricsTurnSeries(t *testing.T) {
@@ -598,6 +699,6 @@ func TestMetricsTurnSeries(t *testing.T) {
 	m := metricsSuite{s: harness.StartServer(t)}
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	r := seriesSuite{metricsSuite: m, a: m.account(t, "metrics-series", seriesData(today)...), today: today}
-	t.Run("the days of turns and model calls add up to their totals, with the turns of health", r.edgeDays)
+	t.Run("days and units started outside add up to the totals, each day with the turns of health", r.daysAndOutside)
 	t.Run("a range in which nothing was received has no turn and no day", r.emptyRange)
 }
