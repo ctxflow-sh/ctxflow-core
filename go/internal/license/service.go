@@ -681,13 +681,13 @@ func instanceOrigin(baseURL string) (string, bool) {
 	return "https://" + u.Host, true
 }
 
-// orgBuyURL is the quick purchase page of the hub for one organization of an instance. It is empty when
-// the instance has no id or its public URL is not an https URL.
-func orgBuyURL(hubBase, instanceID, orgID, instanceBaseURL string) string {
-	origin, ok := instanceOrigin(instanceBaseURL)
-	if instanceID == "" || orgID == "" || !ok {
-		return ""
+// instanceQuery is what a purchase link says about an instance: its id and, when its public URL is https
+// (reported by the second result), that origin as instance_url.
+func instanceQuery(instanceID, instanceBaseURL string) (url.Values, bool) {
+	q := url.Values{"instance_id": {instanceID}}
+	origin, https := instanceOrigin(instanceBaseURL)
+	if https {
+		q.Set("instance_url", origin)
 	}
-	q := url.Values{"instance_id": {instanceID}, "org_id": {orgID}, "instance_url": {origin}}
-	return hubBase + "/buy/org?" + q.Encode()
+	return q, https
 }

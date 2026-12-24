@@ -38,7 +38,7 @@ type StatusBody struct {
 	// KeyFromEnv is true when CTXFLOW_LICENSE_KEY is set: the key comes from the environment (the value is never sent).
 	KeyFromEnv bool `json:"keyFromEnv"`
 	// PurchaseURL and AccountURL are the pages of the hub for an instance admin.
-	PurchaseURL *string `json:"purchaseUrl" nullable:"true" doc:"Purchase form of the ctxflow hub, where an instance admin buys a license. It carries no query values."`
+	PurchaseURL *string `json:"purchaseUrl" nullable:"true" doc:"Purchase form of the ctxflow hub, where an instance admin buys a license. It carries the instance id and, when the public URL of the instance (CTXFLOW_BASE_URL) is https, that address."`
 	AccountURL  *string `json:"accountUrl" nullable:"true" doc:"Account page of the ctxflow hub, where the buyer manages licenses."`
 }
 
@@ -64,7 +64,7 @@ func statusBodyOf(s Status, svc *Service) StatusBody {
 	return StatusBody{
 		State: string(s.State), InstanceID: s.InstanceID, Plan: s.Plan, Features: s.Features, Exp: s.Exp, SubEnd: s.SubEnd,
 		SubEndWarning: s.SubEndWarning, LastRenewedAt: s.LastRenewedAt, ClockSkewSeconds: s.ClockSkewSeconds,
-		ClockSkewWarning: s.ClockSkewWarning, KeyFromEnv: s.KeyFromEnvironment, PurchaseURL: svc.BuyURL(), AccountURL: svc.AccountURL(),
+		ClockSkewWarning: s.ClockSkewWarning, KeyFromEnv: s.KeyFromEnvironment, PurchaseURL: svc.BuyURL(s.InstanceID), AccountURL: svc.AccountURL(),
 	}
 }
 

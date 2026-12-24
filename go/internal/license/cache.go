@@ -95,9 +95,11 @@ func (s *Service) LicenseStatus(ctx context.Context) (Status, error) {
 	return c.status, err
 }
 
-// BuyURL is the purchase form of the hub (no query values).
-func (s *Service) BuyURL() *string {
-	link := withoutUserinfo(s.cfg.hub()) + "/buy"
+// BuyURL is the purchase form of the hub for this instance. It carries the instance id and, when the public
+// URL of the instance (CTXFLOW_BASE_URL) is https, its origin as instance_url.
+func (s *Service) BuyURL(instanceID string) *string {
+	q, _ := instanceQuery(instanceID, s.cfg.BaseURL)
+	link := withoutUserinfo(s.cfg.hub()) + "/buy?" + q.Encode()
 	return &link
 }
 
@@ -110,9 +112,11 @@ func (s *Service) AccountURL() *string {
 // OrgBuyURL is the quick purchase page for one organization. It is nil when the public URL of the instance
 // (CTXFLOW_BASE_URL) is not https: the hub accepts only an https URL there.
 func (s *Service) OrgBuyURL(instanceID, orgID string) *string {
-	link := orgBuyURL(withoutUserinfo(s.cfg.hub()), instanceID, orgID, s.cfg.BaseURL)
-	if link == "" {
+	q, https := instanceQuery(instanceID, s.cfg.BaseURL)
+	if !https {
 		return nil
 	}
+	q.Set("org_id", orgID)
+	link := withoutUserinfo(s.cfg.hub()) + "/buy/org?" + q.Encode()
 	return &link
 }

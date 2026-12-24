@@ -14278,7 +14278,7 @@
             ]
           },
           "purchaseUrl": {
-            "description": "Purchase form of the ctxflow hub, where an instance admin buys a license. It carries no query values.",
+            "description": "Purchase form of the ctxflow hub, where an instance admin buys a license. It carries the instance id and, when the public URL of the instance (CTXFLOW_BASE_URL) is https, that address.",
             "type": [
               "string",
               "null"
@@ -14626,7 +14626,7 @@
             ]
           },
           "purchaseUrl": {
-            "description": "Purchase form of the ctxflow hub, where an instance admin buys a license. It carries no query values.",
+            "description": "Purchase form of the ctxflow hub, where an instance admin buys a license. It carries the instance id and, when the public URL of the instance (CTXFLOW_BASE_URL) is https, that address.",
             "type": [
               "string",
               "null"
