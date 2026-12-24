@@ -277,13 +277,20 @@ func (o *oauthSuite) mcp(t *testing.T, token string) harness.Resp {
 	return harness.MCP(t, o.s, token, "tools/list", map[string]any{})
 }
 
-// expectRestRefuses requires that the REST API refuses a token of the MCP server: 401 invalid_token, and no pointer to
-// OAuth.
+// assertAPIRefusal requires the answer of the REST API to an OAuth access token it does not accept: 401, invalid_token
+// and where the metadata of the resource is.
+func (o *oauthSuite) assertAPIRefusal(t *testing.T, r harness.Resp) {
+	t.Helper()
+	harness.AssertCode(t, r, http.StatusUnauthorized, "UNAUTHORIZED")
+	challenge := o.s.APIResourceMetadata()
+	challenge["error"] = "invalid_token"
+	harness.AssertBearerChallenge(t, r, challenge)
+}
+
+// expectRestRefuses requires that the REST API refuses the token.
 func (o *oauthSuite) expectRestRefuses(t *testing.T, token string) {
 	t.Helper()
-	r := harness.Get(t, o.s, harness.Bearer(token), harness.ProjectsPath)
-	harness.Equal(t, "status", r.Status, http.StatusUnauthorized)
-	harness.Equal(t, "WWW-Authenticate", r.Header.Get("WWW-Authenticate"), `Bearer error="invalid_token"`)
+	o.assertAPIRefusal(t, harness.Get(t, o.s, harness.Bearer(token), harness.ProjectsPath))
 }
 
 // jwt is a decoded access token.

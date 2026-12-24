@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -23,7 +24,8 @@ const (
 )
 
 func (o *oauthSuite) restAPI(t *testing.T) {
-	t.Run("the built-in client gets a token that reads and writes as the user, and internal operations refuse it", o.apiFlow)
+	t.Run("the built-in client gets a token that reads and writes as the user and tells who it is, and internal operations refuse it",
+		o.apiFlow)
 	t.Run("a token for the MCP server does not open the REST API, and a token for the REST API does not open the MCP server",
 		o.apiAndMCPTokens)
 	t.Run("no dynamically registered client obtains scope api", o.apiNotForRegistered)
@@ -72,17 +74,13 @@ func (o *oauthSuite) assertLinkedToTheAPIOnly(t *testing.T) {
 // scopesOf are the sorted scopes of a space separated scope value.
 func scopesOf(scope string) []string { return slices.Sorted(slices.Values(strings.Fields(scope))) }
 
-// assertAPIRefusal requires the answer of the REST API to a token it does not accept.
-func assertAPIRefusal(t *testing.T, r harness.Resp) {
-	t.Helper()
-	harness.Equal(t, "status", r.Status, http.StatusUnauthorized)
-	harness.Equal(t, "WWW-Authenticate", r.Header.Get("WWW-Authenticate"), `Bearer error="invalid_token"`)
-}
-
 func (o *oauthSuite) apiFlow(t *testing.T) {
-	tenant, cookie := harness.SeedOwnedTenant(t, "oauth-api")
+	tenant := harness.SeedTenant(t, "oauth-api")
+	member := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleOwner})
+	cookie := member.Cookie
 	tokens := o.connectAPI(t, cookie)
 	o.assertAPIGrant(t, tenant, tokens)
+	o.assertAPIWhoami(t, tenant, member, tokens.AccessToken)
 	o.assertBuiltinShown(t, cookie)
 	o.assertAPIReadsAndWrites(t, tenant, tokens.AccessToken)
 	o.assertInternalRefused(t, tenant, cookie, tokens.AccessToken)
@@ -92,6 +90,30 @@ func (o *oauthSuite) apiFlow(t *testing.T) {
 	rotated := harness.Decode[tokenSet](t, o.refreshGrant(t, builtinClientID, tokens.RefreshToken).RequireStatus(t, http.StatusOK))
 	harness.Equal(t, "audience after a refresh", decodeJWT(t, rotated.AccessToken).payload["aud"], any(o.apiResource()))
 	o.apiProjects(t, rotated.AccessToken)
+}
+
+// assertAPIWhoami asks who the token is: the built-in client, the user who approved it, their organization and role,
+// until the token expires.
+func (o *oauthSuite) assertAPIWhoami(t *testing.T, tenant harness.Tenant, member harness.Member, token string) {
+	t.Helper()
+	// The expiry is the one of the token, not one counted from this request.
+	time.Sleep(1100 * time.Millisecond)
+	got := harness.OK[map[string]any](t, harness.Get(t, o.s, harness.Bearer(token), "/api/v1/whoami"))
+	credential, _ := got["credential"].(map[string]any)
+	expiresAt, _ := credential["expiresAt"].(string)
+	exp, _ := decodeJWT(t, token).payload["exp"].(float64)
+	if want := time.Unix(int64(exp), 0); !harness.ParseTime(t, expiresAt).Equal(want) {
+		t.Errorf("credential.expiresAt = %q, want the exp of the token, %s", expiresAt, want.UTC().Format(time.RFC3339))
+	}
+	delete(credential, "expiresAt")
+	harness.Equal(t, "whoami", got, map[string]any{
+		"credential": map[string]any{"type": "oauth", "id": builtinClientID, "name": "ctxflow CLI"},
+		// The name of every seeded user and, for the organization, the label of the tenant.
+		"user":         map[string]any{"id": member.UserID, "name": "it", "email": member.Email},
+		"organization": map[string]any{"id": tenant.TenantID, "name": "oauth-api"},
+		"role":         string(harness.RoleOwner),
+		"project":      nil,
+	})
 }
 
 // assertBuiltinIsForTheAPIOnly requires that the built-in client cannot ask for the MCP server, nor for the REST API
@@ -152,8 +174,8 @@ func (o *oauthSuite) assertAPIReadsAndWrites(t *testing.T, tenant harness.Tenant
 	harness.Equal(t, "read back", read, created)
 }
 
-// assertInternalRefused requires 403 on an internal operation the role of the user allows with a session, and 401 on one
-// that takes only a session.
+// assertInternalRefused requires 403 on an internal operation the role of the user allows with a session, and on those
+// that take only a session.
 func (o *oauthSuite) assertInternalRefused(t *testing.T, tenant harness.Tenant, cookie, token string) {
 	t.Helper()
 	harness.Get(t, o.s, harness.Credential{Cookie: cookie}, serviceKeysPath).RequireStatus(t, http.StatusOK)
@@ -163,8 +185,9 @@ func (o *oauthSuite) assertInternalRefused(t *testing.T, tenant harness.Tenant, 
 		map[string]any{"name": "from-a-token", "role": "viewer"})
 	harness.AssertCode(t, write, http.StatusForbidden, "FORBIDDEN")
 	harness.AssertUnchanged(t, tenant.TenantID, before)
-	sessionOnly := harness.Get(t, o.s, harness.Bearer(token), "/api/v1/account/oauth-consents")
-	harness.Equal(t, "session only operation", sessionOnly.Status, http.StatusUnauthorized)
+	for _, path := range []string{"/api/v1/account/oauth-consents", "/api/v1/entitlements", "/api/v1/rebuild"} {
+		harness.AssertKeyNotAccepted(t, harness.Get(t, o.s, harness.Bearer(token), path))
+	}
 }
 
 func (o *oauthSuite) apiAndMCPTokens(t *testing.T) {
@@ -178,7 +201,7 @@ func (o *oauthSuite) apiAndMCPTokens(t *testing.T) {
 	o.expectRestRefuses(t, mcpTokens.AccessToken)
 	write := harness.API(t, o.s, harness.Bearer(mcpTokens.AccessToken), http.MethodPost, harness.ProjectsPath,
 		map[string]any{"name": "from-mcp"})
-	assertAPIRefusal(t, write)
+	o.assertAPIRefusal(t, write)
 	refused := o.mcp(t, apiTokens.AccessToken)
 	harness.Equal(t, "API token on MCP", refused.Status, http.StatusUnauthorized)
 	o.assertMCPChallenge(t, refused)
@@ -280,10 +303,14 @@ func (o *oauthSuite) apiRevoked(t *testing.T) {
 	o.revokeConsent(t, cookie, consent.ID).RequireStatus(t, http.StatusOK)
 
 	before := harness.SnapshotTenant(t, tenant.TenantID)
-	assertAPIRefusal(t, harness.Get(t, o.s, harness.Bearer(tokens.AccessToken), harness.ProjectsPath))
+	o.assertAPIRefusal(t, harness.Get(t, o.s, harness.Bearer(tokens.AccessToken), harness.ProjectsPath))
 	write := harness.API(t, o.s, harness.Bearer(tokens.AccessToken), http.MethodPost, harness.ProjectsPath,
 		map[string]any{"name": "after-revoke"})
-	assertAPIRefusal(t, write)
+	o.assertAPIRefusal(t, write)
+	// The project export and an operation that takes only a session refuse it the same way.
+	for _, path := range []string{harness.ProjectsPath + "/" + tenant.ProjectID + "/export", "/api/v1/account/oauth-consents"} {
+		o.assertAPIRefusal(t, harness.Get(t, o.s, harness.Bearer(tokens.AccessToken), path))
+	}
 	harness.Equal(t, "refresh", o.refreshGrant(t, builtinClientID, tokens.RefreshToken).Status, http.StatusBadRequest)
 	harness.AssertUnchanged(t, tenant.TenantID, before)
 	harness.Equal(t, "consents", len(consentRows(t, userID, builtinClientID)), 0)
@@ -303,7 +330,7 @@ func (o *oauthSuite) assertNotRevived(t *testing.T, cookie, userID string, withh
 	o.apiProjects(t, renewed.AccessToken)
 	assertOAuthError(t, o.exchange(t, withheld, nil), http.StatusBadRequest, "invalid_grant")
 	harness.Equal(t, "refresh tokens after the new approval", len(refreshRows(t, userID, builtinClientID)), 1)
-	assertAPIRefusal(t, harness.Get(t, o.s, harness.Bearer(old.AccessToken), harness.ProjectsPath))
+	o.assertAPIRefusal(t, harness.Get(t, o.s, harness.Bearer(old.AccessToken), harness.ProjectsPath))
 	harness.Equal(t, "old refresh token", o.refreshGrant(t, builtinClientID, old.RefreshToken).Status, http.StatusBadRequest)
 }
 

@@ -47,7 +47,7 @@ func (cs *credSuite) whoami(t *testing.T) {
 	t.Run("tells a service key its key, organization and role, with no user and no project", cs.whoamiServiceKey)
 	t.Run("tells a personal token its token, owner, organization and role, with no project", cs.whoamiPersonalToken)
 	t.Run("tells a key limited to one project that project", cs.whoamiProjectKey)
-	t.Run("answers UNAUTHORIZED without a credential", cs.whoamiAnonymous)
+	t.Run("answers UNAUTHORIZED with a Bearer challenge without a credential", cs.whoamiAnonymous)
 }
 
 // assertWhoami asks who secret is and compares the whole answer: a field that whoami does not name, such as a secret or
@@ -125,5 +125,7 @@ func (cs *credSuite) whoamiPersonalToken(t *testing.T) {
 }
 
 func (cs *credSuite) whoamiAnonymous(t *testing.T) {
-	harness.AssertCode(t, harness.API(t, cs.s, harness.Credential{Anonymous: true}, http.MethodGet, whoamiPath, nil), 401, "UNAUTHORIZED")
+	r := harness.API(t, cs.s, harness.Anonymous, http.MethodGet, whoamiPath, nil)
+	harness.AssertCode(t, r, 401, "UNAUTHORIZED")
+	harness.AssertBearerChallenge(t, r, cs.s.APIResourceMetadata())
 }
