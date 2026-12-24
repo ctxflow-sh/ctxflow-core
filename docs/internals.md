@@ -93,7 +93,7 @@ Scripts and CI authenticate with `Authorization: Bearer <key>`, on public operat
 - **Service key** (`ctxs_...`): owned by the organization. Role `viewer`, `member` or `admin` (never `owner`, and never above the role of its creator: 403), optionally restricted to one project, always expires: at most 90 days by default, which is also the expiry of a key created without one. `CTXFLOW_SERVICE_KEY_MAX_DAYS` sets another maximum (1 to 36500); a malformed value fails at startup. A key limited to one project cannot create projects or read the usage of the organization (403).
 - **Personal access token** (`ctxp_...`): owned by a user, tied to one organization, acts with the user's live role there. Expiry 1 to 365 days.
 
-Ingest keys (`ctx_...`, above) are a separate thing: per environment, accepted only by OTLP ingestion. How to call the API: [Getting started](onboarding.md#7-read-the-results-through-the-api).
+Ingest keys (`ctx_...`, above) are a separate thing: per environment, accepted only by OTLP ingestion. `GET /api/v1/whoami` tells the holder of a service key or a personal token who it is; `GET /v1/whoami` is for ingest keys. How to call the API: [Getting started](onboarding.md#7-read-the-results-through-the-api).
 
 ## Adapters (removed)
 
