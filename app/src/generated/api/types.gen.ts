@@ -324,6 +324,7 @@ export type AnalyticsChatTurn = {
     answer: AnalyticsChatText;
     chunks: Array<AnalyticsChatChunk>;
     chunksTruncated: boolean;
+    cost: AnalyticsCost | null;
     endedAt: string | null;
     model: string | null;
     question: AnalyticsChatText;
@@ -442,6 +443,51 @@ export type AnalyticsConversationTopics = {
     documents: Array<string>;
     toolCount: number;
     tools: Array<string>;
+};
+
+export type AnalyticsCost = {
+    amount: string | null;
+    currency: 'USD';
+    pricedCalls: number;
+    reasons: Array<'no_tokens' | 'no_model' | 'no_price' | 'inconsistent_tokens' | 'several_models'>;
+    status: 'available' | 'partial' | 'unavailable';
+    totalCalls: number;
+};
+
+export type AnalyticsCostDetail = {
+    amount: string | null;
+    currency: 'USD';
+    lines: Array<AnalyticsCostLine>;
+    pricedCalls: number;
+    reasons: Array<'no_tokens' | 'no_model' | 'no_price' | 'inconsistent_tokens' | 'several_models'>;
+    status: 'available' | 'partial' | 'unavailable';
+    totalCalls: number;
+};
+
+export type AnalyticsCostLine = {
+    amount: string | null;
+    calls: number;
+    model: string | null;
+    price: AnalyticsCostPrice | null;
+    provider: string | null;
+    reason: 'no_tokens' | 'no_model' | 'no_price' | 'inconsistent_tokens' | 'several_models' | null;
+    tokensCacheRead: number;
+    tokensCacheWrite: number;
+    tokensIn: number;
+    tokensOut: number;
+};
+
+export type AnalyticsCostPrice = {
+    aboveInputTokens: number | null;
+    cacheReadUsd: string | null;
+    cacheWriteUsd: string | null;
+    checkedAt: string | null;
+    id: string | null;
+    inputUsd: string;
+    outputUsd: string;
+    provider: string | null;
+    source: 'project_price';
+    validFrom: string | null;
 };
 
 export type AnalyticsCoverageSectionBody = {
@@ -1998,6 +2044,7 @@ export type AnalyticsTurnDetailBody = {
     conversation: AnalyticsConversationContextBody | null;
     conversationKey: string | null;
     conversationRef: string | null;
+    cost: AnalyticsCostDetail | null;
     delivered: Array<AnalyticsContextItemBody>;
     deliveredItems: number;
     deliveredTruncated: boolean;
@@ -2047,6 +2094,7 @@ export type AnalyticsTurnPage = {
 
 export type AnalyticsTurnSummary = {
     conversationRef: string | null;
+    cost: AnalyticsCost | null;
     endedAt: string | null;
     id: string;
     model: string | null;
@@ -3217,6 +3265,29 @@ export type LlmconnectionsNewConnectionBody = {
 export type LlmconnectionsTestBody = {
     failure: 'needs_new_key' | 'key_rejected' | 'rate_limited' | 'timeout' | 'refused_address' | 'unavailable' | 'rejected' | null;
     ok: boolean;
+};
+
+export type ModelpricesModelPriceBody = {
+    cacheReadUsd: string | null;
+    cacheWriteUsd: string | null;
+    createdAt: string;
+    id: string;
+    inputUsd: string;
+    model: string;
+    outputUsd: string;
+    provider: string | null;
+    updatedAt: string;
+    validFrom: string | null;
+};
+
+export type ModelpricesModelPriceInputBody = {
+    cacheReadUsd?: string | null;
+    cacheWriteUsd?: string | null;
+    inputUsd: string;
+    model: string;
+    outputUsd: string;
+    provider?: string | null;
+    validFrom?: string | null;
 };
 
 export type NextOutputBody = {
@@ -8804,6 +8875,116 @@ export type TestLlmConnectionResponses = {
 };
 
 export type TestLlmConnectionResponse = TestLlmConnectionResponses[keyof TestLlmConnectionResponses];
+
+export type ListModelPricesData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/model-prices';
+};
+
+export type ListModelPricesErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListModelPricesError = ListModelPricesErrors[keyof ListModelPricesErrors];
+
+export type ListModelPricesResponses = {
+    200: Array<ModelpricesModelPriceBody>;
+};
+
+export type ListModelPricesResponse = ListModelPricesResponses[keyof ListModelPricesResponses];
+
+export type CreateModelPriceData = {
+    body: ModelpricesModelPriceInputBody;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/model-prices';
+};
+
+export type CreateModelPriceErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateModelPriceError = CreateModelPriceErrors[keyof CreateModelPriceErrors];
+
+export type CreateModelPriceResponses = {
+    200: ModelpricesModelPriceBody;
+};
+
+export type CreateModelPriceResponse = CreateModelPriceResponses[keyof CreateModelPriceResponses];
+
+export type DeleteModelPriceData = {
+    body?: never;
+    path: {
+        projectId: string;
+        priceId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/model-prices/{priceId}';
+};
+
+export type DeleteModelPriceErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteModelPriceError = DeleteModelPriceErrors[keyof DeleteModelPriceErrors];
+
+export type DeleteModelPriceResponses = {
+    204: void;
+};
+
+export type DeleteModelPriceResponse = DeleteModelPriceResponses[keyof DeleteModelPriceResponses];
+
+export type UpdateModelPriceData = {
+    body: ModelpricesModelPriceInputBody;
+    path: {
+        projectId: string;
+        priceId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/model-prices/{priceId}';
+};
+
+export type UpdateModelPriceErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateModelPriceError = UpdateModelPriceErrors[keyof UpdateModelPriceErrors];
+
+export type UpdateModelPriceResponses = {
+    200: ModelpricesModelPriceBody;
+};
+
+export type UpdateModelPriceResponse = UpdateModelPriceResponses[keyof UpdateModelPriceResponses];
 
 export type GetProjectPendingImpactData = {
     body?: never;

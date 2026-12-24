@@ -9,13 +9,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 )
 
-// requireProject is a NOT_FOUND domain error when the tenant has no live project of that id.
-func requireProject(ctx context.Context, tx db.TenantTx, tenantID, projectID string) error {
-	id, err := New(db.Q(tx)).LiveProject(ctx, LiveProjectParams{TenantID: tenantID, ID: projectID})
-	_, err = lookup.Or(id, err, "find project", apierr.NewNotFound(projectNotFoundMessage))
-	return err
-}
-
 // list returns the connections of a project, oldest first.
 func list(ctx context.Context, tx db.TenantTx, tenantID, projectID string) ([]LlmConnection, error) {
 	rows, err := New(db.Q(tx)).ListConnections(ctx, ListConnectionsParams{TenantID: tenantID, ProjectID: projectID})
@@ -70,11 +63,5 @@ func touch(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) 
 // remove deletes a connection; NOT_FOUND when the project has no such connection.
 func remove(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) error {
 	n, err := New(db.Q(tx)).DeleteConnection(ctx, DeleteConnectionParams{TenantID: tenantID, ProjectID: projectID, ID: id})
-	if err != nil {
-		return fmt.Errorf("delete model connection: %w", err)
-	}
-	if n == 0 {
-		return apierr.NewNotFound(connectionNotFoundMessage)
-	}
-	return nil
+	return lookup.Affected(n, err, "delete model connection", apierr.NewNotFound(connectionNotFoundMessage))
 }

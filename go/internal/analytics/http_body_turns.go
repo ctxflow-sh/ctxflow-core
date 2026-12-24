@@ -237,7 +237,8 @@ type ConversationContextBody struct {
 
 // TurnDetailBody is one turn with its tool calls, items and omissions.
 type TurnDetailBody struct {
-	TurnSummary
+	TurnFields
+	Cost                api.Nullable[CostDetail]              `json:"cost"`
 	Span                trace.SpanLink                        `json:"span"`
 	Step                api.Nullable[StepContextBody]         `json:"step"`
 	Conversation        api.Nullable[ConversationContextBody] `json:"conversation"`
@@ -330,7 +331,7 @@ func omissionBodyOf(o Omission) OmissionBody {
 
 func turnDetailBody(d TurnDetail) TurnDetailBody {
 	out := TurnDetailBody{
-		TurnSummary: d.TurnSummary, Span: d.Span, ConversationKey: d.ConversationKey, Agent: nullableOf(d.Agent), PrincipalRef: d.PrincipalRef,
+		TurnFields: d.TurnFields, Cost: costDetailBody(d.Cost), Span: d.Span, ConversationKey: d.ConversationKey, Agent: nullableOf(d.Agent), PrincipalRef: d.PrincipalRef,
 		Closed: d.Closed, ToolCalls: make([]ToolCallBody, len(d.ToolCalls)), OutsideTool: activityBodyOf(d.OutsideTool),
 		ProtocolCalls:  ProtocolCallsBody{Count: d.ProtocolCalls.Count, Methods: d.ProtocolCalls.Methods, Operations: d.ProtocolCalls.Operations},
 		ModelTransport: d.ModelTransport, Omissions: make([]OmissionBody, len(d.Omissions)), UnavailableOmission: d.Unavailable,

@@ -1,5 +1,7 @@
 package analytics
 
+import "github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
+
 // The read models of the conversations and turns pages. The wire bodies that need a nullable object are in
 // http_body_turns.go.
 
@@ -36,8 +38,8 @@ type UnavailableOmissionKind struct {
 	UnlockedBy *string `json:"unlockedBy" nullable:"true"`
 }
 
-// TurnSummary is a turn as the lists show it.
-type TurnSummary struct {
+// TurnFields is what a turn says on the wire, but its cost.
+type TurnFields struct {
 	ID              string         `json:"id"`
 	Ref             string         `json:"ref"`
 	ConversationRef *string        `json:"conversationRef" nullable:"true"`
@@ -77,10 +79,17 @@ type ConversationPage struct {
 	after []string
 }
 
-// TurnPage is one page of the turns of a conversation.
-type TurnPage struct {
-	Items      []TurnSummary `json:"items"`
-	NextCursor *string       `json:"nextCursor" nullable:"true" minLength:"1"`
+// TurnRow is a turn as the lists show it.
+type TurnRow struct {
+	TurnFields
+	// Cost is nil for a turn with no LLM call.
+	Cost *modelprices.Cost
+}
+
+// TurnRows is one page of the turns of a conversation.
+type TurnRows struct {
+	Items      []TurnRow
+	NextCursor *string
 }
 
 // ConversationContext is where a turn sits in its conversation, computed for the open turn.

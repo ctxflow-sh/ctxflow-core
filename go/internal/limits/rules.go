@@ -49,6 +49,8 @@ const (
 	AnnotationQueueItemsMax Name = "annotation_queue_items.max"
 	// EvalRunTurnsMax is the turns one evaluator run may judge.
 	EvalRunTurnsMax Name = "eval_run_turns.max"
+	// ModelPricesMax is the model prices a project may hold.
+	ModelPricesMax Name = "model_prices.max"
 )
 
 // spec says where a limit is configured and which values it accepts.
@@ -96,6 +98,10 @@ const (
 // and spends the model key of the organization, so it is never unlimited by default.
 const defaultEvalRunTurnsMax = 1000
 
+// defaultModelPricesMax is model_prices.max when it is not configured: every read of a cost loads all the prices of the
+// project.
+const defaultModelPricesMax = 500
+
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
 	name Name
@@ -116,6 +122,7 @@ var specs = []struct {
 	{AnnotationQueuesTotalMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUES_TOTAL_MAX", true, 1, positiveInteger, defaultAnnotationQueuesTotalMax}},
 	{AnnotationQueueItemsMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUE_ITEMS_MAX", true, 1, positiveInteger, defaultAnnotationQueueItemsMax}},
 	{EvalRunTurnsMax, spec{"CTXFLOW_LIMITS_EVAL_RUN_TURNS_MAX", true, 1, positiveInteger, defaultEvalRunTurnsMax}},
+	{ModelPricesMax, spec{"CTXFLOW_LIMITS_MODEL_PRICES_MAX", true, 1, positiveInteger, defaultModelPricesMax}},
 }
 
 // maxOf is the highest value of the limits that have a maximum.

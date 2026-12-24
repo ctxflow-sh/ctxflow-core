@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
@@ -51,7 +52,7 @@ type TurnStepContext struct {
 
 // TurnDetail is one turn with its tool calls, items, omissions and conversation.
 type TurnDetail struct {
-	TurnSummary
+	TurnRow
 	Span            trace.SpanLink
 	Step            *TurnStepContext
 	Conversation    *ConversationContext
@@ -85,7 +86,11 @@ func (s *Service) ReadTurn(ctx context.Context, c tenant.Context, environmentID,
 		if view == nil {
 			return apierr.New(apierr.NotFound, "Turn not found")
 		}
-		if out, err = readTurnDetail(ctx, tx, env, *view); err != nil {
+		book, err := s.book(ctx, tx, env)
+		if err != nil {
+			return err
+		}
+		if out, err = readTurnDetail(ctx, tx, env, *view, book); err != nil {
 			return err
 		}
 		out.Scores, err = s.scores.TraceScores(ctx, tx, env, view.TraceID)
@@ -94,7 +99,7 @@ func (s *Service) ReadTurn(ctx context.Context, c tenant.Context, environmentID,
 	return out, err
 }
 
-func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView) (TurnDetail, error) {
+func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, book modelprices.Book) (TurnDetail, error) {
 	kinds, err := loadKindSet(ctx, tx, env)
 	if err != nil {
 		return TurnDetail{}, err
@@ -149,8 +154,8 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 		seq = &context.Position
 	}
 	detail := TurnDetail{
-		TurnSummary: turnSummaryOf(view, seq, omissionCountsOf(kinds.Available, countsByKind(omissions[view.Ref]))),
-		Span:        turnSpanLink(env.EnvironmentID, view), Step: step, Conversation: context,
+		TurnRow: turnRowOf(view, seq, omissionCountsOf(kinds.Available, countsByKind(omissions[view.Ref])), book),
+		Span:    turnSpanLink(env.EnvironmentID, view), Step: step, Conversation: context,
 		ConversationKey: view.ConversationKey, Agent: agentRefOfTurn(view), PrincipalRef: view.Turn.EndUser, Closed: view.Turn.EndedAt != nil,
 		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: nonNilTransport(read.ModelTransport),
 		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable, Selections: views.selections,
