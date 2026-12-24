@@ -28,6 +28,7 @@ func TestTokenSafety(t *testing.T) {
 	t.Run("--token wins over CTXFLOW_TOKEN", f.tokenFlagWins)
 	t.Run("--api-url wins over CTXFLOW_API_URL", f.urlFlagWins)
 	t.Run("help, wrong use and a network failure do not print it", f.otherOutputs)
+	t.Run("an error of the server that repeats it does not print it", f.echoedByTheServer)
 }
 
 func (f *tokenSuite) token() string { return f.w.A.PersonalToken.Secret }
@@ -90,9 +91,30 @@ func (f *tokenSuite) otherOutputs(t *testing.T) {
 	f.assertExit(t, env, 2, f.token(), "list")
 	f.assertExit(t, env, 2, "projects", "list", "--token", f.token(), "--no-such-flag")
 
+	// given by mistake as the value of another flag
+	f.assertExit(t, env, 2, "projects", "list", "--timeout", f.token())
+
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
 	offline := map[string]string{"CTXFLOW_API_URL": closed.URL, "CTXFLOW_TOKEN": f.token()}
 	f.assertExit(t, offline, 7, "projects", "list", "--no-retry")
 	f.assertExit(t, offline, 7, "projects", "list", "--no-retry", "--json")
+}
+
+// echoedByTheServer covers a server whose error message holds the token it was sent; call checks that it is in no output.
+func (f *tokenSuite) echoedByTheServer(t *testing.T) {
+	fake := startFake(t, envelope(http.StatusBadRequest,
+		`{"defined":true,"code":"BAD_REQUEST","status":400,"message":"rejected credential `+f.token()+`"}`))
+	env := map[string]string{"CTXFLOW_API_URL": fake.url, "CTXFLOW_TOKEN": f.token()}
+
+	f.assertExit(t, env, 1, "projects", "list")
+	res := f.call(t, env, "projects", "list", "--json")
+	harness.Equal(t, "exit status with --json", res.ExitCode, 1)
+	harness.Equal(t, "stdout", res.Stdout, "")
+	object, isObject := lastLine(t, res.Stderr).(map[string]any)
+	if !isObject {
+		t.Fatal("the last line of stderr is not a JSON object")
+	}
+	harness.Equal(t, "code", object["code"], any("BAD_REQUEST"))
+	harness.Equal(t, "requests", fake.hits.Load(), int64(2))
 }

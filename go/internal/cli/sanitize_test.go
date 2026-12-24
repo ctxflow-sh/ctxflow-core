@@ -19,6 +19,7 @@ func TestCleanRemovesControlCharactersAndEscapeSequences(t *testing.T) {
 		{"device control string", "a\x1bPq#0;2;0\x1b\\b", "ab"},
 		{"two characters", "a\x1bcb\x1b7c", "abc"},
 		{"character set", "a\x1b(Bb", "ab"},
+		{"lone 8-bit byte that is not UTF-8", "a\x9b31mb", "a\ufffd31mb"},
 		{"C1 control sequence", "a\u009b31mb", "ab"},
 		{"C1 operating system command", "a\u009d0;title\u009cb", "ab"},
 	}
