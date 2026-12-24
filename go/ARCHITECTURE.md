@@ -111,13 +111,14 @@ already hidden from every read.
 - A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
   build route answers with). A module registers its jobs on the runner when it is built:
 
-  | Job            | Module       | Interval  | Does                                                                                                                                              |
-  | -------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `purge:sweep`  | `purge`      | 1 hour    | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
-  | `text:sweep`   | `retention`  | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
-  | `ledger:sweep` | `retention`  | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
-  | `auth:sweep`   | `oauth`      | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
-  | `span:rebuild` | `projection` | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
+  | Job                   | Module          | Interval  | Does                                                                                                                                              |
+  | --------------------- | --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `purge:sweep`         | `purge`         | 1 hour    | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
+  | `text:sweep`          | `retention`     | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
+  | `ledger:sweep`        | `retention`     | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
+  | `auth:sweep`          | `oauth`         | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
+  | `span:rebuild`        | `projection`    | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
+  | `notifications.purge` | `notifications` | 24 hours  | Deletes expired and surplus notifications. A periodic kind of `runs` (below), not a job of this runner.                                           |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 
@@ -216,6 +217,15 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   (default 90), 1000 per step, never an active one and never the latest finished one (succeeded or failed) of each
   kind and scope. It reads the oldest finished rows by their own index. The purge of an environment, a project
   or an organization deletes its executions (`ctxflow_purge_step`).
+- **Notifications retention.** The periodic kind `notifications.purge` of `internal/notifications` calls
+  `ctxflow_notification_purge` (a definer function of the purger role, the only way the rows are deleted on their own),
+  1000 rows per step: first every expired event, then, of the live ones, the oldest above the count of their scope (500
+  per organization, 200 for the instance, 100 personal ones per user), then the receipts of conditions not changed for
+  180 days. The receipts of a deleted event go with it. There is no counter: a step skips through the index from one
+  organization or user to the next, reads and orders the events of each on its own, and ranks against each other only
+  those past the count. Its cost grows with the events kept, not only with those to delete. An expired event is hidden from every read
+  before any purge. The events of an organization, a project, an environment or a user are also deleted with it, by
+  their foreign keys. `runs.history` and this kind share `runs.RegisterCleanup` (a daily clean-up in batches).
 - **Chain verification (`ledger.verify`, kind of `internal/ledger`).** An environment kind with three phases: `floor` (the
   first step reads the retention floor and the head: the walk ends at that head), `chain` (each step checks 50,000 events
   from the cursor with the rules of the synchronous check, `VerifyState`, reading the range `(cursor, head]` by the

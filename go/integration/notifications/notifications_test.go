@@ -78,12 +78,12 @@ type person struct {
 	cred   harness.Credential
 }
 
-func newSuite(t *testing.T) *suite {
+func newSuite(t *testing.T, opts ...harness.ServerOption) *suite {
 	t.Helper()
-	s := harness.StartServer(t, harness.WithEnvMap(map[string]string{
+	s := harness.StartServer(t, append([]harness.ServerOption{harness.WithEnvMap(map[string]string{
 		"CTXFLOW_LIMITS_SPANS_PER_MONTH":       "10",
 		"CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR": "2",
-	}))
+	})}, opts...)...)
 	return &suite{s: s, w: harness.SeedWorld(t, s)}
 }
 
