@@ -116,6 +116,14 @@ type listVerificationsInput struct {
 
 type listVerificationsOutput struct{ Body VerificationsBody }
 
+func requesterOf(actor guard.Actor) Requester {
+	r := Requester{ActorID: actor.ID}
+	if actor.Kind == guard.ActorUser {
+		r.UserID = actor.ID
+	}
+	return r
+}
+
 // registerVerifications declares the verification in the background: start, one, and the latest.
 func registerVerifications(a *api.API, v *Verifications, meter Meter) {
 	registerStartVerification(a, v, meter)
@@ -139,7 +147,7 @@ func registerStartVerification(a *api.API, v *Verifications, meter Meter) {
 		Errors: []apierr.Code{apierr.NotFound, apierr.RateLimited},
 	}, guard.Can("environment", "update"),
 		func(ctx context.Context, t guard.Tenant, in *startVerificationInput) (*startVerificationOutput, error) {
-			ex, started, err := v.Start(ctx, t.TenantID, t.ProjectID, in.EnvironmentID, t.Actor.ID, takeVerifyUnitIn(meter, t.TenantID, v.now))
+			ex, started, err := v.Start(ctx, t.TenantID, t.ProjectID, in.EnvironmentID, requesterOf(t.Actor), takeVerifyUnitIn(meter, t.TenantID, v.now))
 			if err != nil {
 				return nil, err
 			}

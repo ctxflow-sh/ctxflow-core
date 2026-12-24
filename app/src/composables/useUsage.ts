@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/vue-query";
+import { useEventListener } from "@vueuse/core";
 import { computed } from "vue";
 import { useSession } from "@/composables/useSession";
 import { getUsageQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
@@ -20,10 +21,10 @@ export function useUsage() {
     enabled: computed(() => orgId.value != null),
     refetchInterval: USAGE_REFRESH_MS,
   });
+  useEventListener("focus", () => void query.refetch());
   return {
     usage: query.data,
     isFetching: query.isFetching,
-    orgId,
     refresh: () => query.refetch(),
   };
 }

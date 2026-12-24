@@ -1,32 +1,20 @@
 <script setup lang="ts">
-import { useQuery } from "@tanstack/vue-query";
 import { useEventListener } from "@vueuse/core";
 import { computed, onMounted, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
 import AppSidebar from "@/components/app/AppSidebar.vue";
+import BlockingBanner from "@/components/app/BlockingBanner.vue";
 import ContextBar from "@/components/app/ContextBar.vue";
-import LicenseBanner from "@/components/app/LicenseBanner.vue";
 import SuccessBar from "@/components/app/SuccessBar.vue";
-import VerifyBanner from "@/components/app/VerifyBanner.vue";
-import RebuildBanner from "@/components/app/RebuildBanner.vue";
-import VolumeBanner from "@/components/app/VolumeBanner.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import {
-  useCanManageLicense,
-  useLicenseStatus,
-} from "@/composables/useLicenseStatus";
+  useNotificationSummary,
+  useRebuildRefresh,
+} from "@/composables/useNotifications";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
-import { useUsage } from "@/composables/useUsage";
 import { useVerifyWatcher } from "@/composables/useVerifyWatcher";
 import { useShell } from "@/composables/useShell";
-import { currentNotice } from "@/lib/notice";
-import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
 import { environmentKeysPath } from "@/lib/nav";
-import { GRACE_SECONDS } from "#shared/license";
-import type { QuotaUsage } from "@/lib/quota-usage";
-
-import { getRebuildStatusOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /** Moves focus to the main region (an in-page anchor alone would not move it with a client router). */
 function focusMain(): void {
@@ -34,7 +22,6 @@ function focusMain(): void {
 }
 
 const session = useSession();
-const router = useRouter();
 const { load: loadRole, role } = useOrgRole();
 /** The role in the active organization; none when there is no active organization. */
 async function readRole(): Promise<void> {
@@ -49,55 +36,11 @@ const shell = useShell();
 // The chain verification in progress is followed from here, so its end is told on any page.
 useVerifyWatcher();
 
-// The license notice is for instance admins only, and not on the license page (it has its own).
-const { status: license } = useLicenseStatus();
-const canManageLicense = useCanManageLicense();
-const route = useRoute();
-const licenseNotice = computed<{
-  kind: LicenseBannerKind;
-  date: string;
-} | null>(() => {
-  const s = license.value;
-  if (!canManageLicense.value || !s || route.path.startsWith("/license")) {
-    return null;
-  }
-  if (s.state === "active" && s.subEndWarning && s.subEnd !== null) {
-    return { kind: "sub_end", date: formatEpochDay(s.subEnd) };
-  }
-  if ((s.state === "grace" || s.state === "expired") && s.exp !== null) {
-    return {
-      kind: s.state,
-      date: formatEpochDay(s.exp + GRACE_SECONDS),
-    };
-  }
-  return null;
-});
-
-// Month usage for the volume banner: read again when the organization changes, when the window
-// regains focus and every few minutes. It is not read on every route change. Failing to read it
-// just hides the banner.
-const { usage, orgId: usageOrgId, refresh: refreshUsage } = useUsage();
-useEventListener("focus", () => void refreshUsage());
-/** The usage the banner shows: only when a quota is set (the banner hides itself below it). */
-const volume = computed<QuotaUsage | null>(() => {
-  const u = usage.value;
-  return u?.quota == null ? null : { ...u, quota: u.quota };
-});
-// Chains being rebuilt after an upgrade: read for instance admins only (the call is refused to
-// anyone else), and polled only while some are pending, so the banner goes away by itself.
-const REBUILD_REFRESH_MS = 30_000;
-const { data: rebuild } = useQuery({
-  ...getRebuildStatusOptions(),
-  enabled: canManageLicense,
-  refetchInterval: (query) =>
-    (query.state.data?.pending ?? 0) > 0 ? REBUILD_REFRESH_MS : false,
-});
-/** The rebuild the banner shows: only while chains are pending. */
-const pendingRebuild = computed(() =>
-  canManageLicense.value && (rebuild.value?.pending ?? 0) > 0
-    ? (rebuild.value ?? null)
-    : null,
-);
+// The blocking notification of the banner slot: read again every few minutes (the composable) and when the window
+// regains focus.
+const { summary, refresh: refreshSummary } = useNotificationSummary();
+useEventListener("focus", refreshSummary);
+useRebuildRefresh();
 /** The Keys section of the settings of the environment on screen (or the last one), else the projects. */
 const keysTo = computed(() =>
   shell.projectId.value === null || shell.environmentId.value === null
@@ -136,26 +79,10 @@ const barEnvironmentId = computed(() =>
         :keys-to="keysTo"
         @refresh-environments="shell.refreshEnvironments()"
       />
-      <VerifyBanner
-        v-if="session?.user.emailVerified === false && !currentNotice"
-        :email="session.user.email"
-      />
-      <LicenseBanner
-        v-if="licenseNotice"
-        :kind="licenseNotice.kind"
-        :date="licenseNotice.date"
-        @action="router.push('/license')"
-      />
-      <RebuildBanner
-        v-if="pendingRebuild"
-        :pending="pendingRebuild.pending"
-        :capped="pendingRebuild.capped"
-      />
-      <VolumeBanner
-        v-if="volume !== null"
-        :usage="volume"
-        :org-id="usageOrgId ?? null"
-        @action="router.push('/license')"
+      <BlockingBanner
+        v-if="summary?.banner"
+        :item="summary.banner"
+        :more="summary.more"
       />
       <!--
         Below lg the page scrolls with the window. From lg the main area is height-locked (h-svh)
