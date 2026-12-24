@@ -127,6 +127,8 @@ type rowRef struct {
 type sourcedItem struct {
 	Key    itemKey
 	Source rowRef
+	// Passed is the row that last passed on a delivered item: the copy that reached the model.
+	Passed rowRef
 }
 
 // stepOutcome is what one selection step did.
@@ -155,7 +157,13 @@ type deliveryResult struct {
 	Retrieved int
 	Delivered []sourcedItem
 	Complete  bool
-	items     map[itemKey]itemDelivery
+	// Received is what reached the model: the delivered items and, in the same order, the ones that cannot be identified of
+	// the outputs that no step took an item from. A step that took one item of an output was given all of it.
+	Received []sourcedItem
+	// Taken are the spans that some step received items from: a step consumed one of their items, or they recorded none and
+	// precede a step that received an item no output before it holds.
+	Taken map[string]bool
+	items map[itemKey]itemDelivery
 	// aliases are the hash-only keys that are an item with an id.
 	aliases map[itemKey]itemKey
 }
@@ -268,6 +276,7 @@ func deliveryOf(spans []deliverySpan) deliveryResult {
 		s.applied = true
 	}
 	run.settle()
+	run.take()
 	run.count()
 	return run.result
 }
@@ -317,7 +326,7 @@ func inOrder(spans []*deliverySpan) []*deliverySpan {
 
 func newDeliveryRun(spans []deliverySpan) *deliveryRun {
 	run := &deliveryRun{
-		result: deliveryResult{Steps: []stepOutcome{}, Delivered: []sourcedItem{}, Complete: true, items: map[itemKey]itemDelivery{}, aliases: map[itemKey]itemKey{}},
+		result: deliveryResult{Steps: []stepOutcome{}, Delivered: []sourcedItem{}, Complete: true, Taken: map[string]bool{}, items: map[itemKey]itemDelivery{}, aliases: map[itemKey]itemKey{}},
 		byKey:  map[itemKey][]*occurrence{}, bySpan: map[string][]*occurrence{}, named: map[itemKey]rowRef{},
 		consumer: map[itemKey]itemDelivery{}, receiver: map[itemKey]itemDelivery{},
 	}
@@ -572,16 +581,58 @@ func (r *deliveryRun) count() {
 		r.passedOn(&t, s, output)
 	}
 	r.result.Retrieved = len(t.held)
-	keys := slices.DeleteFunc(slices.Collect(maps.Keys(t.held)), func(k itemKey) bool {
-		_, passed := t.at[k]
-		return !passed
-	})
+	keys := slices.Collect(maps.Keys(t.at))
 	slices.SortFunc(keys, func(a, b itemKey) int {
 		return cmp.Or(cmp.Compare(t.at[a].output, t.at[b].output), cmp.Compare(t.at[a].rank, t.at[b].rank), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Ref, b.Ref))
 	})
 	for _, key := range keys {
-		r.result.Delivered = append(r.result.Delivered, r.describe(&t, key))
+		item := r.describe(&t, key)
+		if !key.unidentified() {
+			r.result.Delivered = append(r.result.Delivered, item)
+		} else if r.result.Taken[item.Source.SpanID] {
+			continue
+		}
+		r.result.Received = append(r.result.Received, item)
 	}
+}
+
+// take fills the spans that a step received from. A failed step took nothing.
+func (r *deliveryRun) take() {
+	for _, p := range r.applied {
+		if slices.ContainsFunc(r.bySpan[p.SpanID], func(o *occurrence) bool { return o.consumed }) {
+			r.result.Taken[p.SpanID] = true
+		}
+	}
+	for _, step := range r.applied {
+		if !step.Step || step.Failed || !r.receivedUnseen(step) {
+			continue
+		}
+		for _, p := range r.applied {
+			if len(p.Rows) == 0 && !p.Step && precedes(p, step) {
+				r.result.Taken[p.SpanID] = true
+			}
+		}
+	}
+}
+
+// receivedUnseen is whether a step received an item that no output before it holds. One that cannot be identified, or that
+// the step only counted, is unseen when no output before it has any item it could be.
+func (r *deliveryRun) receivedUnseen(step *deliverySpan) bool {
+	held := func(match func(itemKey) bool) bool {
+		return slices.ContainsFunc(r.applied, func(p *deliverySpan) bool {
+			return precedes(p, step) && slices.ContainsFunc(r.bySpan[p.SpanID], func(o *occurrence) bool { return match(r.keyOf(o)) })
+		})
+	}
+	if len(step.Rows) == 0 {
+		return step.Received != nil && *step.Received > 0 && !held(func(itemKey) bool { return true })
+	}
+	return slices.ContainsFunc(step.Rows, func(row deliveryRow) bool {
+		key := r.result.canonical(row.Key)
+		if key.unidentified() {
+			return !held(itemKey.unidentified)
+		}
+		return !held(func(k itemKey) bool { return k == key })
+	})
 }
 
 // passedOn notes the occurrences of one output.
@@ -607,5 +658,5 @@ func (r *deliveryRun) describe(t *tally, key itemKey) sourcedItem {
 	if named, ok := r.named[key]; ok && t.spans[at.SpanID].Rows[at.Row].Key != key {
 		at = named
 	}
-	return sourcedItem{Key: key, Source: at}
+	return sourcedItem{Key: key, Source: at, Passed: t.after[key]}
 }

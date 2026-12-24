@@ -19,7 +19,7 @@ import (
 const (
 	// maxTextCalls is the tool calls a response covers; later ones are left out.
 	maxTextCalls = 100
-	// maxItemRows is the item text rows read for one turn; items past it are not shown.
+	// maxItemRows is the item text rows read for each turn of a read; items past them are not shown.
 	maxItemRows = maxTextCalls * maxItemsPerCall
 	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans.
 	fallbackRows = 50
@@ -224,7 +224,7 @@ func itemKeyPairs(items []itemPair) (seqs []int64, pairs []string) {
 // textView is one text as the response shows it. values holds the fetched values by row id.
 func textView(f found, values map[int64]string, fetched map[int64]bool) TextValue {
 	if f.row == nil && !f.unread {
-		return TextValue{State: "not_received"}
+		return TextValue{State: stateNotReceived}
 	}
 	if f.unread {
 		return TextValue{State: "not_shown"}
@@ -295,7 +295,7 @@ func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
 // thinking is the reasoning the messages of these rows hold, each part once: not_received when they hold none, and
 // not_shown when a row that can hold some was left unread.
 func (s shownTexts) thinking(rows []*textRow) TextValue {
-	out := reasoning{value: TextValue{State: "not_received"}, seen: map[string]bool{}}
+	out := reasoning{value: TextValue{State: stateNotReceived}, seen: map[string]bool{}}
 	for _, r := range rows {
 		out.addFrom(s.text(found{row: r}))
 	}
