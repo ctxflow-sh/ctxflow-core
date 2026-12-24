@@ -100,7 +100,10 @@ func seedPurgeWorld(t *testing.T) *purgeWorld {
 	w.fullIDs = insertEvents(t, "full", personalLimit+2, 0, live, scopeOf{user: w.full.UserID})
 	w.atIDs = insertEvents(t, "at-limit", personalLimit, 0, live, scopeOf{user: w.atLimit.UserID})
 	w.bIDs = insertEvents(t, "b", organizationLimit, 0, live, scopeOf{tenant: b.TenantID})
-	// More expired events than one step of the purge deletes, all older than the live ones.
+	// An expired event newer than every live one of a user at the limit: expired events are removed first, so it does
+	// not count and no live one is removed.
+	insertEvent(t, "at-limit-expired", scopeOf{user: w.atLimit.UserID}, 0, expired)
+	// More expired events than one step of the purge deletes, older than the live ones.
 	const old = 40 * 24 * 60
 	insertEvents(t, "a-expired", 1200, old, expired, scopeOf{tenant: a.TenantID})
 	insertEvents(t, "instance-expired", 2, old, expired, scopeOf{})
@@ -155,7 +158,7 @@ func TestPurgeRun(t *testing.T) {
 	})
 	t.Run("100 personal events per user", func(t *testing.T) {
 		harness.Equal(t, "above the limit", eventsWhere(t, `tenant_id is null and user_id = $1`, w.full.UserID), sorted(w.fullIDs[:personalLimit]))
-		harness.Equal(t, "at the limit", eventsWhere(t, `tenant_id is null and user_id = $1`, w.atLimit.UserID), sorted(w.atIDs))
+		harness.Equal(t, "at the limit, the newer expired one not counted", eventsWhere(t, `tenant_id is null and user_id = $1`, w.atLimit.UserID), sorted(w.atIDs))
 	})
 	t.Run("the state of a deleted event goes with it, the others stay", w.eventStates)
 	t.Run("condition states not changed for 180 days are gone", w.conditionStates)
@@ -175,7 +178,7 @@ func (w *purgeWorld) eventStates(t *testing.T) {
 func (w *purgeWorld) conditionStates(t *testing.T) {
 	a, b := w.w.A.Tenant.TenantID, w.w.B.Tenant.TenantID
 	keys := harness.Rows[string](t, `select condition_key from notification_receipt
-		where condition_key is not null and condition_key like '%:2000-%' or condition_key like 'email.unverified%'
+		where condition_key is not null and (condition_key like '%:2000-%' or condition_key like 'email.unverified%')
 		order by condition_key collate "C"`)
 	harness.Equal(t, "seeded condition states", keys,
 		sorted([]string{"quota.over:" + a + ":2000-02", "quota.over:" + b + ":2000-01"}))
