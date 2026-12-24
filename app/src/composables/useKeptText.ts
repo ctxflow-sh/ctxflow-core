@@ -26,7 +26,7 @@ export function useKeptText(options: {
       for (const t of turns)
         names.set(
           t.traceId,
-          `Answer ${t.seq}, to: ${t.question.text ?? "a question with no text"}`,
+          `Answer ${t.seq}, to: ${t.question.text || "a question with no text"}`,
         );
       const ref = options.chat.head.value?.conversationRef;
       if (ref != null) names.set(ref, "Whole conversation");

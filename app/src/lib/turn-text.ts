@@ -120,6 +120,21 @@ export function textReason(
   return null;
 }
 
+/**
+ * The line that stands for a question with no text to show; null when there is one. A truncated question with no text is
+ * one that was not found in what was kept of the input.
+ */
+export function questionReason(
+  v: TextValue | null | undefined,
+  storeText: boolean,
+  retentionDays: number,
+): string | null {
+  if (v?.state === "truncated" && v.text === "") {
+    return "No question was found in the part of the input that was kept.";
+  }
+  return textReason(v, storeText, retentionDays);
+}
+
 /** The note for a text cut at the per-attribute cap; null when the text is whole or missing. */
 export function truncatedNote(v: TextValue): string | null {
   if (v.state !== "truncated") return null;

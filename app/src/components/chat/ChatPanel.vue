@@ -64,7 +64,12 @@ const related = computed(() => answerLinks(props.links, props.turn));
         class="line-clamp-2 text-[13px] break-words text-muted-foreground"
         data-testid="chat-panel-for"
       >
-        Answer to: {{ turn.question.text ?? "a question with no stored text" }}
+        Answer to:
+        {{
+          turn.question.text === null
+            ? "a question with no stored text"
+            : turn.question.text || "a question with no text"
+        }}
       </p>
       <ChatLinks :links="related" :new-tab="newTab" :blind="blind" />
       <p v-if="blind" class="text-[13px] text-muted-foreground">

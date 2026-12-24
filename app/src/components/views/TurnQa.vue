@@ -8,7 +8,7 @@
 import { computed, ref, useId, watch } from "vue";
 import { useResizeObserver } from "@vueuse/core";
 import { Skeleton } from "@/components/ui/skeleton";
-import { textReason, truncatedNote } from "@/lib/turn-text";
+import { questionReason, textReason, truncatedNote } from "@/lib/turn-text";
 import type {
   AnalyticsTextValue as TextValue,
   AnalyticsTurnText as TurnText,
@@ -43,16 +43,21 @@ const parts = computed((): Part[] => {
   if (t === null) {
     return [NONE("Question", "turn-question"), NONE("Answer", "turn-answer")];
   }
-  const make = (label: string, testid: string, value: TextValue): Part => ({
+  const make = (
+    label: string,
+    testid: string,
+    value: TextValue,
+    reasonOf: typeof textReason,
+  ): Part => ({
     label,
     testid,
     value,
-    reason: textReason(value, t.storeText, t.retentionDays),
+    reason: reasonOf(value, t.storeText, t.retentionDays),
     note: truncatedNote(value),
   });
   return [
-    make("Question", "turn-question", t.prompt),
-    make("Answer", "turn-answer", t.answer),
+    make("Question", "turn-question", t.prompt, questionReason),
+    make("Answer", "turn-answer", t.answer, textReason),
   ];
 });
 
