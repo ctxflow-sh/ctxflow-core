@@ -156,9 +156,8 @@ order by s.started_at desc limit 1;
 
 -- name: TurnsByDay :many
 -- The turns of the window turn set (step turns are not counted) per UTC day of their start, and over all the days
--- (`is_total`). With `whole_range` every turn of the window counts: one that starts before (after) the bucket range
--- goes to its first (last) day, one with no start goes to the day it was received, and each day carries the latency. A
--- turn lasts from the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only
+-- (`is_total`). With `whole_range` every turn of the window counts: one that starts outside the bucket range has no
+-- day (''), one with no start goes to the day it was received, and each day carries the latency. A turn lasts from the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only
 -- the turns that start inside [bucket_from, bucket_last] count and there is no latency.
 with recursive act as materialized (
   select distinct on (s.trace_id, s.span_id)
@@ -198,8 +197,8 @@ turns as (
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 timed as (
-  select to_char(least(greatest(coalesce(t.started_at, t.received_at), @bucket_from::timestamptz),
-                       @bucket_last::timestamptz) at time zone 'UTC', 'YYYY-MM-DD') as day,
+  select case when coalesce(t.started_at, t.received_at) between @bucket_from::timestamptz and @bucket_last::timestamptz
+              then to_char(coalesce(t.started_at, t.received_at) at time zone 'UTC', 'YYYY-MM-DD') end as day,
          case when not @whole_range::boolean then null
               when t.trace_turn and whole.ended_at >= whole.started_at
                 then extract(epoch from whole.ended_at - whole.started_at) * 1000

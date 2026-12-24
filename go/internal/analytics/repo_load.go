@@ -11,8 +11,8 @@ import (
 // The loaders of the load reads: the turns and the model calls of a window, each one narrowed statement.
 
 // turnsRead is what a read of the turns takes: the spans received in [from, to), and the days of [bucketFrom,
-// bucketTo) they are counted on. With wholeRange every turn of the window counts (one outside the days goes to the
-// nearest) and carries its latency; without it only the turns that start on those days count.
+// bucketTo) they are counted on. With wholeRange every turn of the window counts (one outside the days has no day)
+// and carries its latency; without it only the turns that start on those days count.
 type turnsRead struct {
 	from, to             time.Time
 	bucketFrom, bucketTo time.Time
@@ -21,6 +21,11 @@ type turnsRead struct {
 
 // bucketLast is the last instant before t at the precision of the database.
 func bucketLast(t time.Time) time.Time { return t.Add(-time.Microsecond) }
+
+// rangeDays is the start of the first UTC day that [from, to) touches and the end of the last one.
+func rangeDays(from, to time.Time) (first, end time.Time) {
+	return dayStart(from), dayStart(bucketLast(to)).Add(dayDuration)
+}
 
 // loadTurnReadings is the turns of the window turn set per UTC day and in total. The window starts no earlier than the
 // retention floor.
@@ -51,10 +56,11 @@ func loadTurnReadings(ctx context.Context, tx db.TenantTx, env db.Environment, q
 // and per provider, model and day. The window starts no earlier than the retention floor.
 func loadCallReadings(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]callReading, error) {
 	var rows []ModelCallFiguresRow
+	first, end := rangeDays(from, to)
 	err := withoutNestedLoops(ctx, tx, func() (err error) {
 		rows, err = New(db.Q(tx)).ModelCallFigures(ctx, ModelCallFiguresParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-			FromAt: env.RaiseToFloor(from), ToAt: to, BucketFrom: from, BucketLast: bucketLast(to),
+			FromAt: env.RaiseToFloor(from), ToAt: to, BucketFrom: first, BucketLast: bucketLast(end),
 		})
 		return err
 	})

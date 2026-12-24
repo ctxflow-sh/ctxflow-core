@@ -6,7 +6,7 @@
 -- name: ModelCallFigures :many
 -- Calls, latency and tokens over the whole window, per UTC day, per provider and model, and per provider, model and
 -- day (`by_model`, `by_day`). Narrowed to the model spans of the window, then the latest version of each. The day is
--- the one the call starts, clamped to [bucket_from, bucket_last]; with no start, the one it was received.
+-- the one the call starts, or with no start the one it was received; a day outside [bucket_from, bucket_last] is ''.
 with latest as materialized (
   select distinct on (s.trace_id, s.span_id)
          s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.ended_at, s.received_at,
@@ -20,8 +20,8 @@ wrappers as (
   select distinct c.trace_id, c.parent_span_id as span_id from latest c
   where c.parent_span_id is not null and (c.llm_tokens_in is not null or c.llm_tokens_out is not null)),
 calls as (
-  select to_char(least(greatest(coalesce(l.started_at, l.received_at), @bucket_from::timestamptz),
-                       @bucket_last::timestamptz) at time zone 'UTC', 'YYYY-MM-DD') as day,
+  select case when coalesce(l.started_at, l.received_at) between @bucket_from::timestamptz and @bucket_last::timestamptz
+              then to_char(coalesce(l.started_at, l.received_at) at time zone 'UTC', 'YYYY-MM-DD') end as day,
          l.llm_provider, l.llm_model, l.llm_tokens_in, l.llm_tokens_out,
          case when l.ended_at >= l.started_at then extract(epoch from l.ended_at - l.started_at) * 1000 end::float8 as ms
   from latest l

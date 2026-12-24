@@ -1812,6 +1812,7 @@ export const zAnalyticsFigureBodyTokens = z.union([
 export const zAnalyticsCallTotalBody = z.object({
     calls: zAnalyticsFigureBodyInt,
     latency: zAnalyticsFigureBodyLatency,
+    startedOutside: z.int(),
     tokens: zAnalyticsFigureBodyTokens
 });
 
@@ -1969,6 +1970,7 @@ export const zAnalyticsTurnText = z.object({
 
 export const zAnalyticsTurnTotalBody = z.object({
     latency: zAnalyticsFigureBodyLatency,
+    startedOutside: z.int(),
     turns: z.int()
 });
 

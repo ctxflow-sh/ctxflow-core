@@ -11,7 +11,8 @@ import (
 // turns are the ones Health counts over the same range.
 func (s *Service) TurnMetrics(ctx context.Context, c tenant.Context, environmentID string, r Range) (out TurnLoad, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		readings, err := loadTurnReadings(ctx, tx, env, turnsRead{from: r.From, to: r.To, bucketFrom: r.From, bucketTo: r.To, wholeRange: true})
+		first, end := rangeDays(r.From, r.To)
+		readings, err := loadTurnReadings(ctx, tx, env, turnsRead{from: r.From, to: r.To, bucketFrom: first, bucketTo: end, wholeRange: true})
 		out = turnLoadOf(readings)
 		return err
 	})
