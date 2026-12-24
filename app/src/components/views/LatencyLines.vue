@@ -34,12 +34,22 @@ function toggle(key: LatencyLineKey): void {
       :data-testid="`latency-line-${l.key}`"
       @click="toggle(l.key)"
     >
-      <span
-        class="inline-block w-3.5 border-t-2"
+      <!-- The mark of the line in the chart: its colour, thickness and dash. -->
+      <svg
+        class="h-1.5 w-6 shrink-0"
         :class="!shown.includes(l.key) && 'opacity-40'"
-        :style="{ borderColor: l.color, borderTopStyle: l.stroke }"
         aria-hidden="true"
-      />
+      >
+        <line
+          x1="0"
+          y1="3"
+          x2="100%"
+          y2="3"
+          :stroke="l.color"
+          :stroke-width="l.width"
+          :stroke-dasharray="l.dash?.join(' ')"
+        />
+      </svg>
       {{ l.label }}
     </button>
   </div>
