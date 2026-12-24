@@ -1,8 +1,9 @@
 <script setup lang="ts">
-/** One notification with its actions, in the bell panel and on the notifications page. Presentational. */
+/** One notification with its actions, in the bell panel and on the notifications page. */
 import { Archive, ArchiveRestore, Mail, MailOpen, Trash2 } from "@lucide/vue";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
+import NotificationResend from "@/components/app/NotificationResend.vue";
 import { Button } from "@/components/ui/button";
 import { formatAgo } from "@/lib/api-keys";
 import {
@@ -107,6 +108,7 @@ const actions = computed(() => {
             >{{ item.actionLabel }}</RouterLink
           >
         </Button>
+        <NotificationResend v-if="item.kind === 'email.unverified'" />
         <span class="flex-1" />
         <Button
           v-for="action in actions"
