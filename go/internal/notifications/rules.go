@@ -4,7 +4,9 @@ package notifications
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -276,14 +278,17 @@ func rebuildNotification(version string, pending int, capped, manual bool, now t
 // rebuildAdvice says who finishes a pending rebuild.
 func rebuildAdvice(manual bool) string {
 	if manual {
-		return "Run `ctxflow span rebuild` to finish it."
+		return "Run ctxflow span rebuild to finish it."
 	}
 	return "It runs in the background."
 }
 
-// emailNotification tells a user that their email is not verified.
+// emailNotification tells a user that their email is not verified. Its key holds the address (hashed: the key goes into
+// the ref, which shows in URLs), so another address is a new notification.
 func emailNotification(userID, email string, now time.Time) Notification {
-	n := condition(KindEmailUnverified, KindEmailUnverified+":"+userID, Scope{UserID: userID}, now)
+	address := sha256.Sum256([]byte(email))
+	key := KindEmailUnverified + ":" + userID + ":" + hex.EncodeToString(address[:])
+	n := condition(KindEmailUnverified, key, Scope{UserID: userID}, now)
 	n.Title, n.Body = "Verify your email", "Confirm your email: we sent a link to "+email+"."
 	return n
 }

@@ -3,6 +3,7 @@
  * The rows of a list of notifications, with its loading, error and empty states. A deleted row turns into an Undo
  * notice, and the focus moves on when a row leaves.
  */
+import { until } from "@vueuse/core";
 import { computed, nextTick, ref, useTemplateRef } from "vue";
 import NotificationItem from "@/components/app/NotificationItem.vue";
 import NotificationUndo from "@/components/app/NotificationUndo.vue";
@@ -29,6 +30,9 @@ const emit = defineEmits<{
   /** No row is left to take the focus: the heading of the list should. */
   emptied: [];
 }>();
+
+/** How long Undo waits for the restored row before it drops the notice anyway. */
+const RESTORED_WAIT_MS = 5_000;
 
 const now = useClientNow();
 const { setRead, setArchived, remove, restore } = useNotificationActions();
@@ -69,9 +73,17 @@ async function onArchive(ref: string, archived: boolean): Promise<void> {
   if (await setArchived(ref, archived)) focusNext(ref, order);
 }
 
+/** What the live region says; emptied first, so the same words are said again. */
+const announced = ref("");
+
 async function onDelete(item: NotificationItemData): Promise<void> {
   const order = present();
-  if (await remove(item.ref, () => hide(item))) focusNext(item.ref, order);
+  announced.value = "";
+  const gone = () => {
+    hide(item);
+    announced.value = `Notification deleted: ${item.title}`;
+  };
+  if (await remove(item.ref, gone)) focusNext(item.ref, order);
 }
 
 /** The ref being restored, so a second click on Undo sends nothing. */
@@ -82,9 +94,11 @@ async function onUndo(ref: string): Promise<void> {
   restoring.value = ref;
   const order = present(ref);
   if (await restore(ref)) {
+    // The list that was read again reaches the props after the request: the notice stays until the row is there.
+    await until(() => props.items.some((item) => item.ref === ref)).toBe(true, {
+      timeout: RESTORED_WAIT_MS,
+    });
     unhide(ref);
-    // The list that was read again reaches the page a task later.
-    await new Promise((resolve) => setTimeout(resolve));
     await nextTick();
     focusNext(ref, order, ref);
   }
@@ -93,51 +107,54 @@ async function onUndo(ref: string): Promise<void> {
 </script>
 
 <template>
-  <div
-    v-if="pending && !error"
-    class="flex flex-col gap-2 p-3"
-    aria-busy="true"
-    data-testid="notifications-loading"
-  >
-    <Skeleton class="h-10 w-full" />
-    <Skeleton class="h-10 w-full" />
-  </div>
-  <div
-    v-else-if="error"
-    class="flex flex-col items-start gap-2 p-3"
-    data-testid="notifications-error"
-  >
-    <p role="alert" class="text-sm text-destructive">
-      {{ errorMessage(error, "Could not load the notifications.") }}
-    </p>
-    <Button size="sm" variant="outline" @click="$emit('retry')">Retry</Button>
-  </div>
-  <div v-else ref="root">
-    <ul v-if="rows.length > 0">
-      <template v-for="row in rows" :key="row.item.ref">
-        <NotificationUndo
-          v-if="row.deleted"
-          :item="row.item"
-          @undo="onUndo(row.item.ref)"
-          @expire="unhide(row.item.ref)"
-        />
-        <NotificationItem
-          v-else
-          :item="row.item"
-          :now="now"
-          @read="onRead(row.item.ref, $event)"
-          @archive="onArchive(row.item.ref, $event)"
-          @delete="onDelete(row.item)"
-          @navigate="$emit('navigate')"
-        />
-      </template>
-    </ul>
-    <p
-      v-if="empty"
-      class="px-3 py-6 text-center text-sm text-muted-foreground"
-      data-testid="notifications-empty"
+  <div ref="root">
+    <p class="sr-only" role="status">{{ announced }}</p>
+    <div
+      v-if="pending && !error"
+      class="flex flex-col gap-2 p-3"
+      aria-busy="true"
+      data-testid="notifications-loading"
     >
-      {{ emptyText }}
-    </p>
+      <Skeleton class="h-10 w-full" />
+      <Skeleton class="h-10 w-full" />
+    </div>
+    <div
+      v-else-if="error"
+      class="flex flex-col items-start gap-2 p-3"
+      data-testid="notifications-error"
+    >
+      <p role="alert" class="text-sm text-destructive">
+        {{ errorMessage(error, "Could not load the notifications.") }}
+      </p>
+      <Button size="sm" variant="outline" @click="$emit('retry')">Retry</Button>
+    </div>
+    <template v-else>
+      <ul v-if="rows.length > 0">
+        <template v-for="row in rows" :key="row.item.ref">
+          <NotificationUndo
+            v-if="row.deleted"
+            :item="row.item"
+            @undo="onUndo(row.item.ref)"
+            @expire="unhide(row.item.ref)"
+          />
+          <NotificationItem
+            v-else
+            :item="row.item"
+            :now="now"
+            @read="onRead(row.item.ref, $event)"
+            @archive="onArchive(row.item.ref, $event)"
+            @delete="onDelete(row.item)"
+            @navigate="$emit('navigate')"
+          />
+        </template>
+      </ul>
+      <p
+        v-if="empty"
+        class="px-3 py-6 text-center text-sm text-muted-foreground"
+        data-testid="notifications-empty"
+      >
+        {{ emptyText }}
+      </p>
+    </template>
   </div>
 </template>

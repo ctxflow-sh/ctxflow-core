@@ -23,7 +23,7 @@ const props = defineProps<{
   error?: string | null;
   /** Month usage (`GET /api/v1/usage`); `null` while it loads or when it failed. */
   usage?: InstanceUsageBody | null;
-  usageState?: "loading" | "error" | "ready";
+  usageState?: "loading" | "error" | "ready" | "no-organization";
 }>();
 
 const emit = defineEmits<{ refresh: []; retryUsage: [] }>();

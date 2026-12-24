@@ -2,7 +2,7 @@
 /**
  * A success notice with a check, a title and an optional second line. As a bar it is full width, with a close button
  * (it sits at the top of a page); as a block it has the radius of the card it sits in and no button; as a row it
- * takes the place of an entry of a list. `action` is the slot of a button after the text.
+ * takes the place of an entry of a list, which announces it itself. `action` is the slot of a button after the text.
  */
 import { CircleCheck, X } from "@lucide/vue";
 
@@ -21,7 +21,7 @@ defineEmits<{ close: [] }>();
 
 <template>
   <div
-    role="status"
+    :role="variant === 'row' ? undefined : 'status'"
     :data-testid="testid"
     class="flex items-start gap-3 border-success bg-success/15 px-4 py-2.5 text-sm text-foreground"
     :class="{

@@ -37,6 +37,7 @@ const { start } = useTimeoutFn(() => {
           variant="outline"
           class="h-7 px-2 text-xs"
           data-testid="notification-undo"
+          :aria-label="`Undo delete of ${item.title}`"
           @click="emit('undo')"
           >Undo</Button
         >

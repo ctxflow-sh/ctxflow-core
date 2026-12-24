@@ -10,7 +10,7 @@ import type { InstanceUsageBody } from "@/generated/api/types.gen";
 const props = defineProps<{
   /** Month usage; `null` while it loads or when it failed. */
   usage?: InstanceUsageBody | null;
-  usageState?: "loading" | "error" | "ready";
+  usageState?: "loading" | "error" | "ready" | "no-organization";
 }>();
 
 const emit = defineEmits<{ retry: [] }>();
@@ -74,6 +74,12 @@ const barLabel = computed(() => {
       :data-state="usageMode"
     >
       <Skeleton v-if="usageState === 'loading'" class="h-4 w-48" />
+      <p
+        v-else-if="usageState === 'no-organization'"
+        class="text-sm text-muted-foreground"
+      >
+        No organization is selected.
+      </p>
       <p
         v-else-if="usageState === 'error' || u === null"
         class="text-sm text-muted-foreground"

@@ -41,6 +41,9 @@ function useViewerKey() {
   ]);
 }
 
+/** When the latest summary was asked for, in ms: a list read after it already agrees with it. */
+let summaryAskedAt = 0;
+
 /**
  * The counts of the bell and the banner (`GET /api/v1/notifications/summary`). The key holds the user and the
  * organization, so every caller shares one request and a switch never shows the data of the old one.
@@ -53,8 +56,11 @@ export function useNotificationSummary() {
       ...getNotificationSummaryQueryKey(),
       ...viewer.value,
     ]),
-    queryFn: async ({ signal }) =>
-      (await getNotificationSummary({ signal, throwOnError: true })).data,
+    queryFn: async ({ signal }) => {
+      summaryAskedAt = Date.now();
+      return (await getNotificationSummary({ signal, throwOnError: true }))
+        .data;
+    },
     enabled: computed(() => session.value != null),
     refetchInterval: SUMMARY_REFRESH_MS,
   });
@@ -135,9 +141,14 @@ export function useListsFollowSummary(
     (now, before) => {
       // No summary before or after is a first load or a switch of user or organization: the lists load themselves.
       if (now === null || before === null) return;
-      void queryClient.invalidateQueries({
-        queryKey: listNotificationsQueryKey(),
-      });
+      // An action reads the summary and the lists together: a list that is that new, or on its way, is not read twice.
+      void queryClient.invalidateQueries(
+        {
+          queryKey: listNotificationsQueryKey(),
+          predicate: (query) => query.state.dataUpdatedAt < summaryAskedAt,
+        },
+        { cancelRefetch: false },
+      );
     },
   );
 }
