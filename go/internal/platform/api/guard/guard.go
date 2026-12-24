@@ -8,6 +8,7 @@ package guard
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 
@@ -146,7 +147,7 @@ func Permission(want Permissions) Guard[Tenant] {
 		check: func(a Authenticator, c Call) (Tenant, error) {
 			caller, err := a.Caller(c.Request, wanted)
 			if err != nil {
-				return Tenant{}, err
+				return Tenant{}, refusalOf(caller, c, err)
 			}
 			if err := restrictKey(caller, c); err != nil {
 				return Tenant{}, err
@@ -154,6 +155,19 @@ func Permission(want Permissions) Guard[Tenant] {
 			return caller.Tenant, nil
 		},
 	}
+}
+
+// refusalOf is the error for a caller refused with err. A key that the operation refuses whatever its role is told that, and
+// not which role it lacks.
+func refusalOf(caller Caller, c Call, err error) error {
+	if caller.Credential == "" {
+		return err // not known who calls
+	}
+	var de *apierr.Error
+	if refused := restrictKey(caller, c); errors.As(refused, &de) && de.Code == apierr.Forbidden {
+		return refused
+	}
+	return err
 }
 
 // restrictKey applies the rules for a credential that is not a session.
@@ -203,7 +217,10 @@ func Bearer() Guard[Tenant] {
 			r := c.Request.Clone(WithMCP(c.Request.Context()))
 			r.Header.Del("Cookie")
 			caller, err := a.Caller(r, mcpRead)
-			return caller.Tenant, err
+			if err != nil {
+				return Tenant{}, err
+			}
+			return caller.Tenant, nil
 		},
 	}
 }

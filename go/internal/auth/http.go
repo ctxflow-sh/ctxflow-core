@@ -128,9 +128,19 @@ func (a *Authenticator) SessionTenant(r *http.Request) (guard.SessionTenant, err
 	return guard.SessionTenant{User: user, TenantID: p.TenantID}, nil
 }
 
+// roleRefusal says which role a key or a token lacks. A session gets no text: the web app has its own for it.
+func roleRefusal(cred guard.Credential, have Role, want Permissions) string {
+	needed, ok := lowestRole(want)
+	if cred == guard.CredentialSession || !ok {
+		return ""
+	}
+	return "This action needs the " + string(needed) + " role; this credential has the " + string(have) + " role"
+}
+
 // Caller returns who calls and in which organization when the role holds want. A request with
 // `Authorization: Bearer ctxs_...` or `ctxp_...` is a key, checked on every request; anything else
-// takes the cookie path. A bearer key and a cookie together: the key wins.
+// takes the cookie path. A bearer key and a cookie together: the key wins. A caller whose role lacks want is returned
+// with the error; any other error comes with an empty Caller.
 func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.Caller, error) {
 	var p Principal
 	var cred guard.Credential
@@ -163,15 +173,16 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 	if cred != guard.CredentialSession { // a session reported its activity when it opened
 		a.active()
 	}
-	if !p.Role.Allows(Permissions(want)) {
-		return guard.Caller{}, apierr.NewForbidden("")
-	}
-	return guard.Caller{Credential: cred, Tenant: guard.Tenant{
+	caller := guard.Caller{Credential: cred, Tenant: guard.Tenant{
 		Actor:     guard.Actor{Kind: guard.ActorKind(p.Actor), ID: p.ActorID},
 		TenantID:  p.TenantID,
 		Role:      string(p.Role),
 		ProjectID: p.ProjectID,
-	}}, nil
+	}}
+	if !p.Role.Allows(Permissions(want)) {
+		return caller, apierr.NewForbidden(roleRefusal(cred, p.Role, Permissions(want)))
+	}
+	return caller, nil
 }
 
 // keyFailure sets the response headers a refused key asks for.

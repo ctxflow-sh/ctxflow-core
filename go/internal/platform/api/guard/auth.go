@@ -79,6 +79,7 @@ type Authenticator interface {
 	SessionTenant(r *http.Request) (SessionTenant, error)
 	// Caller returns who calls and in which organization when the role holds want: UNAUTHORIZED,
 	// NO_ACTIVE_ORGANIZATION, FORBIDDEN, and for keys RATE_LIMITED or UNAVAILABLE.
+	// A caller whose role lacks want is returned with the error; any other error comes with an empty Caller.
 	Caller(r *http.Request, want Permissions) (Caller, error)
 }
 

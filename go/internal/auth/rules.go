@@ -120,6 +120,16 @@ func (r Role) Allows(want Permissions) bool {
 	return true
 }
 
+// lowestRole returns the least privileged role that holds want, false when none does.
+func lowestRole(want Permissions) (Role, bool) {
+	for _, r := range slices.Backward(Roles()) {
+		if r.Allows(want) {
+			return r, true
+		}
+	}
+	return "", false
+}
+
 // KeyKind is the kind of a programmatic credential, as the config_id of the apikey table holds it.
 type KeyKind string
 
