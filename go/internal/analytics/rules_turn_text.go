@@ -541,8 +541,8 @@ func (s shownTexts) tool(f found) TextValue {
 
 // assembledPlain is the question or the answer of a text of many parts (an event or an indexed message each): the
 // parts are read as the messages of the speaker they are stored under, and the role is read out of them. With no part
-// that says what it is, the parts are shown as they were joined. With latest, the events are read from the last: the
-// first that can be read decides, also with no text.
+// that says what it is, the parts are shown as they were joined. With latest, events are read from the last: the
+// first that can be read decides, also with no text. Indexed messages are one list, read whole.
 func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, bool), latest bool) TextValue {
 	v := s.text(f)
 	if v.Text == nil {
@@ -551,7 +551,7 @@ func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, boo
 	joined := *v.Text
 	text := strings.TrimSpace(joined)
 	picked, read := s.readParts(f.parts, role)
-	if latest && len(f.parts) > 1 {
+	if latest && len(f.parts) > 1 && f.parts[0].row.Location == ingest.LocationEvent {
 		// The latest event that can be read decides, also when it has no text; an earlier one is history.
 		picked, read = "", false
 		if at, text := s.latestRead(f.parts, role); at >= 0 {
