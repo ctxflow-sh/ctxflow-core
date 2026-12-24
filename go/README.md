@@ -29,7 +29,7 @@ Health answers 503 when the database ping does not finish in 5 s.
 
 ## Commands
 
-`ctxflow <command>`; `ctxflow <command> --help` lists the options of a command. The image entrypoint maps only these first arguments: `serve`, `migrate`, `rebuild` (is `span rebuild`), `setup`, `reset-password`, `bootstrap-roles` and `help`; any other first argument is run as a program. Run the other commands (`openapi`, `sweep`, `oauth-client`) as `ctxflow <command>` inside the container, for example `docker compose exec core ctxflow sweep`.
+`ctxflow <command>`; `ctxflow <command> --help` lists the options of a command. The image entrypoint maps only these first arguments: `serve`, `migrate`, `rebuild` (is `span rebuild`), `setup`, `reset-password`, `bootstrap-roles` and `help`; any other first argument is run as a program. Run the other commands (`openapi`, `sweep`, `oauth-client`, the API client) as `ctxflow <command>` inside the container, for example `docker compose exec core ctxflow sweep`.
 
 | Command                                   | What it does                                                                                                                                                             |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -43,6 +43,21 @@ Health answers 503 when the database ping does not finish in 5 s.
 | `reset-password --email <email>`          | Print a single-use password reset link for a user (30 minutes, no mail, no sign-in). Needs `CTXFLOW_DATABASE_URL` and `CTXFLOW_BASE_URL`; the user must have a password. |
 | `bootstrap-roles`                         | Create the database roles (admin connection, once per database).                                                                                                         |
 | `help`                                    | Print the usage text.                                                                                                                                                    |
+
+## API client
+
+The same binary calls the public API of a server: `ctxflow <group> <command> [flags]`, one command per operation of the public OpenAPI document. It needs no database and no server configuration.
+
+```sh
+export CTXFLOW_TOKEN=<service key or personal token>
+export CTXFLOW_API_URL=http://localhost:3000   # default: https://app.ctxflow.sh
+./ctxflow projects create --name "My app"
+./ctxflow projects list
+./ctxflow help                  # the groups and their commands
+./ctxflow projects --help       # the commands of a group, with their summary
+```
+
+The commands are built at start from [internal/cli/openapi.public.json](internal/cli/openapi.public.json), which is embedded in the binary: `pnpm api:generate` writes it and `pnpm check:api` fails when it is stale or two operations would get one command. Exit status: 0 success, 1 API or network error, 2 usage error, 3 no token or HTTP 401. A request stops after 90 seconds; `--timeout 5m` changes the limit and `--timeout 0` removes it. In the container run it as `ctxflow <group> <command>` (`docker compose exec core ctxflow help`).
 
 ## Environment
 

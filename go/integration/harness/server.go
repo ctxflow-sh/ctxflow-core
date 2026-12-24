@@ -450,12 +450,31 @@ func (s *Server) CLIAsServer(t testing.TB, args ...string) CLIResult {
 	return runCLI(t, s.cfg, s.Port, args...)
 }
 
-// runCLI is the one way to launch the binary for a command: it runs it with the environment of cfg on port.
+// RunClient runs `ctxflow <args>` as a user of the API does: the environment holds only env, so no variable of the
+// server or of the test runner reaches the process. It returns the outcome whatever the exit code and fails the test
+// only when the process cannot run.
+func RunClient(t testing.TB, env map[string]string, args ...string) CLIResult {
+	t.Helper()
+	// Never nil: a nil environment would make the process inherit the one of the test runner.
+	vars := make([]string, 0, len(env))
+	for name, value := range env {
+		vars = append(vars, name+"="+value)
+	}
+	return runBinary(t, vars, args...)
+}
+
+// runCLI runs a command of the binary with the environment of a server with cfg on port.
 func runCLI(t testing.TB, cfg *serverConfig, port int, args ...string) CLIResult {
+	t.Helper()
+	return runBinary(t, serverEnv(cfg, port), args...)
+}
+
+// runBinary is the one way to launch the binary for a command: it runs it with exactly the environment env.
+func runBinary(t testing.TB, env []string, args ...string) CLIResult {
 	t.Helper()
 	cmd := exec.CommandContext(context.Background(), testBinary)
 	cmd.Args = append(cmd.Args, args...)
-	cmd.Env = serverEnv(cfg, port)
+	cmd.Env = env
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
