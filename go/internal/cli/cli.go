@@ -124,9 +124,11 @@ func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 	flags := root.PersistentFlags()
 	flags.String(flagToken, "", "access token (default: $"+accessVar+")")
 	flags.String(flagAPIURL, "", "URL of the server (default: $"+apiURLVar+", then "+defaultAPIURL+")")
-	flags.Duration(flagTimeout, defaultTimeout, "longest time each try of a request may take, such as 30s or 5m; 0 is no limit")
+	flags.Duration(flagTimeout, defaultTimeout,
+		"longest time each try of a request may take, such as 30s or 5m; 0 is no limit; a try that runs out of it is not repeated")
 	flags.Bool(flagJSON, false, "print the answer as JSON")
-	flags.Bool(flagNoRetry, false, "do not try a failed request again")
+	flags.Bool(flagNoRetry, false,
+		"do not try a failed request again (a 502, 503 or 504 with an API error other than UNAVAILABLE never is)")
 
 	groups := map[string]*cobra.Command{}
 	for _, e := range endpoints {
@@ -179,7 +181,7 @@ func (p Program) command(basePath string, e endpoint) *cobra.Command {
 		}
 	}
 	var all bool
-	if len(e.pages()) > 0 {
+	if paged(e.queries()) {
 		cmd.Flags().BoolVar(&all, flagAll, false, "get every page and give them as one answer")
 	}
 	var data string
@@ -209,8 +211,26 @@ func (p Program) command(basePath string, e endpoint) *cobra.Command {
 	return cmd
 }
 
+// refuseEmpty fails for a flag given with no value: most likely a variable of a script that is not set, and another
+// token or server must not be used instead.
+func refuseEmpty(cmd *cobra.Command, names ...string) error {
+	for _, name := range names {
+		value, err := cmd.Flags().GetString(name)
+		if err != nil {
+			return err
+		}
+		if cmd.Flags().Changed(name) && strings.TrimSpace(value) == "" {
+			return errors.New("--" + name + " is empty")
+		}
+	}
+	return nil
+}
+
 // server reads where to send a request and with what token; an operation that needs none gets none.
 func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (server, error) {
+	if err := refuseEmpty(cmd, flagToken, flagAPIURL); err != nil {
+		return server{}, err
+	}
 	apiURL, err := cmd.Flags().GetString(flagAPIURL)
 	if err != nil {
 		return server{}, err

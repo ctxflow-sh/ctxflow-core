@@ -34,6 +34,9 @@ func (p Program) overview(endpoints []endpoint) string {
   --json             print the answer as JSON
   --no-retry         do not try a failed request again
 
+  A request that runs out of --timeout is not tried again, nor is a 502, 503 or 504 that carries an error of the API
+  other than UNAVAILABLE.
+
   completion <shell>  print a completion script (%s)
 
   "ctxflow <group> --help" lists the commands of a group, "ctxflow <group> <command> --help" the flags of a command.

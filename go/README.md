@@ -61,11 +61,11 @@ The commands are built at start from [internal/cli/openapi.public.json](internal
 
 **Output.** Data goes to stdout; errors and notices go to stderr, and stdout is empty on an error. Without `--json` an answer is text for people: a list is a table (at most 8 columns, long cells cut, identifiers whole; stderr names the fields left out) and an object is one line per field. With `--json` stdout is the JSON of the API, and the last line of stderr after an error is one JSON object: the error of the server, or `{"code":"CLIENT","message":"…"}`. Control characters and ANSI sequences of recorded data never reach the terminal.
 
-**Pages.** A command of a paged operation says on stderr when there is more. `--all` gets every page and gives them as one answer; `--limit` stays the size of a page.
+**Pages.** A command of a paged operation says on stderr when there is more. `--all` gets every page and gives them as one answer; `--limit` stays the size of a page. When the server chooses the time window (`window` in the answer), the later pages ask for that same one, and the notice names it.
 
 **Secrets.** A field the API never gives back, such as the key of a model provider, takes only `-` and is read from stdin: `ctxflow model-connections create-llm-connection … --api-key - < key.txt`.
 
-**Retries.** A request answered 429 with a `Retry-After` of 60 seconds or less is sent again after that wait, at most 3 times. A GET that meets 502, 503, 504 or a network failure is tried 2 more times. Each try stops after 90 seconds; `--timeout 5m` changes the limit, `--timeout 0` removes it and `--no-retry` turns the further tries off.
+**Retries.** A request answered 429 with a `Retry-After` (seconds or an HTTP date) of at most 60 seconds is sent again after that wait, at most 3 times. A GET that meets 502, 503, 504 or a network failure is tried 2 more times. Not tried again: a request that ran out of its time limit, and a 502, 503 or 504 that carries an error of the API other than `UNAVAILABLE`. Each try stops after 90 seconds; `--timeout 5m` changes the limit, `--timeout 0` removes it and `--no-retry` turns the further tries off.
 
 | Exit status | When                                                                                        |
 | ----------- | ------------------------------------------------------------------------------------------- |

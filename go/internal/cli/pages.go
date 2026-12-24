@@ -12,7 +12,9 @@ const (
 	paramCursor = "cursor"
 	paramOffset = "offset"
 
-	fieldItems      = "items"
+	fieldItems = "items"
+	// fieldWindow is where an answer says the time window it was read over, which the server may have chosen.
+	fieldWindow     = "window"
 	fieldNextOffset = "nextOffset"
 )
 
@@ -28,6 +30,26 @@ type page struct {
 	path []string
 	// list is the field of the list in that object, and cursor the one of the next page, empty when the list has none.
 	list, cursor string
+}
+
+// paged is true for an operation that takes pages.
+func paged(takes map[string]bool) bool { return takes[paramCursor] || takes[paramOffset] }
+
+// setting is the value of a query parameter.
+type setting struct{ param, value string }
+
+// chosen are the values the server chose for parameters the request left out: the fields of the window of the answer
+// that are parameters of the operation. Without them a later page would be read over a window of its own, or refused.
+func (c call) chosen(answer any) []setting {
+	root, _ := answer.(object)
+	window, _ := root.get(fieldWindow).(object)
+	var out []setting
+	for _, m := range window {
+		if value, ok := m.value.(string); ok && c.takes[m.key] && !c.query.Has(m.key) {
+			out = append(out, setting{m.key, value})
+		}
+	}
+	return out
 }
 
 // findPage looks for the closest object with a forward cursor and a list next to it. A cursor that leads to a next page
@@ -124,7 +146,11 @@ func allPages(ctx context.Context, to server, c call, answer any) (bool, error) 
 			" does not say which of its lists they continue"}
 	}
 	items := p.items(answer)
+	chosen := c.chosen(answer)
 	c.query = maps.Clone(c.query)
+	for _, s := range chosen {
+		c.query.Set(s.param, s.value)
+	}
 	for seen := map[string]bool{c.query.Get(param): true}; more; {
 		if seen[cursor] {
 			return false, &failure{status: exitFailed, message: "the server gives the same " + param + " again: the pages would not end"}

@@ -62,7 +62,7 @@ func (o output) writeJSON(body []byte) error {
 
 // text prints the answer for a person, and says when there is more of it.
 func (o output) text(c call, answer any, all bool) error {
-	r := render(answer, len(c.pages) > 0)
+	r := render(answer, paged(c.takes))
 	if err := o.print(r); err != nil {
 		return err
 	}
@@ -92,9 +92,16 @@ func (o output) more(c call, answer any) {
 	if !ok {
 		return
 	}
-	if param, next, found := p.next(answer); found && c.pages[param] {
-		o.notice(fmt.Sprintf("There is more: --%s gets every page, --%s %s the next one.", flagAll, param, shellWord(next)))
+	param, next, found := p.next(answer)
+	if !found || !c.takes[param] {
+		return
 	}
+	following := []string{"--" + param, shellWord(next)}
+	// The next page needs what the server chose for this one.
+	for _, s := range c.chosen(answer) {
+		following = append(following, "--"+c.flags[s.param], shellWord(s.value))
+	}
+	o.notice(fmt.Sprintf("There is more: --%s gets every page, %s the next one.", flagAll, strings.Join(following, " ")))
 }
 
 // plainWord is a word that a POSIX shell takes as it is.

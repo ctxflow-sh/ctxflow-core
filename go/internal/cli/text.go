@@ -168,11 +168,16 @@ func fieldsOf(items []any) (fields []string, nested map[string]bool) {
 	return fields, nested
 }
 
+// identifier is true for a field that names something: the next command, or a comparison, takes it whole.
+func identifier(field string) bool {
+	return field == "id" || field == "ref" || field == "hash" ||
+		strings.HasSuffix(field, "Id") || strings.HasSuffix(field, "Ref") || strings.HasSuffix(field, "Hash")
+}
+
 // cell is a value on one line, cut when it is long. An identifier is never cut: it is what the next command takes.
 func cell(column string, value any) string {
 	text := oneLine(scalar(value))
-	identifier := column == "id" || column == "ref" || strings.HasSuffix(column, "Id") || strings.HasSuffix(column, "Ref")
-	if identifier || utf8.RuneCountInString(text) <= maxCell {
+	if identifier(column) || utf8.RuneCountInString(text) <= maxCell {
 		return text
 	}
 	return string([]rune(text)[:maxCell-1]) + "…"

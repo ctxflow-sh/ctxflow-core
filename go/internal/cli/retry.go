@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -60,8 +61,15 @@ func passing(res response, err error) bool {
 	return false
 }
 
-// retryAfter is the number of seconds the server asks to wait.
+// retryAfter is the number of seconds the server asks to wait, given as such or as the date to wait for.
 func retryAfter(header http.Header) (int, bool) {
-	seconds, err := strconv.Atoi(header.Get("Retry-After"))
-	return seconds, err == nil && seconds >= 0
+	value := header.Get("Retry-After")
+	if seconds, err := strconv.Atoi(value); err == nil {
+		return seconds, seconds >= 0
+	}
+	date, err := http.ParseTime(value)
+	if err != nil {
+		return 0, false
+	}
+	return int(math.Ceil(max(time.Until(date), 0).Seconds())), true
 }

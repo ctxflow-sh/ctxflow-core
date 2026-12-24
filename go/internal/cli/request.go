@@ -29,8 +29,8 @@ type call struct {
 	body  []byte
 	// flags are the flag of each input, by its name in the API.
 	flags map[string]string
-	// pages are the paging parameters the operation takes.
-	pages map[string]bool
+	// takes are the query parameters of the operation.
+	takes map[string]bool
 }
 
 // target is the path and query of the request.
@@ -77,7 +77,7 @@ func newCall(e endpoint, inputs []*input, data *string, stdin io.Reader) (call, 
 			return call{}, err
 		}
 	}
-	c := call{method: e.method, path: d.path, query: d.query, body: body, flags: map[string]string{}, pages: e.pages()}
+	c := call{method: e.method, path: d.path, query: d.query, body: body, flags: map[string]string{}, takes: e.queries()}
 	for _, f := range e.fields {
 		c.flags[f.name] = f.flag
 	}
