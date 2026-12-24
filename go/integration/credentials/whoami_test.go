@@ -38,7 +38,7 @@ type whoamiRef struct {
 	Name string `json:"name"`
 }
 
-// organizationRef is the organization of a seeded tenant, named by its label (as its project is).
+// organizationRef is the organization of a seeded tenant, named by its label.
 func organizationRef(tenant harness.Tenant, label string) whoamiRef {
 	return whoamiRef{ID: tenant.TenantID, Name: label}
 }
@@ -64,7 +64,7 @@ func (cs *credSuite) assertWhoami(t *testing.T, secret string, expiresAt *string
 	harness.Equal(t, "whoami", harness.JSON(t, got), harness.JSON(t, want))
 }
 
-// assertServiceKeyWhoami creates a service key named after label in the tenant, limited to its project when limited,
+// assertServiceKeyWhoami creates a service key named after label in the tenant, limited to a second project of the tenant when limited,
 // and checks who it is.
 func (cs *credSuite) assertServiceKeyWhoami(t *testing.T, label string, role harness.Role, limited bool) {
 	t.Helper()
@@ -72,8 +72,9 @@ func (cs *credSuite) assertServiceKeyWhoami(t *testing.T, label string, role har
 	body := map[string]any{"name": label + "-key", "role": role}
 	var project *whoamiRef
 	if limited {
-		body["projectId"] = tenant.ProjectID
-		project = &whoamiRef{ID: tenant.ProjectID, Name: label}
+		second, _ := seedSecondProject(t, tenant)
+		body["projectId"] = second
+		project = &whoamiRef{ID: second, Name: "q"} // the name seedSecondProject gives
 	}
 	key := cs.createServiceKey(t, cookie, body)
 	name := label + "-key"
@@ -101,7 +102,9 @@ func (cs *credSuite) whoamiPersonalToken(t *testing.T) {
 	orgA, orgB := harness.SeedTenant(t, "whoami-token-a"), harness.SeedTenant(t, "whoami-token-b")
 	inA := harness.SeedMember(t, orgA, harness.MemberOpts{Role: harness.RoleOwner})
 	inB := harness.SeedMember(t, orgB, harness.MemberOpts{Role: harness.RoleViewer, Email: inA.Email})
-	user := &whoamiUser{ID: inA.UserID, Name: "it", Email: inA.Email}
+	// A seeded user has the name every token gets, so give the user one of their own.
+	harness.Exec(t, `update "user" set name = 'Whoami Owner' where id = $1`, inA.UserID)
+	user := &whoamiUser{ID: inA.UserID, Name: "Whoami Owner", Email: inA.Email}
 	name := "it" // the name createPersonalToken gives every token
 	for _, c := range []struct {
 		cookie       string
