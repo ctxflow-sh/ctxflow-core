@@ -7,6 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -32,7 +33,7 @@ type ModelPriceBody struct {
 func toBody(p StoredPrice) ModelPriceBody {
 	body := ModelPriceBody{
 		ID: p.ID, Model: p.Model, ValidFrom: wire.ISOPtr(p.ValidFrom), InputUSD: p.Rates.Input.String(),
-		OutputUSD: p.Rates.Output.String(), CacheReadUSD: rateText(p.Rates.CacheRead), CacheWriteUSD: rateText(p.Rates.CacheWrite),
+		OutputUSD: p.Rates.Output.String(), CacheReadUSD: ptrx.Text(p.Rates.CacheRead), CacheWriteUSD: ptrx.Text(p.Rates.CacheWrite),
 		CreatedAt: wire.ISO(p.CreatedAt), UpdatedAt: wire.ISO(p.UpdatedAt),
 	}
 	if p.Provider != "" {

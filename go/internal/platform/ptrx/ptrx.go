@@ -1,5 +1,7 @@
-// Package ptrx makes pointers to values.
+// Package ptrx makes pointers to values and reads through them.
 package ptrx
+
+import "fmt"
 
 // Or is what p points to, or the zero value for nil.
 func Or[T any](p *T) T {
@@ -17,4 +19,13 @@ func NilIfZero[T comparable](v T) *T {
 		return nil
 	}
 	return &v
+}
+
+// Text is the text of what v points to, or nil for nil.
+func Text[T fmt.Stringer](v *T) *string {
+	if v == nil {
+		return nil
+	}
+	text := (*v).String()
+	return &text
 }
