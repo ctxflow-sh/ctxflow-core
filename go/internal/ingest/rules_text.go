@@ -137,7 +137,8 @@ func textPriority(r rawText) int {
 }
 
 // draftTexts applies the caps to the texts of one span, in order: each value is cut to maxTextBytesPerAttribute; once
-// maxTextBytesPerSpan is spent, later values are not kept (their row keeps the key and size). At most
+// maxTextBytesPerSpan is spent, later values are not kept (their row keeps the key and size). The roles of the indexed
+// messages spend it first, so that each of them has its value. At most
 // maxTextRowsPerSpan rows, and no more than *rows (what is left of the request's rows): the rest is folded into one
 // OmittedTextKey row with their total size and the keys among them that a turn shows.
 func draftTexts(raw []rawText, rows *int) []spantext.Text {
@@ -156,14 +157,23 @@ func draftTexts(raw []rawText, rows *int) []spantext.Text {
 	}
 	*rows -= keep
 	room := maxTextBytesPerSpan
-	drafts := make([]spantext.Text, 0, keep+1)
-	for _, r := range ordered[:keep] {
-		drafts = append(drafts, draftOf(r, &room))
+	drafts := make([]spantext.Text, keep, keep+1)
+	for _, roles := range []bool{true, false} {
+		for i, r := range ordered[:keep] {
+			if isRole(r) == roles {
+				drafts[i] = draftOf(r, &room)
+			}
+		}
 	}
 	if keep < len(raw) {
 		drafts = append(drafts, omittedRow(ordered[keep:]))
 	}
 	return drafts
+}
+
+// isRole is whether a text is the role of an indexed message.
+func isRole(r rawText) bool {
+	return r.location == LocationSpan && semconv.IsTextCopyKey(r.attribute.Key)
 }
 
 func draftOf(r rawText, room *int) spantext.Text {
