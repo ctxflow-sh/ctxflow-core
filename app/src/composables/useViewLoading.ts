@@ -86,7 +86,10 @@ export function useViewLoading(reads: ViewReads) {
   );
   /** Cancel needs a place to come back to: a first load has none. */
   const canCancel = computed(
-    () => !initial.value && reads.lastGood.value !== null,
+    () =>
+      // A blockwise view has one when figures are being replaced, even if a read never answered.
+      (reads.blockwise ? replacing.value : !initial.value) &&
+      reads.lastGood.value !== null,
   );
   /** What the progress card shows (null until the wait is long enough). */
   const progressCard = computed(() => {
