@@ -152,6 +152,13 @@ func (c *client) do(ctx context.Context, method, path string, body any) (int, []
 	return res.StatusCode, data, true
 }
 
+// logHubError logs the status of an answer that is an error of the hub, not one of the refusals of the contract.
+func (c *client) logHubError(reason Reason, path string, status int) {
+	if reason == Unreachable {
+		c.log.Warn("license.hub_error", "path", path, "status", status)
+	}
+}
+
 // post POSTs body (already cut to the closed field list of the contract) to the hub.
 func (c *client) post(ctx context.Context, path string, body any) hubCall {
 	status, data, ok := c.do(ctx, http.MethodPost, path, body)
@@ -159,9 +166,7 @@ func (c *client) post(ctx context.Context, path string, body any) hubCall {
 		return hubCall{reason: Unreachable}
 	}
 	if reason := instanceFailure(status); reason != "" {
-		if reason == Unreachable {
-			c.log.Warn("license.hub_error", "path", path, "status", status)
-		}
+		c.logHubError(reason, path, status)
 		return hubCall{reason: reason}
 	}
 	g, ok := parseGrant(data, c.now())
@@ -222,11 +227,13 @@ func (c *client) renew(ctx context.Context, req renewRequest) hubCall {
 // orgCert is GET {base}/v1/org-cert: the current cert of one organization of this instance (raw JSON text).
 func (c *client) orgCert(ctx context.Context, instanceID, orgID string) orgCertCall {
 	query := url.Values{"instance_id": {instanceID}, "org_id": {orgID}}
-	status, data, ok := c.do(ctx, http.MethodGet, "/v1/org-cert?"+query.Encode(), nil)
+	const path = "/v1/org-cert"
+	status, data, ok := c.do(ctx, http.MethodGet, path+"?"+query.Encode(), nil)
 	if !ok {
 		return orgCertCall{reason: Unreachable}
 	}
 	if reason := orgCertFailure(status); reason != "" {
+		c.logHubError(reason, path, status)
 		return orgCertCall{reason: reason}
 	}
 	var body struct {
