@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
@@ -26,21 +27,42 @@ type UsageReader interface {
 	Usage(ctx context.Context, tenantID string) (instance.Usage, error)
 }
 
+// LicenseReader gives the license status of the instance; the license module implements it.
+type LicenseReader interface {
+	LicenseStatus(ctx context.Context) (license.Status, error)
+}
+
+// RebuildReader counts the chains that wait to be rebuilt; the instance module implements it.
+type RebuildReader interface {
+	PendingRebuild(ctx context.Context) (pending int, capped bool, err error)
+}
+
+// Sources are what the conditions are computed from. A process that only records events needs none.
+type Sources struct {
+	Usage   UsageReader
+	License LicenseReader
+	Rebuild RebuildReader
+	// IsAdmin says who is an instance administrator.
+	IsAdmin func(email string, verified bool) bool
+}
+
 // Service holds the use cases of the notification centre.
 type Service struct {
 	pool    *db.Pool
-	usage   UsageReader
-	isAdmin func(email string, verified bool) bool
+	sources Sources
+	now     func() time.Time
 }
 
-// NewService returns a Service that works on pool. isAdmin says who is an instance administrator.
-func NewService(pool *db.Pool, usage UsageReader, isAdmin func(email string, verified bool) bool) *Service {
-	return &Service{pool: pool, usage: usage, isAdmin: isAdmin}
+// NewService returns a Service that works on pool.
+func NewService(pool *db.Pool, sources Sources) *Service {
+	return &Service{pool: pool, sources: sources, now: time.Now}
 }
 
 // Viewer is who reads and marks notifications.
 type Viewer struct {
-	UserID string
+	UserID        string
+	Email         string
+	EmailVerified bool
 	// TenantID is the active organization; empty when the session has none.
 	TenantID      string
 	InstanceAdmin bool
@@ -48,7 +70,10 @@ type Viewer struct {
 
 // Viewer is the Viewer of a signed-in user.
 func (s *Service) Viewer(userID, email string, emailVerified bool, tenantID string) Viewer {
-	return Viewer{UserID: userID, TenantID: tenantID, InstanceAdmin: s.isAdmin(email, emailVerified)}
+	return Viewer{
+		UserID: userID, Email: email, EmailVerified: emailVerified, TenantID: tenantID,
+		InstanceAdmin: s.sources.IsAdmin(email, emailVerified),
+	}
 }
 
 // scopes are the tenants of the transactions that reach what v sees; "" is what no organization owns.
@@ -214,25 +239,6 @@ func (s *Service) receipts(ctx context.Context, v Viewer, found []Notification) 
 		}
 	}
 	return out, nil
-}
-
-// trueConditions returns the conditions that are true now for v.
-func (s *Service) trueConditions(ctx context.Context, v Viewer) ([]Notification, error) {
-	if v.TenantID == "" {
-		return []Notification{}, nil
-	}
-	u, err := s.usage.Usage(ctx, v.TenantID)
-	if err != nil {
-		return nil, err
-	}
-	resets := u.ResetsAt.In(time.UTC)
-	n, ok := quotaNotification(v.TenantID, quotaUsage{
-		Spans: u.Spans, Quota: u.Quota, HardCap: u.HardCap, WarnAt: u.WarnAt, Metered: u.Metered, ResetsAt: resets,
-	})
-	if !ok {
-		return []Notification{}, nil
-	}
-	return []Notification{n}, nil
 }
 
 // Summary is what the bell and the banner slot show.

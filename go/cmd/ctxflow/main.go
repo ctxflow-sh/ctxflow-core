@@ -280,9 +280,11 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	instance.Register(contract, instances)
 	license.Register(contract, licenses)
 	admins := auth.InstanceAdmins(cfg.InstanceAdmins)
-	notifications.Register(contract, notifications.NewService(pool, instances, func(email string, verified bool) bool {
-		return auth.IsInstanceAdmin(admins, email, verified)
-	}))
+	notices := notifications.NewService(pool, notifications.Sources{
+		Usage: instances, License: licenses, Rebuild: instances,
+		IsAdmin: func(email string, verified bool) bool { return auth.IsInstanceAdmin(admins, email, verified) },
+	})
+	notifications.Register(contract, notices)
 	runner := jobs.New(pool, logger)
 	trigger := jobclaim.NewTrigger(ctx, pool, runner, bg, logger, cfg.JobsEnabled())
 	executions, err := newExecutions(ctx, pool, bg, logger, cfg, offline)
@@ -336,7 +338,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	evals.RegisterQueues(contract, evals.NewQueueService(tenancy.evals, traces, conversationTurns{views}))
 	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
 	ledgerService := ledger.NewService(pool).WithVerifyDeadline(cfg.StatementTimeout())
-	verifications, err := ledger.NewVerifications(ledgerService, executions)
+	verifications, err := ledger.NewVerifications(ledgerService, executions, notices)
 	if err != nil {
 		return nil, err
 	}
@@ -510,7 +512,9 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 	if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
 		return nil, err
 	}
-	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions); err != nil {
+	// A step of a verification only records its failure, so the notifications need no sources here.
+	notices := notifications.NewService(pool, notifications.Sources{})
+	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions, notices); err != nil {
 		return nil, err
 	}
 	if cfg.AuthSecret == "" {
