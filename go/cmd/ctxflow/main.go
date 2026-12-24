@@ -510,6 +510,9 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 	if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
 		return nil, err
 	}
+	if err := notifications.RegisterPurge(executions); err != nil {
+		return nil, err
+	}
 	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions); err != nil {
 		return nil, err
 	}
@@ -612,14 +615,17 @@ type tenancy struct {
 	evals    *evals.Service
 }
 
-// newExecutions is the runner of the background executions of the server, with the history of the finished ones.
+// newExecutions is the runner of the background executions of the server, with the history of the finished ones and
+// the purge of the notifications.
 func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, logger *slog.Logger, cfg config.Serve, offline bool) (*runs.Runner, error) {
 	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
 	if err != nil || offline { // the offline build has no configuration: it registers no kind
 		return executions, err
 	}
-	_, err = runs.RegisterHistory(executions, cfg.JobsHistoryDays)
-	return executions, err
+	if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
+		return executions, err
+	}
+	return executions, notifications.RegisterPurge(executions)
 }
 
 // registerReads declares the analytics reads on the contract, and the evaluator runs, which read the turns they judge
