@@ -64,6 +64,10 @@ const (
 type Caller struct {
 	Tenant     Tenant
 	Credential Credential
+	// CredentialID identifies a credential that is not a session: the id of the key, or the client id of an OAuth
+	// token; empty for a session. For a key, Tenant.Actor.Kind tells a service key (service) from a personal token
+	// (user).
+	CredentialID string
 }
 
 // Authenticator verifies credentials. The server is built with one; the guards call it. Each

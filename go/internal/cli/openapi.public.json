@@ -216,12 +216,9 @@
           },
           "name": {
             "type": ["string", "null"]
-          },
-          "serviceName": {
-            "type": "string"
           }
         },
-        "required": ["id", "serviceName", "name"],
+        "required": ["id", "name"],
         "type": "object"
       },
       "AnalyticsAmbiguousCandidates": {
@@ -8114,6 +8111,104 @@
           }
         },
         "required": ["items", "nextCursor", "total", "done"],
+        "type": "object"
+      },
+      "CredentialsCurrent": {
+        "properties": {
+          "credential": {
+            "$ref": "#/components/schemas/CredentialsCurrentCredential"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/CredentialsCurrentOrganization"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CredentialsCurrentProject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "enum": ["owner", "admin", "member", "viewer"],
+            "type": "string"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CredentialsCurrentUser"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["credential", "user", "organization", "role", "project"],
+        "type": "object"
+      },
+      "CredentialsCurrentCredential": {
+        "properties": {
+          "expiresAt": {
+            "format": "date-time",
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": ["string", "null"]
+          },
+          "name": {
+            "type": ["string", "null"]
+          },
+          "type": {
+            "enum": ["service_key", "personal_token", "oauth", "session"],
+            "type": "string"
+          }
+        },
+        "required": ["type", "id", "name", "expiresAt"],
+        "type": "object"
+      },
+      "CredentialsCurrentOrganization": {
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "name"],
+        "type": "object"
+      },
+      "CredentialsCurrentProject": {
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "name"],
+        "type": "object"
+      },
+      "CredentialsCurrentUser": {
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "name", "email"],
         "type": "object"
       },
       "DegradedData": {
@@ -33760,6 +33855,144 @@
           "project": ["read"]
         },
         "x-scope": "organization",
+        "x-status": "done"
+      }
+    },
+    "/whoami": {
+      "get": {
+        "description": "The credential, the user it stands for, its organization and role, and the project it is limited to. Never includes the secret or its hash.",
+        "operationId": "getCurrentCredential",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialsCurrent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Who the credential of the request is",
+        "tags": ["Credentials"],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "project": ["read"]
+        },
+        "x-scope": "project",
         "x-status": "done"
       }
     }

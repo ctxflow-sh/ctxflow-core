@@ -168,13 +168,9 @@ func isoPtr(t *time.Time) *string {
 	return &s
 }
 
-// agentRefOf is an agent as the read API names it; the service falls back to the id.
-func agentRefOf(id string, service, name *string) AgentRef {
-	ref := AgentRef{ID: id, ServiceName: id, Name: name}
-	if service != nil {
-		ref.ServiceName = *service
-	}
-	return ref
+// agentRefOf is an agent as the read API names it: its declared id and its name, never a service.
+func agentRefOf(id string, name *string) AgentRef {
+	return AgentRef{ID: id, Name: name}
 }
 
 // turnSpanLink is the link of the turn span; its ledger seq is null when the span is not among the trace spans read.
@@ -187,16 +183,16 @@ func turnSpanLink(environmentID string, v TurnView) trace.SpanLink {
 	return link
 }
 
-// agentRefOfTurn is the agent of a turn from its turn span: its name, else its service.
+// agentRefOfTurn is the agent of a turn from its turn span: its id and its name.
 func agentRefOfTurn(v TurnView) *AgentRef {
 	if v.AgentID == nil {
 		return nil
 	}
-	var service, name *string
+	var name *string
 	if s := v.Trace.ByID[v.Turn.TurnSpanID]; s != nil {
-		service, name = s.ServiceName, s.AgentName
+		name = s.AgentName
 	}
-	ref := agentRefOf(*v.AgentID, service, name)
+	ref := agentRefOf(*v.AgentID, name)
 	return &ref
 }
 

@@ -30,8 +30,7 @@ export const zAnalyticsActionTotalsBody = z.object({
 
 export const zAnalyticsAgentRef = z.object({
     id: z.string(),
-    name: z.string().nullable(),
-    serviceName: z.string()
+    name: z.string().nullable()
 });
 
 export const zAnalyticsAmbiguousCandidates = z.object({
@@ -2313,6 +2312,47 @@ export const zCredentialsCreatedServiceKey = z.object({
     ]),
     secret: z.string(),
     start: z.string().nullable()
+});
+
+export const zCredentialsCurrentCredential = z.object({
+    expiresAt: z.iso.datetime().nullable(),
+    id: z.string().nullable(),
+    name: z.string().nullable(),
+    type: z.enum([
+        'service_key',
+        'personal_token',
+        'oauth',
+        'session'
+    ])
+});
+
+export const zCredentialsCurrentOrganization = z.object({
+    id: z.string().min(1),
+    name: z.string()
+});
+
+export const zCredentialsCurrentProject = z.object({
+    id: z.string().min(1),
+    name: z.string()
+});
+
+export const zCredentialsCurrentUser = z.object({
+    email: z.string(),
+    id: z.string().min(1),
+    name: z.string()
+});
+
+export const zCredentialsCurrent = z.object({
+    credential: zCredentialsCurrentCredential,
+    organization: zCredentialsCurrentOrganization,
+    project: zCredentialsCurrentProject.nullable(),
+    role: z.enum([
+        'owner',
+        'admin',
+        'member',
+        'viewer'
+    ]),
+    user: zCredentialsCurrentUser.nullable()
 });
 
 export const zCredentialsPersonalToken = z.object({
@@ -6077,3 +6117,5 @@ export const zCreatePasswordResetLinkPath = z.object({
 });
 
 export const zCreatePasswordResetLinkResponse = zAuthResetLinkBody;
+
+export const zGetCurrentCredentialResponse = zCredentialsCurrent;

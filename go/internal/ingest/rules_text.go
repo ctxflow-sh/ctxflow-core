@@ -2,10 +2,10 @@ package ingest
 
 import (
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 )
 
@@ -39,17 +39,7 @@ const (
 	LocationStatus = "status"
 )
 
-// inputKeys and outputKeys are the keys that hold the input and the output of a span, first match wins.
-var (
-	inputKeys  = []string{"input.value", "gen_ai.input.messages", "gen_ai.tool.call.arguments", "traceloop.entity.input", "gen_ai.prompt"}
-	outputKeys = []string{"output.value", "gen_ai.output.messages", "gen_ai.tool.call.result", "traceloop.entity.output", "gen_ai.completion"}
-)
-
 var itemTextKeyRe = regexp.MustCompile(`^(?:retrieval\.documents\.\d+\.document\.content|reranker\.output_documents\.\d+\.document\.content)$`)
-
-func isInputOutputKey(key string) bool {
-	return slices.Contains(inputKeys, key) || slices.Contains(outputKeys, key)
-}
 
 func isItemTextKey(key string) bool { return itemTextKeyRe.MatchString(key) }
 
@@ -136,10 +126,10 @@ func textPriority(r rawText) int {
 	switch {
 	case r.location == LocationStatus:
 		return 0
+	case (r.location == LocationSpan || r.location == LocationEvent) && semconv.IsTurnTextKey(r.location == LocationEvent, r.attribute.Key):
+		return 0
 	case r.location != LocationSpan:
 		return 2
-	case isInputOutputKey(r.attribute.Key):
-		return 0
 	case isItemTextKey(r.attribute.Key):
 		return 1
 	}

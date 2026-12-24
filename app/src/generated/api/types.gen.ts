@@ -71,7 +71,6 @@ export type AnalyticsActionsSummaryBody = {
 export type AnalyticsAgentRef = {
     id: string;
     name: string | null;
-    serviceName: string;
 };
 
 export type AnalyticsAmbiguousCandidates = {
@@ -2325,6 +2324,37 @@ export type CredentialsCreatedServiceKey = {
     role: 'viewer' | 'member' | 'admin';
     secret: string;
     start: string | null;
+};
+
+export type CredentialsCurrent = {
+    credential: CredentialsCurrentCredential;
+    organization: CredentialsCurrentOrganization;
+    project: CredentialsCurrentProject | null;
+    role: 'owner' | 'admin' | 'member' | 'viewer';
+    user: CredentialsCurrentUser | null;
+};
+
+export type CredentialsCurrentCredential = {
+    expiresAt: string | null;
+    id: string | null;
+    name: string | null;
+    type: 'service_key' | 'personal_token' | 'oauth' | 'session';
+};
+
+export type CredentialsCurrentOrganization = {
+    id: string;
+    name: string;
+};
+
+export type CredentialsCurrentProject = {
+    id: string;
+    name: string;
+};
+
+export type CredentialsCurrentUser = {
+    email: string;
+    id: string;
+    name: string;
 };
 
 export type CredentialsPersonalToken = {
@@ -9120,3 +9150,27 @@ export type CreatePasswordResetLinkResponses = {
 };
 
 export type CreatePasswordResetLinkResponse = CreatePasswordResetLinkResponses[keyof CreatePasswordResetLinkResponses];
+
+export type GetCurrentCredentialData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/whoami';
+};
+
+export type GetCurrentCredentialErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetCurrentCredentialError = GetCurrentCredentialErrors[keyof GetCurrentCredentialErrors];
+
+export type GetCurrentCredentialResponses = {
+    200: CredentialsCurrent;
+};
+
+export type GetCurrentCredentialResponse = GetCurrentCredentialResponses[keyof GetCurrentCredentialResponses];
