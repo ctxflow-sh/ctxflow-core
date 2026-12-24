@@ -52,7 +52,7 @@ func (s *Service) instanceConditions(ctx context.Context) ([]Notification, error
 	}); ok {
 		out = append(out, n)
 	}
-	if n, ok := rebuildNotification(instance.ProjectionTag, pending, capped, time.Now()); ok {
+	if n, ok := rebuildNotification(instance.ProjectionTag, pending, capped, s.sources.ManualRebuild, time.Now()); ok {
 		out = append(out, n)
 	}
 	return out, nil

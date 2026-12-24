@@ -284,8 +284,12 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	instance.Register(contract, instances)
 	license.Register(contract, licenses)
 	admins := auth.InstanceAdmins(cfg.InstanceAdmins)
+	upgradeMode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
 	notices := notifications.NewService(pool, notifications.Sources{
-		Usage: instances, License: licenses, Rebuild: instances,
+		Usage: instances, License: licenses, Rebuild: instances, ManualRebuild: upgradeMode == projection.UpgradeManual,
 		IsAdmin: func(email string, verified bool) bool { return auth.IsInstanceAdmin(admins, email, verified) },
 	})
 	notifications.Register(contract, notices)

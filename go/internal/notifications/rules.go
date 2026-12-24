@@ -253,8 +253,9 @@ func licenseNotification(f licenseFacts) (Notification, bool) {
 }
 
 // rebuildNotification is the notification of the chains that wait to be rebuilt, one at a time. Its key is the
-// projection version they are rebuilt to, so a later rebuild is a new notification.
-func rebuildNotification(version string, pending int, capped bool, now time.Time) (Notification, bool) {
+// projection version they are rebuilt to, so a later rebuild is a new notification. In manual upgrade mode nothing
+// rebuilds by itself, and the text says which command does.
+func rebuildNotification(version string, pending int, capped, manual bool, now time.Time) (Notification, bool) {
 	if pending <= 0 {
 		return Notification{}, false
 	}
@@ -268,8 +269,16 @@ func rebuildNotification(version string, pending int, capped bool, now time.Time
 	n := condition(KindRebuildPending, KindRebuildPending+":"+version, Scope{}, now)
 	n.Title = "Data rebuild pending"
 	n.Body = "The data of " + count + " " + noun + " must be rebuilt after an upgrade. " +
-		"Views can show incomplete or older-format data until the rebuild finishes."
+		"Views can show incomplete or older-format data until the rebuild finishes. " + rebuildAdvice(manual)
 	return n, true
+}
+
+// rebuildAdvice says who finishes a pending rebuild.
+func rebuildAdvice(manual bool) string {
+	if manual {
+		return "Run `ctxflow span rebuild` to finish it."
+	}
+	return "It runs in the background."
 }
 
 // emailNotification tells a user that their email is not verified.
@@ -322,17 +331,18 @@ func quotaText(kind string, u quotaUsage) (title, body string) {
 	reset := u.ResetsAt.UTC().Format(dayLayout)
 	refusal := ""
 	if u.HardCap != nil {
-		refusal = fmt.Sprintf(" At %s spans, ingest answers 429 until %s.", count(*u.HardCap), reset)
+		refusal = fmt.Sprintf(" At %s spans new data is refused until %s.", count(*u.HardCap), reset)
 	}
 	switch kind {
 	case KindQuotaCap:
-		return "Span limit reached", fmt.Sprintf("Ingest answers 429 until %s: the cap of %s spans is reached. Nothing new is stored.",
-			reset, count(*u.HardCap))
+		return "Span limit reached", fmt.Sprintf("%s of %s spans used. New data is refused until %s.",
+			count(u.Spans), count(*u.HardCap), reset)
 	case KindQuotaOverage:
 		return "Over the included volume", fmt.Sprintf("%s spans over the %s included this month are billed as overage. Ingest keeps running.",
 			count(u.Spans-*u.Quota), count(*u.Quota))
 	case KindQuotaOver:
-		return "Over the span quota", "Data is still stored." + refusal
+		return "Over the span quota", fmt.Sprintf("%s of %s spans used this month. Data is still stored.",
+			count(u.Spans), count(*u.Quota)) + refusal
 	}
 	return "Close to the span quota", fmt.Sprintf("%s of %s spans used this month. The quota resets on %s.",
 		count(u.Spans), count(*u.Quota), reset) + refusal

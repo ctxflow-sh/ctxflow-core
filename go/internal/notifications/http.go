@@ -70,6 +70,8 @@ type SummaryBody struct {
 type PatchBody struct {
 	Read     *bool `json:"read,omitempty"`
 	Archived *bool `json:"archived,omitempty"`
+	// Deleted false undoes a delete; DELETE stays the only way to delete.
+	Deleted *bool `json:"deleted,omitempty" enum:"false"`
 }
 
 // ReadAllBody is the result of marking everything read.
@@ -152,20 +154,22 @@ func registerReads(a *api.API, s *Service) {
 
 func registerChanges(a *api.API, s *Service) {
 	api.Register(a, operation("updateNotification", http.MethodPatch, itemPath, "Mark a notification",
-		"Read or unread, archived or not, for the signed-in user only. A blocking notification cannot be archived.",
+		"Read or unread, archived or not, or back after a delete (`deleted: false`), for the signed-in user only. "+
+			"A blocking notification cannot be archived.",
 		apierr.NotFound, apierr.Conflict),
 		guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, in *patchInput) (*notificationOutput, error) {
-			if in.Body.Read == nil && in.Body.Archived == nil {
-				return nil, apierr.NewValidation([]apierr.ValidationIssue{{Message: "give read or archived", Path: []any{}}})
+			if in.Body.Read == nil && in.Body.Archived == nil && in.Body.Deleted == nil {
+				return nil, apierr.NewValidation([]apierr.ValidationIssue{{Message: "give read, archived or deleted", Path: []any{}}})
 			}
-			n, err := s.Update(ctx, s.viewerOf(t), in.Ref, Patch{Read: in.Body.Read, Archived: in.Body.Archived})
+			patch := Patch{Read: in.Body.Read, Archived: in.Body.Archived, Restore: in.Body.Deleted != nil}
+			n, err := s.Update(ctx, s.viewerOf(t), in.Ref, patch)
 			if err != nil {
 				return nil, err
 			}
 			return &notificationOutput{Body: toBody(n)}, nil
 		})
 	remove := operation("deleteNotification", http.MethodDelete, itemPath, "Delete a notification",
-		"Hides it from the signed-in user for good. Not for a blocking notification.", apierr.NotFound, apierr.Conflict)
+		"Hides it from the signed-in user, until PATCH undoes it. Not for a blocking notification.", apierr.NotFound, apierr.Conflict)
 	remove.SuccessStatus = http.StatusNoContent
 	api.Register(a, remove, guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, in *refInput) (*emptyOutput, error) {
 		if err := s.Delete(ctx, s.viewerOf(t), in.Ref); err != nil {
