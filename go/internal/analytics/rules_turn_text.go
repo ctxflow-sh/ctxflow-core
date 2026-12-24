@@ -35,6 +35,8 @@ const (
 	maxValueBytes = 64 * 1024
 	// reasoningKey is the attribute that holds the reasoning alone, as plain text.
 	reasoningKey = "ai.response.reasoning"
+	// requestKey is the attribute OpenInference writes the raw request to, beside its indexed messages (requestPrefix).
+	requestKey, requestPrefix = "input.value", "llm."
 )
 
 // itemContentKeys are the keys that hold the text of the item of rank rank, first match wins.
@@ -224,16 +226,12 @@ func roleKeys(roles ...semconv.TextRole) (keys, patterns, eventKeys []string) {
 }
 
 // pickRole is the input or the output of a span, first of: a whole-text key (the first of the list that is there); the
-// indexed messages; the event texts; the omitted marker when it stands for one of these. The assembled texts come from
-// the latest copy of the span that has them.
+// indexed messages; the event texts; the omitted marker when it stands for one of these. The OpenInference input messages
+// come before the raw request they were read from. The assembled texts come from the latest copy of the span that has
+// them.
 func pickRole(sr *spanRows, role semconv.TextRole) found {
 	if sr == nil {
 		return found{}
-	}
-	for _, k := range semconv.TextKeys(role) {
-		if r, ok := sr.keyed[k]; ok {
-			return found{row: r}
-		}
 	}
 	marker := sr.keyed[ingest.OmittedTextKey]
 	omitted := func(match func(key string) bool) bool {
@@ -241,6 +239,20 @@ func pickRole(sr *spanRows, role semconv.TextRole) found {
 	}
 	indexedOmitted := omitted(func(k string) bool { return indexedOf(k) == role })
 	eventOmitted := omitted(func(k string) bool { return semconv.IsEventTextKey(role, k) })
+	if _, raw := sr.keyed[requestKey]; raw && role == semconv.TextInput {
+		documented := slices.DeleteFunc(slices.Clone(sr.multi), func(r *textRow) bool {
+			return !strings.HasPrefix(semconv.NormalizeKey(r.Key), requestPrefix)
+		})
+		if f := indexedMessages(documented, role); len(f.parts) > 0 {
+			f.incomplete = indexedOmitted
+			return f
+		}
+	}
+	for _, k := range semconv.TextKeys(role) {
+		if r, ok := sr.keyed[k]; ok {
+			return found{row: r}
+		}
+	}
 	// Texts the caps left out may be some of the messages of an assembled text: it is not shown as complete.
 	if f := indexedMessages(sr.multi, role); len(f.parts) > 0 {
 		f.incomplete = indexedOmitted
@@ -543,7 +555,8 @@ func (s shownTexts) tool(f found) TextValue {
 // assembledPlain is the question or the answer of a text of many parts (an event or an indexed message each): the
 // parts are read as the messages of the speaker they are stored under, and the role is read out of them. With no part
 // that says what it is, the parts are shown as they were joined. With latest, events are read from the last: the
-// first that can be read decides, also with no text. Indexed messages are one list, read whole.
+// first that can be read decides, also with no text, and when none can the text is empty. Indexed messages are one
+// list, read whole.
 func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, bool), latest bool) TextValue {
 	v := s.text(f)
 	if v.Text == nil {
@@ -554,9 +567,8 @@ func (s shownTexts) assembledPlain(f found, role func(messageValue) (string, boo
 	var picked string
 	var read bool
 	if latest && areEvents(f.parts) {
-		var at int
-		at, picked = s.latestRead(f.parts, role)
-		read = at >= 0
+		_, picked = s.latestRead(f.parts, role)
+		read = true
 	} else {
 		picked, read = s.readParts(f.parts, role)
 	}
@@ -583,72 +595,110 @@ func (s shownTexts) readParts(parts []textPart, role func(messageValue) (string,
 	if !said {
 		return "", false
 	}
-	return pickMessage(messages, role)
+	return pickMessage(messages, role), true
 }
 
-// latestRead is the latest part of events that can be read for a role, and its text; at is -1 when the parts are not
-// events or none can be read. It is the one rule of the event that decides an answer and its reasoning.
+// latestRead is the latest part of events that can be read for a role (it gives a message with text, reasoning or a
+// tool call), and its text; at is -1 when a value was not read or none can be. It is the one rule of the event that
+// decides an answer and its reasoning.
 func (s shownTexts) latestRead(parts []textPart, role func(messageValue) (string, bool)) (at int, text string) {
-	if !areEvents(parts) {
-		return -1, ""
-	}
 	for _, p := range parts {
 		if _, ok := s.values[p.row.ID]; !ok {
 			return -1, ""
 		}
 	}
 	for i := range slices.Backward(parts) {
-		if text, ok := s.readParts(parts[i:i+1], role); ok {
-			return i, text
+		if messages, _ := s.partMessages(parts[i : i+1]); slices.ContainsFunc(messages, message.says) {
+			return i, pickMessage(messages, role)
 		}
 	}
 	return -1, ""
 }
 
 // partMessages is the parts of an assembled text as messages, in order; said is false when no part says what it is: a
-// recognised structure, a speaker, or an output event. A part stored under a speaker is always that speaker's, whoever its value says
-// wrote it.
+// recognised structure, a speaker, an indexed message or an output event.
 func (s shownTexts) partMessages(parts []textPart) (messages []message, said bool) {
 	for _, p := range parts {
-		speaker := strings.ToLower(strings.TrimSpace(p.speakerName(s.values)))
-		value := s.values[p.row.ID]
-		parsed, ok := readMessageValue(p.row.Key, value, p.row.Truncated, p.row.Location == ingest.LocationEvent)
-		said = said || speaker != "" || p.replies || (ok && len(parsed.messages) > 0)
-		m := message{role: speaker}
-		switch {
-		case ok && len(parsed.messages) > 0 && speaker == "":
-			messages = append(messages, parsed.messages...)
-			continue
-		case ok && len(parsed.messages) > 0:
-			// Content stored under a speaker: the speaker wrote all of it.
-			for _, b := range parsed.messages {
-				m.text = append(m.text, b.text...)
-				m.thinking = append(m.thinking, b.thinking...)
-				m.callLines = append(m.callLines, b.callLines...)
-				m.calls = m.calls || b.calls
-			}
-		default:
-			if speaker == "" && p.replies {
-				m.role = "assistant"
-			}
-			add(&m.text, value)
-		}
-		messages = append(messages, m)
+		read, saidPart := s.onePart(p)
+		messages, said = append(messages, read...), said || saidPart
 	}
 	return messages, said
 }
 
+// onePart is partMessages for one part. A quoted string is the string, and a value of an attribute of messages that
+// gives none says nothing, as in a whole attribute.
+func (s shownTexts) onePart(p textPart) (messages []message, said bool) {
+	speaker := strings.ToLower(strings.TrimSpace(p.speakerName(s.values)))
+	raw, event := s.values[p.row.ID], p.row.Location == ingest.LocationEvent
+	value, quoted := quotedString(raw, p.row.Truncated)
+	var parsed messageValue
+	var ok bool
+	if !quoted {
+		value = raw
+		parsed, ok = readMessageValue(p.row.Key, raw, p.row.Truncated, event)
+	}
+	said = !event || speaker != "" || p.replies || quoted || ok
+	switch {
+	// An indexed message with no role is nobody's: it is left out.
+	case !event && speaker == "":
+		return nil, said
+	// A later message of the person was lost with the end of a cut history: the last one is not known.
+	case !p.replies && indexedOf(p.row.Key) != semconv.TextOutput && parsed.lostQuestion() && (speaker == "" || message{role: speaker}.isPerson()):
+		return append(parsed.messages, message{role: "user", text: []string{""}}), true
+	case len(parsed.messages) > 0 && speaker == "":
+		return parsed.messages, true
+	case len(parsed.messages) > 0:
+		return []message{spokenBy(speaker, parsed.messages)}, true
+	// Neither an attribute of messages nor an output event shows as text a value that holds none.
+	case ok, p.replies && isEmptyJSON(raw):
+		return nil, said
+	}
+	m := message{role: speaker}
+	if speaker == "" && p.replies {
+		m.role = "assistant"
+	}
+	add(&m.text, value)
+	return []message{m}, said
+}
+
+// spokenBy is the messages read out of content stored under a speaker as one: the speaker wrote all of it, whoever the
+// value says did.
+func spokenBy(speaker string, read []message) message {
+	m := message{role: speaker}
+	for _, b := range read {
+		m.text = append(m.text, b.text...)
+		m.thinking = append(m.thinking, b.thinking...)
+		m.callLines = append(m.callLines, b.callLines...)
+		m.calls = m.calls || b.calls
+		m.redacted = m.redacted || b.redacted
+	}
+	return m
+}
+
+// isEmptyJSON is whether a value is a JSON list or object with nothing in it.
+func isEmptyJSON(value string) bool {
+	switch v, _ := decodeStructured(value); v := v.(type) {
+	case []any:
+		return len(v) == 0
+	case map[string]any:
+		return len(v) == 0
+	}
+	return false
+}
+
 // pickMessage is the text of a role among messages: read out of them when one says who wrote it, else the last text.
-func pickMessage(messages []message, role func(messageValue) (string, bool)) (string, bool) {
+func pickMessage(messages []message, role func(messageValue) (string, bool)) string {
 	if slices.ContainsFunc(messages, func(m message) bool { return m.role != "" }) {
-		return role(messageValue{messages: messages})
+		// Messages that are read, not a value that may hold them: the text of the role stands.
+		text, _ := role(messageValue{messages: messages})
+		return text
 	}
 	for _, m := range slices.Backward(messages) {
 		if len(m.text) > 0 {
-			return strings.Join(m.text, "\n"), true
+			return strings.Join(m.text, "\n")
 		}
 	}
-	return "", false
+	return ""
 }
 
 // plainText is the text of a role. Messages with no text for it are an empty one that says so.
@@ -669,16 +719,17 @@ func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
 	return v
 }
 
-// thinking is the reasoning the messages of these rows hold and of the event that decides the answer, each part once: not_received when they hold none, and
-// not_shown when a row that can hold some was left unread.
+// thinking is the reasoning the messages of these rows hold and that of the output the answer comes from, each part
+// once: not_received when they hold none, and not_shown when a row that can hold some was left unread.
 func (s shownTexts) thinking(rows []*textRow, answer found) TextValue {
 	out := reasoning{value: TextValue{State: stateNotReceived}, seen: map[string]bool{}}
-	// The reasoning of an answer made of events is that of the event that decides it, never of the history before it.
-	if at, _ := s.latestRead(answer.parts, messageValue.answer); at >= 0 {
-		rows = append(slices.Clone(rows), answer.parts[at].row)
-	}
 	for _, r := range rows {
-		out.addFrom(s.text(found{row: r}))
+		v := s.text(found{row: r})
+		out.add(v, rowReasoning(v))
+	}
+	for _, p := range s.answerParts(answer) {
+		messages, _ := s.partMessages([]textPart{p})
+		out.add(s.text(found{row: p.row}), messageValue{messages: messages}.thinking())
 	}
 	if len(out.parts) == 0 {
 		return out.value
@@ -697,6 +748,35 @@ func (s shownTexts) thinking(rows []*textRow, answer found) TextValue {
 	return out.value
 }
 
+// answerParts is the parts of an assembled answer that are its output: the event that decides it, never the history
+// before it, or every indexed message.
+func (s shownTexts) answerParts(answer found) []textPart {
+	if !areEvents(answer.parts) {
+		return answer.parts
+	}
+	if at, _ := s.latestRead(answer.parts, messageValue.answer); at >= 0 {
+		return answer.parts[at : at+1]
+	}
+	return nil
+}
+
+// rowReasoning is the reasoning the value of one row holds.
+func rowReasoning(v TextValue) []string {
+	if v.Text == nil {
+		return nil
+	}
+	if semconv.NormalizeKey(*v.Key) == reasoningKey {
+		var parts []string
+		add(&parts, *v.Text)
+		return parts
+	}
+	messages, ok := readMessageValue(*v.Key, *v.Text, v.State == stateTruncated, v.event)
+	if !ok {
+		return nil
+	}
+	return messages.thinking()
+}
+
 // reasoning gathers the thinking of a turn from the texts that can hold it; value is that of the first that does.
 type reasoning struct {
 	value TextValue
@@ -707,29 +787,15 @@ type reasoning struct {
 	extracted bool
 }
 
-// addFrom is add, keeping the value of a text that held reasoning not met before.
-func (r *reasoning) addFrom(v TextValue) {
-	held := len(r.parts)
-	r.add(v)
-	if len(r.parts) > held {
-		r.sources = append(r.sources, *v.Text)
-		r.extracted = r.extracted || semconv.NormalizeKey(*v.Key) != reasoningKey
-	}
-}
-
-func (r *reasoning) add(v TextValue) {
+// add adds the reasoning parts read out of a text, keeping the value of one that held some not met before.
+func (r *reasoning) add(v TextValue, parts []string) {
 	if v.Text == nil {
 		if v.State == "not_shown" && len(r.parts) == 0 {
 			r.value.State = v.State
 		}
 		return
 	}
-	var parts []string
-	if semconv.NormalizeKey(*v.Key) == reasoningKey {
-		add(&parts, *v.Text)
-	} else if messages, ok := readMessageValue(*v.Key, *v.Text, v.State == stateTruncated, v.event); ok {
-		parts = messages.thinking()
-	}
+	held := len(r.parts)
 	for _, part := range parts {
 		if r.seen[part] {
 			continue
@@ -743,6 +809,10 @@ func (r *reasoning) add(v TextValue) {
 			r.value.State, r.value.Bytes, r.value.KeptBytes = v.State, v.Bytes, &kept
 		}
 		r.parts = append(r.parts, part)
+	}
+	if len(r.parts) > held {
+		r.sources = append(r.sources, *v.Text)
+		r.extracted = r.extracted || semconv.NormalizeKey(*v.Key) != reasoningKey
 	}
 }
 
