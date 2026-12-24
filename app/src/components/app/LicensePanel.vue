@@ -385,10 +385,13 @@ const planUrl = computed(() =>
             <strong>{{ status.plan ?? "unknown" }}</strong>
             ({{ STATE_LABEL[status.state].toLowerCase()
             }}<template v-if="status.exp !== null"
-              >, {{ expired ? "expired" : "expires" }}
-              {{ formatEpochDay(status.exp) }}</template
+              >, valid until {{ formatEpochDay(status.exp) }}</template
             >). This certificate belongs to another license and replaces
-            it.<template v-if="!pasted">
+            it.<template v-if="status.keyFromEnv">
+              CTXFLOW_LICENSE_KEY is set, so this instance goes back to the
+              license of that key when it reaches the ctxflow hub. To keep this
+              certificate, remove that variable and restart first.</template
+            ><template v-else-if="!pasted">
               This instance then stops renewing by itself.</template
             >
           </p>

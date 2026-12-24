@@ -43,7 +43,6 @@ const {
 const {
   entitlements,
   pending: entitlementsPending,
-  fetching: entitlementsFetching,
   refresh: refreshEntitlements,
 } = useEntitlements();
 const { usage, isFetching: usageFetching, refresh: refreshUsage } = useUsage();
@@ -231,8 +230,7 @@ const refreshOrg = () =>
     <template v-else>
       <SettingsSection v-if="organizationId !== null" title="Organization plan">
         <SettingsRow label="Plan">
-          <Skeleton v-if="entitlementsFetching" class="h-4 w-48" />
-          <p v-else class="text-sm text-muted-foreground">
+          <p class="text-sm text-muted-foreground">
             The plan is not available.
             <button
               type="button"
