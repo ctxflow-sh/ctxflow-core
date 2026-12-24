@@ -1,0 +1,67 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+const (
+	// maxWaits is how often a request waits because the server asks to, and longestWait the longest it accepts to.
+	maxWaits    = 3
+	longestWait = 60
+)
+
+// backoff is the wait before each further try of a request the server could not answer.
+var backoff = []time.Duration{time.Second, 2 * time.Second}
+
+// retries counts the further tries of one request.
+type retries struct{ waits, failures int }
+
+// next says whether the request is tried again after this answer or error, after what wait and with what notice.
+func (r *retries) next(method string, res response, err error) (time.Duration, string, bool) {
+	// A 429 says that the request was not processed, so any method can be sent again.
+	if err == nil && res.status == http.StatusTooManyRequests {
+		seconds, ok := retryAfter(res.header)
+		if !ok || seconds > longestWait || r.waits == maxWaits {
+			return 0, "", false
+		}
+		r.waits++
+		return time.Duration(seconds) * time.Second,
+			fmt.Sprintf("Too many requests: trying again in %d s (%d of %d).", seconds, r.waits, maxWaits), true
+	}
+	// A request that changes something may have been processed: only a read is safe to repeat.
+	if method != http.MethodGet || r.failures == len(backoff) || !passing(res, err) {
+		return 0, "", false
+	}
+	reason := "No complete answer"
+	if err == nil {
+		reason = fmt.Sprintf("The server is not available (HTTP %d)", res.status)
+	}
+	wait := backoff[r.failures]
+	r.failures++
+	return wait, fmt.Sprintf("%s: trying again in %s (%d of %d).", reason, wait, r.failures, len(backoff)), true
+}
+
+// passing is true for a failure that may be gone at the next try. A time limit is not one: the next try would likely
+// take as long.
+func passing(res response, err error) bool {
+	if err != nil {
+		return !errors.Is(err, context.DeadlineExceeded)
+	}
+	switch res.status {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		code := readEnvelope(res.body).Code
+		return code == "" || code == "UNAVAILABLE"
+	}
+	return false
+}
+
+// retryAfter is the number of seconds the server asks to wait.
+func retryAfter(header http.Header) (int, bool) {
+	seconds, err := strconv.Atoi(header.Get("Retry-After"))
+	return seconds, err == nil && seconds >= 0
+}

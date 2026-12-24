@@ -65,6 +65,17 @@ type endpoint struct {
 	body                 *body
 }
 
+// pages are the paging parameters the endpoint takes.
+func (e endpoint) pages() map[string]bool {
+	out := map[string]bool{}
+	for _, f := range e.fields {
+		if f.in == inQuery && (f.name == paramCursor || f.name == paramOffset) {
+			out[f.name] = true
+		}
+	}
+	return out
+}
+
 // body says what the request body of an operation takes.
 type body struct {
 	required bool
@@ -189,7 +200,10 @@ func (e *endpoint) addBodyFields(schema any) {
 
 // check fails when a flag would hide another one or a path has a segment no parameter fills.
 func (e *endpoint) check() error {
-	flags := map[string]bool{"help": true, flagToken: true, flagAPIURL: true, flagTimeout: true, flagJSON: true}
+	flags := map[string]bool{"help": true, flagToken: true, flagAPIURL: true, flagTimeout: true, flagJSON: true, flagNoRetry: true}
+	if len(e.pages()) > 0 {
+		flags[flagAll] = true
+	}
 	if e.body != nil {
 		flags[flagData] = true
 	}

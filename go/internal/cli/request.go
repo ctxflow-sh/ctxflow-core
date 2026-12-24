@@ -9,15 +9,36 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+)
+
+const (
+	// fromStdin is the value of a flag that reads the standard input.
+	fromStdin = "-"
+	// apiSegment is the segment the paths of the API start with.
+	apiSegment = "api"
 )
 
 // call is one request to the API, built from the flags before anything is sent.
 type call struct {
 	method string
-	// target is the path and query under the base path of the API.
-	target string
-	body   []byte
+	// path is under the base path of the API.
+	path  string
+	query url.Values
+	body  []byte
+	// flags are the flag of each input, by its name in the API.
+	flags map[string]string
+	// pages are the paging parameters the operation takes.
+	pages map[string]bool
+}
+
+// target is the path and query of the request.
+func (c call) target() string {
+	if len(c.query) == 0 {
+		return c.path
+	}
+	return c.path + "?" + c.query.Encode()
 }
 
 // draft is a request being filled from the flags.
@@ -32,6 +53,9 @@ type draft struct {
 
 // newCall builds the request of an endpoint from its flags and the value of --data (nil when not given).
 func newCall(e endpoint, inputs []*input, data *string, stdin io.Reader) (call, error) {
+	if err := readSecrets(inputs, data, stdin); err != nil {
+		return call{}, err
+	}
 	body, fields, err := readBody(e, data, stdin)
 	if err != nil {
 		return call{}, err
@@ -53,10 +77,56 @@ func newCall(e endpoint, inputs []*input, data *string, stdin io.Reader) (call, 
 			return call{}, err
 		}
 	}
-	if len(d.query) > 0 {
-		d.path += "?" + d.query.Encode()
+	c := call{method: e.method, path: d.path, query: d.query, body: body, flags: map[string]string{}, pages: e.pages()}
+	for _, f := range e.fields {
+		c.flags[f.name] = f.flag
 	}
-	return call{method: e.method, target: d.path, body: body}, nil
+	return c, nil
+}
+
+// readSecrets reads the value of the write-only flags from the standard input. It is never taken from the command line,
+// where it would stay in the shell history, and no error repeats it.
+func readSecrets(inputs []*input, data *string, stdin io.Reader) error {
+	// reader is the flag that reads the standard input, which only one can.
+	reader := ""
+	if data != nil && *data == fromStdin {
+		reader = "--" + flagData
+	}
+	var secret *input
+	for _, in := range inputs {
+		if !in.given || !in.field.writeOnly {
+			continue
+		}
+		flag := "--" + in.field.flag
+		if in.typed != fromStdin {
+			return fmt.Errorf("%s takes only %s: the value is read from the standard input, so that it does not stay in the shell history",
+				flag, fromStdin)
+		}
+		if reader != "" {
+			return fmt.Errorf("%s and %s cannot both read the standard input", reader, flag)
+		}
+		reader, secret = flag, in
+	}
+	if secret == nil {
+		return nil
+	}
+	return secret.read(stdin)
+}
+
+// read takes the value of the input from r, without its final newline.
+func (in *input) read(r io.Reader) error {
+	value, err := io.ReadAll(r)
+	if err != nil {
+		return fmt.Errorf("read --%s from the standard input: %w", in.field.flag, err)
+	}
+	text, found := strings.CutSuffix(string(value), "\n")
+	if found {
+		text = strings.TrimSuffix(text, "\r")
+	}
+	if err := in.set(text); err != nil {
+		return fmt.Errorf("--%s %w", in.field.flag, err)
+	}
+	return nil
 }
 
 // missingFlags names the required flags that were not given; a body field may come from --data instead.
@@ -79,7 +149,11 @@ func (d *draft) add(in *input) error {
 	f := in.field
 	switch f.in {
 	case inPath:
-		d.path = strings.ReplaceAll(d.path, "{"+f.name+"}", segment(strings.Join(in.texts, ",")))
+		value := strings.Join(in.texts, ",")
+		if value == "" {
+			return fmt.Errorf("--%s is empty", f.flag)
+		}
+		d.path = strings.ReplaceAll(d.path, "{"+f.name+"}", segment(value))
 	case inQuery:
 		if f.explode {
 			d.query[f.name] = in.texts
@@ -138,7 +212,7 @@ func readBody(e endpoint, data *string, stdin io.Reader) ([]byte, map[string]jso
 // dataBytes is the value of --data: the JSON itself, "@file", or "-" for the standard input.
 func dataBytes(value string, stdin io.Reader) ([]byte, error) {
 	switch {
-	case value == "-":
+	case value == fromStdin:
 		b, err := io.ReadAll(stdin)
 		if err != nil {
 			return nil, fmt.Errorf("read --data from the standard input: %w", err)
@@ -155,8 +229,8 @@ func dataBytes(value string, stdin io.Reader) ([]byte, error) {
 }
 
 // parseBaseURL checks the URL of the server: https, or http for a loopback host only, so that a token never travels
-// the network in the clear. The client adds basePath, so a URL that already ends in it is refused.
-func parseBaseURL(value, basePath string) (string, error) {
+// the network in the clear. The client adds the path of the API, so a URL that has it is refused.
+func parseBaseURL(value string) (string, error) {
 	u, err := url.Parse(value)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return "", errors.New("the server URL must be a full http or https URL")
@@ -168,11 +242,12 @@ func parseBaseURL(value, basePath string) (string, error) {
 	if u.Scheme == "http" && !loopback(u.Hostname()) {
 		return "", errors.New("http is accepted only for a loopback host; use https")
 	}
-	base := strings.TrimRight(u.String(), "/")
-	if server, found := strings.CutSuffix(base, basePath); found {
-		return "", fmt.Errorf("the server URL is given without %s: use %s", basePath, server)
+	segments := strings.Split(u.EscapedPath(), "/")
+	if i := slices.Index(segments, apiSegment); i >= 0 {
+		server := u.Scheme + "://" + u.Host + strings.TrimRight(strings.Join(segments[:i], "/"), "/")
+		return "", fmt.Errorf("the server URL is given without the path of the API: use %s", server)
 	}
-	return base, nil
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 func loopback(host string) bool {
