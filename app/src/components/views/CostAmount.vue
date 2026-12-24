@@ -1,26 +1,38 @@
 <script setup lang="ts">
-/** The amount of a cost. A partial one is a minimum: `≥ $0.0124`, read as "At least". Nothing without an amount. */
+/**
+ * The amount of a cost. A partial one is a minimum: `≥ $0.0124`, read as "At least", or `> $0` when it is under
+ * $0.0001. Nothing without an amount.
+ */
 import { computed } from "vue";
 import type { AnalyticsCost } from "@/generated/api/types.gen";
-import { formatAmount } from "@/lib/usd";
+import { formatAmount, minimumAmount } from "@/lib/usd";
 
 const props = defineProps<{
   cost: Pick<AnalyticsCost, "status" | "amount">;
 }>();
 
-const amount = computed(() =>
-  props.cost.amount === null ? null : formatAmount(props.cost.amount),
-);
+const shown = computed(() => {
+  const { status, amount } = props.cost;
+  if (amount === null) return null;
+  return status === "partial"
+    ? { minimum: minimumAmount(amount), value: null }
+    : { minimum: null, value: formatAmount(amount) };
+});
 </script>
 
 <template>
   <span
-    v-if="amount !== null"
+    v-if="shown !== null"
     class="whitespace-nowrap"
-    :title="cost.status === 'partial' ? `At least ${amount}` : undefined"
-    ><template v-if="cost.status === 'partial'"
-      ><span class="sr-only">At least </span
-      ><span aria-hidden="true">≥ </span></template
-    >{{ amount }}</span
+    :title="
+      shown.minimum
+        ? `${shown.minimum.words} ${shown.minimum.value}`
+        : undefined
+    "
+    ><template v-if="shown.minimum"
+      ><span class="sr-only">{{ shown.minimum.words }} </span
+      ><span aria-hidden="true">{{ shown.minimum.sign }} </span
+      >{{ shown.minimum.value }}</template
+    ><template v-else>{{ shown.value }}</template></span
   >
 </template>

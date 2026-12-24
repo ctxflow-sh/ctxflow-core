@@ -29,10 +29,12 @@ import type {
   ModelpricesModelPriceBody as Price,
   ModelpricesModelPriceInputBody as PriceInput,
 } from "@/generated/api/types.gen";
+import { errorMessage, errorStatus, limitMax } from "@/lib/errors";
 import {
   PRICE_PROVIDERS,
   priceDay,
   providerLabel,
+  startDayProblem,
   type PriceStart,
 } from "@/lib/model-prices";
 
@@ -46,6 +48,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   saved: [message: string];
   closeAutoFocus: [event: Event];
+  /** The edited price is not there any more. */
+  gone: [];
 }>();
 const open = defineModel<boolean>("open", { required: true });
 
@@ -88,6 +92,13 @@ function problem(value: string): string {
     : PRICE_HINT;
 }
 
+/** A stored day stays as it is, however old: only a day that was written is judged. */
+const dayProblem = computed(() =>
+  form.validFrom === dayOf(props.price?.validFrom)
+    ? ""
+    : startDayProblem(form.validFrom),
+);
+
 const create = useMutation(createModelPriceMutation());
 const update = useMutation(updateModelPriceMutation());
 const saving = computed(() => create.isPending.value || update.isPending.value);
@@ -97,6 +108,7 @@ const blocked = computed(
     form.model.trim() === "" ||
     form.input.trim() === "" ||
     form.output.trim() === "" ||
+    dayProblem.value !== "" ||
     [form.input, form.output, form.cacheRead, form.cacheWrite].some(
       (v) => problem(v) !== "",
     ),
@@ -127,10 +139,15 @@ async function save(): Promise<string> {
   const written =
     target === null
       ? await create.mutateAsync({ path, body: body() })
-      : await update.mutateAsync({
-          path: { ...path, priceId: target.id },
-          body: body(),
-        });
+      : await update
+          .mutateAsync({
+            path: { ...path, priceId: target.id },
+            body: body(),
+          })
+          .catch((e: unknown) => {
+            if (errorStatus(e) === 404) emit("gone");
+            throw e;
+          });
   const what =
     target === null
       ? `Price added for ${written.model}.`
@@ -146,6 +163,12 @@ const { error, submit } = useDialogSubmit({
   save,
   saved: (message) => emit("saved", message),
   fallback: "Could not save the price.",
+  explain: (e, fallback) => {
+    const max = limitMax(e);
+    return max === null
+      ? errorMessage(e, fallback)
+      : `This project has the maximum number of prices (${max}). Delete one to add another.`;
+  },
 });
 
 watch(
@@ -222,6 +245,7 @@ watch(
             type="date"
             label="Valid from"
             hint="Leave empty to use it for all past calls."
+            :error="dayProblem"
             :disabled="saving"
           />
           <ModelPriceField

@@ -22,7 +22,7 @@ import SettingsSection from "@/components/views/SettingsSection.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useRereadCosts } from "@/composables/useRereadCosts";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, errorStatus } from "@/lib/errors";
 import {
   priceDay,
   priceName,
@@ -64,11 +64,18 @@ const back = typeof from === "string" ? safeNext(from) : null;
 const notice = ref<{ text: string; back: string | null } | null>(null);
 async function done(text: string, way: string | null): Promise<void> {
   notice.value = { text, back: way };
+  await reread();
+}
+/** The prices and every cost that comes from them. */
+async function reread(): Promise<void> {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: options.queryKey }),
     rereadCosts(),
   ]);
 }
+/** A price that someone else removed: it is not in the list once that is read again. */
+const isGone = (price: Price | null): boolean =>
+  price !== null && !prices.data.value?.some((p) => p.id === price.id);
 
 const dialogOpen = ref(false);
 /** The price in the form; null to add one. */
@@ -136,6 +143,7 @@ async function confirmDelete(): Promise<void> {
     await done(`Price of ${target.model} deleted.`, null);
   } catch (e) {
     deleteError.value = errorMessage(e, "Could not delete the price.");
+    if (errorStatus(e) === 404) await reread();
   }
 }
 
@@ -251,7 +259,8 @@ function restoreFocus(event: Event, gone: boolean): void {
         :price="editing"
         :start="starting"
         @saved="saved"
-        @close-auto-focus="restoreFocus($event, fromAddress)"
+        @gone="reread"
+        @close-auto-focus="restoreFocus($event, fromAddress || isGone(editing))"
       />
 
       <ConfirmDialog
@@ -261,7 +270,9 @@ function restoreFocus(event: Event, gone: boolean): void {
         :loading="removePrice.isPending.value"
         testid="model-price-delete"
         @confirm="confirmDelete"
-        @close-auto-focus="restoreFocus($event, notice !== null)"
+        @close-auto-focus="
+          restoreFocus($event, notice !== null || isGone(deleting))
+        "
       >
         <p class="text-muted-foreground">
           Your price for

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** One turn of a chat: the question, and under the answer its thinking, what it read and its scores. */
-import { ThumbsDown, ThumbsUp } from "@lucide/vue";
+import { ExternalLink, ThumbsDown, ThumbsUp } from "@lucide/vue";
 import { computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import CutText from "@/components/chat/CutText.vue";
@@ -10,7 +10,7 @@ import CostAmount from "@/components/views/CostAmount.vue";
 import { Button } from "@/components/ui/button";
 import { useWholeText } from "@/composables/useWholeText";
 import { textReason, truncatedNote } from "@/lib/turn-text";
-import { formatAmount } from "@/lib/usd";
+import { formatAmount, spokenMinimum } from "@/lib/usd";
 import type {
   AnalyticsChatText,
   AnalyticsChatTurn,
@@ -42,6 +42,8 @@ const props = defineProps<{
   own: string[];
   /** The turn in Detail, with the calculation of its cost open. */
   costTo: RouteLocationRaw;
+  /** The pages of an answer open in a new tab: the place is kept (a queue). */
+  newTab?: boolean;
 }>();
 const emit = defineEmits<{
   select: [];
@@ -80,8 +82,12 @@ const reason = (
 const costLabel = computed(() => {
   const cost = props.turn.cost;
   if (cost === null || cost.amount === null) return null;
-  const of = cost.status === "partial" ? "Cost of at least" : "Cost";
-  return `${of} ${formatAmount(cost.amount)} of answer ${props.turn.seq}. See the calculation in Detail`;
+  const said =
+    cost.status === "partial"
+      ? `Cost of ${spokenMinimum(cost.amount)}`
+      : `Cost ${formatAmount(cost.amount)}`;
+  const where = props.newTab ? " (opens in a new tab)" : "";
+  return `${said} of answer ${props.turn.seq}. See the calculation in Detail${where}`;
 });
 
 const CHIP =
@@ -343,10 +349,14 @@ function clicked(event: MouseEvent): void {
         <RouterLink
           v-if="turn.cost && costLabel !== null"
           :to="costTo"
+          :target="newTab ? '_blank' : undefined"
           :aria-label="costLabel"
-          class="rounded-sm px-1 text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          class="inline-flex items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           data-testid="chat-cost"
-          ><CostAmount :cost="turn.cost"
+          ><CostAmount :cost="turn.cost" /><ExternalLink
+            v-if="newTab"
+            class="size-3 shrink-0"
+            aria-hidden="true"
         /></RouterLink>
         <span
           v-if="unsaved"

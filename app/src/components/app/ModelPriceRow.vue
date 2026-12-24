@@ -34,9 +34,10 @@ const cell = [CARDS_LG.cell, CARDS_LG.labelled];
   >
     <TableCell
       :class="CARDS_LG.cell"
-      class="font-medium break-all max-lg:col-span-2"
+      class="font-medium whitespace-normal max-lg:col-span-2"
     >
-      {{ price.model }}
+      <!-- The least width keeps a short name on one line when the columns are tight. -->
+      <span class="inline-block min-w-32 break-all">{{ price.model }}</span>
       <span
         v-if="later"
         class="ml-1.5 inline-block rounded-sm border border-border px-1 text-xs font-normal whitespace-nowrap text-muted-foreground"

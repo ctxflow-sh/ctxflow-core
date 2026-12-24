@@ -38,6 +38,24 @@ export function priceDay(validFrom: string): string {
   return DAY.format(new Date(validFrom));
 }
 
+const FIRST_DAY = "2020-01-01";
+const YEARS_AHEAD = 10;
+
+/**
+ * Why a day written in the date field cannot start a price; empty for a good one. It catches a year typed half way
+ * (`0026`), which would price all past calls, and one of more than four digits.
+ */
+export function startDayProblem(day: string, today = new Date()): string {
+  const last = new Date(today);
+  last.setUTCFullYear(last.getUTCFullYear() + YEARS_AHEAD);
+  const lastDay = last.toISOString().slice(0, 10);
+  const inRange =
+    /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= FIRST_DAY && day <= lastDay;
+  return day === "" || inRange
+    ? ""
+    : `Enter a date from ${priceDay(FIRST_DAY)} to ${priceDay(lastDay)}.`;
+}
+
 /** A price as the tables show it: one of the project, or one of the list. */
 export interface ShownPrice {
   model: string;

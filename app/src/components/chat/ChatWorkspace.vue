@@ -527,6 +527,7 @@ defineExpose({ like, save, refuses });
             :reader-button="readerButton === true"
             :own="ownOf(t)"
             :cost-to="costTo(t)"
+            :new-tab="newTab"
             @select="select(t)"
             @like="(v) => setLike(t, v)"
             @undo="undo(t)"
