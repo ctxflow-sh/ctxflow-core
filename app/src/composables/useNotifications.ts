@@ -3,11 +3,13 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/vue-query";
-import { computed, toValue, type MaybeRefOrGetter } from "vue";
+import { computed, toValue, watch, type MaybeRefOrGetter } from "vue";
 import { toast } from "vue-sonner";
+import { useCanManageLicense } from "@/composables/useLicenseStatus";
 import { useSession } from "@/composables/useSession";
 import {
   getNotificationSummaryQueryKey,
+  getRebuildStatusOptions,
   listNotificationsInfiniteQueryKey,
   listNotificationsQueryKey,
 } from "@/generated/api/@tanstack/vue-query.gen";
@@ -26,6 +28,7 @@ import { cursorPages } from "@/lib/cursor-pages";
 import { errorMessage } from "@/lib/errors";
 
 const SUMMARY_REFRESH_MS = 5 * 60_000;
+const REBUILD_REFRESH_MS = 30_000;
 
 /** Whose notifications are read: the user and the active organization. */
 function useViewerKey() {
@@ -106,6 +109,32 @@ export function useReloadNotifications() {
       queryClient.invalidateQueries({ queryKey: listNotificationsQueryKey() }),
     ]);
   };
+}
+
+/**
+ * Reads the notifications again every 30 seconds while data is being rebuilt after an upgrade, so `rebuild.pending`
+ * goes away by itself. The rebuild status is for instance admins only (the call is refused to anyone else).
+ */
+export function useRebuildRefresh(): void {
+  const enabled = useCanManageLicense();
+  const reload = useReloadNotifications();
+  const { data, dataUpdatedAt } = useQuery({
+    ...getRebuildStatusOptions(),
+    enabled,
+    refetchInterval: (query) =>
+      (query.state.data?.pending ?? 0) > 0 ? REBUILD_REFRESH_MS : false,
+  });
+  let pending = false;
+  watch(
+    dataUpdatedAt,
+    () => {
+      const now = (data.value?.pending ?? 0) > 0;
+      // One more read after the last chain is rebuilt, to drop the notification.
+      if (now || pending) void reload();
+      pending = now;
+    },
+    { immediate: true },
+  );
 }
 
 /** What the user does with notifications; each action reads them again, also when it fails. */

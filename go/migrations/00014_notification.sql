@@ -88,7 +88,8 @@ CREATE POLICY tenant_isolation ON public.notification_receipt
 -- with no p_tenant the personal events of p_viewer and, with p_instance, those of the instance. One branch per scope,
 -- each narrowed by its own index. It runs as the caller (row-level security applies) and is inlined into the query that
 -- reads it. An event is read or archived when that happened at or after its last_at, and deleted when that happened
--- after it was created.
+-- after it was created. The events of a deleted organization, project or environment are hidden from the deletion on:
+-- the rows stay, so they come back when it is restored.
 CREATE FUNCTION public.ctxflow_notification_visible(p_tenant text, p_viewer text, p_instance boolean)
     RETURNS TABLE(id text, is_read boolean, is_archived boolean)
     LANGUAGE sql STABLE
@@ -97,6 +98,11 @@ CREATE FUNCTION public.ctxflow_notification_visible(p_tenant text, p_viewer text
   FROM (
     SELECT o.id, o.created_at, o.last_at, o.expires_at FROM public.notification o
     WHERE o.tenant_id = p_tenant AND (o.user_id IS NULL OR o.user_id = p_viewer)
+      AND NOT EXISTS (SELECT 1 FROM public.organization_deletion d WHERE d.tenant_id = o.tenant_id)
+      AND (o.project_id IS NULL OR EXISTS (SELECT 1 FROM public.project pr
+        WHERE pr.tenant_id = o.tenant_id AND pr.id = o.project_id AND pr.deleted_at IS NULL))
+      AND (o.environment_id IS NULL OR EXISTS (SELECT 1 FROM public.environment e
+        WHERE e.tenant_id = o.tenant_id AND e.id = o.environment_id AND e.deleted_at IS NULL))
     UNION ALL
     SELECT p.id, p.created_at, p.last_at, p.expires_at FROM public.notification p
     WHERE p_tenant IS NULL AND p.user_id = p_viewer AND p.tenant_id IS NULL

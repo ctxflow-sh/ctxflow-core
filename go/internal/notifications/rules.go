@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,6 +47,11 @@ const (
 	KindQuotaOver          = "quota.over"
 	KindQuotaCap           = "quota.cap"
 	KindQuotaOverage       = "quota.overage"
+	KindLicenseSubEnd      = "license.sub_end"
+	KindLicenseGrace       = "license.grace"
+	KindLicenseExpired     = "license.expired"
+	KindRebuildPending     = "rebuild.pending"
+	KindEmailUnverified    = "email.unverified"
 	KindLedgerVerifyFailed = "ledger.verify_failed"
 )
 
@@ -63,11 +69,16 @@ var catalogue = map[string]kindSpec{
 	KindQuotaOver:          {Type: TypeCondition, Severity: SeverityWarning},
 	KindQuotaCap:           {Type: TypeCondition, Severity: SeverityCritical, Blocking: true},
 	KindQuotaOverage:       {Type: TypeCondition, Severity: SeverityInfo},
+	KindLicenseSubEnd:      {Type: TypeCondition, Severity: SeverityWarning},
+	KindLicenseGrace:       {Type: TypeCondition, Severity: SeverityWarning},
+	KindLicenseExpired:     {Type: TypeCondition, Severity: SeverityCritical, Blocking: true},
+	KindRebuildPending:     {Type: TypeCondition, Severity: SeverityWarning},
+	KindEmailUnverified:    {Type: TypeCondition, Severity: SeverityWarning},
 	KindLedgerVerifyFailed: {Type: TypeEvent, Severity: SeverityCritical},
 }
 
 // bannerPriority orders the blocking kinds: the first one that is true takes the banner slot.
-var bannerPriority = []string{KindQuotaCap}
+var bannerPriority = []string{KindLicenseExpired, KindQuotaCap}
 
 // How long an event lives after it last happened, in days, and how long after it is resolved.
 const (
@@ -75,6 +86,9 @@ const (
 	criticalDays = 90
 	resolvedDays = 7
 )
+
+// dayLayout is how a date reads in the text of a notification.
+const dayLayout = "2 January 2006"
 
 func ttlDays(s Severity) int32 {
 	if s == SeverityCritical {
@@ -208,6 +222,72 @@ func banner(conditions []Notification) (first *Notification, more int) {
 	return &blocking[0], len(blocking) - 1
 }
 
+// licenseFacts is what the license conditions are built from: the status of the license, times in epoch seconds.
+type licenseFacts struct {
+	// State is the state of the license: "active", "grace", "expired" or "unlicensed".
+	State         string
+	SubEndWarning bool
+	Exp, SubEnd   *int64
+	// Grace is how long after Exp paid features stay on; Warning how long before SubEnd the warning starts.
+	Grace, Warning int64
+}
+
+// licenseNotification is the notification of the license of the instance, at most one. Its key holds the date it is
+// about, so a new date is a new notification.
+func licenseNotification(f licenseFacts) (Notification, bool) {
+	day := func(at int64) string { return time.Unix(at, 0).UTC().Format(dayLayout) }
+	var kind, title, body string
+	var date, since int64
+	switch {
+	case f.State == "active" && f.SubEndWarning && f.SubEnd != nil:
+		kind, date, since = KindLicenseSubEnd, *f.SubEnd, *f.SubEnd-f.Warning
+		title, body = "Your subscription ends soon", "It ends on "+day(date)+". Renew to keep paid features."
+	case f.State == "grace" && f.Exp != nil:
+		kind, date, since = KindLicenseGrace, *f.Exp, *f.Exp
+		title, body = "License not renewed", "Paid features stop on "+day(date+f.Grace)+". Check the connection or renew now."
+	case f.State == "expired" && f.Exp != nil:
+		kind, date, since = KindLicenseExpired, *f.Exp, *f.Exp+f.Grace
+		title, body = "License expired", "Paid features are off since "+day(since)+". Your data and ingest are not affected."
+	default:
+		return Notification{}, false
+	}
+	n := condition(kind, kind+":"+strconv.FormatInt(date, 10), Scope{}, time.Unix(since, 0).UTC())
+	n.Title, n.Body, n.Link, n.ActionLabel = title, body, "/license", "View license"
+	return n, true
+}
+
+// rebuildNotification is the notification of the chains that wait to be rebuilt, one at a time. Its key is the
+// projection version they are rebuilt to, so a later rebuild is a new notification.
+func rebuildNotification(version string, pending int, capped bool, now time.Time) (Notification, bool) {
+	if pending <= 0 {
+		return Notification{}, false
+	}
+	count, noun := message.NewPrinter(language.English).Sprintf("%d", pending), "environments"
+	switch {
+	case capped:
+		count += "+"
+	case pending == 1:
+		noun = "environment"
+	}
+	n := condition(KindRebuildPending, KindRebuildPending+":"+version, Scope{}, now)
+	n.Title = "Data rebuild pending"
+	n.Body = "The data of " + count + " " + noun + " must be rebuilt after an upgrade. " +
+		"Views can show incomplete or older-format data until the rebuild finishes."
+	return n, true
+}
+
+// emailNotification tells a user that their email is not verified.
+func emailNotification(userID, email string, now time.Time) Notification {
+	n := condition(KindEmailUnverified, KindEmailUnverified+":"+userID, Scope{UserID: userID}, now)
+	n.Title, n.Body = "Verify your email", "Confirm your email: we sent a link to "+email+"."
+	return n
+}
+
+// verificationFailedText is the body of a failed verification of a chain.
+func verificationFailedText(project, environment string, seq int64, reason string) string {
+	return message.NewPrinter(language.English).Sprintf("%s / %s: event %d, %s.", project, environment, seq, reason)
+}
+
 // quotaUsage is the month usage of an organization against its limits.
 type quotaUsage struct {
 	Spans   int64
@@ -243,7 +323,7 @@ func quotaKind(u quotaUsage) string {
 func quotaText(kind string, u quotaUsage) (title, body string) {
 	number := message.NewPrinter(language.English)
 	count := func(n int64) string { return number.Sprintf("%d", n) }
-	reset := u.ResetsAt.UTC().Format("2 January 2006")
+	reset := u.ResetsAt.UTC().Format(dayLayout)
 	refusal := ""
 	if u.HardCap != nil {
 		refusal = fmt.Sprintf(" At %s spans, ingest answers 429 until %s.", count(*u.HardCap), reset)

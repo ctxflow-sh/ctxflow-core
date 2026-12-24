@@ -237,6 +237,31 @@ func (q *Queries) ReadConditionReceipts(ctx context.Context, arg ReadConditionRe
 	return items, nil
 }
 
+const readEnvironmentNames = `-- name: ReadEnvironmentNames :one
+SELECT p.name AS project, e.name AS environment
+FROM environment e
+JOIN project p ON p.tenant_id = e.tenant_id AND p.id = e.project_id
+WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.id = $3
+`
+
+type ReadEnvironmentNamesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+}
+
+type ReadEnvironmentNamesRow struct {
+	Project     string
+	Environment string
+}
+
+func (q *Queries) ReadEnvironmentNames(ctx context.Context, arg ReadEnvironmentNamesParams) (ReadEnvironmentNamesRow, error) {
+	row := q.db.QueryRow(ctx, readEnvironmentNames, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	var i ReadEnvironmentNamesRow
+	err := row.Scan(&i.Project, &i.Environment)
+	return i, err
+}
+
 const resolveEvent = `-- name: ResolveEvent :exec
 UPDATE notification SET resolved_at = now(), expires_at = now() + make_interval(days => $1::int)
 WHERE kind = $2 AND dedup_key = $3 AND dedup_key <> ''
@@ -357,4 +382,17 @@ func (q *Queries) UpsertEvent(ctx context.Context, arg UpsertEventParams) (strin
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const userExists = `-- name: UserExists :execrows
+SELECT id FROM "user" WHERE id = $1 FOR KEY SHARE
+`
+
+// Locks the key of the user, so an account deletion waits for the transaction that writes for that user.
+func (q *Queries) UserExists(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, userExists, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

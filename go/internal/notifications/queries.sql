@@ -87,3 +87,13 @@ WHERE kind = @kind AND dedup_key = @dedup_key AND dedup_key <> ''
     AND COALESCE(tenant_id, '') = @tenant_id::text AND COALESCE(project_id, '') = @project_id::text
     AND COALESCE(environment_id, '') = @environment_id::text AND COALESCE(user_id, '') = @user_id::text
     AND resolved_at IS NULL AND expires_at > now();
+
+-- name: ReadEnvironmentNames :one
+SELECT p.name AS project, e.name AS environment
+FROM environment e
+JOIN project p ON p.tenant_id = e.tenant_id AND p.id = e.project_id
+WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.id = @environment_id;
+
+-- name: UserExists :execrows
+-- Locks the key of the user, so an account deletion waits for the transaction that writes for that user.
+SELECT id FROM "user" WHERE id = @id FOR KEY SHARE;

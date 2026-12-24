@@ -89,3 +89,23 @@ func endEvent(ctx context.Context, tx db.Handle, params ResolveEventParams) erro
 	}
 	return nil
 }
+
+// environmentNames returns the names of the project and of the environment env.
+func environmentNames(ctx context.Context, tx db.Handle, env db.Environment) (project, environment string, err error) {
+	row, err := New(db.Q(tx)).ReadEnvironmentNames(ctx, ReadEnvironmentNamesParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("read environment names: %w", err)
+	}
+	return row.Project, row.Environment, nil
+}
+
+// accountExists says whether the account is there, and keeps it until the transaction ends.
+func accountExists(ctx context.Context, tx db.Handle, userID string) (bool, error) {
+	n, err := New(db.Q(tx)).UserExists(ctx, userID)
+	if err != nil {
+		return false, fmt.Errorf("read user: %w", err)
+	}
+	return n > 0, nil
+}
