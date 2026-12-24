@@ -133,6 +133,7 @@ func TestLicenseCert(t *testing.T) {
 			{"rejects a cert with only a signature of an unknown alg", c.rejectsOnlyUnknownAlg},
 			{"rejects a known (alg, kid) that fails even next to a valid one", c.rejectsForgedNextToValid},
 			{"keeps a cert valid when the payload has a field the schema does not know", c.keepsUnknownField},
+			{"accepts a cert signed over a payload with non-BMP keys and U+2028/U+2029 in strings", c.acceptsNonBMPPayload},
 			{"rejects a cert bound to another instance", c.rejectsOtherInstance},
 			{"rejects a cert with iat after exp", c.rejectsIatAfterExp},
 			{"rejects a cert with an unknown version", c.rejectsUnknownVersion},
@@ -214,6 +215,20 @@ func (c *certSuite) rejectsForgedNextToValid(t *testing.T) {
 func (c *certSuite) keepsUnknownField(t *testing.T) {
 	c.accept(t, c.cert(t, map[string]any{"new_field": map[string]any{"nested": []any{1, "x", true}}}))
 	harness.Equal(t, "state", c.status(t).State, "active")
+}
+
+// acceptsNonBMPPayload signs payloads whose canonical form (RFC 8785) depends on UTF-16 key order and on U+2028/U+2029
+// staying unescaped: a signature over any other form fails to verify.
+func (c *certSuite) acceptsNonBMPPayload(t *testing.T) {
+	cert := c.cert(t, map[string]any{
+		"plan":       "pa\u2028id\u2029<&>\U0001F600",
+		"\U0001F600": "emoji key sorts before the next one",
+		"\uFF5E":     "a\u2028b\u2029c \"q\" \\ \t",
+	})
+	c.accept(t, cert)
+	got := c.status(t)
+	harness.Equal(t, "state", got.State, "active")
+	harness.Equal(t, "plan", harness.Deref(t, got.Plan, "plan"), "pa\u2028id\u2029<&>\U0001F600")
 }
 
 func (c *certSuite) rejectsOtherInstance(t *testing.T) {

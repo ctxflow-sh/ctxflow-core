@@ -132,7 +132,7 @@ type TurnKey struct{ TraceID, SpanID string }
 // Part is one stored text of a turn. Missing is "" when Text holds it whole, else why it does not (SkipText*).
 type Part struct{ Text, Missing string }
 
-// Chunk is a retrieved item the model received.
+// Chunk is a retrieved chunk that reached the model, or the output text of a retrieval that recorded no chunk.
 type Chunk struct {
 	Source string
 	Part

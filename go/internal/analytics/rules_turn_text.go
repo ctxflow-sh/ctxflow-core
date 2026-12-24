@@ -22,7 +22,7 @@ import (
 const (
 	// maxTextCalls is the tool calls a response covers; later ones are left out.
 	maxTextCalls = 100
-	// maxItemRows is the item text rows read for one turn; items past it are not shown.
+	// maxItemRows is the item text rows read for each turn of a read; items past them are not shown.
 	maxItemRows = maxTextCalls * maxItemsPerCall
 	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans: the rows of one
 	// copy of a span, which holds at most 256 rows.
@@ -366,10 +366,10 @@ func ownLlmSpans(t *DetailTrace, root string, calls map[string]bool) []string {
 	return out
 }
 
-// fitBudget is the ids of the rows whose values fit in budget bytes, in order (each value counted once), and the budget
-// left.
-func fitBudget(rows []*textRow, budget int64) (map[int64]bool, int64) {
+// withinBudget is the ids of the rows whose values fit in the text of one response, in order (each value counted once).
+func withinBudget(rows []*textRow) map[int64]bool {
 	ids := map[int64]bool{}
+	budget := int64(maxResponseTextBytes)
 	for _, r := range rows {
 		if ids[r.ID] {
 			continue
@@ -381,7 +381,7 @@ func fitBudget(rows []*textRow, budget int64) (map[int64]bool, int64) {
 		budget -= size
 		ids[r.ID] = true
 	}
-	return ids, budget
+	return ids
 }
 
 // itemPair is an item shown: the call that returned it, its rank and the seq of that call's span version.
@@ -416,7 +416,7 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 		return assembledView(f, values, fetched)
 	}
 	if f.row == nil && !f.unread {
-		return TextValue{State: "not_received"}
+		return TextValue{State: stateNotReceived}
 	}
 	if f.unread {
 		return TextValue{State: "not_shown"}
@@ -672,7 +672,7 @@ func plainText(v TextValue, role func(messageValue) (string, bool)) TextValue {
 // thinking is the reasoning the messages of these rows hold and of the event that decides the answer, each part once: not_received when they hold none, and
 // not_shown when a row that can hold some was left unread.
 func (s shownTexts) thinking(rows []*textRow, answer found) TextValue {
-	out := reasoning{value: TextValue{State: "not_received"}, seen: map[string]bool{}}
+	out := reasoning{value: TextValue{State: stateNotReceived}, seen: map[string]bool{}}
 	// The reasoning of an answer made of events is that of the event that decides it, never of the history before it.
 	if at, _ := s.latestRead(answer.parts, messageValue.answer); at >= 0 {
 		rows = append(slices.Clone(rows), answer.parts[at].row)

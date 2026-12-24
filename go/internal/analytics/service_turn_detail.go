@@ -64,6 +64,7 @@ type TurnDetail struct {
 	ModelTransport  []ModelTransport
 	Omissions       []Omission
 	Unavailable     []UnavailableOmissionKind
+	Scores          scoring.List
 	Selections      []SelectionView
 	// Delivered are the delivered items of a turn with selection steps. RetrievedItems and DeliveredItems count the
 	// distinct items of the turn; RetrievedComplete is false when the first may fall short.
@@ -71,7 +72,6 @@ type TurnDetail struct {
 	RetrievedItems    int
 	DeliveredItems    int
 	RetrievedComplete bool
-	Scores            scoring.List
 }
 
 // ReadTurn is one turn with its tool calls and the items they returned; NOT_FOUND when the environment has no such turn.

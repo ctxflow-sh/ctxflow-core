@@ -16,6 +16,7 @@ import {
   useCanManageLicense,
   useLicenseStatus,
 } from "@/composables/useLicenseStatus";
+import { useUsage } from "@/composables/useUsage";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { licenseErrorMessage } from "@/lib/license-view";
 import {
@@ -34,6 +35,12 @@ const {
   refresh: refreshStatus,
 } = useLicenseStatus();
 const { entitlements, refresh: refreshEntitlements } = useEntitlements();
+const { usage, isFetching: usageFetching, refresh: refreshUsage } = useUsage();
+const usageState = computed(() => {
+  if (usage.value) return "ready";
+  // A disabled query (no active organization) never fetches: it reads as unavailable, not loading.
+  return usageFetching.value ? "loading" : "error";
+});
 const canManage = useCanManageLicense();
 // Org action: the owner of the active organization (what `org-cert/refresh` checks), not an instance admin.
 const { can } = useOrgRole();
@@ -64,7 +71,8 @@ async function run(
   error.value = null;
   try {
     await request();
-    await Promise.all([refreshStatus(), refreshEntitlements()]);
+    // The usage notices depend on the plan (quota, cap, metered): reload them too.
+    await Promise.all([refreshStatus(), refreshEntitlements(), refreshUsage()]);
     toast.success(done);
   } catch (e) {
     error.value = licenseErrorMessage(e);
@@ -138,7 +146,10 @@ const refreshOrg = () =>
       :can-refresh="canRefreshOrg"
       :busy="busy"
       :error="orgError"
+      :usage="usage ?? null"
+      :usage-state="usageState"
       @refresh="refreshOrg"
+      @retry-usage="refreshUsage()"
     />
   </EdgePage>
 </template>

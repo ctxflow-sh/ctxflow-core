@@ -29,7 +29,7 @@ import { formatMs, versionLabel } from "@/lib/format";
 
 /** Walkable back to its origin: not with no id or text hash, nor a resource (it has no artifact). */
 export function inChain(item: { ref: string; kind: string }): boolean {
-  return !item.ref.startsWith("unverifiable:") && item.kind !== "resource";
+  return !isUnidentified(item) && item.kind !== "resource";
 }
 
 /** `access` of an operation: read, write or unknown. */

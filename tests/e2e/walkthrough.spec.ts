@@ -1034,6 +1034,167 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   });
 });
 
+test("a retrieved chunk in the chat opens its document, its provenance and its retrieval call", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+
+  // A third chunk of an answer that is not the first of its conversation (so not the one selected
+  // on open), from another document than the chunks before it.
+  const [picked] = await admin<{ trace: string; ref: string }[]>`
+    with chunk as (
+      select s.trace_id, s.conversation_key, s.started_at, d.rank,
+        d.declared ->> 'ctxflow.source_id' as source
+      from span_document d join span s on s.id = d.span_id
+      where s.environment_id = ${tenant.environmentId})
+    select c.trace_id as trace,
+      (select a.trace_id || '-' || a.span_id from span a
+        where a.environment_id = ${tenant.environmentId} and a.trace_id = c.trace_id
+          and a.turn_kind = 'agent' limit 1) as ref
+    from chunk c
+    where c.rank = 2
+      and c.source is distinct from (select f.source from chunk f
+        where f.trace_id = c.trace_id and f.rank = 0 limit 1)
+      and exists (select 1 from chunk e
+        where e.conversation_key = c.conversation_key and e.started_at < c.started_at)
+    order by c.trace_id limit 1`;
+  const turn = picked;
+  const chunks = await admin<
+    {
+      item: string;
+      source: string;
+      span_ref: string;
+      span_name: string;
+      conversation: string;
+    }[]
+  >`
+    select distinct d.rank, d.item_ref as item, d.declared ->> 'ctxflow.source_id' as source,
+      s.span_ref, s.name as span_name, s.conversation_ref as conversation
+    from span_document d join span s on s.id = d.span_id
+    where s.environment_id = ${tenant.environmentId} and s.trace_id = ${turn?.trace ?? ""}
+    order by d.rank`;
+  expect(chunks).toHaveLength(3);
+  const chunk = chunks[2];
+  expect(chunk?.source).not.toBe(chunks[0]?.source);
+
+  const conversationUrl = `${environmentPath(tenant)}/conversations/${chunk?.conversation}`;
+  /** Opens the chunk in the side panel of the chat and follows one of its links. */
+  const follow = async (link: string) => {
+    await page.goto(conversationUrl);
+    await page
+      .locator(`[data-testid="chat-turn"][data-turn="${turn?.ref}"]`)
+      .getByTestId("chat-chunk")
+      .nth(2)
+      .click();
+    await page.getByTestId("chat-opened").getByTestId(link).click();
+  };
+
+  await follow("chat-link-document");
+  await expect(page.getByTestId("catalog-panel-title")).toHaveText(
+    chunk?.source ?? "",
+  );
+  await expect(
+    page.getByTestId("catalog-chunk-row").filter({ hasText: chunk?.item }),
+  ).toHaveCount(1);
+
+  await follow("chat-link-provenance");
+  await expect(page.getByTestId(`turn-tab-${turn?.ref}`)).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
+  await expect(
+    page.locator(
+      '[data-testid="graph-node"][data-kind="chunk"][aria-pressed="true"]',
+    ),
+  ).toHaveAttribute("data-ref", chunk?.item ?? "");
+
+  await follow("chat-link-trace");
+  await expect(
+    page.locator('[data-testid="trace-timeline-row"][aria-current="true"]'),
+  ).toHaveAttribute("data-span-ref", chunk?.span_ref ?? "");
+  await expect(page.getByTestId("span-detail")).toContainText(
+    chunk?.span_name ?? "",
+  );
+});
+
+test("Show original opens the complete stored value of a text the chat took out of it", async ({
+  page,
+  context,
+  seed,
+  baseURL,
+}) => {
+  const tenant = await seed.emptyTenant("original");
+  await seed.signIn(context, tenant);
+  const question =
+    '{"messages":[{"role":"user","content":"How long are VPN keys valid?"}]}';
+  const answer =
+    '[{"role":"assistant","parts":[{"type":"text","content":"Sixty days."}],"finish_reason":"stop"}]';
+  const at = BigInt(Date.now() - 60_000) * 1_000_000n;
+  const text = (key: string, value: string) => ({
+    key,
+    value: { stringValue: value },
+  });
+  const res = await postTraces({ baseUrl: baseURL ?? "" }, tenant.secret, {
+    resourceSpans: [
+      {
+        resource: { attributes: [text("service.name", "original")] },
+        scopeSpans: [
+          {
+            scope: { name: "e2e.original" },
+            spans: [
+              {
+                traceId: "ab".repeat(16),
+                spanId: "cd".repeat(8),
+                name: "agent",
+                startTimeUnixNano: String(at),
+                endTimeUnixNano: String(at + 1_000_000n),
+                attributes: [
+                  text("openinference.span.kind", "AGENT"),
+                  text("session.id", "original-session"),
+                  text("input.value", question),
+                  text("gen_ai.output.messages", answer),
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  expect(res.status).toBe(200);
+
+  await page.goto(`${environmentPath(tenant)}/conversations`);
+  await page.getByTestId("conversation-link").click();
+  // The chat has the text alone.
+  const asked = page.getByTestId("chat-question");
+  const answered = page.getByTestId("chat-answer");
+  await expect(asked).toContainText("How long are VPN keys valid?");
+  await expect(asked).not.toContainText("messages");
+  await expect(answered).toContainText("Sixty days.");
+  await expect(answered).not.toContainText("finish_reason");
+
+  // The panel has the whole value: the same characters in the same order. Only the layout of the
+  // JSON may differ, so white space is left out of the comparison.
+  const bare = (value: string) => value.replace(/\s/g, "");
+  const original = page.getByTestId("chat-opened-original").locator("pre");
+  for (const [side, stored] of [
+    [asked, question],
+    [answered, answer],
+  ] as const) {
+    await side.getByTestId("chat-original").click();
+    await expect
+      .poll(async () => bare((await original.allTextContents()).join("")))
+      .toBe(bare(stored));
+    await page.getByTestId("chat-back").click();
+  }
+});
+
 /** Chunks the search of {@link selectionTurn} returns. */
 const RETRIEVED = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `doc-chunk-${i}`);
 
@@ -1368,165 +1529,4 @@ test("the turn header of a turn with no agent shows Unknown agent", async ({
   await expect(page.getByTestId("filter-agent-all")).toBeVisible();
   await expect(page.locator('[data-testid^="filter-agent-"]')).toHaveCount(1);
   await expect(page.getByText("billing-api")).toHaveCount(0);
-});
-
-test("a retrieved chunk in the chat opens its document, its provenance and its retrieval call", async ({
-  page,
-  context,
-  seed,
-  admin,
-}) => {
-  const tenant = await seed.ingestedTenant("ctxobs", {
-    transform: shiftFixtureToNow,
-  });
-  await seed.signIn(context, tenant);
-
-  // A third chunk of an answer that is not the first of its conversation (so not the one selected
-  // on open), from another document than the chunks before it.
-  const [picked] = await admin<{ trace: string; ref: string }[]>`
-    with chunk as (
-      select s.trace_id, s.conversation_key, s.started_at, d.rank,
-        d.declared ->> 'ctxflow.source_id' as source
-      from span_document d join span s on s.id = d.span_id
-      where s.environment_id = ${tenant.environmentId})
-    select c.trace_id as trace,
-      (select a.trace_id || '-' || a.span_id from span a
-        where a.environment_id = ${tenant.environmentId} and a.trace_id = c.trace_id
-          and a.turn_kind = 'agent' limit 1) as ref
-    from chunk c
-    where c.rank = 2
-      and c.source is distinct from (select f.source from chunk f
-        where f.trace_id = c.trace_id and f.rank = 0 limit 1)
-      and exists (select 1 from chunk e
-        where e.conversation_key = c.conversation_key and e.started_at < c.started_at)
-    order by c.trace_id limit 1`;
-  const turn = picked;
-  const chunks = await admin<
-    {
-      item: string;
-      source: string;
-      span_ref: string;
-      span_name: string;
-      conversation: string;
-    }[]
-  >`
-    select distinct d.rank, d.item_ref as item, d.declared ->> 'ctxflow.source_id' as source,
-      s.span_ref, s.name as span_name, s.conversation_ref as conversation
-    from span_document d join span s on s.id = d.span_id
-    where s.environment_id = ${tenant.environmentId} and s.trace_id = ${turn?.trace ?? ""}
-    order by d.rank`;
-  expect(chunks).toHaveLength(3);
-  const chunk = chunks[2];
-  expect(chunk?.source).not.toBe(chunks[0]?.source);
-
-  const conversationUrl = `${environmentPath(tenant)}/conversations/${chunk?.conversation}`;
-  /** Opens the chunk in the side panel of the chat and follows one of its links. */
-  const follow = async (link: string) => {
-    await page.goto(conversationUrl);
-    await page
-      .locator(`[data-testid="chat-turn"][data-turn="${turn?.ref}"]`)
-      .getByTestId("chat-chunk")
-      .nth(2)
-      .click();
-    await page.getByTestId("chat-opened").getByTestId(link).click();
-  };
-
-  await follow("chat-link-document");
-  await expect(page.getByTestId("catalog-panel-title")).toHaveText(
-    chunk?.source ?? "",
-  );
-  await expect(
-    page.getByTestId("catalog-chunk-row").filter({ hasText: chunk?.item }),
-  ).toHaveCount(1);
-
-  await follow("chat-link-provenance");
-  await expect(page.getByTestId(`turn-tab-${turn?.ref}`)).toHaveAttribute(
-    "aria-current",
-    "step",
-  );
-  await expect(
-    page.locator(
-      '[data-testid="graph-node"][data-kind="chunk"][aria-pressed="true"]',
-    ),
-  ).toHaveAttribute("data-ref", chunk?.item ?? "");
-
-  await follow("chat-link-trace");
-  await expect(
-    page.locator('[data-testid="trace-timeline-row"][aria-current="true"]'),
-  ).toHaveAttribute("data-span-ref", chunk?.span_ref ?? "");
-  await expect(page.getByTestId("span-detail")).toContainText(
-    chunk?.span_name ?? "",
-  );
-});
-
-test("Show original opens the complete stored value of a text the chat took out of it", async ({
-  page,
-  context,
-  seed,
-  baseURL,
-}) => {
-  const tenant = await seed.emptyTenant("original");
-  await seed.signIn(context, tenant);
-  const question =
-    '{"messages":[{"role":"user","content":"How long are VPN keys valid?"}]}';
-  const answer =
-    '[{"role":"assistant","parts":[{"type":"text","content":"Sixty days."}],"finish_reason":"stop"}]';
-  const at = BigInt(Date.now() - 60_000) * 1_000_000n;
-  const text = (key: string, value: string) => ({
-    key,
-    value: { stringValue: value },
-  });
-  const res = await postTraces({ baseUrl: baseURL ?? "" }, tenant.secret, {
-    resourceSpans: [
-      {
-        resource: { attributes: [text("service.name", "original")] },
-        scopeSpans: [
-          {
-            scope: { name: "e2e.original" },
-            spans: [
-              {
-                traceId: "ab".repeat(16),
-                spanId: "cd".repeat(8),
-                name: "agent",
-                startTimeUnixNano: String(at),
-                endTimeUnixNano: String(at + 1_000_000n),
-                attributes: [
-                  text("openinference.span.kind", "AGENT"),
-                  text("session.id", "original-session"),
-                  text("input.value", question),
-                  text("gen_ai.output.messages", answer),
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  });
-  expect(res.status).toBe(200);
-
-  await page.goto(`${environmentPath(tenant)}/conversations`);
-  await page.getByTestId("conversation-link").click();
-  // The chat has the text alone.
-  const asked = page.getByTestId("chat-question");
-  const answered = page.getByTestId("chat-answer");
-  await expect(asked).toContainText("How long are VPN keys valid?");
-  await expect(asked).not.toContainText("messages");
-  await expect(answered).toContainText("Sixty days.");
-  await expect(answered).not.toContainText("finish_reason");
-
-  // The panel has the whole value: the same characters in the same order. Only the layout of the
-  // JSON may differ, so white space is left out of the comparison.
-  const bare = (value: string) => value.replace(/\s/g, "");
-  const original = page.getByTestId("chat-opened-original").locator("pre");
-  for (const [side, stored] of [
-    [asked, question],
-    [answered, answer],
-  ] as const) {
-    await side.getByTestId("chat-original").click();
-    await expect
-      .poll(async () => bare((await original.allTextContents()).join("")))
-      .toBe(bare(stored));
-    await page.getByTestId("chat-back").click();
-  }
 });

@@ -9,7 +9,8 @@ import (
 // The index lag. A change is a source version written to an index for the first time within retention: a source hash
 // not written before for that source and index, else (no hash) a version label not written before. Its lag runs to
 // that first write, from one of two starts that are never mixed: when the source changed (fromChange, declared on the
-// parse) or, only for changes that do not say it, when the pipeline first read that version (fromRead).
+// parse) or, only for changes that do not say it, when the pipeline first read that version (fromRead). Another pipeline may
+// have read it long before for its own index: that read counts only when the pipeline of the write reported none before it.
 
 const (
 	modifiedUnlock     = "ctxflow.source_modified_at on the ingest.parse spans (when the source changed)"
@@ -38,13 +39,13 @@ type versionWrite struct {
 	seq                               int64
 }
 
-// versionRead is the reads of one version of a source whose parses declared one source change time (or none): the
-// first (at) and the last; seq is their first ledger position.
+// versionRead is the reads of one version of a source by one pipeline whose parses declared one source change time (or
+// none): the first (at) and the last; index is the name of the index that pipeline writes, seq their first ledger position.
 type versionRead struct {
-	sourceID, hash, label string
-	modifiedAt            *time.Time
-	at, lastAt            time.Time
-	seq                   int64
+	index, sourceID, hash, label string
+	modifiedAt                   *time.Time
+	at, lastAt                   time.Time
+	seq                          int64
 }
 
 // indexLagInput is what the lag is computed from: the writes and reads before `to`, and the first write of each index.
@@ -143,15 +144,19 @@ func changes(writes []versionWrite, from, to time.Time) []versionWrite {
 }
 
 // readOf is the first read of the version a write holds and the change time declared by a parse up to that write; ok
-// is false when no parse read the version.
+// is false when no parse read the version. The read is the one of the pipeline that wrote when it has one up to the
+// write, else that of any pipeline (one service may read and another write). The change time is a fact of the source, so
+// any pipeline can declare it.
 func readOf(w versionWrite, reads []versionRead) (first time.Time, modifiedAt *time.Time, ok bool) {
 	var declared versionRead
+	own := false
 	for _, r := range reads {
 		if !sameVersion(w.hash, w.label, r.hash, r.label) {
 			continue
 		}
-		if !ok || r.at.Before(first) {
-			first, ok = r.at, true
+		ofWriter := r.index == w.index && !r.at.After(w.at)
+		if !ok || (ofWriter && !own) || (ofWriter == own && r.at.Before(first)) {
+			first, ok, own = r.at, true, ofWriter
 		}
 		earlier := modifiedAt == nil || cmp.Or(r.at.Compare(declared.at), cmp.Compare(r.seq, declared.seq)) < 0
 		if r.modifiedAt != nil && !r.at.After(w.at) && earlier {

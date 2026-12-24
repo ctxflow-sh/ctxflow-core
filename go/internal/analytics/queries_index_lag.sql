@@ -137,15 +137,16 @@ select 'source', '', '', p.source_id::text, '', '', 'epoch'::timestamptz, 0
 from parsed p;
 
 -- name: SourceParses :many
--- The parses of the given sources within retention and before to_at, one row per version and declared change time with
--- its first and last read (the start of the parse, else its receipt) and its first ledger position. Latest span version (among the parses: one read and a
+-- The parses of the given sources within retention and before to_at, one row per pipeline (named as
+-- the index it writes), version and declared change time with its first and last read (the start of the parse, else its receipt) and its first ledger position. Latest span version (among the parses: one read and a
 -- window, no join), parses that did not fail.
 select h.source_id::text as source_id, h.version_hash::text as version_hash, h.version_label::text as version_label,
-       h.modified_at, min(h.read_at)::timestamptz as read_at, max(h.read_at)::timestamptz as last_read_at,
+       h.index_name::text as index_name, h.modified_at, min(h.read_at)::timestamptz as read_at, max(h.read_at)::timestamptz as last_read_at,
        min(h.seq)::bigint as seq
 from (
   select coalesce(sp.step_source_id, '') as source_id, coalesce(sp.step_version_hash, '') as version_hash,
          coalesce(sp.step_version_label, '') as version_label, sp.step_source_modified_at as modified_at,
+         coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name,
          coalesce(sp.started_at, sp.received_at) as read_at, sp.status, sp.seq,
          max(sp.seq) over (partition by sp.trace_id, sp.span_id) as last_seq
   from span sp
@@ -153,4 +154,4 @@ from (
     and sp.step_kind = 'parse' and sp.received_at >= @floor_at::timestamptz) h
 where h.seq = h.last_seq and h.status <> 'error' and h.source_id = any(@source_ids::text[])
   and (h.version_hash <> '' or h.version_label <> '') and h.read_at < @to_at::timestamptz
-group by h.source_id, h.version_hash, h.version_label, h.modified_at;
+group by h.source_id, h.version_hash, h.version_label, h.index_name, h.modified_at;

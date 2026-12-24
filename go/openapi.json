@@ -1393,6 +1393,10 @@
       },
       "AnalyticsChatChunk": {
         "properties": {
+          "callItems": {
+            "description": "How many items the call toolCallId passed on.",
+            "type": "integer"
+          },
           "dataSource": {
             "type": [
               "string",
@@ -1404,6 +1408,10 @@
           },
           "kind": {
             "type": "string"
+          },
+          "position": {
+            "description": "Place of the item among the callItems of its call, from 1.",
+            "type": "integer"
           },
           "rank": {
             "type": "integer"
@@ -1441,6 +1449,8 @@
         "required": [
           "toolCallId",
           "rank",
+          "position",
+          "callItems",
           "spanRef",
           "receivedAt",
           "kind",
@@ -5430,7 +5440,7 @@
           },
           "fromRead": {
             "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats",
-            "description": "Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. It does not say how long the source was out of date. A change belongs to the range by the end of the span of its first write."
+            "description": "Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. The parse is one of the pipeline that wrote (the same service.name) when it reported one, else of any pipeline. It does not say how long the source was out of date. A change belongs to the range by the end of the span of its first write."
           },
           "initialLoad": {
             "description": "Changes made before the first write of their index; not in fromChange.",
@@ -9583,14 +9593,14 @@
           "modelTransport",
           "omissions",
           "unavailableOmissions",
+          "scores",
+          "scoresTruncated",
           "selections",
           "delivered",
           "deliveredTruncated",
           "retrievedItems",
           "deliveredItems",
           "retrievedComplete",
-          "scores",
-          "scoresTruncated",
           "id",
           "ref",
           "conversationRef",
@@ -13288,6 +13298,13 @@
       },
       "InstanceEntitlementsBody": {
         "properties": {
+          "accountUrl": {
+            "description": "Account page of the license server, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "features": {
             "items": {
               "$ref": "#/components/schemas/InstanceFeatureBody"
@@ -13316,6 +13333,13 @@
           },
           "plan": {
             "type": "string"
+          },
+          "purchaseUrl": {
+            "description": "Quick purchase page of the license server for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13323,7 +13347,9 @@
           "features",
           "limits",
           "license",
-          "licenseSource"
+          "licenseSource",
+          "purchaseUrl",
+          "accountUrl"
         ],
         "type": "object"
       },
@@ -13451,11 +13477,16 @@
             "$ref": "#/components/schemas/InstanceExportsBody"
           },
           "hardCap": {
+            "description": "Spans per month at or over which ingest answers 429 (spans.per_month times spans.hard_cap_factor, rounded up); null when either is unset, and always null when metered: a metered organization has no hard cap.",
             "exclusiveMinimum": 0,
             "type": [
               "integer",
               "null"
             ]
+          },
+          "metered": {
+            "description": "True when the organization is on a metered plan: usage over the quota is billed, ingest is never refused for volume and hardCap and warnAt are null.",
+            "type": "boolean"
           },
           "month": {
             "pattern": "^\\d{4}-\\d{2}$",
@@ -13475,6 +13506,14 @@
           "spans": {
             "minimum": 0,
             "type": "integer"
+          },
+          "warnAt": {
+            "description": "Spans at which the early warning of the quota starts (quota times spans.warn_percent over 100, rounded up); null when there is no quota, the organization is metered or the warning is off.",
+            "exclusiveMinimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13482,6 +13521,8 @@
           "spans",
           "quota",
           "hardCap",
+          "metered",
+          "warnAt",
           "resetsAt",
           "exports"
         ],
@@ -14184,6 +14225,13 @@
       },
       "LicenseAdminStatusBody": {
         "properties": {
+          "accountUrl": {
+            "description": "Account page of the license server, where the buyer manages licenses.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "canManage": {
             "const": true,
             "type": "boolean"
@@ -14229,6 +14277,13 @@
               "null"
             ]
           },
+          "purchaseUrl": {
+            "description": "Purchase form of the license server, where an instance admin buys a license. It carries no query values.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "state": {
             "enum": [
               "unlicensed",
@@ -14261,7 +14316,9 @@
           "lastRenewedAt",
           "clockSkewSeconds",
           "clockSkewWarning",
-          "keyFromEnv"
+          "keyFromEnv",
+          "purchaseUrl",
+          "accountUrl"
         ],
         "type": "object"
       },
@@ -14520,6 +14577,13 @@
       },
       "LicenseStatusBody": {
         "properties": {
+          "accountUrl": {
+            "description": "Account page of the license server, where the buyer manages licenses.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "clockSkewSeconds": {
             "type": [
               "integer",
@@ -14561,6 +14625,13 @@
               "null"
             ]
           },
+          "purchaseUrl": {
+            "description": "Purchase form of the license server, where an instance admin buys a license. It carries no query values.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "state": {
             "enum": [
               "unlicensed",
@@ -14592,7 +14663,9 @@
           "lastRenewedAt",
           "clockSkewSeconds",
           "clockSkewWarning",
-          "keyFromEnv"
+          "keyFromEnv",
+          "purchaseUrl",
+          "accountUrl"
         ],
         "type": "object"
       },
@@ -22305,7 +22378,7 @@
     },
     "/entitlements": {
       "get": {
-        "description": "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit.",
+        "description": "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit. The owner of the organization also gets `purchaseUrl`, the account page of the license server.",
         "operationId": "getEntitlements",
         "responses": {
           "200": {
@@ -23825,7 +23898,7 @@
     },
     "/environments/{environmentId}/chat": {
       "get": {
-        "description": "The turns of a conversation, oldest first, each with its question, answer and thinking as plain text, its tool calls, the chunks its retrievals gave the model and its current scores; the texts are untrusted content. Give exactly one of `conversationRef`, `turnRef` or `traceId`; a turn without a conversation is a chat of one turn. Without `cursor` the page starts at the named turn, or at the first one. A page may hold fewer turns than `limit` when its texts are large. Long texts are cut (`cut`); `getTurnText` has them whole.",
+        "description": "The turns of a conversation, oldest first, each with its question, answer and thinking as plain text, its tool calls, the retrieved items that reached the model (each once, without those that its selection steps left out) and its current scores; the texts are untrusted content. Give exactly one of `conversationRef`, `turnRef` or `traceId`; a turn without a conversation is a chat of one turn. Without `cursor` the page starts at the named turn, or at the first one. A page may hold fewer turns than `limit` when its texts are large. Long texts are cut (`cut`); `getTurnText` has them whole.",
         "operationId": "getChat",
         "parameters": [
           {
@@ -32816,7 +32889,7 @@
     },
     "/license": {
       "get": {
-        "description": "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
+        "description": "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). An admin also gets `purchaseUrl` and `accountUrl`, the purchase and account pages of the license server. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
         "operationId": "getLicenseStatus",
         "responses": {
           "200": {
@@ -48921,7 +48994,7 @@
     },
     "/usage": {
       "get": {
-        "description": "Counted against its effective limits (license first, then configuration). Any member may read it.",
+        "description": "Counted against its effective limits (license first, then configuration). Any member may read it. `metered` is true on a metered plan: usage over the quota is billed, ingest is never refused for volume, and `hardCap` and `warnAt` are null. Otherwise `hardCap` is the spans at which ingest answers 429 (null for no cap) and `warnAt` is the spans at which the early warning of the quota starts (null for no warning).",
         "operationId": "getUsage",
         "responses": {
           "200": {

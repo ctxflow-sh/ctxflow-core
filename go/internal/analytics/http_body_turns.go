@@ -251,16 +251,16 @@ type TurnDetailBody struct {
 	ModelTransport      []ModelTransport                      `json:"modelTransport"`
 	Omissions           []OmissionBody                        `json:"omissions"`
 	UnavailableOmission []UnavailableOmissionKind             `json:"unavailableOmissions"`
-	Selections          []SelectionBody                       `json:"selections" doc:"The selection steps of the turn, in the order in which they are applied: a step comes after the ones whose output it could receive, so of two nested steps the inner one is first. Start times alone do not give this order."`
-	Delivered           []ContextItemBody                     `json:"delivered" doc:"The delivered items of a turn with selection steps, each once, under its ref (the id, when another item of the turn gives it for the same text), in the order of the output that last passed them on; at most 200. Each is described as the last retrieval or read that returned it did, else as the step that passed it on did. The items of a failed step are neither counted nor listed, whatever their delivery says in its own context items; neither is an item with no id and no text hash, which cannot be identified. Empty when the turn has no selection steps: every context item is delivered then."`
-	DeliveredTruncated  bool                                  `json:"deliveredTruncated"`
-	RetrievedItems      int                                   `json:"retrievedItems" doc:"Distinct items that any retrieval, read or selection step of the turn held: returned, received or passed on. A failed step adds none. An item with no id and no text hash cannot be identified and is not counted."`
-	DeliveredItems      int                                   `json:"deliveredItems" doc:"How many of retrievedItems are delivered: an output of the turn passed them on and they were not left out afterwards. With selection steps, the length of delivered when it is not truncated."`
-	RetrievedComplete   bool                                  `json:"retrievedComplete" doc:"False when there may have been more items than retrievedItems counts: a selection step of the turn does not say what it kept, or nothing says all it received (its basis is unknown), or an inferred step passed on an item that no earlier output returned. A failed step does not make it false, and neither does an item that cannot be identified."`
 	// Scores are the current scores of the trace of the turn, newest first.
 	Scores []scoring.ScoreBody `json:"scores" nullable:"false"`
 	// ScoresTruncated is true when the trace has more scores than the ones listed.
-	ScoresTruncated bool `json:"scoresTruncated"`
+	ScoresTruncated    bool              `json:"scoresTruncated"`
+	Selections         []SelectionBody   `json:"selections" doc:"The selection steps of the turn, in the order in which they are applied: a step comes after the ones whose output it could receive, so of two nested steps the inner one is first. Start times alone do not give this order."`
+	Delivered          []ContextItemBody `json:"delivered" doc:"The delivered items of a turn with selection steps, each once, under its ref (the id, when another item of the turn gives it for the same text), in the order of the output that last passed them on; at most 200. Each is described as the last retrieval or read that returned it did, else as the step that passed it on did. The items of a failed step are neither counted nor listed, whatever their delivery says in its own context items; neither is an item with no id and no text hash, which cannot be identified. Empty when the turn has no selection steps: every context item is delivered then."`
+	DeliveredTruncated bool              `json:"deliveredTruncated"`
+	RetrievedItems     int               `json:"retrievedItems" doc:"Distinct items that any retrieval, read or selection step of the turn held: returned, received or passed on. A failed step adds none. An item with no id and no text hash cannot be identified and is not counted."`
+	DeliveredItems     int               `json:"deliveredItems" doc:"How many of retrievedItems are delivered: an output of the turn passed them on and they were not left out afterwards. With selection steps, the length of delivered when it is not truncated."`
+	RetrievedComplete  bool              `json:"retrievedComplete" doc:"False when there may have been more items than retrievedItems counts: a selection step of the turn does not say what it kept, or nothing says all it received (its basis is unknown), or an inferred step passed on an item that no earlier output returned. A failed step does not make it false, and neither does an item that cannot be identified."`
 }
 
 func stepBodyOf(s StepSummary) StepSummaryBody {

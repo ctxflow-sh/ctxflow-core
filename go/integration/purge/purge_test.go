@@ -95,6 +95,18 @@ func rowsOf(t *testing.T, environmentID string) map[string]int {
 	return counts
 }
 
+// counterRowsOf counts the usage_counter rows of one environment.
+func counterRowsOf(t *testing.T, environmentID string) int {
+	t.Helper()
+	return harness.One[int](t, `select count(*)::int from usage_counter where environment_id = $1`, environmentID)
+}
+
+// monthSpans is the spans of the current month that GET /api/v1/usage reports for the organization of the session.
+func (f *suite) monthSpans(t *testing.T, cookie string) int {
+	t.Helper()
+	return harness.OK[struct{ Spans int }](t, f.call(t, cookie, http.MethodGet, "/api/v1/usage", nil)).Spans
+}
+
 func allZero(counts map[string]int) bool {
 	for _, n := range counts {
 		if n != 0 {
@@ -133,6 +145,13 @@ func (f *suite) purgeAfterGrace(t *testing.T) {
 		t.Errorf("catalog of both %+v and of E2 %+v: want E2 with documents and chunks, and both with more documents", catalogBoth, catalogE2)
 	}
 
+	// The organization's month usage is what both environments ingested, read before the delete.
+	usageBefore := f.monthSpans(t, cookie)
+	counterBefore := counterRowsOf(t, e1.EnvironmentID)
+	if usageBefore <= 0 || counterBefore <= 0 {
+		t.Fatalf("usage %d and counter rows of E1 %d before the delete, want both above 0", usageBefore, counterBefore)
+	}
+
 	// Delete E1.
 	base := harness.ProjectsPath + "/" + e1.ProjectID + "/environments"
 	f.call(t, cookie, http.MethodDelete, base+"/"+e1.EnvironmentID, nil).RequireStatus(t, http.StatusOK)
@@ -154,10 +173,15 @@ func (f *suite) purgeAfterGrace(t *testing.T) {
 		return harness.One[int](t, `select count(*)::int from environment where id = $1`, e1.EnvironmentID) == 0
 	}, 0)
 
-	// Every table is empty for E1, E2 is as it was, and the audit says what happened.
-	if after := rowsOf(t, e1.EnvironmentID); !allZero(after) {
+	// Every table is empty for E1 but the usage counter, which belongs to the organization: its rows stay and the
+	// month usage is the same. E2 is as it was, and the audit says what happened.
+	after := rowsOf(t, e1.EnvironmentID)
+	harness.Equal(t, "usage_counter rows of E1 after the purge", after["usage_counter"], counterBefore)
+	delete(after, "usage_counter")
+	if !allZero(after) {
 		t.Errorf("rows of E1 after the purge: %v", after)
 	}
+	harness.Equal(t, "month usage after the purge", f.monthSpans(t, cookie), usageBefore)
 	harness.Equal(t, "rows of E2", rowsOf(t, e2.EnvironmentID), e2Before)
 	f.assertPurgeAudit(t, e1, e1Before["evidence_event"])
 

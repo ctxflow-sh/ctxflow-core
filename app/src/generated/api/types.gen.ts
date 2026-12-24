@@ -281,9 +281,11 @@ export type AnalyticsChatBody = {
 };
 
 export type AnalyticsChatChunk = {
+    callItems: number;
     dataSource: string | null;
     itemRef: string;
     kind: string;
+    position: number;
     rank: number;
     receivedAt: string;
     score: number | null;
@@ -2896,6 +2898,7 @@ export type InstanceEntitlementLicenseBody = {
 };
 
 export type InstanceEntitlementsBody = {
+    accountUrl: string | null;
     features: Array<InstanceFeatureBody>;
     license: InstanceEntitlementLicenseBody | null;
     licenseSource: boolean;
@@ -2903,6 +2906,7 @@ export type InstanceEntitlementsBody = {
         [key: string]: number;
     };
     plan: string;
+    purchaseUrl: string | null;
 };
 
 export type InstanceExportsBody = {
@@ -2938,10 +2942,12 @@ export type InstanceLegalBody = {
 export type InstanceUsageBody = {
     exports: InstanceExportsBody;
     hardCap: number | null;
+    metered: boolean;
     month: string;
     quota: number | null;
     resetsAt: string;
     spans: number;
+    warnAt: number | null;
 };
 
 export type ItemsOutputBody = {
@@ -3073,6 +3079,7 @@ export type LedgerVerifyErrorBody = {
 };
 
 export type LicenseAdminStatusBody = {
+    accountUrl: string | null;
     canManage: true;
     clockSkewSeconds: number | null;
     clockSkewWarning: boolean;
@@ -3082,6 +3089,7 @@ export type LicenseAdminStatusBody = {
     keyFromEnv: boolean;
     lastRenewedAt: number | null;
     plan: string | null;
+    purchaseUrl: string | null;
     state: 'unlicensed' | 'active' | 'grace' | 'expired';
     subEnd: number | null;
     subEndWarning: boolean;
@@ -3143,6 +3151,7 @@ export type LicenseServerUnreachableError = {
 };
 
 export type LicenseStatusBody = {
+    accountUrl: string | null;
     clockSkewSeconds: number | null;
     clockSkewWarning: boolean;
     exp: number | null;
@@ -3151,6 +3160,7 @@ export type LicenseStatusBody = {
     keyFromEnv: boolean;
     lastRenewedAt: number | null;
     plan: string | null;
+    purchaseUrl: string | null;
     state: 'unlicensed' | 'active' | 'grace' | 'expired';
     subEnd: number | null;
     subEndWarning: boolean;
