@@ -288,6 +288,77 @@ export const zAnalyticsConversationTopics = z.object({
     tools: z.array(z.string())
 });
 
+export const zAnalyticsCost = z.object({
+    amount: z.string().nullable(),
+    currency: z.literal('USD'),
+    pricedCalls: z.int(),
+    reasons: z.array(z.enum([
+        'no_tokens',
+        'no_model',
+        'no_price',
+        'inconsistent_tokens',
+        'several_models'
+    ])),
+    status: z.enum([
+        'available',
+        'partial',
+        'unavailable'
+    ]),
+    totalCalls: z.int()
+});
+
+export const zAnalyticsCostPrice = z.object({
+    aboveInputTokens: z.int().nullable(),
+    cacheReadUsd: z.string().nullable(),
+    cacheWriteUsd: z.string().nullable(),
+    checkedAt: z.iso.datetime().nullable(),
+    id: z.string().nullable(),
+    inputUsd: z.string(),
+    outputUsd: z.string(),
+    provider: z.string().nullable(),
+    source: z.literal('project_price'),
+    validFrom: z.iso.datetime().nullable()
+});
+
+export const zAnalyticsCostLine = z.object({
+    amount: z.string().nullable(),
+    calls: z.int(),
+    model: z.string().nullable(),
+    price: zAnalyticsCostPrice.nullable(),
+    provider: z.string().nullable(),
+    reason: z.enum([
+        'no_tokens',
+        'no_model',
+        'no_price',
+        'inconsistent_tokens',
+        'several_models'
+    ]).nullable(),
+    tokensCacheRead: z.int(),
+    tokensCacheWrite: z.int(),
+    tokensIn: z.int(),
+    tokensOut: z.int()
+});
+
+export const zAnalyticsCostDetail = z.object({
+    amount: z.string().nullable(),
+    currency: z.literal('USD'),
+    lines: z.array(zAnalyticsCostLine),
+    pricedCalls: z.int(),
+    reasons: z.array(z.enum([
+        'no_tokens',
+        'no_model',
+        'no_price',
+        'inconsistent_tokens',
+        'several_models'
+    ])),
+    status: z.enum([
+        'available',
+        'partial',
+        'unavailable'
+    ]),
+    totalCalls: z.int()
+});
+
 export const zAnalyticsDailyChange = z.object({
     baselines: z.int(),
     day: z.string(),
@@ -1827,6 +1898,7 @@ export const zAnalyticsProvenanceGraph = z.object({
 
 export const zAnalyticsTurnSummary = z.object({
     conversationRef: z.string().nullable(),
+    cost: zAnalyticsCost.nullable(),
     endedAt: z.iso.datetime().nullable(),
     id: z.string(),
     model: z.string().nullable(),
@@ -3394,6 +3466,29 @@ export const zLlmconnectionsTestBody = z.object({
     ok: z.boolean()
 });
 
+export const zModelpricesModelPriceBody = z.object({
+    cacheReadUsd: z.string().nullable(),
+    cacheWriteUsd: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    id: z.string(),
+    inputUsd: z.string(),
+    model: z.string(),
+    outputUsd: z.string(),
+    provider: z.string().nullable(),
+    updatedAt: z.iso.datetime(),
+    validFrom: z.iso.datetime().nullable()
+});
+
+export const zModelpricesModelPriceInputBody = z.object({
+    cacheReadUsd: z.string().regex(/^\d+(\.\d+)?$/).nullish(),
+    cacheWriteUsd: z.string().regex(/^\d+(\.\d+)?$/).nullish(),
+    inputUsd: z.string().regex(/^\d+(\.\d+)?$/),
+    model: z.string(),
+    outputUsd: z.string().regex(/^\d+(\.\d+)?$/),
+    provider: z.string().nullish(),
+    validFrom: z.iso.datetime().nullish()
+});
+
 export const zNextOutputBody = z.object({
     conversation: zEvalsQueueConversationBody.nullable(),
     item: zEvalsQueueItemBody.nullable()
@@ -3834,6 +3929,7 @@ export const zAnalyticsChatTurn = z.object({
     answer: zAnalyticsChatText,
     chunks: z.array(zAnalyticsChatChunk),
     chunksTruncated: z.boolean(),
+    cost: zAnalyticsCost.nullable(),
     endedAt: z.iso.datetime().nullable(),
     model: z.string().nullable(),
     question: zAnalyticsChatText,
@@ -4246,6 +4342,7 @@ export const zAnalyticsTurnDetailBody = z.object({
     conversation: zAnalyticsConversationContextBody.nullable(),
     conversationKey: z.string().nullable(),
     conversationRef: z.string().nullable(),
+    cost: zAnalyticsCostDetail.nullable(),
     delivered: z.array(zAnalyticsContextItemBody),
     deliveredItems: z.int(),
     deliveredTruncated: z.boolean(),
@@ -5998,6 +6095,36 @@ export const zTestLlmConnectionPath = z.object({
 });
 
 export const zTestLlmConnectionResponse = zLlmconnectionsTestBody;
+
+export const zListModelPricesPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListModelPricesResponse = z.array(zModelpricesModelPriceBody);
+
+export const zCreateModelPriceBody = zModelpricesModelPriceInputBody;
+
+export const zCreateModelPricePath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zCreateModelPriceResponse = zModelpricesModelPriceBody;
+
+export const zDeleteModelPricePath = z.object({
+    projectId: z.string().min(1),
+    priceId: z.string().min(1)
+});
+
+export const zDeleteModelPriceResponse = z.void();
+
+export const zUpdateModelPriceBody = zModelpricesModelPriceInputBody;
+
+export const zUpdateModelPricePath = z.object({
+    projectId: z.string().min(1),
+    priceId: z.string().min(1)
+});
+
+export const zUpdateModelPriceResponse = zModelpricesModelPriceBody;
 
 export const zGetProjectPendingImpactPath = z.object({
     projectId: z.string().min(1)

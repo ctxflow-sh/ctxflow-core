@@ -37,6 +37,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/llmconnections"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/mcp"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/oauth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
@@ -296,6 +297,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	models := llmconnections.NewService(pool,
 		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter)
 	llmconnections.Register(contract, models)
+	modelprices.Register(contract, modelprices.NewService(pool, licenses))
 	purger := tenancy.purger
 	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, tenancy.evals, bg, activity)
 	if err != nil {
@@ -516,7 +518,7 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 	}, nil)
 	// The steps of a run read no limit, so the services need no entitlements here.
 	scores := evals.NewService(pool, nil)
-	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores), models, executions, logger)
+	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores, modelprices.Books{}), models, executions, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -620,7 +622,7 @@ func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, log
 // registerReads declares the analytics reads on the contract, and the evaluator runs, which read the turns they judge
 // through them, with their background kind on the runner.
 func registerReads(contract *api.API, pool *db.Pool, scores *evals.Service, models evals.Models, executions *runs.Runner, logger *slog.Logger) (*analytics.Service, error) {
-	reads := analytics.NewService(pool, scores)
+	reads := analytics.NewService(pool, scores, modelprices.Books{})
 	analytics.Register(contract, reads)
 	judge, err := evals.NewJudge(scores, reads, models, executions, logger)
 	if err != nil {

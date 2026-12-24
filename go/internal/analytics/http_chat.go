@@ -5,6 +5,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -22,6 +23,19 @@ type chatInput struct {
 type ChatBody struct {
 	Chat
 	Agent api.Nullable[AgentRef] `json:"agent"`
+	Turns []ChatTurn             `json:"turns"`
+}
+
+// ChatTurn is one turn as the chat draws it, on the wire.
+type ChatTurn struct {
+	ChatTurnFields
+	Cost api.Nullable[Cost] `json:"cost"`
+}
+
+func chatBody(c Chat) ChatBody {
+	return ChatBody{Chat: c, Agent: nullableOf(c.Agent), Turns: slicesx.Map(c.Turns, func(t ChatTurnRow) ChatTurn {
+		return ChatTurn{ChatTurnFields: t.ChatTurnFields, Cost: costBody(t.Cost)}
+	})}
 }
 
 type chatOutput struct{ Body ChatBody }
@@ -55,7 +69,7 @@ func registerChat(a *api.API, svc *Service) {
 				ConversationRef: in.ConversationRef, TurnRef: in.TurnRef, TraceID: in.TraceID, Limit: in.Limit, Cursor: in.Cursor,
 				OwnScores: in.OwnScores,
 			})
-			return &chatOutput{Body: ChatBody{Chat: out, Agent: nullableOf(out.Agent)}}, err
+			return &chatOutput{Body: chatBody(out)}, err
 		})
 	registerRead(a, conversationsTag, "getConversationScores", "chat/scores", "The scores of the answers of a conversation",
 		"Over every answer of the conversation: how many have a current score and, per field and source, the figures. Then "+

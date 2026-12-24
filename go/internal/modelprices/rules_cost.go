@@ -1,0 +1,251 @@
+package modelprices
+
+import (
+	"cmp"
+	"slices"
+	"time"
+)
+
+// Status says how much of a cost is known.
+type Status string
+
+// The statuses: every call has a cost, some do, or none does.
+const (
+	StatusAvailable   Status = "available"
+	StatusPartial     Status = "partial"
+	StatusUnavailable Status = "unavailable"
+)
+
+// Reason is why a call has no cost.
+type Reason string
+
+// The reasons, in the order in which they are listed and checked.
+const (
+	ReasonNoTokens           Reason = "no_tokens"
+	ReasonNoModel            Reason = "no_model"
+	ReasonNoPrice            Reason = "no_price"
+	ReasonInconsistentTokens Reason = "inconsistent_tokens"
+	ReasonSeveralModels      Reason = "several_models"
+)
+
+var reasonOrder = []Reason{ReasonNoTokens, ReasonNoModel, ReasonNoPrice, ReasonInconsistentTokens, ReasonSeveralModels}
+
+// Currency is the currency of every price and amount.
+const Currency = "USD"
+
+// Call is what one LLM call says about itself. In already counts the cache tokens and Out the reasoning ones.
+type Call struct {
+	Provider, Model string
+	// At is when the call was made: its start, else when it was received.
+	At                             time.Time
+	In, Out, CacheRead, CacheWrite *int64
+}
+
+func (c Call) hasTokens() bool { return c.In != nil || c.Out != nil }
+
+// Turn is the usage of one turn.
+type Turn struct {
+	// Calls are the LLM calls that the turn counts for its tokens, each logical call once.
+	Calls []Call
+	// Own is what the span of the turn itself says, with the model of the turn: it prices the turn when no counted call
+	// has tokens.
+	Own Call
+}
+
+// Line is the calls of a turn that share a provider, a model, the price applied to them and the reason they have none.
+type Line struct {
+	Provider, Model string
+	Calls           int
+	// TokensIn includes the cache tokens.
+	TokensIn, TokensOut, TokensCacheRead, TokensCacheWrite int64
+	// Amount and Price are nil when Reason is set.
+	Amount *Amount
+	Reason Reason
+	Price  *Price
+}
+
+// Cost is the cost of a turn.
+type Cost struct {
+	Status Status
+	// Amount is the sum of the calls that have a cost; nil when none has one.
+	Amount                  *Amount
+	PricedCalls, TotalCalls int
+	// Reasons are each reason once, in order; empty when every call has a cost.
+	Reasons []Reason
+	// Lines are the priced ones first, the highest amount first, then the others by model, provider and reason.
+	Lines []Line
+}
+
+// pricedCall is one call to price: what it says, and a reason that holds whatever its price is.
+type pricedCall struct {
+	Call
+	refused Reason
+}
+
+// CostOf is the cost of a turn with the prices of book; nil when the turn has no LLM call and no tokens of its own.
+func CostOf(t Turn, book Book) *Cost {
+	calls := callsToPrice(t)
+	if len(calls) == 0 {
+		return nil
+	}
+	lines := newLines()
+	for _, c := range calls {
+		lines.add(c, book)
+	}
+	return lines.cost()
+}
+
+// callsToPrice are the counted calls; or the turn as one call with its own tokens, when no counted call has any.
+func callsToPrice(t Turn) []pricedCall {
+	if slices.ContainsFunc(t.Calls, Call.hasTokens) || !t.Own.hasTokens() {
+		out := make([]pricedCall, len(t.Calls))
+		for i, c := range t.Calls {
+			out[i] = pricedCall{Call: c}
+		}
+		return out
+	}
+	own := pricedCall{Call: t.Own}
+	if severalModels(t.Calls) {
+		own.Model, own.refused = "", ReasonSeveralModels
+	}
+	return []pricedCall{own}
+}
+
+func severalModels(calls []Call) bool {
+	first := ""
+	for _, c := range calls {
+		switch {
+		case c.Model == "" || c.Model == first:
+		case first == "":
+			first = c.Model
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+type lineKey struct {
+	provider, model, priceID string
+	reason                   Reason
+}
+
+// costLines collects the lines of a turn in the order of their first call.
+type costLines struct {
+	byKey map[lineKey]*Line
+	order []*Line
+}
+
+func newLines() *costLines { return &costLines{byKey: map[lineKey]*Line{}} }
+
+// add prices one call and adds it to its line.
+func (l *costLines) add(c pricedCall, book Book) {
+	provider := NormalProvider(c.Provider)
+	in, out, read, write := value(c.In), value(c.Out), value(c.CacheRead), value(c.CacheWrite)
+	price, reason := priceOf(c, provider, book, read > in || write > in-read)
+	key := lineKey{provider: provider, model: c.Model, reason: reason}
+	if price != nil {
+		key.priceID = price.ID
+	}
+	line := l.byKey[key]
+	if line == nil {
+		line = &Line{Provider: provider, Model: c.Model, Reason: reason, Price: price}
+		if price != nil {
+			line.Amount = &Amount{}
+		}
+		l.byKey[key], l.order = line, append(l.order, line)
+	}
+	line.Calls++
+	line.TokensIn += in
+	line.TokensOut += out
+	line.TokensCacheRead += read
+	line.TokensCacheWrite += write
+	if price != nil {
+		r := price.Rates
+		line.Amount.add(in-read-write, r.Input)
+		line.Amount.add(read, orElse(r.CacheRead, r.Input))
+		line.Amount.add(write, orElse(r.CacheWrite, r.Input))
+		line.Amount.add(out, r.Output)
+	}
+}
+
+// priceOf is the price of a call, or the reason it has no cost. overCached says that its cache tokens are more than its
+// input tokens.
+func priceOf(c pricedCall, provider string, book Book, overCached bool) (*Price, Reason) {
+	switch {
+	case c.refused != "":
+		return nil, c.refused
+	case !c.hasTokens():
+		return nil, ReasonNoTokens
+	case c.Model == "":
+		return nil, ReasonNoModel
+	}
+	price, ok := book.Find(provider, c.Model, c.At)
+	switch {
+	case !ok:
+		return nil, ReasonNoPrice
+	case overCached:
+		return nil, ReasonInconsistentTokens
+	}
+	return &price, ""
+}
+
+// cost sums the lines and puts them in their order.
+func (l *costLines) cost() *Cost {
+	out := &Cost{Reasons: []Reason{}, Lines: make([]Line, len(l.order))}
+	var total Amount
+	for i, line := range l.order {
+		out.Lines[i] = *line
+		out.TotalCalls += line.Calls
+		if line.Amount != nil {
+			out.PricedCalls += line.Calls
+			total.plus(*line.Amount)
+		}
+	}
+	for _, r := range reasonOrder {
+		if slices.ContainsFunc(out.Lines, func(line Line) bool { return line.Reason == r }) {
+			out.Reasons = append(out.Reasons, r)
+		}
+	}
+	switch out.PricedCalls {
+	case 0:
+		out.Status = StatusUnavailable
+	case out.TotalCalls:
+		out.Status, out.Amount = StatusAvailable, &total
+	default:
+		out.Status, out.Amount = StatusPartial, &total
+	}
+	slices.SortStableFunc(out.Lines, compareLines)
+	return out
+}
+
+func compareLines(a, b Line) int {
+	switch {
+	case a.Amount != nil && b.Amount != nil:
+		return b.Amount.Cmp(*a.Amount)
+	case a.Amount != nil:
+		return -1
+	case b.Amount != nil:
+		return 1
+	}
+	// An empty model or provider, shown as null, sorts first.
+	return cmp.Or(
+		cmp.Compare(a.Model, b.Model),
+		cmp.Compare(a.Provider, b.Provider),
+		cmp.Compare(slices.Index(reasonOrder, a.Reason), slices.Index(reasonOrder, b.Reason)),
+	)
+}
+
+func value(n *int64) int64 {
+	if n == nil {
+		return 0
+	}
+	return *n
+}
+
+func orElse(rate *Rate, fallback Rate) Rate {
+	if rate == nil {
+		return fallback
+	}
+	return *rate
+}

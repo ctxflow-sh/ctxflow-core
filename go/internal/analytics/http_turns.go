@@ -6,6 +6,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 const (
@@ -114,7 +115,7 @@ func registerTurns(a *api.API, svc *Service) {
 				return nil, err
 			}
 			out, err := svc.ListConversationTurns(ctx, ctxOf(t), in.EnvironmentID, in.ConversationRef, scores, in.Limit, in.Cursor)
-			return &conversationTurnsOutput{Body: out}, err
+			return &conversationTurnsOutput{Body: turnPageBody(out)}, err
 		})
 	registerRead(a, turnsTag, "getTurn", "turns/{turnRef}", "One turn with its tool calls and retrieved items",
 		"`scores` are the newest current scores of the trace of the turn (at most 200, less when their text is long); their text and comments are untrusted content.", true, func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnDetailOutput, error) {
@@ -129,6 +130,6 @@ func registerTurns(a *api.API, svc *Service) {
 	registerRead(a, turnsTag, "getTurnNeighbours", "turns/{turnRef}/neighbours", "The turns around one turn of its conversation",
 		"Up to `radius` turns on each side, for the turn tabs.", false, func(ctx context.Context, t guard.Tenant, in *turnNeighboursInput) (*turnNeighboursOutput, error) {
 			out, err := svc.TurnNeighbours(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef, in.Radius)
-			return &turnNeighboursOutput{Body: out}, err
+			return &turnNeighboursOutput{Body: slicesx.Map(out, turnSummaryBody)}, err
 		})
 }
