@@ -62,7 +62,8 @@ func (s *Accounts) SignUp(ctx context.Context, in NewAccountInput) (NewSession, 
 		return NewSession{}, refused
 	}
 	if err == nil && !out.User.EmailVerified {
-		// The account is created and signed in: a mail that fails is told by the banner, whose Resend sends it again.
+		// The account is created and signed in: when the mail fails, the Resend of the email.unverified notification
+		// (and of the Account page) sends it again.
 		if mailErr := s.sendVerificationMail(ctx, out.User); mailErr != nil {
 			s.log.Error("auth: could not send the confirmation after sign-up", "error", mailErr.Error())
 		}

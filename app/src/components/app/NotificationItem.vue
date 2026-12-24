@@ -1,0 +1,129 @@
+<script setup lang="ts">
+/** One notification with its actions, in the bell panel and on the notifications page. */
+import { Archive, ArchiveRestore, Mail, MailOpen, Trash2 } from "@lucide/vue";
+import { computed } from "vue";
+import { RouterLink } from "vue-router";
+import NotificationResend from "@/components/app/NotificationResend.vue";
+import { Button } from "@/components/ui/button";
+import { formatAgo } from "@/lib/api-keys";
+import {
+  SEVERITY_VIEW,
+  type NotificationItemData,
+} from "@/lib/notification-view";
+
+const props = defineProps<{
+  item: NotificationItemData;
+  /** Now in ms; null until the client clock is read. */
+  now: number | null;
+}>();
+
+const emit = defineEmits<{
+  read: [read: boolean];
+  archive: [archived: boolean];
+  delete: [];
+  /** The link of the item was followed. */
+  navigate: [];
+}>();
+
+const severity = computed(() => SEVERITY_VIEW[props.item.severity]);
+const actions = computed(() => {
+  const { read, archived, blocking } = props.item;
+  const readToggle = {
+    id: read ? "mark-unread" : "mark-read",
+    label: read ? "Mark unread" : "Mark read",
+    icon: read ? Mail : MailOpen,
+    run: () => emit("read", !read),
+  };
+  if (blocking) return [readToggle];
+  return [
+    readToggle,
+    {
+      id: archived ? "unarchive" : "archive",
+      label: archived ? "Unarchive" : "Archive",
+      icon: archived ? ArchiveRestore : Archive,
+      run: () => emit("archive", !archived),
+    },
+    {
+      id: "delete",
+      label: "Delete",
+      icon: Trash2,
+      run: () => emit("delete"),
+    },
+  ];
+});
+</script>
+
+<template>
+  <li
+    class="flex items-start gap-2.5 border-b border-border px-3 py-2.5 last:border-b-0"
+    :data-testid="`notification-item-${item.kind}`"
+    :data-unread="!item.read"
+    :data-severity="item.severity"
+  >
+    <span
+      aria-hidden="true"
+      class="mt-1.5 size-2 shrink-0 rounded-full"
+      :class="item.read ? 'bg-transparent' : 'bg-primary'"
+    />
+    <component
+      :is="severity.icon"
+      class="mt-0.5 size-4 shrink-0"
+      :class="severity.class"
+      aria-hidden="true"
+    />
+    <div class="min-w-0 flex-1">
+      <p class="text-sm" :class="item.read ? '' : 'font-semibold'">
+        <span class="sr-only"
+          >{{ severity.label }}{{ item.read ? "" : ", unread" }}: </span
+        >{{ item.title
+        }}<span
+          v-if="item.occurrences > 1"
+          class="ml-1.5 font-mono text-xs text-muted-foreground"
+          >×{{ item.occurrences }}</span
+        >
+      </p>
+      <p
+        v-if="item.body"
+        class="text-[13px] wrap-break-word text-muted-foreground"
+      >
+        {{ item.body }}
+      </p>
+      <div class="mt-1 flex flex-wrap items-center gap-1">
+        <span
+          v-if="now !== null"
+          class="mr-1 font-mono text-xs text-muted-foreground"
+          >{{ formatAgo(item.lastAt, now) }}</span
+        >
+        <Button
+          v-if="item.link && item.actionLabel"
+          as-child
+          size="sm"
+          variant="outline"
+          class="h-6 px-2 text-xs"
+        >
+          <RouterLink
+            :to="item.link"
+            data-testid="notification-action"
+            @click="emit('navigate')"
+            >{{ item.actionLabel }}</RouterLink
+          >
+        </Button>
+        <NotificationResend v-if="item.kind === 'email.unverified'" />
+        <span class="flex-1" />
+        <Button
+          v-for="action in actions"
+          :key="action.id"
+          size="icon"
+          variant="ghost"
+          class="size-7 text-muted-foreground"
+          :aria-label="action.label"
+          :title="action.label"
+          :data-testid="`notification-${action.id}`"
+          @click="action.run"
+        >
+          <component :is="action.icon" />
+        </Button>
+      </div>
+    </div>
+  </li>
+</template>
