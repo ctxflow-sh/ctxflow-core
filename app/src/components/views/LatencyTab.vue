@@ -39,6 +39,11 @@ const lines = defineModel<LatencyLineKey[]>("lines", { required: true });
         class="border-b border-border lg:odd:border-r"
       />
     </div>
+    <p
+      class="border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground"
+    >
+      Days are in UTC.
+    </p>
     <ModelTable :calls="calls" class="border-b border-border" />
   </div>
 </template>

@@ -1013,8 +1013,8 @@ turns as (
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 timed as (
-  select to_char(least(greatest(coalesce(t.started_at, t.received_at), $7::timestamptz),
-                       $8::timestamptz) at time zone 'UTC', 'YYYY-MM-DD') as day,
+  select case when coalesce(t.started_at, t.received_at) between $7::timestamptz and $8::timestamptz
+              then to_char(coalesce(t.started_at, t.received_at) at time zone 'UTC', 'YYYY-MM-DD') end as day,
          case when not $9::boolean then null
               when t.trace_turn and whole.ended_at >= whole.started_at
                 then extract(epoch from whole.ended_at - whole.started_at) * 1000
@@ -1068,10 +1068,10 @@ type TurnsByDayRow struct {
 }
 
 // The turns of the window turn set (step turns are not counted) per UTC day of their start, and over all the days
-// (`is_total`). With `whole_range` every turn of the window counts: one that starts before (after) the bucket range
-// goes to its first (last) day, one with no start goes to the day it was received, and each day carries the latency. A
-// turn lasts from the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only
-// the turns that start inside [bucket_from, bucket_last] count and there is no latency.
+// (`is_total`). With `whole_range` every turn of the window counts: one that starts outside the bucket range has no
+// day (”), one with no start goes to the day it was received, and each day carries the latency. A turn lasts from
+// the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only the turns that
+// start inside [bucket_from, bucket_last] count and there is no latency.
 func (q *Queries) TurnsByDay(ctx context.Context, arg TurnsByDayParams) ([]TurnsByDayRow, error) {
 	rows, err := q.db.Query(ctx, turnsByDay,
 		arg.TenantID,

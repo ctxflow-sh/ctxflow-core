@@ -10,8 +10,9 @@ import (
 
 // TurnTotalBody is the turns of the whole range.
 type TurnTotalBody struct {
-	Turns   int                 `json:"turns"`
-	Latency FigureBody[Latency] `json:"latency"`
+	Turns          int                 `json:"turns"`
+	StartedOutside int                 `json:"startedOutside" doc:"Turns of the total that no day lists: they started on a UTC day that the range does not touch."`
+	Latency        FigureBody[Latency] `json:"latency"`
 }
 
 // TurnDayBody is the turns of one UTC day.
@@ -30,9 +31,10 @@ type TurnMetricsBody struct {
 
 // CallTotalBody is the model calls of the whole range.
 type CallTotalBody struct {
-	Calls   FigureBody[int]     `json:"calls"`
-	Latency FigureBody[Latency] `json:"latency"`
-	Tokens  FigureBody[Tokens]  `json:"tokens"`
+	Calls          FigureBody[int]     `json:"calls"`
+	StartedOutside int                 `json:"startedOutside" doc:"Calls of the total that no day lists: they started on a UTC day that the range does not touch."`
+	Latency        FigureBody[Latency] `json:"latency"`
+	Tokens         FigureBody[Tokens]  `json:"tokens"`
 }
 
 // CallDayBody is the model calls of one UTC day.
@@ -72,7 +74,7 @@ func turnDayBody(d TurnDayLoad) TurnDayBody {
 
 func turnMetricsBody(r Range, t TurnLoad) TurnMetricsBody {
 	return TurnMetricsBody{
-		Window: loadWindowBody(r), Total: TurnTotalBody{Turns: t.Turns, Latency: figureBody(t.Latency)},
+		Window: loadWindowBody(r), Total: TurnTotalBody{Turns: t.Turns, StartedOutside: t.StartedOutside, Latency: figureBody(t.Latency)},
 		Days: slicesx.Map(t.Days, turnDayBody),
 	}
 }
@@ -91,7 +93,9 @@ func modelLoadBody(m ModelLoad) ModelLoadBody {
 func modelCallMetricsBody(r Range, c CallLoad) ModelCallMetricsBody {
 	return ModelCallMetricsBody{
 		Window: loadWindowBody(r),
-		Total:  CallTotalBody{Calls: figureBody(c.Calls), Latency: figureBody(c.Latency), Tokens: figureBody(c.Tokens)},
-		Days:   slicesx.Map(c.Days, callDayBody), Models: slicesx.Map(c.Models, modelLoadBody), MoreModels: c.MoreModels,
+		Total: CallTotalBody{
+			Calls: figureBody(c.Calls), StartedOutside: c.StartedOutside, Latency: figureBody(c.Latency), Tokens: figureBody(c.Tokens),
+		},
+		Days: slicesx.Map(c.Days, callDayBody), Models: slicesx.Map(c.Models, modelLoadBody), MoreModels: c.MoreModels,
 	}
 }

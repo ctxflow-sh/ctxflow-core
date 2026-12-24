@@ -73,11 +73,27 @@ export function cutByRetention(from: string, floor: string | null): boolean {
   return floor !== null && Date.parse(from) < Date.parse(floor);
 }
 
-/** `+6.2%` of a count against the one before; null when there is nothing to compare with. */
+/** `+6 %` of a count against the one before; null when there is nothing to compare with. */
 export function changeText(current: number, previous: number): string | null {
   if (previous <= 0) return null;
-  const change = ((current - previous) / previous) * 100;
-  return `${change > 0 ? "+" : ""}${change.toFixed(1)}%`;
+  const change = Math.round(((current - previous) / previous) * 100);
+  return `${change > 0 ? "+" : ""}${change} %`;
+}
+
+/**
+ * What the daily charts leave out: the units of the totals that started outside the range, on no day of it.
+ * Null when there are none.
+ */
+export function outsideNote(turns: number, calls: number): string | null {
+  const parts = [
+    { n: turns, unit: "turn" },
+    { n: calls, unit: "model call" },
+  ]
+    .filter(({ n }) => n > 0)
+    .map(({ n, unit }) => `${formatCount(n)} ${unit}${n === 1 ? "" : "s"}`);
+  return parts.length === 0
+    ? null
+    : `${parts.join(" and ")} received in this range started outside it`;
 }
 
 /** The value of each day of `days`, `fallback` for a day the API does not list. */
@@ -121,6 +137,8 @@ export function unmeasuredGap(
 ): ChartGap | undefined {
   const count = unmeasuredLead(days, turnDays, callDays);
   if (count === 0) return undefined;
+  // With the turns unknown, nothing says those days had any: no area over the chart.
+  if (turnDays === null) return { count };
   return { count, text: `Not measured before ${dayLabels(days)[count] ?? ""}` };
 }
 
@@ -166,6 +184,8 @@ const LONG_TOPS = [2, 4, 6, 10, 20, 30, 60, 120, 240, 360, 600, 1200, 1440].map(
 /** {@link axisMax} for durations: over a minute the marks are round in time, over a day in even days. */
 export function durationAxisMax(values: readonly DayValue[]): number {
   const top = Math.max(0, ...values.filter((v) => typeof v === "number"));
+  // Under 2 ms, or with no value at all, half of the top would read the same as the top.
+  if (top <= 1) return 2;
   if (top <= MINUTE_MS) return axisMax(values);
   return (
     LONG_TOPS.find((t) => t >= top) ??

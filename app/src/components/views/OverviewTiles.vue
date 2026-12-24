@@ -22,6 +22,7 @@ import type {
 import type { Figure } from "@/lib/figure";
 import { formatRatio } from "@/lib/format";
 import { ISSUES } from "@/lib/issues";
+import { missingSignal } from "@/lib/missing-signal";
 import {
   formatCount,
   formatDuration,
@@ -177,11 +178,13 @@ const tiles = computed(() => {
   return HEALTH_TILES.map((id) => {
     const spec = TILE[id];
     const f: Figure<Ratio> | undefined = h?.tiles[id];
+    const why = h ? missingSignal(h, id) : null;
     if (!f || f.value === null)
       return {
         id,
         spec,
         f,
+        why,
         value: undefined,
         tone: "neutral" as const,
         sub: undefined,
@@ -193,6 +196,7 @@ const tiles = computed(() => {
       id,
       spec,
       f,
+      why,
       value: formatRatio(f.value.ratio) ?? "—",
       tone: zero ? ("ok" as const) : spec.tone,
       sub: `${f.value.numerator} of ${f.value.denominator} ${spec.unit}`,
@@ -205,6 +209,7 @@ const tiles = computed(() => {
 
 <template>
   <div class="flex flex-col">
+    <h2 class="sr-only">Load and health</h2>
     <KpiStrip :cols="4" data-testid="load-tiles">
       <KpiTile
         v-for="t in load"
@@ -234,8 +239,11 @@ const tiles = computed(() => {
         :to="t.to"
         :ratio="t.ratio"
         :unavailable="
-          t.f?.status === 'unavailable' ? { reason: t.f.reason } : undefined
+          t.f?.status === 'unavailable'
+            ? { reason: t.why?.text ?? t.f.reason }
+            : undefined
         "
+        :docs-path="t.why?.docsPath"
         :pending="!health.data"
         :failed="health.failed"
         :quiet="i > 0"
@@ -248,7 +256,9 @@ const tiles = computed(() => {
           <template v-if="t.f?.status === 'partial'">
             <p class="text-muted-foreground">{{ t.f.reason }}.</p>
           </template>
-          <p v-if="t.f && t.f.status !== 'available' && t.f.unlockedBy">
+          <p
+            v-if="!t.why && t.f && t.f.status !== 'available' && t.f.unlockedBy"
+          >
             <span class="text-muted-foreground">Unlocked by </span
             ><DocLinkedText :text="t.f.unlockedBy" />
           </p>

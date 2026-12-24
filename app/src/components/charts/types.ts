@@ -24,10 +24,11 @@ export interface BarSeries {
   values: DayValue[];
 }
 
-/** The first points of a chart that hold no measure, marked with a text. */
+/** The first points of a chart that hold no measure. */
 export interface ChartGap {
   count: number;
-  text: string;
+  /** Marks their area with it; without one they only read "not measured". */
+  text?: string;
 }
 
 /** What every chart takes to draw its frame: the same props while its code loads. */

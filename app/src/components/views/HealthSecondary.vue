@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** The second row of figures of Health, each with a link to the view behind it. */
 import { computed } from "vue";
-import { RouterLink, type RouteLocationRaw } from "vue-router";
+import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import KpiStrip from "@/components/views/KpiStrip.vue";
 import Pulse from "@/components/views/Pulse.vue";
@@ -24,6 +24,11 @@ const props = defineProps<{
   /** Signals that stopped, from the status of the environment. */
   stoppedSignals: number;
 }>();
+
+// A preset is remembered by itself; a custom range travels in the link.
+const route = useRoute();
+const custom = (): boolean =>
+  typeof route.query.from === "string" && typeof route.query.to === "string";
 
 const conversations = (issue: string): RouteLocationRaw => ({
   path: props.pathOf("conversations"),
@@ -70,20 +75,27 @@ function indexLagWhy(f: AnalyticsFigureBodyIndexLagBody): SecondaryStat["why"] {
 
 /** Label and drill-down of each figure, known before the values. */
 const FIGURES = {
-  turns: { label: "Turns", segment: "conversations" },
+  turns: { label: "Turns", segment: "conversations", ranged: true },
   "failed-retrievals": {
     label: HEALTH_FIGURE_LABEL["failed-retrievals"],
     segment: "conversations",
+    ranged: true,
   },
   "context-delivered": {
     label: HEALTH_FIGURE_LABEL["context-delivered"],
     segment: "usage",
+    ranged: true,
   },
   "index-lag": {
     label: HEALTH_FIGURE_LABEL["index-lag"],
     segment: "index-health",
+    ranged: true,
   },
-  "data-received": { label: "Data received", segment: "data-received" },
+  "data-received": {
+    label: "Data received",
+    segment: "data-received",
+    ranged: false,
+  },
 } as const;
 
 type FigureId = keyof typeof FIGURES;
@@ -97,12 +109,15 @@ const IDS: readonly FigureId[] = [
 
 /** A figure before its value: what it is and where it leads. */
 function figure(id: FigureId): SecondaryStat {
-  const { label, segment } = FIGURES[id];
+  const { label, segment, ranged } = FIGURES[id];
   return {
     id,
     label,
     value: undefined,
-    to: props.pathOf(segment),
+    to:
+      ranged && custom()
+        ? { path: props.pathOf(segment), query: { ...props.range } }
+        : props.pathOf(segment),
     spark: null,
     tone: "neutral",
     why: null,

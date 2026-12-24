@@ -1,4 +1,4 @@
-/** The lines a latency chart can draw; they differ by their dash as well as by their colour. */
+/** The lines a latency chart can draw: thickness and dash tell each apart without its colour. */
 import type { AnalyticsLatency as Latency } from "@/generated/api/types.gen";
 
 export const LATENCY_LINES = [
@@ -9,7 +9,6 @@ export const LATENCY_LINES = [
     color: "var(--series-1)",
     width: 2.5,
     dash: undefined,
-    stroke: "solid",
   },
   {
     key: "min",
@@ -18,16 +17,14 @@ export const LATENCY_LINES = [
     color: "var(--series-1)",
     width: 1,
     dash: undefined,
-    stroke: "solid",
   },
   {
     key: "max",
     label: "Max",
     field: "maxMs",
     color: "var(--series-1)",
-    width: 1,
-    dash: undefined,
-    stroke: "solid",
+    width: 1.6,
+    dash: [9, 3, 2, 3],
   },
   {
     key: "p95",
@@ -36,7 +33,6 @@ export const LATENCY_LINES = [
     color: "var(--series-2)",
     width: 1.6,
     dash: [6, 4],
-    stroke: "dashed",
   },
   {
     key: "p99",
@@ -45,7 +41,6 @@ export const LATENCY_LINES = [
     color: "var(--series-3)",
     width: 1.6,
     dash: [2, 3],
-    stroke: "dotted",
   },
 ] as const satisfies ReadonlyArray<{
   key: string;
@@ -54,7 +49,6 @@ export const LATENCY_LINES = [
   color: string;
   width: number;
   dash: number[] | undefined;
-  stroke: "solid" | "dashed" | "dotted";
 }>;
 
 export type LatencyLineKey = (typeof LATENCY_LINES)[number]["key"];

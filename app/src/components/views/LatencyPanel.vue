@@ -26,6 +26,7 @@ import {
   formatCount,
   formatDuration,
   formatDurationTick,
+  outsideNote,
   unmeasuredGap,
   type BlockRead,
 } from "@/lib/overview";
@@ -112,6 +113,13 @@ const gap = computed(() =>
     : undefined,
 );
 
+/** On the Latency tab each chart says it; Overview says it once, under all its charts. */
+const outside = computed(() => {
+  if (props.controls) return null;
+  const n = data.value?.total.startedOutside ?? 0;
+  return props.metric === "turn" ? outsideNote(n, 0) : outsideNote(0, n);
+});
+
 /** How much of the units carry a duration, when not all of them. */
 const coverage = computed(() => {
   const f = figure.value;
@@ -148,6 +156,7 @@ const waiting = computed(
     :what="metric === 'turn' ? 'the turns' : 'the model calls'"
     :reason="figure?.status === 'unavailable' ? figure.reason : null"
     :quiet="controls !== undefined"
+    :note="outside"
     @retry="read.retry()"
   >
     <template #actions>
@@ -188,19 +197,21 @@ const waiting = computed(
         <LatencyLines v-model="lines" :disabled="waiting" />
       </div>
     </template>
-    <LineBandChart
-      :name="name"
-      :labels="labels"
-      :height="height"
-      :max="max"
-      :format="formatDuration"
-      :axis-format="formatDurationTick"
-      :gap="gap"
-      :series="series"
-      :band="band"
-      testid-prefix="latency-series"
-      :data-testid="testid"
-      :data-metric="metric"
-    />
+    <template #default="plot">
+      <LineBandChart
+        :name="name"
+        :labels="labels"
+        :height="plot.height"
+        :max="max"
+        :format="formatDuration"
+        :axis-format="formatDurationTick"
+        :gap="gap"
+        :series="series"
+        :band="band"
+        testid-prefix="latency-series"
+        :data-testid="testid"
+        :data-metric="metric"
+      />
+    </template>
   </ChartBlock>
 </template>

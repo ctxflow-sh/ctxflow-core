@@ -114,11 +114,12 @@ type TurnDayLoad struct {
 	Latency *Latency
 }
 
-// TurnLoad is the turns of a range.
+// TurnLoad is the turns of a range. StartedOutside is the turns no day shows: they start on a day outside the range.
 type TurnLoad struct {
-	Turns   int
-	Latency Figure[Latency]
-	Days    []TurnDayLoad
+	Turns          int
+	StartedOutside int
+	Latency        Figure[Latency]
+	Days           []TurnDayLoad
 }
 
 // turnLoadOf arranges the readings of the turns, the days oldest first.
@@ -128,6 +129,10 @@ func turnLoadOf(readings []turnReading) TurnLoad {
 	for _, r := range readings {
 		if r.isTotal {
 			total = r
+			continue
+		}
+		if r.day == "" {
+			out.StartedOutside = r.turns
 			continue
 		}
 		out.Days = append(out.Days, TurnDayLoad{Day: r.day, Turns: r.turns, Latency: latencyOf(r.turns, r.latency)})
@@ -160,14 +165,16 @@ type ModelLoad struct {
 	Days            []CallDayLoad
 }
 
-// CallLoad is the model calls of a range. MoreModels is the models past the ones listed.
+// CallLoad is the model calls of a range. StartedOutside is the calls no day shows: they start on a day outside the
+// range. MoreModels is the models past the ones listed.
 type CallLoad struct {
-	Calls      Figure[int]
-	Latency    Figure[Latency]
-	Tokens     Figure[Tokens]
-	Days       []CallDayLoad
-	Models     []ModelLoad
-	MoreModels int
+	Calls          Figure[int]
+	StartedOutside int
+	Latency        Figure[Latency]
+	Tokens         Figure[Tokens]
+	Days           []CallDayLoad
+	Models         []ModelLoad
+	MoreModels     int
 }
 
 // modelKey identifies a provider and model, a missing name apart from an empty one.
@@ -201,12 +208,17 @@ func sortCallDays(days []CallDayLoad) {
 	slices.SortFunc(days, func(a, b CallDayLoad) int { return cmp.Compare(a.Day, b.Day) })
 }
 
-// splitCallReadings splits the readings into the total, the days and the models with their days.
-func splitCallReadings(readings []callReading) (total callReading, days []CallDayLoad, models []ModelLoad) {
+// splitCallReadings splits the readings into the total, the days and the models with their days. The calls with no day
+// are the ones that started outside the range.
+func splitCallReadings(readings []callReading) (total callReading, startedOutside int, days []CallDayLoad, models []ModelLoad) {
 	days, models = []CallDayLoad{}, []ModelLoad{}
 	modelDays := map[modelKey][]CallDayLoad{}
 	for _, r := range readings {
 		switch {
+		case r.byDay && r.day == "":
+			if !r.byModel {
+				startedOutside = r.calls
+			}
 		case r.byModel && r.byDay:
 			key := modelKeyOf(r.provider, r.model)
 			modelDays[key] = append(modelDays[key], callDayOf(r))
@@ -225,17 +237,17 @@ func splitCallReadings(readings []callReading) (total callReading, days []CallDa
 		models[i].Days = modelDays[modelKeyOf(models[i].Provider, models[i].Model)]
 		sortCallDays(models[i].Days)
 	}
-	return total, days, models
+	return total, startedOutside, days, models
 }
 
 // callLoadOf arranges the readings of the model calls: the days oldest first, the models with most calls first.
 func callLoadOf(readings []callReading) CallLoad {
-	total, days, models := splitCallReadings(readings)
+	total, startedOutside, days, models := splitCallReadings(readings)
 	sortCallDays(days)
 	slices.SortFunc(models, func(a, b ModelLoad) int {
 		return cmp.Or(cmp.Compare(b.Calls, a.Calls), compareNames(a.Provider, b.Provider), compareNames(a.Model, b.Model))
 	})
-	out := CallLoad{Days: days, Models: models[:min(len(models), maxLoadModels)]}
+	out := CallLoad{StartedOutside: startedOutside, Days: days, Models: models[:min(len(models), maxLoadModels)]}
 	out.MoreModels = len(models) - len(out.Models)
 	docs := new(modelCallGuide)
 	if total.calls == 0 {

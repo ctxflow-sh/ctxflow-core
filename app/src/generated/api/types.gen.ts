@@ -221,6 +221,7 @@ export type AnalyticsCallDayBody = {
 export type AnalyticsCallTotalBody = {
     calls: AnalyticsFigureBodyInt;
     latency: AnalyticsFigureBodyLatency;
+    startedOutside: number;
     tokens: AnalyticsFigureBodyTokens;
 };
 
@@ -2182,6 +2183,7 @@ export type AnalyticsTurnText = {
 
 export type AnalyticsTurnTotalBody = {
     latency: AnalyticsFigureBodyLatency;
+    startedOutside: number;
     turns: number;
 };
 
