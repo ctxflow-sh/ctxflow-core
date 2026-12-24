@@ -114,7 +114,7 @@ func (es *entSuite) setUp(t *testing.T) {
 	es.stub = harness.StartLicenseStub(t)
 	es.licensed = harness.StartServer(t, harness.WithEnvMap(map[string]string{
 		"CTXFLOW_LICENSE_CACHE_SECONDS":      "0",
-		"CTXFLOW_LICENSE_SERVER_URL":         es.stub.BaseURL,
+		"CTXFLOW_HUB_URL":                    es.stub.BaseURL,
 		"CTXFLOW_ENTITLEMENTS_CACHE_SECONDS": "0",
 		"CTXFLOW_INSTANCE_ADMINS":            instanceAdminEmail,
 		// The free plan takes its limits from the named-limit env vars; the cert replaces them.

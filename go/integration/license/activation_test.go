@@ -37,7 +37,7 @@ func (a *activationSuite) startCore(t *testing.T, cacheSeconds int, env map[stri
 	}
 	vars := map[string]string{
 		"CTXFLOW_TEST_PUBLIC_KEYS":      string(ring),
-		"CTXFLOW_LICENSE_SERVER_URL":    a.stub.BaseURL,
+		"CTXFLOW_HUB_URL":               a.stub.BaseURL,
 		"CTXFLOW_LICENSE_CACHE_SECONDS": fmt.Sprint(cacheSeconds),
 		"CTXFLOW_INSTANCE_ADMINS":       a.email,
 	}
