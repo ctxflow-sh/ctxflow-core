@@ -35,6 +35,8 @@ type licenseSuite struct {
 	// base is the one instant the dates of every cert count from, so that two certs of the same offsets hold the
 	// same dates.
 	base time.Time
+	// held is set once a cert is pasted. Each cert is of another license, so from then on a paste replaces one.
+	held bool
 }
 
 // resetLicense leaves the instance with no license, as the other tests of the package expect it.
@@ -86,8 +88,13 @@ func (f *licenseSuite) paste(t *testing.T, expIn, subEndIn time.Duration, state 
 		"features": []string{}, "limits": map[string]any{}, "iat": f.iat, "exp": f.base.Add(expIn).Unix(),
 		"sub_end": f.base.Add(subEndIn).Unix(),
 	})
-	harness.API(t, f.s, f.admin.cred, http.MethodPost, "/api/v1/license/cert", map[string]any{"cert": cert}).
+	body := map[string]any{"cert": cert}
+	if f.held {
+		body["replace"] = true
+	}
+	harness.API(t, f.s, f.admin.cred, http.MethodPost, "/api/v1/license/cert", body).
 		RequireStatus(t, http.StatusOK)
+	f.held = true
 	got := harness.OK[struct {
 		State string `json:"state"`
 	}](t, harness.Get(t, f.s, f.admin.cred, "/api/v1/license"))
