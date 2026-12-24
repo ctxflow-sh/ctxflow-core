@@ -133,8 +133,9 @@ func (h *hubSuite) publicHubByDefault(t *testing.T, env map[string]string) {
 	secure.cookie = harness.Credential{Cookie: "__Secure-" + h.cookie.Cookie}
 	h = &secure
 
-	harness.Equal(t, "instance links", h.links(t, s, "/api/v1/license"), hubLinks{PurchaseURL: publicHub + "/buy", AccountURL: publicHub + "/"})
 	id := licenseStatus(t, s, h.cookie).InstanceID
+	buy := url.Values{"instance_id": {id}, "instance_url": {secureBaseURL}}
+	harness.Equal(t, "instance links", h.links(t, s, "/api/v1/license"), hubLinks{PurchaseURL: publicHub + "/buy?" + buy.Encode(), AccountURL: publicHub + "/"})
 	org := h.links(t, s, "/api/v1/entitlements")
 	query := url.Values{"instance_id": {id}, "instance_url": {secureBaseURL}, "org_id": {h.tenant.TenantID}}
 	harness.Equal(t, "organization links", org, hubLinks{PurchaseURL: publicHub + "/buy/org?" + query.Encode(), AccountURL: publicHub + "/"})
@@ -162,7 +163,9 @@ func (h *hubSuite) configuredHub(t *testing.T) {
 	stub := harness.StartLicenseStub(t)
 	s, proxy := h.startCore(t, map[string]string{"CTXFLOW_HUB_URL": stub.BaseURL})
 
-	harness.Equal(t, "instance links", h.links(t, s, "/api/v1/license"), hubLinks{PurchaseURL: stub.BaseURL + "/buy", AccountURL: stub.BaseURL + "/"})
+	// The instance has no https origin, so the link carries only its id.
+	buy := url.Values{"instance_id": {licenseStatus(t, s, h.cookie).InstanceID}}
+	harness.Equal(t, "instance links", h.links(t, s, "/api/v1/license"), hubLinks{PurchaseURL: stub.BaseURL + "/buy?" + buy.Encode(), AccountURL: stub.BaseURL + "/"})
 	assertFailure(t, harness.API(t, s, h.cookie, http.MethodPost, "/api/v1/license/activate", map[string]any{"key": "no-such-key"}), http.StatusBadRequest, "invalid_credential")
 	requests := stub.Requests(t)
 	harness.Equal(t, "calls to the configured hub", len(requests), 1)

@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { zGetLicenseStatusResponse } from "../../app/src/generated/api/zod.gen";
+import {
+  zGetLicenseStatusResponse,
+  zLicenseAdminStatusBody,
+} from "../../app/src/generated/api/zod.gen";
 import { E2E_ENV, E2E_INSTANCE_ADMIN_EMAIL } from "./global-setup.ts";
 import { expect, test } from "./fixtures.ts";
 
@@ -138,7 +141,7 @@ test("the activation link asks for confirmation and activates only after the adm
   expect(after).toMatchObject({ state: "active", plan: "plan_a" });
 });
 
-test("an instance admin gets a Buy a license link to {hub}/buy, and Manage plan to {hub}/ once licensed", async ({
+test("an instance admin gets a Buy a license link to {hub}/buy with the instance id, and Manage plan to {hub}/ once licensed", async ({
   page,
   context,
   seed,
@@ -157,7 +160,14 @@ test("an instance admin gets a Buy a license link to {hub}/buy, and Manage plan 
   const buy = page.getByTestId("license-buy");
   await expect(buy).toHaveText("Buy a license");
   await expect(page.getByTestId("license-manage")).toHaveCount(0);
-  await expect(buy).toHaveAttribute("href", `${base}/buy`);
+  const { instanceId } = zLicenseAdminStatusBody.parse(
+    await (await page.request.get("/api/v1/license")).json(),
+  );
+  // The instance of the run is served over http, so the link has no instance_url.
+  await expect(buy).toHaveAttribute(
+    "href",
+    `${base}/buy?instance_id=${instanceId}`,
+  );
   await expect(buy).toHaveAttribute("target", "_blank");
   await expect(buy).toHaveAttribute("rel", "noopener noreferrer");
 
