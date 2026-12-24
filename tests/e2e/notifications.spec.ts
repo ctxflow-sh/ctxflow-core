@@ -126,6 +126,107 @@ test("the bell counts the quota warning; it is marked read in the panel and arch
   await expect(onPage).toBeVisible();
 });
 
+test("a member over the quota follows the notification action to a plan page with the usage and who can change it", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  const tenant = await seed.emptyTenant("e2e-notifications-member");
+  await seedUsage(admin, tenant, QUOTA + 1);
+  await seed.signIn(context, tenant, undefined, "member");
+  await page.goto(`${server.baseUrl}/`);
+  // "/" redirects to the environment.
+  await expect(page).toHaveURL(/\/environments\//);
+
+  await page.getByTestId("notification-bell").click();
+  await page
+    .getByTestId("notification-panel")
+    .getByTestId("notification-item-quota.cap")
+    .getByTestId("notification-action")
+    .click();
+
+  await expect(page).toHaveURL(/\/license$/);
+  await expect(page.getByTestId("org-usage")).toBeVisible();
+  await expect(page.getByTestId("license-ask-admin")).toBeVisible();
+});
+
+test("a deleted notification comes back with Undo", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  await signInWarned(seed, admin, context);
+  await page.goto(`${server.baseUrl}/notifications`);
+  const item = page
+    .getByTestId("notifications-page")
+    .getByTestId("notification-item-quota.warn");
+  const count = page.getByTestId("notification-bell-count");
+
+  await item.getByTestId("notification-delete").click();
+  await expect(item).toHaveCount(0);
+  await expect(count).toHaveCount(0);
+
+  await page.getByTestId("notification-undo").click();
+  await expect(item).toBeVisible();
+  await expect(item).toHaveAttribute("data-unread", "true");
+  await expect(count).toHaveText("1");
+
+  // The server brought it back: it survives a reload.
+  await page.reload();
+  await expect(item).toBeVisible();
+});
+
+test("the open page shows what changed outside it once the window has the focus again", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  const tenant = await seed.emptyTenant("e2e-notifications-focus");
+  await seedUsage(admin, tenant, WARN_AT);
+  await seed.signIn(context, tenant);
+  await page.goto(`${server.baseUrl}/notifications`);
+  const inbox = page.getByTestId("notifications-page");
+  const warning = inbox.getByTestId("notification-item-quota.warn");
+  await expect(warning).toBeVisible();
+  await expect(page.getByTestId("notification-bell-count")).toHaveText("1");
+
+  // The month reaches the hard cap: another notification takes the place of the warning.
+  await admin`update usage_counter set spans = ${QUOTA} where tenant_id = ${tenant.tenantId}`;
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+
+  // The bell has read the summary again; the list must agree with it, with no reload.
+  await expect(page.getByTestId("notification-bell-critical")).toBeVisible();
+  await expect(inbox.getByTestId("notification-item-quota.cap")).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByTestId("notification-bell-count")).toHaveText("1");
+});
+
+test("a blocking notification says why it stays and offers no archive or delete", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  const tenant = await seed.emptyTenant("e2e-notifications-cap");
+  await seedUsage(admin, tenant, QUOTA);
+  await seed.signIn(context, tenant);
+  await page.goto(`${server.baseUrl}/notifications`);
+
+  const item = page
+    .getByTestId("notifications-page")
+    .getByTestId("notification-item-quota.cap");
+  await expect(item.getByTestId("notification-blocking-reason")).toBeVisible();
+  await expect(item.getByTestId("notification-archive")).toHaveCount(0);
+  await expect(item.getByTestId("notification-delete")).toHaveCount(0);
+});
+
 test("an unverified email is notified with Resend, and the notification goes once the link verifies it", async ({
   page,
   context,
