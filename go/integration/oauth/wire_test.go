@@ -26,6 +26,9 @@ const toolCount = 47
 
 func (o *oauthSuite) mcpResource() string { return o.s.BaseURL + harness.MCPPath }
 
+// apiResource is the protected resource of the REST API.
+func (o *oauthSuite) apiResource() string { return o.s.BaseURL + "/api/v1" }
+
 // tokenSet is the answer of the token endpoint.
 type tokenSet struct {
 	AccessToken  string `json:"access_token"`
@@ -110,8 +113,10 @@ type authorizeParams struct {
 	redirectURI, scope, resource string
 	// challenge defaults to a new one.
 	challenge string
-	// noChallenge and noResource leave the parameter out.
-	noChallenge, noResource bool
+	// noChallenge, noScope and noResource leave the parameter out.
+	noChallenge, noScope, noResource bool
+	// prompt is left out when empty.
+	prompt string
 }
 
 // authorizeLocation is the address GET /oauth2/authorize sends the browser to (a 302, or the same address as JSON).
@@ -119,7 +124,13 @@ func (o *oauthSuite) authorizeLocation(t *testing.T, p authorizeParams, cookie s
 	t.Helper()
 	query := url.Values{
 		"response_type": {"code"}, "client_id": {p.clientID}, "redirect_uri": {cmp.Or(p.redirectURI, redirectURI)},
-		"scope": {cmp.Or(p.scope, "mcp offline_access")}, "state": {"s-1"},
+		"state": {"s-1"},
+	}
+	if !p.noScope {
+		query.Set("scope", cmp.Or(p.scope, "mcp offline_access"))
+	}
+	if p.prompt != "" {
+		query.Set("prompt", p.prompt)
 	}
 	if !p.noChallenge {
 		query.Set("code_challenge", cmp.Or(p.challenge, newPKCE().challenge))
@@ -179,6 +190,8 @@ func (o *oauthSuite) redirectOf(t *testing.T, r harness.Resp) *url.URL {
 // granted is an authorization code before it is exchanged.
 type granted struct {
 	clientID, code, verifier, redirectURI string
+	// resource is what the token request asks for; empty is the MCP server.
+	resource string
 }
 
 // hasSeveralOrganizations reports whether the user of the session cookie belongs to more than one organization.
@@ -193,13 +206,20 @@ func hasSeveralOrganizations(t *testing.T, cookie string) bool {
 	return harness.One[int](t, `select count(*)::int from member where user_id = (select user_id from session where token = $1)`, token) > 1
 }
 
-// grantCode is authorize plus approve: it returns the authorization code, before it is exchanged. A user with several
-// organizations first goes through the organization choice: POST /oauth2/continue with the query of the consent page,
-// then the consent with the query it returns. The organization is the active organization of the session.
+// grantCode is grantFor with the default parameters of an MCP client.
 func (o *oauthSuite) grantCode(t *testing.T, clientID, cookie, redirect string) granted {
 	t.Helper()
+	return o.grantFor(t, authorizeParams{clientID: clientID, redirectURI: redirect}, cookie)
+}
+
+// grantFor is authorize plus approve: it returns the authorization code, before it is exchanged. A user with several
+// organizations first goes through the organization choice: POST /oauth2/continue with the query of the consent page,
+// then the consent with the query it returns. The organization is the active organization of the session.
+func (o *oauthSuite) grantFor(t *testing.T, params authorizeParams, cookie string) granted {
+	t.Helper()
 	p := newPKCE()
-	location := o.authorizeLocation(t, authorizeParams{clientID: clientID, challenge: p.challenge, redirectURI: redirect}, cookie)
+	params.challenge = p.challenge
+	location := o.authorizeLocation(t, params, cookie)
 	redirected, query := location, location.RawQuery
 	if location.Path == "/oauth/consent" {
 		if hasSeveralOrganizations(t, cookie) {
@@ -215,7 +235,10 @@ func (o *oauthSuite) grantCode(t *testing.T, clientID, cookie, redirect string) 
 	if code == "" {
 		t.Fatalf("no authorization code in %s", redirected)
 	}
-	return granted{clientID: clientID, code: code, verifier: p.verifier, redirectURI: redirect}
+	return granted{
+		clientID: params.clientID, code: code, verifier: p.verifier, redirectURI: cmp.Or(params.redirectURI, redirectURI),
+		resource: params.resource,
+	}
 }
 
 func (o *oauthSuite) tokenRequest(t *testing.T, form map[string]string) harness.Resp {
@@ -228,7 +251,7 @@ func (o *oauthSuite) exchange(t *testing.T, g granted, over map[string]string) h
 	t.Helper()
 	form := map[string]string{
 		"grant_type": "authorization_code", "code": g.code, "redirect_uri": g.redirectURI, "client_id": g.clientID,
-		"code_verifier": g.verifier, "resource": o.mcpResource(),
+		"code_verifier": g.verifier, "resource": cmp.Or(g.resource, o.mcpResource()),
 	}
 	maps.Copy(form, over)
 	return o.tokenRequest(t, form)
@@ -254,7 +277,8 @@ func (o *oauthSuite) mcp(t *testing.T, token string) harness.Resp {
 	return harness.MCP(t, o.s, token, "tools/list", map[string]any{})
 }
 
-// expectRestRefuses requires that the REST API refuses an OAuth token: 401 invalid_token, and no pointer to OAuth.
+// expectRestRefuses requires that the REST API refuses a token of the MCP server: 401 invalid_token, and no pointer to
+// OAuth.
 func (o *oauthSuite) expectRestRefuses(t *testing.T, token string) {
 	t.Helper()
 	r := harness.Get(t, o.s, harness.Bearer(token), harness.ProjectsPath)
@@ -283,13 +307,18 @@ func decodeJWT(t *testing.T, token string) jwt {
 	return jwt{header: out[0], payload: out[1]}
 }
 
-// publishCIMD publishes the metadata document of a CIMD client at the test seam of the server.
-func (o *oauthSuite) publishCIMD(t *testing.T, clientID string, redirectURIs []string) {
+// publishCIMD publishes the metadata document of a CIMD client at the test seam of the server; a scope adds the `scope`
+// member to the document.
+func (o *oauthSuite) publishCIMD(t *testing.T, clientID string, redirectURIs []string, scope ...string) {
 	t.Helper()
-	body := map[string]any{"clientId": clientID, "document": map[string]any{
+	document := map[string]any{
 		"client_id": clientID, "client_name": "CIMD app", "redirect_uris": redirectURIs, "token_endpoint_auth_method": "none",
 		"grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
-	}}
+	}
+	if len(scope) > 0 {
+		document["scope"] = strings.Join(scope, " ")
+	}
+	body := map[string]any{"clientId": clientID, "document": document}
 	r := harness.Raw(t, o.s, http.MethodPost, "/api/_test/cimd-document",
 		map[string]string{"Content-Type": "application/json", "Origin": o.s.BaseURL}, []byte(harness.JSON(t, body)))
 	r.RequireStatus(t, http.StatusOK)

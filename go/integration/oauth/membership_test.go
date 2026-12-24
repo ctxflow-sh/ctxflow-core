@@ -57,6 +57,13 @@ func (o *oauthSuite) sweep(t *testing.T) {
 			id, "tok-"+id, live, userID, o.w.A.Tenant.TenantID, []string{"mcp"}, ago)
 	}
 
+	// The built-in client, as idle as it can be: old, with no consent and no token.
+	harness.Exec(t, `delete from oauth_refresh_token where client_id = $1`, builtinClientID)
+	harness.Exec(t, `delete from oauth_consent where client_id = $1`, builtinClientID)
+	harness.Exec(t, `update oauth_client set created_at = now() - interval '400 days', updated_at = now() - interval '400 days'
+		where client_id = $1`, builtinClientID)
+	harness.Equal(t, "built-in client before", clientExists(t, builtinClientID), true)
+
 	harness.RunTaskUntil(t, o.s, harness.TaskAuthSweep, func() bool {
 		return harness.One[int](t, `select count(*)::int from verification where id = $1`, oldCode) == 0
 	}, 0)
@@ -68,6 +75,8 @@ func (o *oauthSuite) sweep(t *testing.T) {
 	// A client with a recent consent stays, with its consent.
 	harness.Equal(t, "live client", clientExists(t, live), true)
 	harness.Equal(t, "live consents", len(consentRows(t, userID, live)), 1)
+	harness.Equal(t, "built-in client", clientExists(t, builtinClientID), true)
+	o.assertLinkedToTheAPIOnly(t)
 }
 
 func (o *oauthSuite) tokenOrganization(t *testing.T) {
