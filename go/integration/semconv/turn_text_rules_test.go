@@ -486,8 +486,8 @@ func (f *dialectSuite) missingRoleRowNeverSpeaks(t *testing.T) {
 	harness.Equal(t, "E-1 question in Detail", textOf(r.detail(t, false).Prompt), person)
 	harness.Equal(t, "E-1 question in the chat", r.chat(t).Question.text(), person)
 	harness.Equal(t, "E-1 question in the questions list", r.listedQuestion(t), person)
-	sent := r.judged(t)
-	harness.Equal(t, "E-1 question of the judge", sent.questions, []string{person})
+	// a message after the question lost its role row, so the judge does not get the question
+	r.assertSkipped(t, "text_cut")
 }
 
 const secret = "SECRET"
@@ -839,19 +839,34 @@ func (f *dialectSuite) indexedImageMessageLeavesNoQuestion(t *testing.T) {
 	harness.Equal(t, "R9-1b skip reason of the judge", sent.skipped, "no_text")
 }
 
-// inputMessageWithoutRoleCutsTheQuestion is R9-2: an indexed input message with no role leaves the question incomplete:
-// state truncated, and the judge skips the turn.
+// inputMessageWithoutRoleCutsTheQuestion is R9-2: an indexed input message with no role value (row absent, or present
+// without value) leaves the question incomplete: state truncated, and the judge skips the turn.
 func (f *dialectSuite) inputMessageWithoutRoleCutsTheQuestion(t *testing.T) {
-	r := f.recentTurn(t, []harness.KeyValue{
-		harness.Attribute("gen_ai.prompt.0.role", "user"), harness.Attribute("gen_ai.prompt.0.content", "Q1"),
-		harness.Attribute("gen_ai.prompt.1.role", "assistant"), harness.Attribute("gen_ai.prompt.1.content", "A1"),
-		harness.Attribute("gen_ai.prompt.2.content", "Q2"), harness.Attribute("output.value", replied),
-	}, nil)
-	detail, chat := r.detail(t, false).Prompt, r.chat(t).Question
-	harness.Equal(t, "R9-2 question and state in Detail", [2]string{detail.State, textOf(detail)}, [2]string{"truncated", "Q1"})
-	harness.Equal(t, "R9-2 question and state in the chat", [2]string{chat.State, chat.text()}, [2]string{"truncated", "Q1"})
-	harness.Equal(t, "R9-2 question in the questions list", r.listedQuestion(t), "Q1")
-	r.assertSkipped(t, "text_cut")
+	const role = "gen_ai.prompt.2.role"
+	for _, tc := range []struct {
+		name string
+		role []harness.KeyValue
+	}{
+		{"role row absent", nil},
+		{"role is an empty string", []harness.KeyValue{harness.Attribute(role, "")}},
+		{"role attribute with no value", []harness.KeyValue{{"key": role, "value": map[string]any{}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := f.recentTurn(t, append([]harness.KeyValue{
+				harness.Attribute("gen_ai.prompt.0.role", "user"), harness.Attribute("gen_ai.prompt.0.content", "Q1"),
+				harness.Attribute("gen_ai.prompt.1.role", "assistant"), harness.Attribute("gen_ai.prompt.1.content", "A1"),
+				harness.Attribute("gen_ai.prompt.2.content", "Q2"), harness.Attribute("output.value", replied),
+			}, tc.role...), nil)
+			// SQL on purpose, only to report it: no read of the API says whether the role has a row
+			t.Logf("stored rows of the role: %q", harness.Rows[string](t,
+				`select coalesce(value::text, '<null>') from span_text where environment_id = $1 and key = $2`, r.tenant.EnvironmentID, role))
+			detail, chat := r.detail(t, false).Prompt, r.chat(t).Question
+			harness.Equal(t, "R9-2 question and state in Detail", [2]string{detail.State, textOf(detail)}, [2]string{"truncated", "Q1"})
+			harness.Equal(t, "R9-2 question and state in the chat", [2]string{chat.State, chat.text()}, [2]string{"truncated", "Q1"})
+			harness.Equal(t, "R9-2 question in the questions list", r.listedQuestion(t), "Q1")
+			r.assertSkipped(t, "text_cut")
+		})
+	}
 }
 
 // assertSkipped checks that the judge makes no model call for the turn and skips it with the reason.
