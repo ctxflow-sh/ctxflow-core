@@ -155,15 +155,21 @@ func (f *dialectSuite) roleOfKeyWins(t *testing.T) {
 	harness.AssertNoSubstring(t, "E-1 request to the judge", &sent.raw, document)
 }
 
-// latestAnswerWins is E-2: an assistant event followed by a choice event gives the answer of the choice.
-func (f *dialectSuite) latestAnswerWins(t *testing.T) {
+// choiceAfterHistory checks the answer of a turn with the history event "OLD" followed by a choice event with message.
+func (f *dialectSuite) choiceAfterHistory(t *testing.T, message, want string) {
+	t.Helper()
 	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
 		eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
-		eventAt("gen_ai.choice", 2, harness.Attribute("message", "NEW")),
+		eventAt("gen_ai.choice", 2, harness.Attribute("message", message)),
 	})
-	harness.Equal(t, "E-2 answer in Detail", textOf(r.detail(t, false).Answer), "NEW")
-	harness.Equal(t, "E-2 answer in the chat", r.chat(t).Answer.text(), "NEW")
-	harness.Equal(t, "E-2 answer of the judge", r.judged(t).answers, []string{"NEW"})
+	harness.Equal(t, "E-2 answer in Detail", textOf(r.detail(t, false).Answer), want)
+	harness.Equal(t, "E-2 answer in the chat", r.chat(t).Answer.text(), want)
+	harness.Equal(t, "E-2 answer of the judge", r.judged(t).answers, []string{want})
+}
+
+// latestAnswerWins is E-2: an assistant event followed by a choice event gives the answer of the choice.
+func (f *dialectSuite) latestAnswerWins(t *testing.T) {
+	f.choiceAfterHistory(t, "NEW", "NEW")
 }
 
 // latestEventDecidesEvenWithoutText is E-2 (clarified): the latest output event the reader can read decides the answer, also
@@ -540,13 +546,7 @@ func assertEmptyOrToolLine(t *testing.T, where, answer string) {
 
 // eventWithNoMessagePasses is E-2 (readable): an output event that gives no message passes to the one before.
 func (f *dialectSuite) eventWithNoMessagePasses(t *testing.T) {
-	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
-		eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
-		eventAt("gen_ai.choice", 2, harness.Attribute("message", "[]")),
-	})
-	harness.Equal(t, "E-2 answer in Detail", textOf(r.detail(t, false).Answer), "OLD")
-	harness.Equal(t, "E-2 answer in the chat", r.chat(t).Answer.text(), "OLD")
-	harness.Equal(t, "E-2 answer of the judge", r.judged(t).answers, []string{"OLD"})
+	f.choiceAfterHistory(t, "[]", "OLD")
 }
 
 // thinkingOfEveryForm is Thinking (E-2 clarified, completed): indexed output messages of a span and an assistant event that
@@ -637,6 +637,30 @@ func (r ruleTurn) assertQuestion(t *testing.T, want string, banned ...string) {
 	}
 }
 
+// inputForm is one way to send a messages value as the input of a turn.
+type inputForm struct {
+	name   string
+	attrs  []harness.KeyValue
+	events []any
+}
+
+// inputForms are value as a span attribute, as an event and as an indexed value of the user.
+func inputForms(value string) []inputForm {
+	return []inputForm{
+		{"span attribute", []harness.KeyValue{harness.Attribute("gen_ai.input.messages", value)}, nil},
+		{"event", nil, []any{eventAt("gen_ai.input.messages", 1, harness.Attribute("gen_ai.input.messages", value))}},
+		{"indexed", []harness.KeyValue{
+			harness.Attribute("gen_ai.prompt.0.role", "user"), harness.Attribute("gen_ai.prompt.0.content", value),
+		}, nil},
+	}
+}
+
+// answeredTurn is a recent turn with the input form given and a normal answer.
+func (f *dialectSuite) answeredTurn(t *testing.T, form inputForm) ruleTurn {
+	t.Helper()
+	return f.recentTurn(t, append([]harness.KeyValue{harness.Attribute("output.value", replied)}, form.attrs...), form.events)
+}
+
 // cutHistoryKeepsItsRule: a messages value cut by the size limit inside its last message gives, as an event and as an
 // indexed value, the same as the span attribute: no question, state truncated, and never the old question of the history.
 func (f *dialectSuite) cutHistoryKeepsItsRule(t *testing.T) {
@@ -644,19 +668,9 @@ func (f *dialectSuite) cutHistoryKeepsItsRule(t *testing.T) {
 	history := `[{"role":"user","parts":[{"type":"text","content":"` + old + `"}]},` +
 		`{"role":"assistant","parts":[{"type":"text","content":"Go to settings."}]},` +
 		`{"role":"user","parts":[{"type":"text","content":"And how do I delete my acc` + strings.Repeat("o", 70_000) + `"}]}]`
-	for _, tc := range []struct {
-		name   string
-		attrs  []harness.KeyValue
-		events []any
-	}{
-		{"span attribute", []harness.KeyValue{harness.Attribute("gen_ai.input.messages", history)}, nil},
-		{"event", nil, []any{eventAt("gen_ai.input.messages", 1, harness.Attribute("gen_ai.input.messages", history))}},
-		{"indexed", []harness.KeyValue{
-			harness.Attribute("gen_ai.prompt.0.role", "user"), harness.Attribute("gen_ai.prompt.0.content", history),
-		}, nil},
-	} {
+	for _, tc := range inputForms(history) {
 		t.Run(tc.name, func(t *testing.T) {
-			r := f.recentTurn(t, append([]harness.KeyValue{harness.Attribute("output.value", replied)}, tc.attrs...), tc.events)
+			r := f.answeredTurn(t, tc)
 			harness.Equal(t, "state of the question in Detail", r.detail(t, false).Prompt.State, "truncated")
 			harness.Equal(t, "state of the question in the chat", r.chat(t).Question.State, "truncated")
 			r.assertQuestion(t, "", old)
@@ -668,20 +682,9 @@ func (f *dialectSuite) cutHistoryKeepsItsRule(t *testing.T) {
 // stored value.
 func (f *dialectSuite) noMessagesGiveNoQuestion(t *testing.T) {
 	for _, value := range []string{"[]", "{}"} {
-		for _, tc := range []struct {
-			name   string
-			attrs  []harness.KeyValue
-			events []any
-		}{
-			{"span attribute", []harness.KeyValue{harness.Attribute("gen_ai.input.messages", value)}, nil},
-			{"event", nil, []any{eventAt("gen_ai.input.messages", 1, harness.Attribute("gen_ai.input.messages", value))}},
-			{"indexed", []harness.KeyValue{
-				harness.Attribute("gen_ai.prompt.0.role", "user"), harness.Attribute("gen_ai.prompt.0.content", value),
-			}, nil},
-		} {
+		for _, tc := range inputForms(value) {
 			t.Run(value+" "+tc.name, func(t *testing.T) {
-				r := f.recentTurn(t, append([]harness.KeyValue{harness.Attribute("output.value", replied)}, tc.attrs...), tc.events)
-				r.assertQuestion(t, "")
+				f.answeredTurn(t, tc).assertQuestion(t, "")
 			})
 		}
 	}
