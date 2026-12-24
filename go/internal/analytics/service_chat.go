@@ -82,11 +82,7 @@ func loadChatThread(ctx context.Context, tx db.TenantTx, env db.Environment, q C
 // loadOpenTurn is the turn of q.TurnRef, or the first turn of q.TraceID.
 func loadOpenTurn(ctx context.Context, tx db.TenantTx, env db.Environment, q ChatQuery) (*TurnView, error) {
 	if q.TurnRef != "" {
-		view, err := loadTurn(ctx, tx, env, q.TurnRef)
-		if err == nil && view == nil {
-			err = apierr.New(apierr.NotFound, "Turn not found")
-		}
-		return view, err
+		return requireTurn(ctx, tx, env, q.TurnRef)
 	}
 	traces, err := loadDetailTraces(ctx, tx, env, []string{q.TraceID})
 	if err != nil {
@@ -207,7 +203,7 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 		rows, _ := turnBudget(f, page.sizes)
 		maps.Copy(fetched, rows)
 	}
-	values, _, err := scope.values(ctx, tx, sortedIDs(fetched), page.limits, false)
+	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), page.limits, false)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +215,7 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 	if err != nil {
 		return nil, err
 	}
-	show := shownTexts{values: values, fetched: fetched}
+	show := shownTexts{values: values, fetched: fetched, limits: page.limits}
 	traceIDs := make([]string, len(page.wants))
 	for i, w := range page.wants {
 		traceIDs[i] = w.view.TraceID
@@ -259,7 +255,7 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items []shownItem
 		TurnRef: v.Ref, TraceID: v.TraceID, TraceRef: wire.StableRef(environmentID, v.TraceID),
 		StartedAt: isoPtr(v.Turn.StartedAt), EndedAt: isoPtr(v.Turn.EndedAt), Status: shownStatus(&v.Turn.Status, v.Turn.EndedAt),
 		Model: v.Turn.Model, Question: chatText(show.question(f.prompt), chatMessageRunes),
-		Answer: chatText(show.answer(f.answer), chatMessageRunes), Thinking: chatText(show.thinking(f.thinking), chatThinkingRunes),
+		Answer: chatText(show.answer(f.answer), chatMessageRunes), Thinking: chatText(show.thinking(f.thinking, f.answer), chatThinkingRunes),
 		ToolCalls: []ChatToolCall{}, ToolCallsTruncated: len(w.every) > maxTextCalls, Chunks: make([]ChatChunk, len(items)), ChunksTruncated: w.context.cut,
 	}
 	texts := map[string]callFound{}
@@ -267,8 +263,8 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items []shownItem
 		texts[c.id] = c
 	}
 	logical, _ := chatCalls(w.calls, w.context.delivery)
-	tool := func(rows []*DetailSpan, pick func(callFound) found) ChatText {
-		return chatText(show.text(firstFound(rows, texts, pick)), chatToolRunes)
+	tool := func(rows []*DetailSpan, pick func(callFound) found, plain func(found) TextValue) ChatText {
+		return chatText(plain(firstFound(rows, texts, pick)), chatToolRunes)
 	}
 	for _, c := range logical {
 		if !c.tool {
@@ -279,9 +275,9 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items []shownItem
 			ToolCallID: named.SpanID, SpanRef: wire.StableRef(environmentID, v.TraceID, named.SpanID),
 			ReceivedAt: wire.ISO(named.ReceivedAt), Name: shownCallName(named), InTools: slices.ContainsFunc(c.rows, isToolCallSpan),
 			Status: shownStatus(named.ToolStatus, named.EndedAt),
-			Input:  tool(c.rows, func(t callFound) found { return t.in }),
-			Output: tool(c.rows, func(t callFound) found { return t.out }),
-			Error:  tool(c.rows, func(t callFound) found { return t.errText }),
+			Input:  tool(c.rows, func(t callFound) found { return t.in }, show.tool),
+			Output: tool(c.rows, func(t callFound) found { return t.out }, show.tool),
+			Error:  tool(c.rows, func(t callFound) found { return t.errText }, show.text),
 		})
 	}
 	for i, item := range items {
@@ -313,18 +309,27 @@ func textsOfTurn(f turnFound) (texts []sentText, shown int) {
 		}
 	}
 	// One character more than is shown tells that a text was cut.
-	message, thinking, tool, chunk := -(chatMessageRunes + 1), -(chatThinkingRunes + 1), chatToolRunes+1, chatChunkRunes+1
-	take(f.prompt.row, message)
-	take(f.answer.row, message)
+	message, thinking, tool, chunk := -(chatMessageRunes + 1), -(chatThinkingRunes + 1), -(chatToolRunes + 1), chatChunkRunes+1
+	failure := chatToolRunes + 1
+	for _, r := range f.prompt.rows() {
+		take(r, message)
+	}
+	for _, r := range f.answer.rows() {
+		take(r, message)
+	}
 	for _, r := range f.thinking {
 		take(r, thinking)
 	}
 	// The question, the answer and the thinking.
 	shown = 3
 	for _, c := range f.calls {
-		take(c.in.row, tool)
-		take(c.out.row, tool)
-		take(c.errText.row, tool)
+		// The input and the result are read whole when they can be text parts in JSON, like the messages.
+		for _, r := range slices.Concat(c.in.rows(), c.out.rows()) {
+			take(r, tool)
+		}
+		for _, r := range c.errText.rows() {
+			take(r, failure)
+		}
 		shown += 3
 	}
 	for _, it := range f.items {
@@ -347,7 +352,7 @@ func (s textScope) turnSizes(ctx context.Context, tx db.TenantTx, page *chatPage
 		}
 	}
 	var err error
-	if _, page.sizes, err = s.values(ctx, tx, sortedIDs(ids), page.limits, true); err != nil {
+	if _, page.sizes, err = s.values(ctx, tx, slices.Sorted(maps.Keys(ids)), page.limits, true); err != nil {
 		return nil, err
 	}
 	out := make([]int, len(page.found))
@@ -400,7 +405,7 @@ func chatCalls(calls []*DetailSpan, delivery turnDelivery) (logical []chatCall, 
 // firstFound is the first row of the calls that has the text pick reads; no row when none has it.
 func firstFound(rows []*DetailSpan, texts map[string]callFound, pick func(callFound) found) found {
 	for _, r := range rows {
-		if f := pick(texts[r.SpanID]); f.row != nil {
+		if f := pick(texts[r.SpanID]); !f.empty() {
 			return f
 		}
 	}

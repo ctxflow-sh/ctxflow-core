@@ -1407,3 +1407,126 @@ test("a turn with a reranker shows what each step kept and left out", async ({
     await expectDiscarded(DECIDE_STEP, RETRIEVED.slice(2, 3));
   });
 });
+
+test("the Tools section of a turn with no tool call says so, in an environment that has tool spans", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  // The turns of the environment and whether a span of their trace is a tool call.
+  const turns = await admin<{ ref: string; called: boolean }[]>`
+    select ref, bool_or(called) as called from (
+      select distinct on (a.trace_id, a.span_id) a.trace_id || '-' || a.span_id as ref,
+        exists (select 1 from span t where t.environment_id = a.environment_id
+          and t.trace_id = a.trace_id and t.tool_name is not null) as called
+      from span a
+      where a.environment_id = ${tenant.environmentId} and a.turn_kind = 'agent'
+      order by a.trace_id, a.span_id, a.seq desc) x
+    group by ref order by ref`;
+  const withCall = turns.find((t) => t.called);
+  const withoutCall = turns.find((t) => !t.called);
+  expect(withCall).toBeDefined();
+  expect(withoutCall).toBeDefined();
+  await seed.signIn(context, tenant);
+  const turnPath = (ref: string | undefined) =>
+    `/projects/${tenant.projectId}/environments/${tenant.environmentId}/turns/${ref}`;
+
+  // State C (AC-1): the environment has tool spans and this turn has no call.
+  await page.goto(turnPath(withoutCall?.ref));
+  const none = page.getByTestId("turn-tools-none");
+  await expect(none).toBeVisible();
+  await expect(none).toContainText("No tool spans in this turn.");
+  await expect(none).toContainText(
+    "If the agent called a tool, its library did not send a span for it.",
+  );
+  const link = none.getByRole("link", { name: /How to instrument tools/ });
+  await expect(link).toHaveAttribute(
+    "href",
+    "https://docs.ctxflow.sh/instrument/agent-turns/#tool-calls-signal-s3",
+  );
+  await expect(page.getByTestId("unavailable-tools")).toHaveCount(0);
+
+  // State B (AC-2): a turn with a call still lists it, with no notice.
+  await page.goto(turnPath(withCall?.ref));
+  const tools = page.getByTestId("turn-tools");
+  await expect(tools.getByTestId("call-row").first()).toBeVisible();
+  await expect(page.getByTestId("turn-tools-none")).toHaveCount(0);
+  await expect(page.getByTestId("unavailable-tools")).toHaveCount(0);
+});
+
+test("the turn header of a turn with no agent shows Unknown agent", async ({
+  page,
+  context,
+  seed,
+  baseURL,
+}) => {
+  const tenant = await seed.emptyTenant("no-agent");
+  const traceId = "5b".repeat(16);
+  const spanId = "5b00000000000001";
+  const now = BigInt(Date.now());
+  // No agent id or name, but a service name: the service is never the agent.
+  const sent = await postTraces({ baseUrl: baseURL! }, tenant.secret, {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [
+            { key: "service.name", value: { stringValue: "billing-api" } },
+          ],
+        },
+        scopeSpans: [
+          {
+            spans: [
+              {
+                traceId,
+                spanId,
+                name: "agent.turn",
+                kind: 1,
+                startTimeUnixNano: String((now - 60_000n) * 1_000_000n),
+                endTimeUnixNano: String((now - 50_000n) * 1_000_000n),
+                attributes: [
+                  {
+                    key: "openinference.span.kind",
+                    value: { stringValue: "AGENT" },
+                  },
+                  {
+                    key: "gen_ai.conversation.id",
+                    value: { stringValue: "conv-no-agent" },
+                  },
+                ],
+                status: { code: 0 },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  expect(sent.status).toBe(200);
+  await seed.signIn(context, tenant);
+  await page.goto(
+    `/projects/${tenant.projectId}/environments/${tenant.environmentId}/turns/${traceId}-${spanId}`,
+  );
+  // AC-4: turn header
+  const meta = page.getByTestId("conversation-meta");
+  await expect(meta).toContainText("Unknown agent");
+  await expect(meta).not.toContainText("billing-api");
+  // AC-4: Conversations list row
+  await page.goto(
+    `/projects/${tenant.projectId}/environments/${tenant.environmentId}/conversations`,
+  );
+  const row = page.getByTestId("conversation-row").first();
+  await expect(row).toBeVisible();
+  await expect(row.getByTestId("conversation-secondary")).toContainText(
+    "Unknown agent",
+  );
+  await expect(row).not.toContainText("billing-api");
+  // AC-4: agent filter lists no agent (only "All agents"), never the service
+  await page.getByTestId("filter-agent").click();
+  await expect(page.getByTestId("filter-agent-all")).toBeVisible();
+  await expect(page.locator('[data-testid^="filter-agent-"]')).toHaveCount(1);
+  await expect(page.getByText("billing-api")).toHaveCount(0);
+});

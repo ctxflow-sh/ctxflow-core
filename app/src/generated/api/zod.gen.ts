@@ -30,8 +30,7 @@ export const zAnalyticsActionTotalsBody = z.object({
 
 export const zAnalyticsAgentRef = z.object({
     id: z.string(),
-    name: z.string().nullable(),
-    serviceName: z.string()
+    name: z.string().nullable()
 });
 
 export const zAnalyticsAmbiguousCandidates = z.object({
@@ -3552,6 +3551,58 @@ export const zNotInstanceAdminError = z.object({
     status: z.literal(403)
 });
 
+export const zNotificationsNotificationBody = z.object({
+    actionLabel: z.string(),
+    archived: z.boolean(),
+    blocking: z.boolean(),
+    body: z.string(),
+    createdAt: z.iso.datetime(),
+    environmentId: z.string().nullable(),
+    expiresAt: z.iso.datetime().nullable(),
+    kind: z.string(),
+    lastAt: z.iso.datetime(),
+    link: z.string(),
+    occurrences: z.int(),
+    organizationId: z.string().nullable(),
+    projectId: z.string().nullable(),
+    read: z.boolean(),
+    ref: z.string(),
+    scope: z.enum([
+        'instance',
+        'organization',
+        'environment',
+        'user'
+    ]),
+    severity: z.enum([
+        'info',
+        'warning',
+        'critical'
+    ]),
+    title: z.string(),
+    type: z.enum(['condition', 'event'])
+});
+
+export const zNotificationsPageBody = z.object({
+    items: z.array(zNotificationsNotificationBody),
+    nextCursor: z.string().nullable()
+});
+
+export const zNotificationsPatchBody = z.object({
+    archived: z.boolean().optional(),
+    read: z.boolean().optional()
+});
+
+export const zNotificationsReadAllBody = z.object({
+    updated: z.int()
+});
+
+export const zNotificationsSummaryBody = z.object({
+    banner: zNotificationsNotificationBody.nullable(),
+    critical: z.int(),
+    more: z.int(),
+    unread: z.int()
+});
+
 export const zOauthConnectedAppDto = z.object({
     approvedAt: z.iso.datetime(),
     clientName: z.string(),
@@ -5512,6 +5563,38 @@ export const zPasteLicenseCertResponse = zLicenseStatusBody;
 export const zRefreshOrgCertResponse = zOrgOutputBody;
 
 export const zRenewLicenseResponse = zLicenseStatusBody;
+
+export const zListNotificationsQuery = z.object({
+    box: z.enum(['inbox', 'archived']).optional().default('inbox'),
+    severity: z.enum([
+        'info',
+        'warning',
+        'critical'
+    ]).optional(),
+    unread: z.boolean().optional(),
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(20)
+});
+
+export const zListNotificationsResponse = zNotificationsPageBody;
+
+export const zReadAllNotificationsResponse = zNotificationsReadAllBody;
+
+export const zGetNotificationSummaryResponse = zNotificationsSummaryBody;
+
+export const zDeleteNotificationPath = z.object({
+    ref: z.string().min(1).max(512)
+});
+
+export const zDeleteNotificationResponse = z.void();
+
+export const zUpdateNotificationBody = zNotificationsPatchBody;
+
+export const zUpdateNotificationPath = z.object({
+    ref: z.string().min(1).max(512)
+});
+
+export const zUpdateNotificationResponse = zNotificationsNotificationBody;
 
 export const zGetOAuthConsentClientQuery = z.object({
     clientId: z.string().min(1).max(2048),

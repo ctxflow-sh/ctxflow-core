@@ -88,7 +88,7 @@ api.Register(a, api.Operation{
 }, guard.None(), handler) // handler: func(ctx, principal, *Input) (*Output, error)
 ```
 
-- **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.Tenant`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and four constructors: `None`, `Session`, `InstanceAdmin`, `Permission(perms)`. The credential checks are the `guard.Authenticator` the server is built with: `internal/auth` implements it on the account tables (session cookie, service keys `ctxs_`, personal tokens `ctxp_`), and `auth.Middleware` adds the origin check for cookie mutations. `guard.DenyAll` refuses everything, for a server with no credentials. `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
+- **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.SessionTenant`, `guard.Tenant`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and these constructors: `None`, `Session`, `InstanceAdmin`, `OptionalTenant` (a session and, when it has one, the active organization), `BrowserTenant` (`OptionalTenant` for the web app alone: an API key gets 403) and `Permission(perms)`. The credential checks are the `guard.Authenticator` the server is built with: `internal/auth` implements it on the account tables (session cookie, service keys `ctxs_`, personal tokens `ctxp_`), and `auth.Middleware` adds the origin check for cookie mutations. `guard.DenyAll` refuses everything, for a server with no credentials. `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
 - **Order.** The guard runs before the input is parsed: 401 and 403 come before 400.
 - **Metadata.** `Operation` has no defaults: audience, status, and for a public operation scope and `mcp`, are explicit (a wrong declaration panics at boot). They are written to the document as `x-audience`, `x-status`, `x-scope`, `x-guard`, `x-permission`, `x-errors`, `x-mcp-expose`, `x-mcp-description`, `x-large-read`, and `API.Operations()` returns them typed, for the MCP server.
 - **Errors.** `internal/platform/apierr` is the catalogue of error codes (code, status, default message, typed data). Services and repos (the data layer included, which knows no HTTP) return `*apierr.Error`; the layer answers `{defined, code, status, message, data?}`. Only a code the operation declared (or its guard raises) is `defined: true`; any other is a logged 500. Everything huma raises on its own (validation as 400 `VALIDATION` with `data.issues`, malformed JSON, 413, 415), unknown routes, wrong methods and panics use the same envelope.
@@ -137,13 +137,14 @@ already hidden from every read.
 - A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
   build route answers with). A module registers its jobs on the runner when it is built:
 
-  | Job            | Module       | Interval  | Does                                                                                                                                              |
-  | -------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `purge:sweep`  | `purge`      | 1 hour    | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
-  | `text:sweep`   | `retention`  | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
-  | `ledger:sweep` | `retention`  | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
-  | `auth:sweep`   | `oauth`      | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
-  | `span:rebuild` | `projection` | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
+  | Job                   | Module          | Interval  | Does                                                                                                                                              |
+  | --------------------- | --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `purge:sweep`         | `purge`         | 1 hour    | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
+  | `text:sweep`          | `retention`     | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
+  | `ledger:sweep`        | `retention`     | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
+  | `auth:sweep`          | `oauth`         | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
+  | `span:rebuild`        | `projection`    | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
+  | `notifications.purge` | `notifications` | 24 hours  | Deletes expired and surplus notifications. A periodic kind of `runs` (below), not a job of this runner.                                           |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 
@@ -242,6 +243,15 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   (default 90), 1000 per step, never an active one and never the latest finished one (succeeded or failed) of each
   kind and scope. It reads the oldest finished rows by their own index. The purge of an environment, a project
   or an organization deletes its executions (`ctxflow_purge_step`).
+- **Notifications retention.** The periodic kind `notifications.purge` of `internal/notifications` calls
+  `ctxflow_notification_purge` (a definer function of the purger role, the only way the rows are deleted on their own),
+  1000 rows per step: first every expired event, then, of the live ones, the oldest above the count of their scope (500
+  per organization, 200 for the instance, 100 personal ones per user), then the receipts of conditions not changed for
+  180 days. The receipts of a deleted event go with it. There is no counter: a step skips through the index from one
+  organization or user to the next, reads and orders the events of each on its own, and ranks against each other only
+  those past the count. Its cost grows with the events kept, not only with those to delete. An expired event is hidden from every read
+  before any purge. The events of an organization, a project, an environment or a user are also deleted with it, by
+  their foreign keys. `runs.history` and this kind share `runs.RegisterCleanup` (a daily clean-up in batches).
 - **Chain verification (`ledger.verify`, kind of `internal/ledger`).** An environment kind with three phases: `floor` (the
   first step reads the retention floor and the head: the walk ends at that head), `chain` (each step checks 50,000 events
   from the cursor with the rules of the synchronous check, `VerifyState`, reading the range `(cursor, head]` by the

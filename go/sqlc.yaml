@@ -287,3 +287,10 @@ sql:
         <<: *gogen
         package: projectscope
         out: internal/platform/projectscope
+  - <<: *module
+    queries: internal/notifications/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: notifications
+        out: internal/notifications

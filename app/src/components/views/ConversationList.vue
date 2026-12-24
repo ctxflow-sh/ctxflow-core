@@ -20,7 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { CARDS_LG } from "@/lib/table-cards";
-import { formatDateTime, plural } from "@/lib/format";
+import { agentLabel, formatDateTime, plural } from "@/lib/format";
 import { displayName } from "#shared/display-name";
 import type { AnalyticsConversationSummaryBody as ConversationSummary } from "@/generated/api/types.gen";
 
@@ -33,8 +33,6 @@ const pathOf = useEnvPathOf();
 /** The cost has its own column from `lg` and goes with the number of turns below: one of the two is drawn. */
 const inColumn = useMediaQuery("(min-width: 1024px)");
 const { copy, copied, text } = useClipboard({ copiedDuring: 1500 });
-const agentName = (r: ConversationSummary): string =>
-  r.agent?.name ?? r.agent?.serviceName ?? "Unknown agent";
 /** The fallback "Conversation · date": no declared title and nothing the conversation was about. */
 const isFallback = (r: ConversationSummary): boolean =>
   nameOf(r).origin === "derived" &&
@@ -109,7 +107,7 @@ const nameOf = (r: ConversationSummary) =>
             >{{ r.principalRef }}</RouterLink><span v-else class="italic"
             >No user</span
           >
-          · {{ agentName(r)
+          · {{ agentLabel(r.agent)
           }}<span class="lg:hidden"> · {{ plural(r.turnCount, "turn") }}</span
           ><template v-if="!inColumn && r.cost">
             ·

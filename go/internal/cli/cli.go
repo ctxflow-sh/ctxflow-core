@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -22,6 +22,8 @@ const (
 	flagJSON    = "json"
 	flagData    = "data"
 	flagTimeout = "timeout"
+	flagNoRetry = "no-retry"
+	flagAll     = "all"
 
 	// accessVar and apiURLVar are the variables of the client. The ingest key of the SDKs and the base URL of the server
 	// have their own and are never read here.
@@ -45,14 +47,15 @@ type Program struct {
 	Getenv         func(string) string
 }
 
-// Run runs args, the arguments of the program, as an API command (or help or completion) and returns the exit status:
-// 0 success, 1 API or network error, 2 usage error, 3 no credential or one the server does not accept.
+// Run runs args, the arguments of the program, as an API command (or help or completion) and returns the exit status
+// (see exitHelp).
 func Run(ctx context.Context, p Program, args []string) int {
-	p.Stderr = redact(p.Stderr, args, p.Getenv(accessVar))
+	// Every message of the error output is cleaned before the tokens are looked for in it.
+	p.Stderr = cleaning{redact(p.Stderr, args, p.Getenv(accessVar))}
 	basePath, endpoints, err := load(publicDocument, append([]string{cmdHelp, cmdCompletion}, p.Reserved...))
 	if err != nil {
-		p.printError("the API commands cannot be built: " + err.Error())
-		return exitFailed
+		err = &failure{status: exitFailed, message: "the API commands cannot be built: " + err.Error()}
+		return p.report(err, nil, wantsJSON(args))
 	}
 	root := p.root(basePath, endpoints)
 	root.SetArgs(args)
@@ -61,20 +64,50 @@ func Run(ctx context.Context, p Program, args []string) int {
 		_ = root.Help()
 		return exitUsage
 	}
+	// Looked for before the flags are parsed: those of a mistyped command would be reported instead of it.
+	if group, word, ok := mistyped(root, args); ok {
+		return p.report(unknownCommand(group, word), group, wantsJSON(args))
+	}
 	cmd, err := root.ExecuteContextC(ctx)
 	if err == nil {
 		return exitOK
 	}
-	p.printError(err.Error())
-	if f, ok := errors.AsType[*failure](err); ok {
-		return f.status
-	}
-	_, _ = fmt.Fprintf(p.Stderr, "Run \"%s --help\" for usage.\n", cmd.CommandPath())
-	return exitUsage
+	return p.report(err, cmd, wantsJSON(args))
 }
 
-func (p Program) printError(message string) {
-	_, _ = fmt.Fprintf(p.Stderr, "Error: %s\n", message)
+// report prints the error of a command and returns its exit status.
+func (p Program) report(err error, cmd *cobra.Command, asJSON bool) int {
+	_, _ = fmt.Fprintf(p.Stderr, "Error: %s\n", err)
+	status := exitUsage
+	if f, ok := errors.AsType[*failure](err); ok {
+		status = f.status
+	} else {
+		_, _ = fmt.Fprintf(p.Stderr, "Run \"%s --help\" for usage.\n", cmd.CommandPath())
+	}
+	if asJSON {
+		_, _ = fmt.Fprintf(p.Stderr, "%s\n", errorLine(err))
+	}
+	return status
+}
+
+// wantsJSON reads --json from the text of the command line: the flag parser stops at a wrong argument, which can be
+// before it. As for the parser, the last one counts.
+func wantsJSON(args []string) bool {
+	on := false
+	for _, a := range args {
+		name, value, valued := strings.Cut(a, "=")
+		switch {
+		case a == "--":
+			return on
+		case name != "--"+flagJSON:
+		case !valued:
+			on = true
+		default:
+			parsed, err := strconv.ParseBool(value)
+			on = err == nil && parsed
+		}
+	}
+	return on
 }
 
 // root builds the command tree: a command per group, one per endpoint under it, help and completion.
@@ -82,6 +115,7 @@ func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 	root := &cobra.Command{
 		Use: "ctxflow", SilenceErrors: true, SilenceUsage: true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
+		Args:              cobra.ArbitraryArgs,
 		RunE:              missingCommand,
 	}
 	root.SetIn(p.Stdin)
@@ -90,14 +124,17 @@ func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 	flags := root.PersistentFlags()
 	flags.String(flagToken, "", "access token (default: $"+accessVar+")")
 	flags.String(flagAPIURL, "", "URL of the server (default: $"+apiURLVar+", then "+defaultAPIURL+")")
-	flags.Duration(flagTimeout, defaultTimeout, "longest time a request may take, such as 30s or 5m; 0 is no limit")
-	flags.Bool(flagJSON, false, "print the answer as JSON (the only format today)")
+	flags.Duration(flagTimeout, defaultTimeout,
+		"longest time each try of a request may take, such as 30s or 5m; 0 is no limit; a try that runs out of it is not repeated")
+	flags.Bool(flagJSON, false, "print the answer as JSON")
+	flags.Bool(flagNoRetry, false,
+		"do not try a failed request again (a 502, 503 or 504 with an API error other than UNAVAILABLE never is)")
 
 	groups := map[string]*cobra.Command{}
 	for _, e := range endpoints {
 		group := groups[e.group]
 		if group == nil {
-			group = &cobra.Command{Use: e.group, Short: "Commands of " + e.tag, RunE: missingCommand}
+			group = &cobra.Command{Use: e.group, Short: "Commands of " + e.tag, Args: cobra.ArbitraryArgs, RunE: missingCommand}
 			groups[e.group] = group
 			root.AddCommand(group)
 		}
@@ -105,56 +142,19 @@ func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 	}
 	root.AddCommand(completionCommand(root))
 	root.SetHelpCommand(helpCommand(root))
+	// Added now and not when cobra runs, so that it is already a command when a mistyped one is looked for.
+	root.InitDefaultHelpCmd()
 
 	defaultHelp := root.HelpFunc()
 	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
 		if cmd != root {
 			defaultHelp(cmd, args)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "\n\"ctxflow %s\" lists the exit statuses.\n", cmdHelp)
 			return
 		}
 		_, _ = fmt.Fprint(cmd.OutOrStdout(), p.overview(endpoints))
 	})
 	return root
-}
-
-// overview is the help of the program: the other commands, then the API groups.
-func (p Program) overview(endpoints []endpoint) string {
-	var names []string
-	commands := map[string][]string{}
-	for _, e := range endpoints {
-		if commands[e.group] == nil {
-			names = append(names, e.group)
-		}
-		commands[e.group] = append(commands[e.group], e.name)
-	}
-	width := len(slices.MaxFunc(append(names, ""), func(a, b string) int { return cmp.Compare(len(a), len(b)) }))
-	var text strings.Builder
-	fmt.Fprintf(&text, "%s\n\nAPI commands: ctxflow <group> <command> [flags]\n\n", p.Usage)
-	for _, name := range names {
-		fmt.Fprintf(&text, "  %-*s  %s\n", width, name, strings.Join(commands[name], ", "))
-	}
-	fmt.Fprintf(&text, `
-  --token <token>    access token (default: $%s)
-  --api-url <url>    URL of the server (default: $%s, then %s)
-  --timeout <time>   longest time a request may take, such as 30s or 5m; 0 is no limit (default: %s)
-
-  completion <shell>  print a completion script (%s)
-
-  "ctxflow <group> --help" lists the commands of a group, "ctxflow <group> <command> --help" the flags of a command.
-`, accessVar, apiURLVar, defaultAPIURL, defaultTimeout, strings.Join(shells, ", "))
-	return text.String()
-}
-
-// missingCommand is what a command that only holds others does when it is called.
-func missingCommand(cmd *cobra.Command, args []string) error {
-	if len(args) > 0 {
-		return fmt.Errorf("unknown command for %q", cmd.CommandPath())
-	}
-	cmd.SetOut(cmd.ErrOrStderr())
-	if err := cmd.Help(); err != nil {
-		return err
-	}
-	return errors.New("a command is missing")
 }
 
 // noArguments refuses positional arguments without repeating them: one could be a misplaced token.
@@ -180,6 +180,10 @@ func (p Program) command(basePath string, e endpoint) *cobra.Command {
 			flag.NoOptDefVal = "true"
 		}
 	}
+	var all bool
+	if paged(e.queries()) {
+		cmd.Flags().BoolVar(&all, flagAll, false, "get every page and give them as one answer")
+	}
 	var data string
 	if e.body != nil {
 		cmd.Flags().StringVar(&data, flagData, "", "the whole body: JSON, @file, or - for the standard input; body flags override its fields")
@@ -197,13 +201,36 @@ func (p Program) command(basePath string, e endpoint) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return send(cmd.Context(), to, request, cmd.OutOrStdout())
+		asJSON, err := cmd.Flags().GetBool(flagJSON)
+		if err != nil {
+			return err
+		}
+		out := output{out: cmd.OutOrStdout(), notices: cmd.ErrOrStderr(), json: asJSON}
+		return out.run(cmd.Context(), to, request, all)
 	}
 	return cmd
 }
 
+// refuseEmpty fails for a flag given with no value: most likely a variable of a script that is not set, and another
+// token or server must not be used instead.
+func refuseEmpty(cmd *cobra.Command, names ...string) error {
+	for _, name := range names {
+		value, err := cmd.Flags().GetString(name)
+		if err != nil {
+			return err
+		}
+		if cmd.Flags().Changed(name) && strings.TrimSpace(value) == "" {
+			return errors.New("--" + name + " is empty")
+		}
+	}
+	return nil
+}
+
 // server reads where to send a request and with what token; an operation that needs none gets none.
 func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (server, error) {
+	if err := refuseEmpty(cmd, flagToken, flagAPIURL); err != nil {
+		return server{}, err
+	}
 	apiURL, err := cmd.Flags().GetString(flagAPIURL)
 	if err != nil {
 		return server{}, err
@@ -215,12 +242,19 @@ func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (s
 	if timeout < 0 {
 		return server{}, errors.New("--" + flagTimeout + " cannot be negative")
 	}
-	named := cmp.Or(apiURL, p.Getenv(apiURLVar))
-	base, err := parseBaseURL(cmp.Or(named, defaultAPIURL), basePath)
+	noRetry, err := cmd.Flags().GetBool(flagNoRetry)
 	if err != nil {
 		return server{}, err
 	}
-	to := server{base: base, isDefault: named == "", url: base + basePath, timeout: timeout, userAgent: "ctxflow-cli/" + p.Version}
+	named := cmp.Or(apiURL, p.Getenv(apiURLVar))
+	base, err := parseBaseURL(cmp.Or(named, defaultAPIURL))
+	if err != nil {
+		return server{}, err
+	}
+	to := server{
+		base: base, isDefault: named == "", url: base + basePath, timeout: timeout, userAgent: "ctxflow-cli/" + p.Version,
+		noRetry: noRetry, notices: p.Stderr, client: newClient(),
+	}
 	if !needsToken {
 		return to, nil
 	}
@@ -230,48 +264,12 @@ func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (s
 	}
 	to.token = strings.TrimSpace(cmp.Or(token, p.Getenv(accessVar)))
 	if to.token == "" {
-		return server{}, &failure{exitCredential, "this command needs a token: pass --" + flagToken + " or set " + accessVar}
+		return server{}, &failure{status: exitCredential, message: "this command needs a token: pass --" + flagToken + " or set " + accessVar}
 	}
 	if strings.ContainsFunc(to.token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return server{}, errors.New("the token has white space or a control character inside")
 	}
 	return to, nil
-}
-
-var shells = []string{"bash", "zsh", "fish", "powershell"}
-
-func completionCommand(root *cobra.Command) *cobra.Command {
-	return &cobra.Command{
-		Use: cmdCompletion + " <shell>", Short: "Print a completion script", ValidArgs: shells,
-		Args: cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			out := cmd.OutOrStdout()
-			switch args[0] {
-			case "bash":
-				return root.GenBashCompletionV2(out, true)
-			case "zsh":
-				return root.GenZshCompletion(out)
-			case "fish":
-				return root.GenFishCompletion(out, true)
-			default:
-				return root.GenPowerShellCompletionWithDesc(out)
-			}
-		},
-	}
-}
-
-// helpCommand is "help [group [command]]"; an unknown name is a usage error.
-func helpCommand(root *cobra.Command) *cobra.Command {
-	return &cobra.Command{
-		Use: cmdHelp + " [group] [command]", Short: "Help about a command",
-		RunE: func(_ *cobra.Command, args []string) error {
-			target, rest, err := root.Find(args)
-			if err != nil || len(rest) > 0 {
-				return errors.New("unknown help topic")
-			}
-			return target.Help()
-		},
-	}
 }
 
 // redacting hides secrets from what is written to the error output.
@@ -280,8 +278,8 @@ type redacting struct {
 	secrets *strings.Replacer
 }
 
-// tokenShape is the shape of the access tokens of the API: a key, or a signed or encrypted JSON web token.
-var tokenShape = regexp.MustCompile(`ctx[sp]_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]*){2,4}`)
+// tokenShape is the shape of the tokens and keys of the API: a key, or a signed or encrypted JSON web token.
+var tokenShape = regexp.MustCompile(`ctx[sp]?_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]*){2,4}`)
 
 // redact hides, in what is written to out, anything shaped like a token and the values given as a token: a message
 // must not print one, whether it comes from the flag parser or from a server.

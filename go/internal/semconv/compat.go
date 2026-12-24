@@ -9,8 +9,10 @@ import (
 
 // The compatibility table: the rows that map a public attribute of an external convention to a `ctxflow.*`
 // attribute. It runs in the projection, after the ledger. compat.json holds the rows of every dialect, in
-// precedence order, at the synced semconv (an enum is written as its `[key, value]` pairs in enumeration order). It is core
-// code: edit it here, with tables.go.
+// precedence order (agentcore goes first: the runtime wins over a framework backend), at the synced semconv (an enum
+// is written as its `[key, value]` pairs in enumeration order). It is core code: edit it here, with tables.go. A row
+// that gives `ctxflow.end_user.id` is only added, never removed: the sealed ledger keeps old traces under the key the
+// client sent, and the end-user search and erasure read that key from here.
 
 //go:embed compat.json
 var compatJSON []byte
@@ -24,8 +26,11 @@ type Condition struct {
 	Absent  bool    `json:"absent"`
 }
 
-// Transform is what a row does with the source value: copy, enum, to_int, json_text, json_int, strip_prefix, const
-// or join. Only the members of its kind are set.
+// Transform is what a row does with the source value: copy, enum, to_int, json_text, json_int, strip_prefix, const,
+// join or unquote. Only the members of its kind are set. unquote: a source string that holds a JSON-encoded scalar
+// (a string literal such as the five characters "LLM", a number or a bool) gives the scalar as text; any other value
+// is given unchanged, as copy does. A number comes out normalized the JavaScript way (1.0 gives "1", digits
+// past 2^53 lose precision); one that is not finite (1e400) is given unchanged.
 type Transform struct {
 	Kind      string `json:"kind"`
 	Value     string `json:"value"`

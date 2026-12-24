@@ -379,6 +379,7 @@ async function signOut(): Promise<void> {
                 data-testid="user-menu"
                 :is-active="
                   shell.activeId.value === 'account' ||
+                  shell.activeId.value === 'notifications' ||
                   activeSettings !== undefined
                 "
               >

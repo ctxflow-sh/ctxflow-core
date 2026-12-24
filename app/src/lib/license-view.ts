@@ -18,9 +18,6 @@ interface LicenseFeature {
   label: string;
 }
 
-/** What the app-wide license banner says. */
-export type LicenseBannerKind = "sub_end" | "grace" | "expired";
-
 /** Outcome of the email-link activation page. */
 export type ActivationState =
   | "loading"
