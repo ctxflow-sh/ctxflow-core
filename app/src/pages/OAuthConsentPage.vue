@@ -280,15 +280,11 @@ const PROBLEM_TEXT = {
           class="flex list-disc flex-col gap-1 pl-4.5 text-sm text-muted-foreground"
           data-testid="oauth-scope-list"
         >
-          <template v-if="asksApi">
-            <li>
-              Read, create, change and delete data in
-              {{ organization?.name }} with the API, as far as your role allows
-            </li>
-            <li>
-              This includes API keys, data exports and the erasure of end users
-            </li>
-          </template>
+          <li v-if="asksApi">
+            As far as your role allows: read, create, change and delete data in
+            {{ organization?.name }} with the API, including API keys, data
+            exports and the erasure of end users
+          </li>
           <li v-else>
             Read traces, metrics and data views of the projects you can see in
             {{ organization?.name }}
