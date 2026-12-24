@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
@@ -50,12 +49,11 @@ type Sources struct {
 type Service struct {
 	pool    *db.Pool
 	sources Sources
-	now     func() time.Time
 }
 
 // NewService returns a Service that works on pool.
 func NewService(pool *db.Pool, sources Sources) *Service {
-	return &Service{pool: pool, sources: sources, now: time.Now}
+	return &Service{pool: pool, sources: sources}
 }
 
 // Viewer is who reads and marks notifications.

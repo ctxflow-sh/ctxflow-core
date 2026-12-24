@@ -13,7 +13,7 @@ import (
 func (s *Service) trueConditions(ctx context.Context, v Viewer) ([]Notification, error) {
 	out := []Notification{}
 	if !v.EmailVerified {
-		out = append(out, emailNotification(v.UserID, v.Email, s.now()))
+		out = append(out, emailNotification(v.UserID, v.Email, time.Now()))
 	}
 	if v.InstanceAdmin {
 		found, err := s.instanceConditions(ctx)
@@ -52,7 +52,7 @@ func (s *Service) instanceConditions(ctx context.Context) ([]Notification, error
 	}); ok {
 		out = append(out, n)
 	}
-	if n, ok := rebuildNotification(instance.ProjectionTag, pending, capped, s.now()); ok {
+	if n, ok := rebuildNotification(instance.ProjectionTag, pending, capped, time.Now()); ok {
 		out = append(out, n)
 	}
 	return out, nil
