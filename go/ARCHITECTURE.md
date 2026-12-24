@@ -69,8 +69,8 @@ only library it adds to the binary is `oapi-codegen/runtime`.
 - **Linted like any code.** The linters accept a generated-code header only in sqlc and jet output, so `hubgen` rewrites it,
   rewords four lines of the client template (`lintFixes`), leaves out the `ClientWithResponses` template
   (`oapi-codegen.yaml`) and formats the result. `type-names.yaml` names the inline schemas of the answer.
-- **Transport.** No credential, no redirect, 30 seconds per call, at most 5 MB (a longer answer is an error), and no error
-  quotes the base URL. A failure is a `*hub.Error` with the status and the `Retry-After` of the answer.
+- **Transport.** No credential, no redirect, 30 seconds per call, at most 5 MB (a longer answer is an error). The message of an
+  error names the kind of failure (name lookup, connection, TLS, timeout, status), never the URL nor its host. A failure is a `*hub.Error` with the status and the `Retry-After` of the answer.
 - **List prices** (`internal/modelprices`, `Catalog`). The one caller. Each process holds the list in memory behind an
   atomic pointer, indexed by model, and keeps a copy of the download in `TMPDIR`. The hub validates nothing for us:
   `ParsePriceList` takes a list as a whole or not at all. `go run ./tools/pricelist -out <file>` downloads and checks the

@@ -6,10 +6,12 @@ package hub
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -37,15 +39,46 @@ type Error struct {
 	cause      error
 }
 
-// Error describes the failure without the URL of the hub.
+// Error names the kind of failure, never the URL of the hub nor its host: an error of the network quotes them, so its
+// text is not used.
 func (e *Error) Error() string {
 	switch {
 	case e.Status == 0:
-		return fmt.Sprintf("hub: no answer: %v", e.cause)
+		return "hub: no answer: " + networkFailure(e.cause)
 	case e.cause == nil:
 		return fmt.Sprintf("hub: status %d", e.Status)
+	case errors.Is(e.cause, errNotJSON) || errors.Is(e.cause, ErrResponseTooLarge):
+		return fmt.Sprintf("hub: status %d: %v", e.Status, e.cause)
 	}
-	return fmt.Sprintf("hub: status %d: %v", e.Status, e.cause)
+	return fmt.Sprintf("hub: status %d: %s", e.Status, networkFailure(e.cause))
+}
+
+// networkFailure is the kind of an error of the network.
+func networkFailure(err error) string {
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return "name lookup failed"
+	}
+	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+		return "timeout"
+	}
+	if tlsFailure(err) {
+		return "TLS failed"
+	}
+	return "connection failed"
+}
+
+func tlsFailure(err error) bool {
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return true
+	}
+	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
+		return true
+	}
+	// An alert of the handshake, sent or received, has no exported type.
+	if op, ok := errors.AsType[*net.OpError](err); ok && (op.Op == "remote error" || op.Op == "local error") {
+		return true
+	}
+	return errors.Is(err, http.ErrSchemeMismatch)
 }
 
 // Unwrap returns the cause, nil when the status alone is the failure.
