@@ -3626,6 +3626,7 @@ export const zNotificationsPageBody = z.object({
 
 export const zNotificationsPatchBody = z.object({
     archived: z.boolean().optional(),
+    deleted: z.literal(false).optional(),
     read: z.boolean().optional()
 });
 

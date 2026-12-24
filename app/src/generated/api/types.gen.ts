@@ -3424,6 +3424,7 @@ export type NotificationsPageBody = {
 
 export type NotificationsPatchBody = {
     archived?: boolean;
+    deleted?: false;
     read?: boolean;
 };
 

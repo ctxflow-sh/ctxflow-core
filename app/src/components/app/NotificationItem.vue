@@ -7,7 +7,9 @@ import NotificationResend from "@/components/app/NotificationResend.vue";
 import { Button } from "@/components/ui/button";
 import { formatAgo } from "@/lib/api-keys";
 import {
+  BLOCKING_REASON,
   SEVERITY_VIEW,
+  hiddenUntil,
   type NotificationItemData,
 } from "@/lib/notification-view";
 
@@ -28,7 +30,9 @@ const emit = defineEmits<{
 const severity = computed(() => SEVERITY_VIEW[props.item.severity]);
 const actions = computed(() => {
   const { read, archived, blocking } = props.item;
+  // `key` names the button, so the one that was clicked stays (and keeps the focus) when its action changes.
   const readToggle = {
+    key: "read",
     id: read ? "mark-unread" : "mark-read",
     label: read ? "Mark unread" : "Mark read",
     icon: read ? Mail : MailOpen,
@@ -38,12 +42,14 @@ const actions = computed(() => {
   return [
     readToggle,
     {
+      key: "archive",
       id: archived ? "unarchive" : "archive",
       label: archived ? "Unarchive" : "Archive",
       icon: archived ? ArchiveRestore : Archive,
       run: () => emit("archive", !archived),
     },
     {
+      key: "delete",
       id: "delete",
       label: "Delete",
       icon: Trash2,
@@ -55,7 +61,9 @@ const actions = computed(() => {
 
 <template>
   <li
-    class="flex items-start gap-2.5 border-b border-border px-3 py-2.5 last:border-b-0"
+    class="flex items-start gap-2.5 border-b border-border px-3 py-2.5 outline-none last:border-b-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    tabindex="-1"
+    :data-ref="item.ref"
     :data-testid="`notification-item-${item.kind}`"
     :data-unread="!item.read"
     :data-severity="item.severity"
@@ -88,9 +96,16 @@ const actions = computed(() => {
       >
         {{ item.body }}
       </p>
+      <p
+        v-if="item.archived && hiddenUntil(item)"
+        class="text-[13px] text-muted-foreground"
+        data-testid="notification-hidden-until"
+      >
+        {{ hiddenUntil(item) }}
+      </p>
       <div class="mt-1 flex flex-wrap items-center gap-1">
         <span
-          v-if="now !== null"
+          v-if="item.type === 'event' && now !== null"
           class="mr-1 font-mono text-xs text-muted-foreground"
           >{{ formatAgo(item.lastAt, now) }}</span
         >
@@ -110,9 +125,15 @@ const actions = computed(() => {
         </Button>
         <NotificationResend v-if="item.kind === 'email.unverified'" />
         <span class="flex-1" />
+        <span
+          v-if="item.blocking && BLOCKING_REASON[item.kind]"
+          class="text-xs text-muted-foreground"
+          data-testid="notification-blocking-reason"
+          >{{ BLOCKING_REASON[item.kind] }}</span
+        >
         <Button
           v-for="action in actions"
-          :key="action.id"
+          :key="action.key"
           size="icon"
           variant="ghost"
           class="size-7 text-muted-foreground"

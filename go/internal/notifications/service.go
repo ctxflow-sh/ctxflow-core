@@ -41,6 +41,8 @@ type Sources struct {
 	Usage   UsageReader
 	License LicenseReader
 	Rebuild RebuildReader
+	// ManualRebuild is true when the upgrade mode leaves the rebuild to the operator.
+	ManualRebuild bool
 	// IsAdmin says who is an instance administrator.
 	IsAdmin func(email string, verified bool) bool
 }

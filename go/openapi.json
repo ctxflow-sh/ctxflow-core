@@ -15854,6 +15854,10 @@
           "archived": {
             "type": "boolean"
           },
+          "deleted": {
+            "const": false,
+            "type": "boolean"
+          },
           "read": {
             "type": "boolean"
           }
@@ -35779,7 +35783,7 @@
     },
     "/notifications/{ref}": {
       "delete": {
-        "description": "Hides it from the signed-in user for good. Not for a blocking notification.",
+        "description": "Hides it from the signed-in user, until PATCH undoes it. Not for a blocking notification.",
         "operationId": "deleteNotification",
         "parameters": [
           {
@@ -35939,7 +35943,7 @@
         "x-status": "done"
       },
       "patch": {
-        "description": "Read or unread, archived or not, for the signed-in user only. A blocking notification cannot be archived.",
+        "description": "Read or unread, archived or not, or back after a delete (`deleted: false`), for the signed-in user only. A blocking notification cannot be archived.",
         "operationId": "updateNotification",
         "parameters": [
           {

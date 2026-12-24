@@ -291,8 +291,12 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	instance.Register(contract, instances)
 	license.Register(contract, licenses)
 	admins := auth.InstanceAdmins(cfg.InstanceAdmins)
+	upgradeMode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
 	notices := notifications.NewService(pool, notifications.Sources{
-		Usage: instances, License: licenses, Rebuild: instances,
+		Usage: instances, License: licenses, Rebuild: instances, ManualRebuild: upgradeMode == projection.UpgradeManual,
 		IsAdmin: func(email string, verified bool) bool { return auth.IsInstanceAdmin(admins, email, verified) },
 	})
 	notifications.Register(contract, notices)
@@ -315,7 +319,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter)
 	llmconnections.Register(contract, models)
 	purger := tenancy.purger
-	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, tenancy.evals, bg, activity)
+	ingester, err := registerIngest(ctx, logger, upgradeMode, contract, pool, runner, instances, meter, purger, tenancy.evals, bg, activity)
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +410,7 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 
 // registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
 // status and the retention and erasure operations (they need the projection). The hard cap comes from the effective limits (license or environment).
-func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, scorer ingest.Scorer, bg *background.Group, activity func()) (*ingest.Service, error) {
+func registerIngest(ctx context.Context, logger *slog.Logger, mode projection.UpgradeMode, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, scorer ingest.Scorer, bg *background.Group, activity func()) (*ingest.Service, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
 		_, err = limits.Parse(os.Getenv)
@@ -415,7 +419,7 @@ func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API,
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	projections := projection.NewService(pool, logger)
-	if err := registerProjection(ctx, logger, instances, runner, projections, bg); err != nil {
+	if err := registerProjection(ctx, logger, mode, instances, runner, projections, bg); err != nil {
 		return nil, err
 	}
 	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), scorer, ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook)
@@ -491,11 +495,7 @@ func drain(logger *slog.Logger, a *assembly, deadline time.Time) {
 // rebuild` does it). The process runs it once at start (Trigger.RunAtStart, skipped by CTXFLOW_JOBS=off). The status
 // request kicks it when chains are pending: that catches chains an older instance appended after the start run, while
 // old and new versions overlap in a rolling deploy.
-func registerProjection(ctx context.Context, logger *slog.Logger, instances *instance.Service, runner *jobs.Runner, projections *projection.Service, bg *background.Group) error {
-	mode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
-	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
-	}
+func registerProjection(ctx context.Context, logger *slog.Logger, mode projection.UpgradeMode, instances *instance.Service, runner *jobs.Runner, projections *projection.Service, bg *background.Group) error {
 	kicker := projection.NewKicker(ctx, bg, func(ctx context.Context) error {
 		_, err := runner.Run(ctx, projection.JobName)
 		return err
