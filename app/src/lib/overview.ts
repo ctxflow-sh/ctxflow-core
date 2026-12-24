@@ -9,8 +9,10 @@ import type {
   AnalyticsTokens as Tokens,
 } from "@/generated/api/types.gen";
 import type { ChartGap, DayValue } from "@/components/charts/types";
-import { formatMs } from "@/lib/format";
+import { formatMs, formatSeconds, MS_LIVE } from "@/lib/format";
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 /** A read of the page as the blocks that show it see it. */
@@ -146,9 +148,29 @@ export function formatCompact(n: number): string {
   return compact.format(n);
 }
 
-/** `340 ms`, `4.2 s`. */
+/** `340 ms`, `4.2 s`, `6 min 40 s`, `2 h 46 min`. */
 export function formatDuration(ms: number): string {
-  return formatMs(ms, { millis: "round" });
+  return ms < HOUR_MS ? formatMs(ms, MS_LIVE) : formatSeconds(ms / 1000);
+}
+
+/** A mark of a duration axis: its round values from a minute on without the zero seconds, `2 min`, `4 h`. */
+export function formatDurationTick(ms: number): string {
+  return ms < MINUTE_MS ? formatDuration(ms) : formatSeconds(ms / 1000);
+}
+
+/** Tops of a duration axis over a minute, ms: each and its half are whole minutes or hours. */
+const LONG_TOPS = [2, 4, 6, 10, 20, 30, 60, 120, 240, 360, 600, 1200, 1440].map(
+  (minutes) => minutes * MINUTE_MS,
+);
+
+/** {@link axisMax} for durations: over a minute the marks are round in time, over a day in even days. */
+export function durationAxisMax(values: readonly DayValue[]): number {
+  const top = Math.max(0, ...values.filter((v) => typeof v === "number"));
+  if (top <= MINUTE_MS) return axisMax(values);
+  return (
+    LONG_TOPS.find((t) => t >= top) ??
+    Math.ceil(top / (2 * DAY_MS)) * 2 * DAY_MS
+  );
 }
 
 /** Tokens in both directions; null when neither is measured. One that is adds nothing for the other. */

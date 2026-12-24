@@ -118,16 +118,20 @@ const staleView = computed(() => {
   const days = props.healthDays;
   const labels = dayLabels(days);
   const trend = freshness.value?.value;
+  // The trend lists every day: one without a known item has turns that are not measured, or none. Only the
+  // turns of the range can say none; until they are here, or when they failed, it is not measured.
+  const turnDays = props.turns.data?.days;
   const turned = new Set(
-    props.health.data?.turnsByDay.filter((d) => d.turns > 0).map((d) => d.day),
+    turnDays?.filter((d) => d.turns > 0).map((d) => d.day),
   );
-  // The trend lists every day: one without a known item has turns that are not measured, or nothing.
   const values = byDay(
     days,
     trend?.byDay ?? [],
     (d) => (d.known > 0 ? (d.stale / d.known) * 100 : null),
     null,
-  ).map((v, i) => (v === null && !turned.has(days[i] ?? "") ? undefined : v));
+  ).map((v, i) =>
+    v === null && turnDays && !turned.has(days[i] ?? "") ? undefined : v,
+  );
   const ratio = formatRatio(trend?.turns.ratio ?? null) ?? "—";
   return {
     labels,

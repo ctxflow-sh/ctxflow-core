@@ -19,12 +19,13 @@ import {
   type LatencyMetric,
 } from "@/lib/latency-lines";
 import {
-  axisMax,
+  durationAxisMax,
   byDay,
   dayLabels,
   daysOf,
   formatCount,
   formatDuration,
+  formatDurationTick,
   unmeasuredGap,
   type BlockRead,
 } from "@/lib/overview";
@@ -97,7 +98,9 @@ const band = computed(() => {
     ? { lower: lower.values, upper: upper.values, color: "var(--series-1)" }
     : undefined;
 });
-const max = computed(() => axisMax(series.value.flatMap((s) => s.values)));
+const max = computed(() =>
+  durationAxisMax(series.value.flatMap((s) => s.values)),
+);
 
 const gap = computed(() =>
   props.metric === "model-call" && props.calls.data
@@ -191,6 +194,7 @@ const waiting = computed(
       :height="height"
       :max="max"
       :format="formatDuration"
+      :axis-format="formatDurationTick"
       :gap="gap"
       :series="series"
       :band="band"

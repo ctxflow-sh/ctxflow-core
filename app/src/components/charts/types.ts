@@ -1,4 +1,7 @@
-/** The value of a day: null when it is not measured, undefined when the API lists no such day. */
+/**
+ * The value of a day: null when it is not measured; undefined for a rate or a duration on a day with no turns
+ * or calls (a count reads 0 there).
+ */
 export type DayValue = number | null | undefined;
 
 /** A line of a chart: one value per point. */
