@@ -30,7 +30,8 @@ type page struct {
 	list, cursor string
 }
 
-// findPage looks for the closest object with a forward cursor and a list next to it.
+// findPage looks for the closest object with a forward cursor and a list next to it. A cursor that leads to a next page
+// with no list that can be told stops the search: its page has an empty list name.
 func findPage(answer any) (page, bool) {
 	type node struct {
 		path  []string
@@ -44,7 +45,7 @@ func findPage(answer any) (page, bool) {
 		n := queue[0]
 		for _, m := range n.value {
 			if slices.Contains(forwardCursors, m.key) {
-				if list, found := listField(n.value); found {
+				if list, found := listField(n.value); found || m.value != nil {
 					return page{path: n.path, list: list, cursor: m.key}, true
 				}
 			}
@@ -56,14 +57,18 @@ func findPage(answer any) (page, bool) {
 	return page{}, false
 }
 
-// listField is the list of a page: its items, or else its only array.
+// listField is the list of a page: its items, or else its only array. Items that are not an array are no list.
 func listField(o object) (string, bool) {
 	var arrays []string
 	for _, m := range o {
-		if _, ok := m.value.([]any); ok {
-			if m.key == fieldItems {
-				return m.key, true
+		_, isArray := m.value.([]any)
+		if m.key == fieldItems {
+			if !isArray {
+				return "", false
 			}
+			return m.key, true
+		}
+		if isArray {
 			arrays = append(arrays, m.key)
 		}
 	}
@@ -113,6 +118,10 @@ func allPages(ctx context.Context, to server, c call, answer any) (bool, error) 
 	param, cursor, more := p.next(answer)
 	if !more {
 		return false, nil
+	}
+	if p.list == "" {
+		return false, &failure{status: exitFailed, message: "there are more pages, but the answer of " + to.base +
+			" does not say which of its lists they continue"}
 	}
 	items := p.items(answer)
 	c.query = maps.Clone(c.query)

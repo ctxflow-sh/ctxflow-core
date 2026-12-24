@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -55,7 +55,7 @@ func Run(ctx context.Context, p Program, args []string) int {
 	basePath, endpoints, err := load(publicDocument, append([]string{cmdHelp, cmdCompletion}, p.Reserved...))
 	if err != nil {
 		err = &failure{status: exitFailed, message: "the API commands cannot be built: " + err.Error()}
-		return p.report(err, nil, wantsJSON(nil, args))
+		return p.report(err, nil, wantsJSON(args))
 	}
 	root := p.root(basePath, endpoints)
 	root.SetArgs(args)
@@ -66,13 +66,13 @@ func Run(ctx context.Context, p Program, args []string) int {
 	}
 	// Looked for before the flags are parsed: those of a mistyped command would be reported instead of it.
 	if group, word, ok := mistyped(root, args); ok {
-		return p.report(unknownCommand(group, word), group, wantsJSON(nil, args))
+		return p.report(unknownCommand(group, word), group, wantsJSON(args))
 	}
 	cmd, err := root.ExecuteContextC(ctx)
 	if err == nil {
 		return exitOK
 	}
-	return p.report(err, cmd, wantsJSON(cmd, args))
+	return p.report(err, cmd, wantsJSON(args))
 }
 
 // report prints the error of a command and returns its exit status.
@@ -90,13 +90,24 @@ func (p Program) report(err error, cmd *cobra.Command, asJSON bool) int {
 	return status
 }
 
-// wantsJSON reads --json. A command line that cannot be parsed may not have got to it, so its text is looked at too.
-func wantsJSON(cmd *cobra.Command, args []string) bool {
-	if cmd != nil && cmd.Flags().Changed(flagJSON) {
-		on, err := cmd.Flags().GetBool(flagJSON)
-		return err == nil && on
+// wantsJSON reads --json from the text of the command line: the flag parser stops at a wrong argument, which can be
+// before it. As for the parser, the last one counts.
+func wantsJSON(args []string) bool {
+	on := false
+	for _, a := range args {
+		name, value, valued := strings.Cut(a, "=")
+		switch {
+		case a == "--":
+			return on
+		case name != "--"+flagJSON:
+		case !valued:
+			on = true
+		default:
+			parsed, err := strconv.ParseBool(value)
+			on = err == nil && parsed
+		}
 	}
-	return slices.ContainsFunc(args, func(a string) bool { return a == "--"+flagJSON || a == "--"+flagJSON+"=true" })
+	return on
 }
 
 // root builds the command tree: a command per group, one per endpoint under it, help and completion.

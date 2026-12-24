@@ -23,12 +23,13 @@ type rendering struct {
 	text string
 	// omitted are the fields of the items that the table leaves out.
 	omitted []string
-	// emptyList is set for a list with no item, which prints nothing.
+	// emptyList is set for a list with no item; the text then has only the other fields of its answer.
 	emptyList bool
 }
 
-// render writes a list as a table, under the other fields of its answer, and anything else as lines of fields.
-func render(answer any) rendering {
+// render writes a list as a table, under the other fields of its answer, and anything else as lines of fields. paged is
+// set for an operation that takes pages: no other answer is read as a page.
+func render(answer any, paged bool) rendering {
 	if items, ok := answer.([]any); ok {
 		return table(items)
 	}
@@ -36,25 +37,27 @@ func render(answer any) rendering {
 	if !ok {
 		return rendering{text: joinLines(lines(answer))}
 	}
-	p, ok := listOf(root)
+	p, ok := listOf(root, paged)
 	if !ok {
 		return rendering{text: joinLines(lines(root))}
 	}
 	out := table(p.items(root))
-	if out.emptyList {
-		return out
+	// The other fields are kept even with no item: they can say why the list is empty.
+	above := joinLines(lines(without(root, p)))
+	if above != "" && out.text != "" {
+		above += "\n"
 	}
-	if above := joinLines(lines(without(root, p.path, p.list))); above != "" {
-		out.text = above + "\n" + out.text
-	}
+	out.text = above + out.text
 	return out
 }
 
 // listOf is the list an answer is about: the one of a page, its items, or the only array of a flat answer. An answer
 // with other objects is a record that holds a list, and is shown whole.
-func listOf(root object) (page, bool) {
-	if p, ok := findPage(root); ok {
-		return p, true
+func listOf(root object, paged bool) (page, bool) {
+	if paged {
+		if p, ok := findPage(root); ok && p.list != "" {
+			return p, true
+		}
 	}
 	name, ok := listField(root)
 	if !ok {
@@ -65,20 +68,20 @@ func listOf(root object) (page, bool) {
 		return p, true
 	}
 	nested := slices.ContainsFunc(root, func(m member) bool { _, is := m.value.(object); return is })
-	// An empty array beside other fields would hide them all.
-	return p, !nested && allObjects(p.items(root)) && (len(p.items(root)) > 0 || len(root) == 1)
+	return p, !nested && allObjects(p.items(root))
 }
 
-// without is a copy of o with no list at path and no cursors beside it; an object left empty goes too.
-func without(o object, path []string, list string) object {
+// without is a copy of o with no list of p and, for a page, no cursors beside it; an object left empty goes too.
+func without(o object, p page) object {
 	out := object{}
 	for _, m := range o {
-		if len(path) == 0 {
-			if m.key == list || slices.Contains(forwardCursors, m.key) || slices.Contains(backwardCursors, m.key) {
+		if len(p.path) == 0 {
+			cursor := slices.Contains(forwardCursors, m.key) || slices.Contains(backwardCursors, m.key)
+			if m.key == p.list || (p.cursor != "" && cursor) {
 				continue
 			}
-		} else if child, ok := m.value.(object); ok && m.key == path[0] {
-			rest := without(child, path[1:], list)
+		} else if child, ok := m.value.(object); ok && m.key == p.path[0] {
+			rest := without(child, page{path: p.path[1:], list: p.list, cursor: p.cursor})
 			if len(rest) == 0 {
 				continue
 			}
@@ -166,7 +169,7 @@ func fieldsOf(items []any) (fields []string, nested map[string]bool) {
 // cell is a value on one line, cut when it is long. An identifier is never cut: it is what the next command takes.
 func cell(column string, value any) string {
 	text := oneLine(scalar(value))
-	identifier := column == "id" || strings.HasSuffix(column, "Id") || strings.HasSuffix(column, "Ref")
+	identifier := column == "id" || column == "ref" || strings.HasSuffix(column, "Id") || strings.HasSuffix(column, "Ref")
 	if identifier || utf8.RuneCountInString(text) <= maxCell {
 		return text
 	}

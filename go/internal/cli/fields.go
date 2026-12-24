@@ -274,11 +274,11 @@ func parseJSON(k kind, value string) (json.RawMessage, error) {
 
 // input is the value of one flag (a pflag.Value): it checks what it is given and keeps what the request will carry.
 type input struct {
-	field field
-	given bool
-	texts []string        // path and query values
-	raw   json.RawMessage // body value
-	typed string          // what was typed for a write-only field
+	field   field
+	given   bool
+	texts   []string        // path and query values
+	raw     json.RawMessage // body value
+	exposed bool            // a write-only field got a value on the command line
 }
 
 // String is empty so that the help shows no default.
@@ -292,11 +292,12 @@ func (in *input) Type() string {
 	return string(in.field.kind)
 }
 
-// Set takes a value of the flag. It accepts any value for a write-only field: the flag parser repeats a refused one.
+// Set takes a value of the flag. It refuses none for a write-only field: the flag parser repeats a refused value.
 func (in *input) Set(value string) error {
 	in.given = true
 	if in.field.writeOnly {
-		in.typed = value
+		// One value on the command line is enough: a later "-" does not take it out of the shell history.
+		in.exposed = in.exposed || value != fromStdin
 		return nil
 	}
 	return in.set(value)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -61,10 +62,8 @@ func (o output) writeJSON(body []byte) error {
 
 // text prints the answer for a person, and says when there is more of it.
 func (o output) text(c call, answer any, all bool) error {
-	r := render(answer)
-	if r.emptyList {
-		o.notice("No results.")
-	} else if err := o.print(r); err != nil {
+	r := render(answer, len(c.pages) > 0)
+	if err := o.print(r); err != nil {
 		return err
 	}
 	if !all {
@@ -73,10 +72,13 @@ func (o output) text(c call, answer any, all bool) error {
 	return nil
 }
 
-// print writes a rendering and says what it leaves out.
+// print writes a rendering and says what it leaves out, or that its list is empty.
 func (o output) print(r rendering) error {
 	if err := o.write([]byte(r.text)); err != nil {
 		return err
+	}
+	if r.emptyList {
+		o.notice("No results.")
 	}
 	if len(r.omitted) > 0 {
 		o.notice("Not shown: " + strings.Join(r.omitted, ", ") + ". Use --" + flagJSON + " to see every field.")
@@ -91,8 +93,19 @@ func (o output) more(c call, answer any) {
 		return
 	}
 	if param, next, found := p.next(answer); found && c.pages[param] {
-		o.notice(fmt.Sprintf("There is more: --%s gets every page, --%s %s the next one.", flagAll, param, next))
+		o.notice(fmt.Sprintf("There is more: --%s gets every page, --%s %s the next one.", flagAll, param, shellWord(next)))
 	}
+}
+
+// plainWord is a word that a POSIX shell takes as it is.
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_.=-]+$`)
+
+// shellWord is value as it is typed in a POSIX shell: the server chooses it, and it is meant to be copied.
+func shellWord(value string) string {
+	if plainWord.MatchString(value) {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
 func (o output) notice(message string) { _, _ = fmt.Fprintln(o.notices, message) }

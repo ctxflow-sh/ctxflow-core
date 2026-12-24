@@ -98,7 +98,7 @@ func readSecrets(inputs []*input, data *string, stdin io.Reader) error {
 			continue
 		}
 		flag := "--" + in.field.flag
-		if in.typed != fromStdin {
+		if in.exposed {
 			return fmt.Errorf("%s takes only %s: the value is read from the standard input, so that it does not stay in the shell history",
 				flag, fromStdin)
 		}
