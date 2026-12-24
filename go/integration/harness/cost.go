@@ -1,9 +1,6 @@
 package harness
 
-import (
-	"slices"
-	"testing"
-)
+import "testing"
 
 // TurnCost is the cost object of a turn or of a conversation. Amount is null when no call has a cost.
 type TurnCost struct {
@@ -100,11 +97,9 @@ func ReadCostTurn(t testing.TB, s *Server, cred Credential, tenant Tenant, trace
 	return turn
 }
 
-// AssertCost compares a cost object without its lines; the order of the reasons is not compared.
+// AssertCost compares a cost object without its lines, the reasons in their order.
 func AssertCost(t testing.TB, got, want TurnCost) {
 	t.Helper()
-	got.Reasons = slices.Clone(got.Reasons)
-	slices.Sort(got.Reasons)
 	Equal(t, "cost", got, want)
 }
 
