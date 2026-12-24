@@ -10,7 +10,7 @@ import (
 
 func TestConversationCost(t *testing.T) {
 	t.Parallel()
-	s := harness.StartServer(t)
+	s := startCostServer(t)
 	c := &costSuite{s: s, w: harness.SeedWorld(t, s)}
 	t.Run("the cost of a conversation adds its turns, the same in every read", c.conversationTotal)
 }
