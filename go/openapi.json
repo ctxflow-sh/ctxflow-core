@@ -34569,6 +34569,23 @@
             },
             "description": "403"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -34585,6 +34602,23 @@
               }
             },
             "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Notifications of the signed-in user",
@@ -34594,8 +34628,10 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
+          "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session-tenant",
@@ -34651,6 +34687,23 @@
             },
             "description": "403"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -34667,6 +34720,23 @@
               }
             },
             "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Mark every notification read",
@@ -34676,8 +34746,10 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
+          "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
-          "UNAUTHORIZED"
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session-tenant",
         "x-status": "done"
@@ -34732,6 +34804,23 @@
             },
             "description": "403"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -34748,6 +34837,23 @@
               }
             },
             "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Unread counts and the banner",
@@ -34757,8 +34863,10 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
+          "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
-          "UNAUTHORIZED"
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session-tenant",
         "x-status": "done"
@@ -34861,6 +34969,9 @@
                       "$ref": "#/components/schemas/ConflictError"
                     },
                     {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/UndefinedError"
                     }
                   ]
@@ -34885,6 +34996,23 @@
               }
             },
             "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Delete a notification",
@@ -34896,8 +35024,10 @@
           "CONFLICT",
           "FORBIDDEN",
           "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session-tenant",
@@ -35016,6 +35146,9 @@
                       "$ref": "#/components/schemas/ConflictError"
                     },
                     {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/UndefinedError"
                     }
                   ]
@@ -35040,6 +35173,23 @@
               }
             },
             "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Mark a notification",
@@ -35051,8 +35201,10 @@
           "CONFLICT",
           "FORBIDDEN",
           "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session-tenant",

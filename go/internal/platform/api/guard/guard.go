@@ -133,31 +133,6 @@ func OptionalTenant() Guard[SessionTenant] {
 	}
 }
 
-// BrowserTenant is OptionalTenant for an operation of the web app alone: a service key or a personal token is told
-// that the operation does not accept it (403), and not that it has no session. A key over its rate limit still
-// gets 429.
-func BrowserTenant() Guard[SessionTenant] {
-	g := OptionalTenant()
-	g.errs = []apierr.Code{apierr.Unauthorized, apierr.Forbidden, apierr.RateLimited}
-	session := g.check
-	g.check = func(a Authenticator, c Call) (SessionTenant, error) {
-		tenant, err := session(a, c)
-		if err == nil || c.Request.Header.Get("Authorization") == "" {
-			return tenant, err
-		}
-		caller, callerErr := a.Caller(c.Request, Permissions{})
-		if caller.Credential == CredentialKey {
-			return SessionTenant{}, apierr.NewForbidden("This endpoint does not accept API keys")
-		}
-		var refused *apierr.Error
-		if errors.As(callerErr, &refused) && refused.Code == apierr.RateLimited {
-			return SessionTenant{}, callerErr
-		}
-		return SessionTenant{}, err
-	}
-	return g
-}
-
 // Can is Permission for the one action of one resource.
 func Can(resource, action string) Guard[Tenant] {
 	return Permission(Permissions{resource: {action}})
