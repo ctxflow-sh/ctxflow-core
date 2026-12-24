@@ -188,6 +188,8 @@ func serverEnv(c *serverConfig, port int) []string {
 		"CTXFLOW_SPA_DIR":        spaDir,
 		// The test database is migrated by the harness: the server must not (the binary migrates at start by default).
 		"CTXFLOW_UPGRADE_MODE": "manual",
+		// A test server calls no real hub.
+		"CTXFLOW_PRICE_LIST_REFRESH_DAYS": "0",
 	}
 	maps.Copy(env, c.env)
 	for k := range c.unset {

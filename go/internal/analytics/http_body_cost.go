@@ -20,7 +20,7 @@ type TurnPage struct {
 }
 
 // Cost is what the LLM calls of a turn cost. It is an estimate from the tokens of each call and the prices of the
-// project; amounts are decimal strings.
+// project, else the list prices; amounts are decimal strings.
 type Cost struct {
 	Status string `json:"status" enum:"available,partial,unavailable" doc:"available: every call has a cost. partial: some have. unavailable: none has."`
 	// Amount is null when unavailable.
@@ -28,7 +28,7 @@ type Cost struct {
 	Currency    string   `json:"currency" enum:"USD"`
 	PricedCalls int      `json:"pricedCalls"`
 	TotalCalls  int      `json:"totalCalls"`
-	Reasons     []string `json:"reasons" enum:"no_tokens,no_model,no_price,inconsistent_tokens,several_models" doc:"Why calls have no cost, each reason once; empty when available."`
+	Reasons     []string `json:"reasons" enum:"no_tokens,no_model,no_price,price_list_unavailable,inconsistent_tokens,several_models" doc:"Why calls have no cost, each reason once; empty when available."`
 }
 
 // CostDetail is a Cost with its calculation.
@@ -47,20 +47,17 @@ type CostLine struct {
 	TokensCacheRead  int64                   `json:"tokensCacheRead"`
 	TokensCacheWrite int64                   `json:"tokensCacheWrite"`
 	Amount           *string                 `json:"amount" nullable:"true"`
-	Reason           *string                 `json:"reason" nullable:"true" enum:"no_tokens,no_model,no_price,inconsistent_tokens,several_models"`
+	Reason           *string                 `json:"reason" nullable:"true" enum:"no_tokens,no_model,no_price,price_list_unavailable,inconsistent_tokens,several_models"`
 	Price            api.Nullable[CostPrice] `json:"price"`
 }
 
 // CostPrice is the price applied to the calls of a line, in USD per 1M tokens.
 type CostPrice struct {
-	Source        string  `json:"source" enum:"project_price"`
-	ID            *string `json:"id" nullable:"true"`
-	Provider      *string `json:"provider" nullable:"true" doc:"The provider the price belongs to; null for a price of any provider."`
-	ValidFrom     *string `json:"validFrom" nullable:"true" format:"date-time"`
-	InputUSD      string  `json:"inputUsd"`
-	OutputUSD     string  `json:"outputUsd"`
-	CacheReadUSD  *string `json:"cacheReadUsd" nullable:"true" doc:"Null when those tokens cost as input."`
-	CacheWriteUSD *string `json:"cacheWriteUsd" nullable:"true" doc:"Null when those tokens cost as input."`
+	Source    string  `json:"source" enum:"project_price,list_price"`
+	ID        *string `json:"id" nullable:"true"`
+	Provider  *string `json:"provider" nullable:"true" doc:"The provider the price belongs to; null for a price of any provider."`
+	ValidFrom *string `json:"validFrom" nullable:"true" format:"date-time"`
+	modelprices.RateFields
 	// AboveInputTokens and CheckedAt are null for a price of the project.
 	AboveInputTokens *int64  `json:"aboveInputTokens" nullable:"true" doc:"The long-context tier that applied; null for none."`
 	CheckedAt        *string `json:"checkedAt" nullable:"true" format:"date-time" doc:"Date of the price list; null for a price of the project."`
@@ -102,11 +99,10 @@ func costLineBody(l modelprices.Line) CostLine {
 		Amount: amountText(l.Amount), Reason: textOrNull(string(l.Reason)),
 	}
 	if p := l.Price; p != nil {
-		id := p.ID
 		out.Price = api.Some(CostPrice{
-			Source: string(p.Source), ID: &id, Provider: textOrNull(p.Provider), ValidFrom: wire.ISOPtr(p.ValidFrom),
-			InputUSD: p.Rates.Input.String(), OutputUSD: p.Rates.Output.String(),
-			CacheReadUSD: rateText(p.Rates.CacheRead), CacheWriteUSD: rateText(p.Rates.CacheWrite),
+			Source: string(p.Source), ID: textOrNull(p.ID), Provider: textOrNull(p.Provider), ValidFrom: wire.ISOPtr(p.ValidFrom),
+			RateFields:       modelprices.RateFieldsOf(p.Rates),
+			AboveInputTokens: p.AboveInputTokens, CheckedAt: wire.ISOPtr(p.CheckedAt),
 		})
 	}
 	return out
@@ -117,14 +113,6 @@ func amountText(a *modelprices.Amount) *string {
 		return nil
 	}
 	text := a.String()
-	return &text
-}
-
-func rateText(r *modelprices.Rate) *string {
-	if r == nil {
-		return nil
-	}
-	text := r.String()
 	return &text
 }
 

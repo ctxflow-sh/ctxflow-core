@@ -23,11 +23,12 @@ type Entitler interface {
 type Service struct {
 	pool *db.Pool
 	ent  Entitler
+	list *Catalog
 }
 
-// NewService returns a Service that works on pool.
-func NewService(pool *db.Pool, ent Entitler) *Service {
-	return &Service{pool: pool, ent: ent}
+// NewService returns a Service that works on pool; list is the list prices of the server, nil for none.
+func NewService(pool *db.Pool, ent Entitler, list *Catalog) *Service {
+	return &Service{pool: pool, ent: ent, list: list}
 }
 
 // StoredPrice is a price the project set, with its dates.
@@ -37,15 +38,18 @@ type StoredPrice struct {
 }
 
 // Books reads the price book of a project for a reader of costs.
-type Books struct{}
+type Books struct {
+	// List is the list prices of the server; nil for none.
+	List *Catalog
+}
 
 // Book is the price book of a project, read in the transaction of the caller, which must be in that project.
-func (Books) Book(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (Book, error) {
+func (b Books) Book(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (Book, error) {
 	rows, err := list(ctx, tx, tenantID, projectID)
 	if err != nil {
 		return Book{}, err
 	}
-	return NewBook(slicesx.Map(rows, func(p StoredPrice) Price { return p.Price })), nil
+	return NewBook(slicesx.Map(rows, func(p StoredPrice) Price { return p.Price }), b.List.Current()), nil
 }
 
 // List returns the prices of a project, by model, provider and start date.
@@ -55,6 +59,16 @@ func (s *Service) List(ctx context.Context, c tenant.Context, projectID string) 
 		return err
 	})
 	return out, err
+}
+
+// ListPrices returns the list prices whose model or provider holds query, whatever its case: at most limit of them.
+// The project must be one of the caller.
+func (s *Service) ListPrices(ctx context.Context, c tenant.Context, projectID, query string, limit int) (out ListPage, err error) {
+	err = projectscope.Run(ctx, s.pool, c, projectID, true, func(context.Context, db.TenantTx) error { return nil })
+	if err != nil {
+		return ListPage{}, err
+	}
+	return s.list.Search(query, limit), nil
 }
 
 // Create adds a price to a project.

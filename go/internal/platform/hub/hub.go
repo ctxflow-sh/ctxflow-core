@@ -21,8 +21,8 @@ import (
 const (
 	// callTimeout is the longest a call may take, the read of the answer included.
 	callTimeout = 30 * time.Second
-	// maxResponseBytes is the longest answer accepted; a longer one is an error, never a cut body.
-	maxResponseBytes = 5 << 20
+	// MaxResponseBytes is the longest answer accepted; a longer one is an error, never a cut body.
+	MaxResponseBytes = 5 << 20
 )
 
 // ErrResponseTooLarge is the cause of the failure for an answer longer than 5 MB.
@@ -103,11 +103,11 @@ func (t *transport) Do(req *http.Request) (*http.Response, error) {
 		return nil, &Error{cause: err}
 	}
 	defer func() { _ = res.Body.Close() }() // the answer is read; nothing to report on close
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes+1))
+	body, err := io.ReadAll(io.LimitReader(res.Body, MaxResponseBytes+1))
 	if err != nil {
 		return nil, failure(res, fmt.Errorf("read the answer: %w", err))
 	}
-	if len(body) > maxResponseBytes {
+	if len(body) > MaxResponseBytes {
 		return nil, failure(res, ErrResponseTooLarge)
 	}
 	res.Body = io.NopCloser(bytes.NewReader(body))

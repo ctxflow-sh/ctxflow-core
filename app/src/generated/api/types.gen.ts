@@ -449,7 +449,7 @@ export type AnalyticsCost = {
     amount: string | null;
     currency: 'USD';
     pricedCalls: number;
-    reasons: Array<'no_tokens' | 'no_model' | 'no_price' | 'inconsistent_tokens' | 'several_models'>;
+    reasons: Array<'no_tokens' | 'no_model' | 'no_price' | 'price_list_unavailable' | 'inconsistent_tokens' | 'several_models'>;
     status: 'available' | 'partial' | 'unavailable';
     totalCalls: number;
 };
@@ -459,7 +459,7 @@ export type AnalyticsCostDetail = {
     currency: 'USD';
     lines: Array<AnalyticsCostLine>;
     pricedCalls: number;
-    reasons: Array<'no_tokens' | 'no_model' | 'no_price' | 'inconsistent_tokens' | 'several_models'>;
+    reasons: Array<'no_tokens' | 'no_model' | 'no_price' | 'price_list_unavailable' | 'inconsistent_tokens' | 'several_models'>;
     status: 'available' | 'partial' | 'unavailable';
     totalCalls: number;
 };
@@ -470,7 +470,7 @@ export type AnalyticsCostLine = {
     model: string | null;
     price: AnalyticsCostPrice | null;
     provider: string | null;
-    reason: 'no_tokens' | 'no_model' | 'no_price' | 'inconsistent_tokens' | 'several_models' | null;
+    reason: 'no_tokens' | 'no_model' | 'no_price' | 'price_list_unavailable' | 'inconsistent_tokens' | 'several_models' | null;
     tokensCacheRead: number;
     tokensCacheWrite: number;
     tokensIn: number;
@@ -486,7 +486,7 @@ export type AnalyticsCostPrice = {
     inputUsd: string;
     outputUsd: string;
     provider: string | null;
-    source: 'project_price';
+    source: 'project_price' | 'list_price';
     validFrom: string | null;
 };
 
@@ -3267,6 +3267,25 @@ export type LlmconnectionsTestBody = {
     ok: boolean;
 };
 
+export type ModelpricesListModelPriceBody = {
+    cacheReadUsd: string | null;
+    cacheWriteUsd: string | null;
+    inputUsd: string;
+    model: string;
+    outputUsd: string;
+    provider: string;
+    tiers: Array<ModelpricesListPriceTierBody>;
+    validFrom: string | null;
+};
+
+export type ModelpricesListPriceTierBody = {
+    aboveInputTokens: number;
+    cacheReadUsd: string | null;
+    cacheWriteUsd: string | null;
+    inputUsd: string;
+    outputUsd: string;
+};
+
 export type ModelpricesModelPriceBody = {
     cacheReadUsd: string | null;
     cacheWriteUsd: string | null;
@@ -3288,6 +3307,14 @@ export type ModelpricesModelPriceInputBody = {
     outputUsd: string;
     provider?: string | null;
     validFrom?: string | null;
+};
+
+export type ModelpricesModelPriceListBody = {
+    checkedAt: string | null;
+    items: Array<ModelpricesListModelPriceBody>;
+    stale: boolean;
+    status: 'available' | 'unavailable';
+    total: number;
 };
 
 export type NextOutputBody = {
@@ -8875,6 +8902,36 @@ export type TestLlmConnectionResponses = {
 };
 
 export type TestLlmConnectionResponse = TestLlmConnectionResponses[keyof TestLlmConnectionResponses];
+
+export type ListModelPriceListData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        q?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/model-price-list';
+};
+
+export type ListModelPriceListErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListModelPriceListError = ListModelPriceListErrors[keyof ListModelPriceListErrors];
+
+export type ListModelPriceListResponses = {
+    200: ModelpricesModelPriceListBody;
+};
+
+export type ListModelPriceListResponse = ListModelPriceListResponses[keyof ListModelPriceListResponses];
 
 export type ListModelPricesData = {
     body?: never;

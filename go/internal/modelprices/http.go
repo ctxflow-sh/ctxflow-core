@@ -122,6 +122,7 @@ func Register(a *api.API, s *Service) {
 			return answerList(s.List(ctx, tenant.From(t), in.ProjectID))
 		})
 	registerChanges(a, s)
+	registerList(a, s)
 }
 
 func registerChanges(a *api.API, s *Service) {

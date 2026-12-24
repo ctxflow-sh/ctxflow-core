@@ -68,6 +68,8 @@ export function builtServerEnv(
     CTXFLOW_AUTH_METHODS: "magic-link",
     // The test database is migrated by the harness: the server must not migrate at start.
     CTXFLOW_UPGRADE_MODE: "manual",
+    // A test server calls no real hub.
+    CTXFLOW_PRICE_LIST_REFRESH_DAYS: "0",
     ...extraEnv,
   };
 }

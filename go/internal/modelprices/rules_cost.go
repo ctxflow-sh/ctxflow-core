@@ -21,14 +21,19 @@ type Reason string
 
 // The reasons, in the order in which they are listed and checked.
 const (
-	ReasonNoTokens           Reason = "no_tokens"
-	ReasonNoModel            Reason = "no_model"
-	ReasonNoPrice            Reason = "no_price"
-	ReasonInconsistentTokens Reason = "inconsistent_tokens"
-	ReasonSeveralModels      Reason = "several_models"
+	ReasonNoTokens Reason = "no_tokens"
+	ReasonNoModel  Reason = "no_model"
+	ReasonNoPrice  Reason = "no_price"
+	// ReasonPriceListUnavailable is a call with no price of the project on a server that has no list prices.
+	ReasonPriceListUnavailable Reason = "price_list_unavailable"
+	ReasonInconsistentTokens   Reason = "inconsistent_tokens"
+	ReasonSeveralModels        Reason = "several_models"
 )
 
-var reasonOrder = []Reason{ReasonNoTokens, ReasonNoModel, ReasonNoPrice, ReasonInconsistentTokens, ReasonSeveralModels}
+var reasonOrder = []Reason{
+	ReasonNoTokens, ReasonNoModel, ReasonNoPrice, ReasonPriceListUnavailable,
+	ReasonInconsistentTokens, ReasonSeveralModels,
+}
 
 // Currency is the currency of every price and amount.
 const Currency = "USD"
@@ -126,8 +131,29 @@ func severalModels(calls []Call) bool {
 }
 
 type lineKey struct {
-	provider, model, priceID string
-	reason                   Reason
+	provider, model string
+	price           appliedPrice
+	reason          Reason
+}
+
+// appliedPrice tells the prices applied to the calls of a turn apart.
+type appliedPrice struct {
+	source           Source
+	id, provider     string
+	validFrom        int64
+	hasValidFrom     bool
+	aboveInputTokens int64
+}
+
+func identityOf(p Price) appliedPrice {
+	out := appliedPrice{source: p.Source, id: p.ID, provider: p.Provider}
+	if p.ValidFrom != nil {
+		out.validFrom, out.hasValidFrom = p.ValidFrom.UnixNano(), true
+	}
+	if p.AboveInputTokens != nil {
+		out.aboveInputTokens = *p.AboveInputTokens
+	}
+	return out
 }
 
 // costLines collects the lines of a turn in the order of their first call.
@@ -145,7 +171,7 @@ func (l *costLines) add(c pricedCall, book Book) {
 	price, reason := priceOf(c, provider, book, read > in || write > in-read)
 	key := lineKey{provider: provider, model: c.Model, reason: reason}
 	if price != nil {
-		key.priceID = price.ID
+		key.price = identityOf(*price)
 	}
 	line := l.byKey[key]
 	if line == nil {
@@ -182,11 +208,14 @@ func priceOf(c pricedCall, provider string, book Book, overCached bool) (*Price,
 	}
 	price, ok := book.Find(provider, c.Model, c.At)
 	switch {
+	case !ok && book.list == nil:
+		return nil, ReasonPriceListUnavailable
 	case !ok:
 		return nil, ReasonNoPrice
 	case overCached:
 		return nil, ReasonInconsistentTokens
 	}
+	price = price.forInput(value(c.In))
 	return &price, ""
 }
 

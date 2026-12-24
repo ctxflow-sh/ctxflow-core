@@ -296,6 +296,7 @@ export const zAnalyticsCost = z.object({
         'no_tokens',
         'no_model',
         'no_price',
+        'price_list_unavailable',
         'inconsistent_tokens',
         'several_models'
     ])),
@@ -316,7 +317,7 @@ export const zAnalyticsCostPrice = z.object({
     inputUsd: z.string(),
     outputUsd: z.string(),
     provider: z.string().nullable(),
-    source: z.literal('project_price'),
+    source: z.enum(['project_price', 'list_price']),
     validFrom: z.iso.datetime().nullable()
 });
 
@@ -330,6 +331,7 @@ export const zAnalyticsCostLine = z.object({
         'no_tokens',
         'no_model',
         'no_price',
+        'price_list_unavailable',
         'inconsistent_tokens',
         'several_models'
     ]).nullable(),
@@ -348,6 +350,7 @@ export const zAnalyticsCostDetail = z.object({
         'no_tokens',
         'no_model',
         'no_price',
+        'price_list_unavailable',
         'inconsistent_tokens',
         'several_models'
     ])),
@@ -3466,6 +3469,25 @@ export const zLlmconnectionsTestBody = z.object({
     ok: z.boolean()
 });
 
+export const zModelpricesListPriceTierBody = z.object({
+    aboveInputTokens: z.int(),
+    cacheReadUsd: z.string().nullable(),
+    cacheWriteUsd: z.string().nullable(),
+    inputUsd: z.string(),
+    outputUsd: z.string()
+});
+
+export const zModelpricesListModelPriceBody = z.object({
+    cacheReadUsd: z.string().nullable(),
+    cacheWriteUsd: z.string().nullable(),
+    inputUsd: z.string(),
+    model: z.string(),
+    outputUsd: z.string(),
+    provider: z.string(),
+    tiers: z.array(zModelpricesListPriceTierBody),
+    validFrom: z.iso.datetime().nullable()
+});
+
 export const zModelpricesModelPriceBody = z.object({
     cacheReadUsd: z.string().nullable(),
     cacheWriteUsd: z.string().nullable(),
@@ -3487,6 +3509,14 @@ export const zModelpricesModelPriceInputBody = z.object({
     outputUsd: z.string().regex(/^\d+(\.\d+)?$/),
     provider: z.string().nullish(),
     validFrom: z.iso.datetime().nullish()
+});
+
+export const zModelpricesModelPriceListBody = z.object({
+    checkedAt: z.iso.datetime().nullable(),
+    items: z.array(zModelpricesListModelPriceBody),
+    stale: z.boolean(),
+    status: z.enum(['available', 'unavailable']),
+    total: z.int()
 });
 
 export const zNextOutputBody = z.object({
@@ -6095,6 +6125,17 @@ export const zTestLlmConnectionPath = z.object({
 });
 
 export const zTestLlmConnectionResponse = zLlmconnectionsTestBody;
+
+export const zListModelPriceListPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListModelPriceListQuery = z.object({
+    q: z.string().optional(),
+    limit: z.int().gte(1).lte(500).optional().default(100)
+});
+
+export const zListModelPriceListResponse = zModelpricesModelPriceListBody;
 
 export const zListModelPricesPath = z.object({
     projectId: z.string().min(1)
