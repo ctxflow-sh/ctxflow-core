@@ -64,7 +64,7 @@ type Line struct {
 	Price  *Price
 }
 
-// Cost is the cost of a turn.
+// Cost is the cost of a turn, or of several turns added up.
 type Cost struct {
 	Status Status
 	// Amount is the sum of the calls that have a cost; nil when none has one.
@@ -72,7 +72,8 @@ type Cost struct {
 	PricedCalls, TotalCalls int
 	// Reasons are each reason once, in order; empty when every call has a cost.
 	Reasons []Reason
-	// Lines are the priced ones first, the highest amount first, then the others by model, provider and reason.
+	// Lines are the priced ones first, the highest amount first, then the others by model, provider and reason. A sum of
+	// turns has none.
 	Lines []Line
 }
 
@@ -93,6 +94,53 @@ func CostOf(t Turn, book Book) *Cost {
 		lines.add(c, book)
 	}
 	return lines.cost()
+}
+
+// Total adds up the costs of turns, without lines. A nil cost is a turn with no LLM call and adds nothing; the total is
+// nil when every one is.
+func Total(costs []*Cost) *Cost {
+	var out *Cost
+	var sum Amount
+	found := map[Reason]bool{}
+	for _, c := range costs {
+		if c == nil {
+			continue
+		}
+		if out == nil {
+			out = &Cost{}
+		}
+		out.PricedCalls += c.PricedCalls
+		out.TotalCalls += c.TotalCalls
+		if c.Amount != nil {
+			sum.plus(*c.Amount)
+		}
+		for _, r := range c.Reasons {
+			found[r] = true
+		}
+	}
+	if out != nil {
+		out.settle(sum, func(r Reason) bool { return found[r] })
+	}
+	return out
+}
+
+// settle sets what follows from the counts of calls: the status, the amount (sum, when some call has a cost) and the
+// reasons, those that hasReason knows, in order.
+func (c *Cost) settle(sum Amount, hasReason func(Reason) bool) {
+	c.Reasons = []Reason{}
+	for _, r := range reasonOrder {
+		if hasReason(r) {
+			c.Reasons = append(c.Reasons, r)
+		}
+	}
+	switch c.PricedCalls {
+	case 0:
+		c.Status = StatusUnavailable
+	case c.TotalCalls:
+		c.Status, c.Amount = StatusAvailable, &sum
+	default:
+		c.Status, c.Amount = StatusPartial, &sum
+	}
 }
 
 // callsToPrice are the counted calls; or the turn as one call with its own tokens, when no counted call has any.
@@ -192,7 +240,7 @@ func priceOf(c pricedCall, provider string, book Book, overCached bool) (*Price,
 
 // cost sums the lines and puts them in their order.
 func (l *costLines) cost() *Cost {
-	out := &Cost{Reasons: []Reason{}, Lines: make([]Line, len(l.order))}
+	out := &Cost{Lines: make([]Line, len(l.order))}
 	var total Amount
 	for i, line := range l.order {
 		out.Lines[i] = *line
@@ -202,19 +250,9 @@ func (l *costLines) cost() *Cost {
 			total.plus(*line.Amount)
 		}
 	}
-	for _, r := range reasonOrder {
-		if slices.ContainsFunc(out.Lines, func(line Line) bool { return line.Reason == r }) {
-			out.Reasons = append(out.Reasons, r)
-		}
-	}
-	switch out.PricedCalls {
-	case 0:
-		out.Status = StatusUnavailable
-	case out.TotalCalls:
-		out.Status, out.Amount = StatusAvailable, &total
-	default:
-		out.Status, out.Amount = StatusPartial, &total
-	}
+	out.settle(total, func(r Reason) bool {
+		return slices.ContainsFunc(out.Lines, func(line Line) bool { return line.Reason == r })
+	})
 	slices.SortStableFunc(out.Lines, compareLines)
 	return out
 }

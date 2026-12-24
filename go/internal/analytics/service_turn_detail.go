@@ -129,7 +129,7 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	context, err := conversationContextOf(ctx, tx, env, view, kinds)
+	context, err := conversationContextOf(ctx, tx, env, view, kinds, book)
 	if err != nil {
 		return TurnDetail{}, err
 	}
@@ -180,7 +180,9 @@ func nonNilOmissions(o []Omission) []Omission {
 }
 
 // conversationContextOf is where the turn sits in its conversation; nil when it names none.
-func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environment, open TurnView, kinds kindSet) (*ConversationContext, error) {
+func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environment, open TurnView, kinds kindSet,
+	book modelprices.Book,
+) (*ConversationContext, error) {
 	if open.ConversationKey == nil {
 		return nil, nil
 	}
@@ -202,6 +204,7 @@ func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environme
 	out := &ConversationContext{
 		TurnCount: len(facts.Turns), Position: at + 1, Topics: facts.Topics, Title: facts.Title,
 		OmissionsByKind: omissionCountsOf(kinds.Available, facts.counts()),
+		Cost:            costOfConversation(facts.Turns, book),
 		StartedAt:       isoOfMs(first), EndedAt: isoOfMs(last), FirstSeen: isoMillisOf(open.Turn.StartedAt, first),
 	}
 	if at > 0 {

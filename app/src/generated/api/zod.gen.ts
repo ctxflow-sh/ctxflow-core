@@ -1004,6 +1004,7 @@ export const zAnalyticsOmissionCounts = z.object({
 });
 
 export const zAnalyticsConversationContextBody = z.object({
+    cost: zAnalyticsCost.nullable(),
     endedAt: z.iso.datetime().nullable(),
     firstSeen: z.iso.datetime(),
     nextTurnRef: z.string().nullable(),
@@ -1971,6 +1972,7 @@ export const zAnalyticsUnavailableOmissionKind = z.object({
 
 export const zAnalyticsConversationSummaryBody = z.object({
     agent: zAnalyticsAgentRef.nullable(),
+    cost: zAnalyticsCost.nullable(),
     firstSeen: z.iso.datetime(),
     id: z.string(),
     key: z.string(),
@@ -3949,6 +3951,7 @@ export const zAnalyticsChatTurn = z.object({
 export const zAnalyticsChatBody = z.object({
     agent: zAnalyticsAgentRef.nullable(),
     conversationRef: z.string().nullable(),
+    cost: zAnalyticsCost.nullable(),
     nextCursor: z.string().min(1).nullable(),
     prevCursor: z.string().min(1).nullable(),
     principalRef: z.string().nullable(),

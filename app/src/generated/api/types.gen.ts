@@ -271,6 +271,7 @@ export type AnalyticsChainGap = {
 export type AnalyticsChatBody = {
     agent: AnalyticsAgentRef | null;
     conversationRef: string | null;
+    cost: AnalyticsCost | null;
     nextCursor: string | null;
     prevCursor: string | null;
     principalRef: string | null;
@@ -372,6 +373,7 @@ export type AnalyticsConversationAnswer = {
 };
 
 export type AnalyticsConversationContextBody = {
+    cost: AnalyticsCost | null;
     endedAt: string | null;
     firstSeen: string;
     nextTurnRef: string | null;
@@ -425,6 +427,7 @@ export type AnalyticsConversationScoresBody = {
 
 export type AnalyticsConversationSummaryBody = {
     agent: AnalyticsAgentRef | null;
+    cost: AnalyticsCost | null;
     firstSeen: string;
     id: string;
     key: string;

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
@@ -169,7 +170,12 @@ func (s *Service) readChatPage(ctx context.Context, tx db.TenantTx, env db.Envir
 		}
 	}
 	out.PrevCursor, out.NextCursor = chatCursors(refs, from, to)
-	if out.Turns, err = s.chatTurns(ctx, tx, scope, page, from, byPerson); err != nil {
+	book, err := s.book(ctx, tx, env)
+	if err != nil {
+		return Chat{}, err
+	}
+	out.Cost = costOfConversation(thread.turns, book)
+	if out.Turns, err = s.chatTurns(ctx, tx, scope, page, from, book, byPerson); err != nil {
 		return Chat{}, err
 	}
 	return out, nil
@@ -193,7 +199,9 @@ func (s textScope) readPage(ctx context.Context, tx db.TenantTx, views []TurnVie
 }
 
 // chatTurns reads the values of the page and draws its turns; from is the place of the first in the conversation.
-func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope, page chatPage, from int, byPerson *string) ([]ChatTurnRow, error) {
+func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope, page chatPage, from int, book modelprices.Book,
+	byPerson *string,
+) ([]ChatTurnRow, error) {
 	fetched := map[int64]bool{}
 	for _, f := range page.found {
 		rows, _ := turnBudget(f, page.sizes)
@@ -217,10 +225,6 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 		traceIDs[i] = w.view.TraceID
 	}
 	scores, err := s.scores.TracesScores(ctx, tx, scope.env, traceIDs, byPerson)
-	if err != nil {
-		return nil, err
-	}
-	book, err := s.book(ctx, tx, scope.env)
 	if err != nil {
 		return nil, err
 	}

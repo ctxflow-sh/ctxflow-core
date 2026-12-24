@@ -92,11 +92,14 @@ type Chat struct {
 	ConversationRef *string `json:"conversationRef" nullable:"true"`
 	Title           *string `json:"title" nullable:"true"`
 	// Agent is put on the wire by the transport, which declares it nullable.
-	Agent         *AgentRef `json:"-"`
-	PrincipalRef  *string   `json:"principalRef" nullable:"true"`
-	TurnCount     int       `json:"turnCount"`
-	StoreText     bool      `json:"storeText"`
-	RetentionDays int       `json:"retentionDays"`
+	Agent *AgentRef `json:"-"`
+	// Cost adds up every turn of the chat, not only those of the page; nil when none has a cost. The transport puts it on
+	// the wire.
+	Cost          *modelprices.Cost `json:"-"`
+	PrincipalRef  *string           `json:"principalRef" nullable:"true"`
+	TurnCount     int               `json:"turnCount"`
+	StoreText     bool              `json:"storeText"`
+	RetentionDays int               `json:"retentionDays"`
 	// Turns are put on the wire by the transport, with their costs.
 	Turns      []ChatTurnRow `json:"-"`
 	PrevCursor *string       `json:"prevCursor" nullable:"true" minLength:"1"`

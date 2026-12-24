@@ -19,7 +19,7 @@ type TurnPage struct {
 	NextCursor *string       `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
-// Cost is what the LLM calls of a turn cost. It is an estimate from the tokens of each call and the prices of the
+// Cost is what the LLM calls of a turn, or of the turns of a conversation, cost. It is an estimate from the tokens of each call and the prices of the
 // project; amounts are decimal strings.
 type Cost struct {
 	Status string `json:"status" enum:"available,partial,unavailable" doc:"available: every call has a cost. partial: some have. unavailable: none has."`
