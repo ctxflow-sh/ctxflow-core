@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** The unconfirmed email of the account: mails the confirmation link again and says how it went. */
+import ResendStatus from "@/components/app/ResendStatus.vue";
 import { Button } from "@/components/ui/button";
 import SettingsRow from "@/components/views/SettingsRow.vue";
 import SettingsSection from "@/components/views/SettingsSection.vue";
@@ -24,22 +25,7 @@ const { pending, state, resend } = useResendVerification();
         >
           Resend verification email
         </Button>
-        <p
-          v-if="state === 'sent'"
-          role="status"
-          class="text-sm text-muted-foreground"
-          data-testid="verify-sent"
-        >
-          Sent.
-        </p>
-        <p
-          v-else-if="state === 'failed'"
-          role="status"
-          class="text-sm text-destructive"
-          data-testid="verify-failed"
-        >
-          Could not send it. Try again in a minute.
-        </p>
+        <ResendStatus :state="state" class="text-sm" />
       </div>
     </SettingsRow>
   </SettingsSection>
