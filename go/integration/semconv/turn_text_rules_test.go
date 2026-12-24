@@ -626,7 +626,8 @@ func (r ruleTurn) assertQuestion(t *testing.T, want string, banned ...string) ju
 	t.Logf("Detail question %s %.120q; chat question %s %.120q", detail.State, textOf(detail), chat.State, chat.text())
 	harness.Equal(t, "question in Detail", textOf(detail), want)
 	harness.Equal(t, "question in the chat", chat.text(), want)
-	harness.Equal(t, "question in the questions list", r.listedQuestion(t), want)
+	// the list shows a question on one line, with every run of white space as one space
+	harness.Equal(t, "question in the questions list", r.listedQuestion(t), strings.Join(strings.Fields(want), " "))
 	sent := r.judged(t)
 	for _, question := range sent.questions {
 		harness.Equal(t, "question of the judge", question, want)
