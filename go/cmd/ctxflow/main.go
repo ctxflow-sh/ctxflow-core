@@ -37,6 +37,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/llmconnections"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/mcp"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/notifications"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/oauth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
@@ -278,6 +279,10 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	instance.Register(contract, instances)
 	license.Register(contract, licenses)
+	admins := auth.InstanceAdmins(cfg.InstanceAdmins)
+	notifications.Register(contract, notifications.NewService(pool, instances, func(email string, verified bool) bool {
+		return auth.IsInstanceAdmin(admins, email, verified)
+	}))
 	runner := jobs.New(pool, logger)
 	trigger := jobclaim.NewTrigger(ctx, pool, runner, bg, logger, cfg.JobsEnabled())
 	executions, err := newExecutions(ctx, pool, bg, logger, cfg, offline)
