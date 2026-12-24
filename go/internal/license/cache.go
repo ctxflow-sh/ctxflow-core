@@ -72,7 +72,7 @@ func (s *Service) getLicenseCert(ctx context.Context) (licenseCert, error) {
 	c := s.cached
 	s.mu.Unlock()
 	if c == nil || s.now().Sub(c.at) >= s.cfg.CacheTTL {
-		snap, err := s.loadSnapshot(ctx)
+		snap, err := s.readSnapshot(ctx)
 		if err != nil {
 			return licenseCert{}, err
 		}

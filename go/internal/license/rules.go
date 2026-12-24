@@ -88,6 +88,14 @@ type InstanceRecord struct {
 	ClockSkewSeconds *int32
 }
 
+// clockWriteSeconds is how far behind now the stored clock reading may be before the hot path writes it again.
+const clockWriteSeconds = 3600
+
+// ClockWriteDue says whether the stored clock reading is so old that the hot path raises it.
+func ClockWriteDue(inst InstanceRecord, now int64) bool {
+	return now-inst.MaxSeenNow >= clockWriteSeconds
+}
+
 // CertRecord is what the rules read of the stored instance cert.
 type CertRecord struct {
 	CertRaw       string

@@ -131,6 +131,27 @@ func (s *Service) loadSnapshot(ctx context.Context) (snap Snapshot, err error) {
 	return snap, err
 }
 
+// readSnapshot reads the license state for the hot path. Ingestion comes here (the hard cap) and every node shares one
+// instance row, so it writes only when the row is missing or ClockWriteDue: in this path the protection against a
+// clock set back is accurate to one hour (the state still uses the later of now and the stored reading). The actions of
+// a person use loadSnapshot, which always writes.
+func (s *Service) readSnapshot(ctx context.Context) (Snapshot, error) {
+	var snap Snapshot
+	var current bool
+	err := db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error {
+		inst, found, err := findInstance(ctx, tx)
+		if err != nil || !found || ClockWriteDue(inst, s.nowSeconds()) {
+			return err
+		}
+		snap.Instance, current = inst, true
+		return s.readLicense(ctx, tx, &snap)
+	})
+	if err != nil || current {
+		return snap, err
+	}
+	return s.loadSnapshot(ctx)
+}
+
 // readLicense fills the stored cert of snap.
 func (s *Service) readLicense(ctx context.Context, tx db.Unscoped, snap *Snapshot) error {
 	rec, found, err := findInstanceLicense(ctx, tx)

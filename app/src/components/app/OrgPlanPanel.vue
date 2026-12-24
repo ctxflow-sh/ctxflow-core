@@ -106,6 +106,18 @@ const planAction = computed(() => {
     ? ({ kind: "buy", label: "Upgrade", href } as const)
     : ({ kind: "manage", label: "Manage plan", href } as const);
 });
+/** Where the plan comes from, and what "Upgrade" buys when it shows. */
+const planDescription = computed(() => {
+  if (license.value?.scope === "instance") {
+    return "Covered by the license of this instance.";
+  }
+  const source = license.value
+    ? "Certificate of this organization."
+    : "No certificate for this organization.";
+  return planAction.value?.kind === "buy"
+    ? `${source} Upgrade covers only this organization.`
+    : source;
+});
 </script>
 
 <template>
@@ -148,16 +160,7 @@ const planAction = computed(() => {
         </Alert>
       </div>
 
-      <SettingsRow
-        label="Plan"
-        :description="
-          license?.scope === 'instance'
-            ? 'Covered by the license of this instance.'
-            : license
-              ? 'Certificate of this organization.'
-              : 'No certificate for this organization.'
-        "
-      >
+      <SettingsRow label="Plan" :description="planDescription">
         <div class="flex items-center gap-2">
           <span class="font-mono text-sm" data-testid="org-plan-name">{{
             entitlements.plan

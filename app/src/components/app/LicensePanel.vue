@@ -65,7 +65,7 @@ const buying = computed(() => showActivation.value);
 /** A key that comes from the environment leaves no field to enter one. */
 const buyHint = computed(
   () =>
-    `Opens the ctxflow hub in a new tab. After the purchase, open the activation link from the email${props.status.keyFromEnv ? "" : ", or enter a license key below if you have one"}.`,
+    `Covers every organization of this instance. Opens the ctxflow hub in a new tab. After the purchase, open the activation link from the email${props.status.keyFromEnv ? "" : ", or enter a license key below if you have one"}.`,
 );
 const planUrl = computed(() =>
   buying.value ? props.status.purchaseUrl : props.status.accountUrl,

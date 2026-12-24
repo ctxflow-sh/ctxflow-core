@@ -123,7 +123,7 @@ type entitlementsBody struct {
 	Limits map[string]float64 `json:"limits"`
 	// License is the cert the plan comes from (or the last org cert, when it expired); null when there is none.
 	License     api.Nullable[entitlementLicenseBody] `json:"license"`
-	PurchaseURL *string                              `json:"purchaseUrl" nullable:"true" doc:"Quick purchase page of the ctxflow hub for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https."`
+	PurchaseURL *string                              `json:"purchaseUrl" nullable:"true" doc:"Quick purchase page of the ctxflow hub for the active organization. Only the owner of the organization gets it: null for anyone else, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https."`
 	AccountURL  *string                              `json:"accountUrl" nullable:"true" doc:"Account page of the ctxflow hub, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else."`
 }
 

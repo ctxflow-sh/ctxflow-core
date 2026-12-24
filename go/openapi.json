@@ -13336,7 +13336,7 @@
             "type": "string"
           },
           "purchaseUrl": {
-            "description": "Quick purchase page of the ctxflow hub for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https.",
+            "description": "Quick purchase page of the ctxflow hub for the active organization. Only the owner of the organization gets it: null for anyone else, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https.",
             "type": [
               "string",
               "null"
