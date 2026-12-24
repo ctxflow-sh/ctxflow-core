@@ -51,6 +51,16 @@ const ERRORS: Record<
     body: "Check CTXFLOW_HUB_URL and the outbound network of the server. For air-gapped setups, paste a certificate instead.",
     action: "Try again",
   },
+  busy: {
+    title: "Another request is in progress",
+    body: "Try again in a moment.",
+    action: "Try again",
+  },
+  failed: {
+    title: "Activation failed",
+    body: "Something went wrong. Try again.",
+    action: "Try again",
+  },
 };
 </script>
 

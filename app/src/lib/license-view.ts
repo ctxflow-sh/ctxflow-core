@@ -30,6 +30,8 @@ export type ActivationState =
   | "full"
   | "cancelled"
   | "network"
+  | "busy"
+  | "failed"
   | "forbidden"
   | "no-token";
 
@@ -73,7 +75,7 @@ const REASON_COPY: Record<string, string> = {
     "This license is already active on its maximum number of instances.",
   license_cancelled: "This license was cancelled.",
   unreachable:
-    "Cannot reach the ctxflow hub. Check CTXFLOW_HUB_URL and the outbound network of the server.",
+    "Cannot reach the ctxflow hub, or it did not answer correctly. Try again later. If it continues, ask the administrator of this server to check CTXFLOW_HUB_URL and its outbound network.",
   bad_grant: "The ctxflow hub sent an answer this instance cannot use.",
   older_cert: "A newer certificate is already installed.",
   busy: "Another request is in progress. Try again in a moment.",
@@ -113,8 +115,13 @@ export function activationFailure(
       return "full";
     case "license_cancelled":
       return "cancelled";
-    default:
+    case "unreachable":
       return "network";
+    case "busy":
+    case "lease_lost":
+      return "busy";
+    default:
+      return "failed";
   }
 }
 

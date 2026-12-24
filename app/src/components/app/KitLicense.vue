@@ -98,6 +98,8 @@ const activations: ActivationState[] = [
   "full",
   "cancelled",
   "network",
+  "busy",
+  "failed",
   "forbidden",
 ];
 
