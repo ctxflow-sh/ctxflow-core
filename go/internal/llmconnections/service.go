@@ -13,6 +13,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/llm"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/projectscope"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
@@ -72,17 +73,9 @@ func (s *Service) view(r LlmConnection) Connection {
 	}
 }
 
-// inProject runs fn in a transaction on a live project of the caller; NOT_FOUND for any other project. A snapshot
-// transaction only reads.
+// inProject runs fn in a transaction on a live project of the caller.
 func (s *Service) inProject(ctx context.Context, c tenant.Context, projectID string, snapshot bool, fn func(context.Context, db.TenantTx) error) error {
-	scope := db.Options{Snapshot: snapshot, ProjectID: projectID, LimitProjectID: c.ProjectID}
-	return db.WithTenant(ctx, s.pool, c.TenantID, scope, func(ctx context.Context, tx db.TenantTx) error {
-		err := requireProject(ctx, tx, c.TenantID, projectID)
-		if err == nil {
-			err = fn(ctx, tx)
-		}
-		return err
-	})
+	return projectscope.Run(ctx, s.pool, c, projectID, snapshot, fn)
 }
 
 func (s *Service) row(ctx context.Context, c tenant.Context, projectID, id string) (out LlmConnection, err error) {
