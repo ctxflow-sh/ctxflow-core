@@ -173,7 +173,7 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 		TenantID:  p.TenantID,
 		Role:      string(p.Role),
 		ProjectID: p.ProjectID,
-	}}
+	}, ExpiresAt: p.ExpiresAt}
 	if !p.Role.Allows(Permissions(want)) {
 		return caller, apierr.NewForbidden(roleRefusal(cred, p.Role, Permissions(want)))
 	}

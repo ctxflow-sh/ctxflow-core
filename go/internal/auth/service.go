@@ -61,6 +61,8 @@ type Principal struct {
 	ProjectID string
 	// CredentialID is the id of the key, or the client id of an OAuth token; empty for a session.
 	CredentialID string
+	// ExpiresAt is the expiry of an OAuth access token; zero for any other credential.
+	ExpiresAt time.Time
 }
 
 // RateLimitError is the refusal of a key or an access token that used its rate limit; it wraps the RATE_LIMITED error.

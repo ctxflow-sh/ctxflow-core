@@ -28,6 +28,8 @@ type Authenticated struct {
 	TenantID string
 	// ProjectID is the only project of a key limited to one.
 	ProjectID string
+	// ExpiresAt is the expiry of an OAuth access token; zero for any other type.
+	ExpiresAt time.Time
 }
 
 // Organization names an organization.
@@ -43,7 +45,7 @@ type Project struct{ ID, Name string }
 type Identity struct {
 	// Name is the name of the key or of the OAuth client; nil for a session.
 	Name *string
-	// ExpiresAt is the expiry of a key; nil for any other type.
+	// ExpiresAt is the expiry of a key or of an OAuth access token; nil for a key that never expires and for a session.
 	ExpiresAt    *time.Time
 	Organization Organization
 	// User is nil for a service key.
@@ -90,6 +92,7 @@ func accountIdentity(ctx context.Context, tx db.Unscoped, a Authenticated) (Iden
 	case IdentityPersonalToken:
 		err = describeKey(ctx, tx, &out, KindPersonal, a.UserID, a.CredentialID)
 	case IdentityOAuth:
+		out.ExpiresAt = &a.ExpiresAt
 		out.Name, err = clientName(ctx, tx, a.CredentialID)
 	case IdentitySession:
 	}

@@ -8116,10 +8116,12 @@
       "CredentialsCurrent": {
         "properties": {
           "credential": {
-            "$ref": "#/components/schemas/CredentialsCurrentCredential"
+            "$ref": "#/components/schemas/CredentialsCurrentCredential",
+            "description": "The credential of the request."
           },
           "organization": {
-            "$ref": "#/components/schemas/CredentialsCurrentOrganization"
+            "$ref": "#/components/schemas/CredentialsCurrentOrganization",
+            "description": "The organization where the credential is valid."
           },
           "project": {
             "anyOf": [
@@ -8129,9 +8131,11 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The only project the credential may use. Null unless the key is limited to one project."
           },
           "role": {
+            "description": "The role of the credential in the organization.",
             "enum": ["owner", "admin", "member", "viewer"],
             "type": "string"
           },
@@ -8143,7 +8147,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The user the credential stands for. Null for a service key."
           }
         },
         "required": ["credential", "user", "organization", "role", "project"],
@@ -8152,16 +8157,20 @@
       "CredentialsCurrentCredential": {
         "properties": {
           "expiresAt": {
+            "description": "When the key expires; for oauth, when the access token of this request expires. Null for a session and for a key that never expires.",
             "format": "date-time",
             "type": ["string", "null"]
           },
           "id": {
+            "description": "The id of the service key or personal token; for oauth, the client id. Null for a session.",
             "type": ["string", "null"]
           },
           "name": {
+            "description": "The name of the key, or of the OAuth client. Null for a session, and for a key with no name.",
             "type": ["string", "null"]
           },
           "type": {
+            "description": "What proved the request: a service key, a personal token, an OAuth access token or the session of the browser.",
             "enum": ["service_key", "personal_token", "oauth", "session"],
             "type": "string"
           }
@@ -8172,10 +8181,12 @@
       "CredentialsCurrentOrganization": {
         "properties": {
           "id": {
+            "description": "The id of the organization.",
             "minLength": 1,
             "type": "string"
           },
           "name": {
+            "description": "The name of the organization.",
             "type": "string"
           }
         },
@@ -8185,10 +8196,12 @@
       "CredentialsCurrentProject": {
         "properties": {
           "id": {
+            "description": "The id of the project.",
             "minLength": 1,
             "type": "string"
           },
           "name": {
+            "description": "The name of the project.",
             "type": "string"
           }
         },
@@ -8198,13 +8211,16 @@
       "CredentialsCurrentUser": {
         "properties": {
           "email": {
+            "description": "The email of the user.",
             "type": "string"
           },
           "id": {
+            "description": "The id of the user.",
             "minLength": 1,
             "type": "string"
           },
           "name": {
+            "description": "The name of the user.",
             "type": "string"
           }
         },
@@ -33860,7 +33876,7 @@
     },
     "/whoami": {
       "get": {
-        "description": "The credential, the user it stands for, its organization and role, and the project it is limited to. Never includes the secret or its hash.",
+        "description": "The credential, the user it stands for, its organization and role, and the project it is limited to. Never includes the secret or its hash. An ingest key is not accepted here: use GET /v1/whoami.",
         "operationId": "getCurrentCredential",
         "responses": {
           "200": {

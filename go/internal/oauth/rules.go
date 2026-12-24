@@ -292,6 +292,7 @@ type Claims struct {
 	// ConsentID is the consent the token was issued under; empty for a token that names none.
 	ConsentID string
 	Scopes    []string
+	ExpiresAt time.Time
 }
 
 // MaxAge is the cache lifetime a response allows (Cache-Control max-age), or def when it names none.

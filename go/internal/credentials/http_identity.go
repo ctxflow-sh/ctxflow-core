@@ -11,43 +11,38 @@ import (
 
 // CurrentCredential describes the credential of a request; never its secret or hash.
 type CurrentCredential struct {
-	Type string `json:"type" enum:"service_key,personal_token,oauth,session"`
-	// ID is the id of the key, or the client id of an OAuth token; null for a session.
-	ID *string `json:"id" nullable:"true"`
-	// Name is the name of the key or of the OAuth client; null for a session.
-	Name *string `json:"name" nullable:"true"`
-	// ExpiresAt is when a key expires; null for an OAuth token or a session.
-	ExpiresAt *string `json:"expiresAt" nullable:"true" format:"date-time"`
+	Type      string  `json:"type" enum:"service_key,personal_token,oauth,session" doc:"What proved the request: a service key, a personal token, an OAuth access token or the session of the browser."`
+	ID        *string `json:"id" nullable:"true" doc:"The id of the service key or personal token; for oauth, the client id. Null for a session."`
+	Name      *string `json:"name" nullable:"true" doc:"The name of the key, or of the OAuth client. Null for a session, and for a key with no name."`
+	ExpiresAt *string `json:"expiresAt" nullable:"true" format:"date-time" doc:"When the key expires; for oauth, when the access token of this request expires. Null for a session and for a key that never expires."`
 }
 
 // CurrentUser is the user a credential stands for.
 type CurrentUser struct {
-	ID    string `json:"id" minLength:"1"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
+	ID    string `json:"id" minLength:"1" doc:"The id of the user."`
+	Name  string `json:"name" doc:"The name of the user."`
+	Email string `json:"email" doc:"The email of the user."`
 }
 
 // CurrentOrganization is the organization a credential is valid in.
 type CurrentOrganization struct {
-	ID   string `json:"id" minLength:"1"`
-	Name string `json:"name"`
+	ID   string `json:"id" minLength:"1" doc:"The id of the organization."`
+	Name string `json:"name" doc:"The name of the organization."`
 }
 
 // CurrentProject is the only project a key is limited to.
 type CurrentProject struct {
-	ID   string `json:"id" minLength:"1"`
-	Name string `json:"name"`
+	ID   string `json:"id" minLength:"1" doc:"The id of the project."`
+	Name string `json:"name" doc:"The name of the project."`
 }
 
 // Current is who a credential is and where it is valid.
 type Current struct {
-	Credential CurrentCredential `json:"credential"`
-	// User is null for a service key.
-	User         api.Nullable[CurrentUser] `json:"user"`
-	Organization CurrentOrganization       `json:"organization"`
-	Role         string                    `json:"role" enum:"owner,admin,member,viewer"`
-	// Project is null unless the key is limited to one project.
-	Project api.Nullable[CurrentProject] `json:"project"`
+	Credential   CurrentCredential            `json:"credential" doc:"The credential of the request."`
+	User         api.Nullable[CurrentUser]    `json:"user" doc:"The user the credential stands for. Null for a service key."`
+	Organization CurrentOrganization          `json:"organization" doc:"The organization where the credential is valid."`
+	Role         string                       `json:"role" enum:"owner,admin,member,viewer" doc:"The role of the credential in the organization."`
+	Project      api.Nullable[CurrentProject] `json:"project" doc:"The only project the credential may use. Null unless the key is limited to one project."`
 }
 
 type currentOutput struct{ Body Current }
@@ -57,7 +52,7 @@ func registerIdentity(a *api.API, svc *Service) {
 		ID: "getCurrentCredential", Method: http.MethodGet, Path: "/whoami", Tags: []string{"Credentials"},
 		Summary: "Who the credential of the request is",
 		Description: "The credential, the user it stands for, its organization and role, and the project it is limited to. " +
-			"Never includes the secret or its hash.",
+			"Never includes the secret or its hash. An ingest key is not accepted here: use GET /v1/whoami.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP: &api.MCP{Expose: false},
 	}, guard.PermissionCaller(guard.Permissions{"project": {"read"}}), // every role holds it
@@ -74,7 +69,7 @@ func registerIdentity(a *api.API, svc *Service) {
 // authenticatedOf is what the guard established about the caller.
 func authenticatedOf(c guard.Caller) Authenticated {
 	t := c.Tenant
-	out := Authenticated{CredentialID: c.CredentialID, TenantID: t.TenantID, ProjectID: t.ProjectID}
+	out := Authenticated{CredentialID: c.CredentialID, TenantID: t.TenantID, ProjectID: t.ProjectID, ExpiresAt: c.ExpiresAt}
 	if t.Actor.Kind == guard.ActorUser {
 		out.UserID = t.Actor.ID
 	}

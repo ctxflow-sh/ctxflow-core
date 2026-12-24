@@ -346,7 +346,10 @@ func (s *Service) VerifyAccessToken(ctx context.Context, token, resource string)
 	if *c.Exp <= now || (c.Nbf != nil && *c.Nbf > now) || !audienceHas(c.Aud, resource) || c.Org == "" {
 		return Claims{}, apierr.NewUnauthorized()
 	}
-	return Claims{UserID: c.Sub, ClientID: c.Azp, OrganizationID: c.Org, ConsentID: c.Cid, Scopes: splitScopes(c.Scope)}, nil
+	return Claims{
+		UserID: c.Sub, ClientID: c.Azp, OrganizationID: c.Org, ConsentID: c.Cid, Scopes: splitScopes(c.Scope),
+		ExpiresAt: time.Unix(*c.Exp, 0),
+	}, nil
 }
 
 func audienceHas(aud any, want string) bool {
@@ -450,7 +453,9 @@ func principalOf(ctx context.Context, tx db.Unscoped, c Claims) (auth.Principal,
 	if !ok {
 		return auth.Principal{}, apierr.NewForbidden("")
 	}
-	return auth.Principal{Actor: auth.ActorUser, ActorID: c.UserID, TenantID: c.OrganizationID, Role: role, CredentialID: c.ClientID}, nil
+	return auth.Principal{
+		Actor: auth.ActorUser, ActorID: c.UserID, TenantID: c.OrganizationID, Role: role, CredentialID: c.ClientID, ExpiresAt: c.ExpiresAt,
+	}, nil
 }
 
 // ---- consents ----------------------------------------------------------------------------------------------------
