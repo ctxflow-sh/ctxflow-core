@@ -99,13 +99,32 @@ func TestKeysAreIndependent(t *testing.T) {
 }
 
 func TestSteadyTrafficBelowTheLimitIsNeverRefused(t *testing.T) {
-	// One call every 101 ms is 594 or 595 calls a minute, for a limit of 600, over 30 windows.
-	const step = 101 * time.Millisecond
+	// Steady traffic of up to 590 calls a minute is never refused, for a limit of 600: here 590 a minute, the most the
+	// bound covers, over 30 windows. The nanosecond rounds the step up, so that no minute holds more.
+	const step = length/590 + time.Nanosecond
 	w, c := newWindow(600)
 	for elapsed := time.Duration(0); elapsed < 30*length; elapsed += step {
 		if !w.Allow("a") {
 			t.Fatalf("refused after %s of steady traffic", elapsed)
 		}
 		c.advance(step)
+	}
+}
+
+func TestClockJumpForwardAndBackDoesNotLockOutPastTheNextWindow(t *testing.T) {
+	w, c := newWindow(8)
+	c.advance(length / 2)
+	expect(t, "before the jump", allowed(w, "a", 20), 8)
+	c.advance(time.Hour)
+	expect(t, "after the jump forward", allowed(w, "a", 20), 8)
+	c.advance(-time.Hour)
+	// The calls of the rest of this window and of the next may be refused.
+	allowed(w, "a", 20)
+	c.advance(length)
+	allowed(w, "a", 20)
+	// The start of the window after the next one.
+	c.advance(length / 2)
+	if !w.Allow("a") {
+		t.Error("still refused after the window that follows the jump back")
 	}
 }

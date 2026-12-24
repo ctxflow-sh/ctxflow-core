@@ -68,11 +68,8 @@ func (o *oauthSuite) authServerDocument(t *testing.T) {
 			t.Errorf("grant_types_supported %v lacks %s", doc.GrantTypesSupported, grant)
 		}
 	}
-	for _, scope := range []string{"mcp", "offline_access"} {
-		if !slices.Contains(doc.ScopesSupported, scope) {
-			t.Errorf("scopes_supported %v lacks %s", doc.ScopesSupported, scope)
-		}
-	}
+	// Exact: a client may ask for everything listed here, so the scope of the REST API is not in it.
+	harness.Equal(t, "scopes_supported", doc.ScopesSupported, []string{"mcp", "offline_access"})
 }
 
 func (o *oauthSuite) documentMethods(t *testing.T, path string) {
@@ -85,7 +82,7 @@ func (o *oauthSuite) documentMethods(t *testing.T, path string) {
 }
 
 func (o *oauthSuite) oauthOff(t *testing.T) {
-	for _, path := range []string{authServerDocument, resourceDocument, resourceDocument + harness.MCPPath} {
+	for _, path := range []string{authServerDocument, resourceDocument, resourceDocument + harness.MCPPath, resourceDocument + "/api/v1"} {
 		harness.Equal(t, path, harness.Raw(t, o.off, http.MethodGet, path, nil, nil).Status, http.StatusNotFound)
 	}
 	headers := map[string]string{

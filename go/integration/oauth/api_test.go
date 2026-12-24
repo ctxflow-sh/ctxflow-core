@@ -28,7 +28,8 @@ func (o *oauthSuite) restAPI(t *testing.T) {
 		o.apiAndMCPTokens)
 	t.Run("no dynamically registered client obtains scope api", o.apiNotForRegistered)
 	t.Run("no metadata document client obtains scope api", o.apiNotForDocument)
-	t.Run("revoking the consent cuts the access at the next request and refuses the refresh", o.apiRevoked)
+	t.Run("revoking the consent cuts the access at the next request and refuses the refresh, and approving again revives nothing",
+		o.apiRevoked)
 	t.Run("every new authorization of the built-in client shows the consent page again", o.apiAlwaysAsks)
 }
 
@@ -93,7 +94,8 @@ func (o *oauthSuite) apiFlow(t *testing.T) {
 	o.apiProjects(t, rotated.AccessToken)
 }
 
-// assertBuiltinIsForTheAPIOnly requires that the built-in client cannot ask for the MCP server.
+// assertBuiltinIsForTheAPIOnly requires that the built-in client cannot ask for the MCP server, nor for the REST API
+// without scope api.
 func (o *oauthSuite) assertBuiltinIsForTheAPIOnly(t *testing.T, cookie string) {
 	t.Helper()
 	scope := o.builtinParams()
@@ -102,6 +104,9 @@ func (o *oauthSuite) assertBuiltinIsForTheAPIOnly(t *testing.T, cookie string) {
 	resource := o.builtinParams()
 	resource.resource = o.mcpResource()
 	o.assertAuthorizeRefused(t, resource, cookie, "", "invalid_target")
+	noAPIScope := o.builtinParams()
+	noAPIScope.scope = "offline_access"
+	o.assertAuthorizeRefused(t, noAPIScope, cookie, "", "invalid_scope")
 }
 
 // assertAPIGrant checks the token and the rows of the grant: the REST API, its scope, the organization of the consent.
@@ -269,6 +274,8 @@ func (o *oauthSuite) apiRevoked(t *testing.T) {
 	o.apiProjects(t, tokens.AccessToken)
 	userID, _ := decodeJWT(t, tokens.AccessToken).payload["sub"].(string)
 	consent := harness.First(t, consentRows(t, userID, builtinClientID), "consent")
+	// Two codes approved before the revocation: one is exchanged right after it, the other after a new approval.
+	early, late := o.grantFor(t, o.builtinParams(), cookie), o.grantFor(t, o.builtinParams(), cookie)
 
 	o.revokeConsent(t, cookie, consent.ID).RequireStatus(t, http.StatusOK)
 
@@ -282,6 +289,22 @@ func (o *oauthSuite) apiRevoked(t *testing.T) {
 	harness.Equal(t, "consents", len(consentRows(t, userID, builtinClientID)), 0)
 	harness.Equal(t, "refresh tokens", len(refreshRows(t, userID, builtinClientID)), 0)
 	harness.Equal(t, "connected apps", len(o.listConnectedApps(t, cookie)), 0)
+	assertOAuthError(t, o.exchange(t, early, nil), http.StatusBadRequest, "invalid_grant")
+	harness.Equal(t, "refresh tokens of a code exchanged after the revocation", len(refreshRows(t, userID, builtinClientID)), 0)
+
+	o.assertNotRevived(t, cookie, userID, late, tokens)
+}
+
+// assertNotRevived approves the built-in client again: the code withheld from before the revocation and the tokens of the
+// revoked session stay dead.
+func (o *oauthSuite) assertNotRevived(t *testing.T, cookie, userID string, withheld granted, old tokenSet) {
+	t.Helper()
+	renewed := o.connectAPI(t, cookie)
+	o.apiProjects(t, renewed.AccessToken)
+	assertOAuthError(t, o.exchange(t, withheld, nil), http.StatusBadRequest, "invalid_grant")
+	harness.Equal(t, "refresh tokens after the new approval", len(refreshRows(t, userID, builtinClientID)), 1)
+	assertAPIRefusal(t, harness.Get(t, o.s, harness.Bearer(old.AccessToken), harness.ProjectsPath))
+	harness.Equal(t, "old refresh token", o.refreshGrant(t, builtinClientID, old.RefreshToken).Status, http.StatusBadRequest)
 }
 
 func (o *oauthSuite) apiAlwaysAsks(t *testing.T) {
