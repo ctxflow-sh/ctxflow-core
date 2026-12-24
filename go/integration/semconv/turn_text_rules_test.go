@@ -1203,6 +1203,7 @@ func (f *dialectSuite) vercelReasoningOnlyIsNoText(t *testing.T) {
 }
 
 // manyToolMessagesKeepTheQuestion is AC-4: tool messages over the per-span size limit after the question do not hide it.
+// The answer attributes are the last of the span, so the limit leaves the answer without a value and the judge skips.
 func (f *dialectSuite) manyToolMessagesKeepTheQuestion(t *testing.T) {
 	const question = "Q before the tools"
 	result := strings.Repeat("TOOLRESULT ", (45<<10)/11)
@@ -1224,7 +1225,14 @@ func (f *dialectSuite) manyToolMessagesKeepTheQuestion(t *testing.T) {
 		harness.Attribute("llm.output_messages.0.message.role", "assistant"),
 		harness.Attribute("llm.output_messages.0.message.content", replied),
 		harness.Attribute("output.value", replied)), nil)
-	r.assertStoredQuestion(t, question)
+	r.assertQuestionState(t, "stored")
+	detail, chat := r.detail(t, false), r.chat(t)
+	harness.Equal(t, "AC-4 question in Detail", textOf(detail.Prompt), question)
+	harness.Equal(t, "AC-4 question in the chat", chat.Question.text(), question)
+	harness.Equal(t, "AC-4 question in the questions list", r.listedQuestion(t), question)
+	harness.Equal(t, "AC-4 state of the answer in Detail", detail.Answer.State, "over_cap")
+	harness.Equal(t, "AC-4 state of the answer in the chat", chat.Answer.State, "over_cap")
+	r.assertSkipped(t, "text_cut")
 }
 
 // outputReasoningPartIsThinking is AC-6: a content part of type reasoning of an indexed OpenInference output message is
