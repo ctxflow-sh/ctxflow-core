@@ -69,10 +69,10 @@ func (r ruleTurn) listedQuestion(t *testing.T) string {
 }
 
 // judgeInput is what the judge model received for the only turn of the environment: the question and the answer between the
-// marks of its prompt, and the whole requests.
+// marks of its prompt, the whole requests, and the reason of the skip when the judge sent nothing.
 type judgeInput struct {
 	questions, answers []string
-	raw                string
+	raw, skipped       string
 }
 
 var judgeMarks = map[string]*regexp.Regexp{
@@ -101,6 +101,9 @@ func (r ruleTurn) judged(t *testing.T) judgeInput {
 	item := harness.Only(t, judge.Items(t, run.ID), "item of the judge run")
 	if len(requests) == 0 && (item.Status != "skipped" || item.Reason == nil) {
 		t.Fatalf("the judge sent nothing to the model, so the turn must be skipped with a reason, and it is %q", item.Status)
+	}
+	if len(requests) == 0 {
+		in.skipped = *item.Reason
 	}
 	if len(requests) > 0 && item.Status != "scored" {
 		t.Fatalf("the judge sent the turn to the model, so it must be scored, and it is %q", item.Status)
@@ -746,8 +749,8 @@ func (f *dialectSuite) genericReasoningIsNoAnswer(t *testing.T) {
 	}
 }
 
-// cutOutputEventDecides is C-1: an output event cut by the size limit where an assistant message with a tool call is seen
-// to start decides the answer, which is empty and truncated, the same as that value as a span attribute; the earlier event
+// cutOutputEventDecides is C-1: an output event cut by the size limit where a tool call of a form the reader knows is
+// seen to start decides the answer, which is empty and truncated, the same as that value as a span attribute; the earlier event
 // "OLD" is never the answer.
 func (f *dialectSuite) cutOutputEventDecides(t *testing.T) {
 	// the value goes on after more white space than the store keeps, so the cut leaves nothing after the text shown here
@@ -759,7 +762,13 @@ func (f *dialectSuite) cutOutputEventDecides(t *testing.T) {
 		},
 		{
 			"chat tool_calls", "gen_ai.choice", "message",
-			`[{"role":"assistant","content":null,"tool_calls":[` + pad + `{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]}]`,
+			`{"role":"assistant","content":null,"tool_calls":[` + pad + `{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]}`,
+		},
+		{"Strands toolUse", "gen_ai.choice", "message", `[{"toolUse":` + pad + `{"toolUseId":"t1","name":"y","input":{}}}]`},
+		{"Gemini functionCall", "gen_ai.choice", "message", `[{"functionCall":{"name":"y","args":{` + pad + `}}}]`},
+		{
+			"Vercel tool-call", "gen_ai.output.messages", "gen_ai.output.messages",
+			`[{"type":"tool-call",` + pad + `"toolName":"y","input":{}}]`,
 		},
 	} {
 		t.Run(tc.name+" as an event", func(t *testing.T) {
@@ -776,7 +785,8 @@ func (f *dialectSuite) cutOutputEventDecides(t *testing.T) {
 	}
 }
 
-// assertCutAnswer checks an empty, truncated answer in Detail and in the chat, and that the judge gets no answer and never "OLD".
+// assertCutAnswer checks an empty, truncated answer in Detail and in the chat, and that the judge gets no answer and never
+// "OLD"; a skipped turn says that its text was cut.
 func (r ruleTurn) assertCutAnswer(t *testing.T) {
 	t.Helper()
 	detail, chat := r.detail(t, false).Answer, r.chat(t).Answer
@@ -784,6 +794,10 @@ func (r ruleTurn) assertCutAnswer(t *testing.T) {
 	harness.Equal(t, "C-1 answer and state in Detail", [2]string{detail.State, textOf(detail)}, [2]string{"truncated", ""})
 	harness.Equal(t, "C-1 answer and state in the chat", [2]string{chat.State, chat.text()}, [2]string{"truncated", ""})
 	sent := r.judged(t)
+	t.Logf("judge answers %q, skip reason %q", sent.answers, sent.skipped)
+	if len(sent.answers) == 0 {
+		harness.Equal(t, "C-1 reason of the skipped turn", sent.skipped, "text_cut")
+	}
 	for _, answer := range sent.answers {
 		harness.Equal(t, "C-1 answer of the judge", answer, "")
 	}
