@@ -166,22 +166,24 @@ func (i Identity) surface(onMCP bool) Surface {
 // Base is the public origin of the instance.
 func (i Identity) Base() string { return i.base }
 
-// ResourceMetadataURL is the address of the protected resource document of the MCP endpoint (RFC 9728).
-func (i Identity) ResourceMetadataURL() string {
-	return i.base + "/.well-known/oauth-protected-resource/api/v1/mcp"
+// ResourceMetadataURL is the address of the protected resource document (RFC 9728) of the MCP endpoint (onMCP) or
+// else of the API.
+func (i Identity) ResourceMetadataURL(onMCP bool) string {
+	return i.base + "/.well-known/oauth-protected-resource" + strings.TrimPrefix(i.surface(onMCP).Resource, i.base)
 }
 
-// Challenge is the WWW-Authenticate value of a refused MCP request: it points at the resource metadata, and names
-// invalid_token when a token was sent and refused. With OAuth off it is a plain Bearer challenge.
-func Challenge(enabled bool, id Identity, tokenSent bool) string {
+// Challenge is the WWW-Authenticate value of a refused request of the MCP endpoint (onMCP) or of the API: it points at
+// the resource metadata, and names invalid_token when a token was sent and refused. With OAuth off it is a plain
+// Bearer challenge.
+func Challenge(enabled bool, id Identity, onMCP, tokenSent bool) string {
 	if !enabled {
 		return "Bearer"
 	}
-	value := `Bearer resource_metadata="` + id.ResourceMetadataURL() + `"`
+	value := `resource_metadata="` + id.ResourceMetadataURL(onMCP) + `"`
 	if tokenSent {
-		value = `Bearer error="invalid_token", resource_metadata="` + id.ResourceMetadataURL() + `"`
+		value = `error="invalid_token", ` + value
 	}
-	return value
+	return "Bearer " + value
 }
 
 func symmetricKey(secret string) []byte {

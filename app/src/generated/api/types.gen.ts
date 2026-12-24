@@ -3927,6 +3927,9 @@ export type GetAccountDeleteImpactData = {
 
 export type GetAccountDeleteImpactErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetAccountDeleteImpactError = GetAccountDeleteImpactErrors[keyof GetAccountDeleteImpactErrors];
@@ -3946,6 +3949,9 @@ export type ListOAuthConsentsData = {
 
 export type ListOAuthConsentsErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type ListOAuthConsentsError = ListOAuthConsentsErrors[keyof ListOAuthConsentsErrors];
@@ -3968,7 +3974,10 @@ export type RevokeOAuthConsentData = {
 export type RevokeOAuthConsentErrors = {
     400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type RevokeOAuthConsentError = RevokeOAuthConsentErrors[keyof RevokeOAuthConsentErrors];
@@ -3988,6 +3997,9 @@ export type ListPersonalTokensData = {
 
 export type ListPersonalTokensErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type ListPersonalTokensError = ListPersonalTokensErrors[keyof ListPersonalTokensErrors];
@@ -4034,7 +4046,10 @@ export type RevokePersonalTokenData = {
 export type RevokePersonalTokenErrors = {
     400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type RevokePersonalTokenError = RevokePersonalTokenErrors[keyof RevokePersonalTokenErrors];
@@ -4674,6 +4689,9 @@ export type GetPasswordStatusData = {
 
 export type GetPasswordStatusErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetPasswordStatusError = GetPasswordStatusErrors[keyof GetPasswordStatusErrors];
@@ -5006,6 +5024,8 @@ export type GetEntitlementsErrors = {
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
     409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetEntitlementsError = GetEntitlementsErrors[keyof GetEntitlementsErrors];
@@ -6605,6 +6625,9 @@ export type GetLicenseStatusData = {
 
 export type GetLicenseStatusErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetLicenseStatusError = GetLicenseStatusErrors[keyof GetLicenseStatusErrors];
@@ -6628,7 +6651,9 @@ export type ActivateLicenseErrors = {
     403: ForbiddenError | UndefinedError;
     409: LicenseConflictError | UndefinedError;
     410: LicenseCancelledError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
     502: LicenseServerUnreachableError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type ActivateLicenseError = ActivateLicenseErrors[keyof ActivateLicenseErrors];
@@ -6652,7 +6677,9 @@ export type PasteLicenseCertErrors = {
     403: ForbiddenError | UndefinedError;
     409: LicenseConflictError | UndefinedError;
     410: LicenseCancelledError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
     502: LicenseServerUnreachableError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type PasteLicenseCertError = PasteLicenseCertErrors[keyof PasteLicenseCertErrors];
@@ -6703,7 +6730,9 @@ export type RenewLicenseErrors = {
     403: ForbiddenError | UndefinedError;
     409: LicenseConflictError | UndefinedError;
     410: LicenseCancelledError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
     502: LicenseServerUnreachableError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type RenewLicenseError = RenewLicenseErrors[keyof RenewLicenseErrors];
@@ -6727,7 +6756,10 @@ export type GetOAuthConsentClientData = {
 export type GetOAuthConsentClientErrors = {
     400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetOAuthConsentClientError = GetOAuthConsentClientErrors[keyof GetOAuthConsentClientErrors];
@@ -6794,6 +6826,9 @@ export type ListDeletedOrganizationsData = {
 
 export type ListDeletedOrganizationsErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type ListDeletedOrganizationsError = ListDeletedOrganizationsErrors[keyof ListDeletedOrganizationsErrors];
@@ -6841,6 +6876,8 @@ export type GetPendingOrganizationImpactErrors = {
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetPendingOrganizationImpactError = GetPendingOrganizationImpactErrors[keyof GetPendingOrganizationImpactErrors];
@@ -6864,6 +6901,8 @@ export type PurgeOrganizationNowErrors = {
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
     409: ConflictError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type PurgeOrganizationNowError = PurgeOrganizationNowErrors[keyof PurgeOrganizationNowErrors];
@@ -6887,6 +6926,8 @@ export type RestoreOrganizationErrors = {
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
     409: ConflictError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type RestoreOrganizationError = RestoreOrganizationErrors[keyof RestoreOrganizationErrors];
@@ -9093,6 +9134,8 @@ export type GetRebuildStatusData = {
 export type GetRebuildStatusErrors = {
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetRebuildStatusError = GetRebuildStatusErrors[keyof GetRebuildStatusErrors];
@@ -9141,6 +9184,8 @@ export type CreatePasswordResetLinkErrors = {
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
     409: CredentialAccountNotFoundError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type CreatePasswordResetLinkError = CreatePasswordResetLinkErrors[keyof CreatePasswordResetLinkErrors];

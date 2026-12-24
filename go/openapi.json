@@ -17807,6 +17807,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "What deleting the signed-in account removes and what blocks it",
@@ -17815,7 +17866,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -17855,6 +17909,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Apps the caller approved, newest first",
@@ -17863,7 +17968,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -17929,6 +18037,23 @@
             },
             "description": "401"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -17945,6 +18070,40 @@
               }
             },
             "description": "404"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Revokes an app the caller approved",
@@ -17953,8 +18112,11 @@
         ],
         "x-audience": "internal",
         "x-errors": [
+          "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -17995,6 +18157,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Personal access tokens of the caller, newest first",
@@ -18003,7 +18216,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -18217,6 +18433,23 @@
             },
             "description": "401"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -18233,6 +18466,40 @@
               }
             },
             "description": "404"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Revokes a personal access token of the caller",
@@ -18241,8 +18508,11 @@
         ],
         "x-audience": "internal",
         "x-errors": [
+          "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -21093,6 +21363,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Whether the signed-in user can change a password",
@@ -21101,7 +21422,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -22597,6 +22921,40 @@
               }
             },
             "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "What the active organization may use",
@@ -22607,7 +22965,9 @@
         "x-errors": [
           "FORBIDDEN",
           "NO_ACTIVE_ORGANIZATION",
-          "UNAUTHORIZED"
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session-tenant",
         "x-status": "done"
@@ -33081,6 +33441,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "License status of the instance",
@@ -33089,7 +33500,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -33208,6 +33622,23 @@
             },
             "description": "410"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -33224,6 +33655,23 @@
               }
             },
             "description": "502"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Activate the instance with a license key or an activation token",
@@ -33237,7 +33685,9 @@
           "LICENSE_CONFLICT",
           "LICENSE_REJECTED",
           "LICENSE_SERVER_UNREACHABLE",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "instance-admin",
@@ -33357,6 +33807,23 @@
             },
             "description": "410"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -33373,6 +33840,23 @@
               }
             },
             "description": "502"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Store a pasted cert",
@@ -33386,7 +33870,9 @@
           "LICENSE_CONFLICT",
           "LICENSE_REJECTED",
           "LICENSE_SERVER_UNREACHABLE",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "instance-admin",
@@ -33702,6 +34188,23 @@
             },
             "description": "410"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -33718,6 +34221,23 @@
               }
             },
             "description": "502"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Renew the cert now",
@@ -33731,7 +34251,9 @@
           "LICENSE_CONFLICT",
           "LICENSE_REJECTED",
           "LICENSE_SERVER_UNREACHABLE",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "instance-admin",
@@ -33810,6 +34332,23 @@
             },
             "description": "401"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -33826,6 +34365,40 @@
               }
             },
             "description": "404"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "The client of an authorization request, for the consent page",
@@ -33834,8 +34407,11 @@
         ],
         "x-audience": "internal",
         "x-errors": [
+          "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -34138,6 +34714,57 @@
               }
             },
             "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Deleted organizations that can still be restored",
@@ -34146,7 +34773,10 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "UNAUTHORIZED"
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "session",
         "x-status": "done"
@@ -34371,6 +35001,40 @@
               }
             },
             "description": "404"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "What \"Delete now\" removes for an organization pending deletion",
@@ -34381,7 +35045,9 @@
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -34497,6 +35163,40 @@
               }
             },
             "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Delete an organization pending deletion now",
@@ -34508,7 +35208,9 @@
           "CONFLICT",
           "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -34624,6 +35326,40 @@
               }
             },
             "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Undo the delete of an organization inside its grace period",
@@ -34635,7 +35371,9 @@
           "CONFLICT",
           "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "session",
@@ -49133,6 +49871,40 @@
               }
             },
             "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Chains still waiting to be rebuilt after an upgrade",
@@ -49142,7 +49914,9 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
-          "UNAUTHORIZED"
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "instance-admin",
         "x-status": "done"
@@ -49382,6 +50156,40 @@
               }
             },
             "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Create a password reset link for a user",
@@ -49393,7 +50201,9 @@
           "CREDENTIAL_ACCOUNT_NOT_FOUND",
           "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
+          "UNAVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "instance-admin",

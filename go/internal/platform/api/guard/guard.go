@@ -92,21 +92,32 @@ func None() Guard[Anonymous] {
 	}
 }
 
+// RefuseCredential is the refusal of a key or an access token where it is not accepted.
+func RefuseCredential() error {
+	return apierr.NewForbidden("This endpoint does not accept API keys or access tokens")
+}
+
+// sessionErrors are the codes of a guard that takes only a session: the check of a key or a token that was sent
+// instead adds the refusals of that credential.
+func sessionErrors(extra ...apierr.Code) []apierr.Code {
+	return append([]apierr.Code{apierr.Unauthorized, apierr.Forbidden, apierr.RateLimited, apierr.Unavailable}, extra...)
+}
+
 // Session requires a signed-in user.
 func Session() Guard[SessionUser] {
 	return Guard[SessionUser]{
 		kind:  KindSession,
-		errs:  []apierr.Code{apierr.Unauthorized},
+		errs:  sessionErrors(),
 		check: func(a Authenticator, c Call) (SessionUser, error) { return a.Session(c.Request) },
 	}
 }
 
 // InstanceAdmin requires a signed-in instance administrator: 401 without a session, 403 for any
-// other user.
+// other user. Every session guard answers 403 to a usable key or access token.
 func InstanceAdmin() Guard[SessionUser] {
 	return Guard[SessionUser]{
 		kind:  KindInstanceAdmin,
-		errs:  []apierr.Code{apierr.Unauthorized, apierr.Forbidden},
+		errs:  sessionErrors(),
 		check: func(a Authenticator, c Call) (SessionUser, error) { return a.InstanceAdmin(c.Request) },
 	}
 }
@@ -117,7 +128,7 @@ func InstanceAdmin() Guard[SessionUser] {
 func OptionalTenant() Guard[SessionTenant] {
 	return Guard[SessionTenant]{
 		kind:  KindSessionTenant,
-		errs:  []apierr.Code{apierr.Unauthorized, apierr.NoActiveOrganization, apierr.Forbidden},
+		errs:  sessionErrors(apierr.NoActiveOrganization),
 		check: func(a Authenticator, c Call) (SessionTenant, error) { return a.SessionTenant(c.Request) },
 	}
 }
@@ -188,7 +199,7 @@ func restrictKey(caller Caller, c Call) error {
 		return nil
 	}
 	if !c.Public {
-		return apierr.NewForbidden("This endpoint does not accept API keys or access tokens")
+		return RefuseCredential()
 	}
 	limited := caller.Tenant.ProjectID
 	if limited == "" {
