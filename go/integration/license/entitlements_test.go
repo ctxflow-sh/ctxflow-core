@@ -33,9 +33,8 @@ type entitlementsBody struct {
 	Plan     string
 	Features []featureBody
 	// Limits are the named limits that have a value; one that is absent has no limit.
-	Limits        map[string]float64
-	License       *licenseBody
-	LicenseSource bool
+	Limits  map[string]float64
+	License *licenseBody
 }
 
 type featureBody struct{ Name, Label string }
