@@ -131,7 +131,15 @@ export function useViewLoading(reads: ViewReads) {
         if (answer !== undefined) queryClient.setQueryData(key, answer);
       }
       cancelReads(reads);
-      await reads.env.restoreRange(point.range, () => {
+      const query = Object.fromEntries([
+        ...Object.entries(point.range.query).filter(
+          ([name]) => !reads.keep.includes(name),
+        ),
+        ...Object.entries(reads.router.currentRoute.value.query).filter(
+          ([name]) => reads.keep.includes(name),
+        ),
+      ]);
+      await reads.env.restoreRange({ ...point.range, query }, () => {
         for (const restore of point.extras) restore();
       });
     } finally {

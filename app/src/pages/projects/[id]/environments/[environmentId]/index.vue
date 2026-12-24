@@ -67,7 +67,10 @@ const tabs = computed(() =>
 const lines = ref<LatencyLineKey[]>(DEFAULT_LATENCY_LINES);
 const metric = ref<LatencyMetric>("turn");
 
-const reads = useViewReads("Overview", env, { blockwise: true });
+const reads = useViewReads("Overview", env, {
+  blockwise: true,
+  keep: ["tab"],
+});
 const window = () => ({
   path: { environmentId: env.environmentId },
   query: { ...env.range.value },
@@ -91,6 +94,7 @@ const { data: ledgerPage } = useWindowRead(reads, {
       query: { limit: 1 },
     }),
   secondary: true,
+  rangeless: true,
 });
 // The same length of time before the range, to compare the turns with: asked for after the main reads.
 const previousRange = computed(() => previousWindow(env.range.value));
@@ -159,13 +163,16 @@ const links = computed(() => ({
  * The range holds no turn although the environment has data: say when the last one came and offer
  * the range that would show it (30 days, when it is in them).
  */
-const emptyRange = computed(() => {
+const emptyRange = computed<{
+  last: string;
+  label: string;
+  offer30d: boolean;
+} | null>((before) => {
   const h = health.data;
   if (!h || h.turns > 0 || h.lastTurnAt === null) return null;
-  // Where Health is not waited for, its notice can land before the figures of its range.
-  const shownFrom = turns.data?.window.from;
-  if (shownFrom && Date.parse(shownFrom) !== Date.parse(h.range.from)) {
-    return null;
+  // While the figures of the range before stay on screen, so does the notice about them.
+  if (Date.parse(h.range.from) !== Date.parse(env.range.value.from)) {
+    return before ?? null;
   }
   const preset = env.rangePreset.value;
   const thirty = presetMs("30d");

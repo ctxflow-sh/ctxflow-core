@@ -27,6 +27,7 @@ import type {
   EnvironmentView,
   RangeSnapshot,
 } from "@/composables/useEnvironmentView";
+import { decideBlocks, type BlockState } from "@/lib/block-answers";
 import { isAbort } from "@/lib/errors";
 import { rangePhrase } from "@/lib/range";
 
@@ -67,12 +68,10 @@ interface ReadTrack {
   apply: () => void;
   /** The read shows the answer of a key it no longer asks for. */
   stale: ComputedRef<boolean>;
-  /** Drops the answer on screen: the read failed and its part of the view says so. */
+  /** Blockwise: drops the answer on screen. */
   clear: () => void;
-  /** The read ended for the key it asks for: it failed, or its answer is here. */
-  answered: () => boolean;
-  /** Blockwise: shows an answer that was waiting, when it can show alone now. */
-  fill: () => void;
+  /** Blockwise: what `decideBlocks` knows of the read. */
+  blockState: () => BlockState;
 }
 
 /** A place to come back to when the user cancels a slow read: the range, the keys that had data and what else the page keeps. */
@@ -110,6 +109,8 @@ export interface ViewReads {
   readonly settled: ComputedRef<boolean>;
   /** Each part of the view fills with its own read (see `useViewReads`). */
   readonly blockwise: boolean;
+  /** Query parameters that Cancel leaves as they are: they are no part of the range. */
+  readonly keep: readonly string[];
   /** The last state in which every read had its answer. */
   readonly lastGood: ShallowRef<RestorePoint | null>;
   /** Registers what a page keeps besides the range (a pager): `capture` runs at each answer, `restore` on cancel. */
@@ -123,11 +124,16 @@ export interface ViewReads {
  *
  * `blockwise` for a view whose parts fill and fail on their own: a first answer shows at once,
  * a range change still applies to every part together, and a failed read holds back no other.
+ * `keep` names the query parameters that Cancel does not put back (the tab the user is on).
  */
 export function useViewReads(
   label: string,
   env: EnvironmentView,
-  options: { window?: "range" | "calls"; blockwise?: boolean } = {},
+  options: {
+    window?: "range" | "calls";
+    blockwise?: boolean;
+    keep?: readonly string[];
+  } = {},
 ): ViewReads {
   const route = useRoute();
   const captures: (() => () => void)[] = [];
@@ -167,6 +173,7 @@ export function useViewReads(
     coherent,
     settled,
     blockwise,
+    keep: options.keep ?? [],
     lastGood,
     restorePoint(capture, restore) {
       const entry = (): (() => void) => {
@@ -184,35 +191,33 @@ export function useViewReads(
     env,
   };
   liveViews.add(reads);
-  // The data shown moves to the newest answers of every read at once: a range is never shown
-  // with the figures of two ranges.
-  // Not while a range is put back: the reads ended with what the cache had and the view keeps what it shows.
-  const ready = blockwise ? settled : coherent;
-  const applyAll = (): void => {
-    if (!ready.value || hold.value) return;
-    for (const read of reads.reads) {
-      if (read.status.value === "error") read.clear();
-      else read.apply();
-    }
-  };
-  watch([ready, hold], applyAll);
-  // Blockwise: the parts on screen that show an older key change together once all of them answered, without
-  // waiting for a part that has nothing on screen yet. Then every answer that was waiting shows.
+  // Blockwise: one decision over all the reads at each change, once the queries have taken their new keys.
   if (blockwise) {
     watch(
-      () => reads.reads.map((r) => `${r.status.value}:${r.stale.value}`).join(),
-      () => {
-        if (hold.value) return;
-        const outdated = primary.value.filter((r) => r.stale.value);
-        if (outdated.length > 0 && outdated.every((r) => r.answered())) {
-          for (const read of outdated) {
-            if (read.status.value === "error") read.clear();
-            else read.apply();
-          }
-        }
-        for (const read of primary.value) read.fill();
+      () => ({
+        held: hold.value,
+        range: JSON.stringify(env.range.value),
+        states: reads.reads.map((r) => r.blockState()),
+      }),
+      ({ held, range, states }) => {
+        if (held) return;
+        decideBlocks(states, range).forEach((action, i) => {
+          if (action === "apply") reads.reads[i]?.apply();
+          else if (action === "clear") reads.reads[i]?.clear();
+        });
       },
+      { flush: "post" },
     );
+  } else {
+    // The data shown moves to the newest answers of every read at once: a range is never shown
+    // with the figures of two ranges.
+    // Not while a range is put back: the reads ended with what the cache had and the view keeps what it shows.
+    const applyAll = (): void => {
+      if (coherent.value && !hold.value) {
+        for (const read of reads.reads) read.apply();
+      }
+    };
+    watch([coherent, hold], applyAll);
   }
   // The place Cancel comes back to: the last time every read had the answer of its own key. A blockwise
   // view shows the answers it has beside a failed read, so one answer is enough once every read ended.
@@ -309,9 +314,11 @@ export function useWindowRead<T, K extends QueryKey = QueryKey>(
     query: MaybeRefOrGetter<WindowQuery<T, K>>;
     /**
      * Fills in later: the view does not wait for it (no skeleton, no progress). May change with what
-     * the view shows; a blockwise view then drops the answer of an older key.
+     * the view shows.
      */
     secondary?: MaybeRefOrGetter<boolean>;
+    /** What it reads is the same for every range: a blockwise view shows its answer at once. */
+    rangeless?: boolean;
     /** False while the view does not show what this read is for (another tab): no request, no data. */
     enabled?: MaybeRefOrGetter<boolean>;
   },
@@ -342,6 +349,8 @@ export function useWindowRead<T, K extends QueryKey = QueryKey>(
   const key = computed(() => JSON.stringify(queryKey.value));
   const status = ref<ReadStatus>("idle");
   const shownKey = shallowRef<string | null>(null);
+  /** The range of the view when the answer on screen was shown. */
+  let shownRange: string | null = null;
   const track: ReadTrack = {
     status,
     loadedOnce: ref(false),
@@ -356,8 +365,13 @@ export function useWindowRead<T, K extends QueryKey = QueryKey>(
       () => shownKey.value !== null && shownKey.value !== key.value,
     ),
     clear: () => undefined,
-    answered: () => false,
-    fill: () => undefined,
+    blockState: () => ({
+      ranged: options.rangeless !== true,
+      shown: shownKey.value === null ? null : shownRange,
+      fresh: shownKey.value === key.value,
+      outcome: outcome(),
+      needed: !track.secondary && active.value,
+    }),
   };
   let current: { key: string; entry: Entry } | null = null;
 
@@ -421,49 +435,31 @@ export function useWindowRead<T, K extends QueryKey = QueryKey>(
   // What the page reads: the newest answer, moved together with the other reads of the view.
   const shown = shallowRef<T | null | undefined>(undefined);
   track.apply = () => {
-    // The answer of the key before this one stays as it is until the new one lands.
-    if (reads.blockwise && query.isPlaceholderData.value) return;
     shown.value = query.data.value;
     shownKey.value = shown.value === undefined ? null : key.value;
+    shownRange = JSON.stringify(reads.env.range.value);
   };
   track.clear = () => {
     shown.value = undefined;
     shownKey.value = null;
   };
-  /** A block fills alone only while no other block shows the figures of an older key. */
-  const fillsAlone = (): boolean =>
-    status.value === "success" &&
-    reads.reads.every((r) => r === track || r.secondary || !r.stale.value);
-  const arrived = (): boolean =>
-    status.value === "success" &&
-    !query.isPlaceholderData.value &&
-    query.data.value !== undefined;
-  track.answered = () => status.value === "error" || arrived();
-  track.fill = () => {
-    if (arrived() && shownKey.value !== key.value && fillsAlone()) {
-      track.apply();
-    }
-  };
-  if (reads.blockwise) {
-    // Never the figures of an older range beside the others: a read the view does not wait for drops them.
-    watch(
-      () => track.secondary && track.stale.value,
-      (outdated) => {
-        if (outdated) track.clear();
-      },
-    );
+  /** How the read of the current key ended; the answer of the key before it is not one. */
+  function outcome(): BlockState["outcome"] {
+    if (status.value === "error") return "error";
+    return status.value === "success" &&
+      !query.isPlaceholderData.value &&
+      query.data.value !== undefined
+      ? "answer"
+      : null;
   }
-  /** A new answer shows now, or later together with the others. */
-  const applies = (): boolean => {
-    if (track.secondary) return true;
-    if (reads.blockwise) return reads.coherent.value || fillsAlone();
-    return !track.loadedOnce.value || reads.coherent.value;
-  };
-  watch([query.data, status], ([data], [before]) => {
-    if (reads.hold.value) return;
-    if (!reads.blockwise && data === before) return;
-    if (applies()) track.apply();
-  });
+  if (!reads.blockwise) {
+    watch(query.data, () => {
+      if (reads.hold.value) return;
+      if (track.secondary || !track.loadedOnce.value || reads.coherent.value) {
+        track.apply();
+      }
+    });
+  }
   watch(
     [query.fetchStatus, query.status, active],
     () => {
