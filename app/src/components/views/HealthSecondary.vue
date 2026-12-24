@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** The second row of figures of Health, each with a link to the view behind it. */
 import { computed } from "vue";
-import { RouterLink, type RouteLocationRaw } from "vue-router";
+import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import KpiStrip from "@/components/views/KpiStrip.vue";
 import Pulse from "@/components/views/Pulse.vue";
@@ -24,6 +24,11 @@ const props = defineProps<{
   /** Signals that stopped, from the status of the environment. */
   stoppedSignals: number;
 }>();
+
+// A preset is remembered by itself; a custom range travels in the link.
+const route = useRoute();
+const custom = (): boolean =>
+  typeof route.query.from === "string" && typeof route.query.to === "string";
 
 const conversations = (issue: string): RouteLocationRaw => ({
   path: props.pathOf("conversations"),
@@ -109,9 +114,10 @@ function figure(id: FigureId): SecondaryStat {
     id,
     label,
     value: undefined,
-    to: ranged
-      ? { path: props.pathOf(segment), query: { ...props.range } }
-      : props.pathOf(segment),
+    to:
+      ranged && custom()
+        ? { path: props.pathOf(segment), query: { ...props.range } }
+        : props.pathOf(segment),
     spark: null,
     tone: "neutral",
     why: null,
