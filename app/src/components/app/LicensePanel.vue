@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Instance license: state, cert details, activation (key, env or pasted cert) and renewal. */
 import { ExternalLink, KeyRound, Lock, RefreshCw } from "@lucide/vue";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import CopyId from "@/components/app/CopyId.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +28,8 @@ const props = defineProps<{
   busy?: boolean;
   /** Message of the last failed action. */
   error?: string | null;
+  /** Count of pasted certificates that were applied: each one empties and closes the paste form. */
+  certApplied?: number;
 }>();
 
 const emit = defineEmits<{
@@ -47,6 +49,14 @@ const EXP_LABEL = {
 const key = ref("");
 const cert = ref("");
 const hasCert = computed(() => props.status.state !== "unlicensed");
+/** A pasted certificate has no renewal date and no renewal token: it never renews online. */
+const pasted = computed(
+  () => hasCert.value && props.status.lastRenewedAt === null,
+);
+watch(
+  () => props.certApplied,
+  () => (cert.value = ""),
+);
 const showActivation = computed(
   () => props.status.state === "unlicensed" || props.status.state === "expired",
 );
@@ -95,8 +105,12 @@ const planUrl = computed(() =>
           <AlertTitle>License not renewed</AlertTitle>
           <AlertDescription
             >Paid features stop on
-            {{ formatEpochDay(status.exp + GRACE_SECONDS) }}. Check that this
-            instance can reach the ctxflow hub, or renew now.</AlertDescription
+            {{ formatEpochDay(status.exp + GRACE_SECONDS) }}.
+            {{
+              pasted
+                ? "Paste a new certificate below."
+                : "Check that this instance can reach the ctxflow hub and renew now, or paste a new certificate below."
+            }}</AlertDescription
           >
         </Alert>
       </div>
@@ -234,6 +248,12 @@ const planUrl = computed(() =>
         </ul>
       </SettingsRow>
       <SettingsRow
+        v-if="pasted"
+        label="Renewal"
+        description="A new certificate comes by email with each paid period. Paste it below."
+      />
+      <SettingsRow
+        v-else
         label="Renewal"
         description="Other nodes pick up the change within a minute."
       >
@@ -313,7 +333,7 @@ const planUrl = computed(() =>
     </SettingsSection>
     <!-- Also with a live license: a renewal certificate is pasted before the old one ends. -->
     <details
-      v-if="!status.keyFromEnv"
+      :key="certApplied ?? 0"
       class="group border-b border-border px-3.5 py-3 text-sm"
       data-testid="license-offline"
     >

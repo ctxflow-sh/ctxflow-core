@@ -240,7 +240,7 @@ func licenseNotification(f licenseFacts) (Notification, bool) {
 		title, body = "Your subscription ends soon", "It ends on "+day(date)+". Renew to keep paid features."
 	case f.State == "grace" && f.Exp != nil:
 		kind, date, since = KindLicenseGrace, *f.Exp, *f.Exp
-		title, body = "License not renewed", "Paid features stop on "+day(date+f.Grace)+". Check the connection or renew now."
+		title, body = "License not renewed", "Paid features stop on "+day(date+f.Grace)+". Check the connection, or paste a new certificate on the License page."
 	case f.State == "expired" && f.Exp != nil:
 		kind, date, since = KindLicenseExpired, *f.Exp, *f.Exp+f.Grace
 		title, body = "License expired", "Paid features are off since "+day(since)+". Your data and ingest are not affected."

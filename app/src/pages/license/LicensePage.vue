@@ -57,6 +57,7 @@ const featureLabels = computed(() =>
 const busy = ref(false);
 const instanceError = ref<string | null>(null);
 const orgError = ref<string | null>(null);
+const certApplied = ref(0);
 
 const activateMutation = useMutation(activateLicenseMutation());
 const certMutation = useMutation(pasteLicenseCertMutation());
@@ -96,7 +97,10 @@ const activate = (key: string) =>
   );
 const applyCert = (cert: string) =>
   run(
-    () => certMutation.mutateAsync({ body: { cert } }),
+    async () => {
+      await certMutation.mutateAsync({ body: { cert } });
+      certApplied.value += 1;
+    },
     instanceError,
     "Certificate applied.",
   );
@@ -143,6 +147,7 @@ const refreshOrg = () =>
       :feature-labels="featureLabels"
       :busy="busy"
       :error="instanceError"
+      :cert-applied="certApplied"
       @activate="activate"
       @apply-cert="applyCert"
       @renew="renew"
