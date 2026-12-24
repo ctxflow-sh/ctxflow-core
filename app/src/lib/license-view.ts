@@ -72,7 +72,8 @@ const REASON_COPY: Record<string, string> = {
   max_instances:
     "This license is already active on its maximum number of instances.",
   license_cancelled: "This license was cancelled.",
-  unreachable: "Cannot reach the ctxflow hub.",
+  unreachable:
+    "Cannot reach the ctxflow hub. Check CTXFLOW_HUB_URL and the outbound network of the server.",
   bad_grant: "The ctxflow hub sent an answer this instance cannot use.",
   older_cert: "A newer certificate is already installed.",
   busy: "Another request is in progress. Try again in a moment.",

@@ -48,7 +48,7 @@ const ERRORS: Record<
   },
   network: {
     title: "Cannot reach the ctxflow hub",
-    body: "Check the connection of this instance. For air-gapped setups, paste a certificate instead.",
+    body: "Check CTXFLOW_HUB_URL and the outbound network of the server. For air-gapped setups, paste a certificate instead.",
     action: "Try again",
   },
 };
