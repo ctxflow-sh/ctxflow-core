@@ -8,6 +8,7 @@ import type {
   AnalyticsModelLoadBody as ModelLoad,
   AnalyticsTokens as Tokens,
 } from "@/generated/api/types.gen";
+import type { DayValue } from "@/components/charts/types";
 import { formatMs } from "@/lib/format";
 
 const DAY_MS = 86_400_000;
@@ -78,12 +79,12 @@ export function changeText(current: number, previous: number): string | null {
 }
 
 /** The value of each day of `days`, `fallback` for a day the API does not list. */
-export function byDay<R extends { day: string }, T>(
+export function byDay<R extends { day: string }, T, F>(
   days: string[],
   rows: readonly R[],
   value: (row: R) => T,
-  fallback: T,
-): T[] {
+  fallback: F,
+): (T | F)[] {
   const found = new Map(rows.map((r) => [r.day, value(r)]));
   // A null of a listed day stays null: only a day that is not listed takes the fallback.
   return days.map((day) => {
@@ -111,8 +112,8 @@ export function unmeasuredLead(
 }
 
 /** A top value for an axis: the first round number at or above the largest of `values`. */
-export function axisMax(values: readonly (number | null)[]): number {
-  const top = Math.max(0, ...values.filter((v) => v !== null));
+export function axisMax(values: readonly DayValue[]): number {
+  const top = Math.max(0, ...values.filter((v) => typeof v === "number"));
   if (top <= 0) return 1;
   const power = 10 ** Math.floor(Math.log10(top));
   const step = [1, 2, 3, 5, 6, 10].find((s) => s * power >= top) ?? 10;
@@ -164,8 +165,7 @@ const NAMED_MODELS = 3;
 interface TokenSeries {
   key: string;
   label: string;
-  /** Null for a day whose tokens are not measured. */
-  values: (number | null)[];
+  values: DayValue[];
   /** 0, 1 or 2 for a named model; null for the rest. */
   rank: number | null;
 }
@@ -183,24 +183,37 @@ export function tokenSeries(
     .filter((m) => m.total > 0)
     .sort((a, b) => b.total - a.total)
     .slice(0, NAMED_MODELS);
-  const perDay = (rows: ModelLoad["days"]) =>
-    byDay(days, rows, (d) => tokenSum(d.tokens), 0);
   // The total of the days includes the models past the ones the API lists.
-  const totals = perDay(calls.days);
+  const totals = byDay(days, calls.days, (d) => tokenSum(d.tokens), undefined);
   const named = ranked.map(({ row }, rank) => {
-    const own = perDay(row.days);
+    const own = byDay(days, row.days, (d) => tokenSum(d.tokens), 0);
     return {
       key: `model-${rank}`,
       label: modelName(row, calls.models),
-      values: totals.map((all, i) => (all === null ? null : (own[i] ?? null))),
+      // A day with no total has no value per model either.
+      values: totals.map((all, i) => (typeof all === "number" ? own[i] : all)),
       rank,
     };
   });
-  const rest = totals.map((all, i) =>
-    all === null
-      ? null
-      : Math.max(0, all - named.reduce((n, s) => n + (s.values[i] ?? 0), 0)),
+  const countOn = (rows: ModelLoad["days"]) =>
+    byDay(days, rows, (d) => d.calls, 0);
+  const allCalls = countOn(calls.days);
+  const namedCalls = ranked.map(({ row }) => countOn(row.days));
+  const otherRows = calls.models.filter(
+    (row) => !ranked.some((m) => m.row === row),
   );
+  /** The other models have calls on the day `i` and none of them reports tokens. */
+  const unreported = (i: number): boolean =>
+    (allCalls[i] ?? 0) > namedCalls.reduce((n, c) => n + (c[i] ?? 0), 0) &&
+    otherRows.every((row) =>
+      row.days.every((d) => d.day !== days[i] || tokenSum(d.tokens) === null),
+    );
+  const rest = totals.map((all, i) => {
+    if (typeof all !== "number") return all;
+    const left = all - named.reduce((n, s) => n + (s.values[i] ?? 0), 0);
+    if (left > 0) return left;
+    return unreported(i) ? null : 0;
+  });
   if (!rest.some((v) => (v ?? 0) > 0)) return named;
   const others = calls.models.length - named.length + calls.moreModels;
   return [

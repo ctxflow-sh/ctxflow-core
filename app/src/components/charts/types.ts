@@ -1,4 +1,7 @@
-/** A line of a chart: one value per point, null where there is none. */
+/** The value of a day: null when it is not measured, undefined when the API lists no such day. */
+export type DayValue = number | null | undefined;
+
+/** A line of a chart: one value per point. */
 export interface LineSeries {
   key: string;
   label: string;
@@ -7,7 +10,7 @@ export interface LineSeries {
   width: number;
   /** SVG dash lengths; a solid line without them. */
   dash?: number[];
-  values: (number | null)[];
+  values: DayValue[];
 }
 
 /** One layer of a stacked bar chart. */
@@ -15,8 +18,7 @@ export interface BarSeries {
   key: string;
   label: string;
   color: string;
-  /** Null where the value is not measured. */
-  values: (number | null)[];
+  values: DayValue[];
 }
 
 /** The first points of a chart that hold no measure, marked with a text. */
@@ -45,7 +47,7 @@ export interface FrameProps {
 }
 
 /** Space of the value labels left of the plot and the air on its right and top, px. */
-export const PLOT_MARGIN = { left: 50, right: 8, top: 6, bottom: 4 } as const;
+export const PLOT_MARGIN = { left: 56, right: 8, top: 6, bottom: 4 } as const;
 
 /** The frame part of the props of a chart: the rest must not reach the DOM as attributes. */
 export function frameOf(props: FrameProps): FrameProps {

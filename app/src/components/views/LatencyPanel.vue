@@ -77,7 +77,7 @@ const labels = computed(() => dayLabels(days.value));
 const perDay = computed(() => {
   const rows: ReadonlyArray<{ day: string; latency: Latency | null }> =
     data.value?.days ?? [];
-  return byDay(days.value, rows, (d) => d.latency, null);
+  return byDay(days.value, rows, (d) => d.latency, undefined);
 });
 const series = computed(() =>
   LATENCY_LINES.filter((l) => lines.value.includes(l.key)).map((l) => ({
@@ -86,7 +86,7 @@ const series = computed(() =>
     color: l.color,
     width: l.width,
     dash: l.dash === undefined ? undefined : [...l.dash],
-    values: perDay.value.map((d) => d?.[l.field] ?? null),
+    values: perDay.value.map((d) => d && d[l.field]),
   })),
 );
 /** The space between the minimum and the maximum, when both are drawn. */

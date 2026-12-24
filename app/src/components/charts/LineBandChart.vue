@@ -14,6 +14,7 @@ import {
   axisTicks,
   frameOf,
   PLOT_MARGIN,
+  type DayValue,
   type FrameProps,
   type LineSeries,
 } from "./types";
@@ -22,8 +23,8 @@ const props = defineProps<
   FrameProps & {
     series: LineSeries[];
     band?: {
-      lower: (number | null)[];
-      upper: (number | null)[];
+      lower: DayValue[];
+      upper: DayValue[];
       color: string;
     };
     testidPrefix?: string;
@@ -62,7 +63,7 @@ const bands = computed(() => {
   const runs: Span[][] = [[]];
   props.band?.lower.forEach((lower, i) => {
     const upper = props.band?.upper[i];
-    if (lower === null || upper === null || upper === undefined) runs.push([]);
+    if (typeof lower !== "number" || typeof upper !== "number") runs.push([]);
     else runs.at(-1)?.push({ i, lower, upper });
   });
   return runs.filter((run) => run.length > 1);
@@ -82,7 +83,7 @@ const lone = computed(() =>
     s.values.flatMap((v, i) => {
       const before = s.values[i - 1] ?? null;
       const after = s.values[i + 1] ?? null;
-      if (v === null || before !== null || after !== null) return [];
+      if (typeof v !== "number" || before !== null || after !== null) return [];
       const [from, to] = xDomain.value;
       return [
         {

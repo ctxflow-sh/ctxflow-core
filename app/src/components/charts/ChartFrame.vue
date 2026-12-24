@@ -6,7 +6,7 @@
  */
 import { computed, ref } from "vue";
 import ChartAxisLabels from "./ChartAxisLabels.vue";
-import { PLOT_MARGIN, type FrameProps } from "./types";
+import { PLOT_MARGIN, type DayValue, type FrameProps } from "./types";
 
 const props = defineProps<
   FrameProps & {
@@ -15,7 +15,7 @@ const props = defineProps<
       key: string;
       label: string;
       color: string;
-      values: (number | null)[];
+      values: DayValue[];
     }>;
     /** Points sit in the middle of equal slots (bars), not on the edges of the plot (lines). */
     slotted?: boolean;
@@ -64,12 +64,11 @@ function key(event: KeyboardEvent): void {
 }
 
 /** The values of point `i`, in words. */
-function valueAt(values: (number | null)[], i: number): string {
-  const value = values[i];
+function valueAt(values: DayValue[], i: number): string {
   if (i < (props.gap?.count ?? 0)) return "not measured";
-  return value === null || value === undefined
-    ? "not measured"
-    : props.format(value);
+  const value = values[i];
+  if (value === undefined) return "no data";
+  return value === null ? "not measured" : props.format(value);
 }
 
 const readout = computed(() => {

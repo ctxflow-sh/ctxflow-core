@@ -50,9 +50,9 @@ const turnView = computed(() => {
   const data = props.turns.data;
   const days = data ? daysOf(data.window) : props.requestedDays;
   const labels = dayLabels(days);
-  const values = byDay(days, data?.days ?? [], (d) => d.turns, 0);
+  const values = byDay(days, data?.days ?? [], (d) => d.turns, undefined);
   const total = data?.total.turns ?? 0;
-  const top = Math.max(0, ...values);
+  const top = Math.max(0, ...values.filter((v) => v !== undefined));
   return {
     labels,
     values,
@@ -71,7 +71,12 @@ const tokenView = computed(() => {
   const figure = data?.total.tokens;
   const total = tokenSum(figure?.value ?? null);
   const written = total === null ? "—" : formatCompact(total);
-  const perDay = byDay(days, data?.days ?? [], (d) => tokenSum(d.tokens), 0);
+  const perDay = byDay(
+    days,
+    data?.days ?? [],
+    (d) => tokenSum(d.tokens),
+    undefined,
+  );
   const count = data
     ? unmeasuredLead(days, props.turns.data?.days ?? null, data.days)
     : 0;
@@ -117,7 +122,7 @@ const staleView = computed(() => {
     days,
     trend?.byDay ?? [],
     (d) => (d.known > 0 ? (d.stale / d.known) * 100 : null),
-    null,
+    undefined,
   );
   const ratio = formatRatio(trend?.turns.ratio ?? null) ?? "—";
   return {
