@@ -36,7 +36,10 @@ type turnTool struct {
 
 // turn is a turn as the turn detail shows it (AnalyticsTurnDetailBody).
 type turn struct {
-	Agent     *struct{ Name *string }
+	Agent *struct {
+		ID   string
+		Name *string
+	}
 	TokensIn  *int
 	TokensOut *int
 	Model     *string
@@ -52,11 +55,17 @@ func TestDialects(t *testing.T) {
 	t.Run("OTel GenAI usage names: maps cache_creation and cache_write input tokens to the cache write column", f.cacheWriteNames)
 	t.Run("Vercel AI SDK telemetry: gives the model, the tokens once and the tool call of a generateText with a tool", f.vercelGenerateText)
 	t.Run("Vercel AI SDK telemetry: drops the prompt, the answer and the tool arguments of an ai.* span before the ledger", f.vercelContent)
+	t.Run("Vercel AI SDK telemetry: reads the conversation and the end user from sessionId/userId, ctxflow_* and langfuse_* metadata, and from no other key", f.vercelIdentifiers)
+	t.Run("MLflow trace tags: read the conversation and the end user from the ctxflow_* tags, and from no other tag", f.mlflowIdentifiers)
 	t.Run("Langfuse observations: names a tool and an agent by the span name, only for those observation types", f.langfuseNames)
-	t.Run("OTel GenAI workflow invocation: names the turn of an invoke_workflow root by its workflow name", f.workflowName)
+	t.Run("OTel GenAI workflow invocation: the turn is the invoke_agent child, named by its agent name, never by the workflow name", f.workflowName)
+	t.Run("OTel GenAI workflow invocation without an agent span: no agent turn", f.workflowOnly)
 	t.Run("agent nodes below a chain span of an agent turn: is one turn, an agent span another agent contains in time is no turn of its own", f.agentNodes)
 	t.Run("a child agent span whose interval contains its parent agent: is a sub-agent, one turn on the root agent, for the labels and the SQL readers", f.lateChild)
 	t.Run("conversation counts by agent: count only the conversations where the agent is a turn, not a sub-agent", f.mixedAgentCounts)
+	t.Run("an agent span with only a service name: the turn has no agent and the agent list does not show the service", f.serviceNameIsNoAgent)
+	t.Run("an agent span with a declared agent id and no name: the agent is that id", f.declaredAgentID)
+	t.Run("an agent span with gen_ai.agent.name: the agent is that name, whatever the service name", f.declaredAgentName)
 	t.Run("a parent cycle between agent spans: ends the walk, no agent turn in SQL, one fallback turn in the labels", f.parentCycle)
 }
 
@@ -249,7 +258,25 @@ func (f *dialectSuite) workflowName(t *testing.T) {
 			"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "inner_agent",
 		}},
 	}, "adk-app")
-	harness.Equal(t, "agent", agentName(t, f.readTurn(t, read)), "support_bot")
+	got := f.readTurn(t, read)
+	harness.Equal(t, "agent", agentName(t, got), "inner_agent")
+	harness.Equal(t, "agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{"inner_agent"})
+}
+
+func (f *dialectSuite) workflowOnly(t *testing.T) {
+	read := harness.IngestTrace(t, f.s, "dialect-workflow-only", "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c6", []harness.SpanSpec{
+		{ID: root, Name: "invoke_workflow support_bot", Scope: "adk", From: 0, To: 3000, Attrs: map[string]any{
+			"gen_ai.operation.name": "invoke_workflow", "gen_ai.workflow.name": "support_bot",
+		}},
+		{ID: span(1), Parent: root, Name: "chat gpt-4o", Scope: "adk", From: 100, To: 2900, Attrs: map[string]any{
+			"gen_ai.operation.name": "chat", "gen_ai.request.model": "gpt-4o",
+		}},
+	}, "adk-app")
+	// The workflow is no agent: the usual fallback turn has no agent and the environment lists none.
+	if got := f.readTurn(t, read); got.Agent != nil {
+		t.Errorf("the turn of a workflow-only trace has agent %v, want none", got.Agent)
+	}
+	harness.Equal(t, "agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{})
 }
 
 func (f *dialectSuite) agentNodes(t *testing.T) {
@@ -324,4 +351,142 @@ func (f *dialectSuite) parentCycle(t *testing.T) {
 	}, "svc")
 	f.readTurn(t, read)
 	harness.Equal(t, "agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{})
+}
+
+// conversationRow is a conversation of the list (AnalyticsConversationSummaryBody).
+type conversationRow struct {
+	Key          *string
+	PrincipalRef *string
+}
+
+// identifierCase is one pair of identifier keys sent on the root span of a trace, and whether the pair gives a conversation
+// and an end user.
+type identifierCase struct {
+	name          string
+	session, user string
+	conversation  bool
+}
+
+// assertIdentifiers ingests a one-span trace per case with the root attributes from root, and checks the span columns, the
+// conversation list and the end-user search against the case.
+func (f *dialectSuite) assertIdentifiers(t *testing.T, label, service string, root func(session, user string) []harness.SpanSpec, cases []identifierCase) {
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			const conv, user = "id-conv-1", "id-user-1"
+			read := harness.IngestTrace(t, f.s, fmt.Sprintf("%s-%d", label, i), "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5",
+				root(c.session+"="+conv, c.user+"="+user), service)
+			cred := harness.Credential{Cookie: read.Cookie}
+			conversations := harness.OK[harness.Page[conversationRow]](t,
+				harness.Get(t, f.s, cred, read.Tenant.API()+"/conversations?"+harness.Window+"&limit=100")).Items
+			search := harness.OK[struct{ Rows []struct{ Traces, Spans int } }](t, harness.API(t, f.s, cred, http.MethodPost,
+				harness.ProjectsPath+"/"+read.Tenant.ProjectID+"/end-users/search", map[string]any{"userId": user})).Rows
+			type mapped struct {
+				EndUser *string `db:"end_user_ref"`
+				Key     *string `db:"conversation_key"`
+			}
+			spans := harness.Rows[mapped](t, `select end_user_ref, conversation_key from span where environment_id = $1 order by span_id`,
+				read.Tenant.EnvironmentID)
+			if !c.conversation {
+				harness.Equal(t, "span end user and conversation", spans[:1], []mapped{{}})
+				harness.Equal(t, "end-user search rows", len(search), 0)
+				for _, row := range conversations {
+					if row.Key != nil && *row.Key == conv {
+						t.Errorf("a conversation is listed under %q, which no key gives", conv)
+					}
+				}
+				return
+			}
+			harness.Equal(t, "span end user and conversation", spans[:1], []mapped{{EndUser: new(user), Key: new(conv)}})
+			harness.Equal(t, "conversations", conversations, []conversationRow{{Key: new(conv), PrincipalRef: new(user)}})
+			harness.Equal(t, "end-user search rows", search, []struct{ Traces, Spans int }{{Traces: 1, Spans: len(spans)}})
+		})
+	}
+}
+
+// vercelIdentifiers: the pairs of the compat table give the conversation and the end user; the keys that were removed
+// give neither.
+func (f *dialectSuite) vercelIdentifiers(t *testing.T) {
+	const prefix = "ai.telemetry.metadata."
+	spans := func(session, user string) []harness.SpanSpec {
+		return []harness.SpanSpec{
+			{
+				ID: root, Name: "ai.generateText", Scope: "ai", From: 0, To: 3000,
+				Attrs: identifierAttrs(map[string]any{"ai.operationId": "ai.generateText", "ai.model.provider": "openai.chat", "ai.model.id": "gpt-4o"}, session, user),
+			},
+			{ID: span(1), Parent: root, Name: "ai.generateText.doGenerate", Scope: "ai", From: 100, To: 900, Attrs: map[string]any{
+				"ai.operationId": "ai.generateText.doGenerate", "ai.model.provider": "openai.chat", "ai.model.id": "gpt-4o",
+			}},
+		}
+	}
+	f.assertIdentifiers(t, "dialect-vercel-ids", "ai-app", spans, []identifierCase{
+		{"sessionId and userId (AC-3)", prefix + "sessionId", prefix + "userId", true},
+		{"ctxflow_conversation_id and ctxflow_end_user_id (AC-1)", prefix + "ctxflow_conversation_id", prefix + "ctxflow_end_user_id", true},
+		{"langfuse_session_id and langfuse_user_id (AC-2)", prefix + "langfuse_session_id", prefix + "langfuse_user_id", true},
+		{"threadId and the context settings (AC-4)", prefix + "threadId", "ai.settings.context.userId", false},
+		{"the context settings session (AC-4)", "ai.settings.context.sessionId", prefix + "threadId", false},
+	})
+}
+
+// mlflowIdentifiers: the ctxflow trace tags of an MLflow root span give the conversation and the end user; any other tag
+// name gives nothing.
+func (f *dialectSuite) mlflowIdentifiers(t *testing.T) {
+	const prefix = "mlflow.traceTag."
+	spans := func(session, user string) []harness.SpanSpec {
+		return []harness.SpanSpec{{
+			ID: root, Name: "work", Scope: "mlflow", From: 0, To: 1000,
+			Attrs: identifierAttrs(map[string]any{"mlflow.spanType": "AGENT"}, session, user),
+		}}
+	}
+	f.assertIdentifiers(t, "dialect-mlflow-ids", "mlflow-app", spans, []identifierCase{
+		{"ctxflow_conversation_id and ctxflow_end_user_id tags (AC-7)", prefix + "ctxflow_conversation_id", prefix + "ctxflow_end_user_id", true},
+		{"session.id and user.id tags (AC-7)", prefix + "session.id", prefix + "user.id", false},
+	})
+}
+
+// identifierAttrs adds the attributes "key=value" of session and user to base.
+func identifierAttrs(base map[string]any, session, user string) map[string]any {
+	out := map[string]any{}
+	maps.Copy(out, base)
+	for _, kv := range []string{session, user} {
+		k, v, _ := strings.Cut(kv, "=")
+		out[k] = v
+	}
+	return out
+}
+
+// serviceNameIsNoAgent: AC-1. service.name is the process, not a declared agent.
+func (f *dialectSuite) serviceNameIsNoAgent(t *testing.T) {
+	read := harness.IngestTrace(t, f.s, "dialect-service-no-agent", "c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c1", []harness.SpanSpec{
+		{ID: root, Name: "invoke_agent", Scope: "genai", From: 0, To: 1000, Attrs: map[string]any{
+			"gen_ai.operation.name": "invoke_agent",
+		}},
+	}, "api")
+	if got := f.readTurn(t, read); got.Agent != nil {
+		t.Errorf("AC-1: the turn has agent %+v, want none", got.Agent)
+	}
+	harness.Equal(t, "AC-1 agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{})
+}
+
+// declaredAgentID: AC-2. ctxflow.agent.id alone names the agent by its id.
+func (f *dialectSuite) declaredAgentID(t *testing.T) {
+	read := harness.IngestTrace(t, f.s, "dialect-declared-agent-id", "c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c2", []harness.SpanSpec{
+		{ID: root, Name: "invoke_agent", Scope: "genai", From: 0, To: 1000, Attrs: map[string]any{
+			"gen_ai.operation.name": "invoke_agent", "ctxflow.agent.id": "agent-7",
+		}},
+	}, "api")
+	got := f.readTurn(t, read)
+	if got.Agent == nil {
+		t.Fatal("AC-2: the turn has no agent")
+	}
+	harness.Equal(t, "AC-2 agent id", got.Agent.ID, "agent-7")
+	harness.Equal(t, "AC-2 agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{"agent-7"})
+}
+
+// declaredAgentName: AC-3. A declared agent name is unchanged by the service name.
+func (f *dialectSuite) declaredAgentName(t *testing.T) {
+	read := harness.IngestTrace(t, f.s, "dialect-declared-agent-name", "c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c3", []harness.SpanSpec{
+		agentSpec(root, "", "weather_agent", 0, 1000, nil),
+	}, "api")
+	harness.Equal(t, "AC-3 agent", agentName(t, f.readTurn(t, read)), "weather_agent")
+	harness.Equal(t, "AC-3 agents", f.agentIDs(t, read.Cookie, read.Tenant.EnvironmentID), []string{"weather_agent"})
 }

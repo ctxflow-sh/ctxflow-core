@@ -262,14 +262,11 @@ func loadAgents(ctx context.Context, tx db.TenantTx, env db.Environment, from, t
 	}
 	out := make([]AgentRef, len(rows))
 	for i, r := range rows {
-		var service, name *string
-		if !r.NoService {
-			service = &r.ServiceName
-		}
+		var name *string
 		if !r.NoName {
 			name = &r.Name
 		}
-		out[i] = agentRefOf(r.ID, service, name)
+		out[i] = agentRefOf(r.ID, name)
 	}
 	return out, nil
 }

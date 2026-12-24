@@ -71,7 +71,6 @@ export type AnalyticsActionsSummaryBody = {
 export type AnalyticsAgentRef = {
     id: string;
     name: string | null;
-    serviceName: string;
 };
 
 export type AnalyticsAmbiguousCandidates = {

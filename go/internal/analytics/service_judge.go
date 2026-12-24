@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -64,8 +65,7 @@ func turnOfKey(traces map[string]*DetailTrace, key evals.TurnKey) (TurnView, boo
 // partOf is a shown text as a judge takes it: whole, or why it is missing.
 func partOf(v TextValue) evals.Part {
 	switch {
-	// An answer with no text for the person is judged as the empty one it is.
-	case (v.State == "stored" || v.State == stateNoText) && v.Text != nil:
+	case (v.State == "stored" || v.State == stateNoText || v.whole) && v.Text != nil:
 		return evals.Part{Text: *v.Text}
 	case v.State == "expired":
 		return evals.Part{Missing: evals.SkipTextExpired}
@@ -183,7 +183,7 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	for _, f := range texts {
 		maps.Copy(fetched, withinBudget(liveRows(f.rows())))
 	}
-	values, _, err := scope.values(ctx, tx, sortedIDs(fetched), nil, false)
+	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), nil, false)
 	if err != nil {
 		return nil, err
 	}
@@ -198,11 +198,20 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	return out, nil
 }
 
+// messagePart is partOf for the question or the answer of a turn: one with no text has nothing to judge.
+func messagePart(v TextValue) evals.Part {
+	p := partOf(v)
+	if p.Missing == "" && strings.TrimSpace(p.Text) == "" {
+		return evals.Part{Missing: evals.SkipNoText}
+	}
+	return p
+}
+
 // materialOf is the material of one turn from its texts.
 func materialOf(w turnWant, f turnFound, items []shownItem, show shownTexts) evals.TurnMaterial {
 	cut := len(w.every) > maxTextCalls
 	out := evals.TurnMaterial{
-		Question: partOf(show.question(f.prompt)), Answer: partOf(show.answer(f.answer)), ContextCut: cut || w.context.cut, ToolsCut: cut,
+		Question: messagePart(show.question(f.prompt)), Answer: messagePart(show.answer(f.answer)), ContextCut: cut || w.context.cut, ToolsCut: cut,
 	}
 	byCall := map[string]ToolCallText{}
 	for _, c := range f.calls {

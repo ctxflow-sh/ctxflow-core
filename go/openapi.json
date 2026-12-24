@@ -336,14 +336,10 @@
               "string",
               "null"
             ]
-          },
-          "serviceName": {
-            "type": "string"
           }
         },
         "required": [
           "id",
-          "serviceName",
           "name"
         ],
         "type": "object"
