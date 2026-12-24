@@ -265,3 +265,10 @@ sql:
         <<: *gogen
         package: llmconnections
         out: internal/llmconnections
+  - <<: *module
+    queries: internal/notifications/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: notifications
+        out: internal/notifications

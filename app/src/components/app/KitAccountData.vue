@@ -10,14 +10,15 @@ import LedgerRetention from "@/components/app/LedgerRetention.vue";
 import MembersTable from "@/components/app/MembersTable.vue";
 import OrgSettings from "@/components/app/OrgSettings.vue";
 import ProjectExport from "@/components/app/ProjectExport.vue";
-import VolumeBanner from "@/components/app/VolumeBanner.vue";
+import BlockingBanner from "@/components/app/BlockingBanner.vue";
+import NotificationItem from "@/components/app/NotificationItem.vue";
 import { Button } from "@/components/ui/button";
 import type {
   DeleteImpact,
   EndUserCounts,
   MemberRow,
 } from "@/lib/account-data";
-import type { QuotaUsage } from "@/lib/quota-usage";
+import type { NotificationItemData } from "@/lib/notification-view";
 
 import type { ErasureSharedBody as SharedData } from "@/generated/api/types.gen";
 
@@ -104,18 +105,37 @@ const found: {
   ],
 };
 
-const overQuota: QuotaUsage = {
-  month: "2026-12",
-  spans: 1_240_000,
-  quota: 1_000_000,
-  hardCap: 5_000_000,
-  metered: false,
-  warnAt: 800_000,
-  resetsAt: "2027-01-01T00:00:00Z",
-  exports: { used: 0, limit: null, resetsAt: "2026-12-06T00:00:00Z" },
+const atCap: NotificationItemData = {
+  ref: "kit-cap",
+  kind: "quota.cap",
+  type: "condition",
+  severity: "critical",
+  blocking: true,
+  scope: "organization",
+  organizationId: "kit",
+  projectId: null,
+  environmentId: null,
+  title: "Span limit reached",
+  body: "Ingest answers 429 until 1 January 2027: the cap of 5,000,000 spans is reached. Nothing new is stored.",
+  link: "/license",
+  actionLabel: "View plan",
+  occurrences: 1,
+  createdAt: "2026-12-01T00:00:00Z",
+  lastAt: "2026-12-01T00:00:00Z",
+  expiresAt: null,
+  read: false,
+  archived: false,
 };
-const overCap: QuotaUsage = { ...overQuota, spans: 5_000_312 };
-const underQuota: QuotaUsage = { ...overQuota, spans: 310_000 };
+const overQuota: NotificationItemData = {
+  ...atCap,
+  ref: "kit-over",
+  kind: "quota.over",
+  severity: "warning",
+  blocking: false,
+  title: "Over the span quota",
+  body: "Data is still stored.",
+  read: true,
+};
 
 const confirmCase = ref<"typed" | "loading" | "plain" | null>(null);
 const open = (c: "typed" | "loading" | "plain"): void => {
@@ -133,33 +153,20 @@ const noop = (): void => {};
 <template>
   <div class="flex flex-col gap-12" data-testid="kit-account-data">
     <div class="flex flex-col gap-3">
-      <h3 class="text-sm font-medium">Volume banner · in the app layout</h3>
+      <h3 class="text-sm font-medium">Notifications · banner and items</h3>
       <p class="text-sm text-muted-foreground">
-        Not dismissable. Hidden under the quota; warning over the quota;
-        destructive over the hard cap.
+        One banner, for what blocks. A blocking item can be read but not
+        archived or deleted.
       </p>
       <div
-        class="overflow-hidden rounded-xl border border-border"
-        data-testid="kit-volume"
+        class="overflow-hidden rounded-xl border border-border bg-background"
+        data-testid="kit-notifications"
       >
-        <div
-          class="flex flex-col gap-3 bg-background p-3"
-          data-testid="kit-volume-warning"
-        >
-          <VolumeBanner :usage="overQuota" />
-        </div>
-        <div
-          class="flex flex-col gap-3 border-t border-border bg-background p-3"
-          data-testid="kit-volume-cap"
-        >
-          <VolumeBanner :usage="overCap" />
-        </div>
-        <p
-          class="border-t border-border bg-background px-3 py-2 font-mono text-xs text-muted-foreground"
-        >
-          Under quota (310,000 of 1,000,000): renders nothing
-          <VolumeBanner :usage="underQuota" />
-        </p>
+        <BlockingBanner :item="atCap" :more="1" />
+        <ul>
+          <NotificationItem :item="atCap" :now="NOW" />
+          <NotificationItem :item="overQuota" :now="NOW" />
+        </ul>
       </div>
     </div>
 

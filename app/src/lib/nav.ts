@@ -8,6 +8,7 @@ import type { Component } from "vue";
 import {
   Activity,
   ArrowLeftRight,
+  Bell,
   BookOpen,
   ClipboardCheck,
   Database,
@@ -215,6 +216,12 @@ export const DEMO_NAV: LinkNavItem = {
 /** Account links, in the user menu of the sidebar footer. */
 export const ACCOUNT_NAV: readonly LinkNavItem[] = [
   { id: "account", href: "/account", label: "Account", icon: UserRound },
+  {
+    id: "notifications",
+    href: "/notifications",
+    label: "Notifications",
+    icon: Bell,
+  },
   { id: "docs", href: DOCS.home, label: "Docs", icon: BookOpen },
 ];
 
