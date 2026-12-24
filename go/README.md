@@ -57,7 +57,7 @@ export CTXFLOW_API_URL=http://localhost:3000   # default: https://app.ctxflow.sh
 ./ctxflow projects --help       # the commands of a group, with their summary
 ```
 
-The commands are built at start from [internal/cli/openapi.public.json](internal/cli/openapi.public.json), which is embedded in the binary: `pnpm api:generate` writes it and `pnpm check:api` fails when it is stale or two operations would get one command. Exit status: 0 success, 1 API or network error, 2 usage error, 3 no token or HTTP 401. In the container run it as `ctxflow <group> <command>` (`docker compose exec core ctxflow help`).
+The commands are built at start from [internal/cli/openapi.public.json](internal/cli/openapi.public.json), which is embedded in the binary: `pnpm api:generate` writes it and `pnpm check:api` fails when it is stale or two operations would get one command. Exit status: 0 success, 1 API or network error, 2 usage error, 3 no token or HTTP 401. A request stops after 90 seconds; `--timeout 5m` changes the limit and `--timeout 0` removes it. In the container run it as `ctxflow <group> <command>` (`docker compose exec core ctxflow help`).
 
 ## Environment
 

@@ -189,7 +189,7 @@ func (e *endpoint) addBodyFields(schema any) {
 
 // check fails when a flag would hide another one or a path has a segment no parameter fills.
 func (e *endpoint) check() error {
-	flags := map[string]bool{"help": true, flagToken: true, flagAPIURL: true, flagJSON: true}
+	flags := map[string]bool{"help": true, flagToken: true, flagAPIURL: true, flagTimeout: true, flagJSON: true}
 	if e.body != nil {
 		flags[flagData] = true
 	}

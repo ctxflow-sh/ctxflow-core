@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	flagToken  = "token"
-	flagAPIURL = "api-url"
-	flagJSON   = "json"
-	flagData   = "data"
+	flagToken   = "token"
+	flagAPIURL  = "api-url"
+	flagJSON    = "json"
+	flagData    = "data"
+	flagTimeout = "timeout"
 
 	// accessVar and apiURLVar are the variables of the client. The ingest key of the SDKs and the base URL of the server
 	// have their own and are never read here.
@@ -89,6 +90,7 @@ func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 	flags := root.PersistentFlags()
 	flags.String(flagToken, "", "access token (default: $"+accessVar+")")
 	flags.String(flagAPIURL, "", "URL of the server (default: $"+apiURLVar+", then "+defaultAPIURL+")")
+	flags.Duration(flagTimeout, defaultTimeout, "longest time a request may take, such as 30s or 5m; 0 is no limit")
 	flags.Bool(flagJSON, false, "print the answer as JSON (the only format today)")
 
 	groups := map[string]*cobra.Command{}
@@ -134,11 +136,12 @@ func (p Program) overview(endpoints []endpoint) string {
 	fmt.Fprintf(&text, `
   --token <token>    access token (default: $%s)
   --api-url <url>    URL of the server (default: $%s, then %s)
+  --timeout <time>   longest time a request may take, such as 30s or 5m; 0 is no limit (default: %s)
 
   completion <shell>  print a completion script (%s)
 
   "ctxflow <group> --help" lists the commands of a group, "ctxflow <group> <command> --help" the flags of a command.
-`, accessVar, apiURLVar, defaultAPIURL, strings.Join(shells, ", "))
+`, accessVar, apiURLVar, defaultAPIURL, defaultTimeout, strings.Join(shells, ", "))
 	return text.String()
 }
 
@@ -205,11 +208,19 @@ func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (s
 	if err != nil {
 		return server{}, err
 	}
-	base, err := parseBaseURL(cmp.Or(apiURL, p.Getenv(apiURLVar), defaultAPIURL))
+	timeout, err := cmd.Flags().GetDuration(flagTimeout)
 	if err != nil {
 		return server{}, err
 	}
-	to := server{url: base + basePath, userAgent: "ctxflow-cli/" + p.Version}
+	if timeout < 0 {
+		return server{}, errors.New("--" + flagTimeout + " cannot be negative")
+	}
+	named := cmp.Or(apiURL, p.Getenv(apiURLVar))
+	base, err := parseBaseURL(cmp.Or(named, defaultAPIURL), basePath)
+	if err != nil {
+		return server{}, err
+	}
+	to := server{base: base, isDefault: named == "", url: base + basePath, timeout: timeout, userAgent: "ctxflow-cli/" + p.Version}
 	if !needsToken {
 		return to, nil
 	}

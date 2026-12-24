@@ -155,8 +155,8 @@ func dataBytes(value string, stdin io.Reader) ([]byte, error) {
 }
 
 // parseBaseURL checks the URL of the server: https, or http for a loopback host only, so that a token never travels
-// the network in the clear.
-func parseBaseURL(value string) (string, error) {
+// the network in the clear. The client adds basePath, so a URL that already ends in it is refused.
+func parseBaseURL(value, basePath string) (string, error) {
 	u, err := url.Parse(value)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return "", errors.New("the server URL must be a full http or https URL")
@@ -168,7 +168,11 @@ func parseBaseURL(value string) (string, error) {
 	if u.Scheme == "http" && !loopback(u.Hostname()) {
 		return "", errors.New("http is accepted only for a loopback host; use https")
 	}
-	return strings.TrimRight(u.String(), "/"), nil
+	base := strings.TrimRight(u.String(), "/")
+	if server, found := strings.CutSuffix(base, basePath); found {
+		return "", fmt.Errorf("the server URL is given without %s: use %s", basePath, server)
+	}
+	return base, nil
 }
 
 func loopback(host string) bool {
