@@ -43,6 +43,25 @@ func conditionReceipts(ctx context.Context, tx db.Handle, userID string, keys []
 	return slicesx.KeyBy(rows, func(r ReadConditionReceiptsRow) string { return r.ConditionKey }), nil
 }
 
+// countUnread counts the unread events of one scope, and the critical ones among them.
+func countUnread(ctx context.Context, tx db.Handle, params CountUnreadEventsParams) (unread, critical int, err error) {
+	row, err := New(db.Q(tx)).CountUnreadEvents(ctx, params)
+	if err != nil {
+		return 0, 0, fmt.Errorf("count notifications: %w", err)
+	}
+	return int(row.Unread), int(row.Critical), nil
+}
+
+// markEventsRead marks the unread events of one scope read and adds how many there were to marked.
+func markEventsRead(ctx context.Context, tx db.Handle, params ReadAllEventsParams, marked *int) error {
+	n, err := New(db.Q(tx)).ReadAllEvents(ctx, params)
+	if err != nil {
+		return fmt.Errorf("mark notifications read: %w", err)
+	}
+	*marked += int(n)
+	return nil
+}
+
 // writeReceipts applies change to the receipts of the user, which it creates when missing.
 func writeReceipts(ctx context.Context, tx db.Handle, ensure EnsureReceiptsParams, change UpdateReceiptsParams) error {
 	queries := New(db.Q(tx))

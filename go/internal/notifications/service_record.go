@@ -30,12 +30,21 @@ type Notice struct {
 	Params map[string]string
 }
 
+// eventKind is what the catalogue says about an event kind, an error for any other kind.
+func eventKind(kind string) (kindSpec, error) {
+	spec, ok := catalogue[kind]
+	if !ok || spec.Type != TypeEvent {
+		return kindSpec{}, fmt.Errorf("%q is not an event kind", kind)
+	}
+	return spec, nil
+}
+
 // Record stores n in the transaction of its producer, so it commits or rolls back with what happened. The transaction
 // is one of the organization of n.Scope, or one with no tenant when the scope has none. It returns the id of the event.
 func (s *Service) Record(ctx context.Context, tx db.Handle, n Notice) (string, error) {
-	spec, ok := catalogue[n.Kind]
-	if !ok || spec.Type != TypeEvent {
-		return "", fmt.Errorf("record notification: %q is not an event kind", n.Kind)
+	spec, err := eventKind(n.Kind)
+	if err != nil {
+		return "", fmt.Errorf("record notification: %w", err)
 	}
 	severity := n.Severity
 	if severity == "" {
@@ -43,7 +52,6 @@ func (s *Service) Record(ctx context.Context, tx db.Handle, n Notice) (string, e
 	}
 	params := []byte("{}")
 	if len(n.Params) > 0 {
-		var err error
 		if params, err = json.Marshal(n.Params); err != nil {
 			return "", fmt.Errorf("record notification: %w", err)
 		}
@@ -57,6 +65,9 @@ func (s *Service) Record(ctx context.Context, tx db.Handle, n Notice) (string, e
 
 // Resolve ends the live event of kind, scope and key: it expires some days later.
 func (s *Service) Resolve(ctx context.Context, tx db.Handle, kind string, scope Scope, dedupKey string) error {
+	if _, err := eventKind(kind); err != nil {
+		return fmt.Errorf("resolve notification: %w", err)
+	}
 	return endEvent(ctx, tx, ResolveEventParams{
 		Kind: kind, DedupKey: dedupKey, TenantID: scope.TenantID, ProjectID: scope.ProjectID,
 		EnvironmentID: scope.EnvironmentID, UserID: scope.UserID, TtlDays: resolvedDays,

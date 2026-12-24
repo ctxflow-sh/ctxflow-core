@@ -33894,6 +33894,23 @@
               }
             },
             "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
           }
         },
         "summary": "Notifications of the signed-in user",
@@ -33903,6 +33920,7 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
           "VALIDATION"
         ],
@@ -33958,6 +33976,23 @@
               }
             },
             "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
           }
         },
         "summary": "Mark every notification read",
@@ -33967,6 +34002,7 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
+          "RATE_LIMITED",
           "UNAUTHORIZED"
         ],
         "x-guard": "session-tenant",
@@ -34021,6 +34057,23 @@
               }
             },
             "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
           }
         },
         "summary": "Unread counts and the banner",
@@ -34030,6 +34083,7 @@
         "x-audience": "internal",
         "x-errors": [
           "FORBIDDEN",
+          "RATE_LIMITED",
           "UNAUTHORIZED"
         ],
         "x-guard": "session-tenant",
@@ -34140,6 +34194,23 @@
               }
             },
             "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
           }
         },
         "summary": "Delete a notification",
@@ -34151,6 +34222,7 @@
           "CONFLICT",
           "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
           "VALIDATION"
         ],
@@ -34277,6 +34349,23 @@
               }
             },
             "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
           }
         },
         "summary": "Mark a notification",
@@ -34288,6 +34377,7 @@
           "CONFLICT",
           "FORBIDDEN",
           "NOT_FOUND",
+          "RATE_LIMITED",
           "UNAUTHORIZED",
           "VALIDATION"
         ],

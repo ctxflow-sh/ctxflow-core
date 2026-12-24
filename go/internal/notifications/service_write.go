@@ -62,15 +62,25 @@ func (s *Service) Delete(ctx context.Context, v Viewer, ref string) error {
 
 // ReadAll marks read every unread notification of the inbox of v and returns how many there were.
 func (s *Service) ReadAll(ctx context.Context, v Viewer) (int, error) {
-	_, unread, err := s.inboxUnread(ctx, v)
+	conditions, err := s.conditions(ctx, v)
 	if err != nil {
 		return 0, err
 	}
+	unread := unreadConditions(conditions)
 	read := true
 	if err := s.mark(ctx, v, unread, receiptChange{Read: &read}); err != nil {
 		return 0, err
 	}
-	return len(unread), nil
+	updated := len(unread)
+	err = s.eachScope(ctx, v, txmode.ReadWrite, func(ctx context.Context, tx db.Handle, scope eventScope) error {
+		return markEventsRead(ctx, tx, ReadAllEventsParams{
+			ViewerID: v.UserID, TenantID: scope.tenantID, IncludeInstance: scope.includeInstance,
+		}, &updated)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return updated, nil
 }
 
 // mark writes change to the receipts of v for items, one transaction for each scope.

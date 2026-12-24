@@ -1,28 +1,40 @@
 -- name: ListEvents :many
--- The live events one user sees in the organization of tenant_id, or with no tenant_id outside every organization
--- (the personal ones, and the instance ones when include_shared). Newest first. An event is read or archived when that
--- happened at or after its last_at, and deleted when that happened after it was created. Each optional filter is off
--- when null; with id the answer is that one event.
+-- The events one user sees in one scope, newest first. Each optional filter is off when null; with id the answer is
+-- that one event.
 SELECT n.id, n.tenant_id, n.project_id, n.environment_id, n.user_id, n.kind, n.severity, n.title, n.body, n.link,
     n.action_label, n.occurrences, n.created_at, n.last_at, n.expires_at,
-    COALESCE(r.read_at >= n.last_at, false)::boolean AS is_read,
-    COALESCE(r.archived_at >= n.last_at, false)::boolean AS is_archived
-FROM notification n
-LEFT JOIN notification_receipt r ON r.notification_id = n.id AND r.user_id = @viewer_id::text
-WHERE (n.tenant_id = sqlc.narg('tenant_id') OR (sqlc.narg('tenant_id')::text IS NULL AND n.tenant_id IS NULL))
-    AND (n.user_id = @viewer_id::text OR (n.user_id IS NULL AND @include_shared::boolean))
-    AND (n.expires_at IS NULL OR n.expires_at > now())
-    AND (r.deleted_at IS NULL OR r.deleted_at < n.created_at)
-    AND (sqlc.narg('id')::text IS NULL OR n.id = sqlc.narg('id'))
+    v.is_read::boolean AS is_read, v.is_archived::boolean AS is_archived
+FROM ctxflow_notification_visible(sqlc.narg('tenant_id')::text, @viewer_id::text, @include_instance::boolean)
+    AS v(id, is_read, is_archived)
+JOIN notification n ON n.id = v.id::text
+WHERE (sqlc.narg('id')::text IS NULL OR n.id = sqlc.narg('id'))
     AND (sqlc.narg('severity')::text IS NULL OR n.severity = sqlc.narg('severity'))
-    AND (sqlc.narg('is_read')::boolean IS NULL OR COALESCE(r.read_at >= n.last_at, false) = sqlc.narg('is_read'))
-    AND (sqlc.narg('is_archived')::boolean IS NULL
-        OR COALESCE(r.archived_at >= n.last_at, false) = sqlc.narg('is_archived'))
+    AND (sqlc.narg('is_read')::boolean IS NULL OR v.is_read = sqlc.narg('is_read'))
+    AND (sqlc.narg('is_archived')::boolean IS NULL OR v.is_archived = sqlc.narg('is_archived'))
     -- After the cursor; with no after_at, from the newest.
     AND n.last_at <= COALESCE(sqlc.narg('after_at'), 'infinity'::timestamptz)
     AND (n.last_at < COALESCE(sqlc.narg('after_at'), 'infinity'::timestamptz) OR n.id > @after_id::text)
 ORDER BY n.last_at DESC, n.id
 LIMIT @row_limit::int;
+
+-- name: CountUnreadEvents :one
+-- The unread events of the inbox in one scope.
+SELECT count(*) AS unread, count(*) FILTER (WHERE n.severity = 'critical') AS critical
+FROM ctxflow_notification_visible(sqlc.narg('tenant_id')::text, @viewer_id::text, @include_instance::boolean)
+    AS v(id, is_read, is_archived)
+JOIN notification n ON n.id = v.id::text
+WHERE NOT v.is_read AND NOT v.is_archived;
+
+-- name: ReadAllEvents :execrows
+-- Marks read the unread events of the inbox in one scope.
+INSERT INTO notification_receipt (user_id, tenant_id, notification_id, read_at)
+SELECT @viewer_id::text, n.tenant_id, n.id, clock_timestamp()
+FROM ctxflow_notification_visible(sqlc.narg('tenant_id')::text, @viewer_id::text, @include_instance::boolean)
+    AS v(id, is_read, is_archived)
+JOIN notification n ON n.id = v.id::text
+WHERE NOT v.is_read AND NOT v.is_archived
+ON CONFLICT (user_id, notification_id) WHERE notification_id IS NOT NULL
+DO UPDATE SET read_at = excluded.read_at, updated_at = now();
 
 -- name: ReadConditionReceipts :many
 SELECT condition_key::text AS condition_key, read_at, archived_at, deleted_at

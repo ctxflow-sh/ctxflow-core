@@ -84,6 +84,34 @@ CREATE POLICY tenant_isolation ON public.notification_receipt
     USING ((tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id'::text, true), ''::text)))
     WITH CHECK ((tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id'::text, true), ''::text)));
 
+-- The live events one user has in one scope, not deleted by them, with their marks: the organization of p_tenant, or
+-- with no p_tenant the personal events of p_viewer and, with p_instance, those of the instance. One branch per scope,
+-- each narrowed by its own index. It runs as the caller (row-level security applies) and is inlined into the query that
+-- reads it. An event is read or archived when that happened at or after its last_at, and deleted when that happened
+-- after it was created.
+CREATE FUNCTION public.ctxflow_notification_visible(p_tenant text, p_viewer text, p_instance boolean)
+    RETURNS TABLE(id text, is_read boolean, is_archived boolean)
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT n.id, COALESCE(r.read_at >= n.last_at, false), COALESCE(r.archived_at >= n.last_at, false)
+  FROM (
+    SELECT o.id, o.created_at, o.last_at, o.expires_at FROM public.notification o
+    WHERE o.tenant_id = p_tenant AND (o.user_id IS NULL OR o.user_id = p_viewer)
+    UNION ALL
+    SELECT p.id, p.created_at, p.last_at, p.expires_at FROM public.notification p
+    WHERE p_tenant IS NULL AND p.user_id = p_viewer AND p.tenant_id IS NULL
+    UNION ALL
+    SELECT i.id, i.created_at, i.last_at, i.expires_at FROM public.notification i
+    WHERE p_instance AND i.tenant_id IS NULL AND i.user_id IS NULL
+  ) n
+  LEFT JOIN public.notification_receipt r ON r.notification_id = n.id AND r.user_id = p_viewer
+  WHERE (n.expires_at IS NULL OR n.expires_at > now())
+    AND (r.deleted_at IS NULL OR r.deleted_at < n.created_at)
+$$;
+
+REVOKE ALL ON FUNCTION public.ctxflow_notification_visible(text, text, boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ctxflow_notification_visible(text, text, boolean) TO ctxflow_app;
+
 -- The app never deletes: deleting a notification hides it for one user. Rows go with their owner (the cascades) and
 -- through the purge function of the purger role (BYPASSRLS), which crosses tenants.
 GRANT SELECT, DELETE ON TABLE public.notification TO ctxflow_purger;

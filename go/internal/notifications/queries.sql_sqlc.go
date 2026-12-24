@@ -10,6 +10,33 @@ import (
 	"time"
 )
 
+const countUnreadEvents = `-- name: CountUnreadEvents :one
+SELECT count(*) AS unread, count(*) FILTER (WHERE n.severity = 'critical') AS critical
+FROM ctxflow_notification_visible($1::text, $2::text, $3::boolean)
+    AS v(id, is_read, is_archived)
+JOIN notification n ON n.id = v.id::text
+WHERE NOT v.is_read AND NOT v.is_archived
+`
+
+type CountUnreadEventsParams struct {
+	TenantID        *string
+	ViewerID        string
+	IncludeInstance bool
+}
+
+type CountUnreadEventsRow struct {
+	Unread   int64
+	Critical int64
+}
+
+// The unread events of the inbox in one scope.
+func (q *Queries) CountUnreadEvents(ctx context.Context, arg CountUnreadEventsParams) (CountUnreadEventsRow, error) {
+	row := q.db.QueryRow(ctx, countUnreadEvents, arg.TenantID, arg.ViewerID, arg.IncludeInstance)
+	var i CountUnreadEventsRow
+	err := row.Scan(&i.Unread, &i.Critical)
+	return i, err
+}
+
 const ensureReceipts = `-- name: EnsureReceipts :exec
 INSERT INTO notification_receipt (user_id, tenant_id, notification_id, condition_key)
 SELECT $1, $2, t.notification_id, t.condition_key
@@ -42,19 +69,14 @@ func (q *Queries) EnsureReceipts(ctx context.Context, arg EnsureReceiptsParams) 
 const listEvents = `-- name: ListEvents :many
 SELECT n.id, n.tenant_id, n.project_id, n.environment_id, n.user_id, n.kind, n.severity, n.title, n.body, n.link,
     n.action_label, n.occurrences, n.created_at, n.last_at, n.expires_at,
-    COALESCE(r.read_at >= n.last_at, false)::boolean AS is_read,
-    COALESCE(r.archived_at >= n.last_at, false)::boolean AS is_archived
-FROM notification n
-LEFT JOIN notification_receipt r ON r.notification_id = n.id AND r.user_id = $1::text
-WHERE (n.tenant_id = $2 OR ($2::text IS NULL AND n.tenant_id IS NULL))
-    AND (n.user_id = $1::text OR (n.user_id IS NULL AND $3::boolean))
-    AND (n.expires_at IS NULL OR n.expires_at > now())
-    AND (r.deleted_at IS NULL OR r.deleted_at < n.created_at)
-    AND ($4::text IS NULL OR n.id = $4)
+    v.is_read::boolean AS is_read, v.is_archived::boolean AS is_archived
+FROM ctxflow_notification_visible($1::text, $2::text, $3::boolean)
+    AS v(id, is_read, is_archived)
+JOIN notification n ON n.id = v.id::text
+WHERE ($4::text IS NULL OR n.id = $4)
     AND ($5::text IS NULL OR n.severity = $5)
-    AND ($6::boolean IS NULL OR COALESCE(r.read_at >= n.last_at, false) = $6)
-    AND ($7::boolean IS NULL
-        OR COALESCE(r.archived_at >= n.last_at, false) = $7)
+    AND ($6::boolean IS NULL OR v.is_read = $6)
+    AND ($7::boolean IS NULL OR v.is_archived = $7)
     -- After the cursor; with no after_at, from the newest.
     AND n.last_at <= COALESCE($8, 'infinity'::timestamptz)
     AND (n.last_at < COALESCE($8, 'infinity'::timestamptz) OR n.id > $9::text)
@@ -63,16 +85,16 @@ LIMIT $10::int
 `
 
 type ListEventsParams struct {
-	ViewerID      string
-	TenantID      *string
-	IncludeShared bool
-	ID            *string
-	Severity      *string
-	IsRead        *bool
-	IsArchived    *bool
-	AfterAt       *time.Time
-	AfterID       string
-	RowLimit      int32
+	TenantID        *string
+	ViewerID        string
+	IncludeInstance bool
+	ID              *string
+	Severity        *string
+	IsRead          *bool
+	IsArchived      *bool
+	AfterAt         *time.Time
+	AfterID         string
+	RowLimit        int32
 }
 
 type ListEventsRow struct {
@@ -95,15 +117,13 @@ type ListEventsRow struct {
 	IsArchived    bool
 }
 
-// The live events one user sees in the organization of tenant_id, or with no tenant_id outside every organization
-// (the personal ones, and the instance ones when include_shared). Newest first. An event is read or archived when that
-// happened at or after its last_at, and deleted when that happened after it was created. Each optional filter is off
-// when null; with id the answer is that one event.
+// The events one user sees in one scope, newest first. Each optional filter is off when null; with id the answer is
+// that one event.
 func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListEventsRow, error) {
 	rows, err := q.db.Query(ctx, listEvents,
-		arg.ViewerID,
 		arg.TenantID,
-		arg.IncludeShared,
+		arg.ViewerID,
+		arg.IncludeInstance,
 		arg.ID,
 		arg.Severity,
 		arg.IsRead,
@@ -146,6 +166,32 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 		return nil, err
 	}
 	return items, nil
+}
+
+const readAllEvents = `-- name: ReadAllEvents :execrows
+INSERT INTO notification_receipt (user_id, tenant_id, notification_id, read_at)
+SELECT $1::text, n.tenant_id, n.id, clock_timestamp()
+FROM ctxflow_notification_visible($2::text, $1::text, $3::boolean)
+    AS v(id, is_read, is_archived)
+JOIN notification n ON n.id = v.id::text
+WHERE NOT v.is_read AND NOT v.is_archived
+ON CONFLICT (user_id, notification_id) WHERE notification_id IS NOT NULL
+DO UPDATE SET read_at = excluded.read_at, updated_at = now()
+`
+
+type ReadAllEventsParams struct {
+	ViewerID        string
+	TenantID        *string
+	IncludeInstance bool
+}
+
+// Marks read the unread events of the inbox in one scope.
+func (q *Queries) ReadAllEvents(ctx context.Context, arg ReadAllEventsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, readAllEvents, arg.ViewerID, arg.TenantID, arg.IncludeInstance)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const readConditionReceipts = `-- name: ReadConditionReceipts :many

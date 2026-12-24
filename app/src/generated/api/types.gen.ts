@@ -6744,6 +6744,7 @@ export type ListNotificationsErrors = {
     400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
 };
 
 export type ListNotificationsError = ListNotificationsErrors[keyof ListNotificationsErrors];
@@ -6764,6 +6765,7 @@ export type ReadAllNotificationsData = {
 export type ReadAllNotificationsErrors = {
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
 };
 
 export type ReadAllNotificationsError = ReadAllNotificationsErrors[keyof ReadAllNotificationsErrors];
@@ -6784,6 +6786,7 @@ export type GetNotificationSummaryData = {
 export type GetNotificationSummaryErrors = {
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
 };
 
 export type GetNotificationSummaryError = GetNotificationSummaryErrors[keyof GetNotificationSummaryErrors];
@@ -6809,6 +6812,7 @@ export type DeleteNotificationErrors = {
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
     409: ConflictError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
 };
 
 export type DeleteNotificationError = DeleteNotificationErrors[keyof DeleteNotificationErrors];
@@ -6834,6 +6838,7 @@ export type UpdateNotificationErrors = {
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
     409: ConflictError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
 };
 
 export type UpdateNotificationError = UpdateNotificationErrors[keyof UpdateNotificationErrors];

@@ -72,7 +72,7 @@ watch(
     >
       <NotificationPanel @close="open = false" />
     </PopoverContent>
-    <SheetContent v-else class="w-full gap-0 sm:max-w-none">
+    <SheetContent v-else class="w-full gap-0 border-l-0 sm:max-w-none">
       <SheetTitle class="sr-only">Notifications</SheetTitle>
       <SheetDescription class="sr-only"
         >The latest notifications</SheetDescription

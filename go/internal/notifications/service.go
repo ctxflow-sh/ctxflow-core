@@ -16,10 +16,7 @@ import (
 )
 
 const (
-	boxArchived = "archived"
-	// everyEvent is above the number of events a user can have (the purge keeps each scope far below it).
-	everyEvent = 10_000
-
+	boxArchived     = "archived"
 	notFoundMessage = "Notification not found"
 	blockingMessage = "A blocking notification cannot be archived or deleted"
 )
@@ -136,21 +133,37 @@ func (s *Service) List(ctx context.Context, v Viewer, q Query) (Page, error) {
 	return page, nil
 }
 
+// eventScope is what one query of events reaches: an organization, or with no tenant the personal events of the viewer
+// and those of the instance.
+type eventScope struct {
+	tenantID        *string
+	includeInstance bool
+}
+
+// eachScope runs fn in a transaction of each scope of v.
+func (s *Service) eachScope(ctx context.Context, v Viewer, mode txmode.Mode, fn func(context.Context, db.Handle, eventScope) error) error {
+	for _, tenantID := range v.scopes() {
+		scope := eventScope{tenantID: ptrx.NilIfZero(tenantID), includeInstance: tenantID == "" && v.InstanceAdmin}
+		err := s.within(ctx, tenantID, mode, func(ctx context.Context, tx db.Handle) error { return fn(ctx, tx, scope) })
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // events returns the events of every scope of v that params asks for, newest first, at most params.RowLimit.
 func (s *Service) events(ctx context.Context, v Viewer, params ListEventsParams) ([]Notification, error) {
 	out := []Notification{}
-	for _, tenantID := range v.scopes() {
+	err := s.eachScope(ctx, v, txmode.Snapshot, func(ctx context.Context, tx db.Handle, scope eventScope) error {
 		p := params
-		p.ViewerID, p.TenantID = v.UserID, ptrx.NilIfZero(tenantID)
-		p.IncludeShared = tenantID != "" || v.InstanceAdmin
-		err := s.within(ctx, tenantID, txmode.Snapshot, func(ctx context.Context, tx db.Handle) error {
-			found, err := readEvents(ctx, tx, p)
-			out = append(out, found...)
-			return err
-		})
-		if err != nil {
-			return nil, err
-		}
+		p.ViewerID, p.TenantID, p.IncludeInstance = v.UserID, scope.tenantID, scope.includeInstance
+		found, err := readEvents(ctx, tx, p)
+		out = append(out, found...)
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
 	slices.SortFunc(out, compareEvents)
 	return out[:min(len(out), int(params.RowLimit))], nil
@@ -232,34 +245,35 @@ type Summary struct {
 	More   int
 }
 
-// inboxUnread are the unread notifications of the inbox: the conditions and the events.
-func (s *Service) inboxUnread(ctx context.Context, v Viewer) (conditions, unread []Notification, err error) {
-	conditions, err = s.conditions(ctx, v)
-	if err != nil {
-		return nil, nil, err
-	}
+// unreadConditions are the conditions of found that are unread and in the inbox.
+func unreadConditions(found []Notification) []Notification {
 	only := true
-	q := Query{Unread: &only}
-	params := q.params(position{})
-	params.RowLimit = everyEvent
-	events, err := s.events(ctx, v, params)
-	if err != nil {
-		return nil, nil, err
-	}
-	return conditions, append(slicesx.Filter(conditions, q.matches), events...), nil
+	return slicesx.Filter(found, Query{Unread: &only}.matches)
 }
 
 // Summary counts the unread notifications and picks the banner.
 func (s *Service) Summary(ctx context.Context, v Viewer) (Summary, error) {
-	conditions, unread, err := s.inboxUnread(ctx, v)
+	conditions, err := s.conditions(ctx, v)
 	if err != nil {
 		return Summary{}, err
 	}
-	out := Summary{Unread: len(unread)}
-	for _, n := range unread {
+	out := Summary{}
+	for _, n := range unreadConditions(conditions) {
+		out.Unread++
 		if n.Severity == SeverityCritical {
 			out.Critical++
 		}
+	}
+	err = s.eachScope(ctx, v, txmode.Snapshot, func(ctx context.Context, tx db.Handle, scope eventScope) error {
+		unread, critical, err := countUnread(ctx, tx, CountUnreadEventsParams{
+			ViewerID: v.UserID, TenantID: scope.tenantID, IncludeInstance: scope.includeInstance,
+		})
+		out.Unread += unread
+		out.Critical += critical
+		return err
+	})
+	if err != nil {
+		return Summary{}, err
 	}
 	out.Banner, out.More = banner(conditions)
 	return out, nil
