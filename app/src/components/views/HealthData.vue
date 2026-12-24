@@ -67,16 +67,22 @@ const columns = computed(() =>
           :title="g.title"
           :labels="g.labels"
           :lines-title="g.linesTitle"
+          :sub-below="g.subBelow"
+          :failed="health.failed"
           class="not-first:border-t not-first:border-border"
+          @retry="health.retry()"
         />
       </div>
     </div>
 
-    <p v-if="!health.data" class="border-t border-border px-4 py-2 text-[13px]">
+    <p
+      v-if="!health.data && !health.failed"
+      class="border-t border-border px-4 py-2 text-[13px]"
+    >
       <Pulse class="w-56" />
     </p>
     <details
-      v-else-if="health.data.notMeasured.length > 0"
+      v-else-if="health.data && health.data.notMeasured.length > 0"
       class="group border-t border-border px-4 py-2 text-[13px]"
       data-testid="not-measured"
     >

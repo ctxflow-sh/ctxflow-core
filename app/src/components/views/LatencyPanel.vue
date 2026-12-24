@@ -21,7 +21,7 @@ import {
 import {
   axisMax,
   byDay,
-  dayLabel,
+  dayLabels,
   daysOf,
   formatCount,
   formatDuration,
@@ -72,7 +72,7 @@ const state = computed(() => {
 const days = computed(() =>
   data.value ? daysOf(data.value.window) : props.requestedDays,
 );
-const labels = computed(() => days.value.map(dayLabel));
+const labels = computed(() => dayLabels(days.value));
 
 const perDay = computed(() => {
   const rows: ReadonlyArray<{ day: string; latency: Latency | null }> =
@@ -103,7 +103,7 @@ const gap = computed(() => {
   if (props.metric !== "model-call" || !props.calls.data) return undefined;
   const count = unmeasuredLead(
     days.value,
-    props.turns.data?.days ?? [],
+    props.turns.data?.days ?? null,
     props.calls.data.days,
   );
   return count > 0
@@ -149,6 +149,7 @@ const waiting = computed(
     :labels="labels"
     :what="metric === 'turn' ? 'the turns' : 'the model calls'"
     :reason="figure?.status === 'unavailable' ? figure.reason : null"
+    :quiet="controls !== undefined"
     @retry="read.retry()"
   >
     <template #actions>

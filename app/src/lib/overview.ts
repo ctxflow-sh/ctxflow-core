@@ -37,8 +37,15 @@ const dayMonth = new Intl.DateTimeFormat("en-GB", {
 });
 
 /** `18 Nov` of a UTC day. */
-export function dayLabel(day: string): string {
+function dayLabel(day: string): string {
   return dayMonth.format(new Date(`${day}T00:00:00Z`));
+}
+
+/** The labels of `days`, with the year when day and month alone would repeat. */
+export function dayLabels(days: string[]): string[] {
+  const short = days.map(dayLabel);
+  if (new Set(short).size === short.length) return short;
+  return days.map((day) => `${dayLabel(day)} ${day.slice(0, 4)}`);
 }
 
 /** Length of a window in whole days, at least 1. */
@@ -78,17 +85,25 @@ export function byDay<R extends { day: string }, T>(
   fallback: T,
 ): T[] {
   const found = new Map(rows.map((r) => [r.day, value(r)]));
-  return days.map((day) => found.get(day) ?? fallback);
+  // A null of a listed day stays null: only a day that is not listed takes the fallback.
+  return days.map((day) => {
+    const v = found.get(day);
+    return v === undefined ? fallback : v;
+  });
 }
 
-/** How many first days have turns but no model call yet: they are not measured, not zero. */
+/**
+ * How many first days are before the first model call and are not measured, not zero: they have turns,
+ * or the turns are unknown (`turnDays` null), so nothing says that they are empty.
+ */
 export function unmeasuredLead(
   days: string[],
-  turnDays: readonly { day: string }[],
+  turnDays: readonly { day: string }[] | null,
   callDays: readonly { day: string }[],
 ): number {
   const called = new Set(callDays.map((d) => d.day));
   const first = days.findIndex((day) => called.has(day));
+  if (turnDays === null) return Math.max(0, first);
   const turned = new Set(turnDays.map((d) => d.day));
   return days.slice(0, Math.max(0, first)).some((day) => turned.has(day))
     ? first
@@ -124,9 +139,12 @@ export function formatDuration(ms: number): string {
   return formatMs(ms, { millis: "round" });
 }
 
-/** Tokens in both directions; a direction nothing reports adds nothing. */
-export function tokenSum(tokens: Tokens | null): number {
-  return (tokens?.in ?? 0) + (tokens?.out ?? 0);
+/** Tokens in both directions; null when neither is measured. One that is adds nothing for the other. */
+export function tokenSum(tokens: Tokens | null): number | null {
+  if (tokens === null || (tokens.in === null && tokens.out === null)) {
+    return null;
+  }
+  return (tokens.in ?? 0) + (tokens.out ?? 0);
 }
 
 /** The name of a model row; the provider shows only when the same model is under two. */
@@ -146,7 +164,8 @@ const NAMED_MODELS = 3;
 interface TokenSeries {
   key: string;
   label: string;
-  values: number[];
+  /** Null for a day whose tokens are not measured. */
+  values: (number | null)[];
   /** 0, 1 or 2 for a named model; null for the rest. */
   rank: number | null;
 }
@@ -159,24 +178,30 @@ export function tokenSeries(
   const ranked = calls.models
     .map((row) => ({
       row,
-      total: tokenSum(row.tokens),
+      total: tokenSum(row.tokens) ?? 0,
     }))
     .filter((m) => m.total > 0)
     .sort((a, b) => b.total - a.total)
     .slice(0, NAMED_MODELS);
   const perDay = (rows: ModelLoad["days"]) =>
     byDay(days, rows, (d) => tokenSum(d.tokens), 0);
-  const named = ranked.map(({ row }, rank) => ({
-    key: `model-${rank}`,
-    label: modelName(row, calls.models),
-    values: perDay(row.days),
-    rank,
-  }));
   // The total of the days includes the models past the ones the API lists.
-  const rest = perDay(calls.days).map((all, i) =>
-    Math.max(0, all - named.reduce((n, s) => n + (s.values[i] ?? 0), 0)),
+  const totals = perDay(calls.days);
+  const named = ranked.map(({ row }, rank) => {
+    const own = perDay(row.days);
+    return {
+      key: `model-${rank}`,
+      label: modelName(row, calls.models),
+      values: totals.map((all, i) => (all === null ? null : (own[i] ?? null))),
+      rank,
+    };
+  });
+  const rest = totals.map((all, i) =>
+    all === null
+      ? null
+      : Math.max(0, all - named.reduce((n, s) => n + (s.values[i] ?? 0), 0)),
   );
-  if (!rest.some((v) => v > 0)) return named;
+  if (!rest.some((v) => (v ?? 0) > 0)) return named;
   const others = calls.models.length - named.length + calls.moreModels;
   return [
     ...named,

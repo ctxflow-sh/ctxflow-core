@@ -27,6 +27,8 @@ const props = withDefaults(
     what?: string;
     /** Why there is nothing to measure. */
     reason?: string | null;
+    /** A failure here is announced by another block of the same read. */
+    quiet?: boolean;
   }>(),
   { subHeight: 0, what: "the chart", reason: null },
 );
@@ -55,6 +57,7 @@ const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
       <ViewError
         v-else-if="state === 'failed'"
         compact
+        :quiet="quiet"
         class="flex-1"
         :what="what"
         @retry="$emit('retry')"

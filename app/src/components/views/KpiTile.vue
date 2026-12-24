@@ -29,6 +29,8 @@ withDefaults(
     pending?: boolean;
     /** Its read failed: says so and offers `retry`. */
     failed?: boolean;
+    /** Another block of the same failed read announces it: no alert here. */
+    quiet?: boolean;
     /**
      * Keep one height for every state (value, not measured, pending, failed), so the tile does not move
      * when its figure lands. The reason of a figure that is not measured stays on one line.
@@ -104,7 +106,7 @@ defineEmits<{ retry: [] }>();
       "
     >
       <template v-if="failed">
-        <div role="alert" data-testid="view-error">
+        <div :role="quiet ? undefined : 'alert'" data-testid="view-error">
           <p class="mt-1 text-sm text-destructive">Could not load.</p>
           <button
             type="button"
@@ -162,8 +164,7 @@ defineEmits<{ retry: [] }>();
         <RouterLink
           v-if="to && sub"
           :to="to"
-          class="w-fit max-w-full items-center gap-1 truncate text-xs text-primary underline-offset-2 hover:underline"
-          :class="steady ? 'flex' : 'inline-flex'"
+          class="flex w-fit max-w-full items-center gap-1 truncate text-xs text-primary underline-offset-2 hover:underline"
           :data-testid="drilldownTestid"
           >{{ sub }}<ArrowRight class="size-3 shrink-0" aria-hidden="true"
         /></RouterLink>

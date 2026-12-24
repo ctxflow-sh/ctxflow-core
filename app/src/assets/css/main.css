@@ -58,7 +58,7 @@
   --series-1: #0e97ae;
   --series-2: #4b3fc4;
   --series-3: #d9578f;
-  --series-other: #8b939b;
+  --series-other: #7a838b;
 
   /* status colors (ui-kit.html; not part of the shadcn contract); AA text on card, background and muted */
   --success: #1f7a52;

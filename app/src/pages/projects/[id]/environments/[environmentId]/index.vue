@@ -74,6 +74,8 @@ const window = () => ({
 });
 const healthRead = useWindowRead(reads, {
   query: () => getEnvironmentHealthOptions(window()),
+  // The Latency tab shows nothing of Health but the notice of an empty range: its charts do not wait.
+  secondary: () => tab.value === "latency",
 });
 const turnsRead = useWindowRead(reads, {
   query: () => getTurnMetricsOptions(window()),
@@ -99,7 +101,9 @@ const { data: previous } = useWindowRead(reads, {
       query: { ...previousRange.value },
     }),
   secondary: true,
-  enabled: () => tab.value === "overview" && reads.settled.value,
+  // Not while Cancel puts a range back: the reads it stops end without the figures of their range.
+  enabled: () =>
+    tab.value === "overview" && reads.settled.value && !reads.hold.value,
 });
 // The first event of the newest page: the chain head can be unreadable (hidden trace, purged chain).
 const lastEventSeq = computed(() => ledgerPage.value?.events[0]?.seq ?? null);
@@ -158,6 +162,11 @@ const links = computed(() => ({
 const emptyRange = computed(() => {
   const h = health.data;
   if (!h || h.turns > 0 || h.lastTurnAt === null) return null;
+  // Where Health is not waited for, its notice can land before the figures of its range.
+  const shownFrom = turns.data?.window.from;
+  if (shownFrom && Date.parse(shownFrom) !== Date.parse(h.range.from)) {
+    return null;
+  }
   const preset = env.rangePreset.value;
   const thirty = presetMs("30d");
   const in30d = Date.parse(h.lastTurnAt) >= Date.now() - thirty;
