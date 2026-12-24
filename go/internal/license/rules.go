@@ -165,10 +165,21 @@ func RetryGateClosed(snap Snapshot, now time.Time) bool {
 	return last != nil && now.Before(last.Add(RenewRetrySeconds*time.Second))
 }
 
-// RenewalDue is true when last_renewed_at plus 7 days is not after now (local clock).
-func RenewalDue(snap Snapshot, now time.Time) bool {
+// renewedLately is true when the hub granted a cert less than RenewRetrySeconds ago. A cert that has ended all the
+// same (the subscription ended) is not asked for again before that.
+func renewedLately(snap Snapshot, now time.Time) bool {
+	return snap.License != nil && snap.License.LastRenewedAt != nil &&
+		now.Before(snap.License.LastRenewedAt.Add(RenewRetrySeconds*time.Second))
+}
+
+// RenewalDue is true when last_renewed_at plus 7 days is not after now (local clock), or when the stored cert has
+// ended and the hub did not just grant it. False for a license the hub never renewed (a pasted cert).
+func RenewalDue(snap Snapshot, payload *Payload, now time.Time) bool {
 	if snap.License == nil || snap.License.LastRenewedAt == nil {
 		return false
+	}
+	if payload != nil && payload.Exp <= now.Unix() && !renewedLately(snap, now) {
+		return true
 	}
 	return !now.Before(snap.License.LastRenewedAt.Add(RenewIntervalSeconds * time.Second))
 }
@@ -179,12 +190,12 @@ func hasToken(snap Snapshot) bool {
 }
 
 // SyncNeeded is true when the stored license needs a call to the hub: a renewal is due, or the
-// environment key has no live cert.
+// environment key has no live cert and the hub did not just answer it with one.
 func SyncNeeded(snap Snapshot, payload *Payload, keyFromEnv bool, now time.Time) bool {
-	if hasToken(snap) && RenewalDue(snap, now) {
+	if hasToken(snap) && RenewalDue(snap, payload, now) {
 		return true
 	}
-	if !keyFromEnv {
+	if !keyFromEnv || renewedLately(snap, now) {
 		return false
 	}
 	state := StatusOf(snap, payload, now.Unix(), keyFromEnv).State

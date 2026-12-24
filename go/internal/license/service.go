@@ -554,8 +554,8 @@ func (s *Service) renewOnce(ctx context.Context, force bool) (lifecycle, error) 
 		if !ok {
 			return failed(NotActivated), nil
 		}
-		if !force && !RenewalDue(snap, s.now()) {
-			return lifecycle{status: s.statusOf(snap, s.verifiedPayload(snap))}, nil
+		if payload := s.verifiedPayload(snap); !force && !RenewalDue(snap, payload, s.now()) {
+			return lifecycle{status: s.statusOf(snap, payload)}, nil
 		}
 		call := s.client.renew(ctx, renewRequest{RenewalToken: token, callFields: s.callFields(instanceID)})
 		return s.store(ctx, call, owner)
@@ -616,8 +616,10 @@ func (s *Service) syncLicense(ctx context.Context) (lifecycle, error) {
 	if err != nil {
 		return lifecycle{}, err
 	}
-	if RetryGateClosed(snap, s.now()) {
-		return lifecycle{status: s.statusOf(snap, s.verifiedPayload(snap))}, nil
+	// Checked again on a fresh read: the request that started this sync may hold what another sync has since replaced.
+	payload := s.verifiedPayload(snap)
+	if RetryGateClosed(snap, s.now()) || !SyncNeeded(snap, payload, s.cfg.keyConfigured(), s.now()) {
+		return lifecycle{status: s.statusOf(snap, payload)}, nil
 	}
 	out, err := s.syncOnce(ctx)
 	if err != nil {
