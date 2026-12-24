@@ -74,8 +74,12 @@ export function useViewLoading(reads: ViewReads) {
   const indicator = computed(() => waited(INDICATOR_AFTER_MS));
   /** The skeleton, for a view with nothing to show yet. */
   const skeleton = computed(() => busy.value && indicator.value);
+  /** Something on screen is about to be replaced. A blockwise view dims only then. */
+  const replacing = computed(() =>
+    reads.blockwise ? primary.value.some((r) => r.stale.value) : !initial.value,
+  );
   const dimmed = computed(
-    () => busy.value && !initial.value && indicator.value,
+    () => busy.value && replacing.value && indicator.value,
   );
   const stepText = computed(() =>
     waited(STEP_AFTER_MS) ? `Reading ${reads.describeRange()}…` : null,

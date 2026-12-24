@@ -62,7 +62,7 @@ export interface KpiGroup {
 }
 
 /** Links of the views behind the figures. */
-interface KpiLinks {
+export interface KpiLinks {
   /** The range of the page, kept on every link. */
   range: { from: string; to: string };
   pathOf: (segment: string) => string;
@@ -72,6 +72,49 @@ interface KpiLinks {
 }
 
 const NO_VALUE = "—";
+
+/** The groups of the data side as they are known before any figure: titles and labels. */
+export const PENDING_GROUPS: ReadonlyArray<{
+  id: KpiGroup["id"];
+  title: string;
+  labels: readonly string[];
+  linesTitle: string | null;
+}> = [
+  {
+    id: "ingest",
+    title: "OTLP ingest",
+    labels: ["Spans received", "Last agent data", "Last ingestion data"],
+    linesTitle: "Last rejection per key",
+  },
+  {
+    id: "pipelines",
+    title: "Pipelines",
+    labels: [
+      "Runs",
+      "Failed runs",
+      "Inputs that did not get through",
+      "Run duration",
+    ],
+    linesTitle: "Last run per pipeline",
+  },
+  {
+    id: "artifacts",
+    title: "Artifacts",
+    labels: [
+      "New artifacts",
+      "New versions",
+      "Documents updated",
+      "Index writes",
+    ],
+    linesTitle: null,
+  },
+  {
+    id: "freshness",
+    title: "Context freshness",
+    labels: ["Turns with stale context"],
+    linesTitle: null,
+  },
+];
 
 /** `240 ms` under a second, else `6 min`, `2 h 14 min`. */
 function formatMillis(ms: number): string {

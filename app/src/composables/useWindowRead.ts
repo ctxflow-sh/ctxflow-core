@@ -65,6 +65,10 @@ interface ReadTrack {
   queryKey: Ref<QueryKey>;
   /** Shows the newest answer (see `coherent`). */
   apply: () => void;
+  /** The read shows the answer of a key it no longer asks for. */
+  stale: ComputedRef<boolean>;
+  /** Drops the answer on screen: the read failed and its part of the view says so. */
+  clear: () => void;
 }
 
 /** A place to come back to when the user cancels a slow read: the range, the keys that had data and what else the page keeps. */
@@ -98,6 +102,10 @@ export interface ViewReads {
   readonly hold: Ref<boolean>;
   /** Every read of the view has the answer of its current key. */
   readonly coherent: ComputedRef<boolean>;
+  /** Every read of the view has ended, with an answer or a failure. */
+  readonly settled: ComputedRef<boolean>;
+  /** Each part of the view fills with its own read (see `useViewReads`). */
+  readonly blockwise: boolean;
   /** The last state in which every read had its answer. */
   readonly lastGood: ShallowRef<RestorePoint | null>;
   /** Registers what a page keeps besides the range (a pager): `capture` runs at each answer, `restore` on cancel. */
@@ -108,11 +116,14 @@ export interface ViewReads {
 /**
  * The reads of a page: `label` names the view in the "ready" note ("Health"). `window: "calls"`
  * for a view that reads the call window (at most 30 days), so the texts say what is read.
+ *
+ * `blockwise` for a view whose parts fill and fail on their own: a first answer shows at once,
+ * a range change still applies to every part together, and a failed read holds back no other.
  */
 export function useViewReads(
   label: string,
   env: EnvironmentView,
-  options: { window?: "range" | "calls" } = {},
+  options: { window?: "range" | "calls"; blockwise?: boolean } = {},
 ): ViewReads {
   const route = useRoute();
   const captures: (() => () => void)[] = [];
@@ -125,6 +136,14 @@ export function useViewReads(
       primary.value.length > 0 &&
       primary.value.every((r) => r.status.value === "success"),
   );
+  const settled = computed(
+    () =>
+      primary.value.length > 0 &&
+      primary.value.every(
+        (r) => r.status.value === "success" || r.status.value === "error",
+      ),
+  );
+  const blockwise = options.blockwise === true;
   const lastGood = shallowRef<RestorePoint | null>(null);
   const reads: ViewReads = {
     label,
@@ -142,6 +161,8 @@ export function useViewReads(
     failed: false,
     hold,
     coherent,
+    settled,
+    blockwise,
     lastGood,
     restorePoint(capture, restore) {
       const entry = (): (() => void) => {
@@ -162,12 +183,15 @@ export function useViewReads(
   // The data shown moves to the newest answers of every read at once: a range is never shown
   // with the figures of two ranges.
   // Not while a range is put back: the reads ended with what the cache had and the view keeps what it shows.
+  const ready = blockwise ? settled : coherent;
   const applyAll = (): void => {
-    if (coherent.value && !hold.value) {
-      for (const read of reads.reads) read.apply();
+    if (!ready.value || hold.value) return;
+    for (const read of reads.reads) {
+      if (read.status.value === "error") read.clear();
+      else read.apply();
     }
   };
-  watch([coherent, hold], applyAll);
+  watch([ready, hold], applyAll);
   // The place Cancel comes back to: the last time every read had the answer of its own key.
   watch(
     [coherent, () => primary.value.map((r) => r.key.value).join("|")],
@@ -286,6 +310,7 @@ export function useWindowRead<T, K extends QueryKey = QueryKey>(
   ]);
   const key = computed(() => JSON.stringify(queryKey.value));
   const status = ref<ReadStatus>("idle");
+  const shownKey = shallowRef<string | null>(null);
   const track: ReadTrack = {
     status,
     loadedOnce: ref(false),
@@ -294,6 +319,10 @@ export function useWindowRead<T, K extends QueryKey = QueryKey>(
     key,
     queryKey,
     apply: () => undefined,
+    stale: computed(
+      () => shownKey.value !== null && shownKey.value !== key.value,
+    ),
+    clear: () => undefined,
   };
   let current: { key: string; entry: Entry } | null = null;
 
@@ -357,13 +386,29 @@ export function useWindowRead<T, K extends QueryKey = QueryKey>(
   // What the page reads: the newest answer, moved together with the other reads of the view.
   const shown = shallowRef<T | null | undefined>(undefined);
   track.apply = () => {
+    // The answer of the key before this one stays as it is until the new one lands.
+    if (reads.blockwise && query.isPlaceholderData.value) return;
     shown.value = query.data.value;
+    shownKey.value = shown.value === undefined ? null : key.value;
   };
-  watch(query.data, () => {
+  track.clear = () => {
+    shown.value = undefined;
+    shownKey.value = null;
+  };
+  /** A block fills alone only while no other block shows the figures of an older key. */
+  const fillsAlone = (): boolean =>
+    status.value === "success" &&
+    reads.reads.every((r) => r === track || r.secondary || !r.stale.value);
+  /** A new answer shows now, or later together with the others. */
+  const applies = (): boolean => {
+    if (track.secondary) return true;
+    if (reads.blockwise) return reads.coherent.value || fillsAlone();
+    return !track.loadedOnce.value || reads.coherent.value;
+  };
+  watch([query.data, status], ([data], [before]) => {
     if (reads.hold.value) return;
-    if (track.secondary || !track.loadedOnce.value || reads.coherent.value) {
-      track.apply();
-    }
+    if (!reads.blockwise && data === before) return;
+    if (applies()) track.apply();
   });
   watch(
     [query.fetchStatus, query.status, active],

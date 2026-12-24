@@ -6,6 +6,7 @@
  */
 import { RouterLink } from "vue-router";
 import { ArrowRight } from "@lucide/vue";
+import Pulse from "@/components/views/Pulse.vue";
 import type { RouteLocationRaw } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { TONE_BAR, TONE_TEXT, type StateTone } from "@/lib/state-tone";
@@ -24,6 +25,15 @@ withDefaults(
     unavailable?: { reason: string | null };
     /** What unlocks the figure; shown in the (i). */
     unlockedBy?: string | null;
+    /** The figure is on its way: its place pulses, the title and the (i) stay. */
+    pending?: boolean;
+    /** Its read failed: says so and offers `retry`. */
+    failed?: boolean;
+    /**
+     * Keep one height for every state (value, not measured, pending, failed), so the tile does not move
+     * when its figure lands. The reason of a figure that is not measured stays on one line.
+     */
+    steady?: boolean;
     /** Opt-in: write the reason of an `unavailable` figure under "Not measured here." (and not in the (i)). */
     showReason?: boolean;
     /** The list behind the count; makes `sub` a link. */
@@ -48,6 +58,7 @@ withDefaults(
     drilldownTestid: "card-drilldown",
   },
 );
+defineEmits<{ retry: [] }>();
 </script>
 
 <template>
@@ -86,60 +97,94 @@ withDefaults(
     <h3 class="truncate pr-6 text-xs text-muted-foreground">
       <span :data-testid="titleTestid">{{ title }}</span>
     </h3>
-    <template v-if="unavailable">
-      <p
-        class="mt-1 text-sm text-muted-foreground"
-        :data-testid="`${testid}-unavailable`"
-      >
-        Not measured here.
-      </p>
-      <p
-        v-if="showReason && unavailable.reason"
-        class="mt-0.5 text-xs text-muted-foreground"
-        data-testid="unavailable-reason"
-      >
-        {{ unavailable.reason }}
-      </p>
-      <!-- What else explains the missing figure. -->
-      <slot name="note" />
-    </template>
-    <template v-else>
-      <p
-        :class="[
-          'truncate font-semibold tabular-nums',
-          size === 'compact'
-            ? 'text-base tracking-[-0.01em]'
-            : 'mt-0.5 text-2xl tracking-[-0.02em]',
-          tone === 'neutral' ? 'text-foreground' : TONE_TEXT[tone],
-        ]"
-        :data-testid="valueTestid"
-      >
-        {{ value }}
-      </p>
-      <RouterLink
-        v-if="to && sub"
-        :to="to"
-        class="inline-flex w-fit max-w-full items-center gap-1 truncate text-xs text-primary underline-offset-2 hover:underline"
-        :data-testid="drilldownTestid"
-        >{{ sub }}<ArrowRight class="size-3 shrink-0" aria-hidden="true"
-      /></RouterLink>
-      <p
-        v-else-if="sub"
-        class="truncate text-xs text-muted-foreground tabular-nums"
-      >
-        {{ sub }}
-      </p>
-      <div
-        v-if="ratio !== undefined"
-        class="mt-2 h-1 overflow-hidden rounded-full bg-muted"
-        aria-hidden="true"
-      >
+    <div
+      :class="
+        steady &&
+        (ratio === undefined ? 'min-h-[3.125rem]' : 'min-h-[3.875rem]')
+      "
+    >
+      <template v-if="failed">
+        <div role="alert" data-testid="view-error">
+          <p class="mt-1 text-sm text-destructive">Could not load.</p>
+          <button
+            type="button"
+            class="rounded-sm text-xs text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            data-testid="view-error-retry"
+            @click="$emit('retry')"
+          >
+            Try again
+          </button>
+        </div>
+      </template>
+      <template v-else-if="pending">
+        <div data-testid="tile-placeholder">
+          <p class="mt-0.5 text-2xl"><Pulse class="w-[46%]" /></p>
+          <p class="text-xs"><Pulse class="w-[70%]" /></p>
+          <div
+            v-if="ratio !== undefined"
+            class="mt-2 h-1 rounded-full bg-muted"
+            aria-hidden="true"
+          />
+        </div>
+      </template>
+      <template v-else-if="unavailable">
+        <p
+          class="mt-1 text-sm text-muted-foreground"
+          :data-testid="`${testid}-unavailable`"
+        >
+          Not measured here.
+        </p>
+        <p
+          v-if="showReason && unavailable.reason"
+          class="mt-0.5 text-xs text-muted-foreground"
+          :class="steady && 'truncate'"
+          :title="steady ? unavailable.reason : undefined"
+          data-testid="unavailable-reason"
+        >
+          {{ unavailable.reason }}
+        </p>
+        <!-- What else explains the missing figure. -->
+        <slot name="note" />
+      </template>
+      <template v-else>
+        <p
+          :class="[
+            'truncate font-semibold tabular-nums',
+            size === 'compact'
+              ? 'text-base tracking-[-0.01em]'
+              : 'mt-0.5 text-2xl tracking-[-0.02em]',
+            tone === 'neutral' ? 'text-foreground' : TONE_TEXT[tone],
+          ]"
+          :data-testid="valueTestid"
+        >
+          {{ value }}
+        </p>
+        <RouterLink
+          v-if="to && sub"
+          :to="to"
+          class="w-fit max-w-full items-center gap-1 truncate text-xs text-primary underline-offset-2 hover:underline"
+          :class="steady ? 'flex' : 'inline-flex'"
+          :data-testid="drilldownTestid"
+          >{{ sub }}<ArrowRight class="size-3 shrink-0" aria-hidden="true"
+        /></RouterLink>
+        <p
+          v-else-if="sub"
+          class="truncate text-xs text-muted-foreground tabular-nums"
+        >
+          {{ sub }}
+        </p>
         <div
-          class="h-full rounded-full"
-          :class="tone === 'neutral' ? 'bg-foreground/50' : TONE_BAR[tone]"
-          :style="{ width: `${Math.round(ratio * 100)}%` }"
-        />
-      </div>
-    </template>
+          v-if="ratio !== undefined"
+          class="mt-2 h-1 overflow-hidden rounded-full bg-muted"
+          aria-hidden="true"
+        >
+          <div
+            class="h-full rounded-full"
+            :class="tone === 'neutral' ? 'bg-foreground/50' : TONE_BAR[tone]"
+            :style="{ width: `${Math.round(ratio * 100)}%` }"
+          />
+        </div>
+      </template>
+    </div>
   </article>
 </template>
