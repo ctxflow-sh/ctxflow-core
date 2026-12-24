@@ -237,7 +237,7 @@ func licenseNotification(f licenseFacts) (Notification, bool) {
 	switch {
 	case f.State == "active" && f.SubEndWarning && f.SubEnd != nil:
 		kind, date, since = KindLicenseSubEnd, *f.SubEnd, *f.SubEnd-f.Warning
-		title, body = "Your subscription ends soon", "It ends on "+day(date)+". Renew to keep paid features."
+		title, body = "Your paid period ends soon", "It ends on "+day(date)+". Paid features continue if your subscription renews."
 	case f.State == "grace" && f.Exp != nil:
 		kind, date, since = KindLicenseGrace, *f.Exp, *f.Exp
 		title, body = "License not renewed", "Paid features stop on "+day(date+f.Grace)+". Check the connection, or paste a new certificate on the License page."

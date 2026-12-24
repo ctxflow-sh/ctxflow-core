@@ -60,6 +60,12 @@ watch(
 const showActivation = computed(
   () => props.status.state === "unlicensed" || props.status.state === "expired",
 );
+/** A pasted certificate that is active is not renewed by itself: its date is the end of its validity. */
+const expLabel = computed(() =>
+  pasted.value && props.status.state === "active"
+    ? "Valid until"
+    : EXP_LABEL[props.status.state],
+);
 const features = computed(() =>
   props.status.features.map((n) => featureOf(n, props.featureLabels)),
 );
@@ -75,7 +81,7 @@ const buying = computed(() => showActivation.value);
 /** A key that comes from the environment leaves no field to enter one. */
 const buyHint = computed(
   () =>
-    `Covers every organization of this instance. Opens the ctxflow hub in a new tab. After the purchase, open the activation link from the email${props.status.keyFromEnv ? "" : ", or enter a license key below if you have one"}.`,
+    `Covers every organization of this instance. Opens the ctxflow hub in a new tab. After the purchase, open the activation link from the email, or paste its certificate below if this instance has no internet.${props.status.keyFromEnv ? "" : " If you have a license key, enter it below."}`,
 );
 const planUrl = computed(() =>
   buying.value ? props.status.purchaseUrl : props.status.accountUrl,
@@ -130,13 +136,16 @@ const planUrl = computed(() =>
         class="border-b border-border px-3.5 py-2"
       >
         <Alert status="warning" data-testid="license-notice">
-          <AlertTitle
-            >Your subscription ends on
-            {{ formatEpochDay(status.subEnd) }}</AlertTitle
-          >
-          <AlertDescription
-            >Renew it before then to keep paid features.</AlertDescription
-          >
+          <AlertTitle>{{
+            pasted
+              ? `Your certificate ends on ${formatEpochDay(status.exp ?? status.subEnd)}`
+              : `Your subscription ends on ${formatEpochDay(status.subEnd)}`
+          }}</AlertTitle>
+          <AlertDescription>{{
+            pasted
+              ? "Paste the new one when it comes by email."
+              : "Renew it before then to keep paid features."
+          }}</AlertDescription>
         </Alert>
       </div>
       <div
@@ -198,7 +207,7 @@ const planUrl = computed(() =>
           status.plan
         }}</span>
       </SettingsRow>
-      <SettingsRow :label="EXP_LABEL[status.state]">
+      <SettingsRow :label="expLabel">
         <span class="font-mono text-sm" data-testid="license-exp">{{
           expDate
         }}</span>
@@ -250,7 +259,7 @@ const planUrl = computed(() =>
       <SettingsRow
         v-if="pasted"
         label="Renewal"
-        description="A new certificate comes by email with each paid period. Paste it below."
+        description="This certificate does not renew by itself. With an active subscription, a new one comes by email with each paid period. Paste it below."
       />
       <SettingsRow
         v-else
