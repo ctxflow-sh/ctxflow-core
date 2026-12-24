@@ -17,6 +17,9 @@ type counts struct {
 	current, previous int
 }
 
+// ahead is true for counts more than one window after index: the clock jumped forward and came back.
+func (c counts) ahead(index int64) bool { return c.index > index+1 }
+
 // at moves the counts to the window index, which is not older than theirs.
 func (c counts) at(index int64) counts {
 	switch c.index {
@@ -57,9 +60,12 @@ func (w *Window[K]) Allow(key K) bool {
 	c, known := w.keys[key]
 	if !known {
 		w.makeRoom(index)
-		c.index = index
 	}
-	// A clock that stepped back stays in the window the key has reached, at its start.
+	// Counts from far ahead say nothing about now: they are dropped, so the key is not held until the clock gets there.
+	if !known || c.ahead(index) {
+		c = counts{index: index}
+	}
+	// A clock that stepped back one window stays in the window the key has reached, at its start.
 	if c.index > index {
 		index, elapsed = c.index, 0
 	}
@@ -81,7 +87,7 @@ func (w *Window[K]) makeRoom(index int64) {
 	if w.swept != index {
 		w.swept = index
 		for k, c := range w.keys {
-			if c.index < index-1 {
+			if c.index < index-1 || c.ahead(index) {
 				delete(w.keys, k)
 			}
 		}
