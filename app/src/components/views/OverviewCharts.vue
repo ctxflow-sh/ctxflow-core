@@ -29,7 +29,7 @@ const props = defineProps<{
   turns: BlockRead<TurnMetrics>;
   calls: BlockRead<CallMetrics>;
   health: BlockRead<Health>;
-  /** Days of the range asked for, shown before the answers. */
+  /** Days of the axes before an answer: those of the figures on screen, else of the range asked for. */
   requestedDays: string[];
   /** Window of the answer of Health on screen: it has none of its own. */
   healthDays: string[];
@@ -48,7 +48,7 @@ function span(labels: string[]): string {
   return `${labels[0] ?? ""} to ${labels.at(-1) ?? ""}`;
 }
 
-/** The days of a chart: of the window of its answer, else of the range asked for. */
+/** The days of a chart: of the window of its answer, else the ones given for it. */
 function axisOf(data: TurnMetrics | CallMetrics | null | undefined) {
   const days = data ? daysOf(data.window) : props.requestedDays;
   return {
@@ -61,9 +61,9 @@ function axisOf(data: TurnMetrics | CallMetrics | null | undefined) {
 const turnView = computed(() => {
   const data = props.turns.data;
   const { days, labels, length } = axisOf(data);
-  const values = byDay(days, data?.days ?? [], (d) => d.turns, undefined);
+  const values = byDay(days, data?.days ?? [], (d) => d.turns, 0);
   const total = data?.total.turns ?? 0;
-  const top = Math.max(0, ...values.filter((v) => v !== undefined));
+  const top = Math.max(0, ...values);
   return {
     labels,
     values,
@@ -80,12 +80,7 @@ const tokenView = computed(() => {
   const series = data ? tokenSeries(data, days) : [];
   const figure = data?.total.tokens;
   const total = tokenSum(figure?.value ?? null);
-  const perDay = byDay(
-    days,
-    data?.days ?? [],
-    (d) => tokenSum(d.tokens),
-    undefined,
-  );
+  const perDay = byDay(days, data?.days ?? [], (d) => tokenSum(d.tokens), 0);
   return {
     labels,
     figure,
@@ -123,12 +118,16 @@ const staleView = computed(() => {
   const days = props.healthDays;
   const labels = dayLabels(days);
   const trend = freshness.value?.value;
+  const turned = new Set(
+    props.health.data?.turnsByDay.filter((d) => d.turns > 0).map((d) => d.day),
+  );
+  // The trend lists every day: one without a known item has turns that are not measured, or nothing.
   const values = byDay(
     days,
     trend?.byDay ?? [],
     (d) => (d.known > 0 ? (d.stale / d.known) * 100 : null),
-    undefined,
-  );
+    null,
+  ).map((v, i) => (v === null && !turned.has(days[i] ?? "") ? undefined : v));
   const ratio = formatRatio(trend?.turns.ratio ?? null) ?? "—";
   return {
     labels,

@@ -33,7 +33,7 @@ const props = defineProps<{
   metric: LatencyMetric;
   turns: BlockRead<TurnMetrics>;
   calls: BlockRead<CallMetrics>;
-  /** Days of the range asked for, shown before the answer. */
+  /** Days of the axes before the answer: those of the figures on screen, else of the range asked for. */
   requestedDays: string[];
   height: number;
   testid: string;

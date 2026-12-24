@@ -201,14 +201,14 @@ export function tokenSeries(
     .sort((a, b) => b.total - a.total)
     .slice(0, NAMED_MODELS);
   // The total of the days includes the models past the ones the API lists.
-  const totals = byDay(days, calls.days, (d) => tokenSum(d.tokens), undefined);
+  const totals = byDay(days, calls.days, (d) => tokenSum(d.tokens), 0);
   const named = ranked.map(({ row }, rank) => {
     const own = byDay(days, row.days, (d) => tokenSum(d.tokens), 0);
     return {
       key: `model-${rank}`,
       label: modelName(row, calls.models),
       // A day with no total has no value per model either.
-      values: totals.map((all, i) => (typeof all === "number" ? own[i] : all)),
+      values: totals.map((all, i) => (all === null ? null : own[i])),
       rank,
     };
   });
@@ -226,7 +226,7 @@ export function tokenSeries(
       row.days.every((d) => d.day !== days[i] || tokenSum(d.tokens) === null),
     );
   const rest = totals.map((all, i) => {
-    if (typeof all !== "number") return all;
+    if (all === null) return null;
     const left = all - named.reduce((n, s) => n + (s.values[i] ?? 0), 0);
     if (left > 0) return left;
     return unreported(i) ? null : 0;

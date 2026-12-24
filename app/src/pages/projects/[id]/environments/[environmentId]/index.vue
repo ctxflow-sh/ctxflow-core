@@ -187,6 +187,16 @@ const emptyRange = computed<{
   };
 });
 
+/** The days of the axes of a block with no answer: of the figures on screen, else of the range asked for. */
+const axisDays = computed(() =>
+  daysOf(
+    turns.data?.window ??
+      calls.data?.window ??
+      health.data?.range ??
+      env.range.value,
+  ),
+);
+
 /** The one alert: a pending key rejection, else a silent agent where silence is a warning. */
 const alert = computed(() => {
   const s = status.value;
@@ -287,7 +297,7 @@ const alert = computed(() => {
             :turns-change="turnsChange"
             :links="links"
             :stopped-signals="status?.stopped.length ?? 0"
-            :requested-days="daysOf(env.range.value)"
+            :requested-days="axisDays"
             :empty="emptyRange !== null"
             :latency-to="tabs[1]?.to ?? {}"
           />
@@ -296,7 +306,7 @@ const alert = computed(() => {
             v-model:lines="lines"
             :turns="turns"
             :calls="calls"
-            :requested-days="daysOf(env.range.value)"
+            :requested-days="axisDays"
           />
         </BusyRegion>
       </EnvironmentGate>
