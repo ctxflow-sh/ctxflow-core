@@ -63,6 +63,14 @@ jobs:
           scripts/release-notes.sh "$version" > /dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: go/go.sum
+      # The list prices the image carries, checked as the server checks them. No list, no release.
+      - name: Download the list prices
+        run: cd go && go run ./tools/pricelist -out ../docker/price-list/model-prices.json
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3

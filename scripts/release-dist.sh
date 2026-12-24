@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Builds the assets of a GitHub Release into <outdir> (default: dist/release):
-#   ctxflow_<version>_<os>_<arch>.tar.gz|zip  the server binary (web app embedded) + LICENSE + ee/LICENSE + THIRD_PARTY_NOTICES.txt
+#   ctxflow_<version>_<os>_<arch>.tar.gz|zip  the server binary (web app embedded) + model-prices.json (the list prices)
+#                                             + LICENSE + ee/LICENSE + THIRD_PARTY_NOTICES.txt
 #   ctxflow-deploy_<version>.tar.gz           the self-hosting kit (deploy/ of the checked-out commit, tracked files only)
 #   SHA256SUMS                                checksums of all of the above
 # The binary is built the same way as in the Dockerfile (CGO off, -trimpath, version in main.version), once per platform,
 # over one web build. Run it from a checkout of the tag, through `make -C go release VERSION=0.7.0` (which also writes the
 # release notes). It needs Linux (GNU tar, coreutils), pnpm (with `pnpm install` done), Go, zip, gzip and git.
+# It downloads the list prices from the ctxflow hub (CTXFLOW_HUB_URL changes it) and fails when it cannot.
 set -euo pipefail
 
 version="${1:?usage: release-dist.sh <version> [outdir]}"
@@ -27,10 +29,13 @@ platforms="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windo
 
 cd "$root"
 
-# Same timestamp in every archive, so the same commit gives the same files.
+# Same timestamp in every archive, so the same commit and price list give the same files.
 stamp=$(git log -1 --format=%cI)
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
+
+# First, so a list that cannot be had stops the release before the long builds.
+(cd go && go run ./tools/pricelist -out "$stage/model-prices.json")
 
 # One web build for all platforms, as in the Dockerfile: hidden source maps list the npm packages (go/tools/notices),
 # so they are moved out of the web app before it is embedded.
@@ -50,6 +55,7 @@ for platform in $platforms; do
   mkdir -p "$dir"
   (cd go && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
     go build -trimpath -ldflags "-s -w -X main.version=${version}" -o "$dir/$bin" ./cmd/ctxflow)
+  cp "$stage/model-prices.json" "$dir/model-prices.json"
   cp LICENSE "$dir/LICENSE"
   mkdir "$dir/ee" && cp ee/LICENSE "$dir/ee/LICENSE"
   # The notices list the Go modules linked into this very binary, so there is one file per platform.
