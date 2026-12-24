@@ -78,7 +78,8 @@ type ModelCallFiguresRow struct {
 
 // Queries of the load reader: the model calls of the window. A model call is a span with a model operation; one with a
 // direct child that is also a model span and reports tokens is a wrapper of that call and is not counted (the rule of
-// the turn view).
+// the turn view). The read sees only the window, which sets two limits: a wrapper is recognized only by children
+// received in the window, and the latest version of a span is chosen among its versions that carry a model operation.
 // Calls, latency and tokens over the whole window, per UTC day, per provider and model, and per provider, model and
 // day (`by_model`, `by_day`). Narrowed to the model spans of the window, then the latest version of each. The day is
 // the one the call starts, clamped to [bucket_from, bucket_last]; with no start, the one it was received.

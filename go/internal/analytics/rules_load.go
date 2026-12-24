@@ -15,11 +15,12 @@ import (
 const maxLoadModels = 50
 
 const (
+	modelCallGuide    = docsOrigin + "/instrument/agent-turns/#model-calls-tokens-and-model"
 	noteNoModelCalls  = "No model call in this range"
-	modelCallUnlock   = "Model call spans (ctxflow.llm.operation, OTel GenAI chat or text_completion, OpenInference LLM, ctxflow-otel LLM calls)"
+	modelCallUnlock   = "Model call spans with gen_ai.operation.name set to chat, text_completion or generate_content"
 	usageUnlock       = "Token usage on the model call spans (gen_ai.usage.input_tokens and gen_ai.usage.output_tokens)"
-	noteNoTurnLatency = "No turn in this range has both a start and an end time"
-	noteNoCallLatency = "No model call in this range has both a start and an end time"
+	noteNoTurnLatency = "No turn in this range has a start time and an end time that is not before it"
+	noteNoCallLatency = "No model call in this range has a start time and an end time that is not before it"
 	noteNoCallTokens  = "No model call in this range reports token usage"
 )
 
@@ -236,7 +237,7 @@ func callLoadOf(readings []callReading) CallLoad {
 	})
 	out := CallLoad{Days: days, Models: models[:min(len(models), maxLoadModels)]}
 	out.MoreModels = len(models) - len(out.Models)
-	docs := new(docsOrigin + "/instrument/python-sdk/")
+	docs := new(modelCallGuide)
 	if total.calls == 0 {
 		unlock := new(modelCallUnlock)
 		out.Calls = unavailable[int](noteNoModelCalls, unlock, docs)
