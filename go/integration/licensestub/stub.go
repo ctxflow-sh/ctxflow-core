@@ -1,4 +1,4 @@
-// Package licensestub is a stand-in for the license server, for tests: `POST /v1/activate`, `POST /v1/renew` and
+// Package licensestub is a stand-in for the ctxflow hub, for tests: `POST /v1/activate`, `POST /v1/renew` and
 // `GET /v1/org-cert` as the core calls them, signed with an Ed25519 key made at start (or given), and a control API
 // (`/control/...`) on a second port that stays up when the license endpoints are stopped. The Go tests use it in
 // process; the e2e start it as a process (cmd/licensestub). It never ships in the image.
@@ -68,7 +68,7 @@ type orgLicense struct {
 	certOrgID string
 }
 
-// Stub is a running license-server stub.
+// Stub is a running license stub.
 type Stub struct {
 	key       ed25519.PrivateKey
 	rawPublic ed25519.PublicKey

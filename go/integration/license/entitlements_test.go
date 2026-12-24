@@ -71,7 +71,7 @@ type entSuite struct {
 	plain, limited *harness.Server
 	// plainCookie and limitedCookie are sessions of one tenant, on each of the two.
 	plainCookie, limitedCookie harness.Credential
-	// licensed has a license server stub and the test keyring (the license cases).
+	// licensed has a license stub and the test keyring (the license cases).
 	licensed *harness.Server
 	stub     *harness.LicenseStub
 	key      harness.CertKey

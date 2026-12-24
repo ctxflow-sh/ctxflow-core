@@ -22,7 +22,7 @@ export interface StubRequest {
   key?: string;
 }
 
-/** The license-server stub (Go, `go/integration/cmd/licensestub`) running as its own process, and its control API. */
+/** The license stub (Go, `go/integration/cmd/licensestub`) running as its own process, and its control API. */
 export interface LicenseStub {
   /** Base URL of `/v1/activate` and `/v1/renew`. */
   baseUrl: string;

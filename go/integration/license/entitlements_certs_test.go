@@ -47,7 +47,7 @@ func (es *entSuite) pasteCert(t *testing.T, cert string) {
 	harness.Equal(t, "paste", r.Status, http.StatusOK)
 }
 
-// pushOrgCert is the push of the license server: no session, no origin; the signature is the credential.
+// pushOrgCert is the push of the hub: no session, no origin; the signature is the credential.
 func (es *entSuite) pushOrgCert(t *testing.T, cert string) harness.Resp {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"cert": cert})
@@ -117,7 +117,7 @@ func (es *entSuite) withCert(t *testing.T) {
 		{"self-hosted: 403 without a cert, 200 with an instance cert, for every org", es.instanceCert},
 		{"self-hosted: a cert in grace still opens the paid route, a cert past the grace does not", es.certGrace},
 		{"requires a session", es.certRequiresSession},
-		{"org cert: the license server pushes an org cert, and only that org gets the feature", es.orgCertPushed},
+		{"org cert: the hub pushes an org cert, and only that org gets the feature", es.orgCertPushed},
 		{"org cert: the owner pulls the org cert, a member cannot, and a cert of another org is refused", es.orgCertPulled},
 		{"org cert: an org cert for an unknown org, another instance or the wrong scope is rejected", es.orgCertRejected},
 		{"org cert: a chunked push over 64 KiB gets 413 and the server stays up", es.chunkedPush},
@@ -196,7 +196,7 @@ func (es *entSuite) orgCertPulled(t *testing.T) {
 	harness.Equal(t, "paid route of A", es.paid(t, es.cookieA).Status, http.StatusOK)
 	es.expectNotLicensed(t, es.cookieB)
 
-	// The license server answers a request for org A with a cert that names org B.
+	// The hub answers a request for org A with a cert that names org B.
 	harness.Exec(t, `delete from licensing.org_license`)
 	es.setOrgLicense(t, map[string]any{"cert_org_id": orgB})
 	harness.Equal(t, "reason", reason(t, refresh(es.cookieA), http.StatusBadRequest), "wrong_org")
