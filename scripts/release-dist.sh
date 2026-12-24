@@ -7,7 +7,9 @@
 # The binary is built the same way as in the Dockerfile (CGO off, -trimpath, version in main.version), once per platform,
 # over one web build. Run it from a checkout of the tag, through `make -C go release VERSION=0.7.0` (which also writes the
 # release notes). It needs Linux (GNU tar, coreutils), pnpm (with `pnpm install` done), Go, zip, gzip and git.
-# It downloads the list prices from the ctxflow hub (CTXFLOW_HUB_URL changes it) and fails when it cannot.
+# The list prices are the file that RELEASE_PRICE_LIST names (an absolute path), already downloaded and checked: the
+# release workflow gives the archives the same file as the image. Without it, the script downloads and checks the list
+# from the ctxflow hub (CTXFLOW_HUB_URL changes it). It fails when it has neither.
 set -euo pipefail
 
 version="${1:?usage: release-dist.sh <version> [outdir]}"
@@ -35,7 +37,12 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
 # First, so a list that cannot be had stops the release before the long builds.
-(cd go && go run ./tools/pricelist -out "$stage/model-prices.json")
+if [ -n "${RELEASE_PRICE_LIST:-}" ]; then
+  [ -s "$RELEASE_PRICE_LIST" ] || { echo "release-dist.sh: no price list at $RELEASE_PRICE_LIST" >&2; exit 1; }
+  cp "$RELEASE_PRICE_LIST" "$stage/model-prices.json"
+else
+  (cd go && go run ./tools/pricelist -out "$stage/model-prices.json")
+fi
 
 # One web build for all platforms, as in the Dockerfile: hidden source maps list the npm packages (go/tools/notices),
 # so they are moved out of the web app before it is embedded.

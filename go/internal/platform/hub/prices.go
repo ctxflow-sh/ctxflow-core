@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,13 +13,11 @@ import (
 
 // ModelPrices is an answer of the hub to a request for the list prices of the models.
 type ModelPrices struct {
-	// NotModified says that the list the caller has is still the current one: List and Body are nil.
+	// NotModified says that the list the caller has is still the current one: Body is nil.
 	NotModified bool
 	// ETag is the entity tag of the list, as received: the value to send on the next call.
 	ETag string
-	// List is the decoded list. Its content is not validated beyond its JSON types.
-	List *hubapi.ModelPriceList
-	// Body is the answer as received.
+	// Body is the answer as received: a JSON document by its content type, which the hub package does not decode.
 	Body []byte
 }
 
@@ -52,18 +49,17 @@ func (c *Client) ModelPrices(ctx context.Context, etag string) (ModelPrices, err
 	return ModelPrices{}, failure(res, nil)
 }
 
-// readModelPrices decodes the list of a 200 answer.
+// errNotJSON is the cause of the failure for a 200 answer of another content type.
+var errNotJSON = errors.New("the answer is not JSON")
+
+// readModelPrices takes the list of a 200 answer.
 func readModelPrices(res *http.Response) (ModelPrices, error) {
 	if !strings.Contains(res.Header.Get("Content-Type"), "json") {
-		return ModelPrices{}, failure(res, errors.New("the answer is not JSON"))
+		return ModelPrices{}, failure(res, errNotJSON)
 	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		return ModelPrices{}, failure(res, fmt.Errorf("read the list: %w", err))
 	}
-	var list hubapi.ModelPriceList
-	if err := json.Unmarshal(body, &list); err != nil {
-		return ModelPrices{}, failure(res, fmt.Errorf("decode the list: %w", err))
-	}
-	return ModelPrices{ETag: res.Header.Get("ETag"), List: &list, Body: body}, nil
+	return ModelPrices{ETag: res.Header.Get("ETag"), Body: body}, nil
 }

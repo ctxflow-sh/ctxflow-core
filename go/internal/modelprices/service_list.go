@@ -104,6 +104,7 @@ func (c *Catalog) Search(query string, limit int) ListPage {
 }
 
 // Load takes the newest of the bundled list and the downloaded copy, by the date of their prices. It calls nobody.
+// This is a rule of the start only: every list the source gives later replaces the one in use.
 func (c *Catalog) Load() {
 	bundled := c.loadBundled()
 	stored, downloaded, found, err := readCopy(c.cfg.CopyFile)
@@ -198,22 +199,12 @@ func (c *Catalog) download() error {
 			return err
 		}
 		next.List = answer.Body
-		c.take(list)
+		c.current.Store(list)
+		c.log.Info("price list downloaded", "checkedAt", list.CheckedAt, "prices", list.Len())
 	}
 	c.last = next
 	if err := writeCopy(c.cfg.CopyFile, next); err != nil {
 		c.log.Warn("the price list is kept in memory only", "file", c.cfg.CopyFile, "error", err.Error())
 	}
 	return nil
-}
-
-// take puts a downloaded list in use, unless the one in use is of a later date, which only a bundled list newer than
-// what the source has can be: the newest list wins, here as at start.
-func (c *Catalog) take(list *PriceList) {
-	if current := c.current.Load(); current != nil && current.CheckedAt.After(list.CheckedAt) {
-		c.log.Info("the downloaded price list is older than the one in use", "checkedAt", list.CheckedAt, "inUse", current.CheckedAt)
-		return
-	}
-	c.current.Store(list)
-	c.log.Info("price list downloaded", "checkedAt", list.CheckedAt, "prices", list.Len())
 }
