@@ -1,7 +1,7 @@
 // Package guard holds the access check of an API operation.
 //
 // A Guard is a value with unexported fields: the only ways to get one are the constructors of this
-// package (None, Session, InstanceAdmin, Permission), so an operation cannot be registered with a
+// package (None, Session, InstanceAdmin, Permission, ...), so an operation cannot be registered with a
 // made-up guard. The guard decides who may call; the credential checks themselves (session, key,
 // OAuth token) belong to the Authenticator the server is built with.
 package guard
@@ -133,26 +133,38 @@ func Can(resource, action string) Guard[Tenant] {
 //   - a key limited to one project only reaches an operation of project scope (403 otherwise)
 //     and gets a 404 for any other project in the request, as for a project that does not exist.
 func Permission(want Permissions) Guard[Tenant] {
+	return permission(want, func(c Caller) Tenant { return c.Tenant })
+}
+
+// PermissionCaller is Permission, with the same checks, for the operation that also needs to know which credential
+// proved the caller.
+func PermissionCaller(want Permissions) Guard[Caller] {
+	return permission(want, func(c Caller) Caller { return c })
+}
+
+// permission is the check of Permission and PermissionCaller; principal picks what the handler receives.
+func permission[P any](want Permissions, principal func(Caller) P) Guard[P] {
 	wanted := make(Permissions, len(want))
 	for resource, actions := range want {
 		wanted[resource] = slices.Sorted(slices.Values(actions))
 	}
-	return Guard[Tenant]{
+	return Guard[P]{
 		kind:  KindPermission,
 		perms: wanted,
 		errs: []apierr.Code{
 			apierr.Unauthorized, apierr.NoActiveOrganization, apierr.Forbidden,
 			apierr.RateLimited, apierr.Unavailable,
 		},
-		check: func(a Authenticator, c Call) (Tenant, error) {
+		check: func(a Authenticator, c Call) (P, error) {
+			var zero P
 			caller, err := a.Caller(c.Request, wanted)
 			if err != nil {
-				return Tenant{}, refusalOf(caller, c, err)
+				return zero, refusalOf(caller, c, err)
 			}
 			if err := restrictKey(caller, c); err != nil {
-				return Tenant{}, err
+				return zero, err
 			}
-			return caller.Tenant, nil
+			return principal(caller), nil
 		},
 	}
 }

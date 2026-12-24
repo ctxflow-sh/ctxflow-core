@@ -173,7 +173,7 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 	if cred != guard.CredentialSession { // a session reported its activity when it opened
 		a.active()
 	}
-	caller := guard.Caller{Credential: cred, Tenant: guard.Tenant{
+	caller := guard.Caller{Credential: cred, CredentialID: p.CredentialID, Tenant: guard.Tenant{
 		Actor:     guard.Actor{Kind: guard.ActorKind(p.Actor), ID: p.ActorID},
 		TenantID:  p.TenantID,
 		Role:      string(p.Role),

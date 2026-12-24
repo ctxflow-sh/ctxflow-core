@@ -436,7 +436,7 @@ func principalOf(ctx context.Context, tx db.Unscoped, c Claims) (auth.Principal,
 	if !ok {
 		return auth.Principal{}, apierr.NewForbidden("")
 	}
-	return auth.Principal{Actor: auth.ActorUser, ActorID: c.UserID, TenantID: c.OrganizationID, Role: role}, nil
+	return auth.Principal{Actor: auth.ActorUser, ActorID: c.UserID, TenantID: c.OrganizationID, Role: role, CredentialID: c.ClientID}, nil
 }
 
 // ---- consents ----------------------------------------------------------------------------------------------------
