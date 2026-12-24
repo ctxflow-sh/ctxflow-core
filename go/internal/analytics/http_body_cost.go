@@ -95,23 +95,16 @@ func costDetailBody(c *modelprices.Cost) api.Nullable[CostDetail] {
 
 func costLineBody(l modelprices.Line) CostLine {
 	out := CostLine{
-		Provider: textOrNull(l.Provider), Model: textOrNull(l.Model), Calls: l.Calls, TokensIn: l.TokensIn,
+		Provider: ptrx.NilIfZero(l.Provider), Model: ptrx.NilIfZero(l.Model), Calls: l.Calls, TokensIn: l.TokensIn,
 		TokensOut: l.TokensOut, TokensCacheRead: l.TokensCacheRead, TokensCacheWrite: l.TokensCacheWrite,
-		Amount: ptrx.Text(l.Amount), Reason: textOrNull(string(l.Reason)),
+		Amount: ptrx.Text(l.Amount), Reason: ptrx.NilIfZero(string(l.Reason)),
 	}
 	if p := l.Price; p != nil {
 		out.Price = api.Some(CostPrice{
-			Source: string(p.Source), ID: textOrNull(p.ID), Provider: textOrNull(p.Provider), ValidFrom: wire.ISOPtr(p.ValidFrom),
+			Source: string(p.Source), ID: ptrx.NilIfZero(p.ID), Provider: ptrx.NilIfZero(p.Provider), ValidFrom: wire.ISOPtr(p.ValidFrom),
 			RateFields:       modelprices.RateFieldsOf(p.Rates),
 			AboveInputTokens: p.AboveInputTokens, CheckedAt: wire.ISOPtr(p.CheckedAt),
 		})
 	}
 	return out
-}
-
-func textOrNull(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }

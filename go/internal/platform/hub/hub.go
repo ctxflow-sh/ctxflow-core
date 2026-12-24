@@ -27,8 +27,8 @@ const (
 	MaxResponseBytes = 5 << 20
 )
 
-// ErrResponseTooLarge is the cause of the failure for an answer longer than 5 MB.
-var ErrResponseTooLarge = errors.New("the answer is larger than 5 MB")
+// errResponseTooLarge is the cause of the failure for an answer longer than 5 MB.
+var errResponseTooLarge = errors.New("the answer is larger than 5 MB")
 
 // Error is a call to the hub that gave no usable answer.
 type Error struct {
@@ -47,7 +47,7 @@ func (e *Error) Error() string {
 		return "hub: no answer: " + networkFailure(e.cause)
 	case e.cause == nil:
 		return fmt.Sprintf("hub: status %d", e.Status)
-	case errors.Is(e.cause, errNotJSON) || errors.Is(e.cause, ErrResponseTooLarge):
+	case errors.Is(e.cause, errNotJSON) || errors.Is(e.cause, errResponseTooLarge):
 		return fmt.Sprintf("hub: status %d: %v", e.Status, e.cause)
 	}
 	return fmt.Sprintf("hub: status %d: %s", e.Status, networkFailure(e.cause))
@@ -102,8 +102,7 @@ func retryAfter(value string, now time.Time) time.Duration {
 
 // Client calls one hub.
 type Client struct {
-	api       *hubapi.Client
-	transport *transport
+	api *hubapi.Client
 }
 
 // New returns a client of the hub at baseURL, an absolute http or https URL without user information.
@@ -117,7 +116,7 @@ func New(baseURL string) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("hub: create the client: %w", err)
 	}
-	return &Client{api: api, transport: t}, nil
+	return &Client{api: api}, nil
 }
 
 // transport sends the requests of the generated client. It works on a RoundTripper and not on an http.Client, so that
@@ -141,7 +140,7 @@ func (t *transport) Do(req *http.Request) (*http.Response, error) {
 		return nil, failure(res, fmt.Errorf("read the answer: %w", err))
 	}
 	if len(body) > MaxResponseBytes {
-		return nil, failure(res, ErrResponseTooLarge)
+		return nil, failure(res, errResponseTooLarge)
 	}
 	res.Body = io.NopCloser(bytes.NewReader(body))
 	return res, nil

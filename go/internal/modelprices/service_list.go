@@ -21,8 +21,8 @@ type ListSource interface {
 	ModelPrices(ctx context.Context, etag string) (hub.ModelPrices, error)
 }
 
-// BundledListName is the file name of the list prices that come with the program.
-const BundledListName = "model-prices.json"
+// bundledListName is the file name of the list prices that come with the program.
+const bundledListName = "model-prices.json"
 
 // retryWait is the least wait after a failed refresh.
 const retryWait = time.Hour
@@ -46,11 +46,11 @@ func DefaultCatalogConfig(bundledFile string, refreshDays int) CatalogConfig {
 	if bundledFile == "" {
 		// Without the path of the executable there is no list next to it: the server starts without one.
 		if exe, err := os.Executable(); err == nil {
-			bundledFile = filepath.Join(filepath.Dir(exe), BundledListName)
+			bundledFile = filepath.Join(filepath.Dir(exe), bundledListName)
 		}
 	}
 	return CatalogConfig{
-		BundledFile: bundledFile, CopyFile: filepath.Join(os.TempDir(), "ctxflow", BundledListName),
+		BundledFile: bundledFile, CopyFile: filepath.Join(os.TempDir(), "ctxflow", bundledListName),
 		RefreshEvery: time.Duration(refreshDays) * 24 * time.Hour,
 	}
 }

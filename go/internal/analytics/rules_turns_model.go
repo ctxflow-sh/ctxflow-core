@@ -2,8 +2,8 @@ package analytics
 
 import "github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 
-// The read models of the conversations and turns pages. The wire bodies that need a nullable object are in
-// http_body_turns.go.
+// The read models of the conversations and turns pages. The wire bodies that need a nullable object are in the
+// http_body_*.go files.
 
 // AgentRef is an agent as the read API names it. It has no row of its own: ID is the agent name of its turn spans, else
 // their agent key (the value of the `agent` filter), ServiceName the service of one of them.

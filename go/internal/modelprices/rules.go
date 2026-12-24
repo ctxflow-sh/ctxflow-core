@@ -1,6 +1,6 @@
-// Package modelprices is the model prices of a project and the cost of the LLM calls of a turn: what a customer pays
-// per 1M tokens of a model, from a date on, and the pure rules that price a call with them. No amount is stored: a cost
-// is computed when it is read.
+// Package modelprices is the prices of the models and the cost of LLM calls: what a customer pays per 1M tokens of a
+// model, from a date on (the prices a project sets), the list prices of the server, and the pure rules that price a call
+// with them. No amount is stored: a cost is computed when it is read.
 package modelprices
 
 import (

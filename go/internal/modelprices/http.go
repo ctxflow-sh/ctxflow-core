@@ -31,15 +31,11 @@ type ModelPriceBody struct {
 }
 
 func toBody(p StoredPrice) ModelPriceBody {
-	body := ModelPriceBody{
+	return ModelPriceBody{
 		ID: p.ID, Model: p.Model, ValidFrom: wire.ISOPtr(p.ValidFrom), InputUSD: p.Rates.Input.String(),
 		OutputUSD: p.Rates.Output.String(), CacheReadUSD: ptrx.Text(p.Rates.CacheRead), CacheWriteUSD: ptrx.Text(p.Rates.CacheWrite),
-		CreatedAt: wire.ISO(p.CreatedAt), UpdatedAt: wire.ISO(p.UpdatedAt),
+		CreatedAt: wire.ISO(p.CreatedAt), UpdatedAt: wire.ISO(p.UpdatedAt), Provider: ptrx.NilIfZero(p.Provider),
 	}
-	if p.Provider != "" {
-		body.Provider = &p.Provider
-	}
-	return body
 }
 
 // ModelPriceInputBody is a price as a client writes it. Prices are decimal strings in USD per 1M tokens, of at most 6
