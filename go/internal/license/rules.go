@@ -175,13 +175,15 @@ func renewedLately(snap Snapshot) bool {
 		snap.Instance.DatabaseNow.Before(snap.License.LastRenewedAt.Add(RenewRetrySeconds*time.Second))
 }
 
-// RenewalDue is true 7 days after the last renewal (database clock), or when the stored cert has ended (exp, by the
-// clock of the state) and the hub did not just grant it. False for a license the hub never renewed (a pasted cert).
+// RenewalDue is true 7 days after the last renewal (database clock), or when the stored cert has ended and the hub did
+// not just grant it. The end (exp) is compared with the current clock of the instance, not with the highest time it
+// saw: after a clock that was once far ahead, that time would call every cert ended. False for a license the hub never
+// renewed (a pasted cert).
 func RenewalDue(snap Snapshot, payload *Payload, now time.Time) bool {
 	if snap.License == nil || snap.License.LastRenewedAt == nil {
 		return false
 	}
-	if payload != nil && payload.Exp <= max(now.Unix(), snap.Instance.MaxSeenNow) && !renewedLately(snap) {
+	if payload != nil && payload.Exp <= now.Unix() && !renewedLately(snap) {
 		return true
 	}
 	return !snap.Instance.DatabaseNow.Before(snap.License.LastRenewedAt.Add(RenewIntervalSeconds * time.Second))
