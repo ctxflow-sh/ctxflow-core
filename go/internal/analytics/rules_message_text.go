@@ -73,7 +73,7 @@ func readMessageValue(key, value string, truncated, event bool) (out messageValu
 	if !looksJSON(value) {
 		return messageValue{}, false
 	}
-	out = messageValue{cut: truncated, generic: !named, run: semconv.NormalizeKey(key) == "pydantic_ai.all_messages"}
+	out = messageValue{cut: truncated, generic: !named, run: semconv.IsRunTextKey(key)}
 	parsed, decoded := decodeJSON(value, truncated || named)
 	if !decoded {
 		return out, named
@@ -261,8 +261,8 @@ func readBlocks(list []any, strict bool, forms keyForms) ([]message, bool) {
 		if !ok || part["role"] != nil || typeRole(part) != "" {
 			return nil, false
 		}
-		// Read where the text blocks of Strands are, and by every lenient read.
-		if (!strict || forms.textBlocks) && m.addReplyBlock(part) {
+		// Read in the content of one message, and by every lenient read.
+		if (!strict || forms.content) && m.addReplyBlock(part) {
 			known++
 			continue
 		}
