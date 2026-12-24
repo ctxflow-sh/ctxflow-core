@@ -15,9 +15,9 @@ func (s *Server) APIResourceMetadata() map[string]string {
 	return map[string]string{"resource_metadata": s.BaseURL + "/.well-known/oauth-protected-resource/api/v1"}
 }
 
-// BearerChallenge parses a WWW-Authenticate value of the Bearer scheme into its parameters; ok is false for another
+// bearerChallenge parses a WWW-Authenticate value of the Bearer scheme into its parameters; ok is false for another
 // scheme or a value that is not `Bearer` followed by name="value" pairs, each name once.
-func BearerChallenge(value string) (params map[string]string, ok bool) {
+func bearerChallenge(value string) (params map[string]string, ok bool) {
 	params = map[string]string{}
 	if value == "Bearer" {
 		return params, true
@@ -38,11 +38,16 @@ func BearerChallenge(value string) (params map[string]string, ok bool) {
 	return params, true
 }
 
-// AssertBearerChallenge requires that r challenges with the Bearer scheme and exactly the parameters want.
+// AssertBearerChallenge requires that r challenges once, with the Bearer scheme and exactly the parameters want.
 func AssertBearerChallenge(t testing.TB, r Resp, want map[string]string) {
 	t.Helper()
-	value := r.Header.Get("WWW-Authenticate")
-	params, ok := BearerChallenge(value)
+	values := r.Header.Values("WWW-Authenticate")
+	if len(values) != 1 {
+		t.Errorf("%s %s: %d WWW-Authenticate values %q, want one", r.method, r.target, len(values), values)
+		return
+	}
+	value := values[0]
+	params, ok := bearerChallenge(value)
 	if !ok {
 		t.Errorf("%s %s: WWW-Authenticate %q is not a Bearer challenge", r.method, r.target, value)
 		return

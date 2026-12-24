@@ -99,8 +99,8 @@ func (o *oauthSuite) oauthOff(t *testing.T) {
 	harness.Equal(t, "registration", closed.Status, http.StatusNotFound)
 }
 
-// assertOffChallenges requires the 401 of the REST API with OAuth off: a bare Bearer challenge to no credential and to a
-// dead key, and no resource_metadata to a JWT.
+// assertOffChallenges requires the 401 of the REST API with OAuth off: a bare Bearer challenge to no credential, to a
+// dead key and to a JWT, as no access token exists.
 func (o *oauthSuite) assertOffChallenges(t *testing.T) {
 	t.Helper()
 	export := harness.ProjectsPath + "/" + o.w.A.Tenant.ProjectID + "/export"
@@ -112,13 +112,7 @@ func (o *oauthSuite) assertOffChallenges(t *testing.T) {
 			}
 			r := harness.Raw(t, o.off, http.MethodGet, path, headers, nil)
 			harness.AssertCode(t, r, http.StatusUnauthorized, "UNAUTHORIZED")
-			if authorization != "Bearer aaa.bbb.ccc" {
-				harness.AssertBearerChallenge(t, r, map[string]string{})
-				continue
-			}
-			params, ok := harness.BearerChallenge(r.Header.Get("WWW-Authenticate"))
-			harness.Equal(t, "Bearer challenge", ok, true)
-			harness.Equal(t, "resource_metadata", params["resource_metadata"], "")
+			harness.AssertBearerChallenge(t, r, map[string]string{})
 		}
 	}
 }
