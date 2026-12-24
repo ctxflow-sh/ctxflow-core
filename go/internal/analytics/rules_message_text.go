@@ -32,6 +32,27 @@ func messageKey(key string) bool {
 	return key == "gen_ai.input.messages" || key == "gen_ai.output.messages" || key == "gen_ai.choice.message"
 }
 
+// completionKey is whether the attribute holds what the model wrote by definition, though not always as messages.
+func completionKey(key string) bool {
+	if role, _, field, ok := semconv.ParseIndexedMessageKey(key); ok {
+		return role == semconv.TextOutput && field == semconv.MessageContent
+	}
+	normalized := semconv.NormalizeKey(key)
+	return normalized == "gen_ai.completion" || normalized == "gen_ai.assistant.message.content"
+}
+
+// outputKey is whether the attribute holds, or may hold, what the model wrote.
+func outputKey(key string) bool {
+	return completionKey(key) || slices.Contains(semconv.TextKeys(semconv.TextOutput), semconv.NormalizeKey(key))
+}
+
+// reasonsAsReply is whether the lenient read of an output stands for it: it holds reasoning and, unless the attribute is
+// a completion by definition, nothing else that could be data of an application.
+func reasonsAsReply(messages []message, completion bool) bool {
+	other := func(m message) bool { return m.unknown || len(m.text) > 0 }
+	return slices.ContainsFunc(messages, message.reasons) && (completion || !slices.ContainsFunc(messages, other))
+}
+
 // messageValue is a stored value read as messages.
 type messageValue struct {
 	messages []message
@@ -55,7 +76,14 @@ func readMessageValue(key, value string, truncated, event bool) (out messageValu
 		return out, named
 	}
 	envelope := isEnvelope(parsed)
-	messages, ok := readDocument(parsed, !named && !envelope, formsOf(key, event))
+	strict, forms := !named && !envelope, formsOf(key, event)
+	messages, ok := readDocument(parsed, strict, forms)
+	// Reasoning is never a text: an output that is not in the exact form of messages, and holds some, is read leniently.
+	if strict && (!ok || len(messages) == 0) && outputKey(key) {
+		if lenient, read := readDocument(parsed, false, forms); read && reasonsAsReply(lenient, completionKey(key)) {
+			messages, ok, out.generic = lenient, true, false
+		}
+	}
 	if ok {
 		out.messages = messages
 	}
@@ -72,17 +100,29 @@ func (v messageValue) stands(text string) bool {
 
 // question is the text of the last message of the person; ok is false when the value stays as it is.
 func (v messageValue) question() (text string, ok bool) {
-	for i, m := range slices.Backward(v.messages) {
-		if !m.fromPerson() {
-			continue
+	if !v.lostQuestion() {
+		for _, m := range slices.Backward(v.messages) {
+			if m.fromPerson() {
+				text = strings.TrimSpace(strings.Join(m.text, "\n"))
+				break
+			}
 		}
-		// In a cut history, a final reply after the message shows that a later one was lost with the end.
-		if !v.cut || !slices.ContainsFunc(v.messages[i+1:], func(r message) bool { return r.fromModel() && !r.calls && len(r.text) > 0 }) {
-			text = strings.TrimSpace(strings.Join(m.text, "\n"))
-		}
-		break
 	}
 	return text, v.stands(text)
+}
+
+// lostQuestion is whether a later message of the person was lost with the end of a cut history: a final reply after the
+// last one that is there shows it.
+func (v messageValue) lostQuestion() bool {
+	if !v.cut {
+		return false
+	}
+	for i, m := range slices.Backward(v.messages) {
+		if m.fromPerson() {
+			return slices.ContainsFunc(v.messages[i+1:], func(r message) bool { return r.fromModel() && !r.calls && len(r.text) > 0 })
+		}
+	}
+	return false
 }
 
 // replies is the messages of the model after the last message of the person.
@@ -99,7 +139,8 @@ func (v messageValue) replies() []message {
 	return out
 }
 
-// answer is what the model wrote for the person, which can be nothing; ok is false when the value stays as it is.
+// answer is what the model wrote for the person, which can be nothing; ok is false when the value stays as it is. A reply
+// that only reasons has an empty answer: the value is never shown as one.
 func (v messageValue) answer() (text string, ok bool) {
 	var texts []string
 	for _, m := range v.replies() {
@@ -114,7 +155,8 @@ func (v messageValue) answer() (text string, ok bool) {
 		}
 		text = strings.Join(lines, "\n")
 	}
-	return text, v.stands(text)
+	reasoned := !v.unknown && slices.ContainsFunc(v.replies(), message.reasons)
+	return text, v.stands(text) || reasoned
 }
 
 // thinking is the reasoning of the model, part by part.
@@ -180,6 +222,10 @@ func readBlocks(list []any, strict bool, forms keyForms) ([]message, bool) {
 			return nil, false
 		}
 		switch kind := partKind(part); {
+		// The reasoning and tool blocks of Strands, read where its text blocks are and by every lenient read.
+		case kind == "" && (!strict || forms.textBlocks) && m.addStrandsBlock(part):
+			known++
+			continue
 		case slices.Contains([]string{"text", "reasoning", "thinking", "redacted_thinking", "tool_use"}, kind):
 			known++
 		// The content blocks of Strands: `{"text": ...}` and nothing else.
@@ -232,11 +278,19 @@ func readItem(o map[string]any, role string, strict bool) (message, bool) {
 			return message{role: "assistant", calls: true}, !strict || onlyKeys(o, callItemKeys)
 		}
 		// Read leniently, a message with no role is one of the model, so that its reasoning is not shown as text.
-		if !strict && (o["parts"] != nil || o["content"] != nil || o["blocks"] != nil) {
+		if !strict && (o["parts"] != nil || o["content"] != nil || o["blocks"] != nil || isBareReply(o)) {
 			role = cmp.Or(role, "assistant")
 		}
 	}
 	return readMessage(o, role, strict)
+}
+
+// isBareReply is whether an object is a reply with no role and no content: it reasons or calls a tool, and has no key
+// but those of a message, so that data of an application with a `reasoning` member stays as it is.
+func isBareReply(o map[string]any) bool {
+	has := func(key string) bool { return o[key] != nil }
+	return onlyKeys(o, messageKeys, responseKeys) &&
+		(slices.ContainsFunc(payloadKeys, has) || has("reasoning_details"))
 }
 
 // readEnvelope reads an object: a request that holds messages or one message, and leniently any envelope.
