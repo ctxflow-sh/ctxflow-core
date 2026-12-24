@@ -123,11 +123,11 @@ type entitlementsBody struct {
 	Limits map[string]float64 `json:"limits"`
 	// License is the cert the plan comes from (or the last org cert, when it expired); null when there is none.
 	License api.Nullable[entitlementLicenseBody] `json:"license"`
-	// LicenseSource says whether a license source is configured (a license key or server URL in the environment, or a
+	// LicenseSource says whether a license source is configured (a license key or hub URL in the environment, or a
 	// cert of the instance or of this organization): the UI shows the license page and the plan only then.
 	LicenseSource bool    `json:"licenseSource"`
-	PurchaseURL   *string `json:"purchaseUrl" nullable:"true" doc:"Quick purchase page of the license server for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https."`
-	AccountURL    *string `json:"accountUrl" nullable:"true" doc:"Account page of the license server, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else."`
+	PurchaseURL   *string `json:"purchaseUrl" nullable:"true" doc:"Quick purchase page of the ctxflow hub for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https."`
+	AccountURL    *string `json:"accountUrl" nullable:"true" doc:"Account page of the ctxflow hub, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else."`
 }
 
 type entitlementsOutput struct{ Body entitlementsBody }
@@ -257,7 +257,7 @@ func registerOrganization(a *api.API, svc *Service) {
 		ID: "getEntitlements", Method: http.MethodGet, Path: "/entitlements", Tags: []string{"Entitlements"},
 		Summary: "What the active organization may use",
 		Description: "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit. " +
-			"The owner of the organization also gets `purchaseUrl`, the account page of the license server.",
+			"The owner of the organization also gets `purchaseUrl`, the quick purchase page of the ctxflow hub.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
 	}, guard.OptionalTenant(), func(ctx context.Context, s guard.SessionTenant, _ *struct{}) (*entitlementsOutput, error) {
 		ent, err := svc.ent.Entitlements(ctx, s.TenantID)

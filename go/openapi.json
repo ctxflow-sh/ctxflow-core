@@ -13303,7 +13303,7 @@
       "InstanceEntitlementsBody": {
         "properties": {
           "accountUrl": {
-            "description": "Account page of the license server, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else.",
+            "description": "Account page of the ctxflow hub, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else.",
             "type": [
               "string",
               "null"
@@ -13339,7 +13339,7 @@
             "type": "string"
           },
           "purchaseUrl": {
-            "description": "Quick purchase page of the license server for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https.",
+            "description": "Quick purchase page of the ctxflow hub for the active organization. Only the owner of the organization gets it: null for anyone else, before the instance has an id, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https.",
             "type": [
               "string",
               "null"
@@ -14230,7 +14230,7 @@
       "LicenseAdminStatusBody": {
         "properties": {
           "accountUrl": {
-            "description": "Account page of the license server, where the buyer manages licenses.",
+            "description": "Account page of the ctxflow hub, where the buyer manages licenses.",
             "type": [
               "string",
               "null"
@@ -14282,7 +14282,7 @@
             ]
           },
           "purchaseUrl": {
-            "description": "Purchase form of the license server, where an instance admin buys a license. It carries no query values.",
+            "description": "Purchase form of the ctxflow hub, where an instance admin buys a license. It carries no query values.",
             "type": [
               "string",
               "null"
@@ -14582,7 +14582,7 @@
       "LicenseStatusBody": {
         "properties": {
           "accountUrl": {
-            "description": "Account page of the license server, where the buyer manages licenses.",
+            "description": "Account page of the ctxflow hub, where the buyer manages licenses.",
             "type": [
               "string",
               "null"
@@ -14630,7 +14630,7 @@
             ]
           },
           "purchaseUrl": {
-            "description": "Purchase form of the license server, where an instance admin buys a license. It carries no query values.",
+            "description": "Purchase form of the ctxflow hub, where an instance admin buys a license. It carries no query values.",
             "type": [
               "string",
               "null"
@@ -22382,7 +22382,7 @@
     },
     "/entitlements": {
       "get": {
-        "description": "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit. The owner of the organization also gets `purchaseUrl`, the account page of the license server.",
+        "description": "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit. The owner of the organization also gets `purchaseUrl`, the quick purchase page of the ctxflow hub.",
         "operationId": "getEntitlements",
         "responses": {
           "200": {
@@ -32893,7 +32893,7 @@
     },
     "/license": {
       "get": {
-        "description": "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). An admin also gets `purchaseUrl` and `accountUrl`, the purchase and account pages of the license server. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
+        "description": "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). An admin also gets `purchaseUrl` and `accountUrl`, the purchase and account pages of the ctxflow hub. Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
         "operationId": "getLicenseStatus",
         "responses": {
           "200": {
@@ -32945,7 +32945,7 @@
     },
     "/license/activate": {
       "post": {
-        "description": "Instance admin only. Both go through the same call to the license server. 409 `replace_required` when the instance already holds a license and `replace` is not `true`. 400 `invalid_credential`, 409 `max_instances`, 410 `license_cancelled`, 502 `unreachable`.",
+        "description": "Instance admin only. Both go through the same call to the ctxflow hub. 409 `replace_required` when the instance already holds a license and `replace` is not `true`. 400 `invalid_credential`, 409 `max_instances`, 410 `license_cancelled`, 502 `unreachable`.",
         "operationId": "activateLicense",
         "requestBody": {
           "content": {
@@ -33243,7 +33243,7 @@
     },
     "/license/org-cert/refresh": {
       "post": {
-        "description": "Owner of the active organization only. The cert is verified and stored as for a push, and must name this organization. 404 when the instance has no license source: nothing is written and the license server is not called.",
+        "description": "Owner of the active organization only. The cert is verified and stored as for a push, and must name this organization. 404 when the instance has no license source: nothing is written and the ctxflow hub is not called.",
         "operationId": "refreshOrgCert",
         "responses": {
           "200": {
@@ -33419,7 +33419,7 @@
             "description": "503"
           }
         },
-        "summary": "Ask the license server for the current cert of the active organization",
+        "summary": "Ask the ctxflow hub for the current cert of the active organization",
         "tags": [
           "License"
         ],
@@ -33449,7 +33449,7 @@
     },
     "/license/renew": {
       "post": {
-        "description": "Instance admin only. Renews the cert at the license server and stores it. Errors as in activate; 409 `not_activated` when the instance has no renewal token. A failure keeps the stored cert.",
+        "description": "Instance admin only. Renews the cert at the ctxflow hub and stores it. Errors as in activate; 409 `not_activated` when the instance has no renewal token. A failure keeps the stored cert.",
         "operationId": "renewLicense",
         "responses": {
           "200": {

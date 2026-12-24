@@ -10,7 +10,18 @@ import (
 
 const defaultCacheSeconds = 60
 
-// ConfigFromEnv reads the license configuration of the environment through getenv: the key, the license server, the
+// defaultHubURL is the public ctxflow hub, used when CTXFLOW_HUB_URL is empty.
+const defaultHubURL = "https://hub.ctxflow.sh"
+
+// hubURL is the ctxflow hub this instance talks to: the configured one, else the public one.
+func (c Config) hubURL() string {
+	if configured := strings.TrimSpace(c.HubURL); configured != "" {
+		return configured
+	}
+	return defaultHubURL
+}
+
+// ConfigFromEnv reads the license configuration of the environment through getenv: the key, the hub, the
 // cert, the cache windows, the keyring and the configured limits. The caller adds what comes from the rest of the
 // process configuration (the app secret, the public URL, the version, the instance admins).
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
@@ -24,7 +35,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	return Config{
 		Key:                  strings.TrimSpace(getenv("CTXFLOW_LICENSE_KEY")),
-		ServerURL:            strings.TrimSpace(getenv("CTXFLOW_LICENSE_SERVER_URL")),
+		HubURL:               strings.TrimSpace(getenv("CTXFLOW_HUB_URL")),
 		Cert:                 strings.TrimSpace(getenv("CTXFLOW_LICENSE_CERT")),
 		CacheTTL:             envSeconds(getenv("CTXFLOW_LICENSE_CACHE_SECONDS"), defaultCacheSeconds),
 		EntitlementsCacheTTL: envSeconds(getenv("CTXFLOW_ENTITLEMENTS_CACHE_SECONDS"), defaultCacheSeconds),

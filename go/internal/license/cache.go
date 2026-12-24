@@ -95,7 +95,7 @@ func (s *Service) LicenseStatus(ctx context.Context) (Status, error) {
 	return c.status, err
 }
 
-// SourceConfigured is true when a license key or server URL is set, the instance holds a cert, or the org does
+// SourceConfigured is true when a license key or hub URL is set, the instance holds a cert, or the org does
 // (orgHasCert).
 func (s *Service) SourceConfigured(ctx context.Context, orgHasCert bool) (bool, error) {
 	if orgHasCert || s.cfg.envConfigured() {
@@ -105,22 +105,22 @@ func (s *Service) SourceConfigured(ctx context.Context, orgHasCert bool) (bool, 
 	return status.State != Unlicensed, err
 }
 
-// BuyURL is the purchase form of the license server (no query values).
+// BuyURL is the purchase form of the hub (no query values).
 func (s *Service) BuyURL() *string {
-	link := accountBase(s.cfg.ServerURL) + "/account/buy"
+	link := linkBase(s.cfg.hubURL()) + "/buy"
 	return &link
 }
 
-// AccountURL is the account page of the license server, where the buyer manages licenses.
+// AccountURL is the account page of the hub, where the buyer manages licenses.
 func (s *Service) AccountURL() *string {
-	link := accountBase(s.cfg.ServerURL) + "/account"
+	link := linkBase(s.cfg.hubURL()) + "/"
 	return &link
 }
 
 // OrgBuyURL is the quick purchase page for one organization. It is nil while the instance has no id, and when the public
-// URL of the instance (CTXFLOW_BASE_URL) is not https: the license server accepts only an https URL there.
+// URL of the instance (CTXFLOW_BASE_URL) is not https: the hub accepts only an https URL there.
 func (s *Service) OrgBuyURL(instanceID, orgID string) *string {
-	link := orgBuyURL(s.cfg.ServerURL, instanceID, orgID, s.cfg.BaseURL)
+	link := orgBuyURL(s.cfg.hubURL(), instanceID, orgID, s.cfg.BaseURL)
 	if link == "" {
 		return nil
 	}

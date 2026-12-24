@@ -27,8 +27,8 @@ type Config struct {
 	TrustedIPHeader string
 	// Key is the license key of the environment (CTXFLOW_LICENSE_KEY); empty when none.
 	Key string
-	// ServerURL is the license server (CTXFLOW_LICENSE_SERVER_URL); empty means no license server: online activation and renewal are not configured.
-	ServerURL string
+	// HubURL is the ctxflow hub set by CTXFLOW_HUB_URL; empty means the public one (see hubURL).
+	HubURL string
 	// Cert is the raw cert text of CTXFLOW_LICENSE_CERT; empty when none.
 	Cert string
 	// CacheTTL is how long a node keeps the license status before it reads the database again.
@@ -37,7 +37,7 @@ type Config struct {
 	EntitlementsCacheTTL time.Duration
 	// AuthSecret (CTXFLOW_AUTH_SECRET) seals the renewal token; empty stores it as it is.
 	AuthSecret string
-	// BaseURL is the public URL of the app (CTXFLOW_BASE_URL): its host tells the license server the domain.
+	// BaseURL is the public URL of the app (CTXFLOW_BASE_URL): its host tells the hub the domain.
 	BaseURL string
 	// Version is the version of this build.
 	Version string
@@ -52,9 +52,9 @@ type Config struct {
 // keyConfigured is true when the environment has a license key.
 func (c Config) keyConfigured() bool { return strings.TrimSpace(c.Key) != "" }
 
-// envConfigured is true when the environment names a license source: a license key or an explicit server URL.
+// envConfigured is true when the environment names a license source: a license key or an explicit hub URL.
 func (c Config) envConfigured() bool {
-	return c.keyConfigured() || strings.TrimSpace(c.ServerURL) != ""
+	return c.keyConfigured() || strings.TrimSpace(c.HubURL) != ""
 }
 
 // syncStale is how long a started sync blocks a new one on this node, in case it never settled.
@@ -86,7 +86,7 @@ type Service struct {
 // bg, so shutdown can wait for them.
 func NewService(pool *db.Pool, cfg Config, log *slog.Logger, bg *background.Group) *Service {
 	return &Service{
-		pool: pool, cfg: cfg, log: log, client: newClient(cfg.ServerURL, log), now: time.Now, bg: bg,
+		pool: pool, cfg: cfg, log: log, client: newClient(cfg.hubURL(), log), now: time.Now, bg: bg,
 		orgs: map[string]*orgEntry{},
 	}
 }
@@ -238,7 +238,7 @@ func (s *Service) renewalTokenOf(snap Snapshot) (string, bool) {
 	return secretbox.Decrypt(stored, s.cfg.AuthSecret)
 }
 
-// grantWrite is a cert received from the license server, stored together with its renewal token.
+// grantWrite is a cert received from the hub, stored together with its renewal token.
 type grantInput struct {
 	renewalToken string
 	leaseOwner   string
@@ -253,7 +253,7 @@ type installResult struct {
 
 // installCert verifies a cert and stores it as the license of the instance. A cert with an iat older than the stored
 // one of the same license is refused (older_cert), so a cert from before a plan downgrade cannot be pasted back. An
-// invalid cert changes nothing. With a grant (a cert from the license server) the renewal token is stored too, the
+// invalid cert changes nothing. With a grant (a cert from the hub) the renewal token is stored too, the
 // renewal clock restarts, and the write is guarded by the lease owner (lease_lost when another node took it).
 func (s *Service) installCert(ctx context.Context, raw string, g *grantInput) (installResult, error) {
 	inst, err := s.touch(ctx)
@@ -307,7 +307,7 @@ func (s *Service) InstallEnvCert(ctx context.Context) {
 	}
 }
 
-// withLease runs fn while holding the lease on the license server calls, or reports held=false when another node
+// withLease runs fn while holding the lease on the hub calls, or reports held=false when another node
 // holds it. Nothing here runs inside a transaction: the HTTP call must not sit in one. fn gets the owner token; the
 // writes it makes must be guarded by it. The instance row must exist.
 func withLease[T any](ctx context.Context, s *Service, fn func(owner string) (T, error)) (value T, held bool, err error) {
@@ -333,7 +333,7 @@ func withLease[T any](ctx context.Context, s *Service, fn func(owner string) (T,
 	return value, true, err
 }
 
-// leased runs fn under the lease on the license server calls, with the instance id; the result is Busy when another
+// leased runs fn under the lease on the hub calls, with the instance id; the result is Busy when another
 // node holds the lease.
 func (s *Service) leased(ctx context.Context, fn func(owner, instanceID string) (lifecycle, error)) (lifecycle, error) {
 	inst, err := s.touch(ctx)
@@ -438,8 +438,8 @@ func orElse(err, otherwise error) error {
 	return otherwise
 }
 
-// RefreshOrgCert asks the license server for the cert of an organization and stores it. It is NOT_FOUND when the
-// instance has no license source (nothing is written, the license server is not called); orgHasCert says whether the
+// RefreshOrgCert asks the hub for the cert of an organization and stores it. It is NOT_FOUND when the
+// instance has no license source (nothing is written, the hub is not called); orgHasCert says whether the
 // org already holds a cert.
 func (s *Service) RefreshOrgCert(ctx context.Context, tenantID string, orgHasCert bool) (string, error) {
 	configured, err := s.SourceConfigured(ctx, orgHasCert)
@@ -472,7 +472,7 @@ type lifecycle struct {
 
 func failed(reason Reason) lifecycle { return lifecycle{reason: reason} }
 
-// callFields is what the license server needs to know about this deployment, besides the credential.
+// callFields is what the hub needs to know about this deployment, besides the credential.
 func (s *Service) callFields(instanceID string) callFields {
 	domain := "localhost"
 	if u, err := url.Parse(s.cfg.BaseURL); err == nil && u.Host != "" {
@@ -481,8 +481,8 @@ func (s *Service) callFields(instanceID string) callFields {
 	return callFields{InstanceID: instanceID, Domain: domain, Version: s.cfg.Version}
 }
 
-// store verifies and stores what the license server sent, under the lease.
-func (s *Service) store(ctx context.Context, call serverCall, owner string) (lifecycle, error) {
+// store verifies and stores what the hub sent, under the lease.
+func (s *Service) store(ctx context.Context, call hubCall, owner string) (lifecycle, error) {
 	if call.reason != "" {
 		return failed(call.reason), nil
 	}
@@ -521,7 +521,7 @@ type activateOptions struct {
 }
 
 // activateLicense activates this instance with a key or an activation token. It is idempotent per (key, instance_id)
-// at the license server. One node at a time (the lease): the others get busy. The need is checked again under the
+// at the hub. One node at a time (the lease): the others get busy. The need is checked again under the
 // lease, so replicas that start together make one call.
 func (s *Service) activateLicense(ctx context.Context, cred credential, opts activateOptions) (lifecycle, error) {
 	return s.leased(ctx, func(owner, instanceID string) (lifecycle, error) {
@@ -658,7 +658,7 @@ func (s *Service) syncLicense(ctx context.Context) (lifecycle, error) {
 }
 
 // StartEnvActivation starts the activation from CTXFLOW_LICENSE_KEY and returns at once: it never fails and never
-// blocks startup. If the license server is down the background sync tries again an hour later.
+// blocks startup. If the hub is down the background sync tries again an hour later.
 func (s *Service) StartEnvActivation(ctx context.Context) {
 	if !s.cfg.keyConfigured() {
 		return
@@ -680,7 +680,7 @@ func (s *Service) StartEnvActivation(ctx context.Context) {
 // (at most once per cache window): if the cert is due for renewal, or CTXFLOW_LICENSE_KEY is set and the instance
 // has no live cert, it starts syncLicense in the background. It never blocks or fails the request: errors are logged,
 // the one-hour retry gate (instance.last_attempt_at) and the lease keep concurrent requests and nodes from calling
-// the license server together, and a failure never deletes a valid cert.
+// the hub together, and a failure never deletes a valid cert.
 func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *Payload) {
 	now := s.now()
 	s.mu.Lock()
@@ -708,16 +708,12 @@ func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *
 	})
 }
 
-// defaultAccountServerURL is the public license server. It only builds the account link: calls to the license server
-// still need CTXFLOW_LICENSE_SERVER_URL.
-const defaultAccountServerURL = "https://license.ctxflow.sh"
-
-// accountBase is the base of the account links: the configured license server without its user info, else the
-// public one. A configured URL that does not parse gives the public one: the links reach the browser.
-func accountBase(configured string) string {
-	base, ok := withoutUserinfo(strings.TrimRight(strings.TrimSpace(configured), "/"))
-	if base == "" || !ok {
-		return defaultAccountServerURL
+// linkBase is the base of the links to the hub: its URL without the user info. A configured URL that does not parse
+// gives the public hub: the links reach the browser.
+func linkBase(hubURL string) string {
+	base, ok := withoutUserinfo(strings.TrimRight(hubURL, "/"))
+	if !ok {
+		return defaultHubURL
 	}
 	return base
 }
@@ -743,13 +739,13 @@ func instanceOrigin(baseURL string) (string, bool) {
 	return "https://" + u.Host, true
 }
 
-// orgBuyURL is the quick purchase page of the license server for one organization of an instance. It is empty when
+// orgBuyURL is the quick purchase page of the hub for one organization of an instance. It is empty when
 // the instance has no id or its public URL is not an https URL.
-func orgBuyURL(base, instanceID, orgID, instanceBaseURL string) string {
+func orgBuyURL(hubURL, instanceID, orgID, instanceBaseURL string) string {
 	origin, ok := instanceOrigin(instanceBaseURL)
 	if instanceID == "" || orgID == "" || !ok {
 		return ""
 	}
 	q := url.Values{"instance_id": {instanceID}, "org_id": {orgID}, "instance_url": {origin}}
-	return accountBase(base) + "/account/buy/org?" + q.Encode()
+	return linkBase(hubURL) + "/buy/org?" + q.Encode()
 }

@@ -9,8 +9,8 @@ import (
 )
 
 // The tables of the license are in their own Postgres schema; product tables never join them. The instance tables
-// are not tenant tables: they run in db.WithoutTenant, each call in its own short transaction (a call to the license
-// server must never sit in one), except storeInstanceCert, which is one transaction. The org cert is a tenant table.
+// are not tenant tables: they run in db.WithoutTenant, each call in its own short transaction (a call to the hub
+// must never sit in one), except storeInstanceCert, which is one transaction. The org cert is a tenant table.
 
 func instanceOf(row LicensingInstance) InstanceRecord {
 	return InstanceRecord{ID: row.ID, MaxSeenNow: row.MaxSeenNow, LastAttemptAt: row.LastAttemptAt, ClockSkewSeconds: row.ClockSkewSeconds}
@@ -62,7 +62,7 @@ func recordAttempt(ctx context.Context, tx db.Unscoped) error {
 	return nil
 }
 
-// takeLease takes the lease on the license server calls for 2 minutes; false when another node holds it. The
+// takeLease takes the lease on the hub calls for 2 minutes; false when another node holds it. The
 // lease is a row with a deadline, not an advisory lock. The instance row must exist.
 func takeLease(ctx context.Context, tx db.Unscoped, owner string) (bool, error) {
 	_, err := New(db.Q(tx)).AcquireLease(ctx, owner)
@@ -83,7 +83,7 @@ func dropLease(ctx context.Context, tx db.Unscoped, owner string) error {
 	return nil
 }
 
-// grantWrite is what a cert from the license server adds to the write: the lease it is guarded by and the clock skew.
+// grantWrite is what a cert from the hub adds to the write: the lease it is guarded by and the clock skew.
 type grantWrite struct {
 	leaseOwner  string
 	skewSeconds *int32
