@@ -24,6 +24,8 @@ type Serve struct {
 	AuthSecret string `env:"CTXFLOW_AUTH_SECRET"`
 	// BaseURL is the public URL of the app: https, or http for localhost.
 	BaseURL string `env:"CTXFLOW_BASE_URL"`
+	// HubURL is the base URL of the ctxflow hub (CTXFLOW_HUB_URL): https, or http for localhost.
+	HubURL string `env:"CTXFLOW_HUB_URL" envDefault:"https://hub.ctxflow.sh"`
 	// InstanceAdmins lists the emails of the instance administrators, separated by commas.
 	InstanceAdmins string `env:"CTXFLOW_INSTANCE_ADMINS"`
 	// AuthMethods is the list of sign-in methods, "password" and "magic-link" (CTXFLOW_AUTH_METHODS); empty is the default.
@@ -112,6 +114,7 @@ func LoadServe() (Serve, error) {
 	err := env.Parse(&cfg)
 	cfg.DatabaseURL = strings.TrimSpace(cfg.DatabaseURL)
 	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	cfg.HubURL = strings.TrimRight(strings.TrimSpace(cfg.HubURL), "/")
 	return cfg, errors.Join(err, cfg.validate())
 }
 
@@ -166,6 +169,7 @@ func (c Serve) validate() error {
 		errs = append(errs, fmt.Errorf("CTXFLOW_JOBS must be on or off, got %q", c.Jobs))
 	}
 	errs = append(errs, validateJobsHistoryDays(c.JobsHistoryDays))
+	errs = append(errs, c.validateHubURL())
 	errs = append(errs, c.validateSPADir())
 	if c.Port != "" {
 		if n, err := strconv.Atoi(c.Port); err != nil || n < 0 || n > 65535 {
@@ -173,6 +177,16 @@ func (c Serve) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// validateHubURL checks CTXFLOW_HUB_URL. The value is not quoted: it may hold a credential.
+func (c Serve) validateHubURL() error {
+	u, err := url.Parse(c.HubURL)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		(u.Scheme != "https" && (u.Scheme != "http" || !isLocalHost(u.Hostname()))) {
+		return errors.New("CTXFLOW_HUB_URL must be an https URL (http only for localhost) without user, query or fragment")
+	}
+	return nil
 }
 
 // validateSPADir checks that CTXFLOW_SPA_DIR, when set, is an existing directory.
