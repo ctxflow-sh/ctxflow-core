@@ -754,6 +754,9 @@ func (s shownTexts) speaker(p textPart) string {
 func (s shownTexts) oneMessage(group []textPart) (messages []message, said bool) {
 	for _, p := range group {
 		read, saidPart := s.onePart(p)
+		for i := range read {
+			read[i].cut = p.row.Truncated
+		}
 		messages, said = append(messages, read...), said || saidPart
 	}
 	speaker := s.speaker(group[0])
@@ -826,6 +829,7 @@ func spokenBy(speaker string, read []message) message {
 		m.calls = m.calls || b.calls
 		m.redacted = m.redacted || b.redacted
 		m.lost = m.lost || b.lost
+		m.cut = m.cut || b.cut
 	}
 	return m
 }

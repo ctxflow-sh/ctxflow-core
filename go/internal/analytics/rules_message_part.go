@@ -26,6 +26,8 @@ type message struct {
 	results bool
 	// blocks is true for content blocks that came with no message around them: one message, not a list of them.
 	blocks bool
+	// cut is true when the stored content of the message was not kept whole: what else it holds is not known.
+	cut bool
 	// lost is true in the place of a list of messages that was cut: what came last is not known.
 	lost bool
 }
@@ -36,14 +38,11 @@ func (m message) isPerson() bool { return m.role == "user" || m.role == "human" 
 // results. One with no role never does.
 func (m message) decides() bool { return m.isPerson() && !m.onlyResults() }
 
-// ofTool is whether the message calls a tool or holds what one gave: one of the person that only carries tool results
-// does, as a result answers the call of the message before it.
-func (m message) ofTool() bool {
-	return m.calls || m.onlyResults() || m.role == "tool" || m.role == "function"
-}
+// ofTool is whether the message calls a tool or holds what one gave.
+func (m message) ofTool() bool { return m.calls || m.role == "tool" || m.role == "function" }
 
 func (m message) onlyResults() bool {
-	return m.results && !m.unknown && len(m.marks) == 0 && len(m.text) == 0
+	return m.results && !m.unknown && !m.cut && len(m.marks) == 0 && len(m.text) == 0
 }
 
 // written is the texts of the message without its media marks.
@@ -110,7 +109,7 @@ func startsCall(o map[string]any) bool {
 	calls, _ := o["tool_calls"].([]any)
 	has := func(key string) bool { return o[key] != nil || o[cutKey] == key }
 	return len(calls) > 0 || o[cutKey] == "tool_calls" || slices.Contains(toolParts, partKind(o)) ||
-		has("toolUse") || slices.ContainsFunc(untypedCalls, has)
+		has("toolUse") || has("toolResult") || slices.ContainsFunc(untypedCalls, has)
 }
 
 // readMessage is the message an object is; role is that of one that names none. ok is false when it is no message.
@@ -248,7 +247,7 @@ func partKind(part map[string]any) string {
 // what it is may be in what is missing, except that a tool call it is seen to start was requested.
 func (m *message) addPart(part map[string]any, strict bool) bool {
 	if isCut(part) {
-		m.addCutPart(part)
+		m.calls = m.calls || startsCall(part)
 		return true
 	}
 	kind := partKind(part)
@@ -280,12 +279,6 @@ func (m *message) addPart(part map[string]any, strict bool) bool {
 	return true
 }
 
-// addCutPart adds what is seen of a part the value was cut in: a tool call or result it starts.
-func (m *message) addCutPart(part map[string]any) {
-	m.calls = m.calls || startsCall(part)
-	m.results = m.results || slices.Contains(resultParts, partKind(part))
-}
-
 // addUntypedPart adds a part that names no type: a text, which may be a thought, a call or a file.
 func (m *message) addUntypedPart(part map[string]any, strict bool) bool {
 	has := func(key string) bool { return part[key] != nil }
@@ -309,7 +302,7 @@ func (m *message) addUntypedPart(part map[string]any, strict bool) bool {
 // of reasoning, of a tool or of media; false for any other part.
 func (m *message) addReplyBlock(part map[string]any) bool {
 	if startsCall(part) {
-		m.addCutPart(part)
+		m.calls = true
 		return true
 	}
 	return partKind(part) == "" && m.addStrandsBlock(part)
