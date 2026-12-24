@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * A success notice with a check, a title and an optional second line. As a bar it is full width, with a close button
- * (it sits at the top of a page); as a block it has the radius of the card it sits in and no button.
+ * (it sits at the top of a page); as a block it has the radius of the card it sits in and no button; as a row it
+ * takes the place of an entry of a list, which announces it itself. `action` is the slot of a button after the text.
  */
 import { CircleCheck, X } from "@lucide/vue";
 
@@ -10,7 +11,7 @@ withDefaults(
     title: string;
     detail?: string;
     testid: string;
-    variant?: "bar" | "block";
+    variant?: "bar" | "block" | "row";
   }>(),
   { detail: undefined, variant: "bar" },
 );
@@ -20,14 +21,14 @@ defineEmits<{ close: [] }>();
 
 <template>
   <div
-    role="status"
+    :role="variant === 'row' ? undefined : 'status'"
     :data-testid="testid"
     class="flex items-start gap-3 border-success bg-success/15 px-4 py-2.5 text-sm text-foreground"
-    :class="
-      variant === 'bar'
-        ? 'w-full border-b'
-        : 'mb-6 rounded-lg border border-success/60'
-    "
+    :class="{
+      'w-full border-b': variant === 'bar',
+      'mb-6 rounded-lg border border-success/60': variant === 'block',
+      'border-b': variant === 'row',
+    }"
   >
     <CircleCheck
       class="mt-0.5 size-4 shrink-0 text-success"
@@ -39,6 +40,7 @@ defineEmits<{ close: [] }>();
         {{ detail }}
       </p>
     </div>
+    <slot name="action" />
     <button
       v-if="variant === 'bar'"
       type="button"

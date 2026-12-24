@@ -35,6 +35,8 @@ export function useEntitlements() {
     entitlements,
     hasFeature,
     getLimit,
+    /** True until the first answer or error. */
+    pending: query.isPending,
     refresh: () => query.refetch(),
   };
 }

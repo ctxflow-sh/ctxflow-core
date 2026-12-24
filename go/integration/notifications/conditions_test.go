@@ -88,6 +88,28 @@ func TestEmailUnverifiedNotification(t *testing.T) {
 	f := &emailSuite{newSuite(t)}
 	t.Run("only that user sees it, and it is gone once the resent link verifies the email", f.resend)
 	t.Run("a user with no active organization sees it", f.noOrganization)
+	t.Run("deleted, it comes back for a new address that is not verified either", f.newAddress)
+}
+
+func (f *emailSuite) newAddress(t *testing.T) {
+	p := member(t, f.w.A.Tenant, harness.RoleMember)
+	other := worldMember(f.w.A, harness.RoleOwner)
+	unverified(t, p.id)
+	n := f.condition(t, p, "inbox")
+	f.remove(t, p, other, n.Ref)
+	f.assertEmpty(t, p)
+	f.assertUnseen(t, p, n.Ref)
+
+	// By SQL: the API has no operation that changes the email of a user.
+	harness.Exec(t, `update "user" set email = $2 where id = $1`, p.id, "changed-"+uuid.NewString()+"@example.test")
+
+	got := f.condition(t, p, "inbox")
+	assertCondition(t, got, kindEmail, "warning", "user", false)
+	if got.Ref == n.Ref {
+		t.Error("the notification of the new address has the ref of the old one")
+	}
+	harness.Equal(t, "summary", f.summary(t, p), summary{Unread: 1})
+	f.assertUnseen(t, p, n.Ref)
 }
 
 func (f *emailSuite) resend(t *testing.T) {
