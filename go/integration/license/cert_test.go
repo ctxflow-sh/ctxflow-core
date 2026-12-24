@@ -259,8 +259,8 @@ func (c *certSuite) derivesStates(t *testing.T) {
 		t.Helper()
 		harness.Equal(t, "state", c.status(t).State, want)
 	}
-	// active, with the sub_end warning inside 30 days
-	c.accept(t, c.cert(t, map[string]any{"exp": now() + daySeconds, "sub_end": now() + 10*daySeconds}))
+	// active, with the sub_end warning inside 7 days
+	c.accept(t, c.cert(t, map[string]any{"exp": now() + daySeconds, "sub_end": now() + 5*daySeconds}))
 	got := c.status(t)
 	harness.Equal(t, "active with a warning", [2]any{got.State, got.SubEndWarning}, [2]any{"active", true})
 
