@@ -69,15 +69,19 @@ func RegisterDownload(a *api.API, s *Service, keys IngestKeys, bg *background.Gr
 func (d *download) serve(w http.ResponseWriter, r *http.Request) {
 	// An error is about one key and one moment: nothing may keep it.
 	w.Header().Set("Cache-Control", "no-store")
-	switch err := d.answer(w, r); {
-	case errors.Is(err, context.Canceled):
-		// The request context ends only when the client goes away: not a server fault, and nobody to answer.
-		d.log.Info("request cancelled by the client", "operation", r.Method+" "+downloadPrefix+"{name}")
-	case err != nil:
-		d.log.Error("prompt download: unavailable", "error", err)
-		httpserver.WriteJSON(w, http.StatusServiceUnavailable,
-			wire.RPCStatus{Code: wire.RPCUnavailable, Message: "temporarily unavailable"})
+	err := d.answer(w, r)
+	if err == nil {
+		return
 	}
+	// The request context ends when the client goes away or closes its side of the connection: not a server fault.
+	// It may still be reading, so it gets the same answer as any other failure.
+	if errors.Is(err, context.Canceled) {
+		d.log.Info("request cancelled by the client", "operation", r.Method+" "+downloadPrefix+"{name}")
+	} else {
+		d.log.Error("prompt download: unavailable", "error", err)
+	}
+	httpserver.WriteJSON(w, http.StatusServiceUnavailable,
+		wire.RPCStatus{Code: wire.RPCUnavailable, Message: "temporarily unavailable"})
 }
 
 // answer answers the request; a returned error is an unexpected failure that is not answered yet.
