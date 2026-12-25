@@ -323,7 +323,11 @@ test("every block that Health showed is in a tab of Overview", async ({
     await expect(stale.getByTestId("card-drilldown")).toHaveCount(0);
     const lists = [
       ["missing-retrieval", "conversations", { issue: "missing-retrieval" }],
-      ["never-retrieved", "documents", { tab: "never-retrieved" }],
+      [
+        "never-retrieved",
+        "documents",
+        { tab: "never-retrieved", level: "chunks" },
+      ],
       ["failed-tools", "conversations", { issue: "failed-tool" }],
     ] as const;
     for (const [id, segment, query] of lists) {
@@ -336,6 +340,33 @@ test("every block that Health showed is in a tab of Overview", async ({
   };
 
   await test.step("the four tiles, their (i) and their links", expectTiles);
+
+  await test.step("the Never retrieved link opens the list by chunks", async () => {
+    const tile = page.getByTestId("tile-never-retrieved");
+    await expect(tile).toContainText(/\d+ of \d+ chunks/);
+    const [, never, live] = /(\d+) of (\d+) chunks/.exec(
+      await tile.innerText(),
+    )!;
+    await tile.getByTestId("card-drilldown").click();
+    await expect(page).toHaveURL(/[?&]level=chunks/);
+    await expect(page.getByTestId("never-chunks")).toBeVisible();
+    await expect(page.getByTestId("never-ratio")).toHaveText(
+      new RegExp(`${never}\\s*/\\s*${live}`),
+    );
+  });
+
+  await test.step("the level of the list is in the URL", async () => {
+    await page.goto(`${view("documents")}?tab=never-retrieved`);
+    await expect(page.getByTestId("never-documents")).toBeVisible();
+    await page.getByTestId("level-chunks").click();
+    await expect(page).toHaveURL(/[?&]level=chunks/);
+    await page.reload();
+    await expect(page.getByTestId("never-chunks")).toBeVisible();
+    await page.getByTestId("level-documents").click();
+    await expect(page.getByTestId("never-documents")).toBeVisible();
+    await expect(page).toHaveURL(/[?&]level=documents/);
+    await page.goto(base);
+  });
 
   const expectSecondary = async (
     id: string,
