@@ -1217,6 +1217,11 @@ test("Pipelines & data charts spans, lag and runs per day and sums up each step"
         page.getByRole("navigation", { name: "Overview" }),
       ).toHaveCount(0);
     }
+    await page.getByTestId("nav-pipelines").click();
+    await expect(page).toHaveURL(/\/pipelines/);
+    await expect(page.getByTestId("waiting-for-data")).toContainText(
+      "Waiting for the first trace",
+    );
   });
 
   await test.step("only pipeline steps received shows the tabs and the runs", async () => {
@@ -1263,14 +1268,40 @@ test("Pipelines & data charts spans, lag and runs per day and sums up each step"
     await expectRuns();
   });
 
-  await test.step("only the overview shows them: Conversations still waits", async () => {
-    await page.goto(overview);
-    await expect(overviewTab(page, "Pipelines & data")).toBeVisible();
-    await page.getByTestId("nav-conversations").click();
-    await expect(page).toHaveURL(/\/conversations/);
+  const waitsOn = async (nav: string, path: RegExp) => {
+    await page.getByTestId(nav).click();
+    await expect(page).toHaveURL(path);
     await expect(page.getByTestId("waiting-for-data")).toContainText(
       "Waiting for the first trace",
     );
+  };
+
+  await test.step("the pages behind the tab show the runs and their traces", async () => {
+    await page.goto(`${overview}?tab=pipelines`);
+    await page.getByTestId("runs-more").click();
+    await expect(page).toHaveURL(/\/pipelines\?/);
+    const run = page.locator(
+      '[data-testid="pipeline-link"][href$="/pipelines/s1"]',
+    );
+    await expect(run).toBeVisible();
+    await expect(page.getByTestId("waiting-for-data")).toHaveCount(0);
+    await run.click();
+    await expect(page.getByTestId("pipeline-run")).toBeVisible();
+    await expect(page.getByTestId("run-id-value")).toHaveText("s1");
+    await expect(
+      page.getByTestId("run-graph").getByTestId("graph-node"),
+    ).toContainText("load");
+    await page.getByTestId("nav-traces").click();
+    // One trace for each of the two runs.
+    await expect(page.getByTestId("trace-row")).toHaveCount(2);
+    await expect(page.getByTestId("trace-row").first()).toContainText(
+      "step load",
+    );
+  });
+
+  await test.step("the other pages still wait for a first signal", async () => {
+    await waitsOn("nav-conversations", /\/conversations/);
+    await waitsOn("nav-documents", /\/documents/);
     await page.goto(`${overview}?tab=pipelines`);
   });
 
