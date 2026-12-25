@@ -46,7 +46,7 @@ function dayLabel(day: string): string {
 }
 
 /** The labels of `days`, with the year when day and month alone would repeat. */
-export function dayLabels(days: string[]): string[] {
+function dayLabels(days: string[]): string[] {
   const short = days.map(dayLabel);
   if (new Set(short).size === short.length) return short;
   return days.map((day) => `${dayLabel(day)} ${day.slice(0, 4)}`);
@@ -172,6 +172,14 @@ export function axisMax(values: readonly DayValue[]): number {
 /** `11,025`. */
 export function formatCount(n: number): string {
   return n.toLocaleString("en-US");
+}
+
+/** `from 90 of 100 calls`: how many of the units a partial figure covers. */
+export function coveredText(
+  value: { measured: number; of: number },
+  units: string,
+): string {
+  return `from ${formatCount(value.measured)} of ${formatCount(value.of)} ${units}`;
 }
 
 const compact = new Intl.NumberFormat("en-US", {

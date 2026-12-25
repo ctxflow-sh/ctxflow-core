@@ -21,9 +21,9 @@ import {
 import {
   durationAxisMax,
   byDay,
-  dayLabels,
-  daysOf,
-  formatCount,
+  chartAxis,
+  coveredText,
+  daySpan,
   formatDuration,
   formatDurationTick,
   outsideNote,
@@ -67,13 +67,10 @@ const state = computed(() => {
   if (!figure.value) return "pending";
   return figure.value.status === "unavailable" ? "unavailable" : "ready";
 });
-const days = computed(() =>
-  data.value ? daysOf(data.value.window) : props.requestedDays,
-);
-const labels = computed(() => dayLabels(days.value));
+const axis = computed(() => chartAxis(data.value, props.requestedDays));
 
 const perDay = computed(() =>
-  byDay(days.value, data.value?.days ?? [], (d) => d.latency, undefined),
+  byDay(axis.value.days, data.value?.days ?? [], (d) => d.latency, undefined),
 );
 const series = computed(() =>
   LATENCY_LINES.filter((l) => lines.value.includes(l.key)).map((l) => ({
@@ -99,7 +96,7 @@ const max = computed(() =>
 
 const gap = computed(() =>
   props.turnDays !== undefined && data.value
-    ? unmeasuredGap(days.value, props.turnDays, data.value.days)
+    ? unmeasuredGap(axis.value.days, props.turnDays, data.value.days)
     : undefined,
 );
 
@@ -121,14 +118,13 @@ const outside = computed(() =>
 const coverage = computed(() => {
   const f = figure.value;
   return f?.status === "partial"
-    ? `from ${formatCount(f.value.measured)} of ${formatCount(f.value.of)} ${words.value.units}`
+    ? coveredText(f.value, words.value.units)
     : null;
 });
 
 const name = computed(() => {
   const value = figure.value?.value;
-  const span = `${labels.value[0] ?? ""} to ${labels.value.at(-1) ?? ""}`;
-  const title = `${words.value.title} latency per day, ${span}`;
+  const title = `${words.value.title} latency per day, ${daySpan(axis.value.labels)}`;
   return value
     ? `${title}: average ${formatDuration(value.avgMs)}, minimum ${formatDuration(value.minMs)}, maximum ${formatDuration(value.maxMs)}, p95 ${formatDuration(value.p95Ms)}, p99 ${formatDuration(value.p99Ms)}`
     : title;
@@ -140,7 +136,7 @@ const name = computed(() => {
     :title="controls ? 'Latency' : words.title"
     :state="state"
     :height="height"
-    :labels="labels"
+    :labels="axis.labels"
     :what="words.what"
     :reason="figure?.status === 'unavailable' ? figure.reason : null"
     :docs-path="figure?.status === 'unavailable' ? figure.docsPath : null"
@@ -175,7 +171,7 @@ const name = computed(() => {
     <template #default="plot">
       <LineBandChart
         :name="name"
-        :labels="labels"
+        :labels="axis.labels"
         :height="plot.height"
         :max="max"
         :format="formatDuration"

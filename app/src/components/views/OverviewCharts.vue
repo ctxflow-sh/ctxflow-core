@@ -16,6 +16,7 @@ import {
   axisMax,
   byDay,
   chartAxis,
+  coveredText,
   daySpan,
   formatCompact,
   formatCount,
@@ -121,7 +122,7 @@ const tokenView = computed(() => {
     max: axisMax(perDay),
     coverage:
       figure?.status === "partial"
-        ? `, from ${formatCount(figure.value.measured)} of ${formatCount(figure.value.of)} calls`
+        ? `, ${coveredText(figure.value, "calls")}`
         : "",
     gap: data
       ? unmeasuredGap(days, props.turns.data?.days ?? null, data.days)

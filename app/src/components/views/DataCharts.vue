@@ -18,6 +18,7 @@ import {
   axisMax,
   byDay,
   chartAxis,
+  coveredText,
   daySpan,
   durationAxisMax,
   formatCompact,
@@ -90,9 +91,7 @@ const lag = computed(() => {
     average: value ? formatDuration(value.avgMs) : "—",
     p95: value ? formatDuration(value.p95Ms) : "—",
     coverage:
-      figure?.status === "partial"
-        ? `from ${formatCount(figure.value.measured)} of ${formatCount(figure.value.of)} spans`
-        : null,
+      figure?.status === "partial" ? coveredText(figure.value, "spans") : null,
     max: durationAxisMax(values),
     series: [
       {

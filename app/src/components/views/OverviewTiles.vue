@@ -13,6 +13,7 @@ import type {
   AnalyticsTurnMetricsBody as TurnMetrics,
 } from "@/generated/api/types.gen";
 import {
+  coveredText,
   formatCount,
   formatDuration,
   formatTokens,
@@ -45,7 +46,7 @@ const turnsTiles = computed(() => {
   const latency = total?.latency;
   const covered =
     latency?.status === "partial"
-      ? ` · from ${formatCount(latency.value.measured)} of ${formatCount(latency.value.of)} turns`
+      ? ` · ${coveredText(latency.value, "turns")}`
       : "";
   return {
     turns: {
@@ -101,7 +102,7 @@ const callTiles = computed(() => {
       value: tokens?.value ? formatTokens(tokens.value) : undefined,
       sub:
         tokens?.status === "partial"
-          ? `from ${formatCount(tokens.value.measured)} of ${formatCount(tokens.value.of)} calls`
+          ? coveredText(tokens.value, "calls")
           : undefined,
       unavailable:
         tokens?.status === "unavailable"
