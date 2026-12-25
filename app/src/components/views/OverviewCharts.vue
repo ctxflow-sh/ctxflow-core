@@ -8,7 +8,6 @@ import RatioChart from "@/components/views/RatioChart.vue";
 import SegmentedSwitch from "@/components/views/SegmentedSwitch.vue";
 import SeriesLegend from "@/components/views/SeriesLegend.vue";
 import type {
-  AnalyticsHealthBody as Health,
   AnalyticsModelCallMetricsBody as CallMetrics,
   AnalyticsStaleContextMetricsBody as StaleMetrics,
   AnalyticsTurnMetricsBody as TurnMetrics,
@@ -30,7 +29,6 @@ import {
   type TurnGroupBy,
 } from "@/lib/overview";
 import { plural } from "@/lib/format";
-import { missingSignal } from "@/lib/missing-signal";
 
 const props = defineProps<{
   turns: BlockRead<TurnMetrics>;
@@ -38,8 +36,6 @@ const props = defineProps<{
   callsByAgent: BlockRead<CallMetrics>;
   callsByService: BlockRead<CallMetrics>;
   stale: BlockRead<StaleMetrics>;
-  /** Only for the short "why" of a stale context that is not measured. */
-  health: BlockRead<Health>;
   /** Days of the axes before an answer: those of the figures on screen, else of the range asked for. */
   requestedDays: string[];
 }>();
@@ -146,10 +142,6 @@ function retryTokens(): void {
     tokenRead.value.retry();
   }
 }
-
-const staleWhy = computed(() =>
-  props.health.data ? missingSignal(props.health.data, "stale") : null,
-);
 </script>
 
 <template>
@@ -244,7 +236,6 @@ const staleWhy = computed(() =>
         stale.data && { window: stale.data.window, figure: stale.data.stale }
       "
       :failed="stale.failed"
-      :why="staleWhy"
       :requested-days="requestedDays"
       :height="HEIGHT"
       class="border-b border-border"

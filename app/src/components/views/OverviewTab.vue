@@ -159,7 +159,6 @@ const outside = computed(() =>
         :calls-by-agent="callsByAgent"
         :calls-by-service="callsByService"
         :stale="stale"
-        :health="health"
         :requested-days="requestedDays"
       />
       <!-- Room for two lines under `lg`: what the answers add must not move what follows. -->

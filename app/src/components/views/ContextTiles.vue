@@ -163,12 +163,19 @@ const INFO: Partial<Record<string, string>> = {
   "context-failed-retrievals": ISSUES["failed-retrieval"].info,
 };
 
+/** One rule for the four links: the title, then the figure and the text of the link as they show. */
+function linkLabel(t: Tile): string {
+  const shown = t.value === undefined ? t.linkText : `${t.value} ${t.sub}`;
+  return `${t.title}: ${shown}`;
+}
+
 const tiles = computed(() => {
   const h = props.health.data;
   return [staleTurns(h), failedRetrievals(h), itemsPerTurn(h), indexLag(h)].map(
     (t) => ({
       ...t,
       info: INFO[t.id],
+      linkLabel: linkLabel(t),
     }),
   );
 });
@@ -184,6 +191,7 @@ const tiles = computed(() => {
       :tone="t.tone"
       :sub="t.sub"
       :to="t.to"
+      :link-label="t.linkLabel"
       :ratio="t.ratio"
       :info="t.info"
       :unavailable="t.unavailable"
@@ -204,6 +212,7 @@ const tiles = computed(() => {
       <template #note>
         <RouterLink
           :to="t.to"
+          :aria-label="t.linkLabel"
           class="block w-fit text-xs text-primary underline-offset-2 hover:underline"
           data-testid="card-drilldown"
           >{{ t.linkText }} →</RouterLink

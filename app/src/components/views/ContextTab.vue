@@ -97,7 +97,6 @@ const outside = computed(() => {
           stale.data && { window: stale.data.window, figure: stale.data.stale }
         "
         :failed="stale.failed"
-        :why="whyOf('stale')"
         :requested-days="requestedDays"
         :height="HEIGHT"
         :to="conversations('stale')"
@@ -117,8 +116,9 @@ const outside = computed(() => {
         @retry="context.retry()"
       />
     </div>
+    <!-- Room for two lines under `xl`: what the answers add must not move what follows. -->
     <p
-      class="border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground"
+      class="min-h-[45px] border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground xl:min-h-0"
       data-testid="chart-days-note"
     >
       Days are in UTC.

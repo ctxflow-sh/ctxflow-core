@@ -5,6 +5,7 @@
  */
 import { computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
+import { signalGuidePath } from "#shared/docs";
 import { LineBandChart } from "@/components/charts/lazy";
 import ChartBlock from "@/components/views/ChartBlock.vue";
 import FigureLine from "@/components/views/FigureLine.vue";
@@ -55,9 +56,42 @@ const props = withDefaults(
 defineEmits<{ retry: [] }>();
 
 const total = computed(() => props.data?.figure.total);
-const evaluatedFrom = computed(() => {
+/** The figure when it is the stale context, the only one that can leave items out. */
+const stale = computed(() => {
   const figure = props.data?.figure;
-  return figure && "evaluatedFrom" in figure ? figure.evaluatedFrom : null;
+  return figure && "evaluatedFrom" in figure ? figure : null;
+});
+const evaluatedFrom = computed(() => stale.value?.evaluatedFrom ?? null);
+
+/**
+ * Why there is nothing to draw. The stale context says one thing whatever the server or Health say, so that it
+ * does not change while the page fills.
+ */
+const unmeasured = computed(() =>
+  stale.value
+    ? {
+        reason: "No retrieved item has a known source state",
+        docsPath: signalGuidePath("source-reads"),
+      }
+    : {
+        reason: props.why?.text ?? total.value?.reason,
+        docsPath: props.why?.docsPath ?? total.value?.docsPath,
+      },
+);
+
+/** What the line under the chart says: that days are left out, else why the total is not of every item. */
+const note = computed(() => {
+  if (evaluatedFrom.value) {
+    return {
+      testid: "stale-cut-note",
+      text: "Counts the newest 20,000 items. Pick a shorter range to see every day",
+    };
+  }
+  const partial =
+    stale.value && total.value?.status === "partial"
+      ? total.value.reason
+      : null;
+  return { testid: "stale-partial-note", text: partial };
 });
 
 const state = computed(() => {
@@ -108,14 +142,10 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10} %`;
     :labels="view.labels"
     :what="what"
     :quiet="quiet"
-    :reason="why?.text ?? total?.reason"
-    :docs-path="why?.docsPath ?? total?.docsPath"
-    :note="
-      evaluatedFrom
-        ? 'Counts the newest 20,000 items. Pick a shorter range to see every day'
-        : null
-    "
-    note-testid="stale-cut-note"
+    :reason="unmeasured.reason"
+    :docs-path="unmeasured.docsPath"
+    :note="note.text"
+    :note-testid="note.testid"
     :data-testid="`${testid}-chart`"
     @retry="$emit('retry')"
   >
