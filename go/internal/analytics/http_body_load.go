@@ -274,13 +274,18 @@ type StaleContextFigureBody struct {
 	EvaluatedFrom  *string           `json:"evaluatedFrom" nullable:"true" format:"date" doc:"The first day that is evaluated in full when the range holds more retrieved items than are evaluated; no earlier day is listed. It can be the day after the range, and then no day is listed. Null when all are evaluated, or when only items whose retrieval call has no start were left out."`
 }
 
+// StaleContextMetricsBody is the response of the stale context metrics.
+type StaleContextMetricsBody struct {
+	Window AppliedWindow          `json:"window"`
+	Stale  StaleContextFigureBody `json:"stale"`
+}
+
 // ContextMetricsBody is the response of the context metrics.
 type ContextMetricsBody struct {
-	Window           AppliedWindow          `json:"window"`
-	Stale            StaleContextFigureBody `json:"stale"`
-	MissingRetrieval ContextFigureBody      `json:"missingRetrieval"`
-	FailedTools      ContextFigureBody      `json:"failedTools"`
-	FailedRetrievals ContextFigureBody      `json:"failedRetrievals"`
+	Window           AppliedWindow     `json:"window"`
+	MissingRetrieval ContextFigureBody `json:"missingRetrieval"`
+	FailedTools      ContextFigureBody `json:"failedTools"`
+	FailedRetrievals ContextFigureBody `json:"failedRetrievals"`
 }
 
 func loadTotalBody(t LoadTotals) LoadTotalBody {
@@ -319,13 +324,19 @@ func contextFigureBody(f ContextFigure) ContextFigureBody {
 	return ContextFigureBody{Total: figureBody(f.Total), StartedOutside: f.StartedOutside, Days: slicesx.Map(f.Days, ratioDayBody)}
 }
 
-func contextMetricsBody(r Range, c ContextLoad) ContextMetricsBody {
-	stale := contextFigureBody(c.Stale.ContextFigure)
-	return ContextMetricsBody{
+func staleContextMetricsBody(r Range, s StaleContextFigure) StaleContextMetricsBody {
+	stale := contextFigureBody(s.ContextFigure)
+	return StaleContextMetricsBody{
 		Window: loadWindowBody(r),
 		Stale: StaleContextFigureBody{
-			Total: stale.Total, StartedOutside: stale.StartedOutside, Days: stale.Days, EvaluatedFrom: c.Stale.EvaluatedFrom,
+			Total: stale.Total, StartedOutside: stale.StartedOutside, Days: stale.Days, EvaluatedFrom: s.EvaluatedFrom,
 		},
+	}
+}
+
+func contextMetricsBody(r Range, c ContextLoad) ContextMetricsBody {
+	return ContextMetricsBody{
+		Window:           loadWindowBody(r),
 		MissingRetrieval: contextFigureBody(c.MissingRetrieval), FailedTools: contextFigureBody(c.FailedTools),
 		FailedRetrievals: contextFigureBody(c.FailedRetrievals),
 	}

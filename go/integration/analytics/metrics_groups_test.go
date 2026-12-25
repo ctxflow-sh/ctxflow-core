@@ -355,32 +355,40 @@ func (m metricsSuite) agentsOfCalls(t *testing.T) {
 	m.callsAddUp(t, a, harness.Window)
 }
 
-// agentsReceivedLater reads calls in the range whose agent span is received after it. Trace 1: the only agent, alpha.
-// Trace 2: beta is received in the range and gamma after it; each call counts in its own. The turns of alpha and gamma
-// are not turns of the range.
-func (m metricsSuite) agentsReceivedLater(t *testing.T) {
-	a := m.account(t, "metrics-agent-later", []harness.OTLPSpan{
+// agentsReceivedOutside reads calls in the range whose agent span is received outside it. Trace 1: the only agent,
+// alpha, received after. Trace 2: beta is received in the range and gamma after it; each call counts in its own. Trace 3:
+// delta is received just before the range. The turns of alpha, gamma and delta are not turns of the range.
+func (m metricsSuite) agentsReceivedOutside(t *testing.T) {
+	a := m.account(t, "metrics-agent-outside", []harness.OTLPSpan{agentAt("delta", 3, 1, 0, metricDay1, 0, 1000)})
+	from := receiptCut()
+	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent",
 		chatAt(1, 2, 1, metricDay1, 100, 1),
 		agentAt("beta", 2, 1, 0, metricDay1, 100, 1000),
 		chatAt(2, 2, 1, metricDay1, 200, 2),
 		chatAt(2, 4, 3, metricDay1, 2100, 3),
-	})
+		chatAt(3, 2, 1, metricDay1, 100, 4)))
 	cut := receiptCut()
 	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent",
 		agentAt("alpha", 1, 1, 0, metricDay1, 0, 1000), agentAt("gamma", 2, 3, 0, metricDay1, 2000, 5000)))
-	window := "from=1970-01-01T00:00:00Z&to=" + cut
+	window := "from=" + from + "&to=" + cut
 	ids := m.agentIDs(t, a)
-	alpha, beta, gamma := ids["alpha"], ids["beta"], ids["gamma"]
-	assertSame(t, "by agent", m.callGroups(t, a, window, "agent").Groups, []callGroup{
+	alpha, beta, gamma, delta := ids["alpha"], ids["beta"], ids["gamma"], ids["delta"]
+	// The calls started on a day the range does not touch: they are in their group and on no day.
+	want := []callGroup{
 		callsOf(&alpha, new("alpha"), 1, 1, 0, 0),
 		callsOf(&beta, new("beta"), 1, 2, 0, 0),
+		callsOf(&delta, new("delta"), 1, 4, 0, 0),
 		callsOf(&gamma, new("gamma"), 1, 3, 0, 0),
-	})
+	}
+	for i := range want {
+		want[i].Days = []groupCallDay{}
+	}
+	assertSame(t, "by agent", m.callGroups(t, a, window, "agent").Groups, want)
 	turns := m.turnGroups(t, a, window)
 	harness.Equal(t, "turns of the range are the ones of health", turns.Total.Turns, m.health(t, a, window).Turns)
 	for _, g := range turns.Agents {
 		if g.Agent != nil && g.Agent.ID != beta {
-			t.Errorf("turns of the range list the agent %s, received after it", harness.JSON(t, g.Agent))
+			t.Errorf("turns of the range list the agent %s, received outside it", harness.JSON(t, g.Agent))
 		}
 	}
 	m.turnsAddUp(t, a, window)
@@ -497,7 +505,7 @@ func TestMetricsGroups(t *testing.T) {
 	})
 	t.Run("an invalid by is a validation error", func(t *testing.T) { m.invalidBy(t, a) })
 	t.Run("the agent of a call", m.agentsOfCalls)
-	t.Run("the agent of a call whose agent span is received after the range", m.agentsReceivedLater)
+	t.Run("the agent of a call whose agent span is received outside the range", m.agentsReceivedOutside)
 	t.Run("the service of a turn with no agent span", m.serviceWithoutAgent)
 	t.Run("groups past the 50 are summed in the other group", m.manyGroups)
 	t.Run("units started outside the days of the range", m.groupsStartedOutside)

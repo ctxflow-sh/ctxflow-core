@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// The context figures of a range: stale context, missing retrieval, failed tool calls and failed retrieval calls, each
-// in total and per day.
+// The context figures of a range: stale context, and missing retrieval, failed tool calls and failed retrieval calls,
+// each in total and per day.
 
 // RatioDay is the numerator and the denominator of one UTC day.
 type RatioDay struct {
@@ -30,9 +30,8 @@ type StaleContextFigure struct {
 	EvaluatedFrom *string
 }
 
-// ContextLoad is the context figures of a range.
+// ContextLoad is the missing retrieval and the failed calls of a range.
 type ContextLoad struct {
-	Stale                                           StaleContextFigure
 	MissingRetrieval, FailedTools, FailedRetrievals ContextFigure
 }
 
