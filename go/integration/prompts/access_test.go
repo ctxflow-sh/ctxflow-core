@@ -34,24 +34,24 @@ var grants = map[string]grant{
 	"personal-token:owner": mayPublish,
 }
 
-type operation struct {
-	name, method, path string
-	body               any
-	needs              grant
+// needs is the grant each operation asks for.
+var needs = map[string]grant{
+	"list": mayRead, "get": mayRead, "versions": mayRead, "rollouts": mayRead,
+	"create": mayCreate, "new version": mayCreate, "update": mayCreate, "publish": mayPublish,
 }
 
-func operations(tn harness.Tenant, promptID, newName string) []operation {
+func operations(tn harness.Tenant, promptID, newName string) []request {
 	project := tn.ProjectID
 	rollouts := rolloutsPath(project, tn.EnvironmentID, promptID)
-	return []operation{
-		{"list", http.MethodGet, promptsPath(project), nil, mayRead},
-		{"get", http.MethodGet, promptPath(project, promptID), nil, mayRead},
-		{"versions", http.MethodGet, versionsPath(project, promptID), nil, mayRead},
-		{"rollouts", http.MethodGet, rollouts, nil, mayRead},
-		{"create", http.MethodPost, promptsPath(project), map[string]any{"name": newName, "text": "t"}, mayCreate},
-		{"new version", http.MethodPost, versionsPath(project, promptID), map[string]any{"text": "t"}, mayCreate},
-		{"update", http.MethodPatch, promptPath(project, promptID), map[string]any{"description": newName}, mayCreate},
-		{"publish", http.MethodPost, rollouts, map[string]any{"variants": []variant{{1, 100}}}, mayPublish},
+	return []request{
+		{"list", http.MethodGet, promptsPath(project), nil},
+		{"get", http.MethodGet, promptPath(project, promptID), nil},
+		{"versions", http.MethodGet, versionsPath(project, promptID), nil},
+		{"rollouts", http.MethodGet, rollouts, nil},
+		{"create", http.MethodPost, promptsPath(project), map[string]any{"name": newName, "text": "t"}},
+		{"new version", http.MethodPost, versionsPath(project, promptID), map[string]any{"text": "t"}},
+		{"update", http.MethodPatch, promptPath(project, promptID), map[string]any{"description": newName}},
+		{"publish", http.MethodPost, rollouts, map[string]any{"variants": []variant{{1, 100}}}},
 	}
 }
 
@@ -67,7 +67,13 @@ func (f *suite) roles(t *testing.T) {
 			}
 			name := strings.ReplaceAll(c.Name, ":", ".")
 			for _, op := range operations(tn, p.ID, name) {
-				t.Run(op.name, func(t *testing.T) { f.attempt(t, c.Credential, op, level >= op.needs) })
+				t.Run(op.name, func(t *testing.T) {
+					need, listed := needs[op.name]
+					if !listed {
+						t.Fatalf("no expected grant for %s", op.name)
+					}
+					f.attempt(t, c.Credential, op, level >= need)
+				})
 			}
 			created := slices.ContainsFunc(promptRows(t, tn.ProjectID), func(r promptRow) bool { return r.Name == name })
 			harness.Equal(t, "prompt row written", created, level >= mayCreate)
@@ -84,7 +90,7 @@ func (f *suite) roles(t *testing.T) {
 }
 
 // attempt runs the operation: granted it answers 200 with a body of the contract, else 403 and nothing changes.
-func (f *suite) attempt(t *testing.T, cred harness.Credential, op operation, granted bool) {
+func (f *suite) attempt(t *testing.T, cred harness.Credential, op request, granted bool) {
 	t.Helper()
 	if granted {
 		harness.API(t, f.s, cred, op.method, op.path, op.body).RequireStatus(t, http.StatusOK).ValidateContract(t)
@@ -115,9 +121,9 @@ func (f *suite) owned(t *testing.T, cred harness.Credential, tn harness.Tenant, 
 }
 
 // crossed lists the calls of a caller of project mine that name something of project theirs.
-func crossed(mine, theirs owned) []operation {
+func crossed(mine, theirs owned) []request {
 	one := map[string]any{"variants": []variant{{1, 100}}}
-	var out []operation
+	var out []request
 	// their prompt under my project
 	for _, op := range operations(mine.tn, theirs.p.ID, "unused") {
 		if op.name != "list" && op.name != "create" {
@@ -127,9 +133,9 @@ func crossed(mine, theirs owned) []operation {
 	}
 	withTheirEnv := rolloutsPath(mine.tn.ProjectID, theirs.tn.EnvironmentID, mine.p.ID)
 	return append(out,
-		operation{name: "publish in their environment", method: http.MethodPost, path: withTheirEnv, body: one},
-		operation{name: "rollouts of their environment", method: http.MethodGet, path: withTheirEnv},
-		operation{
+		request{name: "publish in their environment", method: http.MethodPost, path: withTheirEnv, body: one},
+		request{name: "rollouts of their environment", method: http.MethodGet, path: withTheirEnv},
+		request{
 			name: "publish their prompt in their environment through my project", method: http.MethodPost,
 			path: rolloutsPath(mine.tn.ProjectID, theirs.tn.EnvironmentID, theirs.p.ID), body: one,
 		},
@@ -137,7 +143,7 @@ func crossed(mine, theirs owned) []operation {
 }
 
 // assertNotFound checks that every call answers 404 and changes nothing in either organization.
-func (f *suite) assertNotFound(t *testing.T, cred harness.Credential, calls []operation) {
+func (f *suite) assertNotFound(t *testing.T, cred harness.Credential, calls []request) {
 	t.Helper()
 	for _, op := range calls {
 		t.Run(op.name, func(t *testing.T) {
@@ -159,7 +165,7 @@ func (f *suite) projectIsolation(t *testing.T) {
 	}
 	f.assertNotFound(t, f.owner(), crossed(first, second))
 	f.assertNotFound(t, f.owner(), crossed(second, first))
-	f.assertNotFound(t, f.owner(), []operation{{
+	f.assertNotFound(t, f.owner(), []request{{
 		name: "a version number of another prompt", method: http.MethodPost,
 		path: rolloutsPath(second.tn.ProjectID, second.tn.EnvironmentID, second.p.ID),
 		body: map[string]any{"variants": []variant{{2, 100}}},

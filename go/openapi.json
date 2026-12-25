@@ -7956,6 +7956,24 @@
         ],
         "type": "object"
       },
+      "AnalyticsPromptUse": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ],
+        "type": "object"
+      },
       "AnalyticsProtocolCallsBody": {
         "properties": {
           "count": {
@@ -10320,6 +10338,13 @@
               "null"
             ]
           },
+          "prompts": {
+            "description": "The prompts the model calls of the turn used, each name and version once, in the order of first use; empty when no call names one.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsPromptUse"
+            },
+            "type": "array"
+          },
           "protocolCalls": {
             "$ref": "#/components/schemas/AnalyticsProtocolCallsBody"
           },
@@ -10423,6 +10448,7 @@
           "outsideTool",
           "protocolCalls",
           "modelTransport",
+          "prompts",
           "omissions",
           "unavailableOmissions",
           "scores",
@@ -26563,7 +26589,7 @@
     },
     "/environments/{environmentId}/conversations": {
       "get": {
-        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field; then a page may be short or empty with a `nextCursor` (follow it until it is null). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
+        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind`, `promptName` with `promptVersion` (a model call of the range that used that prompt; `promptVersion` needs `promptName`) and `from` (inclusive) / `to` (exclusive). `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field; then a page may be short or empty with a `nextCursor` (follow it until it is null). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listConversations",
         "parameters": [
           {
@@ -26652,6 +26678,30 @@
                 "stale_context"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Conversations with a model call that started in the range and used the prompt of this name; with dateMode started the conversation must also start in the range. A call that used a fallback text matches by name.",
+            "explode": false,
+            "in": "query",
+            "name": "promptName",
+            "schema": {
+              "description": "Conversations with a model call that started in the range and used the prompt of this name; with dateMode started the conversation must also start in the range. A call that used a fallback text matches by name.",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "With promptName: the model call that started in the range used this version of the prompt. A call that used a fallback text has no version and matches only by name.",
+            "explode": false,
+            "in": "query",
+            "name": "promptVersion",
+            "schema": {
+              "description": "With promptName: the model call that started in the range used this version of the prompt. A call that used a fallback text has no version and matches only by name.",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           {

@@ -19,6 +19,9 @@ const totalWeight = 100
 // variable is `{{name}}`, with optional spaces or tabs inside the braces. Any other brace text is plain text.
 var variable = regexp.MustCompile(`\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*\}\}`)
 
+// promptName is the format of the name of a prompt, the same as the pattern of the create body.
+var promptName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+
 // variables is the distinct names of the variables of a text, in order of first use.
 func variables(text string) []string {
 	out := []string{}
@@ -28,6 +31,18 @@ func variables(text string) []string {
 		}
 	}
 	return out
+}
+
+// matchesTag reports whether an If-None-Match header names tag: `*`, or a list with it. The comparison is the weak one
+// HTTP asks for here, so the `W/` form that a proxy may make of the tag matches too.
+func matchesTag(header []string, tag string) bool {
+	for candidate := range strings.SplitSeq(strings.Join(header, ","), ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "*" || strings.TrimPrefix(candidate, "W/") == tag {
+			return true
+		}
+	}
+	return false
 }
 
 // Variant is one version a publication serves and its share of the calls.

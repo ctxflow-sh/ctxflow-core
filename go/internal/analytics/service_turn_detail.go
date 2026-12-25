@@ -63,6 +63,7 @@ type TurnDetail struct {
 	OutsideTool     CallActivity
 	ProtocolCalls   ProtocolCalls
 	ModelTransport  []ModelTransport
+	Prompts         []PromptUse
 	Omissions       []Omission
 	Unavailable     []UnavailableOmissionKind
 	Scores          scoring.List
@@ -154,6 +155,7 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 		Span:    turnSpanLink(env.EnvironmentID, view), Step: step, Conversation: context,
 		ConversationKey: view.ConversationKey, Agent: agentRefOfTurn(view), PrincipalRef: view.Turn.EndUser, Closed: view.Turn.EndedAt != nil,
 		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: nonNilTransport(read.ModelTransport),
+		Prompts:   promptsOfTurn(view.Trace, view.SpanID),
 		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable, Selections: views.selections,
 		Delivered: views.delivered, RetrievedItems: delivery.result.Retrieved, DeliveredItems: len(delivery.result.Delivered),
 		RetrievedComplete: delivery.result.Complete,

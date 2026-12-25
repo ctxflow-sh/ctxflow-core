@@ -78,6 +78,21 @@ JOIN prompt_version v ON v.tenant_id = rv.tenant_id AND v.project_id = rv.projec
 WHERE rv.tenant_id = @tenant_id AND rv.project_id = @project_id AND rv.rollout_id = ANY(@rollout_ids::text[])
 ORDER BY rv.rollout_id, v.version;
 
+-- name: LiveTexts :many
+-- What one environment serves for the prompt with a name, by ascending version. No row when the project has no such
+-- prompt or the environment has nothing published. An archived prompt is served too.
+SELECT r.seed, v.version, rv.weight, v.text
+FROM prompt p
+CROSS JOIN LATERAL (
+  SELECT x.id, x.seed FROM prompt_rollout x
+  WHERE x.tenant_id = p.tenant_id AND x.project_id = p.project_id AND x.prompt_id = p.id AND x.environment_id = @environment_id
+  ORDER BY x.created_at DESC LIMIT 1
+) r
+JOIN prompt_rollout_variant rv ON rv.tenant_id = p.tenant_id AND rv.project_id = p.project_id AND rv.rollout_id = r.id
+JOIN prompt_version v ON v.tenant_id = rv.tenant_id AND v.project_id = rv.project_id AND v.id = rv.version_id
+WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.name = @name
+ORDER BY v.version;
+
 -- name: InsertRollout :one
 -- The time of a publication is later than every earlier one of the prompt in the environment, whatever the clock says.
 -- The caller holds the lock of the prompt.

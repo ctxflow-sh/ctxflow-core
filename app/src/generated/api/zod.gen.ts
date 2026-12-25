@@ -1192,6 +1192,11 @@ export const zAnalyticsPipelineRunPage = z.object({
     nextCursor: z.string().min(1).nullable()
 });
 
+export const zAnalyticsPromptUse = z.object({
+    name: z.string(),
+    version: z.int().nullable()
+});
+
 export const zAnalyticsProvenanceBounds = z.object({
     depth: z.int(),
     depthReached: z.boolean(),
@@ -4677,6 +4682,7 @@ export const zAnalyticsTurnDetailBody = z.object({
     omissionsByKind: zAnalyticsOmissionCounts,
     outsideTool: zAnalyticsCallActivityBody,
     principalRef: z.string().nullable(),
+    prompts: z.array(zAnalyticsPromptUse),
     protocolCalls: zAnalyticsProtocolCallsBody,
     ref: z.string(),
     retrievedComplete: z.boolean(),
@@ -5259,6 +5265,8 @@ export const zListConversationsQuery = z.object({
         'retrieval_failed',
         'stale_context'
     ]).optional(),
+    promptName: z.string().min(1).max(256).optional(),
+    promptVersion: z.int().gte(1).lte(2147483647).optional(),
     scoreFieldId: z.string().min(1).max(256).optional(),
     scoreSource: z.enum([
         'api',

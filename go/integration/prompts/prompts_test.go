@@ -83,6 +83,12 @@ type rolloutRow struct {
 	CreatedAt     time.Time `db:"created_at"`
 }
 
+// request is one call of the API, named for its subtest.
+type request struct {
+	name, method, path string
+	body               any
+}
+
 type suite struct {
 	s *harness.Server
 	w *harness.World
@@ -149,7 +155,7 @@ func (f *suite) addVersion(t *testing.T, projectID, id, text string) version {
 
 func (f *suite) versions(t *testing.T, projectID, id string) []version {
 	t.Helper()
-	return send[[]version](t, f, http.MethodGet, versionsPath(projectID, id), nil)
+	return harness.Paged[version](t, f.s, f.owner(), versionsPath(projectID, id)+"?")
 }
 
 func (f *suite) publish(t *testing.T, tn harness.Tenant, id string, variants ...variant) rollout {
@@ -160,10 +166,10 @@ func (f *suite) publish(t *testing.T, tn harness.Tenant, id string, variants ...
 
 func (f *suite) rollouts(t *testing.T, tn harness.Tenant, id string) []rollout {
 	t.Helper()
-	return send[[]rollout](t, f, http.MethodGet, rolloutsPath(tn.ProjectID, tn.EnvironmentID, id), nil)
+	return harness.Paged[rollout](t, f.s, f.owner(), rolloutsPath(tn.ProjectID, tn.EnvironmentID, id)+"?")
 }
 
-// sorted orders variants by version: the order of the variants of an answer is not part of the contract.
+// sorted orders variants by version, the order every answer must use.
 func sorted(v []variant) []variant {
 	out := slices.Clone(v)
 	slices.SortFunc(out, func(a, b variant) int { return cmp.Compare(a.Version, b.Version) })

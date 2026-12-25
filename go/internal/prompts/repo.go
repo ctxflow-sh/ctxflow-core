@@ -182,6 +182,11 @@ func addRollout(ctx context.Context, tx db.TenantTx, p InsertRolloutParams, vers
 	return Rollout{PromptRollout: row, Variants: served[row.ID]}, err
 }
 
+func readLiveTexts(ctx context.Context, tx db.TenantTx, p LiveTextsParams) ([]LiveTextsRow, error) {
+	rows, err := queries(tx).LiveTexts(ctx, p)
+	return rows, db.Wrap(err, "read the live texts")
+}
+
 // liveRollout is the live publication of a prompt in an environment, nil when nothing is published.
 func liveRollout(ctx context.Context, tx db.TenantTx, p ListRolloutsParams) (*Rollout, error) {
 	p.BeforeAt, p.RowLimit = endOfTime, 1

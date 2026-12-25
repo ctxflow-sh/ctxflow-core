@@ -1665,6 +1665,11 @@ export type AnalyticsPipelineRunSummary = {
     traceCount: number;
 };
 
+export type AnalyticsPromptUse = {
+    name: string;
+    version: number | null;
+};
+
 export type AnalyticsProtocolCallsBody = {
     count: number;
     methods: Array<string>;
@@ -2164,6 +2169,7 @@ export type AnalyticsTurnDetailBody = {
     omissionsByKind: AnalyticsOmissionCounts;
     outsideTool: AnalyticsCallActivityBody;
     principalRef: string | null;
+    prompts: Array<AnalyticsPromptUse>;
     protocolCalls: AnalyticsProtocolCallsBody;
     ref: string;
     retrievedComplete: boolean;
@@ -5689,6 +5695,8 @@ export type ListConversationsData = {
         dateMode?: 'started' | 'active';
         document?: string;
         kind?: 'no_retrieval' | 'tool_failed' | 'retrieval_failed' | 'stale_context';
+        promptName?: string;
+        promptVersion?: number;
         scoreFieldId?: string;
         scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
         scoreMin?: number;
