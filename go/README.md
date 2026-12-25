@@ -91,7 +91,7 @@ A stored token is sent only to the server it was stored for. With a token from `
 | ----------- | ------------------------------------------------------------------------------------------- |
 | 0           | Success                                                                                     |
 | 1           | Any other error of the API, an answer that is not from it, or an operation the server lacks |
-| 2           | Wrong use, found before any request                                                         |
+| 2           | Wrong use, found before any request, or a server that names itself with another URL         |
 | 3           | No token, a browser session that ended, a sign-in that was denied, or HTTP 401              |
 | 4           | HTTP 403                                                                                    |
 | 5           | HTTP 404 of something that does not exist                                                   |

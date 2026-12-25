@@ -28,8 +28,8 @@ const (
 const exitHelp = `Exit statuses:
   0  success
   1  any other error, an answer that is not from the ctxflow API, or an operation the server does not have
-  2  wrong use, found before any request
-  3  no token, or one the server does not accept (401)
+  2  wrong use, found before any request, or a server that names itself with another URL
+  3  no token, one the server does not accept (401), a browser session that ended or a sign-in that was denied
   4  not allowed (403)
   5  what was asked for does not exist (404)
   6  too many requests (429) or a plan limit
