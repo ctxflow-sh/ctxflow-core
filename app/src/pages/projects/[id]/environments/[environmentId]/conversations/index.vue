@@ -2,7 +2,7 @@
 /** Conversations of an environment: the range of the page and filters (issue, user, agent, prompt, document), keyset pagination and per-row issues. */
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
-import { useTitle } from "@vueuse/core";
+import { useMediaQuery, useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ISSUES, issueSlugOf } from "@/lib/issues";
@@ -10,6 +10,7 @@ import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationList from "@/components/views/ConversationList.vue";
+import FilterChip from "@/components/views/FilterChip.vue";
 import Panel from "@/components/views/Panel.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -21,6 +22,8 @@ import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import {
   activeFilterKeys,
+  promptChips,
+  removePromptChip,
   type ConversationFilters as Filters,
 } from "@/components/views/types";
 import { useConversationsListQuery } from "@/composables/useConversationsListQuery";
@@ -53,6 +56,8 @@ import type {
 const PAGE_SIZE = 20;
 
 const view = useEnvironmentView();
+/** From the width where the toolbar shows its filters in the row; below it the sheet has the chips. */
+const wide = useMediaQuery("(min-width: 768px)");
 useTitle(() => `Conversations · ${view.environmentName.value} · ctxflow`);
 
 const route = useRoute();
@@ -76,7 +81,8 @@ function fromQuery(): Filters {
 }
 /** A version of the URL; null for any, and for text that is not a version number. */
 function versionOf(text: string): number | null {
-  return /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null;
+  const version = /^[1-9]\d*$/.test(text) ? Number(text) : null;
+  return version !== null && version <= 2_147_483_647 ? version : null;
 }
 /** The range params of the URL: a filter change keeps the range of the page. */
 function rangeParams(): Record<string, string> {
@@ -351,6 +357,16 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
         <Toolbar :active-count="activeFilters">
           <template #leading>
             <ScoreFilter v-model="filters.score" :project-id="view.projectId" />
+            <!-- At the start of the row, as the score chip: a chip must show without scrolling. -->
+            <template v-if="wide">
+              <FilterChip
+                v-for="c in promptChips(filters)"
+                :key="c.key"
+                :label="c.label"
+                :testid="`filter-chip-${c.key}`"
+                @remove="removePromptChip(filters, c.key)"
+              />
+            </template>
           </template>
           <template #filters="{ inSheet }">
             <ConversationFilters
@@ -443,7 +459,8 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
                   issueSpec === null
                     ? "matches these filters"
                     : `with ${issueSpec.label.toLowerCase()} for these filters`
-                }}.
+                }}
+                in this range.
               </p>
               <div class="flex flex-wrap justify-center gap-4 text-sm">
                 <RouterLink

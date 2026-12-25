@@ -42,7 +42,11 @@ function pickVersion(version: string): void {
       :values="names"
       :label-of="nameLabel"
       :current="filters.prompt"
+      :failure="
+        prompts.isError.value ? 'Could not load the prompts.' : undefined
+      "
       @pick="pickPrompt"
+      @retry="prompts.refetch()"
     />
     <PipelineFacetPicker
       v-if="versions.length > 0"

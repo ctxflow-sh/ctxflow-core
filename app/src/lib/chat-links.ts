@@ -154,10 +154,13 @@ export function answerLinks(
   return links;
 }
 
-/** The conversations of an end user or of an agent, in a range that holds this one. */
+/** The conversations of an end user, of an agent or of a prompt version, active in a range that holds `at`. */
 export function conversationsTo(
   context: Pick<ChatLinkContext, "pathOf">,
-  filter: { user: string } | { agent: string },
+  filter:
+    | { user: string }
+    | { agent: string }
+    | { prompt: string; promptVersion: string },
   at: string | null,
 ): RouteLocationRaw {
   return {

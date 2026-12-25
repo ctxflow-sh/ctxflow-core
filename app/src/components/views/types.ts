@@ -49,3 +49,28 @@ export function activeFilterKeys(
     f.score !== null ? ("score" as const) : null,
   ].filter((k) => k !== null);
 }
+
+/** A removable chip of the prompt filter. */
+interface PromptChip {
+  key: "prompt" | "promptVersion";
+  label: string;
+}
+
+/** The removable chips of the prompt filter: the prompt and, when one is chosen, its version. */
+export function promptChips(f: ConversationFilters): PromptChip[] {
+  return activeFilterKeys(f).flatMap<PromptChip>((key) => {
+    if (key === "prompt") return [{ key, label: `Prompt: ${f.prompt}` }];
+    if (key === "promptVersion")
+      return [{ key, label: `Version: v${f.promptVersion}` }];
+    return [];
+  });
+}
+
+/** Clears the filter of a prompt chip; without its prompt there is no version. */
+export function removePromptChip(
+  f: ConversationFilters,
+  key: PromptChip["key"],
+): void {
+  if (key === "prompt") f.prompt = "";
+  f.promptVersion = null;
+}

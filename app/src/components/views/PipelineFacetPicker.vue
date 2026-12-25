@@ -21,8 +21,10 @@ defineProps<{
   testid: string;
   /** What an entry reads, when it is not the value itself. */
   labelOf?: (value: string) => string;
+  /** Says that the values could not be read, with a Retry. */
+  failure?: string;
 }>();
-const emit = defineEmits<{ pick: [value: string] }>();
+const emit = defineEmits<{ pick: [value: string]; retry: [] }>();
 const open = ref(false);
 function pick(value: string): void {
   open.value = false;
@@ -57,6 +59,16 @@ const ENTRY =
         {{ anyLabel }}
         <Check v-if="current === ''" class="size-3.5" aria-hidden="true" />
       </button>
+      <p
+        v-if="failure"
+        role="alert"
+        class="px-2 py-1.5 text-xs text-destructive"
+      >
+        {{ failure }}
+        <button type="button" class="underline" @click="emit('retry')">
+          Retry
+        </button>
+      </p>
       <button
         v-for="v in values"
         :key="v"

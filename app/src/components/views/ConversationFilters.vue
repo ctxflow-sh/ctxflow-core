@@ -15,6 +15,8 @@ import IssueFilter from "@/components/views/IssueFilter.vue";
 import PromptFilter from "@/components/views/PromptFilter.vue";
 import {
   activeFilterKeys,
+  promptChips,
+  removePromptChip,
   type ConversationFilters,
 } from "@/components/views/types";
 import { Input } from "@/components/ui/input";
@@ -43,6 +45,11 @@ const route = useRoute();
 /** The issue counts cannot take the prompt filter: under it the chips show none rather than wrong ones. */
 const shownCounts = computed(() =>
   filters.value.prompt === "" ? (props.issueCounts?.byKind ?? null) : null,
+);
+const countsNote = computed(() =>
+  filters.value.prompt === ""
+    ? undefined
+    : "There are no numbers while a prompt filter is on.",
 );
 
 /** What the user field holds while typing; it applies on Enter or blur, not per keystroke. */
@@ -79,9 +86,6 @@ const chips = computed(() =>
       if (key === "dates") return [{ key, label: dateModeLabel.value }];
       if (key === "document")
         return [{ key, label: `Document: ${f.document}` }];
-      if (key === "prompt") return [{ key, label: `Prompt: ${f.prompt}` }];
-      if (key === "promptVersion")
-        return [{ key, label: `Version: v${f.promptVersion}` }];
       return [];
     },
   ),
@@ -93,10 +97,6 @@ function remove(key: string): void {
   if (key === "user") f.principalRef = "";
   else if (key === "agent") f.agentId = null;
   else if (key === "document") f.document = "";
-  else if (key === "prompt") {
-    f.prompt = "";
-    f.promptVersion = null;
-  } else if (key === "promptVersion") f.promptVersion = null;
   else f.dateMode = "started";
 }
 
@@ -124,13 +124,23 @@ const BUTTON =
     class="flex flex-col gap-4"
     data-testid="conversation-filters"
   >
-    <div v-if="chips.length > 0" class="flex flex-wrap gap-2">
+    <div
+      v-if="chips.length > 0 || promptChips(filters).length > 0"
+      class="flex flex-wrap gap-2"
+    >
       <FilterChip
         v-for="c in chips"
         :key="c.key"
         :label="c.label"
         :testid="`filter-chip-${c.key}`"
         @remove="remove(c.key)"
+      />
+      <FilterChip
+        v-for="c in promptChips(filters)"
+        :key="c.key"
+        :label="c.label"
+        :testid="`filter-chip-${c.key}`"
+        @remove="removePromptChip(filters, c.key)"
       />
     </div>
     <div class="flex flex-col gap-1.5">
@@ -139,6 +149,7 @@ const BUTTON =
         wrap
         :active="filters.issue"
         :counts="shownCounts"
+        :note="countsNote"
         :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
         :partial="issueCounts?.partial"
         :query="route.query"
@@ -196,6 +207,7 @@ const BUTTON =
     <IssueFilter
       :active="filters.issue"
       :counts="shownCounts"
+      :note="countsNote"
       :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
       :query="route.query"
     />

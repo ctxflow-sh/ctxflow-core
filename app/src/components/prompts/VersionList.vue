@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** The versions of a prompt, newest first, with what each one has live in the environment. */
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink } from "vue-router";
 import ListStates from "@/components/prompts/ListStates.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { CursorList } from "@/composables/useCursorList";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { usePersonName } from "@/composables/usePersonName";
+import { conversationsTo } from "@/lib/chat-links";
 import { formatDate } from "@/lib/format";
 import { shareOf } from "@/lib/prompts";
 import type {
@@ -35,21 +36,13 @@ defineEmits<{ use: [version: Version]; publish: [version: number] }>();
 
 const pathOf = useEnvPathOf();
 const person = usePersonName();
-const route = useRoute();
-/** The conversations that used a version, in the range of this page. */
-const conversationsOf = (version: number) => {
-  const { range, from, to } = route.query;
-  return {
-    path: pathOf("conversations"),
-    query: {
-      range,
-      from,
-      to,
-      prompt: props.promptName,
-      promptVersion: String(version),
-    },
-  };
-};
+/** The conversations that used a version, in a range from its creation on: every use of it is after that. */
+const conversationsOf = (version: Version) =>
+  conversationsTo(
+    { pathOf },
+    { prompt: props.promptName, promptVersion: String(version.version) },
+    version.createdAt,
+  );
 const describedBy = (): string | undefined => {
   if (props.reason) return `blocked-${props.promptId}`;
   return props.archived ? "prompt-reason" : undefined;
@@ -119,7 +112,7 @@ const compare = () =>
                 >{{ shareOf(live, v.version) }}% live</Badge
               >
               <RouterLink
-                :to="conversationsOf(v.version)"
+                :to="conversationsOf(v)"
                 class="rounded-sm text-xs text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
                 :aria-label="`Conversations that used v${v.version}`"
                 data-testid="prompt-version-conversations"
