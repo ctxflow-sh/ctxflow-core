@@ -232,7 +232,7 @@ func knownAppCalls() []harness.OTLPSpan {
 		// Day 1, MCP: a resource read seen on both sides (500 ms) and a prompt seen by the server only (60).
 		mcpAt(2, 7, 1, 3000, 3500, client, "resources/read", "1"),
 		mcpAt(2, 8, 7, 3100, 3400, server, "resources/read", "1"),
-		// It has no session id, so no pair id: a server span with a pair id is the server side of a pair.
+		// A server span with no client span is a call: here without a session id.
 		ofKind(spanAt(6, 1, 0, metricDay1, "prompts/get", 0, 60,
 			harness.Attribute("mcp.method.name", "prompts/get"), harness.Attribute("jsonrpc.request.id", "2")), server),
 
@@ -293,6 +293,90 @@ func (m metricsSuite) earlierTransport(t *testing.T) {
 	assertSame(t, "protocols", got.Protocols, []loadGroup{
 		{Protocol: "db", Calls: 1, Latency: latencyOf(1, 1, 40, 40, 40, 40, 40)},
 	})
+}
+
+// onlyCall is the group of a protocol with one call of the duration.
+func onlyCall(protocol string, ms float64) loadGroup {
+	return loadGroup{Protocol: protocol, Calls: 1, Latency: latencyOf(1, 1, ms, ms, ms, ms, ms)}
+}
+
+// pairingCase is one trace or more of an environment and the app calls it holds, per protocol.
+type pairingCase struct {
+	name  string
+	spans []harness.OTLPSpan
+	want  []loadGroup
+}
+
+// pairingCases say which server spans are the server half of a pair, and which HTTP spans are a transport.
+func pairingCases() []pairingCase {
+	const client, server = 3, 2
+	return []pairingCase{
+		{"a server span with a session id and a request id and no client span is a call", []harness.OTLPSpan{
+			mcpAt(1, 1, 0, 0, 70, server, "resources/read", "1"),
+		}, []loadGroup{onlyCall("mcp", 70)}},
+		{"a client and a server with one pair id are one call, the client not the direct parent", []harness.OTLPSpan{
+			mcpAt(1, 1, 0, 0, 500, client, "resources/read", "1"),
+			spanAt(1, 2, 1, metricDay1, "dispatch", 50, 450),
+			mcpAt(1, 3, 2, 100, 400, server, "resources/read", "1"),
+		}, []loadGroup{onlyCall("mcp", 500)}},
+		{"the HTTP request of a tool call to a named server is its transport", []harness.OTLPSpan{
+			agentTurnAt(1, metricDay1, 0, 5000),
+			// A client tool call to an MCP server, named by the address the client reports.
+			ofKind(toolCallAt(1, 2, 1, metricDay1, 0, 1000, "search", harness.Attribute("mcp.method.name", "tools/call"),
+				harness.Attribute("server.address", "search.example.com")), client),
+			httpAt(1, 3, 2, metricDay1, 100, 900, client),
+			// A tool with no server is no transport parent: its request is a call.
+			toolCallAt(1, 4, 1, metricDay1, 2000, 3000, "orders"),
+			httpAt(1, 5, 4, metricDay1, 2100, 2200, client),
+		}, []loadGroup{onlyCall("http", 100)}},
+		{"a server span under a client call of another protocol is a call", []harness.OTLPSpan{
+			dbAt(1, 1, 0, metricDay1, 0, 300),
+			httpAt(1, 2, 1, metricDay1, 100, 200, server),
+		}, []loadGroup{onlyCall("db", 300), onlyCall("http", 100)}},
+		{"an MCP server span under an HTTP client call is a call", []harness.OTLPSpan{
+			httpAt(1, 1, 0, metricDay1, 0, 300, client),
+			mcpAt(1, 2, 1, 100, 200, server, "resources/read", "1"),
+		}, []loadGroup{onlyCall("http", 300), onlyCall("mcp", 100)}},
+	}
+}
+
+// assertAppCalls fails unless the app calls of the window are one of each wanted protocol.
+func (m metricsSuite) assertAppCalls(t *testing.T, a dataAccount, window string, want []loadGroup) {
+	t.Helper()
+	got := m.load(t, a, appCallsRoute, window)
+	assertSame(t, "calls", got.Total.Calls.Value, len(want))
+	assertSame(t, "protocols", got.Protocols, want)
+}
+
+func (m metricsSuite) pairing(t *testing.T) {
+	for _, c := range pairingCases() {
+		t.Run(c.name, func(t *testing.T) {
+			m.assertAppCalls(t, m.account(t, "metrics-pairing", c.spans), harness.Window, c.want)
+		})
+	}
+}
+
+// lateTransport is an HTTP request whose model call is received after the range: the parent is still recognised.
+func (m metricsSuite) lateTransport(t *testing.T) {
+	a := m.account(t, "metrics-late-transport",
+		[]harness.OTLPSpan{httpAt(1, 2, 1, metricDay1, 100, 900, 3), dbAt(2, 1, 0, metricDay1, 0, 40)})
+	cut := receiptCut()
+	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent",
+		spanAt(1, 1, 0, metricDay1, "chat", 0, 1000, modelAttrs("chat", "openai", "gpt-a", usage(1, 1)...)...)))
+	m.assertAppCalls(t, a, "from=1970-01-01T00:00:00Z&to="+cut, []loadGroup{onlyCall("db", 40)})
+}
+
+// earlierClient is the client sides of an HTTP and an MCP pair received before the range and their server sides
+// received in it: the clients are still recognised, and the server sides are no calls.
+func (m metricsSuite) earlierClient(t *testing.T) {
+	a := m.account(t, "metrics-earlier-client", []harness.OTLPSpan{
+		httpAt(1, 1, 0, metricDay1, 0, 500, 3), mcpAt(2, 1, 0, 0, 500, 3, "resources/read", "1"),
+	})
+	cut := receiptCut()
+	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent",
+		httpAt(1, 2, 1, metricDay1, 100, 400, 2), mcpAt(2, 2, 1, 100, 400, 2, "resources/read", "1"),
+		dbAt(3, 1, 0, metricDay1, 0, 40)))
+	m.assertAppCalls(t, a, "from="+cut+"&to=2100-01-01T00:00:00Z", []loadGroup{onlyCall("db", 40)})
 }
 
 // assertNoCall fails unless the read has no call: unavailable figures, never a zero, and no day or group.
@@ -378,6 +462,9 @@ func TestMetricsCallFigures(t *testing.T) {
 	t.Run("tool calls: tools past the 50", m.manyTools)
 	t.Run("app calls: what is counted, and totals, days and protocols", m.appFigures)
 	t.Run("app calls: the transport of a parent received before the range", m.earlierTransport)
+	t.Run("app calls: the transport of a parent received after the range", m.lateTransport)
+	t.Run("app calls: a client received before the range", m.earlierClient)
+	t.Run("app calls: server halves and transports", m.pairing)
 	t.Run("no tool span or app call is unavailable, never zero", m.noCalls)
 	t.Run("calls with no duration are counted and not measured", m.nothingTimed)
 	t.Run("calls started outside the days of the range", m.callsOutsideDays)
