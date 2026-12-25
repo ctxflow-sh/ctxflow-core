@@ -273,6 +273,8 @@ var filterAllowedKeys = []string{
 	"ctxflow.pipeline.id",
 	"ctxflow.pipeline.name",
 	"ctxflow.pipeline.parent_id",
+	"ctxflow.prompt.name",
+	"ctxflow.prompt.version",
 	"ctxflow.reingest",
 	"ctxflow.retrieval.item_hashes",
 	"ctxflow.retrieval.item_metadata",

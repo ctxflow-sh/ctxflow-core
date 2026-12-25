@@ -62,6 +62,8 @@ const (
 	PipelineID              = "ctxflow.pipeline.id"
 	PipelineName            = "ctxflow.pipeline.name"
 	PipelineParentID        = "ctxflow.pipeline.parent_id"
+	PromptName              = "ctxflow.prompt.name"
+	PromptVersion           = "ctxflow.prompt.version"
 	RetrievalItemHashes     = "ctxflow.retrieval.item_hashes"
 	RetrievalItemIDs        = "ctxflow.retrieval.item_ids"
 	RetrievalItemMetadata   = "ctxflow.retrieval.item_metadata"
