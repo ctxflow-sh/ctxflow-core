@@ -103,6 +103,13 @@ const gap = computed(() =>
     : undefined,
 );
 
+/** On Overview the load tiles already announce a failed read of turns or model calls, and no other. */
+const quiet = computed(
+  () =>
+    props.controls !== undefined &&
+    (props.metric === "turn" || props.metric === "model-call"),
+);
+
 /** On the Latency tab each chart says it; Overview says it once, under all its charts. */
 const outside = computed(() =>
   props.controls
@@ -137,7 +144,7 @@ const name = computed(() => {
     :what="words.what"
     :reason="figure?.status === 'unavailable' ? figure.reason : null"
     :docs-path="figure?.status === 'unavailable' ? figure.docsPath : null"
-    :quiet="controls !== undefined"
+    :quiet="quiet"
     :note="outside"
     @retry="read.retry()"
   >

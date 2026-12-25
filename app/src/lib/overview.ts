@@ -303,18 +303,6 @@ export type TurnGroupBy = "agent" | "service";
 /** What tokens can be grouped by. */
 export type TokenGroupBy = "model" | TurnGroupBy;
 
-/** The name of an agent or service: its id beside it when two share the name. */
-function groupName(
-  name: string | null,
-  id: string | null,
-  none: string,
-  names: ReadonlyArray<string | null>,
-): string {
-  if (name === null) return id ?? none;
-  const shared = names.filter((n) => n === name).length > 1;
-  return shared && id !== null ? `${name} (${id})` : name;
-}
-
 function turnSlices(
   rows: ReadonlyArray<{ day: string; turns: number }>,
 ): DaySlice[] {
@@ -327,16 +315,10 @@ export function turnSeries(
   by: TurnGroupBy,
   days: string[],
 ): StackSeries[] {
-  const agentNames = turns.agents.map((g) => g.agent?.name ?? null);
   const groups =
     by === "agent"
       ? turns.agents.map((g) => ({
-          label: groupName(
-            g.agent?.name ?? null,
-            g.agent?.id ?? null,
-            "No agent",
-            agentNames,
-          ),
+          label: g.agent?.name ?? g.agent?.id ?? "No agent",
           total: g.turns,
           days: turnSlices(g.days),
         }))
@@ -366,7 +348,6 @@ export function tokenSeries(
   days: string[],
 ): StackSeries[] {
   const rows = calls.groups ?? [];
-  const names = rows.map((g) => g.name);
   const none = by === "agent" ? "No agent" : "No service";
   const groups =
     by === "model"
@@ -376,7 +357,7 @@ export function tokenSeries(
           days: tokenSlices(m.days),
         }))
       : rows.map((g) => ({
-          label: groupName(g.name, g.key, none, names),
+          label: g.name ?? g.key ?? none,
           total: tokenSum(g.tokens) ?? 0,
           days: tokenSlices(g.days),
         }));

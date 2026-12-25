@@ -125,6 +125,12 @@ const { data: ledgerPage } = useWindowRead(reads, {
   secondary: true,
   rangeless: true,
 });
+// Not `reads.settled`: a read asked for on demand would switch the one below off and on, and so ask it again.
+const mainReadsEnded = computed(() =>
+  [healthRead, turnsRead, callsRead].every(
+    (r) => r.status.value === "success" || r.status.value === "error",
+  ),
+);
 // The same length of time before the range, to compare the turns with: asked for after the main reads.
 const previousRange = computed(() => previousWindow(env.range.value));
 const { data: previous } = useWindowRead(reads, {
@@ -136,7 +142,7 @@ const { data: previous } = useWindowRead(reads, {
   secondary: true,
   // Not while Cancel puts a range back: the reads it stops end without the figures of their range.
   enabled: () =>
-    tab.value === "overview" && reads.settled.value && !reads.hold.value,
+    tab.value === "overview" && mainReadsEnded.value && !reads.hold.value,
 });
 // The first event of the newest page: the chain head can be unreadable (hidden trace, purged chain).
 const lastEventSeq = computed(() => ledgerPage.value?.events[0]?.seq ?? null);
