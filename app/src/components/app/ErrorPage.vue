@@ -21,7 +21,7 @@ const notFound = computed(() => props.statusCode === 404);
     :is="inline ? 'section' : 'main'"
     :class="[
       'mx-auto flex max-w-md flex-col items-center justify-center gap-4 p-8 text-center',
-      inline ? 'py-16' : 'min-h-screen',
+      inline ? 'py-16' : 'flex-1',
     ]"
     data-testid="error-page"
   >

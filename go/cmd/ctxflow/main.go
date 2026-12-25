@@ -308,8 +308,9 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
+	versions := versioncheck.NewService(pool, st.versions, logger)
 	notices := notifications.NewService(pool, notifications.Sources{
-		Usage: instances, License: licenses, Rebuild: instances, ManualRebuild: upgradeMode == projection.UpgradeManual,
+		Usage: instances, License: licenses, Rebuild: instances, Version: versions, ManualRebuild: upgradeMode == projection.UpgradeManual,
 		IsAdmin: func(email string, verified bool) bool { return auth.IsInstanceAdmin(admins, email, verified) },
 	})
 	notifications.Register(contract, notices)
@@ -352,7 +353,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		return nil, err
 	}
 	authenticator.SetBearerResolver(oauthSvc.ResolveOAuthBearer)
-	if err := registerVersionCheck(contract, pool, runner, st.versions, logger); err != nil {
+	if err := versions.RegisterJob(runner); err != nil {
 		return nil, err
 	}
 	orgs := organizations.NewService(pool, licenses, st.mailer, cfg.BaseURL, logger)
@@ -682,13 +683,6 @@ func versionSettings() (versioncheck.Config, error) {
 		return versioncheck.Config{}, err
 	}
 	return versioncheck.ConfigFromEnv(os.Getenv, hub, version, devVersion)
-}
-
-// registerVersionCheck declares the version check operation and, when the check is on, its job.
-func registerVersionCheck(contract *api.API, pool *db.Pool, runner *jobs.Runner, cfg versioncheck.Config, logger *slog.Logger) error {
-	svc := versioncheck.NewService(pool, cfg, logger)
-	versioncheck.Register(contract, svc)
-	return svc.RegisterJob(runner)
 }
 
 // tenancy is what registerTenancy built and other modules use: the purge service (which also runs the sweep), the

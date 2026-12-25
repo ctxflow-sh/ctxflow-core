@@ -1,14 +1,13 @@
 //go:build integration
 
 // Package versioncheck tests the daily version check: the call to the ctxflow hub (a stand-in), what is stored, and
-// GET /api/v1/version-check, the read of the instance admins.
+// the notification the instance admins read about it in the notification centre.
 //
 // The cases share the single row of version_check, so none of them runs in parallel. A server with a version always
 // gets the URL of the stand-in: no test calls the real hub.
 package versioncheck
 
 import (
-	"net/http"
 	"testing"
 	"time"
 
@@ -19,14 +18,9 @@ const (
 	// oldVersion is the version of a server a release behind newVersion.
 	oldVersion = "0.8.0"
 	newVersion = "0.8.1"
-	// noBuildVersion is what a build with no version calls itself.
-	noBuildVersion = "0.0.0-dev"
 
-	checkPath  = "/v1/version-check"
-	statusPath = "/api/v1/version-check"
-
-	upgradeURLOfNew  = "https://github.com/ctxflow-sh/ctxflow-core/blob/v0.8.1/deploy/README.md#upgrade"
-	upgradeURLOfMain = "https://github.com/ctxflow-sh/ctxflow-core/blob/main/deploy/README.md#upgrade"
+	checkPath   = "/v1/version-check"
+	noticesPath = "/api/v1/notifications"
 
 	notesURL    = "https://example.test/releases/0.8.1"
 	publishedAt = 1_797_950_000
@@ -37,30 +31,6 @@ type suite struct {
 	w    *harness.World
 	// adminEmail is the instance admin of every server: the owner of organization A.
 	adminEmail string
-}
-
-// statusBody is the body of GET /api/v1/version-check.
-type statusBody struct {
-	Enabled        bool       `json:"enabled"`
-	CurrentVersion string     `json:"currentVersion"`
-	CheckedAt      *time.Time `json:"checkedAt"`
-	Latest         *release   `json:"latest"`
-	Outdated       *bool      `json:"outdated"`
-	Supported      *bool      `json:"supported"`
-	Advisories     []advisory `json:"advisories"`
-	UpgradeURL     string     `json:"upgradeUrl"`
-}
-
-type release struct {
-	Version     string    `json:"version"`
-	PublishedAt time.Time `json:"publishedAt"`
-	NotesURL    string    `json:"notesUrl"`
-}
-
-type advisory struct {
-	Severity string `json:"severity"`
-	FixedIn  string `json:"fixedIn"`
-	URL      string `json:"url"`
 }
 
 // checkRow is the row of version_check.
@@ -79,19 +49,19 @@ func TestVersionCheck(t *testing.T) {
 	f.w = harness.SeedWorld(t, seeding)
 	f.adminEmail = harness.One[string](t, `select email from "user" where id = $1`, f.w.A.UserIDs[harness.RoleOwner])
 
-	t.Run("an older version is checked once and reads as outdated (AC-3, AC-4, AC-5)", f.olderVersion)
+	t.Run("an older version is checked once and raises its notification (AC-3, AC-4, AC-5)", f.olderVersion)
 	t.Run("one request per turn (AC-2)", func(t *testing.T) {
 		t.Run("two runs in a row make one request, the next one 24 to 25 h later with the same id (AC-2, AC-3)", f.runsInARow)
 		t.Run("two servers at once make one request (AC-2)", f.twoServers)
 	})
 	t.Run("no check (AC-1, AC-6)", func(t *testing.T) {
 		t.Run("control: with the check on, an authenticated request starts it (AC-1)", f.activityStartsCheck)
-		t.Run("CTXFLOW_VERSION_CHECK=off: no request, no row, enabled false", f.checkOff)
-		t.Run("a build with no version: no request, no row, enabled false", f.noVersion)
+		t.Run("CTXFLOW_VERSION_CHECK=off: no request, no row, no notification", f.checkOff)
+		t.Run("a build with no version: no request, no row, no notification", f.noVersion)
 	})
 	t.Run("a failed check keeps the last valid answer (AC-4)", f.failedChecks)
-	t.Run("after an upgrade the answer about the old version is not shown (AC-6)", f.afterUpgrade)
-	t.Run("only an instance admin may read the status (AC-5)", f.access)
+	t.Run("after an upgrade the answer about the old version raises nothing (AC-6)", f.afterUpgrade)
+	t.Run("only an instance admin sees what the check found (AC-5)", f.access)
 }
 
 // start runs a server against the stand-in hub with the version ("" for a build with no version) and the
@@ -175,17 +145,30 @@ func assertNextTurn(t *testing.T, from time.Time, lo, hi time.Duration) {
 	}
 }
 
-// readStatus reads the status as the instance admin.
-func (f *suite) readStatus(t *testing.T, s *harness.Server) statusBody {
+// notices is the inbox of the instance admin.
+func (f *suite) notices(t *testing.T, s *harness.Server) []harness.Notice {
 	t.Helper()
-	r := harness.Get(t, s, f.w.A.As(harness.RoleOwner), statusPath).RequireStatus(t, http.StatusOK)
-	r.ValidateContract(t)
-	return harness.OKExact[statusBody](t, r)
+	return inboxOf(t, s, f.w.A.As(harness.RoleOwner))
 }
 
-// noAnswer is the status with nothing to say about the running version.
-func noAnswer(enabled bool, version string) statusBody {
-	return statusBody{Enabled: enabled, CurrentVersion: version, Advisories: []advisory{}, UpgradeURL: upgradeURLOfMain}
+// inboxOf is the inbox of cred.
+func inboxOf(t *testing.T, s *harness.Server, cred harness.Credential) []harness.Notice {
+	t.Helper()
+	return harness.OK[harness.Page[harness.Notice]](t, harness.Get(t, s, cred, noticesPath)).Items
+}
+
+// assertNoNotice checks that cred has nothing in the inbox, in the archived box nor in the summary.
+func assertNoNotice(t *testing.T, s *harness.Server, cred harness.Credential) {
+	t.Helper()
+	harness.Equal(t, "inbox", len(inboxOf(t, s, cred)), 0)
+	archived := harness.OK[harness.Page[harness.Notice]](t, harness.Get(t, s, cred, noticesPath+"?box=archived"))
+	harness.Equal(t, "archived box", len(archived.Items), 0)
+	summary := harness.OK[struct {
+		Unread int             `json:"unread"`
+		Banner *harness.Notice `json:"banner"`
+	}](t, harness.Get(t, s, cred, noticesPath+"/summary"))
+	harness.Equal(t, "unread", summary.Unread, 0)
+	harness.Equal(t, "banner", summary.Banner, nil)
 }
 
 // outdatedAnswer is the wire answer about oldVersion: newVersion is out and fixes two advisories.
@@ -200,29 +183,11 @@ func outdatedAnswer() map[string]any {
 	}
 }
 
-// outdatedStatus is what the status says after outdatedAnswer, but checkedAt.
-func outdatedStatus() statusBody {
-	return statusBody{
-		Enabled: true, CurrentVersion: oldVersion,
-		Latest:   &release{Version: newVersion, PublishedAt: time.Unix(publishedAt, 0).UTC(), NotesURL: notesURL},
-		Outdated: new(true), Supported: new(true),
-		Advisories: []advisory{
-			{Severity: "critical", FixedIn: newVersion, URL: "https://example.test/advisories/first"},
-			{Severity: "low", FixedIn: newVersion, URL: "https://example.test/advisories/second"},
-		},
-		UpgradeURL: upgradeURLOfNew,
-	}
-}
-
 // checkOld starts a server of oldVersion and lets it store outdatedAnswer.
 func (f *suite) checkOld(t *testing.T) *harness.Server {
 	t.Helper()
 	f.reset(t)
 	s := f.start(t, oldVersion)
-	f.answerWith(t, outdatedAnswer())
-	run(t, s)
-	if row(t).CheckedAt == nil {
-		t.Fatalf("the valid answer was not stored; server output:\n%s", s.Output())
-	}
+	harness.CheckVersion(t, s, f.stub, outdatedAnswer())
 	return s
 }

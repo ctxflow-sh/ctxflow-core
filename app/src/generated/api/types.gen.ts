@@ -3505,8 +3505,13 @@ export type NotInstanceAdminError = {
     status: 403;
 };
 
+export type NotificationsActionBody = {
+    href: string;
+    label: string;
+};
+
 export type NotificationsNotificationBody = {
-    actionLabel: string;
+    actions: Array<NotificationsActionBody>;
     archived: boolean;
     blocking: boolean;
     body: string;
@@ -3515,7 +3520,6 @@ export type NotificationsNotificationBody = {
     expiresAt: string | null;
     kind: string;
     lastAt: string;
-    link: string;
     occurrences: number;
     organizationId: string | null;
     projectId: string | null;
@@ -4241,29 +4245,6 @@ export type ValidationError = {
 export type ValidationIssue = {
     message: string;
     path: Array<string | number>;
-};
-
-export type VersioncheckAdvisoryBody = {
-    fixedIn: string;
-    severity: 'low' | 'medium' | 'high' | 'critical';
-    url: string;
-};
-
-export type VersioncheckReleaseBody = {
-    notesUrl: string;
-    publishedAt: string;
-    version: string;
-};
-
-export type VersioncheckStatusBody = {
-    advisories: Array<VersioncheckAdvisoryBody>;
-    checkedAt: string | null;
-    currentVersion: string;
-    enabled: boolean;
-    latest: VersioncheckReleaseBody | null;
-    outdated: boolean | null;
-    supported: boolean | null;
-    upgradeUrl: string;
 };
 
 export type LlmconnectionsConnectionPatchBodyWritable = {
@@ -10120,28 +10101,6 @@ export type CreatePasswordResetLinkResponses = {
 };
 
 export type CreatePasswordResetLinkResponse = CreatePasswordResetLinkResponses[keyof CreatePasswordResetLinkResponses];
-
-export type GetVersionCheckData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/version-check';
-};
-
-export type GetVersionCheckErrors = {
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    429: RateLimitedError | UndefinedError;
-    503: UnavailableError | UndefinedError;
-};
-
-export type GetVersionCheckError = GetVersionCheckErrors[keyof GetVersionCheckErrors];
-
-export type GetVersionCheckResponses = {
-    200: VersioncheckStatusBody;
-};
-
-export type GetVersionCheckResponse = GetVersionCheckResponses[keyof GetVersionCheckResponses];
 
 export type GetCurrentCredentialData = {
     body?: never;
