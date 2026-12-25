@@ -21,23 +21,23 @@ var readProject = guard.Permissions{"project": {"read"}}
 // (the time the retrieving span was received), `from` inclusive and `to` exclusive.
 type CatalogFilter struct {
 	ProjectID   string                  `path:"projectId" minLength:"1"`
-	Environment api.Optional[string]    `query:"environment" minLength:"1"`
-	From        api.Optional[time.Time] `query:"from"`
-	To          api.Optional[time.Time] `query:"to"`
+	Environment api.Optional[string]    `query:"environment" minLength:"1" doc:"Only this environment of the project, by id."`
+	From        api.Optional[time.Time] `query:"from" doc:"Only retrievals received at or after this time."`
+	To          api.Optional[time.Time] `query:"to" doc:"Only retrievals received before this time."`
 	PageQuery
 }
 
 // CatalogDocumentsInput is the filter of a documents read and, optionally, the one document it asks for.
 type CatalogDocumentsInput struct {
 	CatalogFilter
-	Source api.Optional[string] `query:"source" minLength:"1" maxLength:"4096"`
+	Source api.Optional[string] `query:"source" minLength:"1" maxLength:"4096" doc:"Only the document with this source id."`
 }
 
 // CatalogChunksInput is the filter of a chunks read and the document it asks for.
 type CatalogChunksInput struct {
 	CatalogFilter
-	Source        api.Optional[string] `query:"source" minLength:"1" maxLength:"4096"`
-	UnknownSource api.Optional[bool]   `query:"unknownSource"`
+	Source        api.Optional[string] `query:"source" minLength:"1" maxLength:"4096" doc:"The document: a sourceId from listCatalogDocuments."`
+	UnknownSource api.Optional[bool]   `query:"unknownSource" doc:"True for the chunks with no source id, instead of source."`
 }
 
 type (

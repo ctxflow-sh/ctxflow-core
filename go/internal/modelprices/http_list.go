@@ -67,7 +67,7 @@ type (
 	priceListInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
 		Query     string `query:"q" doc:"Part of the model or of the provider, whatever its case."`
-		Limit     int    `query:"limit" minimum:"1" maximum:"500" default:"100"`
+		Limit     int    `query:"limit" minimum:"1" maximum:"500" default:"100" doc:"Prices to return."`
 	}
 	priceListOutput struct{ Body ModelPriceListBody }
 )

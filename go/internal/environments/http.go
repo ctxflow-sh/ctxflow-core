@@ -134,13 +134,12 @@ type SettingsBody struct {
 
 // SettingsPatchBody is the body of the settings route.
 type SettingsPatchBody struct {
-	LedgerRetentionDays *int `json:"ledgerRetentionDays" required:"true" nullable:"true" minimum:"1" maximum:"3650"`
+	LedgerRetentionDays *int `json:"ledgerRetentionDays" required:"true" nullable:"true" minimum:"1" maximum:"3650" doc:"Days the ledger is kept; null keeps it forever."`
 }
 
 // NameBody is the body of the create and rename routes.
 type NameBody struct {
-	// Name is trimmed: 1 to 40 characters.
-	Name string `json:"name"`
+	Name string `json:"name" doc:"Name of the environment, 1 to 40 characters after trimming."`
 }
 
 type projectPath struct {

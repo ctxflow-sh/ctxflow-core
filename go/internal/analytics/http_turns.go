@@ -14,14 +14,19 @@ const (
 	turnsTag         = "Turns"
 )
 
+// ConversationMatch is the filter of the conversations that the list and the issue counts share.
+type ConversationMatch struct {
+	Agent    string `query:"agent" minLength:"1" maxLength:"1024" doc:"Only this agent: an id from listEnvironmentAgents."`
+	User     string `query:"user" minLength:"1" maxLength:"256" doc:"Only this end user, by the user.id the application sent."`
+	DateMode string `query:"dateMode" enum:"started,active" default:"started" doc:"Which conversations the window takes: started, those first seen in it; active, those that overlap it."`
+	Document string `query:"document" minLength:"1" maxLength:"4096" doc:"The source_id of a document: conversations that retrieved a chunk of it."`
+}
+
 type conversationsInput struct {
 	EnvironmentPath
 	RangeQuery
-	Agent    string `query:"agent" minLength:"1" maxLength:"1024"`
-	User     string `query:"user" minLength:"1" maxLength:"256"`
-	DateMode string `query:"dateMode" enum:"started,active" default:"started" doc:"started (default): first_seen in [from, to). active: the conversation overlaps it."`
-	Document string `query:"document" minLength:"1" maxLength:"4096" doc:"The source_id of a document: conversations that retrieved a chunk of it."`
-	Kind     string `query:"kind" enum:"no_retrieval,tool_failed,retrieval_failed,stale_context"`
+	ConversationMatch
+	Kind string `query:"kind" enum:"no_retrieval,tool_failed,retrieval_failed,stale_context" doc:"Only conversations with an omission of this kind."`
 	scoring.Params
 	PageQuery
 }
@@ -29,10 +34,7 @@ type conversationsInput struct {
 type issueCountsInput struct {
 	EnvironmentPath
 	RangeQuery
-	Agent    string `query:"agent" minLength:"1" maxLength:"1024"`
-	User     string `query:"user" minLength:"1" maxLength:"256"`
-	DateMode string `query:"dateMode" enum:"started,active" default:"started"`
-	Document string `query:"document" minLength:"1" maxLength:"4096"`
+	ConversationMatch
 	scoring.Params
 }
 
@@ -42,7 +44,7 @@ type conversationsOutput struct{ Body ConversationPageBody }
 
 type conversationTurnsInput struct {
 	EnvironmentPath
-	ConversationRef string `path:"conversationRef" minLength:"1" maxLength:"128"`
+	ConversationRef string `path:"conversationRef" minLength:"1" maxLength:"128" doc:"The conversation: a ref from listConversations."`
 	scoring.Params
 	PageQuery
 }
@@ -52,7 +54,7 @@ type conversationTurnsOutput struct{ Body TurnPage }
 // TurnPath is the path of a turn of an environment.
 type TurnPath struct {
 	EnvironmentPath
-	TurnRef string `path:"turnRef" minLength:"1" maxLength:"128"`
+	TurnRef string `path:"turnRef" minLength:"1" maxLength:"128" doc:"The turn: a ref from listConversationTurns."`
 }
 
 type turnTextInput struct {
@@ -62,7 +64,7 @@ type turnTextInput struct {
 
 type turnNeighboursInput struct {
 	TurnPath
-	Radius int `query:"radius" minimum:"1" maximum:"20" default:"10"`
+	Radius int `query:"radius" minimum:"1" maximum:"20" default:"10" doc:"Turns to return on each side."`
 }
 
 type turnNeighboursOutput struct{ Body []TurnSummary }

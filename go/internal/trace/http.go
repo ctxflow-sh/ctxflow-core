@@ -22,28 +22,28 @@ type Reader interface {
 
 // PageParams are the query parameters the spans and traces lists share.
 type PageParams struct {
-	From    string `query:"from" format:"date-time"`
-	To      string `query:"to" format:"date-time"`
-	Q       string `query:"q" maxLength:"200"`
-	Service string `query:"service" maxLength:"200"`
-	Status  string `query:"status" enum:"unset,ok,error"`
-	TraceID string `query:"traceId" pattern:"^[0-9a-f]{32}$"`
-	Cursor  string `query:"cursor" minLength:"1" maxLength:"2000"`
-	Limit   int32  `query:"limit" default:"25" minimum:"1" maximum:"100"`
+	From    string `query:"from" format:"date-time" doc:"Only what was received at or after this time; by default 24 hours ago."`
+	To      string `query:"to" format:"date-time" doc:"Only what was received before this time, at most 366 days after from; by default now."`
+	Q       string `query:"q" maxLength:"200" doc:"Text to find in a span name, trace id or span id, ignoring case."`
+	Service string `query:"service" maxLength:"200" doc:"Only spans of the service with exactly this name."`
+	Status  string `query:"status" enum:"unset,ok,error" doc:"Only spans with this status."`
+	TraceID string `query:"traceId" pattern:"^[0-9a-f]{32}$" doc:"Only this trace, by trace id."`
+	Cursor  string `query:"cursor" minLength:"1" maxLength:"2000" doc:"The nextCursor of the previous page, with the same filters and sort."`
+	Limit   int32  `query:"limit" default:"25" minimum:"1" maximum:"100" doc:"Items per page."`
 }
 
 type spansInput struct {
 	EnvironmentID string `path:"environmentId" minLength:"1"`
 	PageParams
-	Sort   string `query:"sort" enum:"newest,oldest,duration_desc,duration_asc,name_asc,name_desc,service_asc,service_desc,status_asc,status_desc" default:"newest"`
-	SpanID string `query:"spanId" pattern:"^[0-9a-f]{16}$"`
+	Sort   string `query:"sort" enum:"newest,oldest,duration_desc,duration_asc,name_asc,name_desc,service_asc,service_desc,status_asc,status_desc" default:"newest" doc:"Order of the list."`
+	SpanID string `query:"spanId" pattern:"^[0-9a-f]{16}$" doc:"Only this span, by span id."`
 }
 
 type tracesInput struct {
 	EnvironmentID string `path:"environmentId" minLength:"1"`
 	PageParams
 	scoring.Params
-	Sort string `query:"sort" enum:"newest,oldest,duration_desc,duration_asc,name_asc,name_desc,service_asc,service_desc,spans_asc,spans_desc,errors_asc,errors_desc" default:"newest"`
+	Sort string `query:"sort" enum:"newest,oldest,duration_desc,duration_asc,name_asc,name_desc,service_asc,service_desc,spans_asc,spans_desc,errors_asc,errors_desc" default:"newest" doc:"Order of the list."`
 }
 
 // query is the Query of the parameters of the traces list.
@@ -56,8 +56,8 @@ func (in *tracesInput) query() (Query, error) {
 
 type traceInput struct {
 	EnvironmentID string `path:"environmentId" minLength:"1"`
-	TraceRef      string `path:"traceRef" pattern:"^[A-Za-z0-9_-]{22}$"`
-	Span          string `query:"span" pattern:"^[A-Za-z0-9_-]{22}$"`
+	TraceRef      string `path:"traceRef" pattern:"^[A-Za-z0-9_-]{22}$" doc:"The trace: a traceRef from listTraces."`
+	Span          string `query:"span" pattern:"^[A-Za-z0-9_-]{22}$" doc:"A spanRef that must be among the spans returned."`
 }
 
 type (

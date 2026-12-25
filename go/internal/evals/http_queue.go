@@ -112,21 +112,17 @@ func (f ConversationFilterBody) filter() *ConversationFilter {
 
 // NewQueueBody is the body of the create route.
 type NewQueueBody struct {
-	// Name is trimmed: 1 to 80 characters.
-	Name string `json:"name"`
-	// FieldIDs are the score fields the queue asks for, in order: active fields that people are offered.
-	FieldIDs []string `json:"fieldIds" minItems:"1" maxItems:"50" uniqueItems:"true"`
+	Name     string   `json:"name" doc:"Name of the queue, 1 to 80 characters after trimming."`
+	FieldIDs []string `json:"fieldIds" minItems:"1" maxItems:"50" uniqueItems:"true" doc:"Ids of the score fields the queue asks for, in order: active fields that people are offered (listScoreConfigs)."`
 }
 
 // TurnSelectionBody is the turns to add: exactly one of the three.
 type TurnSelectionBody struct {
-	TraceIDs      []string                `json:"traceIds,omitempty" minItems:"1" maxItems:"500"`
-	Traces        *TraceFilterBody        `json:"traces,omitempty"`
-	Conversations *ConversationFilterBody `json:"conversations,omitempty"`
-	// ConversationRef adds every turn of one conversation.
-	ConversationRef string `json:"conversationRef,omitempty" maxLength:"200"`
-	// Cursor is the nextCursor of the previous request with the same selection; not with traceIds.
-	Cursor string `json:"cursor,omitempty" maxLength:"2048"`
+	TraceIDs        []string                `json:"traceIds,omitempty" minItems:"1" maxItems:"500" doc:"Trace ids of the turns to add; give exactly one of traceIds, traces, conversations or conversationRef."`
+	Traces          *TraceFilterBody        `json:"traces,omitempty" doc:"Add the turns that these filters of the traces list match."`
+	Conversations   *ConversationFilterBody `json:"conversations,omitempty" doc:"Add the turns that these filters of the conversations list match."`
+	ConversationRef string                  `json:"conversationRef,omitempty" maxLength:"200" doc:"Add every turn of this conversation: a ref from listConversations."`
+	Cursor          string                  `json:"cursor,omitempty" maxLength:"2048" doc:"The nextCursor of the previous request with the same selection; not with traceIds."`
 }
 
 func (b TurnSelectionBody) selection() Selection {
@@ -167,12 +163,12 @@ type (
 	// QueuePath is the queue a route acts on.
 	QueuePath struct {
 		EnvironmentPath
-		QueueID string `path:"queueId" minLength:"1"`
+		QueueID string `path:"queueId" minLength:"1" doc:"The queue: an id from listAnnotationQueues."`
 	}
 	renameQueueInput struct {
 		QueuePath
 		Body struct {
-			Name string `json:"name"`
+			Name string `json:"name" doc:"New name of the queue, 1 to 80 characters after trimming."`
 		}
 	}
 	addTurnsInput struct {
@@ -181,19 +177,19 @@ type (
 	}
 	itemsInput struct {
 		QueuePath
-		Status string `query:"status" enum:"pending,done,skipped"`
-		Cursor string `query:"cursor" minLength:"1" maxLength:"512"`
-		Limit  int    `query:"limit" default:"50" minimum:"1" maximum:"100"`
+		Status string `query:"status" enum:"pending,done,skipped" doc:"Only items with this status."`
+		Cursor string `query:"cursor" minLength:"1" maxLength:"512" doc:"The nextCursor of the previous page."`
+		Limit  int    `query:"limit" default:"50" minimum:"1" maximum:"100" doc:"Items per page."`
 	}
 	// ItemPath is the item a route acts on.
 	ItemPath struct {
 		QueuePath
-		ItemID string `path:"itemId" minLength:"1"`
+		ItemID string `path:"itemId" minLength:"1" doc:"The queue item: an id from listAnnotationQueueItems."`
 	}
 	completeInput struct {
 		ItemPath
 		Body struct {
-			Scores []NewScore `json:"scores" minItems:"1" maxItems:"50"`
+			Scores []NewScore `json:"scores" minItems:"1" maxItems:"50" doc:"One score per field, only of fields the queue asks for."`
 		}
 	}
 	queuesOutput struct{ Body []QueueBody }

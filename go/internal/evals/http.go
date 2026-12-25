@@ -41,21 +41,18 @@ func toFieldBody(f ScoreConfig) FieldBody {
 
 // NewFieldBody is the body of the create route.
 type NewFieldBody struct {
-	// Name is trimmed: 1 to 80 characters.
-	Name      string `json:"name"`
-	ValueType string `json:"valueType" enum:"number,like,text"`
-	// AppliesTo is "answer" when not given.
-	AppliesTo   string `json:"appliesTo,omitempty" enum:"answer,conversation"`
-	Description string `json:"description,omitempty" maxLength:"500"`
-	// Annotatable is true when not given.
-	Annotatable *bool `json:"annotatable,omitempty"`
+	Name        string `json:"name" doc:"Name of the field, unique in the project (archived ones included), 1 to 80 characters after trimming."`
+	ValueType   string `json:"valueType" enum:"number,like,text" doc:"number (0 to 1, 1 is best), like (like or dislike) or text; it cannot be changed."`
+	AppliesTo   string `json:"appliesTo,omitempty" enum:"answer,conversation" doc:"What the field scores, an answer (the default) or a conversation; it cannot be changed."`
+	Description string `json:"description,omitempty" maxLength:"500" doc:"What the field means."`
+	Annotatable *bool  `json:"annotatable,omitempty" doc:"Whether people are offered the field when they score; true when omitted."`
 }
 
 // FieldPatchBody is the body of the update route: at least one field. The value type cannot be changed.
 type FieldPatchBody struct {
-	Description *string `json:"description,omitempty" maxLength:"500"`
-	Position    *int    `json:"position,omitempty" minimum:"0" maximum:"1000000"`
-	Annotatable *bool   `json:"annotatable,omitempty"`
+	Description *string `json:"description,omitempty" maxLength:"500" doc:"What the field means."`
+	Position    *int    `json:"position,omitempty" minimum:"0" maximum:"1000000" doc:"Place of the field in the list, lowest first."`
+	Annotatable *bool   `json:"annotatable,omitempty" doc:"Whether people are offered the field when they score."`
 }
 
 type (
@@ -69,11 +66,11 @@ type (
 	}
 	fieldPath struct {
 		ProjectID string `path:"projectId" minLength:"1"`
-		ConfigID  string `path:"configId" minLength:"1"`
+		ConfigID  string `path:"configId" minLength:"1" doc:"The score field: an id from listScoreConfigs."`
 	}
 	updateInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
-		ConfigID  string `path:"configId" minLength:"1"`
+		ConfigID  string `path:"configId" minLength:"1" doc:"The score field: an id from listScoreConfigs."`
 		Body      FieldPatchBody
 	}
 	listOutput  struct{ Body []FieldBody }

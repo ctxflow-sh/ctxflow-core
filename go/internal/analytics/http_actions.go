@@ -10,24 +10,24 @@ import (
 type toolTargetsInput struct {
 	EnvironmentPath
 	RangeQuery
-	Agent    string `query:"agent" minLength:"1" maxLength:"1024"`
+	Agent    string `query:"agent" minLength:"1" maxLength:"1024" doc:"Only this agent: an id from listEnvironmentAgents."`
 	ToolName string `query:"toolName" required:"true" minLength:"1" maxLength:"4096" doc:"The tool name as stored (unknown for the unnamed tool)."`
-	Offset   int    `query:"offset" minimum:"0" maximum:"1000000" default:"0"`
-	Limit    int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
+	Offset   int    `query:"offset" minimum:"0" maximum:"1000000" default:"0" doc:"Destinations to skip: the nextOffset of the previous page."`
+	Limit    int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Destinations per page."`
 }
 
 type actionUsersInput struct {
 	EnvironmentPath
 	RangeQuery
-	Agent string `query:"agent" minLength:"1" maxLength:"1024"`
+	Agent string `query:"agent" minLength:"1" maxLength:"1024" doc:"Only this agent: an id from listEnvironmentAgents."`
 	PageQuery
 }
 
 type actionCallsInput struct {
 	EnvironmentPath
 	RangeQuery
-	Agent        string `query:"agent" minLength:"1" maxLength:"1024"`
-	User         string `query:"user" minLength:"1" maxLength:"256"`
+	Agent        string `query:"agent" minLength:"1" maxLength:"1024" doc:"Only this agent: an id from listEnvironmentAgents."`
+	User         string `query:"user" minLength:"1" maxLength:"256" doc:"Only calls of this end user, by user.id."`
 	Unattributed bool   `query:"unattributed" doc:"Keep only the calls with no user. Accepts true/false, on/off."`
 	PageQuery
 }

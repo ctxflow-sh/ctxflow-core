@@ -18,24 +18,24 @@ const (
 // they were sent.
 type omissionSummaryInput struct {
 	EnvironmentPath
-	From  string `query:"from" format:"date-time"`
-	To    string `query:"to" format:"date-time"`
-	Agent string `query:"agent" minLength:"1" maxLength:"1024"`
+	From  string `query:"from" format:"date-time" doc:"Start of the time window, inclusive; by default 24 hours before to."`
+	To    string `query:"to" format:"date-time" doc:"End of the time window, exclusive; by default now."`
+	Agent string `query:"agent" minLength:"1" maxLength:"1024" doc:"Only this agent: an id from listEnvironmentAgents."`
 }
 
 type omissionsInput struct {
 	EnvironmentPath
 	RangeQuery
-	Agent string `query:"agent" minLength:"1" maxLength:"1024"`
-	Kind  string `query:"kind" enum:"no_retrieval,tool_failed,retrieval_failed,stale_context"`
+	Agent string `query:"agent" minLength:"1" maxLength:"1024" doc:"Only this agent: an id from listEnvironmentAgents."`
+	Kind  string `query:"kind" enum:"no_retrieval,tool_failed,retrieval_failed,stale_context" doc:"Only omissions of this kind."`
 	PageQuery
 }
 
 type toolStatsInput struct {
 	EnvironmentPath
 	RangeQuery
-	Agent  string `query:"agent" minLength:"1" maxLength:"1024"`
-	Offset int    `query:"offset" minimum:"0" maximum:"1000000" default:"0"`
+	Agent  string `query:"agent" minLength:"1" maxLength:"1024" doc:"Only this agent: an id from listEnvironmentAgents."`
+	Offset int    `query:"offset" minimum:"0" maximum:"1000000" default:"0" doc:"Tools to skip: the nextOffset of the previous page."`
 }
 
 type (

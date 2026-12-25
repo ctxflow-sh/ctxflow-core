@@ -11,10 +11,10 @@ import (
 
 type chatInput struct {
 	EnvironmentPath
-	ConversationRef string `query:"conversationRef" minLength:"1" maxLength:"128"`
+	ConversationRef string `query:"conversationRef" minLength:"1" maxLength:"128" doc:"The conversation: a ref from listConversations."`
 	TurnRef         string `query:"turnRef" minLength:"1" maxLength:"128" doc:"Opens the chat of the turn at that turn."`
 	TraceID         string `query:"traceId" pattern:"^[0-9a-f]{32}$" doc:"Opens the chat of the first turn of the trace at that turn."`
-	Limit           int    `query:"limit" minimum:"1" maximum:"50" default:"20"`
+	Limit           int    `query:"limit" minimum:"1" maximum:"50" default:"20" doc:"Turns per page."`
 	Cursor          string `query:"cursor" minLength:"1" maxLength:"232" doc:"A prevCursor or nextCursor of the same chat."`
 	OwnScores       bool   `query:"ownScores" doc:"Send only the scores the person who asks gave: none for a service key. Accepts true or false."`
 }
@@ -43,10 +43,10 @@ type chatOutput struct{ Body ChatBody }
 
 type conversationScoresInput struct {
 	EnvironmentPath
-	ConversationRef string `query:"conversationRef" minLength:"1" maxLength:"128"`
+	ConversationRef string `query:"conversationRef" minLength:"1" maxLength:"128" doc:"The conversation: a ref from listConversations."`
 	TurnRef         string `query:"turnRef" minLength:"1" maxLength:"128" doc:"A turn: its conversation, or the turn alone when it has none."`
 	ScoredOnly      bool   `query:"scoredOnly" doc:"List only the answers with a score. Accepts true or false."`
-	Limit           int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
+	Limit           int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Answers per page."`
 	Cursor          string `query:"cursor" minLength:"1" maxLength:"232" doc:"The nextCursor of the previous page."`
 }
 

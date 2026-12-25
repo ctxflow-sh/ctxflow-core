@@ -76,24 +76,20 @@ func toEvaluatorBody(v EvaluatorView) EvaluatorBody {
 
 // NewEvaluatorBody is the body of the create route.
 type NewEvaluatorBody struct {
-	// Name is trimmed: 1 to 80 characters, unique in the project.
-	Name string `json:"name"`
-	// FieldID is an active number or like field.
-	FieldID      string `json:"fieldId" minLength:"1"`
-	Instructions string `json:"instructions" maxLength:"32768"`
+	Name         string `json:"name" doc:"Name of the evaluator, unique in the project, 1 to 80 characters after trimming."`
+	FieldID      string `json:"fieldId" minLength:"1" doc:"The number or like score field it fills: an id from listScoreConfigs."`
+	Instructions string `json:"instructions" maxLength:"32768" doc:"The prompt of the judge; it needs {{answer}}."`
 }
 
 // PromptBody is the body of the edit route.
 type PromptBody struct {
-	// Instructions is the new prompt; empty goes back to the ctxflow prompt.
-	Instructions string `json:"instructions" maxLength:"32768"`
+	Instructions string `json:"instructions" maxLength:"32768" doc:"The new prompt, with {{answer}}; empty goes back to the built-in one of a built-in evaluator."`
 }
 
 // DefaultModelBody is the body of the default-model route; two empty texts remove the default.
 type DefaultModelBody struct {
-	// ConnectionID is a model connection of the project.
-	ConnectionID string `json:"connectionId"`
-	Model        string `json:"model" maxLength:"200"`
+	ConnectionID string `json:"connectionId" doc:"A connection from listLlmConnections; empty, with an empty model, removes the default."`
+	Model        string `json:"model" maxLength:"200" doc:"A model that the connection offers (listLlmConnectionModels)."`
 }
 
 // RunFilterBody is which turns a run judges.
@@ -118,8 +114,8 @@ func (b RunFilterBody) filter() RunFilter {
 
 // EstimateRequestBody asks what a run would do.
 type EstimateRequestBody struct {
-	EvaluatorID string        `json:"evaluatorId" minLength:"1"`
-	Filter      RunFilterBody `json:"filter"`
+	EvaluatorID string        `json:"evaluatorId" minLength:"1" doc:"The evaluator: an id from listEvaluators."`
+	Filter      RunFilterBody `json:"filter" doc:"Which turns the run would judge."`
 }
 
 // ReasonCountBody is the turns skipped or failed for one reason.
@@ -151,11 +147,9 @@ type EstimateBody struct {
 
 // PreviewRequestBody asks for the prompt of one turn.
 type PreviewRequestBody struct {
-	EvaluatorID string `json:"evaluatorId" minLength:"1"`
-	// TurnRef is "traceId-spanId", as the turn pages name a turn.
-	TurnRef string `json:"turnRef" minLength:"1" maxLength:"128"`
-	// Instructions previews a text that is not saved; empty previews the ctxflow prompt of a built-in evaluator.
-	Instructions *string `json:"instructions,omitempty" maxLength:"32768"`
+	EvaluatorID  string  `json:"evaluatorId" minLength:"1" doc:"The evaluator: an id from listEvaluators."`
+	TurnRef      string  `json:"turnRef" minLength:"1" maxLength:"128" doc:"The turn: a ref from listConversationTurns."`
+	Instructions *string `json:"instructions,omitempty" maxLength:"32768" doc:"A prompt to try without saving it; omit for the one in use, empty for the built-in one."`
 }
 
 // PreviewBody is the prompt of a turn as a model would get it.
@@ -170,16 +164,12 @@ type PreviewBody struct {
 
 // NewRunBody launches a run.
 type NewRunBody struct {
-	EvaluatorID  string        `json:"evaluatorId" minLength:"1"`
-	ConnectionID string        `json:"connectionId" minLength:"1"`
-	Model        string        `json:"model" minLength:"1" maxLength:"200"`
-	Filter       RunFilterBody `json:"filter"`
-	// ExpectedEvaluatorVersion is the prompt version the caller saw, null for the built-in prompt. Another one in use
-	// answers 409 and creates no run. Absent: not checked.
-	ExpectedEvaluatorVersion api.Maybe[int] `json:"expectedEvaluatorVersion,omitempty"`
-	// ExpectedBaseURL is the `baseUrl` of the connection as the caller saw it. Another one answers 409 and creates no run.
-	// Absent: not checked.
-	ExpectedBaseURL *string `json:"expectedBaseUrl,omitempty" maxLength:"2048"`
+	EvaluatorID              string         `json:"evaluatorId" minLength:"1" doc:"The evaluator: an id from listEvaluators."`
+	ConnectionID             string         `json:"connectionId" minLength:"1" doc:"The connection to call: an id from listLlmConnections."`
+	Model                    string         `json:"model" minLength:"1" maxLength:"200" doc:"The model that judges (listLlmConnectionModels)."`
+	Filter                   RunFilterBody  `json:"filter" doc:"Which turns the run judges."`
+	ExpectedEvaluatorVersion api.Maybe[int] `json:"expectedEvaluatorVersion,omitempty" doc:"The prompt version you saw, null for the built-in one: another one in use is a 409; omit to skip the check."`
+	ExpectedBaseURL          *string        `json:"expectedBaseUrl,omitempty" maxLength:"2048" doc:"The baseUrl of the connection you saw: another one is a 409; omit to skip the check."`
 }
 
 func (b NewRunBody) expected() Expected {
@@ -277,7 +267,7 @@ type (
 	}
 	evaluatorPath struct {
 		ProjectID   string `path:"projectId" minLength:"1"`
-		EvaluatorID string `path:"evaluatorId" minLength:"1"`
+		EvaluatorID string `path:"evaluatorId" minLength:"1" doc:"The evaluator: an id from listEvaluators."`
 	}
 	createEvaluatorInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
@@ -285,12 +275,12 @@ type (
 	}
 	editEvaluatorInput struct {
 		ProjectID   string `path:"projectId" minLength:"1"`
-		EvaluatorID string `path:"evaluatorId" minLength:"1"`
+		EvaluatorID string `path:"evaluatorId" minLength:"1" doc:"The evaluator: an id from listEvaluators."`
 		Body        PromptBody
 	}
 	defaultModelInput struct {
 		ProjectID   string `path:"projectId" minLength:"1"`
-		EvaluatorID string `path:"evaluatorId" minLength:"1"`
+		EvaluatorID string `path:"evaluatorId" minLength:"1" doc:"The evaluator: an id from listEvaluators."`
 		Body        DefaultModelBody
 	}
 	evaluatorsOutput struct{ Body []EvaluatorBody }
@@ -310,19 +300,19 @@ type (
 	}
 	listRunsInput struct {
 		EnvironmentPath
-		Cursor string `query:"cursor" minLength:"1" maxLength:"512"`
-		Limit  int    `query:"limit" default:"20" minimum:"1" maximum:"100"`
+		Cursor string `query:"cursor" minLength:"1" maxLength:"512" doc:"The nextCursor of the previous page."`
+		Limit  int    `query:"limit" default:"20" minimum:"1" maximum:"100" doc:"Runs per page."`
 	}
 	runPath struct {
 		EnvironmentPath
-		RunID string `path:"runId" minLength:"1"`
+		RunID string `path:"runId" minLength:"1" doc:"The run: an id from listEvaluatorRuns."`
 	}
 	listItemsInput struct {
 		EnvironmentPath
-		RunID  string `path:"runId" minLength:"1"`
-		Status string `query:"status" enum:"pending,scored,skipped,failed"`
-		Cursor string `query:"cursor" minLength:"1" maxLength:"256"`
-		Limit  int    `query:"limit" default:"50" minimum:"1" maximum:"100"`
+		RunID  string `path:"runId" minLength:"1" doc:"The run: an id from listEvaluatorRuns."`
+		Status string `query:"status" enum:"pending,scored,skipped,failed" doc:"Only turns with this status."`
+		Cursor string `query:"cursor" minLength:"1" maxLength:"256" doc:"The nextCursor of the previous page."`
+		Limit  int    `query:"limit" default:"50" minimum:"1" maximum:"100" doc:"Turns per page."`
 	}
 	estimateOutput struct{ Body EstimateBody }
 	previewOutput  struct{ Body PreviewBody }

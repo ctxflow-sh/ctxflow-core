@@ -46,14 +46,13 @@ type SettingsBody struct {
 
 // NameBody is the body of the create and rename routes.
 type NameBody struct {
-	// Name is trimmed: 1 to 80 characters.
-	Name string `json:"name"`
+	Name string `json:"name" doc:"Name of the project, 1 to 80 characters after trimming."`
 }
 
 // SettingsPatchBody is the body of the settings route: at least one field.
 type SettingsPatchBody struct {
-	StoreText         *bool `json:"storeText,omitempty"`
-	TextRetentionDays *int  `json:"textRetentionDays,omitempty" minimum:"1" maximum:"3650"`
+	StoreText         *bool `json:"storeText,omitempty" doc:"Whether the project keeps the text of prompts, answers and other content."`
+	TextRetentionDays *int  `json:"textRetentionDays,omitempty" minimum:"1" maximum:"3650" doc:"Days the text is kept, from its arrival."`
 }
 
 type projectPath struct {
