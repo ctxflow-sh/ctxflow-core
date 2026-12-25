@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/versioncheck"
 )
@@ -39,7 +38,7 @@ func versionNotification(s versioncheck.Status) (Notification, bool) {
 	if s.Latest != nil {
 		since = s.Latest.PublishedAt
 	}
-	n := condition(kind, versionKey(kind, s), Scope{}, since.In(time.UTC))
+	n := condition(kind, versionKey(kind, s), Scope{}, since)
 	n.Title, n.Body, n.Actions = title, body, actions
 	return n, true
 }

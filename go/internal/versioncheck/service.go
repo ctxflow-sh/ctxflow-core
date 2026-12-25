@@ -98,7 +98,12 @@ func (s *Service) ask(ctx context.Context, turn ClaimTurnRow) error {
 // logFailure writes the one line of a check that gave no usable answer.
 func (s *Service) logFailure(reason string, next time.Time) {
 	s.log.Info("version check failed: the last valid answer, if any, is kept and the next check waits until nextCheckAt",
-		"hub", hubName(s.cfg.Hub), "reason", strings.ReplaceAll(reason, "\n", "; "), "nextCheckAt", wire.ISO(next))
+		"hub", hubName(s.cfg.Hub), "reason", oneLine(reason), "nextCheckAt", wire.ISO(next))
+}
+
+// oneLine keeps a reason made of several errors on one line of the log.
+func oneLine(reason string) string {
+	return strings.ReplaceAll(reason, "\n", "; ")
 }
 
 // claimDueTurn takes the turn in its own transaction. With a request due it returns the id to send; in both cases the row
@@ -154,7 +159,7 @@ type Status struct {
 	UpgradeURL string
 }
 
-// Status reads the database only.
+// Status reads the database only. A stored answer that does not pass the checks of a received one counts as no answer.
 func (s *Service) Status(ctx context.Context) (Status, error) {
 	out := Status{CurrentVersion: s.cfg.Version, UpgradeURL: upgradeURL("")}
 	if !s.cfg.Enabled() {
@@ -168,9 +173,11 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	if err != nil || stored.CheckedVersion == nil || *stored.CheckedVersion != s.cfg.Version {
 		return out, err
 	}
-	var a answer
-	if err := json.Unmarshal(stored.Answer, &a); err != nil {
-		return Status{}, fmt.Errorf("decode the stored version check answer: %w", err)
+	a, err := parseAnswer(stored.Answer)
+	if err != nil {
+		s.log.Warn("version check: the stored answer cannot be used, so there is no notice until the next valid one",
+			"reason", oneLine(err.Error()))
+		return out, nil
 	}
 	out.CheckedAt, out.Advisories = stored.CheckedAt, a.Advisories
 	out.Outdated = a.Outdated != nil && *a.Outdated

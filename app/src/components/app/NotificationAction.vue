@@ -33,7 +33,7 @@ const inApp = computed(() => props.action.href.startsWith("/"));
       target="_blank"
       rel="noopener noreferrer"
       :data-testid="testid"
-      >{{ action.label }}</a
+      >{{ action.label }}<span class="sr-only">(opens in a new tab)</span></a
     >
   </Button>
 </template>
