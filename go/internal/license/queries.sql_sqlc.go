@@ -7,6 +7,8 @@ package license
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const acquireLease = `-- name: AcquireLease :one
@@ -25,21 +27,27 @@ func (q *Queries) AcquireLease(ctx context.Context, owner string) (string, error
 }
 
 const getInstance = `-- name: GetInstance :one
-SELECT singleton, id, max_seen_now, lock_until, lock_owner, created_at, last_attempt_at, clock_skew_seconds FROM licensing.instance
+SELECT i.singleton, i.id, i.max_seen_now, i.lock_until, i.lock_owner, i.created_at, i.last_attempt_at, i.clock_skew_seconds, now()::timestamptz AS database_now FROM licensing.instance AS i
 `
 
-func (q *Queries) GetInstance(ctx context.Context) (LicensingInstance, error) {
+type GetInstanceRow struct {
+	LicensingInstance LicensingInstance
+	DatabaseNow       pgtype.Timestamptz
+}
+
+func (q *Queries) GetInstance(ctx context.Context) (GetInstanceRow, error) {
 	row := q.db.QueryRow(ctx, getInstance)
-	var i LicensingInstance
+	var i GetInstanceRow
 	err := row.Scan(
-		&i.Singleton,
-		&i.ID,
-		&i.MaxSeenNow,
-		&i.LockUntil,
-		&i.LockOwner,
-		&i.CreatedAt,
-		&i.LastAttemptAt,
-		&i.ClockSkewSeconds,
+		&i.LicensingInstance.Singleton,
+		&i.LicensingInstance.ID,
+		&i.LicensingInstance.MaxSeenNow,
+		&i.LicensingInstance.LockUntil,
+		&i.LicensingInstance.LockOwner,
+		&i.LicensingInstance.CreatedAt,
+		&i.LicensingInstance.LastAttemptAt,
+		&i.LicensingInstance.ClockSkewSeconds,
+		&i.DatabaseNow,
 	)
 	return i, err
 }
@@ -148,25 +156,31 @@ func (q *Queries) RaiseIat(ctx context.Context, arg RaiseIatParams) (int64, erro
 }
 
 const raiseMaxSeenNow = `-- name: RaiseMaxSeenNow :one
-UPDATE licensing.instance
+UPDATE licensing.instance AS i
 SET max_seen_now = greatest(max_seen_now, $1::bigint)
 WHERE singleton = true
-RETURNING singleton, id, max_seen_now, lock_until, lock_owner, created_at, last_attempt_at, clock_skew_seconds
+RETURNING i.singleton, i.id, i.max_seen_now, i.lock_until, i.lock_owner, i.created_at, i.last_attempt_at, i.clock_skew_seconds, now()::timestamptz AS database_now
 `
 
-// Raises the clock reading to now, never lowers it, and returns the row.
-func (q *Queries) RaiseMaxSeenNow(ctx context.Context, now int64) (LicensingInstance, error) {
+type RaiseMaxSeenNowRow struct {
+	LicensingInstance LicensingInstance
+	DatabaseNow       pgtype.Timestamptz
+}
+
+// Raises the clock reading to now, never lowers it, and returns the row with the time of the database.
+func (q *Queries) RaiseMaxSeenNow(ctx context.Context, now int64) (RaiseMaxSeenNowRow, error) {
 	row := q.db.QueryRow(ctx, raiseMaxSeenNow, now)
-	var i LicensingInstance
+	var i RaiseMaxSeenNowRow
 	err := row.Scan(
-		&i.Singleton,
-		&i.ID,
-		&i.MaxSeenNow,
-		&i.LockUntil,
-		&i.LockOwner,
-		&i.CreatedAt,
-		&i.LastAttemptAt,
-		&i.ClockSkewSeconds,
+		&i.LicensingInstance.Singleton,
+		&i.LicensingInstance.ID,
+		&i.LicensingInstance.MaxSeenNow,
+		&i.LicensingInstance.LockUntil,
+		&i.LicensingInstance.LockOwner,
+		&i.LicensingInstance.CreatedAt,
+		&i.LicensingInstance.LastAttemptAt,
+		&i.LicensingInstance.ClockSkewSeconds,
+		&i.DatabaseNow,
 	)
 	return i, err
 }

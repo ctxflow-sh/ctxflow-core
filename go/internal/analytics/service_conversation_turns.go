@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
@@ -54,7 +55,7 @@ func loadTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref strin
 
 // ListConversationTurns is the turns of a conversation in time order. The cursor is the ref of the last turn of the
 // previous page.
-func (s *Service) ListConversationTurns(ctx context.Context, c tenant.Context, environmentID, conversationRef string, f scoring.Filter, limit int, cursor string) (out TurnPage, err error) {
+func (s *Service) ListConversationTurns(ctx context.Context, c tenant.Context, environmentID, conversationRef string, f scoring.Filter, limit int, cursor string) (out TurnRows, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		notFound := apierr.New(apierr.NotFound, "Conversation not found")
 		key, ok, err := findConversationKey(ctx, tx, env, conversationRef)
@@ -79,7 +80,11 @@ func (s *Service) ListConversationTurns(ctx context.Context, c tenant.Context, e
 		if err != nil {
 			return err
 		}
-		out = turnPage(facts, kinds, match, start, limit)
+		book, err := s.book(ctx, tx, env)
+		if err != nil {
+			return err
+		}
+		out = turnPage(facts, kinds, book, match, start, limit)
 		return nil
 	})
 	return out, err
@@ -109,8 +114,8 @@ func pageStart(turns []TurnView, cursor string) (int, error) {
 }
 
 // turnPage is the page of up to limit turns that match, from start. Each keeps its place in the whole conversation.
-func turnPage(facts conversationFacts, kinds kindSet, match func(TurnView) bool, start, limit int) TurnPage {
-	out := TurnPage{Items: []TurnSummary{}}
+func turnPage(facts conversationFacts, kinds kindSet, book modelprices.Book, match func(TurnView) bool, start, limit int) TurnRows {
+	out := TurnRows{Items: []TurnRow{}}
 	for n := start; n < len(facts.Turns); n++ {
 		t := facts.Turns[n]
 		if !match(t) {
@@ -121,20 +126,20 @@ func turnPage(facts conversationFacts, kinds kindSet, match func(TurnView) bool,
 			break
 		}
 		seq := n + 1
-		out.Items = append(out.Items, turnSummaryOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref]))))
+		out.Items = append(out.Items, turnRowOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref])), book))
 	}
 	return out
 }
 
 // TurnNeighbours is up to radius turns before and after the turn, and the turn itself, in order, with their omissions by
 // kind; NOT_FOUND when the environment has no such turn.
-func (s *Service) TurnNeighbours(ctx context.Context, c tenant.Context, environmentID, turnRef string, radius int) (out []TurnSummary, err error) {
+func (s *Service) TurnNeighbours(ctx context.Context, c tenant.Context, environmentID, turnRef string, radius int) (out []TurnRow, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		open, err := requireTurn(ctx, tx, env, turnRef)
 		if err != nil {
 			return err
 		}
-		out = []TurnSummary{}
+		out = []TurnRow{}
 		if open.ConversationKey == nil {
 			return nil
 		}
@@ -142,14 +147,18 @@ func (s *Service) TurnNeighbours(ctx context.Context, c tenant.Context, environm
 		if err != nil {
 			return err
 		}
-		out = neighbourTurns(facts, kinds, open.Ref, radius)
+		book, err := s.book(ctx, tx, env)
+		if err != nil {
+			return err
+		}
+		out = neighbourTurns(facts, kinds, book, open.Ref, radius)
 		return nil
 	})
 	return out, err
 }
 
 // neighbourTurns is the turns within radius of the turn ref, and the turn itself, with their place in the conversation.
-func neighbourTurns(facts conversationFacts, kinds kindSet, ref string, radius int) []TurnSummary {
+func neighbourTurns(facts conversationFacts, kinds kindSet, book modelprices.Book, ref string, radius int) []TurnRow {
 	at := -1
 	for i, t := range facts.Turns {
 		if t.Ref == ref {
@@ -157,11 +166,11 @@ func neighbourTurns(facts conversationFacts, kinds kindSet, ref string, radius i
 			break
 		}
 	}
-	out := []TurnSummary{}
+	out := []TurnRow{}
 	for n, t := range facts.Turns {
 		if abs(n-at) <= radius {
 			seq := n + 1
-			out = append(out, turnSummaryOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref]))))
+			out = append(out, turnRowOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref])), book))
 		}
 	}
 	return out

@@ -554,8 +554,8 @@ func (s *Service) renewOnce(ctx context.Context, force bool) (lifecycle, error) 
 		if !ok {
 			return failed(NotActivated), nil
 		}
-		if !force && !RenewalDue(snap, s.now()) {
-			return lifecycle{status: s.statusOf(snap, s.verifiedPayload(snap))}, nil
+		if payload := s.verifiedPayload(snap); !force && !RenewalDue(snap, payload, s.now()) {
+			return lifecycle{status: s.statusOf(snap, payload)}, nil
 		}
 		call := s.client.renew(ctx, renewRequest{RenewalToken: token, callFields: s.callFields(instanceID)})
 		return s.store(ctx, call, owner)
@@ -616,8 +616,10 @@ func (s *Service) syncLicense(ctx context.Context) (lifecycle, error) {
 	if err != nil {
 		return lifecycle{}, err
 	}
-	if RetryGateClosed(snap, s.now()) {
-		return lifecycle{status: s.statusOf(snap, s.verifiedPayload(snap))}, nil
+	// Checked again on a fresh read: the request that started this sync may hold what another sync has since replaced.
+	payload := s.verifiedPayload(snap)
+	if RetryGateClosed(snap) || !SyncNeeded(snap, payload, s.cfg.keyConfigured(), s.now()) {
+		return lifecycle{status: s.statusOf(snap, payload)}, nil
 	}
 	out, err := s.syncOnce(ctx)
 	if err != nil {
@@ -652,14 +654,15 @@ func (s *Service) StartEnvActivation(ctx context.Context) {
 }
 
 // syncInBackground is the on-demand renewal. It is called when a request reads the license state from the database
-// (at most once per cache window): if the cert is due for renewal, or CTXFLOW_LICENSE_KEY is set and the instance
-// has no live cert, it starts syncLicense in the background. It never blocks or fails the request: errors are logged,
-// the one-hour retry gate (instance.last_attempt_at) and the lease keep concurrent requests and nodes from calling
-// the hub together, and a failure never deletes a valid cert.
+// (at most once per cache window), with the snapshot just read: a renewal starts 7 days after the last one, or when
+// the cert has ended; with CTXFLOW_LICENSE_KEY set, also when the instance has no live cert. It then starts
+// syncLicense in the background. It never blocks or fails the request: errors are logged, and a failure never deletes
+// a valid cert. After a failed call, or a grant of a cert that has already ended, the next call waits an hour; the
+// lease keeps concurrent requests and nodes from calling the hub together.
 func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *Payload) {
 	now := s.now()
 	s.mu.Lock()
-	if now.Before(s.syncAt.Add(syncStale)) || RetryGateClosed(snap, now) || !SyncNeeded(snap, payload, s.cfg.keyConfigured(), now) {
+	if now.Before(s.syncAt.Add(syncStale)) || RetryGateClosed(snap) || !SyncNeeded(snap, payload, s.cfg.keyConfigured(), now) {
 		s.mu.Unlock()
 		return
 	}

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
@@ -165,7 +166,12 @@ func (s *Service) readChatPage(ctx context.Context, tx db.TenantTx, env db.Envir
 		}
 	}
 	out.PrevCursor, out.NextCursor = chatCursors(refs, from, to)
-	if out.Turns, err = s.chatTurns(ctx, tx, scope, page, from, byPerson); err != nil {
+	book, err := s.book(ctx, tx, env)
+	if err != nil {
+		return Chat{}, err
+	}
+	out.Cost = costOfConversation(thread.turns, book)
+	if out.Turns, err = s.chatTurns(ctx, tx, scope, page, from, book, byPerson); err != nil {
 		return Chat{}, err
 	}
 	return out, nil
@@ -189,7 +195,9 @@ func (s textScope) readPage(ctx context.Context, tx db.TenantTx, views []TurnVie
 }
 
 // chatTurns reads the values of the page and draws its turns; from is the place of the first in the conversation.
-func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope, page chatPage, from int, byPerson *string) ([]ChatTurn, error) {
+func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope, page chatPage, from int, book modelprices.Book,
+	byPerson *string,
+) ([]ChatTurnRow, error) {
 	fetched := map[int64]bool{}
 	for _, f := range page.found {
 		rows, _ := turnBudget(f, page.sizes)
@@ -216,9 +224,9 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ChatTurn, len(page.wants))
+	out := make([]ChatTurnRow, len(page.wants))
 	for i, w := range page.wants {
-		out[i] = chatTurnOf(scope.env.EnvironmentID, w, page.found[i], items[i], titles, show)
+		out[i] = ChatTurnRow{ChatTurnFields: chatTurnOf(scope.env.EnvironmentID, w, page.found[i], items[i], titles, show), Cost: costOfTurn(w.view, book)}
 		out[i].Seq = from + i + 1
 		out[i].Scores, out[i].ScoresTruncated = scores[w.view.TraceID].Items, scores[w.view.TraceID].Truncated
 	}
@@ -241,9 +249,9 @@ func sourceIDsOf(turns [][]shownItem) []string {
 // chatTurnOf is one turn of the chat, without its place and its scores.
 func chatTurnOf(environmentID string, w turnWant, f turnFound, items []shownItem, titles map[string]string,
 	show shownTexts,
-) ChatTurn {
+) ChatTurnFields {
 	v := w.view
-	out := ChatTurn{
+	out := ChatTurnFields{
 		TurnRef: v.Ref, TraceID: v.TraceID, TraceRef: wire.StableRef(environmentID, v.TraceID),
 		StartedAt: isoPtr(v.Turn.StartedAt), EndedAt: isoPtr(v.Turn.EndedAt), Status: shownStatus(&v.Turn.Status, v.Turn.EndedAt),
 		Model: v.Turn.Model, Question: chatText(show.question(f.prompt), chatMessageRunes),

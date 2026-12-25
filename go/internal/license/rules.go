@@ -86,6 +86,9 @@ type InstanceRecord struct {
 	MaxSeenNow       int64
 	LastAttemptAt    *time.Time
 	ClockSkewSeconds *int32
+	// DatabaseNow is the time of the database when the row was read. The database writes LastAttemptAt and the
+	// renewal time of the cert, so their age is measured with it, never with the clock of the instance.
+	DatabaseNow time.Time
 }
 
 // clockWriteSeconds is how far behind now the stored clock reading may be before the hot path writes it again.
@@ -160,17 +163,30 @@ func abs(n int64) int64 {
 }
 
 // RetryGateClosed is true while the background sync should leave the hub alone after a failed call.
-func RetryGateClosed(snap Snapshot, now time.Time) bool {
+func RetryGateClosed(snap Snapshot) bool {
 	last := snap.Instance.LastAttemptAt
-	return last != nil && now.Before(last.Add(RenewRetrySeconds*time.Second))
+	return last != nil && snap.Instance.DatabaseNow.Before(last.Add(RenewRetrySeconds*time.Second))
 }
 
-// RenewalDue is true when last_renewed_at plus 7 days is not after now (local clock).
-func RenewalDue(snap Snapshot, now time.Time) bool {
+// renewedLately is true when the hub granted a cert less than RenewRetrySeconds ago. A cert that has ended all the
+// same (the subscription ended) is not asked for again before that.
+func renewedLately(snap Snapshot) bool {
+	return snap.License != nil && snap.License.LastRenewedAt != nil &&
+		snap.Instance.DatabaseNow.Before(snap.License.LastRenewedAt.Add(RenewRetrySeconds*time.Second))
+}
+
+// RenewalDue is true 7 days after the last renewal (database clock), or when the stored cert has ended and the hub did
+// not just grant it. The end (exp) is compared with the current clock of the instance, not with the highest time it
+// saw: after a clock that was once far ahead, that time would call every cert ended. False for a license the hub never
+// renewed (a pasted cert).
+func RenewalDue(snap Snapshot, payload *Payload, now time.Time) bool {
 	if snap.License == nil || snap.License.LastRenewedAt == nil {
 		return false
 	}
-	return !now.Before(snap.License.LastRenewedAt.Add(RenewIntervalSeconds * time.Second))
+	if payload != nil && payload.Exp <= now.Unix() && !renewedLately(snap) {
+		return true
+	}
+	return !snap.Instance.DatabaseNow.Before(snap.License.LastRenewedAt.Add(RenewIntervalSeconds * time.Second))
 }
 
 // hasToken is true when the stored license has a renewal token.
@@ -179,12 +195,12 @@ func hasToken(snap Snapshot) bool {
 }
 
 // SyncNeeded is true when the stored license needs a call to the hub: a renewal is due, or the
-// environment key has no live cert.
+// environment key has no live cert and the hub did not just answer it with one.
 func SyncNeeded(snap Snapshot, payload *Payload, keyFromEnv bool, now time.Time) bool {
-	if hasToken(snap) && RenewalDue(snap, now) {
+	if hasToken(snap) && RenewalDue(snap, payload, now) {
 		return true
 	}
-	if !keyFromEnv {
+	if !keyFromEnv || renewedLately(snap) {
 		return false
 	}
 	state := StatusOf(snap, payload, now.Unix(), keyFromEnv).State

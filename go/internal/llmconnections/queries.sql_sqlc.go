@@ -184,23 +184,6 @@ func (q *Queries) ListConnections(ctx context.Context, arg ListConnectionsParams
 	return items, nil
 }
 
-const liveProject = `-- name: LiveProject :one
-SELECT id FROM project WHERE tenant_id = $1 AND id = $2
-`
-
-type LiveProjectParams struct {
-	TenantID string
-	ID       string
-}
-
-// The id of a live project (the row policy hides a deleted one). tenant_id stays in the predicate next to the policy.
-func (q *Queries) LiveProject(ctx context.Context, arg LiveProjectParams) (string, error) {
-	row := q.db.QueryRow(ctx, liveProject, arg.TenantID, arg.ID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
-}
-
 const touchConnection = `-- name: TouchConnection :exec
 UPDATE llm_connection
 SET last_used_at = now()

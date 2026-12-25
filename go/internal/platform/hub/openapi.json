@@ -1,0 +1,277 @@
+{
+  "components": {
+    "schemas": {
+      "ErrorBody": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "ctxflow instance API",
+    "version": "1"
+  },
+  "openapi": "3.1.1",
+  "paths": {
+    "/v1/model-prices": {
+      "get": {
+        "operationId": "modelPrices",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "schema": {
+              "description": "The ETag of the list the client has, as it received it.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checked_at": {
+                      "description": "Epoch seconds of the last daily check with at least one valid source.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "prices": {
+                      "description": "The whole list, ordered by provider, model and valid_from (null first). provider, model and valid_from do not repeat.",
+                      "items": {
+                        "properties": {
+                          "cache_read_usd": {
+                            "anyOf": [
+                              {
+                                "description": "USD per million tokens, a decimal of at most 6 decimals.",
+                                "pattern": "^\\d+(\\.\\d{1,6})?$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null: no data."
+                          },
+                          "cache_write_usd": {
+                            "anyOf": [
+                              {
+                                "description": "USD per million tokens, a decimal of at most 6 decimals.",
+                                "pattern": "^\\d+(\\.\\d{1,6})?$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null: no data."
+                          },
+                          "input_usd": {
+                            "description": "USD per million tokens, a decimal of at most 6 decimals.",
+                            "pattern": "^\\d+(\\.\\d{1,6})?$",
+                            "type": "string"
+                          },
+                          "model": {
+                            "description": "Exact model name; an alias is another entry.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "model_owner": {
+                            "description": "True when the provider created the model. One provider per model name has it.",
+                            "type": "boolean"
+                          },
+                          "output_usd": {
+                            "description": "USD per million tokens, a decimal of at most 6 decimals.",
+                            "pattern": "^\\d+(\\.\\d{1,6})?$",
+                            "type": "string"
+                          },
+                          "provider": {
+                            "description": "gen_ai.provider.name value of OpenTelemetry when one exists. moonshotai and cerebras have none.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "tiers": {
+                            "description": "Long context prices, lowest first. The last tier whose above_input_tokens is below the input tokens of the call prices the whole call.",
+                            "items": {
+                              "properties": {
+                                "above_input_tokens": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "cache_read_usd": {
+                                  "anyOf": [
+                                    {
+                                      "description": "USD per million tokens, a decimal of at most 6 decimals.",
+                                      "pattern": "^\\d+(\\.\\d{1,6})?$",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "Null: no data."
+                                },
+                                "cache_write_usd": {
+                                  "anyOf": [
+                                    {
+                                      "description": "USD per million tokens, a decimal of at most 6 decimals.",
+                                      "pattern": "^\\d+(\\.\\d{1,6})?$",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "Null: no data."
+                                },
+                                "input_usd": {
+                                  "description": "USD per million tokens, a decimal of at most 6 decimals.",
+                                  "pattern": "^\\d+(\\.\\d{1,6})?$",
+                                  "type": "string"
+                                },
+                                "output_usd": {
+                                  "description": "USD per million tokens, a decimal of at most 6 decimals.",
+                                  "pattern": "^\\d+(\\.\\d{1,6})?$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "above_input_tokens",
+                                "input_usd",
+                                "output_usd",
+                                "cache_read_usd",
+                                "cache_write_usd"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "valid_from": {
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Epoch seconds from which the price holds, past or future; null: since ever."
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "model",
+                          "model_owner",
+                          "valid_from",
+                          "input_usd",
+                          "output_usd",
+                          "cache_read_usd",
+                          "cache_write_usd",
+                          "tiers"
+                        ],
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "checked_at",
+                    "prices"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "description": "Strong entity tag over the body. A proxy may make it weak (W/\"...\"): send back in If-None-Match what was received.",
+                  "type": "string"
+                }
+              },
+              "cache-control": {
+                "required": true,
+                "schema": {
+                  "description": "no-cache.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match matches: no body.",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "description": "Strong entity tag over the body. A proxy may make it weak (W/\"...\"): send back in If-None-Match what was received.",
+                  "type": "string"
+                }
+              },
+              "cache-control": {
+                "required": true,
+                "schema": {
+                  "description": "no-cache.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many calls. The Retry-After header gives the seconds to wait.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "description": "Seconds to wait.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "price_list_not_ready: no list is published yet."
+          }
+        },
+        "summary": "The list prices of the models"
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "https://hub.ctxflow.sh"
+    }
+  ]
+}

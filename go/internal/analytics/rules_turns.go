@@ -29,23 +29,27 @@ const (
 // DetailSpan is a latest span version with the columns the turn readers use: the labelling ones and what a page shows.
 type DetailSpan struct {
 	trace.LabelSpan
-	ID                int64
-	Seq               int64
-	ReceivedAt        time.Time
-	Name              string
-	ServiceName       *string
-	ConversationTitle *string
-	ToolName          *string
-	PipelineName      *string
-	StepKind          *string
-	StepAttempt       *int32
-	StepStatus        *string
-	ToolSide          *string
-	ToolRemote        *bool
-	ToolStatus        *string
-	ToolServer        *string
-	ToolDeclaredOp    *string
-	PairID            *string
+	// What the cost of a call needs besides the columns of the labelling.
+	LlmProvider         *string
+	LlmTokensCacheRead  *int64
+	LlmTokensCacheWrite *int64
+	ID                  int64
+	Seq                 int64
+	ReceivedAt          time.Time
+	Name                string
+	ServiceName         *string
+	ConversationTitle   *string
+	ToolName            *string
+	PipelineName        *string
+	StepKind            *string
+	StepAttempt         *int32
+	StepStatus          *string
+	ToolSide            *string
+	ToolRemote          *bool
+	ToolStatus          *string
+	ToolServer          *string
+	ToolDeclaredOp      *string
+	PairID              *string
 	// The operation columns (HTTP, database and MCP calls) and the record write marker.
 	AppProtocol        *string
 	AppSide            *string

@@ -180,6 +180,8 @@ func (u *upgrade) serverEnv() map[string]string {
 		"CTXFLOW_MAIL_TRANSPORT":         "log",
 		"CTXFLOW_AUTH_METHODS":           "magic-link",
 		"CTXFLOW_SIGNUP":                 "open",
+		// A test server calls no real hub.
+		"CTXFLOW_PRICE_LIST_REFRESH_DAYS": "0",
 	}
 }
 

@@ -21,6 +21,7 @@ export const DOCS = {
   ragTurn: docsUrl("/instrument/retrieval/#a-complete-rag-turn"),
   sourceIdentity: docsUrl("/instrument/retrieval/#source-identity"),
   ingestion: docsUrl("/instrument/ingestion/"),
+  tokens: docsUrl("/instrument/agent-turns/#model-calls-tokens-and-model"),
   collectorDeploy: docsUrl("/collector/deploy/"),
 } as const;
 

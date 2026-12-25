@@ -49,8 +49,9 @@ func loadDetailTraces(ctx context.Context, tx db.TenantTx, env db.Environment, t
 
 func detailSpanOf(r DetailSpansRow) DetailSpan {
 	return DetailSpan{
-		LabelSpan: labelSpanOf(r),
-		ID:        r.ID, Seq: r.Seq, ReceivedAt: r.ReceivedAt, Name: r.Name, ServiceName: r.ServiceName,
+		LabelSpan:   labelSpanOf(r),
+		LlmProvider: r.LlmProvider, LlmTokensCacheRead: r.LlmTokensCacheRead, LlmTokensCacheWrite: r.LlmTokensCacheWrite,
+		ID: r.ID, Seq: r.Seq, ReceivedAt: r.ReceivedAt, Name: r.Name, ServiceName: r.ServiceName,
 		ConversationTitle: r.ConversationTitle, ToolName: r.ToolName, PipelineName: r.PipelineName, StepKind: r.StepKind,
 		StepAttempt: r.StepAttempt, StepStatus: r.StepStatus, ToolSide: r.ToolSide, ToolRemote: r.ToolRemote,
 		ToolStatus: r.ToolStatus, ToolServer: r.ToolServer, ToolDeclaredOp: r.ToolDeclaredOp, PairID: r.PairID,

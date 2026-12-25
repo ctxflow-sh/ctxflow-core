@@ -186,6 +186,8 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listLlmConnections", "/projects/{projectId}/llm-connections", false, map[string]string{"projectId": ids.ProjectID}),
 		noViewer(get("listLlmConnectionModels", "/projects/{projectId}/llm-connections/{connectionId}/models", false,
 			map[string]string{"projectId": ids.ProjectID, "connectionId": ids.ConnectionID})),
+		get("listModelPrices", "/projects/{projectId}/model-prices", false, map[string]string{"projectId": ids.ProjectID}),
+		get("listModelPriceList", "/projects/{projectId}/model-price-list", false, map[string]string{"projectId": ids.ProjectID}),
 		get("listEvaluators", "/projects/{projectId}/evaluators", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listEvaluatorVersions", "/projects/{projectId}/evaluators/{evaluatorId}/versions", true,
 			map[string]string{"projectId": ids.ProjectID, "evaluatorId": ids.EvaluatorID}),
