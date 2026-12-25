@@ -1,6 +1,6 @@
-// Package versioncheck asks the license server, at most once a day, whether the running version is outdated,
+// Package versioncheck asks the ctxflow hub, at most once a day, whether the running version is outdated,
 // unsupported or affected by a security advisory, and keeps the answer for the instance administrators. It sends the
-// version of the build and a random id of the instance, nothing else. The license server decides: this package never
+// version of the build and a random id of the instance, nothing else. The hub decides: this package never
 // compares versions.
 package versioncheck
 
@@ -33,7 +33,7 @@ type Service struct {
 
 // NewService returns a Service that works on pool.
 func NewService(pool *db.Pool, cfg Config, log *slog.Logger) *Service {
-	return &Service{pool: pool, cfg: cfg, client: newClient(cfg.ServerURL), log: log}
+	return &Service{pool: pool, cfg: cfg, client: newClient(cfg.Hub), log: log}
 }
 
 // RegisterJob adds the check to runner, to run at most once an hour (the turn in the database allows one request a day).
@@ -49,7 +49,7 @@ func (s *Service) RegisterJob(runner *jobs.Runner) error {
 // shutdown waits for the jobs.
 const finishTimeout = callTimeout + 3*time.Second
 
-// check asks the license server when a request is due. An answer that cannot be used is logged and keeps the last valid
+// check asks the hub when a request is due. An answer that cannot be used is logged and keeps the last valid
 // one; only a database failure is returned.
 func (s *Service) check(ctx context.Context) error {
 	turn, due, err := s.claimDueTurn(ctx)
@@ -98,7 +98,7 @@ func (s *Service) ask(ctx context.Context, turn ClaimTurnRow) error {
 // logFailure writes the one line of a check that gave no usable answer.
 func (s *Service) logFailure(reason string, next time.Time) {
 	s.log.Info("version check failed: the last valid answer, if any, is kept and the next check waits until nextCheckAt",
-		"server", serverName(s.cfg.ServerURL), "reason", strings.ReplaceAll(reason, "\n", "; "), "nextCheckAt", wire.ISO(next))
+		"hub", hubName(s.cfg.Hub), "reason", strings.ReplaceAll(reason, "\n", "; "), "nextCheckAt", wire.ISO(next))
 }
 
 // claimDueTurn takes the turn in its own transaction. With a request due it returns the id to send; in both cases the row

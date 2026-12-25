@@ -201,7 +201,7 @@ func (f *suite) noVersion(t *testing.T) {
 // failure is one way a check fails.
 type failure struct {
 	name string
-	// answer is the request to /control/version-check; nil stops the license server.
+	// answer is the request to /control/version-check; nil stops the hub.
 	answer map[string]any
 	// nextLo and nextHi bound the time to the next turn.
 	nextLo, nextHi time.Duration
@@ -226,7 +226,7 @@ func failures() []failure {
 	const day = 24 * time.Hour
 	turn := func(name string, answer map[string]any) failure { return failure{name, answer, day, day + time.Hour} }
 	return []failure{
-		turn("the license server is down", nil),
+		turn("the hub is down", nil),
 		turn("500", map[string]any{"status": 500, "body": newerAnswer()}),
 		turn("429 with no Retry-After", map[string]any{"status": 429, "body": map[string]any{"error": "rate_limited"}}),
 		turn("429 with a Retry-After before the next turn", limited(60)),

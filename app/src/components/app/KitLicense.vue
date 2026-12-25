@@ -3,7 +3,6 @@
 import { ApiError } from "@/lib/errors";
 import FeatureGate from "@/components/app/FeatureGate.vue";
 import LicenseActivate from "@/components/app/LicenseActivate.vue";
-import LicenseBanner from "@/components/app/LicenseBanner.vue";
 import LicensePanel from "@/components/app/LicensePanel.vue";
 import OrgPlanPanel from "@/components/app/OrgPlanPanel.vue";
 import type { ActivationState } from "@/lib/license-view";
@@ -23,10 +22,10 @@ const DAY = 86_400;
 const FIXTURE_EPOCH = 1_798_000_000;
 
 /** Example account link; the real one comes from the server. */
-const BUY_URL = "https://license.example.test/account/buy";
+const BUY_URL = "https://hub.example.test/buy";
 const ORG_BUY_URL =
-  "https://license.example.test/account/buy/org?instance_id=inst_7f3a9c21e0b4&org_id=org_1&instance_url=https%3A%2F%2Fctx.example.test";
-const ACCOUNT_URL = "https://license.example.test/account";
+  "https://hub.example.test/buy/org?instance_id=inst_7f3a9c21e0b4&org_id=org_1&instance_url=https%3A%2F%2Fctx.example.test";
+const ACCOUNT_URL = "https://hub.example.test/";
 
 /** Month usage shown under every organization plan of the kit. */
 const usage: InstanceUsageBody = {
@@ -69,10 +68,10 @@ const panels: { label: string; status: LicenseStatus }[] = [
   { label: "Not licensed", status: base },
   { label: "Active", status: licensed },
   {
-    label: "Active · subscription ends in under 30 days",
+    label: "Active · subscription ends in under 7 days",
     status: {
       ...licensed,
-      subEnd: FIXTURE_EPOCH + 25 * DAY,
+      subEnd: FIXTURE_EPOCH + 5 * DAY,
       subEndWarning: true,
     },
   },
@@ -98,6 +97,8 @@ const activations: ActivationState[] = [
   "full",
   "cancelled",
   "network",
+  "busy",
+  "failed",
   "forbidden",
 ];
 
@@ -149,7 +150,6 @@ const orgPlans: {
       features: [],
       limits: {},
       license: null,
-      licenseSource: true,
       purchaseUrl: ORG_BUY_URL,
       accountUrl: ACCOUNT_URL,
     },
@@ -168,7 +168,6 @@ const orgPlans: {
         exp: FIXTURE_EPOCH + 20 * DAY,
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
-      licenseSource: true,
       purchaseUrl: ORG_BUY_URL,
       accountUrl: ACCOUNT_URL,
     },
@@ -187,7 +186,6 @@ const orgPlans: {
         exp: FIXTURE_EPOCH + 20 * DAY,
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
-      licenseSource: true,
       purchaseUrl: null,
       accountUrl: null,
     },
@@ -206,7 +204,6 @@ const orgPlans: {
         exp: FIXTURE_EPOCH - 3 * DAY,
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
-      licenseSource: true,
       purchaseUrl: ORG_BUY_URL,
       accountUrl: ACCOUNT_URL,
     },
@@ -225,7 +222,6 @@ const orgPlans: {
         exp: FIXTURE_EPOCH - 30 * DAY,
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
-      licenseSource: true,
       purchaseUrl: ORG_BUY_URL,
       accountUrl: ACCOUNT_URL,
     },
@@ -244,7 +240,6 @@ const orgPlans: {
         exp: FIXTURE_EPOCH + 20 * DAY,
         subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
-      licenseSource: true,
       purchaseUrl: null,
       accountUrl: null,
     },
@@ -292,19 +287,6 @@ const orgPlans: {
             :current="{ state: 'active', plan: 'plan_b', exp: 1798761600 }"
           />
         </div>
-      </div>
-    </div>
-
-    <div>
-      <h3 class="mb-1 text-base font-semibold">App-wide banner</h3>
-      <p class="mb-5 text-sm text-muted-foreground">
-        Above the content, on every page. Only instance admins see it. Members
-        see nothing; paid areas show the empty state below.
-      </p>
-      <div class="flex flex-col gap-4">
-        <LicenseBanner kind="sub_end" date="20 Jan 2027" />
-        <LicenseBanner kind="grace" date="18 Jan 2027" />
-        <LicenseBanner kind="expired" date="18 Jan 2027" />
       </div>
     </div>
 

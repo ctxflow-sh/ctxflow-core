@@ -14,8 +14,8 @@ import (
 )
 
 // The compatibility step of the projection: a span in its own words (OTel GenAI, OpenInference, OpenLLMetry,
-// Langfuse, OTel core) becomes a span in ours (`ctxflow.*`). Pure and per span: no other span, no state, no arrival
-// order. For one `ctxflow.*` attribute of one span, in order: ours always wins (when the span carries the attribute
+// Langfuse, Vercel AI, MLflow, LiveKit, Google ADK, pydantic-ai, AgentCore, OTel core) becomes a span in ours
+// (`ctxflow.*`). Pure and per span: no other span, no state, no arrival order. For one `ctxflow.*` attribute of one span, in order: ours always wins (when the span carries the attribute
 // with a value no row runs), then the dialect order, then the row order inside a dialect; the first row that gives a
 // value wins.
 
@@ -47,9 +47,17 @@ func textOf(v *anyValue) (string, bool) {
 	return *v.String, true
 }
 
+// conditionText is the text a condition compares: a non-empty string, or a bool as `true` or `false`.
+func conditionText(v *anyValue) (string, bool) {
+	if v != nil && v.Bool != nil {
+		return strconv.FormatBool(*v.Bool), true
+	}
+	return textOf(v)
+}
+
 // holds is true when the condition holds on the attributes of the span.
 func holds(c semconv.Condition, attributes *Attributes) bool {
-	value, ok := textOf(attributes.raw(c.Key))
+	value, ok := conditionText(attributes.raw(c.Key))
 	switch {
 	case c.Equals != nil:
 		return ok && value == *c.Equals
@@ -245,6 +253,8 @@ func transformed(value *anyValue, t *semconv.Transform, attributes *Attributes) 
 		return intResult(jsonInt(value, t.Field))
 	case "json_text":
 		return stringResult(objectText(value))
+	case "unquote":
+		return unquoted(value)
 	case "strip_prefix":
 		found, ok := textOf(value)
 		if !ok || !strings.HasPrefix(found, t.Prefix) {
@@ -259,6 +269,37 @@ func transformed(value *anyValue, t *semconv.Transform, attributes *Attributes) 
 		return stringResult(enumOf(found, t.Values))
 	}
 	return nil
+}
+
+// unquoted is the scalar that a string holding a JSON string, number or bool literal says, as text; any other value is
+// given unchanged (as copy).
+func unquoted(value *anyValue) *anyValue {
+	if !hasValue(value) {
+		return nil
+	}
+	if value.String == nil {
+		return value
+	}
+	dec := json.NewDecoder(strings.NewReader(*value.String))
+	dec.UseNumber()
+	var parsed any
+	if err := dec.Decode(&parsed); err != nil {
+		return value
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return value
+	}
+	switch s := parsed.(type) {
+	case string:
+		return stringValue(s)
+	case bool:
+		return stringValue(strconv.FormatBool(s))
+	case json.Number:
+		if f := jsNumber(s.String()); !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return stringValue(jsNumberString(f))
+		}
+	}
+	return value
 }
 
 // enumOf is the text of an enum row for found: an exact key, else the first key that ends with `*` and prefixes it.

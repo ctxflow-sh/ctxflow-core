@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -12,15 +13,16 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
-
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/licenseserver"
 )
 
-// callTimeout is the longest a call to the license server may take: far below the lease on those calls (2 minutes),
-// so a slow server ends as unreachable.
+// callTimeout is the longest a call to the hub may take: far below the lease on those calls (2 minutes),
+// so a slow hub ends as unreachable.
 const callTimeout = 15 * time.Second
 
-// callFields is what the license server needs to know about this deployment, besides the credential.
+// maxResponseBytes caps what is read from the hub.
+const maxResponseBytes = 1 << 20
+
+// callFields is what the hub needs to know about this deployment, besides the credential.
 type callFields struct {
 	InstanceID string `json:"instance_id"`
 	Domain     string `json:"domain"`
@@ -44,12 +46,12 @@ type renewRequest struct {
 type grant struct {
 	cert         string
 	renewalToken string
-	// skewSeconds is the server time minus the local clock, in seconds; nil when the server did not send it.
+	// skewSeconds is the hub time minus the local clock, in seconds; nil when the hub did not send it.
 	skewSeconds *int32
 }
 
-// serverCall is the outcome of a call to the license server.
-type serverCall struct {
+// hubCall is the outcome of a call to the hub.
+type hubCall struct {
 	grant  grant
 	reason Reason // empty on success
 }
@@ -60,17 +62,25 @@ type orgCertCall struct {
 	reason Reason // empty on success
 }
 
-// client calls the license server.
+// client calls the hub.
 type client struct {
-	server *licenseserver.Client
-	log    *slog.Logger
-	now    func() time.Time
+	baseURL string
+	http    *http.Client
+	log     *slog.Logger
+	now     func() time.Time
 }
 
-// newClient returns a client of the license server at serverURL. With an empty serverURL there is no default server:
-// every call ends as unreachable without a request, and only an offline cert can license the instance.
-func newClient(serverURL string, log *slog.Logger) *client {
-	return &client{server: licenseserver.New(serverURL, callTimeout), log: log, now: time.Now}
+// newClient returns a client of hub. Its log lines name the hub, without the user info.
+func newClient(hub url.URL, log *slog.Logger) *client {
+	return &client{
+		baseURL: hub.String(),
+		http: &http.Client{
+			Timeout:       callTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("the ctxflow hub redirected") },
+		},
+		log: log.With("hub", withoutUserinfo(hub)),
+		now: time.Now,
+	}
 }
 
 // instanceFailure is why a key, token or renewal call failed, from its HTTP status; empty for a success status.
@@ -101,62 +111,73 @@ func orgCertFailure(status int) Reason {
 	return Unreachable
 }
 
-// logError is the text of err without the license server URL, which can hold credentials. A request error quotes
-// the URL, and a parse error can quote parts of it, so neither is logged as is.
+// logError is the text of err without the URL of the request, which can hold credentials: a request error quotes it.
 func logError(err error) string {
 	var uerr *url.Error
 	if !errors.As(err, &uerr) {
 		return err.Error()
-	}
-	if uerr.Op == "parse" {
-		return "the license server URL does not parse"
 	}
 	return uerr.Op + ": " + uerr.Err.Error()
 }
 
 // do sends the request and reads the answer; the reason is Unreachable when it cannot be done.
 func (c *client) do(ctx context.Context, method, path string, body any) (int, []byte, bool) {
-	if !c.server.Configured() {
-		c.log.Warn("license.server_not_configured", "path", path)
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			c.log.Error("license.request_encode_failed", "path", path, "error", logError(err))
+			return 0, nil, false
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
+	if err != nil {
+		c.log.Error("license.hub_unreachable", "path", path, "error", logError(err))
 		return 0, nil, false
 	}
-	res, err := c.server.Do(ctx, method, path, body)
-	var encode *licenseserver.EncodeError
-	switch {
-	case errors.As(err, &encode):
-		c.log.Error("license.request_encode_failed", "path", path, "error", logError(err))
-		return 0, nil, false
-	case err != nil:
-		c.log.Error("license.server_unreachable", "path", path, "error", logError(err))
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		c.log.Error("license.hub_unreachable", "path", path, "error", logError(err))
 		return 0, nil, false
 	}
-	if res.ReadErr != nil && instanceFailure(res.Status) == "" {
-		return res.Status, nil, false
+	defer func() { _ = res.Body.Close() }() // the answer is read; nothing to report on close
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
+	if err != nil && instanceFailure(res.StatusCode) == "" {
+		return res.StatusCode, nil, false
 	}
-	return res.Status, res.Body, true
+	return res.StatusCode, data, true
 }
 
-// post POSTs body (already cut to the closed field list of the contract) to the license server.
-func (c *client) post(ctx context.Context, path string, body any) serverCall {
+// logHubError logs the status of an answer that is an error of the hub, not one of the refusals of the contract.
+func (c *client) logHubError(reason Reason, path string, status int) {
+	if reason == Unreachable {
+		c.log.Warn("license.hub_error", "path", path, "status", status)
+	}
+}
+
+// post POSTs body (already cut to the closed field list of the contract) to the hub.
+func (c *client) post(ctx context.Context, path string, body any) hubCall {
 	status, data, ok := c.do(ctx, http.MethodPost, path, body)
 	if !ok {
-		return serverCall{reason: Unreachable}
+		return hubCall{reason: Unreachable}
 	}
 	if reason := instanceFailure(status); reason != "" {
-		if reason == Unreachable {
-			c.log.Warn("license.server_error", "path", path, "status", status)
-		}
-		return serverCall{reason: reason}
+		c.logHubError(reason, path, status)
+		return hubCall{reason: reason}
 	}
 	g, ok := parseGrant(data, c.now())
 	if !ok {
-		c.log.Warn("license.server_bad_response", "path", path)
-		return serverCall{reason: BadGrant}
+		c.log.Warn("license.hub_bad_response", "path", path)
+		return hubCall{reason: BadGrant}
 	}
 	if g.skewSeconds != nil && abs(int64(*g.skewSeconds)) > ClockSkewWarningSeconds {
 		c.log.Warn("license.clock_skew", "path", path, "skewSeconds", *g.skewSeconds)
 	}
-	return serverCall{grant: g}
+	return hubCall{grant: g}
 }
 
 // parseGrant reads the answer of activate and renew: cert and renewal_token non-empty strings, server_time optional
@@ -194,23 +215,25 @@ func parseGrant(data []byte, now time.Time) (grant, bool) {
 }
 
 // activate is POST {base}/v1/activate: a key or an activation token for this instance.
-func (c *client) activate(ctx context.Context, req activateRequest) serverCall {
+func (c *client) activate(ctx context.Context, req activateRequest) hubCall {
 	return c.post(ctx, "/v1/activate", req)
 }
 
 // renew is POST {base}/v1/renew: the renewal token for a fresh cert and the next token.
-func (c *client) renew(ctx context.Context, req renewRequest) serverCall {
+func (c *client) renew(ctx context.Context, req renewRequest) hubCall {
 	return c.post(ctx, "/v1/renew", req)
 }
 
 // orgCert is GET {base}/v1/org-cert: the current cert of one organization of this instance (raw JSON text).
 func (c *client) orgCert(ctx context.Context, instanceID, orgID string) orgCertCall {
 	query := url.Values{"instance_id": {instanceID}, "org_id": {orgID}}
-	status, data, ok := c.do(ctx, http.MethodGet, "/v1/org-cert?"+query.Encode(), nil)
+	const path = "/v1/org-cert"
+	status, data, ok := c.do(ctx, http.MethodGet, path+"?"+query.Encode(), nil)
 	if !ok {
 		return orgCertCall{reason: Unreachable}
 	}
 	if reason := orgCertFailure(status); reason != "" {
+		c.logHubError(reason, path, status)
 		return orgCertCall{reason: reason}
 	}
 	var body struct {

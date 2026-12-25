@@ -198,7 +198,7 @@ async function signOut(): Promise<void> {
     >
       <RouterLink
         to="/"
-        aria-label="ctxflow"
+        aria-label="ctxflow.sh"
         data-testid="sidebar-logo-link"
         class="flex h-8 items-center px-2 transition-opacity hover:opacity-80"
       >
@@ -382,6 +382,7 @@ async function signOut(): Promise<void> {
                 data-testid="user-menu"
                 :is-active="
                   shell.activeId.value === 'account' ||
+                  shell.activeId.value === 'notifications' ||
                   activeSettings !== undefined
                 "
               >

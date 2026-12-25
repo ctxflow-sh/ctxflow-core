@@ -11,7 +11,7 @@ import { E2E_ENV, E2E_INSTANCE_ADMIN_EMAIL } from "./global-setup.ts";
 const OLD_VERSION = "0.8.0";
 const NEW_VERSION = "0.8.1";
 
-/** A server of each version, with a license stub as their license server (never a real one). */
+/** A server of each version, with a stub as their hub (never the real one). */
 let oldServer: RunningServer;
 let newServer: RunningServer;
 let stub: LicenseStub;
@@ -28,7 +28,7 @@ function startServer(version: string): Promise<RunningServer> {
     requiredEnv(E2E_ENV.authSecret),
     {
       CTXFLOW_INSTANCE_ADMINS: E2E_INSTANCE_ADMIN_EMAIL,
-      CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
+      CTXFLOW_HUB_URL: stub.baseUrl,
       CTXFLOW_TEST_VERSION: version,
     },
   );
@@ -72,7 +72,7 @@ interface Advisory {
   advisory_url: string;
 }
 
-/** The answer of the license server: `latest` is the last release, `outdated` whether the asking server is behind it. */
+/** The answer of the hub: `latest` is the last release, `outdated` whether the asking server is behind it. */
 function answer(
   latest: string,
   outdated: boolean,

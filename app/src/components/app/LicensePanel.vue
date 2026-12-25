@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Instance license: state, cert details, activation (key, env or pasted cert) and renewal. */
 import { ExternalLink, KeyRound, Lock, RefreshCw } from "@lucide/vue";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import CopyId from "@/components/app/CopyId.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -28,11 +28,16 @@ const props = defineProps<{
   busy?: boolean;
   /** Message of the last failed action. */
   error?: string | null;
+  /** Count of pasted certificates that were applied: each one empties and closes the paste form. */
+  certApplied?: number;
+  /** A pasted certificate of another license that waits for a confirmation; asked while the field still holds it. */
+  certToReplace?: string | null;
 }>();
 
 const emit = defineEmits<{
   activate: [key: string];
-  applyCert: [cert: string];
+  applyCert: [cert: string, replace: boolean];
+  keepLicense: [];
   renew: [];
 }>();
 
@@ -47,8 +52,22 @@ const EXP_LABEL = {
 const key = ref("");
 const cert = ref("");
 const hasCert = computed(() => props.status.state !== "unlicensed");
+/** A pasted certificate has no renewal date and no renewal token: it never renews online. */
+const pasted = computed(
+  () => hasCert.value && props.status.lastRenewedAt === null,
+);
+watch(
+  () => props.certApplied,
+  () => (cert.value = ""),
+);
 const showActivation = computed(
   () => props.status.state === "unlicensed" || props.status.state === "expired",
+);
+/** A pasted certificate that is active is not renewed by itself: its date is the end of its validity. */
+const expLabel = computed(() =>
+  pasted.value && props.status.state === "active"
+    ? "Valid until"
+    : EXP_LABEL[props.status.state],
 );
 const features = computed(() =>
   props.status.features.map((n) => featureOf(n, props.featureLabels)),
@@ -59,9 +78,15 @@ const expDate = computed(() => {
   if (exp === null) return "-";
   return formatEpochDay(state === "grace" ? exp + GRACE_SECONDS : exp);
 });
+const asksReplace = computed(() => props.certToReplace === cert.value.trim());
 const expired = computed(() => props.status.state === "expired");
 /** Buy when there is no live license; manage when there is one. */
 const buying = computed(() => showActivation.value);
+/** A key that comes from the environment leaves no field to enter one. */
+const buyHint = computed(
+  () =>
+    `Covers every organization of this instance. Opens the ctxflow hub in a new tab. After the purchase, open the activation link from the email, or paste its certificate below if this instance has no internet.${props.status.keyFromEnv ? "" : " If you have a license key, enter it below."}`,
+);
 const planUrl = computed(() =>
   buying.value ? props.status.purchaseUrl : props.status.accountUrl,
 );
@@ -90,9 +115,12 @@ const planUrl = computed(() =>
           <AlertTitle>License not renewed</AlertTitle>
           <AlertDescription
             >Paid features stop on
-            {{ formatEpochDay(status.exp + GRACE_SECONDS) }}. Check that this
-            instance can reach the license server, or renew
-            now.</AlertDescription
+            {{ formatEpochDay(status.exp + GRACE_SECONDS) }}.
+            {{
+              pasted
+                ? "Paste a new certificate below."
+                : "Check that this instance can reach the ctxflow hub and renew now, or paste a new certificate below."
+            }}</AlertDescription
           >
         </Alert>
       </div>
@@ -112,13 +140,16 @@ const planUrl = computed(() =>
         class="border-b border-border px-3.5 py-2"
       >
         <Alert status="warning" data-testid="license-notice">
-          <AlertTitle
-            >Your subscription ends on
-            {{ formatEpochDay(status.subEnd) }}</AlertTitle
-          >
-          <AlertDescription
-            >Renew it before then to keep paid features.</AlertDescription
-          >
+          <AlertTitle>{{
+            pasted
+              ? `Your certificate ends on ${formatEpochDay(status.exp ?? status.subEnd)}`
+              : `Your paid period ends on ${formatEpochDay(status.subEnd)}`
+          }}</AlertTitle>
+          <AlertDescription>{{
+            pasted
+              ? "Paid features stop after the grace period. Paste the new certificate from the email, or get it on the license page of the ctxflow hub."
+              : "An active subscription renews by itself. If you cancelled it, paid features stop after the grace period."
+          }}</AlertDescription>
         </Alert>
       </div>
       <div
@@ -128,7 +159,7 @@ const planUrl = computed(() =>
         <Alert status="warning" data-testid="license-clock-skew">
           <AlertTitle>Clock out of sync</AlertTitle>
           <AlertDescription
-            >The clock of this instance differs from the license server by
+            >The clock of this instance differs from the ctxflow hub by
             {{ Math.abs(status.clockSkewSeconds ?? 0) }}
             seconds.</AlertDescription
           >
@@ -150,8 +181,8 @@ const planUrl = computed(() =>
         :label="buying ? 'Buy a license' : 'Manage plan'"
         :description="
           buying
-            ? `Opens the license server in a new tab. Come back with the ${expired ? 'new ' : ''}key and activate it below.`
-            : 'Opens your account on the license server in a new tab.'
+            ? buyHint
+            : 'Opens your account on the ctxflow hub in a new tab.'
         "
       >
         <Button
@@ -180,7 +211,7 @@ const planUrl = computed(() =>
           status.plan
         }}</span>
       </SettingsRow>
-      <SettingsRow :label="EXP_LABEL[status.state]">
+      <SettingsRow :label="expLabel">
         <span class="font-mono text-sm" data-testid="license-exp">{{
           expDate
         }}</span>
@@ -230,6 +261,12 @@ const planUrl = computed(() =>
         </ul>
       </SettingsRow>
       <SettingsRow
+        v-if="pasted"
+        label="Renewal"
+        description="This certificate does not renew by itself. With an active subscription, a new one comes by email with each paid period. Paste it below."
+      />
+      <SettingsRow
+        v-else
         label="Renewal"
         description="Other nodes pick up the change within a minute."
       >
@@ -283,7 +320,7 @@ const planUrl = computed(() =>
         <SettingsRow
           label="License key"
           for="license-key"
-          description="Enter the key from your purchase email. This instance sends its id and domain to the license server."
+          description="Enter a license key if you have one. This instance sends its id and domain to the ctxflow hub."
         >
           <div class="flex items-center gap-2">
             <Input
@@ -306,41 +343,88 @@ const planUrl = computed(() =>
           </div>
         </SettingsRow>
       </form>
-      <details
-        class="group border-b border-border px-3.5 py-3 text-sm"
-        data-testid="license-offline"
+    </SettingsSection>
+    <!-- Also with a live license: a renewal certificate is pasted before the old one ends. -->
+    <details
+      :key="certApplied ?? 0"
+      class="group border-b border-border px-3.5 py-3 text-sm"
+      data-testid="license-offline"
+    >
+      <summary
+        class="cursor-pointer text-muted-foreground hover:text-foreground"
+        data-testid="license-offline-toggle"
       >
-        <summary
-          class="cursor-pointer text-muted-foreground hover:text-foreground"
-          data-testid="license-offline-toggle"
-        >
-          No internet on this instance? Paste a certificate
-        </summary>
-        <form
-          class="mt-3 flex max-w-xl flex-col gap-2"
-          @submit.prevent="cert.trim() !== '' && emit('applyCert', cert.trim())"
-        >
-          <Label for="license-cert">Certificate</Label>
-          <Textarea
-            id="license-cert"
-            v-model="cert"
-            rows="4"
-            class="font-mono text-xs"
-            placeholder="Paste the signed certificate (JSON)"
-            data-testid="license-cert"
-          />
-          <div>
+        No internet on this instance? Paste a certificate
+      </summary>
+      <form
+        class="mt-3 flex max-w-xl flex-col gap-2"
+        @submit.prevent="
+          cert.trim() !== '' && emit('applyCert', cert.trim(), false)
+        "
+      >
+        <p class="text-muted-foreground">
+          Copy it from the email of your purchase or renewal, or get it on the
+          license page of the ctxflow hub.
+        </p>
+        <Label for="license-cert">Certificate</Label>
+        <Textarea
+          id="license-cert"
+          v-model="cert"
+          rows="4"
+          class="font-mono text-xs"
+          placeholder="Paste the signed certificate (JSON)"
+          data-testid="license-cert"
+        />
+        <template v-if="asksReplace">
+          <p
+            class="rounded-md border border-warning p-3"
+            role="alert"
+            data-testid="license-cert-replaces"
+          >
+            This instance already has a license: plan
+            <strong>{{ status.plan ?? "unknown" }}</strong>
+            ({{ STATE_LABEL[status.state].toLowerCase()
+            }}<template v-if="status.exp !== null"
+              >, valid until {{ formatEpochDay(status.exp) }}</template
+            >). This certificate belongs to another license and replaces
+            it.<template v-if="status.keyFromEnv">
+              CTXFLOW_LICENSE_KEY is set, so this instance goes back to the
+              license of that key when it reaches the ctxflow hub. To keep this
+              certificate, remove that variable and restart first.</template
+            ><template v-else-if="!pasted">
+              This instance then stops renewing by itself.</template
+            >
+          </p>
+          <div class="flex gap-2">
             <Button
-              type="submit"
+              type="button"
               variant="outline"
               size="sm"
-              :disabled="busy || cert.trim() === ''"
-              data-testid="license-apply-cert"
-              >Apply certificate</Button
+              data-testid="license-cert-keep"
+              @click="emit('keepLicense')"
+              >Cancel</Button
+            >
+            <Button
+              type="button"
+              size="sm"
+              :disabled="busy"
+              data-testid="license-cert-replace"
+              @click="emit('applyCert', cert.trim(), true)"
+              >Replace license</Button
             >
           </div>
-        </form>
-      </details>
-    </SettingsSection>
+        </template>
+        <div v-else>
+          <Button
+            type="submit"
+            variant="outline"
+            size="sm"
+            :disabled="busy || cert.trim() === ''"
+            data-testid="license-apply-cert"
+            >Apply certificate</Button
+          >
+        </div>
+      </form>
+    </details>
   </div>
 </template>

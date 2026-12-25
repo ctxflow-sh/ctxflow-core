@@ -15,7 +15,7 @@ The operator can require terms acceptance: with `CTXFLOW_LEGAL_TERMS_URL` set (a
 
 ## 2. Create your organization
 
-On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours). Each pending invitation has a "Copy link" action, and on an instance without mail the page also shows the link right after you invite: send it to them yourself. A new person opens the link, creates an account for the invited email (when password sign-in is on) and joins; someone with an account signs in as that email. With mail configured, the new account first confirms its email: a banner at the top of the app and the invitation page offer to send the link again (valid 24 hours), and the invitation can be accepted once the email is confirmed. An instance admin (an email in `CTXFLOW_INSTANCE_ADMINS`, confirmed) can help a member who is locked out: the row menu of the member has "Create password reset link" (on an instance with password sign-in), which shows a link to copy and send, valid 30 minutes and single-use. It works without mail. With it the member sets a new password and is signed in, and their other sessions end. The link does not confirm the email. A member who signs in without a password has no link (the dialog says so).
+On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours). Each pending invitation has a "Copy link" action, and on an instance without mail the page also shows the link right after you invite: send it to them yourself. A new person opens the link, creates an account for the invited email (when password sign-in is on) and joins; someone with an account signs in as that email. With mail configured, the new account first confirms its email: a notification in the bell, the Account page and the invitation page offer to send the link again (valid 24 hours), and the invitation can be accepted once the email is confirmed. An instance admin (an email in `CTXFLOW_INSTANCE_ADMINS`, confirmed) can help a member who is locked out: the row menu of the member has "Create password reset link" (on an instance with password sign-in), which shows a link to copy and send, valid 30 minutes and single-use. It works without mail. With it the member sets a new password and is signed in, and their other sessions end. The link does not confirm the email. A member who signs in without a password has no link (the dialog says so).
 
 ## 3. Create a project and an environment
 
@@ -87,6 +87,23 @@ The views:
 
 Ingestion and Target system are **not collected as signals of their own**: the Data received page shows them as such, not as "n/a". The ingestion spans count as index writes and source reads.
 
+### Notifications
+
+The bell in the top bar counts your unread notifications and shows a red dot when one of them is critical. It opens a panel with the ten first ones of the inbox. **View all**, or **Notifications** in the user menu, opens the page with the inbox, the archived ones and filters by severity and unread.
+
+**Read, archive and delete are yours alone**: they change nothing for other users. Most notifications are conditions, a state that is true now: it leaves every list as soon as it stops being true, and shows no time. **Archive** and **Delete** can be undone from the notice that stays for a few seconds. A deleted or archived condition does not come back while it is the same one: a quota notice stays hidden until next month, a license one until the date changes, a rebuild one until an upgrade needs a new rebuild. The email one stays hidden, and you can still confirm your email from Account. A new one, for example the quota going from the warning to over, shows again as unread. A failed ledger verification is an event, with the time it happened; a repeated one of the same environment counts one more and is unread again.
+
+| Notification               | Who sees it                                                              |
+| -------------------------- | ------------------------------------------------------------------------ |
+| Span quota                 | Every member of the organization                                         |
+| License, data rebuild      | Instance administrators                                                  |
+| Email not verified         | The user                                                                 |
+| Failed ledger verification | Who started it; when a service key did, every member of the organization |
+
+Two notifications **block**: the span cap (new data is refused) and an expired license (paid features are off). They show as a banner under the top bar while they are true, read or not, and cannot be archived or deleted.
+
+An `info` or `warning` event is kept for 30 days after it last happened and a `critical` one for 90. At most 500 events are kept per organization, 200 for the instance and 100 personal ones per user, the oldest removed first. What you did with a condition is forgotten after 180 days without a change; a condition that is still true then shows as unread again.
+
 ## 7. Read the results through the API
 
 Everything the web views show is also available through the API. Every read endpoint below needs the permission `environment:read` and answers `404` for a project, environment or conversation of another organization.
@@ -154,7 +171,7 @@ List the conversations of an environment, newest first (the user id is shown as 
 ```sh
 curl -H "Authorization: Bearer <key>" \
   "<core>/api/v1/environments/<environmentId>/conversations?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
-# {"items":[{"id":12,"key":"...","agent":{"id":3,"serviceName":"my-agent",...},"principalRef":"alice",
+# {"items":[{"id":12,"key":"...","agent":{"id":"my-agent","name":"my-agent"},"principalRef":"alice",
 #            "firstSeen":"...","lastSeen":"...","turnCount":2}],"nextCursor":"..."}
 ```
 
@@ -162,7 +179,7 @@ curl -H "Authorization: Bearer <key>" \
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/agents?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
-# [{"id":3,"serviceName":"my-agent","name":null}]
+# [{"id":"my-agent","name":"my-agent"}]
 ```
 
 List pages use `limit` (1-100, default 50) and `cursor`: pass the previous `nextCursor` to get the next page; it is `null` on the last page.

@@ -3,6 +3,7 @@
 package oauth
 
 import (
+	"cmp"
 	"testing"
 
 	"github.com/google/uuid"
@@ -41,16 +42,23 @@ func (o *oauthSuite) authorizeRefusals(t *testing.T, clientID string) {
 			userID := o.w.A.UserIDs[harness.RoleMember]
 			before := harness.SnapshotTenant(t, o.w.A.Tenant.TenantID)
 			row.params.clientID = clientID
-			location := o.authorizeLocation(t, row.params, o.w.A.Cookies[harness.RoleMember])
-			if row.path != "" {
-				harness.Equal(t, "path", location.Path, row.path)
-			} else {
-				harness.Equal(t, "redirect", location.Scheme+"://"+location.Host+location.Path, redirectURI)
-			}
-			harness.Equal(t, "error", location.Query().Get("error"), row.error)
+			o.assertAuthorizeRefused(t, row.params, o.w.A.Cookies[harness.RoleMember], row.path, row.error)
 			harness.Equal(t, "codes", codeRows(t, userID, clientID), 0)
 			harness.Equal(t, "consents", len(consentRows(t, userID, clientID)), 0)
 			harness.AssertUnchanged(t, o.w.A.Tenant.TenantID, before)
 		})
 	}
+}
+
+// assertAuthorizeRefused requires that the authorize request is refused with the error, at path; an empty path is the
+// redirect address of the client.
+func (o *oauthSuite) assertAuthorizeRefused(t *testing.T, p authorizeParams, cookie, path, want string) {
+	t.Helper()
+	location := o.authorizeLocation(t, p, cookie)
+	if path != "" {
+		harness.Equal(t, "path", location.Path, path)
+	} else {
+		harness.Equal(t, "redirect", location.Scheme+"://"+location.Host+location.Path, cmp.Or(p.redirectURI, redirectURI))
+	}
+	harness.Equal(t, "error", location.Query().Get("error"), want)
 }

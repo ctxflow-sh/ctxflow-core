@@ -27,22 +27,8 @@ func usableLink(raw string) bool {
 	return err == nil && port > 0 && port <= maxPort
 }
 
-// printableServer is the license server URL as a log may show it: without user info, query or fragment. It is false
-// when raw is not an http or https URL with a host, or may hold credentials elsewhere: no part of it is then shown.
-func printableServer(raw string) (string, bool) {
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
-		strings.Contains(u.Path+u.RawQuery+u.Fragment, "@") {
-		return "", false
-	}
-	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
-	return u.String(), true
-}
-
-// serverName is how a log names the license server.
-func serverName(raw string) string {
-	if name, ok := printableServer(raw); ok {
-		return name
-	}
-	return "(not a valid http or https URL)"
+// hubName is how a log names the hub: its URL without the user name and password.
+func hubName(hub url.URL) string {
+	hub.User = nil
+	return hub.String()
 }

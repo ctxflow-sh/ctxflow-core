@@ -1,22 +1,26 @@
 package versioncheck
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/licenseserver"
 )
 
 // callTimeout is the longest a version check may take.
 const callTimeout = 5 * time.Second
 
-// path is the operation of the license server.
+// maxResponseBytes caps what is read from the hub.
+const maxResponseBytes = 1 << 20
+
+// path is the operation of the hub.
 const path = "/v1/version-check"
 
 // request is all that is sent.
@@ -32,39 +36,51 @@ type refusal struct {
 	retryAfter time.Duration
 }
 
-// client asks the license server about a version.
+// client asks the hub about a version.
 type client struct {
-	server *licenseserver.Client
-	// printable is true when the server URL may be named in a log, and so may the errors that could quote it.
-	printable bool
+	endpoint string
+	http     *http.Client
 }
 
-func newClient(serverURL string) client {
-	_, printable := printableServer(serverURL)
-	return client{server: licenseserver.New(serverURL, callTimeout), printable: printable}
+func newClient(hub url.URL) client {
+	return client{endpoint: hub.String() + path, http: &http.Client{
+		Timeout:       callTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("the ctxflow hub redirected") },
+	}}
 }
 
 // check sends the id and the version and returns the body of a 200, or why there is none.
-func (c client) check(ctx context.Context, req request) ([]byte, *refusal) {
-	res, err := c.server.Do(ctx, http.MethodPost, path, req)
-	switch {
-	case err != nil:
-		return nil, &refusal{reason: c.failure(err)}
-	case res.Status == http.StatusTooManyRequests:
-		return nil, &refusal{reason: "status 429", retryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
-	case res.Status != http.StatusOK:
-		return nil, &refusal{reason: fmt.Sprintf("status %d", res.Status)}
-	case res.ReadErr != nil:
-		return nil, &refusal{reason: res.ReadErr.Error()}
+func (c client) check(ctx context.Context, body request) ([]byte, *refusal) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, &refusal{reason: err.Error()}
 	}
-	return res.Body, nil
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(raw))
+	if err != nil {
+		return nil, &refusal{reason: failure(err)}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, &refusal{reason: failure(err)}
+	}
+	defer func() { _ = res.Body.Close() }() // the answer is read; nothing to report on close
+	switch res.StatusCode {
+	case http.StatusOK:
+	case http.StatusTooManyRequests:
+		return nil, &refusal{reason: "status 429", retryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+	default:
+		return nil, &refusal{reason: fmt.Sprintf("status %d", res.StatusCode)}
+	}
+	answer, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
+	if err != nil {
+		return nil, &refusal{reason: failure(err)}
+	}
+	return answer, nil
 }
 
-// failure is why there was no answer, in words that never carry the server URL: it may hold credentials.
-func (c client) failure(err error) string {
-	if !c.printable {
-		return "the request could not be made: check CTXFLOW_LICENSE_SERVER_URL"
-	}
+// failure is the text of err without the URL of the request, which can hold credentials: a request error quotes it.
+func failure(err error) string {
 	if request, ok := errors.AsType[*url.Error](err); ok {
 		return request.Err.Error()
 	}

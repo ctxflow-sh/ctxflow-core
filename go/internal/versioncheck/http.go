@@ -42,7 +42,7 @@ func Register(a *api.API, svc *Service) {
 		ID: "getVersionCheck", Method: http.MethodGet, Path: "/version-check", Tags: []string{"Instance"},
 		Summary: "Whether the running version is outdated, unsupported or has a security advisory",
 		Description: "Instance admins only. The last answer of the daily version check, read from the database: this request " +
-			"never calls the license server.",
+			"never calls the ctxflow hub.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
 	}, guard.InstanceAdmin(), svc.getVersionCheck)
 }

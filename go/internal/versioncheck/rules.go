@@ -25,7 +25,7 @@ var semVer = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)` +
 // severities are the levels of an advisory.
 var severities = []string{"low", "medium", "high", "critical"}
 
-// answer is the answer of the license server, as received and as stored.
+// answer is the answer of the ctxflow hub, as received and as stored.
 type answer struct {
 	Latest       *release   `json:"latest"`
 	Outdated     *bool      `json:"outdated"`

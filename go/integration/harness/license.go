@@ -13,7 +13,7 @@ import (
 // and, for a version check, the body.
 type StubRequest = licensestub.Request
 
-// LicenseStub is the license-server stub (package licensestub, which the e2e suite also runs as a process) running in
+// LicenseStub is the license stub (package licensestub, which the e2e suite also runs as a process) running in
 // this process, and its control API.
 type LicenseStub struct {
 	// BaseURL is the base URL of /v1/activate and /v1/renew.

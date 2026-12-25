@@ -40,6 +40,8 @@ var notRead = []string{
 	"listDeletedEnvironments", "getEnvironmentDeleteImpact", "getEnvironmentPendingImpact",
 	// credentials and OAuth
 	"listApiKeys", "listServiceKeys", "listPersonalTokens", "getOAuthConsentClient", "listOAuthConsents",
+	// notification centre: session only, owned by the notifications block
+	"listNotifications", "getNotificationSummary",
 	// a pipeline item path needs an item of a run
 	"getPipelineRunItemPath",
 	// organization and session routes

@@ -24,7 +24,7 @@ export interface StubRequest {
   body?: Record<string, unknown>;
 }
 
-/** The license-server stub (Go, `go/integration/cmd/licensestub`) running as its own process, and its control API. */
+/** The license stub (Go, `go/integration/cmd/licensestub`) running as its own process, and its control API. */
 export interface LicenseStub {
   /** Base URL of `/v1/activate`, `/v1/renew` and `/v1/version-check`. */
   baseUrl: string;

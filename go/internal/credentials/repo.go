@@ -115,3 +115,60 @@ func deleteOwned(ctx context.Context, tx db.Unscoped, kind Kind, referenceID, id
 	}
 	return nil
 }
+
+// organizationByID returns the organization, or an UNAUTHORIZED domain error when it is gone.
+func organizationByID(ctx context.Context, tx db.Unscoped, id string) (Organization, error) {
+	name, err := New(db.Q(tx)).FindOrganizationName(ctx, id)
+	if err != nil {
+		return Organization{}, goneCredential(err, "find organization")
+	}
+	return Organization{ID: id, Name: name}, nil
+}
+
+// userByID returns the user, or an UNAUTHORIZED domain error when they are gone.
+func userByID(ctx context.Context, tx db.Unscoped, id string) (User, error) {
+	row, err := New(db.Q(tx)).FindUser(ctx, id)
+	if err != nil {
+		return User{}, goneCredential(err, "find user")
+	}
+	return User(row), nil
+}
+
+// ownedKey returns the name and expiry of the key of kind owned by referenceID, or an UNAUTHORIZED domain error
+// when it is gone.
+func ownedKey(ctx context.Context, tx db.Unscoped, kind Kind, referenceID, id string) (FindOwnedKeyRow, error) {
+	row, err := New(db.Q(tx)).FindOwnedKey(ctx, FindOwnedKeyParams{ConfigID: string(kind), ReferenceID: referenceID, ID: id})
+	if err != nil {
+		return FindOwnedKeyRow{}, goneCredential(err, "find credential")
+	}
+	return row, nil
+}
+
+// clientName returns the name of the OAuth client, nil when it has none.
+func clientName(ctx context.Context, tx db.Unscoped, clientID string) (*string, error) {
+	name, err := New(db.Q(tx)).FindOAuthClientName(ctx, clientID)
+	if err != nil {
+		return nil, goneCredential(err, "find client")
+	}
+	return name, nil
+}
+
+// projectByID returns the project of the tenant, or a FORBIDDEN domain error when it no longer exists.
+func projectByID(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (Project, error) {
+	name, err := New(db.Q(tx)).FindProjectName(ctx, FindProjectNameParams{TenantID: tenantID, ID: projectID})
+	if errors.Is(err, db.ErrNoRows) {
+		return Project{}, apierr.NewForbidden("The project of this key no longer exists")
+	}
+	if err != nil {
+		return Project{}, fmt.Errorf("find project: %w", err)
+	}
+	return Project{ID: projectID, Name: name}, nil
+}
+
+// goneCredential is UNAUTHORIZED when a row behind the credential was removed after it was checked.
+func goneCredential(err error, doing string) error {
+	if errors.Is(err, db.ErrNoRows) {
+		return apierr.NewUnauthorized()
+	}
+	return fmt.Errorf("%s: %w", doing, err)
+}

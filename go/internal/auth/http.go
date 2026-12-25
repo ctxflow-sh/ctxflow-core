@@ -24,14 +24,13 @@ type Config struct {
 	TrustedIPHeader string
 	// InstanceAdmins are the emails of the instance administrators (CTXFLOW_INSTANCE_ADMINS).
 	InstanceAdmins string
-	// OAuthOff is true when the OAuth server is off (CTXFLOW_OAUTH=off): a JWT-shaped bearer is then no access token,
-	// and the 401 challenge on a contract route is a plain `Bearer`.
+	// OAuthOff is true when the OAuth server is off (CTXFLOW_OAUTH=off): a JWT-shaped bearer is then no access token.
 	OAuthOff bool
 }
 
 // Authenticator implements guard.Authenticator on the account tables. Build it with
 // NewAuthenticator and wrap the server with Middleware, which lets it set response headers (the
-// renewed session cookie, Retry-After, WWW-Authenticate).
+// renewed session cookie, Retry-After). The WWW-Authenticate of a 401 is written by the contract layer.
 type Authenticator struct {
 	svc    *Service
 	secret string
@@ -39,8 +38,8 @@ type Authenticator struct {
 	admins map[string]bool
 	// oauthOff: a JWT-shaped bearer is not an access token (see Config.OAuthOff).
 	oauthOff bool
-	// bearer resolves an OAuth access token on an MCP request; set with SetBearerResolver.
-	bearer func(ctx context.Context, token string) (Principal, error)
+	// bearer resolves an OAuth access token; set with SetBearerResolver.
+	bearer func(ctx context.Context, token string, onMCP bool) (Principal, error)
 	// activity is called when a session or a credential resolved: the request has reached the database. It starts the
 	// background jobs that are due and must return at once; set with SetActivity.
 	activity func()
@@ -54,8 +53,9 @@ func NewAuthenticator(svc *Service, cfg Config) *Authenticator {
 }
 
 // SetBearerResolver plugs in the check of an OAuth access token (the oauth module, which imports this package). The
-// Authenticator calls it only for a request marked with guard.IsMCP: the token is valid on the MCP endpoint alone.
-func (a *Authenticator) SetBearerResolver(resolve func(ctx context.Context, token string) (Principal, error)) {
+// Authenticator tells it whether the request is marked with guard.IsMCP: a token is valid on the MCP endpoint or on
+// the API, never on both.
+func (a *Authenticator) SetBearerResolver(resolve func(ctx context.Context, token string, onMCP bool) (Principal, error)) {
 	a.bearer = resolve
 }
 
@@ -70,9 +70,9 @@ func (a *Authenticator) active() {
 	}
 }
 
-// Session returns the signed-in user, or UNAUTHORIZED.
+// Session returns the signed-in user: UNAUTHORIZED without a session, FORBIDDEN for a usable key or access token.
 func (a *Authenticator) Session(r *http.Request) (guard.SessionUser, error) {
-	sess, err := a.session(r)
+	sess, err := a.sessionOnly(r)
 	if err != nil {
 		return guard.SessionUser{}, err
 	}
@@ -97,10 +97,10 @@ func (a *Authenticator) SessionInfo(r *http.Request) (SessionInfo, error) {
 }
 
 // InstanceAdmin returns the signed-in user when their verified email is listed in
-// CTXFLOW_INSTANCE_ADMINS: UNAUTHORIZED without a session, FORBIDDEN for any other user. With the
-// list empty nobody is an administrator.
+// CTXFLOW_INSTANCE_ADMINS: UNAUTHORIZED without a session, FORBIDDEN for any other user and for a usable key or
+// access token. With the list empty nobody is an administrator.
 func (a *Authenticator) InstanceAdmin(r *http.Request) (guard.SessionUser, error) {
-	sess, err := a.session(r)
+	sess, err := a.sessionOnly(r)
 	if err != nil {
 		return guard.SessionUser{}, err
 	}
@@ -113,7 +113,7 @@ func (a *Authenticator) InstanceAdmin(r *http.Request) (guard.SessionUser, error
 // SessionTenant returns the signed-in user and the active organization of the session, checked against the
 // membership of the user. A session with no active organization gives an empty TenantID.
 func (a *Authenticator) SessionTenant(r *http.Request) (guard.SessionTenant, error) {
-	sess, err := a.session(r)
+	sess, err := a.sessionOnly(r)
 	if err != nil {
 		return guard.SessionTenant{}, err
 	}
@@ -128,29 +128,22 @@ func (a *Authenticator) SessionTenant(r *http.Request) (guard.SessionTenant, err
 	return guard.SessionTenant{User: user, TenantID: p.TenantID, Role: string(p.Role)}, nil
 }
 
+// roleRefusal says which role a key or a token lacks. A session gets no text: the web app has its own for it.
+func roleRefusal(cred guard.Credential, have Role, want Permissions) string {
+	needed, ok := lowestRole(want)
+	if cred == guard.CredentialSession || !ok {
+		return ""
+	}
+	return "This action needs the " + string(needed) + " role; this credential has the " + string(have) + " role"
+}
+
 // Caller returns who calls and in which organization when the role holds want. A request with
-// `Authorization: Bearer ctxs_...` or `ctxp_...` is a key, checked on every request; anything else
-// takes the cookie path. A bearer key and a cookie together: the key wins.
+// `Authorization: Bearer` and a key or an access token is checked as that, on every request; anything else
+// takes the cookie path. A bearer key and a cookie together: the key wins. A caller whose role lacks want is returned
+// with the error; any other error comes with an empty Caller.
 func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.Caller, error) {
-	var p Principal
-	var cred guard.Credential
-	var err error
-	kind, secret, isKey := presentedKey(r)
-	switch {
-	case isKey:
-		cred = guard.CredentialKey
-		p, err = a.svc.KeyPrincipal(r.Context(), kind, secret)
-		a.keyFailure(r.Context(), err)
-	case !a.oauthOff && presentedToken(r) && guard.IsMCP(r.Context()) && a.bearer != nil:
-		// An OAuth access token is valid on the MCP server only (RFC 8707); the MCP endpoint writes its own challenge.
-		cred = guard.CredentialOAuth
-		secret, _ := BearerSecret(r.Header.Get("Authorization"))
-		p, err = a.bearer(r.Context(), secret)
-	case !a.oauthOff && presentedToken(r):
-		// There is no access token on a contract route.
-		setHeader(r.Context(), "WWW-Authenticate", `Bearer error="invalid_token"`)
-		err = apierr.NewUnauthorized()
-	default:
+	p, cred, err := a.bearerPrincipal(r)
+	if cred == "" {
 		cred = guard.CredentialSession
 		var sess Session
 		if sess, err = a.session(r); err == nil {
@@ -163,27 +156,64 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 	if cred != guard.CredentialSession { // a session reported its activity when it opened
 		a.active()
 	}
-	if !p.Role.Allows(Permissions(want)) {
-		return guard.Caller{}, apierr.NewForbidden("")
-	}
-	return guard.Caller{Credential: cred, Tenant: guard.Tenant{
+	caller := guard.Caller{Credential: cred, CredentialID: p.CredentialID, Tenant: guard.Tenant{
 		Actor:     guard.Actor{Kind: guard.ActorKind(p.Actor), ID: p.ActorID},
 		TenantID:  p.TenantID,
 		Role:      string(p.Role),
 		ProjectID: p.ProjectID,
-	}}, nil
+	}, ExpiresAt: p.ExpiresAt}
+	if !p.Role.Allows(Permissions(want)) {
+		return caller, apierr.NewForbidden(roleRefusal(cred, p.Role, Permissions(want)))
+	}
+	return caller, nil
 }
 
-// keyFailure sets the response headers a refused key asks for.
-func (a *Authenticator) keyFailure(ctx context.Context, err error) {
-	var rl *RateLimitError
-	var de *apierr.Error
-	switch {
-	case errors.As(err, &rl):
-		setHeader(ctx, "Retry-After", strconv.Itoa(rl.RetryAfter))
-	case errors.As(err, &de) && de.Code == apierr.Unauthorized && !guard.IsMCP(ctx):
-		setHeader(ctx, "WWW-Authenticate", "Bearer")
+// sessionOnly is the session of a request that only a session may make. The bearer is read only when there is no
+// session: a key or an access token that is usable is then FORBIDDEN, and not UNAUTHORIZED.
+func (a *Authenticator) sessionOnly(r *http.Request) (Session, error) {
+	sess, err := a.session(r)
+	if de, ok := errors.AsType[*apierr.Error](err); !ok || de.Code != apierr.Unauthorized {
+		return sess, err
 	}
+	_, cred, refused := a.bearerPrincipal(r)
+	switch {
+	case cred == "":
+		return Session{}, err
+	case refused != nil:
+		return Session{}, refused
+	}
+	a.active()
+	return Session{}, guard.RefuseCredential()
+}
+
+// bearerPrincipal checks the key or the OAuth access token of the Authorization header; the credential is empty when
+// the request presents neither.
+func (a *Authenticator) bearerPrincipal(r *http.Request) (Principal, guard.Credential, error) {
+	var p Principal
+	var cred guard.Credential
+	var err error
+	kind, secret, isKey := presentedKey(r)
+	switch {
+	case isKey:
+		cred = guard.CredentialKey
+		p, err = a.svc.KeyPrincipal(r.Context(), kind, secret)
+	case !a.oauthOff && presentedToken(r):
+		cred = guard.CredentialOAuth
+		p, err = a.tokenPrincipal(r)
+	}
+	if rl, ok := errors.AsType[*RateLimitError](err); ok {
+		setHeader(r.Context(), "Retry-After", strconv.Itoa(rl.RetryAfter))
+	}
+	return p, cred, err
+}
+
+// tokenPrincipal resolves the OAuth access token of a request for its surface (RFC 8707).
+func (a *Authenticator) tokenPrincipal(r *http.Request) (Principal, error) {
+	if a.bearer == nil {
+		return Principal{}, apierr.NewUnauthorized()
+	}
+	secret, _ := BearerSecret(r.Header.Get("Authorization"))
+	return a.bearer(r.Context(), secret, guard.IsMCP(r.Context()))
 }
 
 // presentedKey is the key of `Authorization: Bearer <secret>`, when the secret has the prefix of one.

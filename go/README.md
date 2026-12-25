@@ -29,7 +29,7 @@ Health answers 503 when the database ping does not finish in 5 s.
 
 ## Commands
 
-`ctxflow <command>`; `ctxflow <command> --help` lists the options of a command. The image entrypoint maps only these first arguments: `serve`, `migrate`, `rebuild` (is `span rebuild`), `setup`, `reset-password`, `bootstrap-roles` and `help`; any other first argument is run as a program. Run the other commands (`openapi`, `sweep`, `oauth-client`) as `ctxflow <command>` inside the container, for example `docker compose exec core ctxflow sweep`.
+`ctxflow <command>`; `ctxflow <command> --help` lists the options of a command. The image entrypoint maps only these first arguments: `serve`, `migrate`, `rebuild` (is `span rebuild`), `setup`, `reset-password`, `bootstrap-roles` and `help`; any other first argument is run as a program. Run the other commands (`openapi`, `sweep`, `oauth-client`, the API client) as `ctxflow <command>` inside the container, for example `docker compose exec core ctxflow sweep`.
 
 | Command                                   | What it does                                                                                                                                                             |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -43,6 +43,42 @@ Health answers 503 when the database ping does not finish in 5 s.
 | `reset-password --email <email>`          | Print a single-use password reset link for a user (30 minutes, no mail, no sign-in). Needs `CTXFLOW_DATABASE_URL` and `CTXFLOW_BASE_URL`; the user must have a password. |
 | `bootstrap-roles`                         | Create the database roles (admin connection, once per database).                                                                                                         |
 | `help`                                    | Print the usage text.                                                                                                                                                    |
+
+## API client
+
+The same binary calls the public API of a server: `ctxflow <group> <command> [flags]`, one command per operation of the public OpenAPI document. It needs no database and no server configuration.
+
+```sh
+export CTXFLOW_TOKEN=<service key or personal token>
+export CTXFLOW_API_URL=http://localhost:3000   # default: https://app.ctxflow.sh
+./ctxflow projects create --name "My app"
+./ctxflow projects list
+./ctxflow help                  # the groups and their commands
+./ctxflow projects --help       # the commands of a group, with their summary
+```
+
+The commands are built at start from [internal/cli/openapi.public.json](internal/cli/openapi.public.json), which is embedded in the binary: `pnpm api:generate` writes it and `pnpm check:api` fails when it is stale or two operations would get one command. In the container run it as `ctxflow <group> <command>` (`docker compose exec core ctxflow help`).
+
+An empty `CTXFLOW_TOKEN` or `CTXFLOW_API_URL` counts as not set, so an empty `CTXFLOW_API_URL` means the default server. An empty `--token` or `--api-url` is an error.
+
+**Output.** Data goes to stdout; errors and notices go to stderr, and stdout is empty on an error. Without `--json` an answer is text for people: a list is a table (at most 8 columns, long cells cut, identifiers whole; stderr names the fields left out) and an object is one line per field. With `--json` stdout is the JSON of the API, and the last line of stderr after an error is one JSON object: the error of the server, or `{"code":"CLIENT","message":"…"}`. Control characters and ANSI sequences of recorded data never reach the terminal.
+
+**Pages.** A command of a paged operation says on stderr when there is more. `--all` gets every page and gives them as one answer; `--limit` stays the size of a page. When the server chooses the time window (`window` in the answer), the later pages ask for that same one, and the notice names it.
+
+**Secrets.** A field the API never gives back, such as the key of a model provider, takes only `-` and is read from stdin: `ctxflow model-connections create-llm-connection … --api-key - < key.txt`.
+
+**Retries.** A request answered 429 with a `Retry-After` (seconds or an HTTP date) of at most 60 seconds is sent again after that wait, at most 3 times. A GET that meets 502, 503, 504 or a network failure is tried 2 more times, after 1 and 2 seconds or the longer `Retry-After` of the answer; one of more than 60 seconds ends the tries. Not tried again: a request that ran out of its time limit, and a 502, 503 or 504 that carries an error of the API other than `UNAVAILABLE`. Each try stops after 90 seconds; `--timeout 5m` changes the limit, `--timeout 0` removes it and `--no-retry` turns the further tries off.
+
+| Exit status | When                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| 0           | Success                                                                                     |
+| 1           | Any other error of the API, an answer that is not from it, or an operation the server lacks |
+| 2           | Wrong use, found before any request                                                         |
+| 3           | No token, or HTTP 401                                                                       |
+| 4           | HTTP 403                                                                                    |
+| 5           | HTTP 404 of something that does not exist                                                   |
+| 6           | HTTP 429, or a plan limit (`LIMIT_EXCEEDED`)                                                |
+| 7           | Network failure, time limit, or HTTP 502, 503, 504                                          |
 
 ## Environment
 

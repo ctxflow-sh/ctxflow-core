@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -98,7 +97,7 @@ func (a *API) addParams(plan *toolPlan, params []*huma.Param) (map[string]any, [
 
 // addBody adds the fields of a body to props, keeping a parameter of the same name, and returns the ones to require.
 func (a *API) addBody(props map[string]any, body *huma.Schema, required bool) []string {
-	fields, names := flattenObject(a.jsonSchema(body))
+	fields, names := FlattenObject(a.jsonSchema(body))
 	for name, s := range fields {
 		if _, taken := props[name]; taken {
 			// One flat object cannot tell the two apart; it is a mistake of the declaration, found at boot.
@@ -284,159 +283,22 @@ func (a *API) jsonSchema(s *huma.Schema) map[string]any {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		panic(fmt.Sprintf("api: read a schema: %v", err))
 	}
-	out, _ := a.inlineRefs(v, nil).(map[string]any)
+	out, _ := InlineRefs(v, a.component).(map[string]any)
 	constify(out)
 	return out
 }
 
-func (a *API) inlineRefs(v any, active []string) any {
-	switch t := v.(type) {
-	case map[string]any:
-		if ref, ok := t["$ref"].(string); ok {
-			name := strings.TrimPrefix(ref, "#/components/schemas/")
-			target, found := a.reg.Map()[name]
-			if !found || slices.Contains(active, name) {
-				return map[string]any{}
-			}
-			raw, err := json.Marshal(target)
-			if err != nil {
-				panic(fmt.Sprintf("api: marshal a schema: %v", err))
-			}
-			var inner any
-			_ = json.Unmarshal(raw, &inner) // a schema that marshaled reads back
-			return a.inlineRefs(inner, append(slices.Clone(active), name))
-		}
-		out := make(map[string]any, len(t))
-		for k, c := range t {
-			out[k] = a.inlineRefs(c, active)
-		}
-		return out
-	case []any:
-		out := make([]any, len(t))
-		for i, c := range t {
-			out[i] = a.inlineRefs(c, active)
-		}
-		return out
+// component is the schema registered under name, as plain JSON.
+func (a *API) component(name string) (any, bool) {
+	target, found := a.reg.Map()[name]
+	if !found {
+		return nil, false
 	}
-	return v
-}
-
-// flattenObject returns the properties and the required names of an object schema as one flat object. An allOf is merged
-// in. A union (anyOf, oneOf) offers the properties of every branch and requires only what every branch requires; a
-// property that is a literal in each branch (a discriminator) becomes an enum of them.
-func flattenObject(s map[string]any) (map[string]any, []string) {
-	props := map[string]any{}
-	if p, ok := s["properties"].(map[string]any); ok {
-		maps.Copy(props, p)
+	raw, err := json.Marshal(target)
+	if err != nil {
+		panic(fmt.Sprintf("api: marshal a schema: %v", err))
 	}
-	required := stringList(s["required"])
-	for _, member := range objectList(s["allOf"]) {
-		p, r := flattenObject(member)
-		maps.Copy(props, p)
-		required = append(required, r...)
-	}
-	branches := objectList(s["anyOf"])
-	if len(branches) == 0 {
-		branches = objectList(s["oneOf"])
-	}
-	return props, append(required, mergeBranches(props, branches)...)
-}
-
-// branch is one member of a union, flattened.
-type branch struct {
-	props    map[string]any
-	required []string
-}
-
-// mergeBranches adds the properties of the branches to props and returns the names every branch requires.
-func mergeBranches(props map[string]any, schemas []map[string]any) []string {
-	var branches []branch
-	for _, b := range schemas {
-		p, r := flattenObject(b)
-		branches = append(branches, branch{p, r})
-		for name, v := range p {
-			if known, ok := props[name]; ok {
-				props[name] = mergeProperty(known, v)
-			} else {
-				props[name] = v
-			}
-		}
-	}
-	if len(branches) == 0 {
-		return nil
-	}
-	var common []string
-	for _, name := range branches[0].required {
-		if every(branches, func(b branch) bool { return slices.Contains(b.required, name) }) {
-			common = append(common, name)
-		}
-	}
-	return common
-}
-
-func every[T any](items []T, ok func(T) bool) bool {
-	for _, it := range items {
-		if !ok(it) {
-			return false
-		}
-	}
-	return true
-}
-
-func objectList(v any) []map[string]any {
-	items, _ := v.([]any)
-	var out []map[string]any
-	for _, it := range items {
-		if m, ok := it.(map[string]any); ok {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
-func stringList(v any) []string {
-	items, _ := v.([]any)
-	var out []string
-	for _, it := range items {
-		if s, ok := it.(string); ok {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// literals are the values a property fixes (const or enum), nil when it is free.
-func literals(v any) []any {
-	m, ok := v.(map[string]any)
-	if !ok {
-		return nil
-	}
-	if c, ok := m["const"]; ok {
-		return []any{c}
-	}
-	e, _ := m["enum"].([]any)
-	return e
-}
-
-// mergeProperty joins the schemas of one property from two branches: fixed values join as an enum, otherwise the first stays.
-func mergeProperty(first, second any) any {
-	a, b := literals(first), literals(second)
-	if a == nil || b == nil {
-		return first
-	}
-	merged := map[string]any{}
-	base, _ := first.(map[string]any) // literals returned values, so first is a map
-	for k, v := range base {
-		if k != "const" && k != "enum" {
-			merged[k] = v
-		}
-	}
-	var values []any
-	for _, v := range append(slices.Clone(a), b...) {
-		if !slices.ContainsFunc(values, func(x any) bool { return fmt.Sprint(x) == fmt.Sprint(v) }) {
-			values = append(values, v)
-		}
-	}
-	merged["enum"] = values
-	return merged
+	var v any
+	_ = json.Unmarshal(raw, &v) // a schema that marshaled reads back
+	return v, true
 }

@@ -66,7 +66,8 @@ export async function approveConsent(
     target.origin !== location.origin ||
     target.pathname !== OAUTH_CONSENT_PATH
   ) {
-    // The user had approved this app for the organization before: the code is already on its way.
+    // The user had approved this app for the organization before: the code is already on its way. Never the case for an
+    // app that asks for the API, which gets the consent page on every sign-in.
     return next;
   }
   return post("/oauth2/consent", { accept: true }, target.search);

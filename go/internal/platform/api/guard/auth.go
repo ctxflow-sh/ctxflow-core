@@ -2,6 +2,7 @@ package guard
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
@@ -64,13 +65,20 @@ const (
 type Caller struct {
 	Tenant     Tenant
 	Credential Credential
+	// CredentialID identifies a credential that is not a session: the id of the key, or the client id of an OAuth
+	// token; empty for a session. For a key, Tenant.Actor.Kind tells a service key (service) from a personal token
+	// (user).
+	CredentialID string
+	// ExpiresAt is the expiry of an OAuth access token; zero for any other credential.
+	ExpiresAt time.Time
 }
 
 // Authenticator verifies credentials. The server is built with one; the guards call it. Each
 // method returns an *apierr.Error for a refusal (UNAUTHORIZED, FORBIDDEN, ...). The real
 // implementation belongs with the auth module; the interface is defined here, by its consumer.
 type Authenticator interface {
-	// Session returns the signed-in user, or UNAUTHORIZED.
+	// Session returns the signed-in user, or UNAUTHORIZED. The three session methods answer FORBIDDEN to a request
+	// with no session and a usable key or access token (see RefuseCredential), and then also RATE_LIMITED or UNAVAILABLE.
 	Session(r *http.Request) (SessionUser, error)
 	// InstanceAdmin returns the signed-in user when they are an instance admin: UNAUTHORIZED
 	// without a session, FORBIDDEN for any other user.
@@ -81,6 +89,7 @@ type Authenticator interface {
 	SessionTenant(r *http.Request) (SessionTenant, error)
 	// Caller returns who calls and in which organization when the role holds want: UNAUTHORIZED,
 	// NO_ACTIVE_ORGANIZATION, FORBIDDEN, and for keys RATE_LIMITED or UNAVAILABLE.
+	// A caller whose role lacks want is returned with the error; any other error comes with an empty Caller.
 	Caller(r *http.Request, want Permissions) (Caller, error)
 }
 

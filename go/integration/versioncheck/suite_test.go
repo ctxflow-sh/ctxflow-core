@@ -1,10 +1,10 @@
 //go:build integration
 
-// Package versioncheck tests the daily version check: the call to the license server (a stand-in), what is stored, and
+// Package versioncheck tests the daily version check: the call to the ctxflow hub (a stand-in), what is stored, and
 // GET /api/v1/version-check, the read of the instance admins.
 //
 // The cases share the single row of version_check, so none of them runs in parallel. A server with a version always
-// gets the URL of the stand-in: no test calls a real license server.
+// gets the URL of the stand-in: no test calls the real hub.
 package versioncheck
 
 import (
@@ -94,11 +94,11 @@ func TestVersionCheck(t *testing.T) {
 	t.Run("only an instance admin may read the status (AC-5)", f.access)
 }
 
-// start runs a server against the stand-in license server with the version ("" for a build with no version) and the
+// start runs a server against the stand-in hub with the version ("" for a build with no version) and the
 // instance admin; extra are further variables as name, value pairs.
 func (f *suite) start(t *testing.T, version string, extra ...string) *harness.Server {
 	t.Helper()
-	env := map[string]string{"CTXFLOW_LICENSE_SERVER_URL": f.stub.BaseURL, "CTXFLOW_INSTANCE_ADMINS": f.adminEmail}
+	env := map[string]string{"CTXFLOW_HUB_URL": f.stub.BaseURL, "CTXFLOW_INSTANCE_ADMINS": f.adminEmail}
 	if version != "" {
 		env["CTXFLOW_TEST_VERSION"] = version
 	}
