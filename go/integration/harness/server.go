@@ -455,26 +455,40 @@ func (s *Server) CLIAsServer(t testing.TB, args ...string) CLIResult {
 // only when the process cannot run.
 func RunClient(t testing.TB, env map[string]string, args ...string) CLIResult {
 	t.Helper()
+	return RunClientWithInput(t, env, "", args...)
+}
+
+// noSessionBus is a D-Bus address that nothing listens on: a client process never reaches the keyring of the person who
+// runs the tests, which is found through the bus even with no variable set.
+const noSessionBus = "unix:path=/nonexistent"
+
+// RunClientWithInput is RunClient with stdin as the standard input of the process. env may name another session bus.
+func RunClientWithInput(t testing.TB, env map[string]string, stdin string, args ...string) CLIResult {
+	t.Helper()
+	all := map[string]string{"DBUS_SESSION_BUS_ADDRESS": noSessionBus}
+	maps.Copy(all, env)
 	// Never nil: a nil environment would make the process inherit the one of the test runner.
-	vars := make([]string, 0, len(env))
-	for name, value := range env {
+	vars := make([]string, 0, len(all))
+	for name, value := range all {
 		vars = append(vars, name+"="+value)
 	}
-	return runBinary(t, vars, args...)
+	return runBinary(t, vars, stdin, args...)
 }
 
 // runCLI runs a command of the binary with the environment of a server with cfg on port.
 func runCLI(t testing.TB, cfg *serverConfig, port int, args ...string) CLIResult {
 	t.Helper()
-	return runBinary(t, serverEnv(cfg, port), args...)
+	return runBinary(t, serverEnv(cfg, port), "", args...)
 }
 
-// runBinary is the one way to launch the binary for a command: it runs it with exactly the environment env.
-func runBinary(t testing.TB, env []string, args ...string) CLIResult {
+// runBinary is the one way to launch the binary for a command: it runs it with exactly the environment env and with
+// stdin as its standard input.
+func runBinary(t testing.TB, env []string, stdin string, args ...string) CLIResult {
 	t.Helper()
 	cmd := exec.CommandContext(context.Background(), testBinary)
 	cmd.Args = append(cmd.Args, args...)
 	cmd.Env = env
+	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
