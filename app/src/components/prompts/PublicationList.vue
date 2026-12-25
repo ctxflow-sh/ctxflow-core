@@ -21,19 +21,11 @@ const person = usePersonName();
   >
     <PanelHeader :title="`Published in ${environment}`" />
     <ListStates
-      v-bind="{
-        loading: rollouts.loading.value,
-        failed: rollouts.failed.value,
-        count: rollouts.items.value.length,
-        hasMore: rollouts.hasMore.value,
-        loadingMore: rollouts.loadingMore.value,
-      }"
+      :list="rollouts"
       what="the publications"
       :empty="`Nothing published in ${environment} yet.`"
       more="Load older publications"
       testid="prompt-publications"
-      @retry="rollouts.retry()"
-      @more="rollouts.fetchMore()"
     >
       <ul class="divide-y divide-border border-b border-border">
         <li

@@ -41,6 +41,8 @@ export function usePromptVersions(
   );
 }
 
+const ROLLOUT_PAGE = 20;
+
 /** The publications of a prompt in one environment, newest first: the first one is live. */
 export function usePromptRollouts(path: {
   projectId: string;
@@ -48,12 +50,15 @@ export function usePromptRollouts(path: {
   promptId: string;
 }) {
   return useCursorList(
-    listPromptRolloutsInfiniteQueryKey({ path, query: { limit: 20 } }),
+    listPromptRolloutsInfiniteQueryKey({
+      path,
+      query: { limit: ROLLOUT_PAGE },
+    }),
     async (at, signal) =>
       (
         await listPromptRollouts({
           path,
-          query: { ...at, limit: 20 },
+          query: { ...at, limit: ROLLOUT_PAGE },
           signal,
           throwOnError: true,
         })

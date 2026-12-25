@@ -71,19 +71,11 @@ const compare = () =>
       {{ reason }}
     </p>
     <ListStates
-      v-bind="{
-        loading: versions.loading.value,
-        failed: versions.failed.value,
-        count: versions.items.value.length,
-        hasMore: versions.hasMore.value,
-        loadingMore: versions.loadingMore.value,
-      }"
+      :list="versions"
       what="the versions"
       empty="This prompt has no version."
       more="Load older versions"
       testid="prompt-versions"
-      @retry="versions.retry()"
-      @more="versions.fetchMore()"
     >
       <ul class="divide-y divide-border border-b border-border">
         <li

@@ -45,14 +45,14 @@ const rollouts = usePromptRollouts({
 });
 const reread = useRereadPrompts(props.projectId);
 const refresh = () => reread(props.prompt.id, props.environmentId);
-const rights = usePromptRights();
-const { canCreate, canPublish } = rights;
+const { canCreate, canPublish, createReason, publishReason } =
+  usePromptRights();
 
 const archived = computed(() => props.prompt.archivedAt !== null);
 const ARCHIVED =
   "This prompt is archived. Restore it to save versions or publish. What is live stays live.";
 const saveBlocked = computed(
-  () => rights.createReason.value || (archived.value ? ARCHIVED : ""),
+  () => createReason.value || (archived.value ? ARCHIVED : ""),
 );
 const live = computed(() => liveIn(props.prompt, props.environmentId));
 
@@ -255,7 +255,7 @@ const describeOpen = ref(false);
           :environment="environment"
           :base="base?.version"
           :latest="prompt.latestVersion"
-          :reason="rights.publishReason.value"
+          :reason="publishReason"
           :archived="archived"
           :can-publish="canPublish"
           @use="use"

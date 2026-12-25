@@ -29,7 +29,7 @@ const emit = defineEmits<{ published: [version: number]; failed: [] }>();
 const client = useQueryClient();
 const publish = useMutation(publishPromptMutation());
 const error = ref("");
-const open = ref(false);
+const open = computed(() => version.value !== null);
 const sending = ref(false);
 /** The last version asked about stays in the text while the dialog closes. */
 const asked = ref(0);
@@ -53,24 +53,18 @@ async function read(): Promise<void> {
     if (mine === reads) unread.value = true;
   }
 }
+/** What the read says is live in the environment. */
+const live = computed(() =>
+  liveIn(fresh.value ?? undefined, props.environmentId),
+);
 const effect = computed(() =>
   fresh.value === null
     ? null
-    : publishEffect(
-        asked.value,
-        liveIn(fresh.value, props.environmentId),
-        props.environment,
-      ),
+    : publishEffect(asked.value, live.value, props.environment),
 );
-
-const nothingToDo = computed(
-  () =>
-    fresh.value !== null &&
-    isOnlyLive(asked.value, liveIn(fresh.value, props.environmentId)),
-);
+const nothingToDo = computed(() => isOnlyLive(asked.value, live.value));
 
 watch(version, (next) => {
-  open.value = next !== null;
   if (next === null) return;
   asked.value = next;
   error.value = "";
@@ -78,9 +72,7 @@ watch(version, (next) => {
 });
 /** The dialog stays while its request runs: the answer must have a place to be told. */
 function setOpen(next: boolean): void {
-  if (sending.value) return;
-  open.value = next;
-  if (!next) version.value = null;
+  if (!next && !sending.value) version.value = null;
 }
 
 async function confirm(): Promise<void> {
