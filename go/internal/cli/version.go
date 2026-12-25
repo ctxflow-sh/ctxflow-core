@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -25,9 +24,7 @@ func (p Program) printVersion(cmd *cobra.Command) error {
 	if !asJSON {
 		return out.write([]byte("ctxflow " + p.Version + "\n"))
 	}
-	body, err := json.Marshal(struct {
-		Version string `json:"version"`
-	}{p.Version})
+	body, err := encodeAnswer(object{{"version", p.Version}})
 	if err != nil {
 		return &failure{status: exitFailed, message: fmt.Sprintf("write the answer: %v", err)}
 	}
