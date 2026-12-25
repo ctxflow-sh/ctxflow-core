@@ -15,7 +15,6 @@ const oauthCallback = "http://127.0.0.1:9/callback"
 // and returns its access token for the MCP server: registration, authorization with PKCE, consent and code exchange.
 func OAuthAccessToken(t testing.TB, s *Server, cookie string) string {
 	t.Helper()
-	session := Credential{Cookie: cookie}
 	client := Decode[struct {
 		ID string `json:"client_id"`
 	}](t, API(t, s, Anonymous, http.MethodPost, "/api/auth/oauth2/register", map[string]any{
@@ -30,14 +29,8 @@ func OAuthAccessToken(t testing.TB, s *Server, cookie string) string {
 		"scope": {"mcp"}, "resource": {resource},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
 	}
-	authorized := GetNoFollow(t, s.BaseURL+"/api/auth/oauth2/authorize?"+query.Encode(), map[string]string{"Cookie": cookie})
-	consentPage := authorized.Header.Get("Location")
-	if authorized.Status != http.StatusFound {
-		consentPage = redirectAnswer(t, authorized)
-	}
-	approved := API(t, s, session, http.MethodPost, "/api/auth/oauth2/consent",
-		map[string]any{"accept": true, "oauth_query": parseAddress(t, consentPage).RawQuery}).RequireStatus(t, http.StatusOK)
-	code := parseAddress(t, redirectAnswer(t, approved)).Query().Get("code")
+	callback := ApproveAuthorization(t, s, cookie, s.BaseURL+"/api/auth/oauth2/authorize?"+query.Encode())
+	code := callback.Query().Get("code")
 
 	form := url.Values{
 		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {oauthCallback}, "client_id": {client},
@@ -48,6 +41,20 @@ func OAuthAccessToken(t testing.TB, s *Server, cookie string) string {
 	return Decode[struct {
 		AccessToken string `json:"access_token"`
 	}](t, exchanged.RequireStatus(t, http.StatusOK)).AccessToken
+}
+
+// ApproveAuthorization opens the authorization address as the browser of the user of the session cookie, who must
+// belong to one organization, accepts the consent and returns the address the browser is sent back to.
+func ApproveAuthorization(t testing.TB, s *Server, cookie, authorize string) *url.URL {
+	t.Helper()
+	authorized := GetNoFollow(t, authorize, map[string]string{"Cookie": cookie})
+	consentPage := authorized.Header.Get("Location")
+	if authorized.Status != http.StatusFound {
+		consentPage = redirectAnswer(t, authorized)
+	}
+	approved := API(t, s, Credential{Cookie: cookie}, http.MethodPost, "/api/auth/oauth2/consent",
+		map[string]any{"accept": true, "oauth_query": parseAddress(t, consentPage).RawQuery}).RequireStatus(t, http.StatusOK)
+	return parseAddress(t, redirectAnswer(t, approved))
 }
 
 // redirectAnswer is the address of an answer that sends the browser somewhere as JSON.
