@@ -193,7 +193,10 @@ async function pickRange(page: Page, from: string, to: string) {
 }
 
 /** The link of a tab of Overview. */
-const overviewTab = (page: Page, name: "Overview" | "Latency") =>
+const overviewTab = (
+  page: Page,
+  name: "Overview" | "Latency" | "Pipelines & data",
+) =>
   page
     .getByRole("navigation", { name: "Overview" })
     .getByRole("link", { name, exact: true });
@@ -218,7 +221,7 @@ async function expectOpens(
   expect([from !== undefined, to !== undefined]).toEqual([ranged, ranged]);
 }
 
-test("Overview shows every block that Health showed", async ({
+test("every block that Health showed is in a tab of Overview", async ({
   page,
   context,
   seed,
@@ -316,7 +319,7 @@ test("Overview shows every block that Health showed", async ({
     await expectOpens(figure, view(segment), options);
   };
 
-  await test.step("the five secondary figures", async () => {
+  await test.step("the secondary figures of Overview", async () => {
     await expect(page.getByTestId("health-secondary")).toBeVisible();
     // Turns: 26 agent turns and 2 traces without one in the recorded agent, and the 7 sent here.
     // Its 21 retrieval calls succeed and deliver 71 items (2.0 per turn), and no ingestion span
@@ -333,7 +336,6 @@ test("Overview shows every block that Health showed", async ({
     );
     await expectSecondary("context-delivered", "2.0", "usage");
     await expectSecondary("index-lag", "not measured", "index-health");
-    await expectSecondary("data-received", "7/8", "data-received");
     await expect(page.getByTestId("secondary-index-lag-info")).toBeVisible();
     await expect(
       page.getByTestId("secondary-turns").locator("svg polyline"),
@@ -365,38 +367,56 @@ test("Overview shows every block that Health showed", async ({
     );
   });
 
-  await test.step("the data-side panels", async () => {
-    const figures: Record<
-      string,
-      [id: string, segment: string, query?: Record<string, string>][]
-    > = {
-      freshness: [["stale-turns", "conversations", { issue: "stale" }]],
-      ingest: [
-        ["spans", "data-received"],
-        ["last-agent", "data-received"],
-        ["last-ingestion", "data-received"],
-      ],
-      artifacts: [
-        ["artifacts", "documents"],
-        ["versions", "documents"],
-        ["documents-updated", "documents"],
-        ["chunks", "index-health"],
-      ],
-      pipelines: [
-        ["runs", "pipelines"],
-        ["failed-runs", "pipelines", { status: "failed" }],
-        ["not-through", "pipelines", { groupBy: "status", open: "notThrough" }],
-        ["duration", "pipelines"],
-      ],
-    };
-    for (const [group, kpis] of Object.entries(figures)) {
-      await expect(page.getByTestId(`health-group-${group}`)).toBeVisible();
-      for (const [id, segment, query] of kpis) {
-        const kpi = page.getByTestId(`kpi-${id}`);
-        await expect(kpi).toBeVisible();
-        await expectOpens(kpi, view(segment), { query, ranged: true });
+  // The data-side blocks of Health, with the figures and the links of each.
+  const groups: Record<
+    string,
+    [id: string, segment: string, query?: Record<string, string>][]
+  > = {
+    freshness: [["stale-turns", "conversations", { issue: "stale" }]],
+    ingest: [
+      ["spans", "data-received"],
+      ["last-agent", "data-received"],
+      ["last-ingestion", "data-received"],
+    ],
+    artifacts: [
+      ["artifacts", "documents"],
+      ["versions", "documents"],
+      ["documents-updated", "documents"],
+      ["chunks", "index-health"],
+    ],
+    pipelines: [
+      ["runs", "pipelines"],
+      ["failed-runs", "pipelines", { status: "failed" }],
+      ["not-through", "pipelines", { groupBy: "status", open: "notThrough" }],
+      ["duration", "pipelines"],
+    ],
+  };
+  const expectGroup = async (group: string) => {
+    await expect(page.getByTestId(`health-group-${group}`)).toBeVisible();
+    for (const [id, segment, query] of groups[group]) {
+      const kpi = page.getByTestId(`kpi-${id}`);
+      await expect(kpi).toBeVisible();
+      await expectOpens(kpi, view(segment), { query, ranged: true });
+    }
+  };
+  const moved = ["ingest", "artifacts", "pipelines"];
+
+  await test.step("Context freshness stays, the moved blocks are gone", async () => {
+    await expectGroup("freshness");
+    for (const group of moved) {
+      await expect(page.getByTestId(`health-group-${group}`)).toHaveCount(0);
+      for (const [id] of groups[group]) {
+        await expect(page.getByTestId(`kpi-${id}`)).toHaveCount(0);
       }
     }
+    await expect(page.getByTestId("secondary-data-received")).toHaveCount(0);
+  });
+
+  await test.step("the moved blocks on Pipelines & data", async () => {
+    await overviewTab(page, "Pipelines & data").click();
+    await expect(page).toHaveURL(/[?&]tab=pipelines/);
+    for (const group of moved) await expectGroup(group);
+    await expectSecondary("data-received", "7/8", "data-received");
     for (const id of ["failed-runs", "not-through", "duration"]) {
       await expect(page.getByTestId(`kpi-${id}-info`)).toBeVisible();
     }
@@ -412,6 +432,11 @@ test("Overview shows every block that Health showed", async ({
     await expect(
       page.getByTestId("health-group-artifacts").getByTestId("kpi-note"),
     ).toBeVisible();
+    // A block is in one tab only.
+    await expect(page.getByTestId("health-tiles")).toHaveCount(0);
+    await expect(page.getByTestId("health-group-freshness")).toHaveCount(0);
+    await overviewTab(page, "Overview").click();
+    await expect(page.getByTestId("health-tiles")).toBeVisible();
   });
 
   await test.step("empty-range notice", async () => {
@@ -891,5 +916,164 @@ test("the Turns and Tokens charts split by agent and service and keep the choice
     await says(turns, splits.turns.agent);
     await pressed(tokenSwitches, "tokens-by-service");
     await says(tokens, splits.tokens.service);
+  });
+});
+
+/** A step of a pipeline run; a run without `pipeline` has no name, a step without `step` only a phase. */
+function stepSpan(input: {
+  traceId: string;
+  run: string;
+  pipeline?: string;
+  step?: string;
+  phase?: string;
+  attempt?: number;
+  startMs: number;
+  durationMs: number;
+  failed?: boolean;
+}) {
+  const optional = {
+    "ctxflow.pipeline.name": input.pipeline,
+    "ctxflow.step.name": input.step,
+    "ctxflow.step.attempt": input.attempt,
+    "ctxflow.ingest.operation": input.phase,
+  };
+  return span({
+    ...input,
+    name: `step ${input.step ?? input.phase}`,
+    attributes: {
+      "ctxflow.pipeline.id": input.run,
+      ...Object.fromEntries(
+        Object.entries(optional).flatMap(([key, value]) =>
+          value === undefined ? [] : [[key, value]],
+        ),
+      ),
+    },
+  });
+}
+
+test("Pipelines & data charts spans, lag and runs per day and sums up each step", async ({
+  page,
+  context,
+  seed,
+  baseURL,
+}) => {
+  const tenant = await seed.emptyTenant("e2e-overview-pipelines");
+  // Four runs and one agent turn (without one the page waits for data), received today: 9 spans.
+  // 3 days ago: alpha, extract 50 ms; load fails in 100 ms and its retry takes 200 ms.
+  // 2 days ago: alpha, extract 150 ms; load fails in 600 ms, so the run failed.
+  // 1 day ago: beta, a parse phase of 2 s with no step name; a run with no name, extract 80 ms.
+  const run = (
+    id: string,
+    daysAgo: number,
+    pipeline: string | undefined,
+    steps: Pick<
+      Parameters<typeof stepSpan>[0],
+      "step" | "phase" | "attempt" | "durationMs" | "failed"
+    >[],
+  ) => {
+    const traceId = randomBytes(16).toString("hex");
+    const startMs = Date.now() - daysAgo * DAY_MS;
+    return steps.map((step) =>
+      stepSpan({ ...step, traceId, run: id, pipeline, startMs }),
+    );
+  };
+  await send(baseURL!, tenant.secret, [
+    ...run("a1", 3, "alpha", [
+      { step: "extract", durationMs: 50 },
+      { step: "load", attempt: 1, durationMs: 100, failed: true },
+      { step: "load", attempt: 2, durationMs: 200 },
+    ]),
+    ...run("a2", 2, "alpha", [
+      { step: "extract", durationMs: 150 },
+      { step: "load", durationMs: 600, failed: true },
+    ]),
+    ...run("b1", 1, "beta", [{ phase: "parse", durationMs: 2000 }]),
+    ...run("u1", 1, undefined, [{ step: "extract", durationMs: 80 }]),
+    ...turn({
+      startMs: Date.now() - 60_000,
+      durationMs: 1000,
+      child: { model: "model-a", durationMs: 500 },
+    }),
+  ]);
+  await seed.signIn(context, tenant);
+  await page.goto(`${environmentPath(tenant)}?tab=pipelines`);
+
+  await test.step("Spans received", async () => {
+    const chart = page.getByTestId("spans-chart");
+    await expect(
+      chart.getByRole("paragraph").filter({ hasText: "in 30 days" }),
+    ).toHaveText(/^9\s*in 30 days/);
+    await expect
+      .poll(async () => (await chartDays(chart)).map(Object.values))
+      .toEqual([["9"]]);
+  });
+
+  await test.step("Ingest lag, measured today only", async () => {
+    const chart = page.getByTestId("ingest-lag-chart");
+    // The last row of the table is today.
+    await expect(
+      chart.getByRole("table").getByRole("row").last(),
+    ).toContainText(/\d\s?(ms|s|min|h|d)\b/);
+    await expect.poll(async () => (await chartDays(chart)).length).toBe(1);
+  });
+
+  await test.step("Pipeline runs", async () => {
+    const chart = page.getByTestId("runs-chart");
+    await expect(
+      chart.getByRole("paragraph").filter({ hasText: "failed" }).first(),
+    ).toHaveText(/^4\s*1 failed/);
+    await expect
+      .poll(() => chartDays(chart))
+      .toEqual([
+        { Runs: "1", Failed: "0" },
+        { Runs: "0", Failed: "1" },
+        { Runs: "2", Failed: "0" },
+      ]);
+  });
+
+  await test.step("By step", async () => {
+    // By pipeline, the unnamed last, then most executions. Columns: Runs, Min, Average, Max, p95,
+    // p99 (continuous percentiles): load is 100, 200 and 600 ms, in two runs.
+    const rows = page.getByTestId("steps-table").getByTestId("steps-row");
+    const expected = [
+      [
+        /^alpha\s*\/\s*load$/,
+        /^2\s*3 executions$/,
+        "100 ms",
+        "300 ms",
+        "600 ms",
+        "560 ms",
+        "592 ms",
+      ],
+      [
+        /^alpha\s*\/\s*extract$/,
+        "2",
+        "50 ms",
+        "100 ms",
+        "150 ms",
+        "145 ms",
+        "149 ms",
+      ],
+      [/^beta\s*\/\s*parse$/, "1", "2 s", "2 s", "2 s", "2 s", "2 s"],
+      [
+        /^Unnamed pipeline\s*\/\s*extract$/,
+        "1",
+        "80 ms",
+        "80 ms",
+        "80 ms",
+        "80 ms",
+        "80 ms",
+      ],
+    ];
+    await expect(rows).toHaveCount(expected.length);
+    for (const [index, cells] of expected.entries()) {
+      await expect(rows.nth(index).locator("th, td")).toHaveText(cells);
+    }
+    await expect(rows.first().getByTestId("steps-executions")).toHaveText(
+      "3 executions",
+    );
+    await expect(page.getByTestId("steps-executions")).toHaveCount(1);
+    await expect(page.getByTestId("steps-more")).toHaveCount(0);
+    await expect(page.getByTestId("steps-empty")).toHaveCount(0);
   });
 });
