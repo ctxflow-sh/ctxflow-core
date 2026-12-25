@@ -543,12 +543,19 @@ func (m metricsSuite) manyModels(t *testing.T) {
 	harness.Equal(t, "last row", modelName(got.Models[len(got.Models)-1]), "openai/model-149")
 }
 
-// wholeTrace is a trace with no agent whose first span was received before the range: its duration still counts it.
-func (m metricsSuite) wholeTrace(t *testing.T) {
-	a := m.account(t, "metrics-whole-trace", []harness.OTLPSpan{spanAt(1, 1, 0, metricDay1, "POST /chat", 0, 500)})
+// receiptCut is an instant between what was received before the call and what is received after it, more than a second
+// from both.
+func receiptCut() string {
 	time.Sleep(1100 * time.Millisecond)
 	cut := time.Now().UTC().Format(time.RFC3339Nano)
 	time.Sleep(1100 * time.Millisecond)
+	return cut
+}
+
+// wholeTrace is a trace with no agent whose first span was received before the range: its duration still counts it.
+func (m metricsSuite) wholeTrace(t *testing.T) {
+	a := m.account(t, "metrics-whole-trace", []harness.OTLPSpan{spanAt(1, 1, 0, metricDay1, "POST /chat", 0, 500)})
+	cut := receiptCut()
 	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent",
 		spanAt(1, 2, 1, metricDay1, "chat", 1000, 3000, modelAttrs("chat", "openai", "gpt-a", usage(1, 1)...)...)))
 	got := m.turns(t, a, "from="+cut+"&to=2100-01-01T00:00:00Z")
