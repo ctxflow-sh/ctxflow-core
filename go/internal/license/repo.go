@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
@@ -12,8 +13,11 @@ import (
 // are not tenant tables: they run in db.WithoutTenant, each call in its own short transaction (a call to the hub
 // must never sit in one), except storeInstanceCert, which is one transaction. The org cert is a tenant table.
 
-func instanceOf(row LicensingInstance) InstanceRecord {
-	return InstanceRecord{ID: row.ID, MaxSeenNow: row.MaxSeenNow, LastAttemptAt: row.LastAttemptAt, ClockSkewSeconds: row.ClockSkewSeconds}
+func instanceOf(row LicensingInstance, databaseNow time.Time) InstanceRecord {
+	return InstanceRecord{
+		ID: row.ID, MaxSeenNow: row.MaxSeenNow, LastAttemptAt: row.LastAttemptAt, ClockSkewSeconds: row.ClockSkewSeconds,
+		DatabaseNow: databaseNow,
+	}
 }
 
 // touchInstance returns the instance row, created by the first caller (on conflict do nothing) so every replica reads
@@ -27,7 +31,7 @@ func touchInstance(ctx context.Context, tx db.Unscoped, newID string, now int64)
 	if err != nil {
 		return InstanceRecord{}, fmt.Errorf("raise clock reading: %w", err)
 	}
-	return instanceOf(row), nil
+	return instanceOf(row.LicensingInstance, row.DatabaseNow.Time), nil
 }
 
 // findInstance reads the instance row without writing; false before the first start created it.
@@ -39,7 +43,7 @@ func findInstance(ctx context.Context, tx db.Unscoped) (InstanceRecord, bool, er
 	if err != nil {
 		return InstanceRecord{}, false, fmt.Errorf("read instance: %w", err)
 	}
-	return instanceOf(row), true, nil
+	return instanceOf(row.LicensingInstance, row.DatabaseNow.Time), true, nil
 }
 
 // findInstanceLicense reads the stored cert of the instance; false when there is none.

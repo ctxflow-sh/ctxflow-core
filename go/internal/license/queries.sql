@@ -3,14 +3,14 @@
 INSERT INTO licensing.instance (id) VALUES (@id) ON CONFLICT DO NOTHING;
 
 -- name: RaiseMaxSeenNow :one
--- Raises the clock reading to now, never lowers it, and returns the row.
-UPDATE licensing.instance
+-- Raises the clock reading to now, never lowers it, and returns the row with the time of the database.
+UPDATE licensing.instance AS i
 SET max_seen_now = greatest(max_seen_now, @now::bigint)
 WHERE singleton = true
-RETURNING *;
+RETURNING sqlc.embed(i), now()::timestamptz AS database_now;
 
 -- name: GetInstance :one
-SELECT * FROM licensing.instance;
+SELECT sqlc.embed(i), now()::timestamptz AS database_now FROM licensing.instance AS i;
 
 -- name: GetInstanceLicense :one
 SELECT * FROM licensing.instance_license;
