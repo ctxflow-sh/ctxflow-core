@@ -15,8 +15,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-const metricDay3 = "2026-03-12"
-
 type ratioDay struct {
 	Day         string `json:"day"`
 	Numerator   int    `json:"numerator"`

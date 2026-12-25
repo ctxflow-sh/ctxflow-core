@@ -16,10 +16,11 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-// The two past days of the fixed data. Units without a start time count on the day they are received, which is later.
+// The past days of the fixed data. Units without a start time count on the day they are received, which is later.
 const (
 	metricDay1 = "2026-03-10"
 	metricDay2 = "2026-03-11"
+	metricDay3 = "2026-03-12"
 )
 
 type metricLatency struct {

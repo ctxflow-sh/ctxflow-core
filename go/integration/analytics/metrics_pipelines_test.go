@@ -13,8 +13,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-const metricDay3 = "2026-03-12"
-
 // marchWindow holds the data of the two fixed days and is short enough for health to list each of its days.
 const marchWindow = "from=2026-03-01T00:00:00Z&to=2026-04-01T00:00:00Z"
 
