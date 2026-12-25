@@ -119,10 +119,16 @@ func (s store) locked(ctx context.Context, change func() error) error {
 		return &failure{status: exitFailed, message: fmt.Sprintf("create the directory of the credentials: %v", err)}
 	}
 	lock := flock.New(filepath.Join(s.dir, lockFile), flock.SetPermissions(0o600))
-	ctx, cancel := context.WithTimeout(ctx, lockWait)
+	waiting, cancel := context.WithTimeout(ctx, lockWait)
 	defer cancel()
-	if _, err := lock.TryLockContext(ctx, lockRetry); err != nil {
-		return &failure{status: exitFailed, message: fmt.Sprintf("lock the credentials with %s: %v", lock.Path(), err)}
+	if _, err := lock.TryLockContext(waiting, lockRetry); err != nil {
+		message := fmt.Sprintf("lock the credentials with %s: %v", lock.Path(), err)
+		// Only the end of the wait means that another one has the lock: the command may also have been canceled.
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			message = fmt.Sprintf("another ctxflow is changing the credentials: it kept the lock %s for %s. Try again when it ends.",
+				lock.Path(), lockWait)
+		}
+		return &failure{status: exitFailed, message: message}
 	}
 	defer func() { _ = lock.Unlock() }()
 	return change()
