@@ -10,7 +10,7 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
   s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
-  s.selection_name, s.selection_reason, s.selection_received
+  s.selection_name, s.selection_reason, s.selection_received, s.prompt_name, s.prompt_version
 FROM span s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND s.trace_id = ANY(@trace_ids::text[]) AND s.received_at >= @floor
@@ -48,7 +48,7 @@ WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_
 
 -- name: ConversationCandidates :many
 -- The candidate conversations of the filters, newest first start first: the spans of each key group by key (index
--- span_conversation_idx), the agent, user and document filters narrow to the traces that hold a match (candidates: the
+-- span_conversation_idx), the agent, user, document and prompt filters narrow to the traces that hold a match (candidates: the
 -- turns refine them), and the dates are conditions on the aggregate. started bounds the first start; active asks that
 -- the conversation overlaps the range. The keyset is the order.
 SELECT c.conversation_key::text AS conversation_key, c.first_seen AS first_seen, c.last_seen AS last_seen
@@ -74,6 +74,13 @@ FROM (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
           AND c.received_at >= @floor AND d.kind = 'chunk' AND NOT d.dropped AND d.declared ->> 'ctxflow.source_id' = @document::text))
+      AND (NOT @has_prompt::bool OR s.trace_id IN (
+        SELECT m.trace_id FROM span m
+        WHERE m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id
+          AND m.received_at >= @floor AND m.llm_operation IS NOT NULL
+          AND m.started_at >= @from_at::timestamptz AND m.started_at < @to_at::timestamptz
+          AND m.prompt_name = @prompt_name::text
+          AND (sqlc.narg('prompt_version')::integer IS NULL OR m.prompt_version = sqlc.narg('prompt_version')::integer)))
     GROUP BY s.conversation_key) k
   GROUP BY k.conversation_key
   HAVING CASE WHEN @active::bool THEN max(k.last_seen) >= @from_at::timestamptz ELSE min(k.first_seen) >= @from_at::timestamptz END

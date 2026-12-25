@@ -239,6 +239,7 @@ type ConversationQuery struct {
 	Agent    string
 	User     string
 	Document string
+	Prompt   promptFilter
 	Active   bool
 	Kind     string
 	Score    scoring.Filter
@@ -342,7 +343,7 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	}
 	scan := &conversationScan{
 		tx: tx, env: env, q: q, kinds: kinds, book: book, firstText: map[string]string{}, items: []ConversationSummary{}, scored: scored,
-		filters: candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document, Keys: scores.keys},
+		filters: candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document, Prompt: q.Prompt, Keys: scores.keys},
 	}
 	if q.Cursor != "" {
 		p, err := decodePosition(q.Cursor)
@@ -473,7 +474,7 @@ func (c *conversationScan) keep(cand candidate, f conversationFacts, match func(
 	c.items = append(c.items, conversationSummaryOf(c.env, cand, f, counts, c.kinds, c.book))
 }
 
-// matchesTurnFilters is whether the turns of a candidate conversation satisfy the agent, user and kind filters.
+// matchesTurnFilters is whether the turns of a candidate conversation satisfy the agent, user, prompt and kind filters.
 func matchesTurnFilters(f conversationFacts, counts map[string]int, q ConversationQuery) bool {
 	// A candidate holds a match somewhere in a trace; the turns decide.
 	if len(f.Turns) == 0 {
@@ -483,6 +484,9 @@ func matchesTurnFilters(f conversationFacts, counts map[string]int, q Conversati
 		return false
 	}
 	if q.User != "" && !anyTurn(f.Turns, func(t TurnView) bool { return t.Turn.EndUser != nil && *t.Turn.EndUser == q.User }) {
+		return false
+	}
+	if q.Prompt.Name != "" && !anyTurn(f.Turns, func(t TurnView) bool { return q.Prompt.usedIn(t, q.From, q.To) }) {
 		return false
 	}
 	return q.Kind == "" || counts[q.Kind] > 0

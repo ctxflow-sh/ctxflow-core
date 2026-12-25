@@ -22,6 +22,9 @@ type conversationsInput struct {
 	DateMode string `query:"dateMode" enum:"started,active" default:"started" doc:"started (default): first_seen in [from, to). active: the conversation overlaps it."`
 	Document string `query:"document" minLength:"1" maxLength:"4096" doc:"The source_id of a document: conversations that retrieved a chunk of it."`
 	Kind     string `query:"kind" enum:"no_retrieval,tool_failed,retrieval_failed,stale_context"`
+	// PromptVersion is 0 when absent.
+	PromptName    string `query:"promptName" minLength:"1" maxLength:"256" doc:"Conversations with a model call of the window that used the prompt of this name."`
+	PromptVersion int32  `query:"promptVersion" minimum:"1" maximum:"2147483647" doc:"With promptName: the model call used this version of the prompt."`
 	scoring.Params
 	PageQuery
 }
@@ -73,7 +76,7 @@ type turnTextOutput struct{ Body TurnText }
 
 func registerTurns(a *api.API, svc *Service) {
 	registerRead(a, conversationsTag, "listConversations", "conversations", "Conversations of an environment",
-		"Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). "+
+		"Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind`, `promptName` with `promptVersion` (a model call of the range that used that prompt; `promptVersion` needs `promptName`) and `from` (inclusive) / `to` (exclusive). "+
 			"`scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field; then a page may be short or empty with a `nextCursor` (follow it until it is null). "+
 			"`dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.", true, func(ctx context.Context, t guard.Tenant, in *conversationsInput) (*conversationsOutput, error) {
 			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
@@ -83,9 +86,13 @@ func registerTurns(a *api.API, svc *Service) {
 			if err != nil {
 				return nil, err
 			}
+			prompt, err := newPromptFilter(in.PromptName, in.PromptVersion)
+			if err != nil {
+				return nil, err
+			}
 			out, err := svc.ListConversations(ctx, ctxOf(t), in.EnvironmentID, ConversationQuery{
 				From: in.From, To: in.To, Agent: in.Agent, User: in.User, Document: in.Document, Active: in.DateMode == "active",
-				Kind: in.Kind, Score: scores, Limit: in.Limit, Cursor: in.Cursor,
+				Kind: in.Kind, Prompt: prompt, Score: scores, Limit: in.Limit, Cursor: in.Cursor,
 			})
 			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &conversationsOutput{Body: conversationPageBody(out)}, err

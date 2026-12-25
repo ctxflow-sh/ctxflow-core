@@ -323,14 +323,21 @@ FROM (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
           AND c.received_at >= $7 AND d.kind = 'chunk' AND NOT d.dropped AND d.declared ->> 'ctxflow.source_id' = $13::text))
+      AND (NOT $14::bool OR s.trace_id IN (
+        SELECT m.trace_id FROM span m
+        WHERE m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
+          AND m.received_at >= $7 AND m.llm_operation IS NOT NULL
+          AND m.started_at >= $15::timestamptz AND m.started_at < $16::timestamptz
+          AND m.prompt_name = $17::text
+          AND ($18::integer IS NULL OR m.prompt_version = $18::integer)))
     GROUP BY s.conversation_key) k
   GROUP BY k.conversation_key
-  HAVING CASE WHEN $1::bool THEN max(k.last_seen) >= $14::timestamptz ELSE min(k.first_seen) >= $14::timestamptz END
-     AND min(k.first_seen) < $15::timestamptz
+  HAVING CASE WHEN $1::bool THEN max(k.last_seen) >= $15::timestamptz ELSE min(k.first_seen) >= $15::timestamptz END
+     AND min(k.first_seen) < $16::timestamptz
 ) c
-WHERE (NOT $16::bool OR (c.first_seen, c.conversation_key) < ($17::timestamptz, $18::text))
+WHERE (NOT $19::bool OR (c.first_seen, c.conversation_key) < ($20::timestamptz, $21::text))
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
-LIMIT $19::int
+LIMIT $22::int
 `
 
 type ConversationCandidatesParams struct {
@@ -347,8 +354,11 @@ type ConversationCandidatesParams struct {
 	EndUser       string
 	HasDocument   bool
 	Document      string
+	HasPrompt     bool
 	FromAt        time.Time
 	ToAt          time.Time
+	PromptName    string
+	PromptVersion *int32
 	HasAfter      bool
 	AfterFirst    time.Time
 	AfterKey      string
@@ -362,7 +372,7 @@ type ConversationCandidatesRow struct {
 }
 
 // The candidate conversations of the filters, newest first start first: the spans of each key group by key (index
-// span_conversation_idx), the agent, user and document filters narrow to the traces that hold a match (candidates: the
+// span_conversation_idx), the agent, user, document and prompt filters narrow to the traces that hold a match (candidates: the
 // turns refine them), and the dates are conditions on the aggregate. started bounds the first start; active asks that
 // the conversation overlaps the range. The keyset is the order.
 func (q *Queries) ConversationCandidates(ctx context.Context, arg ConversationCandidatesParams) ([]ConversationCandidatesRow, error) {
@@ -380,8 +390,11 @@ func (q *Queries) ConversationCandidates(ctx context.Context, arg ConversationCa
 		arg.EndUser,
 		arg.HasDocument,
 		arg.Document,
+		arg.HasPrompt,
 		arg.FromAt,
 		arg.ToAt,
+		arg.PromptName,
+		arg.PromptVersion,
 		arg.HasAfter,
 		arg.AfterFirst,
 		arg.AfterKey,
@@ -461,7 +474,7 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
   s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
-  s.selection_name, s.selection_reason, s.selection_received
+  s.selection_name, s.selection_reason, s.selection_received, s.prompt_name, s.prompt_version
 FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND s.trace_id = ANY($4::text[]) AND s.received_at >= $5
@@ -537,6 +550,8 @@ type DetailSpansRow struct {
 	SelectionName       *string
 	SelectionReason     *string
 	SelectionReceived   *int32
+	PromptName          *string
+	PromptVersion       *int32
 }
 
 // The latest version of every span of the traces (a few, already narrowed by id; never a window), with the columns the
@@ -618,6 +633,8 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 			&i.SelectionName,
 			&i.SelectionReason,
 			&i.SelectionReceived,
+			&i.PromptName,
+			&i.PromptVersion,
 		); err != nil {
 			return nil, err
 		}

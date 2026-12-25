@@ -61,6 +61,7 @@ func detailSpanOf(r DetailSpansRow) DetailSpan {
 		AppDeclaredOp: r.AppDeclaredOp, AppAccess: r.AppAccess, AppAccessBasis: r.AppAccessBasis, AppProtocolCall: r.AppProtocolCall,
 		ObsKind: r.ObsKind, ObsDataSource: r.ObsDataSource,
 		SelectionName: r.SelectionName, SelectionReason: r.SelectionReason, SelectionReceived: r.SelectionReceived,
+		PromptName: r.PromptName, PromptVersion: r.PromptVersion,
 	}
 }
 
@@ -184,6 +185,7 @@ type candidateFilters struct {
 	Agent    string
 	User     string
 	Document string
+	Prompt   promptFilter
 	// Keys, when not nil, keeps only these conversations.
 	Keys []string
 }
@@ -202,6 +204,7 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 		Active: f.Active, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		HasFloor: env.Floor != nil, Floor: env.ReceivedFrom(),
 		HasAgent: f.Agent != "", Agent: f.Agent, HasUser: f.User != "", EndUser: f.User, HasDocument: f.Document != "", Document: f.Document,
+		HasPrompt: f.Prompt.Name != "", PromptName: f.Prompt.Name, PromptVersion: f.Prompt.Version,
 		FromAt: f.From, ToAt: f.To, MaxRows: wire.Int32(limit),
 		Keys: f.Keys,
 	}
