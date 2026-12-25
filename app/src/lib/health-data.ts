@@ -22,6 +22,13 @@ interface KpiWhy {
   docsPath: string | null;
 }
 
+/** The test ids of a row, its label and its value. */
+interface TestIds {
+  row: string;
+  label: string;
+  value: string;
+}
+
 /** One figure of a group. */
 interface Kpi {
   id: string;
@@ -37,7 +44,7 @@ interface Kpi {
   /** Always-on explanation of the figure: the (i) next to its label when the tile has no `why`. */
   hint?: string;
   /** The test ids of the row, its label and its value, when they are not the `kpi-*` ones. */
-  testids?: { row: string; label: string; value: string };
+  testids?: TestIds;
 }
 
 /** One line of a group's list (the last run of a pipeline, the last rejection of a key). */
@@ -129,20 +136,64 @@ interface ReceivedSignals {
   stopped: number;
 }
 
+/** The row that leads to what the environment sends: its link and test ids are known before its value. */
+const RECEIVED_ROW = {
+  segment: "data-received",
+  testids: {
+    row: "secondary-data-received",
+    label: "secondary-label",
+    value: "secondary-value",
+  },
+} as const;
+
+/**
+ * The room a group keeps under its figures for a usual answer: rows of its list, the link under them and its
+ * note. A longer answer makes the group taller.
+ */
+interface GroupRoom {
+  lines: number;
+  link: boolean;
+  note: boolean;
+}
+
+const ROOM: Record<KpiGroup["id"], GroupRoom> = {
+  // Two rows also cover the taller "no rejection" sentence.
+  ingest: { lines: 2, link: true, note: false },
+  // The server lists the last run of five pipelines at most, then links to the rest.
+  pipelines: { lines: 5, link: true, note: false },
+  artifacts: { lines: 0, link: false, note: true },
+  freshness: { lines: 0, link: false, note: false },
+};
+
+/** A row of a group before its figure; `segment` is the view it already links to. */
+export interface PendingRow {
+  label: string;
+  segment?: string;
+  testids?: TestIds;
+}
+
+function pendingRow(id: string, label: string): PendingRow {
+  return id === "data-received" ? { label, ...RECEIVED_ROW } : { label };
+}
+
 /** The groups as they show before any figure. */
 export const PENDING_GROUPS: ReadonlyArray<{
   id: KpiGroup["id"];
   title: string;
-  labels: readonly string[];
+  rows: readonly PendingRow[];
   linesTitle: string | null;
   /** Its rows have their sub-line on a line of its own. */
   subBelow?: boolean;
+  room: GroupRoom;
 }> = (["ingest", "pipelines", "artifacts", "freshness"] as const).map((id) => ({
   id,
   title: GROUPS[id].title,
-  labels: Object.values(GROUPS[id].labels),
+  rows: Object.entries(GROUPS[id].labels).map(([row, label]) =>
+    pendingRow(row, label),
+  ),
   linesTitle: GROUPS[id].linesTitle,
   subBelow: id === "freshness",
+  room: ROOM[id],
 }));
 
 /** `240 ms` under a second, else `6 min`, `2 h 14 min`. */
@@ -213,15 +264,11 @@ function receivedTile(received: ReceivedSignals, links: KpiLinks): Kpi {
     id: "data-received",
     label: GROUPS.ingest.labels["data-received"],
     value: `${received.active}/${received.collected}`,
-    to: links.pathOf("data-received"),
+    to: links.pathOf(RECEIVED_ROW.segment),
     spark: null,
     tone: received.stopped > 0 ? "attention" : "neutral",
     why: null,
-    testids: {
-      row: "secondary-data-received",
-      label: "secondary-label",
-      value: "secondary-value",
-    },
+    testids: RECEIVED_ROW.testids,
   };
 }
 

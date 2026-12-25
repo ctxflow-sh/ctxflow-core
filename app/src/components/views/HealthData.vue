@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * The groups of the data side of Health that a tab shows, one to a column. Overview has the folded
- * "Not measured" line under them; on Pipelines & data no other block reads Health, so a failure is announced
- * here.
+ * "Not measured" line under them. On Pipelines & data each group keeps its room in every state, as a table
+ * follows, and no other block reads Health, so a failure is announced here.
  */
 import { computed } from "vue";
 import HealthGroupPlaceholder from "@/components/views/HealthGroupPlaceholder.vue";
@@ -51,6 +51,10 @@ const columns = computed(() =>
     class: COLUMN_CLASS[props.tab][i],
     shown: groups.value?.filter((g) => g.id === id) ?? [],
     pending: groups.value ? [] : PENDING_GROUPS.filter((g) => g.id === id),
+    room:
+      props.tab === "pipelines"
+        ? PENDING_GROUPS.filter((g) => g.id === id)
+        : [],
   })),
 );
 </script>
@@ -58,28 +62,41 @@ const columns = computed(() =>
 <template>
   <div class="flex flex-col">
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
+      <!-- The content sits over the unseen room of the group, in the same cell. -->
       <div
         v-for="(column, i) in columns"
         :key="column.id"
-        class="flex flex-col border-b border-border"
+        class="grid grid-cols-[minmax(0,1fr)] border-b border-border"
         :class="column.class"
       >
+        <HealthGroupPlaceholder
+          v-for="g in column.room"
+          :key="`room-${g.id}`"
+          :title="g.title"
+          :rows="g.rows"
+          :lines-title="g.linesTitle"
+          :path-of="links.pathOf"
+          :room="g.room"
+          class="invisible [grid-area:1/1]"
+          aria-hidden="true"
+        />
         <HealthKpiGroup
           v-for="g in column.shown"
           :key="g.id"
           :group="g"
-          class="not-first:border-t not-first:border-border"
+          class="[grid-area:1/1]"
         />
         <HealthGroupPlaceholder
           v-for="g in column.pending"
           :key="g.id"
           :title="g.title"
-          :labels="g.labels"
+          :rows="g.rows"
           :lines-title="g.linesTitle"
+          :path-of="links.pathOf"
           :sub-below="g.subBelow"
           :failed="health.failed"
           :announce="tab === 'pipelines' && i === 0"
-          class="not-first:border-t not-first:border-border"
+          class="[grid-area:1/1]"
           @retry="health.retry()"
         />
       </div>

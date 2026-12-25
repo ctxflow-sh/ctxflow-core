@@ -163,7 +163,15 @@ const { data: previous } = useWindowRead(reads, {
 // The first event of the newest page: the chain head can be unreadable (hidden trace, purged chain).
 const lastEventSeq = computed(() => ledgerPage.value?.events[0]?.seq ?? null);
 const loading = useViewLoading(reads);
-env.refreshWhenReady(healthRead.refresh, turnsRead.refresh, callsRead.refresh);
+// Only the reads of the open tab: the others are stale by then and are asked when their tab opens.
+env.refreshWhenReady(healthRead.refresh, () =>
+  Promise.all(
+    (tab.value === "pipelines"
+      ? [ingestRead, pipelinesRead]
+      : [turnsRead, callsRead]
+    ).map((r) => r.refresh()),
+  ),
+);
 
 function blockRead<T>(read: ReturnType<typeof useWindowRead<T>>): BlockRead<T> {
   return reactive({

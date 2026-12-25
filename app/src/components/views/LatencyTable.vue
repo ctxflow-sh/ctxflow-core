@@ -108,7 +108,7 @@ const COLUMNS = [
     </div>
     <div v-else class="min-h-[136px]">
       <div
-        class="overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+        class="@container overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
         role="region"
         :aria-label="`Latency ${title.toLowerCase()}`"
         tabindex="0"
@@ -146,12 +146,12 @@ const COLUMNS = [
                 scope="row"
                 class="sticky left-0 bg-background px-3.5 py-1.5 text-left font-normal"
               >
-                <!-- A long name wraps, so the column that stays on screen leaves room for the figures. -->
-                <div class="w-max max-w-44 sm:max-w-md">
-                  <code class="text-xs wrap-anywhere">{{ r.name }}</code>
+                <!-- The column stays on screen: a long name breaks before it covers the figures. -->
+                <div class="max-w-[40cqw]">
+                  <code class="text-xs wrap-break-word">{{ r.name }}</code>
                   <span
                     v-if="r.latency && r.latency.measured < r.units"
-                    class="block text-xs text-muted-foreground sm:whitespace-nowrap"
+                    class="block text-xs text-muted-foreground"
                     :data-testid="`${testid}-coverage`"
                     >Latency from {{ formatCount(r.latency.measured) }} of
                     {{ formatCount(r.units) }} {{ unit }}</span
