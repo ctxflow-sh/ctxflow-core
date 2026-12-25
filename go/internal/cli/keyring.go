@@ -47,6 +47,40 @@ func keyringSet(server, value string) error {
 	return err
 }
 
+// keyringReplace makes value the item of server, and returns how to put back what was there. held says that there is an
+// item already: when it cannot be read, it is not replaced, because it could not be put back.
+func keyringReplace(server, value string, held bool) (undo func() error, err error) {
+	var before string
+	if held {
+		before, err = keyringGet(server)
+		if errors.Is(err, keyring.ErrNotFound) {
+			held = false
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	if err := keyringSet(server, value); err != nil {
+		return nil, err
+	}
+	return func() error {
+		if held {
+			return keyringSet(server, before)
+		}
+		return keyringDelete(server)
+	}, nil
+}
+
+// keyringItem is the item of a server in words, so that the user can find it.
+func keyringItem(server string) string {
+	return fmt.Sprintf("item of service %q and user %q", keyringService, server)
+}
+
+// mayBeHeld is the warning for a keyring that did not answer: an earlier item may still be there, and the call that was
+// left behind may still store the new one.
+func mayBeHeld(server string) string {
+	return "The system keyring may still hold a secret of this server: remove the " + keyringItem(server) + " by hand."
+}
+
 // keyringDelete removes the item of a server; there being none is not an error.
 func keyringDelete(server string) error {
 	_, err := bounded(func() (string, error) { return "", keyring.Delete(keyringService, server) })

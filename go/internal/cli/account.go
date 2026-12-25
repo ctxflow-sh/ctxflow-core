@@ -106,6 +106,9 @@ func (p Program) login(cmd *cobra.Command, basePath string, insecure bool) error
 	default:
 		notices.notice(fmt.Sprintf("Stored unencrypted in %s (readable only by you).", files.path()))
 	}
+	if errors.Is(placed.refused, errKeyringSlow) {
+		notices.notice("Warning: " + mayBeHeld(to.base))
+	}
 	if placed.leftover != nil {
 		notices.notice(leftoverWarning(to.base, placed.leftover))
 	}
@@ -134,8 +137,8 @@ func (p Program) readToken(r io.Reader) (string, error) {
 }
 
 func leftoverWarning(server string, err error) string {
-	return fmt.Sprintf("Warning: the earlier secret is still in the system keyring (%v): remove the item of service %q "+
-		"and user %q by hand.", err, keyringService, server)
+	return fmt.Sprintf("Warning: the earlier secret is still in the system keyring (%v): remove the %s by hand.",
+		err, keyringItem(server))
 }
 
 // identity is what the server says about a credential.

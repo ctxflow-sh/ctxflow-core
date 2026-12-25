@@ -171,7 +171,7 @@ type placement struct {
 }
 
 // put stores the token of server and makes it the current one. It goes to the system keyring, and to the file when
-// that fails for any reason or insecure asks for it.
+// that fails for any reason or insecure asks for it. When the file cannot be written, the keyring is left as it was.
 func (s store) put(ctx context.Context, server, token string, insecure bool) (placement, error) {
 	placed := placement{storage: inKeyring}
 	err := s.locked(ctx, func() error {
@@ -181,12 +181,13 @@ func (s store) put(ctx context.Context, server, token string, insecure bool) (pl
 		}
 		earlier := file.Servers[server]
 		kept := secret{Token: token}
+		var undo func() error
 		if !insecure {
 			value, err := json.Marshal(kept)
 			if err != nil {
 				return err
 			}
-			placed.refused = keyringSet(server, string(value))
+			undo, placed.refused = keyringReplace(server, string(value), earlier.Storage == inKeyring)
 		}
 		stored := entry{Kind: kindToken, Storage: inKeyring}
 		if insecure || placed.refused != nil {
@@ -194,7 +195,7 @@ func (s store) put(ctx context.Context, server, token string, insecure bool) (pl
 		}
 		file.Servers[server], file.Current = stored, server
 		if err := s.write(file); err != nil {
-			return err
+			return abandoned(err, server, undo, placed.refused)
 		}
 		// A keyring that did not answer is not asked again.
 		if earlier.Storage == inKeyring && stored.Storage == inFile && !errors.Is(placed.refused, errKeyringSlow) {
@@ -203,6 +204,22 @@ func (s store) put(ctx context.Context, server, token string, insecure bool) (pl
 		return nil
 	})
 	return placed, err
+}
+
+// abandoned is the failure of a put whose file was not written: it takes the new secret out of the system keyring, and
+// says what could not be undone.
+func abandoned(cause error, server string, undo func() error, refused error) error {
+	message := cause.Error()
+	if undo != nil {
+		if err := undo(); err != nil {
+			message += fmt.Sprintf("\n  The system keyring could not be put back as it was (%v): the new token may be in the %s.",
+				err, keyringItem(server))
+		}
+	}
+	if errors.Is(refused, errKeyringSlow) {
+		message += "\n  " + mayBeHeld(server)
+	}
+	return &failure{status: exitFailed, message: message}
 }
 
 // removal is what remove took away.
