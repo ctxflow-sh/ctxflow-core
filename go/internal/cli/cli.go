@@ -255,13 +255,19 @@ func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (s
 	to := server{
 		base: base, isDefault: isDefault, url: base + basePath, timeout: timeout, userAgent: "ctxflow-cli/" + p.Version,
 		noRetry: noRetry, notices: p.Stderr, client: newClient(),
+		login: func(flags ...string) string { return p.loginCommand(base, flags...) },
 	}
 	if !needsToken {
 		return to, nil
 	}
-	if to.credential, err = p.credential(cmd, base); err != nil {
+	found, err := p.credential(cmd, base)
+	if err != nil {
 		return server{}, err
 	}
+	if found.session != nil {
+		found.session.via = to
+	}
+	to.credential = found
 	return to, nil
 }
 
@@ -299,9 +305,13 @@ func (r *redacting) hide(value string) {
 	}
 }
 
+// scrub is text without the secrets.
+func (r *redacting) scrub(text string) string {
+	return tokenShape.ReplaceAllString(r.secrets.Replace(text), "[token]")
+}
+
 func (r *redacting) Write(p []byte) (int, error) {
-	text := tokenShape.ReplaceAllString(r.secrets.Replace(string(p)), "[token]")
-	if _, err := io.WriteString(r.out, text); err != nil {
+	if _, err := io.WriteString(r.out, r.scrub(string(p))); err != nil {
 		return 0, err
 	}
 	return len(p), nil

@@ -121,12 +121,14 @@ The secret is shown once. Revoke a credential on the same page. These keys are n
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/projects"
 ```
 
-The `ctxflow` binary also calls the API from a terminal. Sign in once, with the key in a file, and later commands need no `--token`:
+The `ctxflow` binary also calls the API from a terminal. Sign in once with your browser, and later commands need no `--token`:
 
 ```sh
-ctxflow login --with-token --api-url <core> < token.txt
+ctxflow login --api-url <core>
 ctxflow projects list
 ```
+
+With no browser on the computer, or to use a key, read it from a file: `ctxflow login --with-token --api-url <core> < token.txt`.
 
 The other commands, where the key is stored and what takes precedence over it are in [API client](../go/README.md#api-client).
 

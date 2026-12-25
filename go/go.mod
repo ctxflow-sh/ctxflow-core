@@ -6,6 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/caarlos0/env/v11 v11.4.2
+	github.com/cli/browser v1.3.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-jet/jet/v2 v2.16.1

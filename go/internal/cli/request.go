@@ -248,11 +248,17 @@ func parseBaseURL(value string) (string, error) {
 		return "", fmt.Errorf("the server URL is given without the path of the API: use %s", server)
 	}
 	// Written in one way, so that a server has one stored credential however its URL is typed.
-	u.Host = strings.ToLower(u.Host)
-	if port := u.Port(); port == "" || port == defaultPorts[u.Scheme] {
-		u.Host = strings.TrimSuffix(u.Host, ":"+port)
-	}
+	u.Host = host(u)
 	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// host is the host of u written in one way: in lower case and without the default port of its scheme.
+func host(u *url.URL) string {
+	out := strings.ToLower(u.Host)
+	if port := u.Port(); port == "" || port == defaultPorts[u.Scheme] {
+		out = strings.TrimSuffix(out, ":"+port)
+	}
+	return out
 }
 
 var defaultPorts = map[string]string{"https": "443", "http": "80"}

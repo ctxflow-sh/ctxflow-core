@@ -31,8 +31,9 @@ func (p Program) overview(endpoints []endpoint) string {
 
 Account commands:
 
+  login               sign in with your browser, and store the session
   login --with-token  sign in with a token read from the standard input, and store it
-  logout              remove the stored credential of a server
+  logout              remove the stored credential of a server, and end its browser session
   whoami              say who you are, on which server and with which credential
 
   --token <token>    access token (default: $%s, then the one stored by login)

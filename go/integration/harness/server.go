@@ -468,6 +468,12 @@ const noSessionBus = "unix:path=/nonexistent"
 // RunClientWithInput is RunClient with stdin as the standard input of the process. env may name another session bus.
 func RunClientWithInput(t testing.TB, env map[string]string, stdin string, args ...string) CLIResult {
 	t.Helper()
+	return runBinary(t, clientEnv(t, env, args), stdin, args...)
+}
+
+// clientEnv is the environment of a client process that runs args with env, and the guard of the keyring.
+func clientEnv(t testing.TB, env map[string]string, args []string) []string {
+	t.Helper()
 	// Only the D-Bus keyring can be kept out of reach, so elsewhere a login that may write to the keyring is not run.
 	if runtime.GOOS != "linux" && slices.Contains(args, "login") && !slices.Contains(args, "--insecure-storage") {
 		t.Fatalf("this test stores a credential and can only run on Linux: on %s it could write to your real keyring", runtime.GOOS)
@@ -479,7 +485,7 @@ func RunClientWithInput(t testing.TB, env map[string]string, stdin string, args 
 	for name, value := range all {
 		vars = append(vars, name+"="+value)
 	}
-	return runBinary(t, vars, stdin, args...)
+	return vars
 }
 
 // runCLI runs a command of the binary with the environment of a server with cfg on port.
