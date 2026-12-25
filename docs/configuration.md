@@ -100,7 +100,7 @@ Unless `CTXFLOW_VERSION_CHECK=off`, the instance checks its version with the ctx
 - **Where:** `POST <hub>/v1/version-check`, where `<hub>` is `CTXFLOW_HUB_URL` or, when that is empty, `https://hub.ctxflow.sh`. The request needs outbound HTTPS, takes at most 5 seconds and follows no redirect.
 - **How often:** at most once a day for the whole instance, however many replicas run. The `version:check` job does it (see [Background sweeps](#background-sweeps)): an idle instance, or one with `CTXFLOW_JOBS=off` and no `ctxflow sweep`, sends nothing. A failed check keeps the last answer, logs one line and is tried again the next day.
 - **Who sees it:** the instance admins, through `GET /api/v1/version-check`, which only reads the stored answer.
-- **Turn it off:** set `CTXFLOW_VERSION_CHECK=off` and restart. No request is made and `ctxflow sweep` has no `version:check` job. A build without a version never checks.
+- **Turn it off:** set `CTXFLOW_VERSION_CHECK=off` and restart. No request is made and `ctxflow sweep` has no `version:check` job. `ctxflow sweep` reads `CTXFLOW_VERSION_CHECK` and `CTXFLOW_HUB_URL` from its own environment: give it the same values as the server. A build without a version never checks.
 
 The server logs at start whether the check is on and which hub it asks. To make a new random id, delete the row of the table `version_check`; the next check creates it.
 

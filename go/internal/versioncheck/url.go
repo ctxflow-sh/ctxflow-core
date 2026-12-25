@@ -27,8 +27,12 @@ func usableLink(raw string) bool {
 	return err == nil && port > 0 && port <= maxPort
 }
 
-// hubName is how a log names the hub: its URL without the user name and password.
+// hubName is how a log names the hub: its URL without the user name and password. An "@" in the path can be the end of
+// a password with an unescaped slash, so no part of such a URL is shown.
 func hubName(hub url.URL) string {
+	if strings.Contains(hub.Path, "@") {
+		return "(not shown: CTXFLOW_HUB_URL has an @ in its path)"
+	}
 	hub.User = nil
 	return hub.String()
 }
