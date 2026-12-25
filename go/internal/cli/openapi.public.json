@@ -35145,7 +35145,7 @@
     "/projects/{projectId}/model-price-list": {
       "get": {
         "description": "The price list the server has, by model, provider and start date, in USD per 1M tokens. A price of the project comes before the list.",
-        "operationId": "listModelPriceList",
+        "operationId": "listModelPriceDefaults",
         "parameters": [
           {
             "description": "The project id, from listProjects.",

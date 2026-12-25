@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import SettingsSection from "@/components/views/SettingsSection.vue";
-import { listModelPriceListOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import { listModelPriceDefaultsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import type { ModelpricesListModelPriceBody as ListPrice } from "@/generated/api/types.gen";
 import { errorMessage } from "@/lib/errors";
 import {
@@ -29,7 +29,7 @@ defineEmits<{ use: [price: ListPrice] }>();
 const path = computed(() => ({ projectId: props.projectId }));
 /** The list itself: whether there is one, its date and its first prices. The page reads it under the same key. */
 const list = useQuery(
-  computed(() => listModelPriceListOptions({ path: path.value })),
+  computed(() => listModelPriceDefaultsOptions({ path: path.value })),
 );
 
 const search = ref("");
@@ -37,7 +37,7 @@ const typed = refDebounced(search, 250);
 const query = computed(() => listSearch(typed.value));
 const found = useQuery(
   computed(() => ({
-    ...listModelPriceListOptions({
+    ...listModelPriceDefaultsOptions({
       path: path.value,
       query: { q: query.value },
     }),

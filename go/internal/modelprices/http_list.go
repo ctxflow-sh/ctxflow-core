@@ -73,7 +73,7 @@ type (
 )
 
 func registerList(a *api.API, s *Service) {
-	api.Register(a, operation("listModelPriceList", http.MethodGet, "/projects/{projectId}/model-price-list", "List prices of the models",
+	api.Register(a, operation("listModelPriceDefaults", http.MethodGet, "/projects/{projectId}/model-price-list", "List prices of the models",
 		"The price list the server has, by model, provider and start date, in USD per 1M tokens. A price of the project "+
 			"comes before the list.", apierr.NotFound),
 		guard.Can(resource, "read"), func(ctx context.Context, t guard.Tenant, in *priceListInput) (*priceListOutput, error) {
