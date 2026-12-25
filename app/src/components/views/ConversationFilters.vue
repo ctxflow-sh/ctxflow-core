@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * Filters of the conversations list, for the `filters` slot of a {@link Toolbar}: the Issues chips, then
- * compact User / Agent / Prompt / Dates buttons (each opens its input; a chosen prompt adds Version) and one
- * removable chip per active filter, document included. The dates of the list are the range of the page (the range picker); Dates here
- * only picks what they bound. In the toolbar's sheet (`inSheet`) the same fields stack as full fields.
+ * compact User / Agent / Dates buttons (each opens its input) and one removable chip per active filter, document
+ * included. The dates of the list are the range of the page (the range picker); Dates here only picks what they bound.
+ * The prompt filter and its chips are a {@link PromptFilter} at the start of the toolbar row. In the toolbar's sheet
+ * (`inSheet`) the same fields stack as full fields, the prompt among them.
  */
 import { ref, computed, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -183,7 +184,7 @@ const BUTTON =
     </div>
     <div class="flex flex-col gap-1.5">
       <span class="text-xs text-muted-foreground">Prompt</span>
-      <PromptFilter v-model="filters" :project-id="projectId" />
+      <PromptFilter v-model="filters" :project-id="projectId" in-sheet />
     </div>
     <div class="flex flex-col gap-1.5">
       <span class="text-xs text-muted-foreground">Dates</span>
@@ -267,7 +268,6 @@ const BUTTON =
         </button>
       </PopoverContent>
     </Popover>
-    <PromptFilter v-model="filters" :project-id="projectId" />
     <Popover>
       <PopoverTrigger as-child>
         <button type="button" :class="BUTTON" data-testid="filter-dates">

@@ -10,7 +10,7 @@ import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationList from "@/components/views/ConversationList.vue";
-import FilterChip from "@/components/views/FilterChip.vue";
+import PromptFilter from "@/components/views/PromptFilter.vue";
 import Panel from "@/components/views/Panel.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -22,8 +22,6 @@ import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import {
   activeFilterKeys,
-  promptChips,
-  removePromptChip,
   type ConversationFilters as Filters,
 } from "@/components/views/types";
 import { useConversationsListQuery } from "@/composables/useConversationsListQuery";
@@ -56,7 +54,7 @@ import type {
 const PAGE_SIZE = 20;
 
 const view = useEnvironmentView();
-/** From the width where the toolbar shows its filters in the row; below it the sheet has the chips. */
+/** From the width where the toolbar shows its filters in the row; below it the sheet has the prompt filter. */
 const wide = useMediaQuery("(min-width: 768px)");
 useTitle(() => `Conversations · ${view.environmentName.value} · ctxflow`);
 
@@ -357,16 +355,12 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
         <Toolbar :active-count="activeFilters">
           <template #leading>
             <ScoreFilter v-model="filters.score" :project-id="view.projectId" />
-            <!-- At the start of the row, as the score chip: a chip must show without scrolling. -->
-            <template v-if="wide">
-              <FilterChip
-                v-for="c in promptChips(filters)"
-                :key="c.key"
-                :label="c.label"
-                :testid="`filter-chip-${c.key}`"
-                @remove="removePromptChip(filters, c.key)"
-              />
-            </template>
+            <!-- At the start of the row, as the score filter: a chip must show without scrolling. -->
+            <PromptFilter
+              v-if="wide"
+              v-model="filters"
+              :project-id="view.projectId"
+            />
           </template>
           <template #filters="{ inSheet }">
             <ConversationFilters

@@ -26,6 +26,12 @@ defineProps<{
 }>();
 const emit = defineEmits<{ pick: [value: string]; retry: [] }>();
 const open = ref(false);
+const anyEntry = ref<HTMLButtonElement | null>(null);
+/** Retry goes away with the failure: the focus moves to the entry that is always there. */
+function retry(): void {
+  anyEntry.value?.focus();
+  emit("retry");
+}
 function pick(value: string): void {
   open.value = false;
   emit("pick", value);
@@ -50,6 +56,7 @@ const ENTRY =
       class="flex max-h-72 w-64 flex-col gap-0.5 overflow-y-auto p-1"
     >
       <button
+        ref="anyEntry"
         type="button"
         :class="ENTRY"
         :data-testid="`${testid}-option`"
@@ -65,9 +72,7 @@ const ENTRY =
         class="px-2 py-1.5 text-xs text-destructive"
       >
         {{ failure }}
-        <button type="button" class="underline" @click="emit('retry')">
-          Retry
-        </button>
+        <button type="button" class="underline" @click="retry">Retry</button>
       </p>
       <button
         v-for="v in values"
