@@ -134,7 +134,8 @@ export function diffLines(before: string, after: string): DiffLine[] {
   let removed: string[] = [];
   let added: string[] = [];
   const flush = (): void => {
-    out.push(...changedLines(removed, added));
+    // One by one: a spread of very many lines overflows the call stack.
+    for (const line of changedLines(removed, added)) out.push(line);
     removed = [];
     added = [];
   };

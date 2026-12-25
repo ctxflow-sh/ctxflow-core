@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * Generic confirmation, destructive unless `confirmVariant` says otherwise. The consequences go in the default slot. With `expected` the
- * user must type that text before the confirm button turns on. Presentational: the parent owns
- * the request and sets `loading`; the dialog closes only when the parent sets `open` to false.
+ * Generic confirmation, destructive unless `confirmVariant` says otherwise. The consequences go in the
+ * default slot. With `expected` the user must type that text before the confirm button turns on.
+ * Presentational: the parent owns the request and sets `loading`; the dialog closes only when the parent
+ * sets `open` to false.
  */
 import { Loader2Icon } from "@lucide/vue";
 import { computed, ref, watch } from "vue";

@@ -1,77 +1,100 @@
 <script setup lang="ts">
 /** The differences of two texts, in one column or in two. The text is shown as text, never as markup. */
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import DiffCell from "@/components/prompts/DiffCell.vue";
+import { Button } from "@/components/ui/button";
+import { foldRuns } from "@/lib/fold-runs";
 import type { DiffLine } from "@/lib/text-diff";
 
 const props = defineProps<{ lines: DiffLine[]; sideBySide: boolean }>();
 
-const SIGNS = { same: " ", removed: "-", added: "+" } as const;
-const SPOKEN = { same: "", removed: "Removed: ", added: "Added: " } as const;
-const ROW = { same: "", removed: "bg-destructive/10", added: "bg-success/15" };
-const MARK = {
-  same: "",
-  removed: "bg-destructive/30",
-  added: "bg-success/35",
-};
+/** What one column shows on a row; a null line is the gap of a column that has none there. */
+interface Cell {
+  line: DiffLine | null;
+  numbers: (number | null)[];
+}
 
-/** One column: every line, numbered in reading order. Two: the lines of each text in its own. */
-const columns = computed(() => {
-  if (!props.sideBySide)
-    return [
-      {
-        id: "inline",
-        rows: props.lines.map((line, i) => ({ line, number: i + 1 })),
-      },
-    ];
-  return (["oldLine", "newLine"] as const).map((key) => ({
-    id: key,
-    rows: props.lines.flatMap((line) => {
-      const number = line[key];
-      return number === null ? [] : [{ line, number }];
-    }),
-  }));
-});
+/** Equal lines on the same row; the nth removed line of a change beside its nth added one. */
+function paired(lines: DiffLine[]): Cell[][] {
+  const rows: Cell[][] = [];
+  let removed: DiffLine[] = [];
+  let added: DiffLine[] = [];
+  const row = (before: DiffLine | null, after: DiffLine | null): Cell[] => [
+    { line: before, numbers: [before?.oldLine ?? null] },
+    { line: after, numbers: [after?.newLine ?? null] },
+  ];
+  const flush = (): void => {
+    for (let i = 0; i < Math.max(removed.length, added.length); i++)
+      rows.push(row(removed[i] ?? null, added[i] ?? null));
+    removed = [];
+    added = [];
+  };
+  for (const line of lines) {
+    if (line.kind === "removed") removed.push(line);
+    else if (line.kind === "added") added.push(line);
+    else {
+      flush();
+      rows.push(row(line, line));
+    }
+  }
+  flush();
+  return rows;
+}
+
+const rows = computed(() =>
+  props.sideBySide
+    ? paired(props.lines)
+    : props.lines.map((line) => [
+        { line, numbers: [line.oldLine, line.newLine] },
+      ]),
+);
+
+/** Long unchanged runs are folded away, so a long text stays quick; a press shows one. */
+const opened = ref(new Set<number>());
+watch(
+  () => [props.lines, props.sideBySide],
+  () => opened.value.clear(),
+);
+const items = computed(() =>
+  foldRuns(
+    rows.value,
+    (cells) => cells[0]?.line?.kind === "same",
+    opened.value,
+  ),
+);
+
+/** Rows out of sight are not laid out. */
+const ROW = "[contain-intrinsic-size:auto_1.4rem] [content-visibility:auto]";
 </script>
 
 <template>
   <div
-    class="grid border-b border-border font-mono text-[13px] leading-relaxed"
-    :class="sideBySide && 'grid-cols-2 divide-x divide-border'"
+    class="border-b border-border font-mono text-[13px] leading-relaxed"
     data-testid="prompt-diff"
   >
-    <ol
-      v-for="column in columns"
-      :key="column.id"
-      class="min-w-0"
-      :data-testid="`prompt-diff-${column.id}`"
-    >
-      <li
-        v-for="{ line, number } in column.rows"
-        :key="number + line.kind"
-        class="grid grid-cols-[2.5rem_1rem_minmax(0,1fr)] px-3"
-        :class="ROW[line.kind]"
-        data-testid="prompt-diff-line"
-        :data-kind="line.kind"
-      >
-        <span
-          class="text-muted-foreground tabular-nums select-none"
-          aria-hidden="true"
-          >{{ number }}</span
+    <ol :data-testid="sideBySide ? 'prompt-diff-split' : 'prompt-diff-inline'">
+      <li v-for="item in items" :key="item.at" :class="ROW">
+        <Button
+          v-if="'hidden' in item"
+          variant="ghost"
+          size="sm"
+          class="w-full rounded-none font-sans text-muted-foreground"
+          data-testid="prompt-diff-unfold"
+          @click="opened.add(item.at)"
+          >Show {{ item.hidden }} unchanged lines</Button
         >
-        <span class="select-none" aria-hidden="true">{{
-          SIGNS[line.kind]
-        }}</span>
-        <span class="[overflow-wrap:anywhere] whitespace-pre-wrap"
-          ><span class="sr-only">{{ SPOKEN[line.kind] }}</span
-          ><template v-for="(part, i) in line.segments" :key="i"
-            ><mark
-              v-if="part.changed && line.kind !== 'same'"
-              class="text-inherit"
-              :class="MARK[line.kind]"
-              >{{ part.text }}</mark
-            ><template v-else>{{ part.text }}</template></template
-          ></span
+        <div
+          v-else
+          :class="sideBySide && 'grid grid-cols-2 divide-x divide-border'"
+          data-testid="prompt-diff-row"
         >
+          <DiffCell
+            v-for="(cell, i) in item.row"
+            :key="i"
+            :line="cell.line"
+            :numbers="cell.numbers"
+          />
+        </div>
       </li>
     </ol>
   </div>
