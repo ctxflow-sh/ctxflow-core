@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -22,13 +23,15 @@ type server struct {
 	// url is base followed by the base path of the API.
 	url string
 	// timeout is the longest a try may take, its answer included; zero is no limit.
-	timeout   time.Duration
-	token     string
-	userAgent string
+	timeout    time.Duration
+	credential credential
+	userAgent  string
 	// noRetry turns off the further tries, and notices is where each of them is announced.
 	noRetry bool
 	notices io.Writer
 	client  *http.Client
+	// login writes the command that signs in to this server, with the given flags.
+	login func(flags ...string) string
 }
 
 // response is a complete answer of the server.
@@ -53,8 +56,13 @@ func newClient() *http.Client {
 // for a 204.
 func (s server) send(ctx context.Context, c call) (response, error) {
 	var tries retries
+	renewed := false
 	for {
-		res, reached, err := s.try(ctx, c)
+		res, reached, err := s.authorized(ctx, c, &renewed)
+		// A renewal that failed ends the request with its own failure.
+		if _, ok := errors.AsType[*failure](err); ok {
+			return response{}, err
+		}
 		if wait, notice, again := tries.next(c.method, res, err); again && !s.noRetry {
 			_, _ = fmt.Fprintln(s.notices, notice)
 			// An interrupt ends the process here: the client catches no signal.
@@ -72,6 +80,29 @@ func (s server) send(ctx context.Context, c call) (response, error) {
 		}
 		return res, nil
 	}
+}
+
+// authorized is try with the token of a browser login, which is renewed first when it is about to expire. After a 401
+// it is renewed and the request made again, once: that request was not processed, whatever its method.
+func (s server) authorized(ctx context.Context, c call, renewed *bool) (response, *progress, error) {
+	login := s.credential.session
+	if login == nil {
+		return s.try(ctx, c)
+	}
+	token, err := login.token(ctx)
+	if err != nil {
+		return response{}, nil, err
+	}
+	s.credential.token = token
+	res, reached, err := s.try(ctx, c)
+	if *renewed || err != nil || res.status != http.StatusUnauthorized {
+		return res, reached, err
+	}
+	*renewed = true
+	if s.credential.token, err = login.renew(ctx, token); err != nil {
+		return response{}, nil, err
+	}
+	return s.try(ctx, c)
 }
 
 // try makes the request once. It never follows a redirect, so that the token never reaches another host.
@@ -95,22 +126,31 @@ func (s server) try(ctx context.Context, c call) (response, *progress, error) {
 	if c.body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if s.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.token)
+	if s.credential.token != "" {
+		req.Header.Set("Authorization", "Bearer "+s.credential.token)
 	}
+	res, err := s.do(req, math.MaxInt64-1)
+	return res, reached, err
+}
+
+// do sends req and reads its answer, of which limit bytes at most are accepted.
+func (s server) do(req *http.Request, limit int64) (response, error) {
 	res, err := s.client.Do(req)
 	if err != nil {
 		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			err = urlErr.Err
 		}
-		return response{}, reached, err
+		return response{}, err
 	}
 	defer func() { _ = res.Body.Close() }()
-	answer, err := io.ReadAll(res.Body)
+	answer, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
-		return response{}, reached, err
+		return response{}, err
 	}
-	return response{status: res.StatusCode, header: res.Header, body: answer}, reached, nil
+	if int64(len(answer)) > limit {
+		return response{}, errors.New("the answer is too large")
+	}
+	return response{status: res.StatusCode, header: res.Header, body: answer}, nil
 }
 
 // progress is how far a request got.

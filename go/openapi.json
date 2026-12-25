@@ -12256,6 +12256,7 @@
       "CompleteInputBody": {
         "properties": {
           "scores": {
+            "description": "One score per field, only of fields the queue asks for.",
             "items": {
               "$ref": "#/components/schemas/EvalsNewScore"
             },
@@ -13045,6 +13046,7 @@
       "EnvironmentsNameBody": {
         "properties": {
           "name": {
+            "description": "Name of the environment, 1 to 40 characters after trimming.",
             "type": "string"
           }
         },
@@ -13130,6 +13132,7 @@
       "EnvironmentsSettingsPatchBody": {
         "properties": {
           "ledgerRetentionDays": {
+            "description": "Days the ledger is kept; null keeps it forever.",
             "maximum": 3650,
             "minimum": 1,
             "type": [
@@ -13417,6 +13420,7 @@
       "EnvkeysNameBody": {
         "properties": {
           "name": {
+            "description": "Name of the new key, 1 to 80 characters after trimming.",
             "type": "string"
           }
         },
@@ -13642,6 +13646,7 @@
       "ErasureUserBody": {
         "properties": {
           "userId": {
+            "description": "The user.id of the end user, as the application sends it.",
             "maxLength": 1024,
             "minLength": 1,
             "type": "string"
@@ -13730,9 +13735,11 @@
       "EvalsDefaultModelBody": {
         "properties": {
           "connectionId": {
+            "description": "A connection from listLlmConnections; empty, with an empty model, removes the default.",
             "type": "string"
           },
           "model": {
+            "description": "Name of the model, such as one from listLlmConnectionModels; empty, with an empty connectionId, removes the default.",
             "maxLength": 200,
             "type": "string"
           }
@@ -13784,11 +13791,13 @@
       "EvalsEstimateRequestBody": {
         "properties": {
           "evaluatorId": {
+            "description": "The evaluator: an id from listEvaluators.",
             "minLength": 1,
             "type": "string"
           },
           "filter": {
-            "$ref": "#/components/schemas/EvalsRunFilterBody"
+            "$ref": "#/components/schemas/EvalsRunFilterBody",
+            "description": "Which turns the run would judge."
           }
         },
         "required": [
@@ -13929,13 +13938,16 @@
       "EvalsFieldPatchBody": {
         "properties": {
           "annotatable": {
+            "description": "Whether people are offered the field when they score.",
             "type": "boolean"
           },
           "description": {
+            "description": "What the field means.",
             "maxLength": 500,
             "type": "string"
           },
           "position": {
+            "description": "Place of the field in the list, lowest first.",
             "maximum": 1000000,
             "minimum": 0,
             "type": "integer"
@@ -14081,14 +14093,17 @@
       "EvalsNewEvaluatorBody": {
         "properties": {
           "fieldId": {
+            "description": "The field it fills, an active number or like field of answers: an id from listScoreConfigs.",
             "minLength": 1,
             "type": "string"
           },
           "instructions": {
+            "description": "The prompt of the judge; it needs {{answer}}.",
             "maxLength": 32768,
             "type": "string"
           },
           "name": {
+            "description": "Name of the evaluator, unique in the project, 1 to 80 characters after trimming.",
             "type": "string"
           }
         },
@@ -14102,9 +14117,11 @@
       "EvalsNewFieldBody": {
         "properties": {
           "annotatable": {
+            "description": "Whether people are offered the field when they score; true when omitted.",
             "type": "boolean"
           },
           "appliesTo": {
+            "description": "What the field scores, an answer (the default) or a conversation; it cannot be changed.",
             "enum": [
               "answer",
               "conversation"
@@ -14112,13 +14129,16 @@
             "type": "string"
           },
           "description": {
+            "description": "What the field means.",
             "maxLength": 500,
             "type": "string"
           },
           "name": {
+            "description": "Name of the field, unique in the project (archived ones included), 1 to 80 characters after trimming.",
             "type": "string"
           },
           "valueType": {
+            "description": "number (0 to 1, 1 is best), like (like or dislike) or text; it cannot be changed.",
             "enum": [
               "number",
               "like",
@@ -14136,6 +14156,7 @@
       "EvalsNewQueueBody": {
         "properties": {
           "fieldIds": {
+            "description": "Ids of the score fields the queue asks for, in order: active fields of answers that people are offered (listScoreConfigs).",
             "items": {
               "type": "string"
             },
@@ -14145,6 +14166,7 @@
             "uniqueItems": true
           },
           "name": {
+            "description": "Name of the queue, 1 to 80 characters after trimming.",
             "type": "string"
           }
         },
@@ -14157,14 +14179,17 @@
       "EvalsNewRunBody": {
         "properties": {
           "connectionId": {
+            "description": "The connection to call: an id from listLlmConnections.",
             "minLength": 1,
             "type": "string"
           },
           "evaluatorId": {
+            "description": "The evaluator: an id from listEvaluators.",
             "minLength": 1,
             "type": "string"
           },
           "expectedBaseUrl": {
+            "description": "The baseUrl of the connection you saw: another one is a 409; omit to skip the check.",
             "maxLength": 2048,
             "type": "string"
           },
@@ -14176,12 +14201,15 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The prompt version you saw, null for the built-in one: another one in use is a 409; omit to skip the check."
           },
           "filter": {
-            "$ref": "#/components/schemas/EvalsRunFilterBody"
+            "$ref": "#/components/schemas/EvalsRunFilterBody",
+            "description": "Which turns the run judges."
           },
           "model": {
+            "description": "The model that judges (listLlmConnectionModels).",
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
@@ -14222,18 +14250,22 @@
       "EvalsNewScoresBody": {
         "properties": {
           "author": {
+            "description": "Who scored; only with an API key.",
             "maxLength": 256,
             "type": "string"
           },
           "conversationRef": {
+            "description": "Conversation to score as a whole: a ref from listConversations; its fields must apply to conversations.",
             "pattern": "^[A-Za-z0-9_-]{22}$",
             "type": "string"
           },
           "itemRef": {
+            "description": "Item of the span to score; needs spanId.",
             "maxLength": 256,
             "type": "string"
           },
           "scores": {
+            "description": "The values, one per field.",
             "items": {
               "$ref": "#/components/schemas/EvalsNewScore"
             },
@@ -14242,10 +14274,12 @@
             "type": "array"
           },
           "spanId": {
+            "description": "Span of the trace to score, instead of the whole trace.",
             "pattern": "^[0-9a-f]{16}$",
             "type": "string"
           },
           "traceId": {
+            "description": "Trace to score; give exactly one of traceId or conversationRef.",
             "pattern": "^[0-9a-f]{32}$",
             "type": "string"
           }
@@ -14283,14 +14317,17 @@
       "EvalsPreviewRequestBody": {
         "properties": {
           "evaluatorId": {
+            "description": "The evaluator: an id from listEvaluators.",
             "minLength": 1,
             "type": "string"
           },
           "instructions": {
+            "description": "A prompt to try without saving it; omit for the one in use, empty for the built-in one of a built-in evaluator.",
             "maxLength": 32768,
             "type": "string"
           },
           "turnRef": {
+            "description": "The turn: a ref from listConversationTurns.",
             "maxLength": 128,
             "minLength": 1,
             "type": "string"
@@ -14305,6 +14342,7 @@
       "EvalsPromptBody": {
         "properties": {
           "instructions": {
+            "description": "The new prompt, with {{answer}}; empty goes back to the built-in one of a built-in evaluator.",
             "maxLength": 32768,
             "type": "string"
           }
@@ -15009,17 +15047,21 @@
       "EvalsTurnSelectionBody": {
         "properties": {
           "conversationRef": {
+            "description": "Add every turn of this conversation: a ref from listConversations.",
             "maxLength": 200,
             "type": "string"
           },
           "conversations": {
-            "$ref": "#/components/schemas/EvalsConversationFilterBody"
+            "$ref": "#/components/schemas/EvalsConversationFilterBody",
+            "description": "Add the turns that these filters of the conversations list match."
           },
           "cursor": {
+            "description": "The nextCursor of the previous request with the same selection; not with traceIds.",
             "maxLength": 2048,
             "type": "string"
           },
           "traceIds": {
+            "description": "Trace ids of the turns to add; give exactly one of traceIds, traces, conversations or conversationRef.",
             "items": {
               "type": "string"
             },
@@ -15028,7 +15070,8 @@
             "type": "array"
           },
           "traces": {
-            "$ref": "#/components/schemas/EvalsTraceFilterBody"
+            "$ref": "#/components/schemas/EvalsTraceFilterBody",
+            "description": "Add the turns that these filters of the traces list match."
           }
         },
         "type": "object"
@@ -16662,15 +16705,18 @@
       "LlmconnectionsConnectionPatchBody": {
         "properties": {
           "apiKey": {
+            "description": "New key; empty removes the key of a compatible server.",
             "maxLength": 2048,
             "type": "string",
             "writeOnly": true
           },
           "baseUrl": {
+            "description": "New URL of a compatible server; send apiKey with it.",
             "maxLength": 2048,
             "type": "string"
           },
           "name": {
+            "description": "New name of the connection, 1 to 80 characters after trimming.",
             "type": "string"
           }
         },
@@ -16732,18 +16778,22 @@
       "LlmconnectionsNewConnectionBody": {
         "properties": {
           "apiKey": {
+            "description": "Key of the provider, required for openai and anthropic; stored encrypted and never returned.",
             "maxLength": 2048,
             "type": "string",
             "writeOnly": true
           },
           "baseUrl": {
+            "description": "URL of the server with its version path, such as https://models.example.com/v1; required for the compatible providers, refused for the others.",
             "maxLength": 2048,
             "type": "string"
           },
           "name": {
+            "description": "Name of the connection, unique in the project, 1 to 80 characters after trimming.",
             "type": "string"
           },
           "provider": {
+            "description": "Kind of API the connection calls; it cannot be changed.",
             "enum": [
               "openai",
               "anthropic",
@@ -16942,6 +16992,7 @@
       "ModelpricesModelPriceInputBody": {
         "properties": {
           "cacheReadUsd": {
+            "description": "USD per 1M cache read tokens; null when they cost as input.",
             "pattern": "^\\d+(\\.\\d+)?$",
             "type": [
               "string",
@@ -16949,6 +17000,7 @@
             ]
           },
           "cacheWriteUsd": {
+            "description": "USD per 1M cache write tokens; null when they cost as input.",
             "pattern": "^\\d+(\\.\\d+)?$",
             "type": [
               "string",
@@ -16956,23 +17008,28 @@
             ]
           },
           "inputUsd": {
+            "description": "USD per 1M input tokens, a decimal string with at most 6 decimals.",
             "pattern": "^\\d+(\\.\\d+)?$",
             "type": "string"
           },
           "model": {
+            "description": "Model name, matched exactly with the model of a call, 1 to 200 characters after trimming.",
             "type": "string"
           },
           "outputUsd": {
+            "description": "USD per 1M output tokens, a decimal string with at most 6 decimals.",
             "pattern": "^\\d+(\\.\\d+)?$",
             "type": "string"
           },
           "provider": {
+            "description": "Limits the price to one provider, at most 100 characters after trimming; null or absent for any.",
             "type": [
               "string",
               "null"
             ]
           },
           "validFrom": {
+            "description": "When the price starts to apply; null or absent for since ever.",
             "format": "date-time",
             "type": [
               "string",
@@ -18348,6 +18405,7 @@
       "ProjectsNameBody": {
         "properties": {
           "name": {
+            "description": "Name of the project, 1 to 80 characters after trimming.",
             "type": "string"
           }
         },
@@ -18426,9 +18484,11 @@
       "ProjectsSettingsPatchBody": {
         "properties": {
           "storeText": {
+            "description": "Whether new text of prompts, answers and other content is stored; turning it off does not delete the text already stored.",
             "type": "boolean"
           },
           "textRetentionDays": {
+            "description": "Days the text is kept, from its arrival.",
             "maximum": 3650,
             "minimum": 1,
             "type": "integer"
@@ -19115,6 +19175,7 @@
       "RenameQueueInputBody": {
         "properties": {
           "name": {
+            "description": "New name of the queue, 1 to 80 characters after trimming.",
             "type": "string"
           }
         },
@@ -25154,6 +25215,7 @@
         "operationId": "listActionCalls",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -25163,69 +25225,81 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only this agent: an id from listEnvironmentAgents.",
             "explode": false,
             "in": "query",
             "name": "agent",
             "schema": {
+              "description": "Only this agent: an id from listEnvironmentAgents.",
               "maxLength": 1024,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only calls of this end user, by user.id.",
             "explode": false,
             "in": "query",
             "name": "user",
             "schema": {
+              "description": "Only calls of this end user, by user.id.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"
             }
           },
           {
-            "description": "Keep only the calls with no user. Accepts true/false, on/off.",
+            "description": "Only the calls with no user; not with user. Accepts true or false.",
             "explode": false,
             "in": "query",
             "name": "unattributed",
             "schema": {
-              "description": "Keep only the calls with no user. Accepts true/false, on/off.",
+              "description": "Only the calls with no user; not with user. Accepts true or false.",
               "type": "boolean"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
@@ -25368,6 +25442,16 @@
           "Actions"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "toolName",
+          "occurredAt",
+          "status",
+          "durationMs",
+          "access",
+          "userRef",
+          "turnRef"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -25394,6 +25478,7 @@
         "operationId": "listToolStats",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -25403,39 +25488,47 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only this agent: an id from listEnvironmentAgents.",
             "explode": false,
             "in": "query",
             "name": "agent",
             "schema": {
+              "description": "Only this agent: an id from listEnvironmentAgents.",
               "maxLength": 1024,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Tools to skip: the nextOffset of the previous page.",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Tools to skip: the nextOffset of the previous page.",
               "maximum": 1000000,
               "minimum": 0,
               "type": "integer"
@@ -25578,6 +25671,15 @@
           "Actions"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "toolName",
+          "calls",
+          "failures",
+          "reads",
+          "writes",
+          "duration.medianMs",
+          "duration.p95Ms"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -25604,6 +25706,7 @@
         "operationId": "listToolTargets",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -25613,28 +25716,34 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only this agent: an id from listEnvironmentAgents.",
             "explode": false,
             "in": "query",
             "name": "agent",
             "schema": {
+              "description": "Only this agent: an id from listEnvironmentAgents.",
               "maxLength": 1024,
               "minLength": 1,
               "type": "string"
@@ -25654,22 +25763,26 @@
             }
           },
           {
+            "description": "Destinations to skip: the nextOffset of the previous page.",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Destinations to skip: the nextOffset of the previous page.",
               "maximum": 1000000,
               "minimum": 0,
               "type": "integer"
             }
           },
           {
+            "description": "Destinations per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Destinations per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -25838,6 +25951,7 @@
         "operationId": "listActionUsers",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -25847,49 +25961,59 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only this agent: an id from listEnvironmentAgents.",
             "explode": false,
             "in": "query",
             "name": "agent",
             "schema": {
+              "description": "Only this agent: an id from listEnvironmentAgents.",
               "maxLength": 1024,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
@@ -26058,6 +26182,7 @@
         "operationId": "listEnvironmentAgents",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -26067,19 +26192,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -26250,6 +26379,7 @@
         "operationId": "getEnvironmentCapabilities",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -26422,6 +26552,7 @@
         "operationId": "verifyEvidenceChain",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -26593,6 +26724,7 @@
         "operationId": "getChat",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -26602,10 +26734,12 @@
             }
           },
           {
+            "description": "The conversation: a ref from listConversations.",
             "explode": false,
             "in": "query",
             "name": "conversationRef",
             "schema": {
+              "description": "The conversation: a ref from listConversations.",
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
@@ -26635,11 +26769,13 @@
             }
           },
           {
+            "description": "Turns per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 20,
+              "description": "Turns per page.",
               "maximum": 50,
               "minimum": 1,
               "type": "integer"
@@ -26804,6 +26940,16 @@
           "Conversations"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "seq",
+          "turnRef",
+          "startedAt",
+          "model",
+          "status",
+          "question",
+          "answer"
+        ],
+        "x-cli-layout": "blocks",
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -26830,6 +26976,7 @@
         "operationId": "getConversationScores",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -26839,10 +26986,12 @@
             }
           },
           {
+            "description": "The conversation: a ref from listConversations.",
             "explode": false,
             "in": "query",
             "name": "conversationRef",
             "schema": {
+              "description": "The conversation: a ref from listConversations.",
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
@@ -26871,11 +27020,13 @@
             }
           },
           {
+            "description": "Answers per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Answers per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -27056,6 +27207,7 @@
         "operationId": "listConversations",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -27065,51 +27217,59 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only this agent: an id from listEnvironmentAgents.",
             "explode": false,
             "in": "query",
             "name": "agent",
             "schema": {
+              "description": "Only this agent: an id from listEnvironmentAgents.",
               "maxLength": 1024,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only this end user, by the user.id the application sent.",
             "explode": false,
             "in": "query",
             "name": "user",
             "schema": {
+              "description": "Only this end user, by the user.id the application sent.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"
             }
           },
           {
-            "description": "started (default): first_seen in [from, to). active: the conversation overlaps it.",
+            "description": "Which conversations the window takes: started, those first seen in it; active, those that overlap it.",
             "explode": false,
             "in": "query",
             "name": "dateMode",
             "schema": {
               "default": "started",
-              "description": "started (default): first_seen in [from, to). active: the conversation overlaps it.",
+              "description": "Which conversations the window takes: started, those first seen in it; active, those that overlap it.",
               "enum": [
                 "started",
                 "active"
@@ -27130,10 +27290,12 @@
             }
           },
           {
+            "description": "Only conversations with an omission of this kind.",
             "explode": false,
             "in": "query",
             "name": "kind",
             "schema": {
+              "description": "Only conversations with an omission of this kind.",
               "enum": [
                 "no_retrieval",
                 "tool_failed",
@@ -27198,21 +27360,25 @@
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
@@ -27355,6 +27521,15 @@
           "Conversations"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "ref",
+          "title",
+          "agent.name",
+          "principalRef",
+          "turnCount",
+          "lastSeen",
+          "cost.amount"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -27381,6 +27556,7 @@
         "operationId": "getConversationIssueCounts",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -27390,49 +27566,59 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only this agent: an id from listEnvironmentAgents.",
             "explode": false,
             "in": "query",
             "name": "agent",
             "schema": {
+              "description": "Only this agent: an id from listEnvironmentAgents.",
               "maxLength": 1024,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only this end user, by the user.id the application sent.",
             "explode": false,
             "in": "query",
             "name": "user",
             "schema": {
+              "description": "Only this end user, by the user.id the application sent.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Which conversations the window takes: started, those first seen in it; active, those that overlap it.",
             "explode": false,
             "in": "query",
             "name": "dateMode",
             "schema": {
               "default": "started",
+              "description": "Which conversations the window takes: started, those first seen in it; active, those that overlap it.",
               "enum": [
                 "started",
                 "active"
@@ -27441,10 +27627,12 @@
             }
           },
           {
+            "description": "The source_id of a document: conversations that retrieved a chunk of it.",
             "explode": false,
             "in": "query",
             "name": "document",
             "schema": {
+              "description": "The source_id of a document: conversations that retrieved a chunk of it.",
               "maxLength": 4096,
               "minLength": 1,
               "type": "string"
@@ -27667,6 +27855,7 @@
         "operationId": "listConversationTurns",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -27676,10 +27865,12 @@
             }
           },
           {
+            "description": "The conversation: a ref from listConversations.",
             "in": "path",
             "name": "conversationRef",
             "required": true,
             "schema": {
+              "description": "The conversation: a ref from listConversations.",
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
@@ -27740,21 +27931,25 @@
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
@@ -27897,6 +28092,16 @@
           "Conversations"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "ref",
+          "seq",
+          "startedAt",
+          "status",
+          "model",
+          "tokensIn",
+          "tokensOut",
+          "cost.amount"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -27923,6 +28128,7 @@
         "operationId": "listAppCallGroups",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -27932,29 +28138,35 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Groups to skip: the nextOffset of the previous page.",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Groups to skip: the nextOffset of the previous page.",
               "maximum": 1000000,
               "minimum": 0,
               "type": "integer"
@@ -28097,6 +28309,16 @@
           "Data"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "serviceName",
+          "protocol",
+          "host",
+          "targetTemplate",
+          "calls",
+          "errors",
+          "medianMs",
+          "p95Ms"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -28123,6 +28345,7 @@
         "operationId": "listAppCalls",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -28132,50 +28355,60 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The protocol of the group, from listAppCallGroups.",
             "explode": false,
             "in": "query",
             "name": "protocol",
             "required": true,
             "schema": {
+              "description": "The protocol of the group, from listAppCallGroups.",
               "enum": [
                 "http",
                 "db",
@@ -28185,37 +28418,45 @@
             }
           },
           {
+            "description": "The serviceName of the group; omit it when the group has none.",
             "explode": false,
             "in": "query",
             "name": "serviceName",
             "schema": {
+              "description": "The serviceName of the group; omit it when the group has none.",
               "maxLength": 4096,
               "type": "string"
             }
           },
           {
+            "description": "The host of the group; omit it when the group has none.",
             "explode": false,
             "in": "query",
             "name": "host",
             "schema": {
+              "description": "The host of the group; omit it when the group has none.",
               "maxLength": 4096,
               "type": "string"
             }
           },
           {
+            "description": "The targetTemplate of the group; omit it when the group has none.",
             "explode": false,
             "in": "query",
             "name": "targetTemplate",
             "schema": {
+              "description": "The targetTemplate of the group; omit it when the group has none.",
               "maxLength": 4096,
               "type": "string"
             }
           },
           {
+            "description": "Any value gives an empty page: a transport call has no row of its own.",
             "explode": false,
             "in": "query",
             "name": "transport",
             "schema": {
+              "description": "Any value gives an empty page: a transport call has no row of its own.",
               "enum": [
                 "model",
                 "mcp"
@@ -28360,6 +28601,16 @@
           "Data"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "startedAt",
+          "serviceName",
+          "method",
+          "host",
+          "targetTemplate",
+          "status",
+          "durationMs"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -28386,6 +28637,7 @@
         "operationId": "getDeliveredContext",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -28395,19 +28647,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -28575,6 +28831,7 @@
         "operationId": "getIndexHealth",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -28584,19 +28841,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -28764,6 +29025,7 @@
         "operationId": "getNeverRetrieved",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -28773,50 +29035,60 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "One row per document or per chunk.",
             "explode": false,
             "in": "query",
             "name": "level",
             "schema": {
               "default": "documents",
+              "description": "One row per document or per chunk.",
               "enum": [
                 "documents",
                 "chunks"
@@ -28987,6 +29259,7 @@
         "operationId": "getRecordDetail",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -28996,42 +29269,50 @@
             }
           },
           {
+            "description": "Data source of the record (source of listRecordVersions); empty when it has none.",
             "explode": false,
             "in": "query",
             "name": "source",
             "required": true,
             "schema": {
+              "description": "Data source of the record (source of listRecordVersions); empty when it has none.",
               "maxLength": 4096,
               "type": "string"
             }
           },
           {
+            "description": "Id of the record (id of listRecordVersions).",
             "explode": false,
             "in": "query",
             "name": "id",
             "required": true,
             "schema": {
+              "description": "Id of the record (id of listRecordVersions).",
               "maxLength": 4096,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The versions.nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The versions.nextCursor of the previous page.",
               "maxLength": 200,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Writes per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Writes per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -29200,6 +29481,7 @@
         "operationId": "listRecordVersions",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -29209,49 +29491,59 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only records of this data source.",
             "explode": false,
             "in": "query",
             "name": "source",
             "schema": {
+              "description": "Only records of this data source.",
               "maxLength": 4096,
               "minLength": 1,
               "type": "string"
@@ -29420,6 +29712,7 @@
         "operationId": "getRecordsRead",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -29429,39 +29722,47 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
@@ -29630,6 +29931,7 @@
         "operationId": "getSelectionSteps",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -29639,39 +29941,47 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
@@ -29840,6 +30150,7 @@
         "operationId": "getSourceFreshness",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -29849,39 +30160,47 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
@@ -30050,6 +30369,7 @@
         "operationId": "getEnvironmentHealth",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -30059,19 +30379,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -30240,12 +30564,11 @@
         "operationId": "listLedgerEvents",
         "parameters": [
           {
-            "description": "The environment.",
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
             "schema": {
-              "description": "The environment.",
               "minLength": 1,
               "type": "string"
             }
@@ -30456,6 +30779,13 @@
           "Ledger"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "seq",
+          "eventTime",
+          "kind",
+          "traceId",
+          "hash"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -30483,12 +30813,11 @@
         "operationId": "getLedgerEvent",
         "parameters": [
           {
-            "description": "The environment.",
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
             "schema": {
-              "description": "The environment.",
               "minLength": 1,
               "type": "string"
             }
@@ -30668,12 +30997,11 @@
         "operationId": "findLedgerEvent",
         "parameters": [
           {
-            "description": "The environment.",
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
             "schema": {
-              "description": "The environment.",
               "minLength": 1,
               "type": "string"
             }
@@ -30853,12 +31181,11 @@
         "operationId": "getLedgerTimeline",
         "parameters": [
           {
-            "description": "The environment.",
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
             "schema": {
-              "description": "The environment.",
               "minLength": 1,
               "type": "string"
             }
@@ -31062,6 +31389,7 @@
         "operationId": "listLedgerVerifications",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -31220,6 +31548,15 @@
           "Ledger"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "status",
+          "requestedAt",
+          "finishedAt",
+          "done",
+          "total",
+          "result.ok"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -31245,6 +31582,7 @@
         "operationId": "startLedgerVerification",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -31417,6 +31755,7 @@
         "operationId": "getLedgerVerification",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -31426,10 +31765,12 @@
             }
           },
           {
+            "description": "The verification: an id from listLedgerVerifications.",
             "in": "path",
             "name": "verificationId",
             "required": true,
             "schema": {
+              "description": "The verification: an id from listLedgerVerifications.",
               "minLength": 1,
               "type": "string"
             }
@@ -31598,6 +31939,7 @@
         "operationId": "getEnvironmentMetrics",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -31607,28 +31949,34 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only this agent: an id from listEnvironmentAgents.",
             "explode": false,
             "in": "query",
             "name": "agent",
             "schema": {
+              "description": "Only this agent: an id from listEnvironmentAgents.",
               "maxLength": 1024,
               "minLength": 1,
               "type": "string"
@@ -31797,6 +32145,7 @@
         "operationId": "getAppCallMetrics",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -31806,19 +32155,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -31986,6 +32339,7 @@
         "operationId": "getContextMetrics",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -31995,19 +32349,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -32175,6 +32533,7 @@
         "operationId": "getIngestMetrics",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -32184,19 +32543,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -32364,6 +32727,7 @@
         "operationId": "getModelCallMetrics",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -32373,19 +32737,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -32567,6 +32935,7 @@
         "operationId": "getPipelineMetrics",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -32576,19 +32945,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -32756,6 +33129,7 @@
         "operationId": "getStaleContextMetrics",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -32765,19 +33139,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -32945,6 +33323,7 @@
         "operationId": "getToolCallMetrics",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -32954,19 +33333,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -33134,6 +33517,7 @@
         "operationId": "getTurnMetrics",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -33143,19 +33527,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -33323,6 +33711,7 @@
         "operationId": "listOmissions",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -33332,38 +33721,46 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only this agent: an id from listEnvironmentAgents.",
             "explode": false,
             "in": "query",
             "name": "agent",
             "schema": {
+              "description": "Only this agent: an id from listEnvironmentAgents.",
               "maxLength": 1024,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only omissions of this kind.",
             "explode": false,
             "in": "query",
             "name": "kind",
             "schema": {
+              "description": "Only omissions of this kind.",
               "enum": [
                 "no_retrieval",
                 "tool_failed",
@@ -33374,21 +33771,25 @@
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
@@ -33531,6 +33932,14 @@
           "Omissions"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "occurredAt",
+          "kind",
+          "subject",
+          "reason",
+          "confidence",
+          "turnRef"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -33557,6 +33966,7 @@
         "operationId": "getOmissionSummary",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -33566,28 +33976,34 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only this agent: an id from listEnvironmentAgents.",
             "explode": false,
             "in": "query",
             "name": "agent",
             "schema": {
+              "description": "Only this agent: an id from listEnvironmentAgents.",
               "maxLength": 1024,
               "minLength": 1,
               "type": "string"
@@ -33752,10 +34168,11 @@
     },
     "/environments/{environmentId}/pipelines": {
       "get": {
-        "description": "Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound the start of the run; `status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. `instrumented` is false when the environment has no step at all. Without `from` and `to` the window is the last 24 hours.",
+        "description": "Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound when the spans of a run were received; `status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. `instrumented` is false when the environment has no step at all. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listPipelineRuns",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -33765,38 +34182,46 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Has no effect: the runs are not filtered by agent.",
             "explode": false,
             "in": "query",
             "name": "agent",
             "schema": {
+              "description": "Has no effect: the runs are not filtered by agent.",
               "maxLength": 1024,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only runs with this status.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
+              "description": "Only runs with this status.",
               "enum": [
                 "failed",
                 "ok"
@@ -33805,70 +34230,84 @@
             }
           },
           {
+            "description": "Text to find in the pipeline name or the run ref, ignoring case.",
             "explode": false,
             "in": "query",
             "name": "q",
             "schema": {
+              "description": "Text to find in the pipeline name or the run ref, ignoring case.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only runs of the pipeline with this name.",
             "explode": false,
             "in": "query",
             "name": "name",
             "schema": {
+              "description": "Only runs of the pipeline with this name.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only runs with a step that this service ran.",
             "explode": false,
             "in": "query",
             "name": "worker",
             "schema": {
+              "description": "Only runs with a step that this service ran.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only runs with a step of this name.",
             "explode": false,
             "in": "query",
             "name": "step",
             "schema": {
+              "description": "Only runs with a step of this name.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Kind of an artifact: only runs that name it; needs artifactRef.",
             "explode": false,
             "in": "query",
             "name": "artifactKind",
             "schema": {
+              "description": "Kind of an artifact: only runs that name it; needs artifactRef.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Ref of that artifact; needs artifactKind.",
             "explode": false,
             "in": "query",
             "name": "artifactRef",
             "schema": {
+              "description": "Ref of that artifact; needs artifactKind.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Group the runs by this; without group the answer is the groups.",
             "explode": false,
             "in": "query",
             "name": "groupBy",
             "schema": {
+              "description": "Group the runs by this; without group the answer is the groups.",
               "enum": [
                 "name",
                 "worker",
@@ -33879,39 +34318,47 @@
             }
           },
           {
+            "description": "The key of one group, to list its runs; needs groupBy.",
             "explode": false,
             "in": "query",
             "name": "group",
             "schema": {
+              "description": "The key of one group, to list its runs; needs groupBy.",
               "maxLength": 400,
               "type": "string"
             }
           },
           {
+            "description": "IANA time zone of the days of groupBy=day; UTC when empty.",
             "explode": false,
             "in": "query",
             "name": "tz",
             "schema": {
+              "description": "IANA time zone of the days of groupBy=day; UTC when empty.",
               "maxLength": 64,
               "type": "string"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 432,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Runs per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 20,
+              "description": "Runs per page.",
               "maximum": 50,
               "minimum": 1,
               "type": "integer"
@@ -34087,6 +34534,7 @@
         "operationId": "getPipelineFacets",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -34258,6 +34706,7 @@
         "operationId": "getPipelineRun",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -34267,10 +34716,12 @@
             }
           },
           {
+            "description": "The ref of a run, from listPipelineRuns.",
             "in": "path",
             "name": "runRef",
             "required": true,
             "schema": {
+              "description": "The ref of a run, from listPipelineRuns.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"
@@ -34439,6 +34890,7 @@
         "operationId": "getPipelineRunGraph",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -34448,10 +34900,12 @@
             }
           },
           {
+            "description": "The ref of a run, from listPipelineRuns.",
             "in": "path",
             "name": "runRef",
             "required": true,
             "schema": {
+              "description": "The ref of a run, from listPipelineRuns.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"
@@ -34620,6 +35074,7 @@
         "operationId": "listPipelineRunItems",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -34629,61 +35084,73 @@
             }
           },
           {
+            "description": "The ref of a run, from listPipelineRuns.",
             "in": "path",
             "name": "runRef",
             "required": true,
             "schema": {
+              "description": "The ref of a run, from listPipelineRuns.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only items of this kind.",
             "explode": false,
             "in": "query",
             "name": "kind",
             "schema": {
+              "description": "Only items of this kind.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only items on this edge: an edge id from getPipelineRunGraph.",
             "explode": false,
             "in": "query",
             "name": "edge",
             "schema": {
+              "description": "Only items on this edge: an edge id from getPipelineRunGraph.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only items of this step: a node id from getPipelineRunGraph.",
             "explode": false,
             "in": "query",
             "name": "step",
             "schema": {
+              "description": "Only items of this step: a node id from getPipelineRunGraph.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -34826,6 +35293,14 @@
           "Pipelines"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "ref",
+          "name",
+          "kind",
+          "versionLabel",
+          "producedBy",
+          "consumedBy"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -34852,6 +35327,7 @@
         "operationId": "getPipelineRunItemPath",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -34861,41 +35337,49 @@
             }
           },
           {
+            "description": "The ref of a run, from listPipelineRuns.",
             "in": "path",
             "name": "runRef",
             "required": true,
             "schema": {
+              "description": "The ref of a run, from listPipelineRuns.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Kind of the item, from listPipelineRunItems.",
             "explode": false,
             "in": "query",
             "name": "kind",
             "required": true,
             "schema": {
+              "description": "Kind of the item, from listPipelineRunItems.",
               "maxLength": 400,
               "type": "string"
             }
           },
           {
+            "description": "Ref of the item, from listPipelineRunItems.",
             "explode": false,
             "in": "query",
             "name": "ref",
             "required": true,
             "schema": {
+              "description": "Ref of the item, from listPipelineRunItems.",
               "maxLength": 400,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The versionKey of the item; every version when omitted.",
             "explode": false,
             "in": "query",
             "name": "version",
             "schema": {
+              "description": "The versionKey of the item; every version when omitted.",
               "maxLength": 400,
               "type": "string"
             }
@@ -35063,6 +35547,7 @@
         "operationId": "getProvenance",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -35170,10 +35655,12 @@
             }
           },
           {
+            "description": "Which way to walk; by default backward from an item or an artifact and forward from a run.",
             "explode": false,
             "in": "query",
             "name": "direction",
             "schema": {
+              "description": "Which way to walk; by default backward from an item or an artifact and forward from a run.",
               "enum": [
                 "backward",
                 "forward"
@@ -35182,11 +35669,13 @@
             }
           },
           {
+            "description": "Steps to walk from the start.",
             "explode": false,
             "in": "query",
             "name": "depth",
             "schema": {
               "default": 6,
+              "description": "Steps to walk from the start.",
               "maximum": 12,
               "minimum": 1,
               "type": "integer"
@@ -35366,6 +35855,7 @@
         "operationId": "listSpans",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -35375,46 +35865,56 @@
             }
           },
           {
+            "description": "Only what was received at or after this time; by default 24 hours ago.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Only what was received at or after this time; by default 24 hours ago.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only what was received before this time, at most 366 days after from; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "Only what was received before this time, at most 366 days after from; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Text to find in a span name, trace id or span id, ignoring case.",
             "explode": false,
             "in": "query",
             "name": "q",
             "schema": {
+              "description": "Text to find in a span name, trace id or span id, ignoring case.",
               "maxLength": 200,
               "type": "string"
             }
           },
           {
+            "description": "Keep spans of the service with exactly this name, or traces with such a span.",
             "explode": false,
             "in": "query",
             "name": "service",
             "schema": {
+              "description": "Keep spans of the service with exactly this name, or traces with such a span.",
               "maxLength": 200,
               "type": "string"
             }
           },
           {
+            "description": "Keep spans with this status, or traces with such a span.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
+              "description": "Keep spans with this status, or traces with such a span.",
               "enum": [
                 "unset",
                 "ok",
@@ -35424,41 +35924,49 @@
             }
           },
           {
+            "description": "Only this trace, by trace id.",
             "explode": false,
             "in": "query",
             "name": "traceId",
             "schema": {
+              "description": "Only this trace, by trace id.",
               "pattern": "^[0-9a-f]{32}$",
               "type": "string"
             }
           },
           {
+            "description": "The nextCursor of the previous page, with the same filters and sort.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page, with the same filters and sort.",
               "maxLength": 2000,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 25,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "Order of the list.",
             "explode": false,
             "in": "query",
             "name": "sort",
             "schema": {
               "default": "newest",
+              "description": "Order of the list.",
               "enum": [
                 "newest",
                 "oldest",
@@ -35475,10 +35983,12 @@
             }
           },
           {
+            "description": "Only this span, by span id.",
             "explode": false,
             "in": "query",
             "name": "spanId",
             "schema": {
+              "description": "Only this span, by span id.",
               "pattern": "^[0-9a-f]{16}$",
               "type": "string"
             }
@@ -35623,6 +36133,15 @@
           "Traces"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "spanRef",
+          "name",
+          "kind",
+          "serviceName",
+          "startedAt",
+          "durationMs",
+          "status"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -35651,6 +36170,7 @@
         "operationId": "getEnvironmentStatus",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -35822,6 +36342,7 @@
         "operationId": "listTraces",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -35831,46 +36352,56 @@
             }
           },
           {
+            "description": "Only what was received at or after this time; by default 24 hours ago.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Only what was received at or after this time; by default 24 hours ago.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only what was received before this time, at most 366 days after from; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "Only what was received before this time, at most 366 days after from; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Text to find in a span name, trace id or span id, ignoring case.",
             "explode": false,
             "in": "query",
             "name": "q",
             "schema": {
+              "description": "Text to find in a span name, trace id or span id, ignoring case.",
               "maxLength": 200,
               "type": "string"
             }
           },
           {
+            "description": "Keep spans of the service with exactly this name, or traces with such a span.",
             "explode": false,
             "in": "query",
             "name": "service",
             "schema": {
+              "description": "Keep spans of the service with exactly this name, or traces with such a span.",
               "maxLength": 200,
               "type": "string"
             }
           },
           {
+            "description": "Keep spans with this status, or traces with such a span.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
+              "description": "Keep spans with this status, or traces with such a span.",
               "enum": [
                 "unset",
                 "ok",
@@ -35880,30 +36411,36 @@
             }
           },
           {
+            "description": "Only this trace, by trace id.",
             "explode": false,
             "in": "query",
             "name": "traceId",
             "schema": {
+              "description": "Only this trace, by trace id.",
               "pattern": "^[0-9a-f]{32}$",
               "type": "string"
             }
           },
           {
+            "description": "The nextCursor of the previous page, with the same filters and sort.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page, with the same filters and sort.",
               "maxLength": 2000,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 25,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -35964,11 +36501,13 @@
             }
           },
           {
+            "description": "Order of the list.",
             "explode": false,
             "in": "query",
             "name": "sort",
             "schema": {
               "default": "newest",
+              "description": "Order of the list.",
               "enum": [
                 "newest",
                 "oldest",
@@ -36123,6 +36662,15 @@
           "Traces"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "traceRef",
+          "name",
+          "firstStartedAt",
+          "durationMs",
+          "spanCount",
+          "errorCount",
+          "serviceNames"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -36149,6 +36697,7 @@
         "operationId": "getTrace",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -36158,19 +36707,23 @@
             }
           },
           {
+            "description": "The trace: a traceRef from listTraces.",
             "in": "path",
             "name": "traceRef",
             "required": true,
             "schema": {
+              "description": "The trace: a traceRef from listTraces.",
               "pattern": "^[A-Za-z0-9_-]{22}$",
               "type": "string"
             }
           },
           {
+            "description": "A spanRef that must be among the spans returned.",
             "explode": false,
             "in": "query",
             "name": "span",
             "schema": {
+              "description": "A spanRef that must be among the spans returned.",
               "pattern": "^[A-Za-z0-9_-]{22}$",
               "type": "string"
             }
@@ -36339,6 +36892,7 @@
         "operationId": "getTurn",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -36348,10 +36902,12 @@
             }
           },
           {
+            "description": "The turn: a ref from listConversationTurns.",
             "in": "path",
             "name": "turnRef",
             "required": true,
             "schema": {
+              "description": "The turn: a ref from listConversationTurns.",
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
@@ -36520,6 +37076,7 @@
         "operationId": "getTurnNeighbours",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -36529,21 +37086,25 @@
             }
           },
           {
+            "description": "The turn: a ref from listConversationTurns.",
             "in": "path",
             "name": "turnRef",
             "required": true,
             "schema": {
+              "description": "The turn: a ref from listConversationTurns.",
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Turns to return on each side.",
             "explode": false,
             "in": "query",
             "name": "radius",
             "schema": {
               "default": 10,
+              "description": "Turns to return on each side.",
               "maximum": 20,
               "minimum": 1,
               "type": "integer"
@@ -36715,6 +37276,7 @@
         "operationId": "getTurnText",
         "parameters": [
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -36724,10 +37286,12 @@
             }
           },
           {
+            "description": "The turn: a ref from listConversationTurns.",
             "in": "path",
             "name": "turnRef",
             "required": true,
             "schema": {
+              "description": "The turn: a ref from listConversationTurns.",
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
@@ -40600,6 +41164,15 @@
           "Projects"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "slug",
+          "storeText",
+          "textRetentionDays",
+          "createdAt",
+          "deletedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -40784,6 +41357,7 @@
         "operationId": "deleteProject",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -40950,6 +41524,7 @@
         "operationId": "getProject",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -41119,6 +41694,7 @@
         "operationId": "renameProject",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -41300,6 +41876,7 @@
         "operationId": "listCatalogChunks",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -41309,68 +41886,82 @@
             }
           },
           {
+            "description": "Only this environment of the project, by id.",
             "explode": false,
             "in": "query",
             "name": "environment",
             "schema": {
+              "description": "Only this environment of the project, by id.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only retrievals received at or after this time.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Only retrievals received at or after this time.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only retrievals received before this time.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "Only retrievals received before this time.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The document: a sourceId from listCatalogDocuments.",
             "explode": false,
             "in": "query",
             "name": "source",
             "schema": {
+              "description": "The document: a sourceId from listCatalogDocuments.",
               "maxLength": 4096,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "True for the chunks with no source id, instead of source.",
             "explode": false,
             "in": "query",
             "name": "unknownSource",
             "schema": {
+              "description": "True for the chunks with no source id, instead of source.",
               "type": "boolean"
             }
           }
@@ -41538,6 +42129,7 @@
         "operationId": "listCatalogDocuments",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -41547,58 +42139,70 @@
             }
           },
           {
+            "description": "Only this environment of the project, by id.",
             "explode": false,
             "in": "query",
             "name": "environment",
             "schema": {
+              "description": "Only this environment of the project, by id.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only retrievals received at or after this time.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Only retrievals received at or after this time.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only retrievals received before this time.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "Only retrievals received before this time.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 232,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only the document with this source id.",
             "explode": false,
             "in": "query",
             "name": "source",
             "schema": {
+              "description": "Only the document with this source id.",
               "maxLength": 4096,
               "minLength": 1,
               "type": "string"
@@ -41767,6 +42371,7 @@
         "operationId": "getProjectDeleteImpact",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -41936,6 +42541,7 @@
         "operationId": "listDeletedEnvironments",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -42090,6 +42696,7 @@
         "operationId": "eraseEndUser",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -42248,6 +42855,7 @@
           "End users"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "CONFLICT",
           "FORBIDDEN",
@@ -42275,6 +42883,7 @@
         "operationId": "cancelEndUserErasure",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -42460,6 +43069,7 @@
         "operationId": "listEndUserErasures",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -42631,6 +43241,7 @@
         "operationId": "searchEndUser",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -42811,6 +43422,7 @@
         "operationId": "listEnvironments",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -42959,6 +43571,14 @@
           "Environments"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "slug",
+          "status.state",
+          "status.lastEventAt",
+          "status.activeKeys"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -42984,6 +43604,7 @@
         "operationId": "createEnvironment",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -43169,6 +43790,7 @@
         "operationId": "deleteEnvironment",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -43178,6 +43800,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -43345,6 +43968,7 @@
         "operationId": "renameEnvironment",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -43354,6 +43978,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -43535,6 +44160,7 @@
         "operationId": "listAnnotationQueues",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -43544,6 +44170,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -43702,6 +44329,15 @@
           "Annotation queues"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "counts.pending",
+          "counts.done",
+          "counts.skipped",
+          "createdAt",
+          "archivedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -43726,6 +44362,7 @@
         "operationId": "createAnnotationQueue",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -43735,6 +44372,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -43920,6 +44558,7 @@
         "operationId": "deleteAnnotationQueue",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -43929,6 +44568,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -43938,10 +44578,12 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
@@ -44076,6 +44718,7 @@
           "Annotation queues"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -44099,6 +44742,7 @@
         "operationId": "renameAnnotationQueue",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -44108,6 +44752,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -44117,10 +44762,12 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
@@ -44298,6 +44945,7 @@
         "operationId": "archiveAnnotationQueue",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -44307,6 +44955,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -44316,10 +44965,12 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
@@ -44461,6 +45112,7 @@
           "Annotation queues"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -44487,6 +45139,7 @@
         "operationId": "listAnnotationQueueConversations",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -44496,6 +45149,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -44505,30 +45159,36 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 512,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Conversations per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Conversations per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -44697,6 +45357,7 @@
         "operationId": "completeAnnotationQueueConversation",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -44706,6 +45367,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -44715,19 +45377,23 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The conversation: an id from listAnnotationQueueConversations.",
             "in": "path",
             "name": "conversationId",
             "required": true,
             "schema": {
+              "description": "The conversation: an id from listAnnotationQueueConversations.",
               "minLength": 1,
               "type": "string"
             }
@@ -44899,6 +45565,7 @@
         "operationId": "releaseAnnotationQueueConversation",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -44908,6 +45575,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -44917,19 +45585,23 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The conversation: an id from listAnnotationQueueConversations.",
             "in": "path",
             "name": "conversationId",
             "required": true,
             "schema": {
+              "description": "The conversation: an id from listAnnotationQueueConversations.",
               "minLength": 1,
               "type": "string"
             }
@@ -45101,6 +45773,7 @@
         "operationId": "renewAnnotationQueueConversation",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -45110,6 +45783,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -45119,19 +45793,23 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The conversation: an id from listAnnotationQueueConversations.",
             "in": "path",
             "name": "conversationId",
             "required": true,
             "schema": {
+              "description": "The conversation: an id from listAnnotationQueueConversations.",
               "minLength": 1,
               "type": "string"
             }
@@ -45303,6 +45981,7 @@
         "operationId": "skipAnnotationQueueConversation",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -45312,6 +45991,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -45321,19 +46001,23 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The conversation: an id from listAnnotationQueueConversations.",
             "in": "path",
             "name": "conversationId",
             "required": true,
             "schema": {
+              "description": "The conversation: an id from listAnnotationQueueConversations.",
               "minLength": 1,
               "type": "string"
             }
@@ -45505,6 +46189,7 @@
         "operationId": "takeAnnotationQueueConversation",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -45514,6 +46199,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -45523,19 +46209,23 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The conversation: an id from listAnnotationQueueConversations.",
             "in": "path",
             "name": "conversationId",
             "required": true,
             "schema": {
+              "description": "The conversation: an id from listAnnotationQueueConversations.",
               "minLength": 1,
               "type": "string"
             }
@@ -45707,6 +46397,7 @@
         "operationId": "listAnnotationQueueItems",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -45716,6 +46407,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -45725,19 +46417,23 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only items with this status.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
+              "description": "Only items with this status.",
               "enum": [
                 "pending",
                 "done",
@@ -45747,21 +46443,25 @@
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 512,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Items per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Items per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -45904,6 +46604,15 @@
           "Annotation queues"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "traceRef",
+          "status",
+          "claimedBy",
+          "claimedUntil",
+          "completedBy",
+          "completedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -45928,6 +46637,7 @@
         "operationId": "addAnnotationQueueItems",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -45937,6 +46647,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -45946,10 +46657,12 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
@@ -46135,6 +46848,7 @@
         "operationId": "completeAnnotationQueueItem",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -46144,6 +46858,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -46153,19 +46868,23 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "The queue item: an id from listAnnotationQueueItems.",
             "in": "path",
             "name": "itemId",
             "required": true,
             "schema": {
+              "description": "The queue item: an id from listAnnotationQueueItems.",
               "minLength": 1,
               "type": "string"
             }
@@ -46347,6 +47066,7 @@
         "operationId": "takeNextAnnotationQueueItem",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -46356,6 +47076,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -46365,10 +47086,12 @@
             }
           },
           {
+            "description": "The queue: an id from listAnnotationQueues.",
             "in": "path",
             "name": "queueId",
             "required": true,
             "schema": {
+              "description": "The queue: an id from listAnnotationQueues.",
               "minLength": 1,
               "type": "string"
             }
@@ -46540,6 +47263,7 @@
         "operationId": "listApiKeys",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -46549,6 +47273,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -46697,6 +47422,15 @@
           "API keys"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "prefix",
+          "createdAt",
+          "lastUsedAt",
+          "revokedAt",
+          "lastRejectionReason"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -46721,6 +47455,7 @@
         "operationId": "createApiKey",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -46730,6 +47465,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -46911,6 +47647,7 @@
         "operationId": "revokeApiKey",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -46920,6 +47657,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -46929,10 +47667,12 @@
             }
           },
           {
+            "description": "The key: an id from listApiKeys.",
             "in": "path",
             "name": "keyId",
             "required": true,
             "schema": {
+              "description": "The key: an id from listApiKeys.",
               "minLength": 1,
               "type": "string"
             }
@@ -47074,6 +47814,7 @@
           "API keys"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -47100,6 +47841,7 @@
         "operationId": "rotateApiKey",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -47109,6 +47851,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -47118,10 +47861,12 @@
             }
           },
           {
+            "description": "The key: an id from listApiKeys.",
             "in": "path",
             "name": "keyId",
             "required": true,
             "schema": {
+              "description": "The key: an id from listApiKeys.",
               "minLength": 1,
               "type": "string"
             }
@@ -47302,6 +48047,7 @@
         "operationId": "getEnvironmentDeleteImpact",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -47311,6 +48057,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -47480,6 +48227,7 @@
         "operationId": "listEvaluatorRuns",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -47489,6 +48237,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -47498,21 +48247,25 @@
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 512,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Runs per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 20,
+              "description": "Runs per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -47655,6 +48408,16 @@
           "Evaluators"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "evaluatorName",
+          "model",
+          "status",
+          "scored",
+          "skipped",
+          "failed",
+          "createdAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -47679,6 +48442,7 @@
         "operationId": "createEvaluatorRun",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -47688,6 +48452,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -47877,6 +48642,7 @@
         "operationId": "estimateEvaluatorRun",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -47886,6 +48652,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -48071,6 +48838,7 @@
         "operationId": "previewEvaluatorPrompt",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -48080,6 +48848,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -48260,6 +49029,7 @@
         "operationId": "getEvaluatorRun",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -48269,6 +49039,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -48278,10 +49049,12 @@
             }
           },
           {
+            "description": "The run: an id from listEvaluatorRuns.",
             "in": "path",
             "name": "runId",
             "required": true,
             "schema": {
+              "description": "The run: an id from listEvaluatorRuns.",
               "minLength": 1,
               "type": "string"
             }
@@ -48449,6 +49222,7 @@
         "operationId": "cancelEvaluatorRun",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -48458,6 +49232,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -48467,10 +49242,12 @@
             }
           },
           {
+            "description": "The run: an id from listEvaluatorRuns.",
             "in": "path",
             "name": "runId",
             "required": true,
             "schema": {
+              "description": "The run: an id from listEvaluatorRuns.",
               "minLength": 1,
               "type": "string"
             }
@@ -48638,6 +49415,7 @@
         "operationId": "listEvaluatorRunItems",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -48647,6 +49425,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -48656,19 +49435,23 @@
             }
           },
           {
+            "description": "The run: an id from listEvaluatorRuns.",
             "in": "path",
             "name": "runId",
             "required": true,
             "schema": {
+              "description": "The run: an id from listEvaluatorRuns.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only turns with this status.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
+              "description": "Only turns with this status.",
               "enum": [
                 "pending",
                 "scored",
@@ -48679,21 +49462,25 @@
             }
           },
           {
+            "description": "The nextCursor of the previous page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Turns per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Turns per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -48861,6 +49648,7 @@
         "operationId": "getEnvironmentPendingImpact",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -48870,6 +49658,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -49039,6 +49828,7 @@
         "operationId": "purgeEnvironment",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -49048,6 +49838,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -49221,6 +50012,7 @@
         "operationId": "restoreEnvironment",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -49230,6 +50022,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -49403,6 +50196,7 @@
         "operationId": "listScores",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -49412,6 +50206,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -49421,37 +50216,45 @@
             }
           },
           {
+            "description": "Only scores made at or after this time; by default 24 hours before to, or all of them with traceId or conversationRef.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Only scores made at or after this time; by default 24 hours before to, or all of them with traceId or conversationRef.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only scores made before this time; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "Only scores made before this time; by default now.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only scores of this field: an id from listScoreConfigs.",
             "explode": false,
             "in": "query",
             "name": "fieldId",
             "schema": {
+              "description": "Only scores of this field: an id from listScoreConfigs.",
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Only scores from this source.",
             "explode": false,
             "in": "query",
             "name": "source",
             "schema": {
+              "description": "Only scores from this source.",
               "enum": [
                 "api",
                 "judge",
@@ -49462,10 +50265,12 @@
             }
           },
           {
+            "description": "Only the scores of this trace, by trace id.",
             "explode": false,
             "in": "query",
             "name": "traceId",
             "schema": {
+              "description": "Only the scores of this trace, by trace id.",
               "pattern": "^[0-9a-f]{32}$",
               "type": "string"
             }
@@ -49482,20 +50287,24 @@
             }
           },
           {
+            "description": "Only scores of this author: a user id, an evaluator id, or the name an API key gave.",
             "explode": false,
             "in": "query",
             "name": "author",
             "schema": {
+              "description": "Only scores of this author: a user id, an evaluator id, or the name an API key gave.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Lowest value, inclusive (like is 1, dislike 0).",
             "explode": false,
             "in": "query",
             "name": "minValue",
             "schema": {
+              "description": "Lowest value, inclusive (like is 1, dislike 0).",
               "format": "double",
               "maximum": 1,
               "minimum": 0,
@@ -49503,10 +50312,12 @@
             }
           },
           {
+            "description": "Highest value, inclusive (like is 1, dislike 0).",
             "explode": false,
             "in": "query",
             "name": "maxValue",
             "schema": {
+              "description": "Highest value, inclusive (like is 1, dislike 0).",
               "format": "double",
               "maximum": 1,
               "minimum": 0,
@@ -49524,21 +50335,25 @@
             }
           },
           {
+            "description": "The nextCursor of the previous page, with the same filters.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
+              "description": "The nextCursor of the previous page, with the same filters.",
               "maxLength": 512,
               "minLength": 1,
               "type": "string"
             }
           },
           {
+            "description": "Scores per page.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 50,
+              "description": "Scores per page.",
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -49681,6 +50496,16 @@
           "Scores"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "field",
+          "number",
+          "like",
+          "text",
+          "source",
+          "authorName",
+          "traceRef"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -49706,6 +50531,7 @@
         "operationId": "createScore",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -49715,6 +50541,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -49904,6 +50731,7 @@
         "operationId": "getScoreSummary",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -49913,6 +50741,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -49922,19 +50751,23 @@
             }
           },
           {
+            "description": "Start of the time window, inclusive; by default 24 hours before to.",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
+              "description": "Start of the time window, inclusive; by default 24 hours before to.",
               "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "End of the time window, exclusive; by default now.",
             "explode": false,
             "in": "query",
             "name": "to",
             "schema": {
+              "description": "End of the time window, exclusive; by default now.",
               "format": "date-time",
               "type": "string"
             }
@@ -50102,6 +50935,7 @@
         "operationId": "deleteScore",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -50111,6 +50945,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -50120,10 +50955,12 @@
             }
           },
           {
+            "description": "The score: an id from listScores.",
             "in": "path",
             "name": "scoreId",
             "required": true,
             "schema": {
+              "description": "The score: an id from listScores.",
               "minLength": 1,
               "type": "string"
             }
@@ -50265,6 +51102,7 @@
           "Scores"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -50291,6 +51129,7 @@
         "operationId": "getEnvironmentSettings",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -50300,6 +51139,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -50469,6 +51309,7 @@
         "operationId": "updateEnvironmentSettings",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -50478,6 +51319,7 @@
             }
           },
           {
+            "description": "The environment id, from listEnvironments.",
             "in": "path",
             "name": "environmentId",
             "required": true,
@@ -50636,6 +51478,7 @@
           "Environments"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "LIMIT_EXCEEDED",
@@ -50663,6 +51506,7 @@
         "operationId": "listEvaluators",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -50811,6 +51655,15 @@
           "Evaluators"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "field",
+          "valueType",
+          "version.version",
+          "defaultModel",
+          "builtIn"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -50835,6 +51688,7 @@
         "operationId": "createEvaluator",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -51020,6 +51874,7 @@
         "operationId": "updateEvaluator",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -51029,10 +51884,12 @@
             }
           },
           {
+            "description": "The evaluator: an id from listEvaluators.",
             "in": "path",
             "name": "evaluatorId",
             "required": true,
             "schema": {
+              "description": "The evaluator: an id from listEvaluators.",
               "minLength": 1,
               "type": "string"
             }
@@ -51210,6 +52067,7 @@
         "operationId": "setEvaluatorDefaultModel",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -51219,10 +52077,12 @@
             }
           },
           {
+            "description": "The evaluator: an id from listEvaluators.",
             "in": "path",
             "name": "evaluatorId",
             "required": true,
             "schema": {
+              "description": "The evaluator: an id from listEvaluators.",
               "minLength": 1,
               "type": "string"
             }
@@ -51400,6 +52260,7 @@
         "operationId": "listEvaluatorVersions",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -51409,10 +52270,12 @@
             }
           },
           {
+            "description": "The evaluator: an id from listEvaluators.",
             "in": "path",
             "name": "evaluatorId",
             "required": true,
             "schema": {
+              "description": "The evaluator: an id from listEvaluators.",
               "minLength": 1,
               "type": "string"
             }
@@ -51583,6 +52446,7 @@
         "operationId": "listLlmConnections",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -51731,6 +52595,15 @@
           "Model connections"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "provider",
+          "baseUrl",
+          "keyLast4",
+          "keyState",
+          "lastUsedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -51755,6 +52628,7 @@
         "operationId": "createLlmConnection",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -51940,6 +52814,7 @@
         "operationId": "deleteLlmConnection",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -51949,10 +52824,12 @@
             }
           },
           {
+            "description": "The connection: an id from listLlmConnections.",
             "in": "path",
             "name": "connectionId",
             "required": true,
             "schema": {
+              "description": "The connection: an id from listLlmConnections.",
               "minLength": 1,
               "type": "string"
             }
@@ -52087,6 +52964,7 @@
           "Model connections"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -52111,6 +52989,7 @@
         "operationId": "updateLlmConnection",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -52120,10 +52999,12 @@
             }
           },
           {
+            "description": "The connection: an id from listLlmConnections.",
             "in": "path",
             "name": "connectionId",
             "required": true,
             "schema": {
+              "description": "The connection: an id from listLlmConnections.",
               "minLength": 1,
               "type": "string"
             }
@@ -52305,6 +53186,7 @@
         "operationId": "listLlmConnectionModels",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -52314,10 +53196,12 @@
             }
           },
           {
+            "description": "The connection: an id from listLlmConnections.",
             "in": "path",
             "name": "connectionId",
             "required": true,
             "schema": {
+              "description": "The connection: an id from listLlmConnections.",
               "minLength": 1,
               "type": "string"
             }
@@ -52485,6 +53369,7 @@
         "operationId": "testLlmConnection",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -52494,10 +53379,12 @@
             }
           },
           {
+            "description": "The connection: an id from listLlmConnections.",
             "in": "path",
             "name": "connectionId",
             "required": true,
             "schema": {
+              "description": "The connection: an id from listLlmConnections.",
               "minLength": 1,
               "type": "string"
             }
@@ -52662,9 +53549,10 @@
     "/projects/{projectId}/model-price-list": {
       "get": {
         "description": "The price list the server has, by model, provider and start date, in USD per 1M tokens. A price of the project comes before the list.",
-        "operationId": "listModelPriceList",
+        "operationId": "listModelPriceDefaults",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -52684,11 +53572,13 @@
             }
           },
           {
+            "description": "Prices to return.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 100,
+              "description": "Prices to return.",
               "maximum": 500,
               "minimum": 1,
               "type": "integer"
@@ -52857,6 +53747,7 @@
         "operationId": "listModelPrices",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -53029,6 +53920,7 @@
         "operationId": "createModelPrice",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -53218,6 +54110,7 @@
         "operationId": "deleteModelPrice",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -53227,10 +54120,12 @@
             }
           },
           {
+            "description": "The price: an id from listModelPrices.",
             "in": "path",
             "name": "priceId",
             "required": true,
             "schema": {
+              "description": "The price: an id from listModelPrices.",
               "minLength": 1,
               "type": "string"
             }
@@ -53365,6 +54260,7 @@
           "Model prices"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -53389,6 +54285,7 @@
         "operationId": "updateModelPrice",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -53398,10 +54295,12 @@
             }
           },
           {
+            "description": "The price: an id from listModelPrices.",
             "in": "path",
             "name": "priceId",
             "required": true,
             "schema": {
+              "description": "The price: an id from listModelPrices.",
               "minLength": 1,
               "type": "string"
             }
@@ -53583,6 +54482,7 @@
         "operationId": "getProjectPendingImpact",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -53752,6 +54652,7 @@
         "operationId": "purgeProjectNow",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -53925,6 +54826,7 @@
         "operationId": "restoreProject",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -54098,6 +55000,7 @@
         "operationId": "listScoreConfigs",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -54281,6 +55184,7 @@
         "operationId": "createScoreConfig",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -54470,6 +55374,7 @@
         "operationId": "updateScoreConfig",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -54479,10 +55384,12 @@
             }
           },
           {
+            "description": "The score field: an id from listScoreConfigs.",
             "in": "path",
             "name": "configId",
             "required": true,
             "schema": {
+              "description": "The score field: an id from listScoreConfigs.",
               "minLength": 1,
               "type": "string"
             }
@@ -54660,6 +55567,7 @@
         "operationId": "archiveScoreConfig",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -54669,10 +55577,12 @@
             }
           },
           {
+            "description": "The score field: an id from listScoreConfigs.",
             "in": "path",
             "name": "configId",
             "required": true,
             "schema": {
+              "description": "The score field: an id from listScoreConfigs.",
               "minLength": 1,
               "type": "string"
             }
@@ -54840,6 +55750,7 @@
         "operationId": "restoreScoreConfig",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -54849,10 +55760,12 @@
             }
           },
           {
+            "description": "The score field: an id from listScoreConfigs.",
             "in": "path",
             "name": "configId",
             "required": true,
             "schema": {
+              "description": "The score field: an id from listScoreConfigs.",
               "minLength": 1,
               "type": "string"
             }
@@ -55024,6 +55937,7 @@
         "operationId": "updateProjectSettings",
         "parameters": [
           {
+            "description": "The project id, from listProjects.",
             "in": "path",
             "name": "projectId",
             "required": true,
@@ -55182,6 +56096,7 @@
           "Projects"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "LIMIT_EXCEEDED",

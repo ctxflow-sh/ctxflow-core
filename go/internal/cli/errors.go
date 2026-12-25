@@ -27,9 +27,11 @@ const (
 // exitHelp is the table of the exit statuses in the help.
 const exitHelp = `Exit statuses:
   0  success
-  1  any other error, an answer that is not from the ctxflow API, or an operation the server does not have
-  2  wrong use, found before any request
-  3  no token, or one the server does not accept (401)
+  1  any other error, an answer that is not from the ctxflow API, an operation the server does not have, or a
+     command cancelled at its confirmation
+  2  wrong use, found before any request (also a missing --yes with no terminal to ask on), or a server that
+     names itself with another URL
+  3  no token, one the server does not accept (401), a browser session that ended or a sign-in that was denied
   4  not allowed (403)
   5  what was asked for does not exist (404)
   6  too many requests (429) or a plan limit
@@ -39,6 +41,8 @@ const exitHelp = `Exit statuses:
 type failure struct {
 	status  int
 	message string
+	// httpStatus is the status of an answer of the server that is not a success, zero for any other failure.
+	httpStatus int
 	// envelope is the error as the server sent it, nil for one the server did not send.
 	envelope []byte
 }
@@ -118,7 +122,7 @@ func refusal(to server, c call, res response) *failure {
 		return &failure{status: status, message: fmt.Sprintf(
 			"the server redirects to %q (HTTP %d); redirects are not followed, check the server URL", location, res.status)}
 	}
-	f := &failure{status: status}
+	f := &failure{status: status, httpStatus: res.status}
 	if e.Code == "" {
 		f.message = notFromAPI(to, res.status)
 	} else {
@@ -131,7 +135,7 @@ func refusal(to server, c call, res response) *failure {
 }
 
 // apiMessage is the message of an error of the API: its message, code and status, and every issue of a validation error.
-// A refused token names the server that refused it.
+// A refused token names the server that refused it and where the token came from.
 func apiMessage(to server, c call, status int, e envelope) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "%s (%s, HTTP %d)", e.Message, e.Code, status)
@@ -142,8 +146,12 @@ func apiMessage(to server, c call, status int, e envelope) string {
 		}
 		fmt.Fprintf(&text, "\n  %s: %s", c.inputName(i.Path), i.Message)
 	}
-	if status == http.StatusUnauthorized && to.token != "" {
-		fmt.Fprintf(&text, "\n  %s refused the token: it is wrong, revoked or expired, or it belongs to another server.", to.base)
+	if status == http.StatusUnauthorized && to.credential.token != "" {
+		fmt.Fprintf(&text, "\n  %s refused the token from %s: it is wrong, revoked or expired, or it belongs to another server.",
+			to.base, to.credential.from())
+		if again := to.credential.again(to.login); again != "" {
+			fmt.Fprintf(&text, "\n  Run \"%s\" to store another one.", again)
+		}
 		if to.isDefault {
 			fmt.Fprintf(&text, "\n  This is the default server. For your own one, pass --%s or set %s.", flagAPIURL, apiURLVar)
 		}

@@ -34,7 +34,7 @@ import {
 import { safeNext } from "@/lib/safe-next";
 import {
   deleteModelPriceMutation,
-  listModelPriceListOptions,
+  listModelPriceDefaultsOptions,
   listModelPricesOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
 import type { ModelpricesModelPriceBody as Price } from "@/generated/api/types.gen";
@@ -53,7 +53,7 @@ const options = listModelPricesOptions({
 const prices = useQuery(options);
 /** Whether there is a list to fall back on. */
 const list = useQuery(
-  listModelPriceListOptions({ path: { projectId: props.projectId } }),
+  listModelPriceDefaultsOptions({ path: { projectId: props.projectId } }),
 );
 const listed = computed(() => list.data.value?.status === "available");
 
@@ -105,7 +105,7 @@ async function startOf(asking: PriceRequest): Promise<PriceStart> {
   if (from === undefined) return bare;
   const page = await queryClient
     .query(
-      listModelPriceListOptions({
+      listModelPriceDefaultsOptions({
         path: { projectId: props.projectId },
         query: { q: model, limit: 500 },
       }),

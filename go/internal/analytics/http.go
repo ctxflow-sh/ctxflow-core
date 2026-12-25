@@ -28,15 +28,15 @@ type EnvironmentPath struct {
 // RangeQuery is the window of a view: `from` inclusive, `to` exclusive. A missing bound is filled by Service.orderedRange
 // or Service.cappedRange, before the checks: see rangeOf.
 type RangeQuery struct {
-	From      time.Time `query:"from"`
-	To        time.Time `query:"to"`
+	From      time.Time `query:"from" doc:"Start of the time window, inclusive; by default 24 hours before to."`
+	To        time.Time `query:"to" doc:"End of the time window, exclusive; by default now."`
 	defaulted bool
 }
 
 // PageQuery is the paging of a list: an opaque cursor from the previous page's `nextCursor`, and the page size.
 type PageQuery struct {
-	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
-	Cursor string `query:"cursor" minLength:"1" maxLength:"232"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Items per page."`
+	Cursor string `query:"cursor" minLength:"1" maxLength:"232" doc:"The nextCursor of the previous page."`
 }
 
 func (p PageQuery) page() Page { return Page(p) }
@@ -56,14 +56,14 @@ type neverRetrievedInput struct {
 	EnvironmentPath
 	RangeQuery
 	PageQuery
-	Level string `query:"level" enum:"documents,chunks" default:"documents"`
+	Level string `query:"level" enum:"documents,chunks" default:"documents" doc:"One row per document or per chunk."`
 }
 
 type recordVersionsInput struct {
 	EnvironmentPath
 	RangeQuery
 	PageQuery
-	Source string `query:"source" minLength:"1" maxLength:"4096"`
+	Source string `query:"source" minLength:"1" maxLength:"4096" doc:"Only records of this data source."`
 }
 
 type (
@@ -168,12 +168,17 @@ func (q RangeQuery) checkWindow() error {
 
 // registerRead declares a read of an environment under a tag: public, project scope, the permission to read it.
 func registerRead[I, O any](a *api.API, tag, id, path, summary, description string, mcp bool, h func(context.Context, guard.Tenant, *I) (*O, error)) {
-	api.Register(a, api.Operation{
+	api.Register(a, readOperation(tag, id, path, summary, description, mcp), guard.Permission(readEnvironment), h)
+}
+
+// readOperation is the declaration of a read of an environment, for one that adds to it before it is registered.
+func readOperation(tag, id, path, summary, description string, mcp bool) api.Operation {
+	return api.Operation{
 		ID: id, Method: http.MethodGet, Path: "/environments/{environmentId}/" + path, Tags: []string{tag},
 		Summary: summary, Description: description,
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: mcp},
 		Errors: []apierr.Code{apierr.Validation, apierr.NotFound},
-	}, guard.Permission(readEnvironment), h)
+	}
 }
 
 // Register declares the operations of the analytics module on a.

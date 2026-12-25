@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 // A decoded answer is made of object, []any, string, json.Number, bool and nil. A Go map is not used for objects: it
@@ -23,6 +24,11 @@ func (o object) get(key string) any {
 		}
 	}
 	return nil
+}
+
+// has is true when o has the field key, null included.
+func (o object) has(key string) bool {
+	return slices.ContainsFunc(o, func(m member) bool { return m.key == key })
 }
 
 // set replaces the value of the field key, which must exist.

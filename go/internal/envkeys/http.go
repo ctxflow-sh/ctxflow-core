@@ -35,8 +35,7 @@ type CreatedKeyBody struct {
 
 // NameBody is the body of the create and rotate routes: the name of the new key.
 type NameBody struct {
-	// Name is trimmed: 1 to 80 characters.
-	Name string `json:"name"`
+	Name string `json:"name" doc:"Name of the new key, 1 to 80 characters after trimming."`
 }
 
 func toKeyBody(k Key) KeyBody {
@@ -76,12 +75,12 @@ type (
 	keyPath struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
 		EnvironmentID string `path:"environmentId" minLength:"1"`
-		KeyID         string `path:"keyId" minLength:"1"`
+		KeyID         string `path:"keyId" minLength:"1" doc:"The key: an id from listApiKeys."`
 	}
 	rotateInput struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
 		EnvironmentID string `path:"environmentId" minLength:"1"`
-		KeyID         string `path:"keyId" minLength:"1"`
+		KeyID         string `path:"keyId" minLength:"1" doc:"The key: an id from listApiKeys."`
 		Body          NameBody
 	}
 )
@@ -98,7 +97,8 @@ func operation(id, method, path, summary, description string, errs ...apierr.Cod
 // Register declares the operations of the environment keys on a.
 func Register(a *api.API, s *Service) {
 	api.Register(a, operation("listApiKeys", http.MethodGet, keysPath, "API keys of an environment, newest first",
-		"Never includes the hash.", apierr.NotFound),
+		"Never includes the hash.", apierr.NotFound).
+		Columns("id", "name", "prefix", "createdAt", "lastUsedAt", "revokedAt", "lastRejectionReason"),
 		guard.Can("apiKey", "read"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*listOutput, error) {
 			keys, err := s.List(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
 			if err != nil {
@@ -121,7 +121,7 @@ func Register(a *api.API, s *Service) {
 		})
 	api.Register(a, operation("revokeApiKey", http.MethodPost, keysPath+"/{keyId}/revoke", "Revokes an API key",
 		"Revoked keys stop resolving at once. When the key was the replacement of a rotation, the old key is unlinked and can be rotated again.",
-		apierr.NotFound),
+		apierr.NotFound).AsDestructive(),
 		guard.Can("apiKey", "revoke"), func(ctx context.Context, t guard.Tenant, in *keyPath) (*keyOutput, error) {
 			k, err := s.Revoke(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.KeyID)
 			if err != nil {

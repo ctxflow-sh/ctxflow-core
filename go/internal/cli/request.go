@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 )
 
 const (
@@ -31,6 +33,8 @@ type call struct {
 	flags map[string]string
 	// takes are the query parameters of the operation.
 	takes map[string]bool
+	// text is how the answer is written for a person.
+	text api.TextOutput
 }
 
 // target is the path and query of the request.
@@ -77,7 +81,7 @@ func newCall(e endpoint, inputs []*input, data *string, stdin io.Reader) (call, 
 			return call{}, err
 		}
 	}
-	c := call{method: e.method, path: d.path, query: d.query, body: body, flags: map[string]string{}, takes: e.queries()}
+	c := call{method: e.method, path: d.path, query: d.query, body: body, flags: map[string]string{}, takes: e.queries(), text: e.text}
 	for _, f := range e.fields {
 		c.flags[f.name] = f.flag
 	}
@@ -247,8 +251,21 @@ func parseBaseURL(value string) (string, error) {
 		server := u.Scheme + "://" + u.Host + strings.TrimRight(strings.Join(segments[:i], "/"), "/")
 		return "", fmt.Errorf("the server URL is given without the path of the API: use %s", server)
 	}
+	// Written in one way, so that a server has one stored credential however its URL is typed.
+	u.Host = host(u)
 	return strings.TrimRight(u.String(), "/"), nil
 }
+
+// host is the host of u written in one way: in lower case and without the default port of its scheme.
+func host(u *url.URL) string {
+	out := strings.ToLower(u.Host)
+	if port := u.Port(); port == "" || port == defaultPorts[u.Scheme] {
+		out = strings.TrimSuffix(out, ":"+port)
+	}
+	return out
+}
+
+var defaultPorts = map[string]string{"https": "443", "http": "80"}
 
 func loopback(host string) bool {
 	ip := net.ParseIP(host)

@@ -28,8 +28,16 @@ func (p Program) overview(endpoints []endpoint) string {
 		fmt.Fprintf(&text, "  %-*s  %s\n", width, name, strings.Join(commands[name], ", "))
 	}
 	fmt.Fprintf(&text, `
-  --token <token>    access token (default: $%s)
-  --api-url <url>    URL of the server (default: $%s, then %s)
+
+Account commands:
+
+  login               sign in with your browser, and store the session
+  login --with-token  sign in with a token read from the standard input, and store it
+  logout              remove the stored credential of a server, and end its browser session
+  whoami              say who you are, on which server and with which credential
+
+  --token <token>    access token (default: $%s, then the one stored by login)
+  --api-url <url>    URL of the server (default: $%s, then the one of the last login, then %s)
   --timeout <time>   longest time each try of a request may take, such as 30s or 5m; 0 is no limit (default: %s)
   --json             print the answer as JSON
   --no-retry         do not try a failed request again
