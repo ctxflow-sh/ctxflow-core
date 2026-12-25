@@ -104,11 +104,13 @@ with latest as materialized (
     and s.received_at >= $4::timestamptz and s.received_at < $5::timestamptz
   order by s.trace_id, s.span_id, s.seq desc),
 steps as materialized (
-  select l.pipeline_ref, l.pipeline_name,
-         coalesce(l.step_name, case when l.step_kind in ('parse', 'chunk', 'embed', 'upsert', 'delete') then l.step_kind end) as step,
-         case when l.ended_at >= l.started_at then extract(epoch from l.ended_at - l.started_at) * 1000 end::float8 as ms
-  from latest l
-  where l.step_name is not null or l.step_kind in ('parse', 'chunk', 'embed', 'upsert', 'delete')),
+  select u.pipeline_ref, u.pipeline_name, u.step, u.ms
+  from (
+    select l.pipeline_ref, l.pipeline_name,
+           coalesce(l.step_name, case when l.step_kind in ('parse', 'chunk', 'embed', 'upsert', 'delete') then l.step_kind end) as step,
+           case when l.ended_at >= l.started_at then extract(epoch from l.ended_at - l.started_at) * 1000 end::float8 as ms
+    from latest l) u
+  where u.step is not null),
 names as materialized (
   select r.pipeline_ref, n.name
   from (select distinct u.pipeline_ref from steps u where u.pipeline_name is null) r
@@ -155,6 +157,7 @@ type PipelineStepFiguresRow struct {
 // latency. Narrowed to the run spans of the window (span_pipeline_received_idx), then the latest version of each. A
 // span with no step name uses its ingestion phase. A step span with no pipeline name takes the name of its run, the
 // smallest one any of its run spans gives (one probe of span_pipeline_idx for each run that needs it).
+// The name of a run as PipelineRunNames (queries_pipelines.sql) reads it: change the two together.
 func (q *Queries) PipelineStepFigures(ctx context.Context, arg PipelineStepFiguresParams) ([]PipelineStepFiguresRow, error) {
 	rows, err := q.db.Query(ctx, pipelineStepFigures,
 		arg.TenantID,

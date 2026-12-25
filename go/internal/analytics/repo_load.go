@@ -64,11 +64,12 @@ func loadTurnReadings(ctx context.Context, tx db.TenantTx, env db.Environment, q
 	return out, nil
 }
 
-// loadAgentTurns is the agent turns of the window [from, to), sub-agents apart, as the JSON list the model call
-// statement places its calls with.
+// loadAgentTurns is the agent turns received in [from, to) and callerMargin around it, sub-agents apart, as the JSON
+// list the model call statement places its calls with.
 func loadAgentTurns(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]byte, error) {
 	// An empty day bucket: no turn is counted, only listed.
-	rows, err := turnsByDayRows(ctx, tx, env, turnsRead{from: from, to: to, bucketFrom: to, bucketTo: from}, true)
+	q := turnsRead{from: from.Add(-callerMargin), to: to.Add(callerMargin), bucketFrom: to, bucketTo: from}
+	rows, err := turnsByDayRows(ctx, tx, env, q, true)
 	if err != nil {
 		return nil, err
 	}

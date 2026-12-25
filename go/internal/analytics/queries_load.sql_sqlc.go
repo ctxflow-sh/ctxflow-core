@@ -63,9 +63,8 @@ calls as (
   left join wrappers w on w.trace_id = l.trace_id and w.span_id = l.span_id
   where w.span_id is null),
 turn_list as (
-  select (e.turn ->> 'trace_id')::text as trace_id, (e.turn ->> 'span_id')::text as span_id,
-         (e.turn ->> 'started_at')::timestamptz as started_at, (e.turn ->> 'agent')::text as agent,
-         (e.turn ->> 'agent_name')::text as agent_name
+  select (e.turn ->> 0)::text as trace_id, (e.turn ->> 1)::timestamptz as started_at, (e.turn ->> 2)::text as agent,
+         (e.turn ->> 3)::text as agent_name
   from jsonb_array_elements($10::jsonb) as e(turn)),
 picked as (
   select distinct on (c.trace_id, c.span_id) c.trace_id, c.span_id, t.agent, t.agent_name
@@ -73,7 +72,7 @@ picked as (
   join turn_list t on t.trace_id = c.trace_id
   where $1::text = 'agent'
   order by c.trace_id, c.span_id, (t.started_at <= c.started_at) desc nulls last, t.started_at desc nulls last,
-           t.span_id),
+           t.agent),
 grouped as (
   select c.day, c.llm_tokens_in, c.llm_tokens_out,
          case when $1::text = 'agent' then p.agent else c.service end as key,
@@ -152,8 +151,9 @@ type ModelCallFiguresRow struct {
 // the one the call starts, or with no start the one it was received; a day outside [bucket_from, bucket_last] is ”.
 // With `group_by` ('agent' or 'service', else ”) it also returns, per group (`by_group`) and per group and day, the
 // calls and their tokens. The service is the one of the call span. The agent is the one of the turn of the call, taken
-// from `turn_list` (the agent turns of the window): of the turns of its trace, the newest one that started not after the
-// call, else the newest one. Without `group_by` the extra part is not executed.
+// from `turn_list` (the agent turns received in the window and a margin around it, see TurnsByDay): of the turns of its
+// trace, the newest one that started not after the call, else the newest one. Without `group_by` the extra part is not
+// executed.
 // A call can be wrapped through plain spans only when another model span of its trace is open as it starts: one with an
 // earlier start that has not ended, or one with the same start. One pass over each trace in the order of the starts.
 // The climb from those calls whose parent is not a model call of the window: each plain span adds its parent.

@@ -84,8 +84,9 @@ func rejectionsFigure(ctx context.Context, tx db.TenantTx, env db.Environment, c
 	return available(rows), nil
 }
 
-// pagedRuns is the newest runs of the range (optionally of one status), paged up to the sample cap.
-func pagedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, status string) (items []PipelineRunSummary, cut bool, err error) {
+// pagedRuns is the newest runs of the range (optionally of one status), paged up to the sample cap. When the cap cuts
+// the list, next is the position it stopped at, else nil.
+func pagedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, status string) (items []PipelineRunSummary, next *string, err error) {
 	// Without a status the list has no exact filter to read in rounds: the sample is one page. The internal page
 	// exceeds the public API cap of 50 on purpose: this is not an endpoint.
 	size := runPage
@@ -96,14 +97,11 @@ func pagedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, r Range,
 	for {
 		page, err := listRuns(ctx, tx, env, PipelinesQuery{Range: r, Status: status, Limit: size, Cursor: cursor})
 		if err != nil {
-			return nil, false, err
+			return nil, nil, err
 		}
 		items = append(items, page.Items...)
-		if page.NextCursor == nil {
-			return items, false, nil
-		}
-		if len(items) >= runSample {
-			return items, true, nil
+		if page.NextCursor == nil || len(items) >= runSample {
+			return items, page.NextCursor, nil
 		}
 		cursor = *page.NextCursor
 	}
@@ -215,18 +213,24 @@ func lastRunsOf(ctx context.Context, tx db.TenantTx, env db.Environment) (runs [
 }
 
 func readFailedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (failedRunStarts, error) {
-	list, cut, err := pagedRuns(ctx, tx, env, r, "failed")
+	list, next, err := pagedRuns(ctx, tx, env, r, "failed")
 	if err != nil {
 		return failedRunStarts{}, err
 	}
-	out := failedRunStarts{cut: cut}
+	out := failedRunStarts{cut: next != nil}
 	for _, run := range list {
 		if startsIn(run.StartedAt, r) {
 			out.starts = append(out.starts, parseISO(run.StartedAt))
 		}
 	}
-	if cut && len(list) > 0 {
-		out.coveredAfter = parseISO(list[len(list)-1].StartedAt)
+	// The runs not read are at or before this position in the list order (the first start inside the range), and no run
+	// starts after its position there.
+	if next != nil {
+		at, ok := decodeRunCursor(*next)
+		if !ok {
+			return failedRunStarts{}, invalidCursor()
+		}
+		out.coveredAfter = at.At
 	}
 	return out, nil
 }

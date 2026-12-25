@@ -136,7 +136,7 @@ func uninstrumentedPipelineLoad(docsPath *string) PipelineLoad {
 }
 
 // failedRunStarts is the failed runs that started in the range: the start of each, newest first. When the list was cut
-// at the sample cap, coveredAfter is the start of the oldest run read: only the days after its day are complete.
+// at the sample cap, coveredAfter is the order time of the last run read: only the days after its day are complete.
 type failedRunStarts struct {
 	starts       []time.Time
 	cut          bool

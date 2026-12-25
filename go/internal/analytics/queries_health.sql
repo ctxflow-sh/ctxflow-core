@@ -162,8 +162,8 @@ order by s.started_at desc limit 1;
 -- start inside [bucket_from, bucket_last] count and there is no latency.
 -- `whole_range` also adds, per agent and per service (`dim`), the turns of each one (`key`) in total and per day: the
 -- agent of the agent span, and the service of the turn span, which for a trace turn is the first root span of the
--- trace. `list_turns` also returns the agent turns as one JSON list (`dim` is 'turns'), for the reads that place a
--- call in its turn. Each extra part costs nothing unless asked for.
+-- trace, or its earliest span when no root was received. `list_turns` also returns the agent turns as one JSON list
+-- (`dim` is 'turns') of [trace id, start, agent, agent name], for the reads that place a call in its turn. Each extra part costs nothing unless asked for.
 with recursive act as materialized (
   select distinct on (s.trace_id, s.span_id)
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.ended_at, s.received_at, s.turn_kind,
@@ -193,8 +193,7 @@ sub_up(id, trace_id, next, state, depth) as (
   where u.state = 0 and u.next is not null and u.depth < 32),
 sub_roots as (select distinct id from sub_up where state = 1),
 agent_turn as (
-  select a.trace_id, a.span_id, a.started_at, a.ended_at, a.received_at, false as trace_turn, a.agent, a.agent_name,
-         a.service
+  select a.trace_id, a.started_at, a.ended_at, a.received_at, false as trace_turn, a.agent, a.agent_name, a.service
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
@@ -202,8 +201,7 @@ agent_turn as (
 turns as (
   select * from agent_turn
   union all
-  select a.trace_id, null::text, min(a.started_at), null::timestamptz, min(a.received_at), true, null::text, null::text,
-         null::text
+  select a.trace_id, min(a.started_at), null::timestamptz, min(a.received_at), true, null::text, null::text, null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 timed as (
@@ -249,8 +247,7 @@ from (
 group by grouping sets ((k.dim, k.key), (k.dim, k.key, k.day))
 union all
 select false, ''::text, 'turns'::text, null::text, null::text,
-       jsonb_agg(jsonb_build_object('trace_id', l.trace_id, 'span_id', l.span_id, 'started_at', l.started_at,
-                                    'agent', l.agent, 'agent_name', l.agent_name)),
+       jsonb_agg(jsonb_build_array(l.trace_id, l.started_at, l.agent, l.agent_name)),
        0::bigint, 0::bigint, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8
 from agent_turn l
 where @list_turns::boolean

@@ -35,11 +35,14 @@ with latest as materialized (
     and s.received_at >= @from_at::timestamptz and s.received_at < @to_at::timestamptz
   order by s.trace_id, s.span_id, s.seq desc),
 steps as materialized (
-  select l.pipeline_ref, l.pipeline_name,
-         coalesce(l.step_name, case when l.step_kind in ('parse', 'chunk', 'embed', 'upsert', 'delete') then l.step_kind end) as step,
-         case when l.ended_at >= l.started_at then extract(epoch from l.ended_at - l.started_at) * 1000 end::float8 as ms
-  from latest l
-  where l.step_name is not null or l.step_kind in ('parse', 'chunk', 'embed', 'upsert', 'delete')),
+  select u.pipeline_ref, u.pipeline_name, u.step, u.ms
+  from (
+    select l.pipeline_ref, l.pipeline_name,
+           coalesce(l.step_name, case when l.step_kind in ('parse', 'chunk', 'embed', 'upsert', 'delete') then l.step_kind end) as step,
+           case when l.ended_at >= l.started_at then extract(epoch from l.ended_at - l.started_at) * 1000 end::float8 as ms
+    from latest l) u
+  where u.step is not null),
+-- The name of a run as PipelineRunNames (queries_pipelines.sql) reads it: change the two together.
 names as materialized (
   select r.pipeline_ref, n.name
   from (select distinct u.pipeline_ref from steps u where u.pipeline_name is null) r

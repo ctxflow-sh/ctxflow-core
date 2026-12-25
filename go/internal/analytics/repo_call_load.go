@@ -10,8 +10,8 @@ import (
 
 // The loaders of the tool call, app call and context reads.
 
-// callerMargin is how far around the window the app call read looks for the parent of a call: a parent ends, and so
-// arrives, after its children.
+// callerMargin is how far around the window a load read looks for the span that encloses a call: the parent of an app
+// call, the agent span of a model call. It ends, and so arrives, after the calls inside it.
 const callerMargin = time.Hour
 
 // The units of the window statement's rows per day.
