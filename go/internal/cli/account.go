@@ -20,6 +20,9 @@ const (
 	flagWithToken       = "with-token"
 	flagInsecureStorage = "insecure-storage"
 
+	// maxCause is the most of an error of the system keyring that a warning repeats.
+	maxCause = 160
+
 	// ingestKeyPrefix starts the keys that only send data.
 	ingestKeyPrefix = "ctx_"
 
@@ -102,7 +105,7 @@ func (p Program) login(cmd *cobra.Command, basePath string, insecure bool) error
 		notices.notice("Stored in the system keyring.")
 	case placed.refused != nil:
 		notices.notice(fmt.Sprintf("Warning: no system keyring is available. The credential is stored unencrypted in %s "+
-			"(readable only by you).", files.path()))
+			"(readable only by you).\n  Cause: %s", files.path(), cut(oneLine(placed.refused.Error()), maxCause)))
 	default:
 		notices.notice(fmt.Sprintf("Stored unencrypted in %s (readable only by you).", files.path()))
 	}
