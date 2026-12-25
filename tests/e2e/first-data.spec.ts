@@ -1,5 +1,6 @@
+import { randomBytes } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { ingestFixtureInto } from "./support/harness.ts";
+import { ingestFixtureInto, postTraces } from "./support/harness.ts";
 import type { Tenant } from "./support/seed.ts";
 import { expect, test } from "./fixtures.ts";
 
@@ -47,6 +48,103 @@ async function openWaitingThenIngest(
   await page.clock.fastForward(2 * 60_000);
   await page.clock.runFor(POLL_STEP_MS);
 }
+
+/** Sends one span of 100 ms, ending now, with `attributes`. */
+async function sendSpan(
+  baseURL: string,
+  secret: string,
+  attributes: Record<string, string>,
+) {
+  const end = BigInt(Date.now()) * 1_000_000n;
+  const span = {
+    traceId: randomBytes(16).toString("hex"),
+    spanId: randomBytes(8).toString("hex"),
+    name: "first data",
+    kind: 1,
+    startTimeUnixNano: String(end - 100_000_000n),
+    endTimeUnixNano: String(end),
+    attributes: Object.entries(attributes).map(([key, stringValue]) => ({
+      key,
+      value: { stringValue },
+    })),
+  };
+  const response = await postTraces({ baseUrl: baseURL }, secret, {
+    resourceSpans: [{ scopeSpans: [{ spans: [span] }] }],
+  });
+  expect(response.status).toBe(200);
+}
+
+/** Moves the browser clock over a minute and a poll period. */
+async function passAMinute(page: Page) {
+  await page.clock.fastForward(60_000);
+  await page.clock.runFor(POLL_STEP_MS);
+}
+
+test("Overview shows pipeline steps at once and reads again at the first signal", async ({
+  page,
+  context,
+  seed,
+  baseURL,
+}) => {
+  const tenant = await seed.emptyTenant("e2e-first-data-overview");
+  await seed.signIn(context, tenant);
+  await page.clock.install({ time: Date.now() });
+  await page.goto(
+    `/projects/${tenant.projectId}/environments/${tenant.environmentId}`,
+  );
+  const waiting = page.getByTestId("waiting-for-data");
+  await expect(waiting).toBeVisible();
+  await page.clock.pauseAt(Date.now() + 5_000);
+  const tabs = page.getByRole("navigation", { name: "Overview" });
+  const notice = page.locator("[data-sonner-toast]");
+
+  await test.step("a pipeline step, which is no signal, shows the tabs", async () => {
+    await sendSpan(baseURL!, tenant.secret, {
+      "ctxflow.pipeline.id": "run-1",
+      "ctxflow.step.name": "load",
+    });
+    await passAMinute(page);
+    await expect(tabs).toBeVisible();
+    await expect(waiting).toHaveCount(0);
+    await expect(notice).toHaveCount(1);
+    await page.clock.runFor(30_000);
+    await expect(notice).toHaveCount(0);
+  });
+
+  await test.step("a failed check of what was received changes nothing", async () => {
+    // The read the page asks whether any span was received with.
+    const check = "**/metrics/ingest?*";
+    let failed = 0;
+    await page.route(check, (route) => {
+      failed += 1;
+      return route.fulfill({ status: 500, body: "" });
+    });
+    await expect
+      .poll(async () => {
+        await passAMinute(page);
+        return failed;
+      })
+      .toBeGreaterThan(0);
+    await page.clock.runFor(30_000);
+    await expect(tabs).toBeVisible();
+    await expect(waiting).toHaveCount(0);
+    await page.unroute(check);
+  });
+
+  await test.step("the first signal is read, with no second notice", async () => {
+    await sendSpan(baseURL!, tenant.secret, {
+      "gen_ai.operation.name": "invoke_agent",
+    });
+    const turns = page.getByTestId("load-turns").getByTestId("card-value");
+    await expect
+      .poll(async () => {
+        await passAMinute(page);
+        return turns.innerText();
+      })
+      .toBe("1");
+    await expect(notice).toHaveCount(0);
+  });
+});
 
 test.describe("first data arrives while Usage is open", () => {
   test("a preset range moves its end to now and shows the data", async ({

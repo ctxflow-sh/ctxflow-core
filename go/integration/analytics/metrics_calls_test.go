@@ -206,8 +206,9 @@ func executeTool(trace, span, parent int, day string, from, to int) harness.OTLP
 		callID("wrapped-1"))
 }
 
-// knownAppCalls are thirteen app calls, and the spans that are not one: the server side of a pair, the HTTP requests
-// that carry a model call or an MCP call, the MCP protocol messages and a tool call over MCP.
+// knownAppCalls are twelve app calls, and the spans that are not one: incoming HTTP requests (kind server), the server
+// side of a pair, the HTTP requests that carry a model call or an MCP call, the MCP protocol messages and a tool call
+// over MCP.
 func knownAppCalls() []harness.OTLPSpan {
 	const client, server = 3, 2
 	pipeline := harness.StepSpan(harness.StepOptions{
@@ -215,14 +216,17 @@ func knownAppCalls() []harness.OTLPSpan {
 		Pipeline: &harness.Pipeline{ID: "run-1", Name: "orders"},
 	})
 	return []harness.OTLPSpan{
-		// Day 1, HTTP: a job with no agent (100 ms), a call of a turn (300), a pair (400) and a server span with no
-		// instrumented client (200).
+		// Day 1, HTTP: a job with no agent (100 ms), a call of a turn (300) and a pair (400). An incoming request is no
+		// call: one alone (200 ms) and one that is the root over an agent span (9 s).
 		httpAt(1, 1, 0, metricDay1, 0, 100, client),
 		agentTurnAt(2, metricDay1, 0, 10000),
 		httpAt(2, 2, 1, metricDay1, 0, 300, client),
 		httpAt(2, 3, 1, metricDay1, 1000, 1400, client),
 		httpAt(2, 4, 3, metricDay1, 1100, 1300, server),
 		httpAt(4, 1, 0, metricDay1, 0, 200, server),
+		httpAt(12, 1, 0, metricDay1, 0, 9000, server),
+		spanAt(12, 2, 1, metricDay1, "invoke_agent support", 100, 8900,
+			harness.Attribute("gen_ai.operation.name", "invoke_agent"), harness.Attribute("gen_ai.agent.name", "support")),
 		// Day 1, database: under a tool (10 ms), in a pipeline step (20) and alone (30).
 		toolCallAt(2, 5, 1, metricDay1, 2000, 2500, "orders"),
 		dbAt(2, 6, 5, metricDay1, 2100, 2110),
@@ -266,15 +270,16 @@ func (m metricsSuite) appFigures(t *testing.T) {
 	got := m.load(t, a, appCallsRoute, harness.Window)
 	assertFullWindow(t, got.Window)
 	assertFigure(t, "calls", got.Total.Calls, "available")
-	assertSame(t, "calls", got.Total.Calls.Value, 13)
+	assertSame(t, "calls", got.Total.Calls.Value, 12)
 	harness.Equal(t, "started outside", got.Total.StartedOutside, 0)
-	// Measured: 10, 20, 30, 60, 100, 200, 300, 400, 500 and 1000 ms.
-	assertFigure(t, "latency", got.Total.Latency, "partial", 10, 13)
-	assertSame(t, "latency", got.Total.Latency.Value, latencyOf(10, 13, 10, 262, 1000, 775, 955))
-	assertSame(t, "days", got.Days, knownDays(latencyOf(9, 9, 10, 180, 500, 460, 492), 1000, today))
+	// Measured: 10, 20, 30, 60, 100, 300, 400, 500 and 1000 ms.
+	assertFigure(t, "latency", got.Total.Latency, "partial", 9, 12)
+	assertSame(t, "latency", got.Total.Latency.Value, latencyOf(9, 12, 10, 268.889, 1000, 800, 960))
+	assertSame(t, "days", got.Days, knownDays(latencyOf(8, 8, 10, 177.5, 500, 465, 493), 1000, today))
+	// Most calls first, then protocol.
 	assertSame(t, "protocols", got.Protocols, []loadGroup{
-		{Protocol: "http", Calls: 6, Latency: latencyOf(4, 6, 100, 250, 400, 385, 397)},
 		{Protocol: "db", Calls: 5, Latency: latencyOf(4, 5, 10, 265, 1000, 854.5, 970.9)},
+		{Protocol: "http", Calls: 5, Latency: latencyOf(3, 5, 100, 266.667, 400, 390, 398)},
 		{Protocol: "mcp", Calls: 2, Latency: latencyOf(2, 2, 60, 280, 500, 478, 495.6)},
 	})
 }
@@ -331,8 +336,13 @@ func pairingCases() []pairingCase {
 		}, []loadGroup{onlyCall("http", 100)}},
 		{"a server span under a client call of another protocol is a call", []harness.OTLPSpan{
 			dbAt(1, 1, 0, metricDay1, 0, 300),
+			mcpAt(1, 2, 1, 100, 200, server, "resources/read", "1"),
+		}, []loadGroup{onlyCall("db", 300), onlyCall("mcp", 100)}},
+		{"an incoming HTTP request is no call, under a client call or not", []harness.OTLPSpan{
+			dbAt(1, 1, 0, metricDay1, 0, 300),
 			httpAt(1, 2, 1, metricDay1, 100, 200, server),
-		}, []loadGroup{onlyCall("db", 300), onlyCall("http", 100)}},
+			httpAt(2, 1, 0, metricDay1, 0, 900, server),
+		}, []loadGroup{onlyCall("db", 300)}},
 		{"an MCP server span under an HTTP client call is a call", []harness.OTLPSpan{
 			httpAt(1, 1, 0, metricDay1, 0, 300, client),
 			mcpAt(1, 2, 1, 100, 200, server, "resources/read", "1"),
@@ -389,11 +399,12 @@ func assertNoCall(t *testing.T, got loadMetrics) {
 		[4]int{len(got.Days), len(got.Tools), got.MoreTools, len(got.Protocols)}, [4]int{})
 }
 
-// noCalls reads an environment that received a turn with a plain retrieval, so no tool span and no app call, and a
-// range in which nothing was received.
+// noCalls reads an environment that received a turn with a plain retrieval and an incoming HTTP request, so no tool
+// span and no app call, and a range in which nothing was received.
 func (m metricsSuite) noCalls(t *testing.T) {
 	a := m.account(t, "metrics-no-tool-calls", []harness.OTLPSpan{
 		agentTurnAt(1, metricDay1, 0, 1000), plainRetrievalAt(1, 2, 1, metricDay1, 0, 100),
+		httpAt(2, 1, 0, metricDay1, 0, 100, 2),
 	})
 	for _, route := range []string{toolCallsRoute, appCallsRoute} {
 		for _, window := range []string{harness.Window, "from=2020-01-01T00:00:00Z&to=2020-02-01T00:00:00Z"} {

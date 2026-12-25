@@ -323,7 +323,11 @@ test("every block that Health showed is in a tab of Overview", async ({
     await expect(stale.getByTestId("card-drilldown")).toHaveCount(0);
     const lists = [
       ["missing-retrieval", "conversations", { issue: "missing-retrieval" }],
-      ["never-retrieved", "documents", { tab: "never-retrieved" }],
+      [
+        "never-retrieved",
+        "documents",
+        { tab: "never-retrieved", level: "chunks" },
+      ],
       ["failed-tools", "conversations", { issue: "failed-tool" }],
     ] as const;
     for (const [id, segment, query] of lists) {
@@ -336,6 +340,33 @@ test("every block that Health showed is in a tab of Overview", async ({
   };
 
   await test.step("the four tiles, their (i) and their links", expectTiles);
+
+  await test.step("the Never retrieved link opens the list by chunks", async () => {
+    const tile = page.getByTestId("tile-never-retrieved");
+    await expect(tile).toContainText(/\d+ of \d+ chunks/);
+    const [, never, live] = /(\d+) of (\d+) chunks/.exec(
+      await tile.innerText(),
+    )!;
+    await tile.getByTestId("card-drilldown").click();
+    await expect(page).toHaveURL(/[?&]level=chunks/);
+    await expect(page.getByTestId("never-chunks")).toBeVisible();
+    await expect(page.getByTestId("never-ratio")).toHaveText(
+      new RegExp(`${never}\\s*/\\s*${live}`),
+    );
+  });
+
+  await test.step("the level of the list is in the URL", async () => {
+    await page.goto(`${view("documents")}?tab=never-retrieved`);
+    await expect(page.getByTestId("never-documents")).toBeVisible();
+    await page.getByTestId("level-chunks").click();
+    await expect(page).toHaveURL(/[?&]level=chunks/);
+    await page.reload();
+    await expect(page.getByTestId("never-chunks")).toBeVisible();
+    await page.getByTestId("level-documents").click();
+    await expect(page.getByTestId("never-documents")).toBeVisible();
+    await expect(page).toHaveURL(/[?&]level=documents/);
+    await page.goto(base);
+  });
 
   const expectSecondary = async (
     id: string,
@@ -1037,7 +1068,7 @@ test("Pipelines & data charts spans, lag and runs per day and sums up each step"
   baseURL,
 }) => {
   const tenant = await seed.emptyTenant("e2e-overview-pipelines");
-  // Four runs and one agent turn (without one the page waits for data), received today: 9 spans.
+  // Four runs and one agent turn, received today: 9 spans.
   // The turn started 6 days ago and took all of them but the last minute; its model call, 500 ms.
   // 3 days ago: alpha, extract 50 ms; load fails in 100 ms and its retry takes 200 ms.
   // 2 days ago: alpha, extract 150 ms; load fails in 600 ms, so the run failed.
@@ -1169,6 +1200,87 @@ test("Pipelines & data charts spans, lag and runs per day and sums up each step"
     await expect(page.getByTestId("steps-executions")).toHaveCount(1);
     await expect(page.getByTestId("steps-more")).toHaveCount(0);
     await expect(page.getByTestId("steps-empty")).toHaveCount(0);
+  });
+
+  const steps = await seed.emptyTenant("e2e-overview-steps-only");
+  const overview = environmentPath(steps);
+
+  await test.step("nothing received waits for the first trace", async () => {
+    await context.clearCookies();
+    await seed.signIn(context, steps);
+    for (const path of [overview, `${overview}?tab=pipelines`]) {
+      await page.goto(path);
+      await expect(page.getByTestId("waiting-for-data")).toContainText(
+        "Waiting for the first trace",
+      );
+      await expect(
+        page.getByRole("navigation", { name: "Overview" }),
+      ).toHaveCount(0);
+    }
+  });
+
+  await test.step("only pipeline steps received shows the tabs and the runs", async () => {
+    // One run of yesterday, and one that started 40 days ago, before the range, received now.
+    await send(baseURL!, steps.secret, [
+      ...run("s1", 1, "alpha", [{ step: "load", durationMs: 100 }]),
+      ...run("old", 40, "alpha", [{ step: "load", durationMs: 100 }]),
+    ]);
+    const expectRuns = async () => {
+      await expect(
+        page
+          .getByTestId("runs-chart")
+          .getByRole("paragraph")
+          .filter({ hasText: "failed" })
+          .first(),
+      ).toHaveText(/^1\s*0 failed/);
+      await expect(
+        page.getByTestId("steps-table").getByTestId("steps-row"),
+      ).toHaveCount(1);
+    };
+    await page.goto(overview);
+    for (const name of [
+      "Overview",
+      "Latency",
+      "Context",
+      "Pipelines & data",
+    ] as const) {
+      await expect(overviewTab(page, name)).toBeVisible();
+    }
+    await expect(page.getByTestId("waiting-for-data")).toHaveCount(0);
+    // What no pipeline step gives says so, and why.
+    const calls = page.getByTestId("load-model-calls");
+    await expect(calls).toContainText("Not measured here");
+    await expect(calls).toContainText("No model call in this range");
+    await expect(page.getByTestId("tile-failed-tools")).toContainText(
+      "Not measured here",
+    );
+    await expect(page.getByTestId("not-measured")).toContainText(
+      "Failed tools",
+    );
+    await overviewTab(page, "Pipelines & data").click();
+    await expectRuns();
+    await page.goto(`${overview}?tab=pipelines`);
+    await expectRuns();
+  });
+
+  await test.step("runs started outside the range are said as turns are", async () => {
+    const outside = page.getByTestId("started-outside");
+    await expect(outside).toContainText(
+      "1 run received in this range started outside it.",
+    );
+    await send(
+      baseURL!,
+      steps.secret,
+      turn({
+        startMs: Date.now() - 40 * DAY_MS,
+        durationMs: 1000,
+        child: { model: "model-a", durationMs: 500 },
+      }),
+    );
+    await page.goto(`${overview}?tab=latency`);
+    await expect(outside.first()).toContainText(
+      "1 turn received in this range started outside it.",
+    );
   });
 });
 
