@@ -56,7 +56,8 @@ import {
   listLedgerEventsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
 
-const env = useEnvironmentView();
+// Spans with no signal too (pipeline steps only): the tabs say what is not measured.
+const env = useEnvironmentView({ anySpan: true });
 useTitle(() => `Overview · ${env.environmentName.value} · ctxflow`);
 
 const route = useRoute();
