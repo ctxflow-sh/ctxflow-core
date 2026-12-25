@@ -8,7 +8,7 @@
  */
 import { ArrowRight, Check } from "@lucide/vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
-import { useTitle } from "@vueuse/core";
+import { useEventListener, useTitle } from "@vueuse/core";
 import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -44,6 +44,7 @@ import { slugify } from "#shared/slug";
 import { DEFAULT_ENVIRONMENTS } from "#shared/tenancy";
 import { errorMessage, ApiError } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
+import type { NotificationItemData } from "@/lib/notification-view";
 import { otlpEndpoint } from "@/lib/otlp";
 import { randomHex } from "@/lib/utils";
 import {
@@ -66,11 +67,19 @@ useTitle(wantsNew ? "Create organization · ctxflow" : "Set up · ctxflow");
 
 // The page has no bell and leads to no app page: of the notifications, only a serious advisory of the running version
 // shows, and with no count of the others. The server gives it to instance admins only.
-const { summary } = useNotificationSummary();
-const securityBanner = computed(() => {
-  const banner = summary.value?.banner;
-  return banner?.kind === "version.security" ? banner : null;
-});
+const { summary, refresh: refreshSummary } = useNotificationSummary();
+useEventListener("focus", refreshSummary);
+// Kept while the summary of the new organization loads: the advisory is of the instance, not of an organization.
+const securityBanner = ref<NotificationItemData | null>(null);
+watch(
+  summary,
+  (read) => {
+    if (read === undefined) return;
+    securityBanner.value =
+      read.banner?.kind === "version.security" ? read.banner : null;
+  },
+  { immediate: true },
+);
 
 /** Organizations the user deleted in the last days and can still bring back. */
 const { pending: pendingOrganizations } = usePendingOrganizations();
@@ -290,7 +299,7 @@ async function submitSetUp(): Promise<void> {
 
 <template>
   <!-- Over the padding of the auth layout, so the banner is as wide as the window. -->
-  <div class="-mx-4 flex flex-1 flex-col self-stretch">
+  <div class="-mx-4 flex min-w-0 flex-1 flex-col self-stretch">
     <BlockingBanner v-if="securityBanner" :item="securityBanner" :more="0" />
     <div class="flex flex-1 items-center justify-center px-4">
       <div
