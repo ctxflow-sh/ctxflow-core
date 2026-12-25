@@ -92,8 +92,7 @@ func (d *download) answer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if key == nil {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		httpserver.WriteJSON(w, http.StatusUnauthorized, wire.RPCStatus{Code: wire.RPCUnauthenticated, Message: "unauthenticated"})
+		httpserver.RefuseKey(w)
 		return nil
 	}
 	name := strings.TrimPrefix(r.URL.Path, downloadPrefix)

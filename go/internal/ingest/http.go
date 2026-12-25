@@ -17,6 +17,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -301,8 +302,7 @@ func (h *Handler) whoami(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	key, err := h.keys.ResolveBearer(ctx, r.Header.Get("Authorization"))
 	if err == nil && key == nil {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		writeJSON(w, http.StatusUnauthorized, wire.RPCStatus{Code: wire.RPCUnauthenticated, Message: "unauthenticated"})
+		httpserver.RefuseKey(w)
 		return
 	}
 	var who apikeys.Whoami

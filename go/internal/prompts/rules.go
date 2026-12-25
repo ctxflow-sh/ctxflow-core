@@ -76,10 +76,15 @@ func checkVariants(variants []Variant) error {
 // storable reports whether the database can hold s: valid UTF-8 without U+0000.
 func storable(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s, 0) }
 
-// checkStorable is VALIDATION on the field when the database cannot hold value.
-func checkStorable(field, value string) error {
-	if !storable(value) {
-		return invalidAt("expected valid text without the NUL character", field)
+// textField is a text of a request body and its name there.
+type textField struct{ name, value string }
+
+// checkStorable is VALIDATION on the first field whose text the database cannot hold.
+func checkStorable(fields ...textField) error {
+	for _, f := range fields {
+		if !storable(f.value) {
+			return invalidAt("expected valid text without the NUL character", f.name)
+		}
 	}
 	return nil
 }
@@ -118,10 +123,8 @@ func versionCursor(v PromptVersion) string {
 
 // versionsBefore is the number the versions of a page are below: every version without a cursor.
 func versionsBefore(promptID, cursor string) (int32, error) {
-	if cursor == "" {
-		return math.MaxInt32, nil
-	}
-	at, err := pagecursor.Decode(cursor, func(p versionPosition) bool { return p.Prompt == promptID && p.Version > 0 })
+	at, err := pagecursor.Decode(cursor, versionPosition{Version: math.MaxInt32},
+		func(p versionPosition) bool { return p.Prompt == promptID && p.Version > 0 })
 	return at.Version, err
 }
 
@@ -138,10 +141,7 @@ func rolloutCursor(where Publication, last Rollout) string {
 
 // rolloutsBefore is the time the publications of a page were made before.
 func rolloutsBefore(where Publication, cursor string) (time.Time, error) {
-	if cursor == "" {
-		return endOfTime, nil
-	}
-	at, err := pagecursor.Decode(cursor, func(p rolloutPosition) bool {
+	at, err := pagecursor.Decode(cursor, rolloutPosition{At: endOfTime}, func(p rolloutPosition) bool {
 		return p.Prompt == where.PromptID && p.Environment == where.EnvironmentID && !p.At.IsZero()
 	})
 	return at.At, err

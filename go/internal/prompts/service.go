@@ -11,6 +11,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/projectscope"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
@@ -61,8 +62,8 @@ func (s *Service) inProject(ctx context.Context, c tenant.Context, projectID str
 	return projectscope.Run(ctx, s.pool, c, projectID, snapshot, fn)
 }
 
-// onPrompt is NOT_FOUND for an id the database cannot hold: no prompt has it.
-func onPrompt(promptID string) error {
+// checkPromptID is NOT_FOUND for an id the database cannot hold: no prompt has it.
+func checkPromptID(promptID string) error {
 	if !storable(promptID) {
 		return apierr.NewNotFound(promptNotFoundMessage)
 	}
@@ -80,7 +81,7 @@ func (s *Service) List(ctx context.Context, c tenant.Context, projectID string, 
 
 // Get returns one prompt.
 func (s *Service) Get(ctx context.Context, c tenant.Context, projectID, promptID string) (out Prompted, err error) {
-	if err := onPrompt(promptID); err != nil {
+	if err := checkPromptID(promptID); err != nil {
 		return out, err
 	}
 	err = s.inProject(ctx, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
@@ -92,10 +93,8 @@ func (s *Service) Get(ctx context.Context, c tenant.Context, projectID, promptID
 
 // Create adds a prompt with its first version. It publishes nothing.
 func (s *Service) Create(ctx context.Context, c tenant.Context, projectID string, n NewPrompt) (out Prompted, err error) {
-	for _, field := range []struct{ name, value string }{{"description", n.Description}, {"text", n.Text}, {"note", n.Note}} {
-		if err := checkStorable(field.name, field.value); err != nil {
-			return out, err
-		}
+	if err := checkStorable(textField{"description", n.Description}, textField{"text", n.Text}, textField{"note", n.Note}); err != nil {
+		return out, err
 	}
 	id := uuid.NewString()
 	err = s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
@@ -123,11 +122,11 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, promp
 		return out, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{}, Message: "nothing to change"}})
 	}
 	if p.Description != nil {
-		if err := checkStorable("description", *p.Description); err != nil {
+		if err := checkStorable(textField{"description", *p.Description}); err != nil {
 			return out, err
 		}
 	}
-	if err := onPrompt(promptID); err != nil {
+	if err := checkPromptID(promptID); err != nil {
 		return out, err
 	}
 	err = s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
@@ -158,7 +157,7 @@ func (s *Service) Versions(ctx context.Context, c tenant.Context, ref PromptRef,
 	if err != nil {
 		return out, err
 	}
-	if err := onPrompt(ref.PromptID); err != nil {
+	if err := checkPromptID(ref.PromptID); err != nil {
 		return out, err
 	}
 	err = s.inProject(ctx, c, ref.ProjectID, true, func(ctx context.Context, tx db.TenantTx) error {
@@ -186,13 +185,10 @@ func lockActive(ctx context.Context, tx db.TenantTx, tenantID, projectID, prompt
 
 // CreateVersion adds the next version of a prompt. It publishes nothing.
 func (s *Service) CreateVersion(ctx context.Context, c tenant.Context, projectID, promptID string, n NewVersion) (out PromptVersion, err error) {
-	if err := checkStorable("text", n.Text); err != nil {
+	if err := checkStorable(textField{"text", n.Text}, textField{"note", n.Note}); err != nil {
 		return out, err
 	}
-	if err := checkStorable("note", n.Note); err != nil {
-		return out, err
-	}
-	if err := onPrompt(promptID); err != nil {
+	if err := checkPromptID(promptID); err != nil {
 		return out, err
 	}
 	err = s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
@@ -217,7 +213,7 @@ func (s *Service) Publish(ctx context.Context, c tenant.Context, p Publication, 
 	if err := checkVariants(variants); err != nil {
 		return out, err
 	}
-	if err := onPrompt(p.PromptID); err != nil {
+	if err := checkPromptID(p.PromptID); err != nil {
 		return out, err
 	}
 	err = s.inProject(ctx, c, p.ProjectID, false, func(ctx context.Context, tx db.TenantTx) error {
@@ -227,12 +223,9 @@ func (s *Service) Publish(ctx context.Context, c tenant.Context, p Publication, 
 		if err := lockActive(ctx, tx, c.TenantID, p.ProjectID, p.PromptID); err != nil {
 			return err
 		}
-		numbers := make([]int32, len(variants))
-		for i, v := range variants {
-			numbers[i] = v.Version
-		}
 		versions, err := findVersionIDs(ctx, tx, VersionIDsParams{
-			TenantID: c.TenantID, ProjectID: p.ProjectID, PromptID: p.PromptID, Versions: numbers,
+			TenantID: c.TenantID, ProjectID: p.ProjectID, PromptID: p.PromptID,
+			Versions: slicesx.Map(variants, func(v Variant) int32 { return v.Version }),
 		})
 		if err != nil {
 			return err
@@ -260,7 +253,7 @@ func (s *Service) Rollouts(ctx context.Context, c tenant.Context, p Publication,
 	if err != nil {
 		return out, err
 	}
-	if err := onPrompt(p.PromptID); err != nil {
+	if err := checkPromptID(p.PromptID); err != nil {
 		return out, err
 	}
 	err = s.inProject(ctx, c, p.ProjectID, true, func(ctx context.Context, tx db.TenantTx) error {

@@ -17,9 +17,12 @@ func Encode[P any](position P) string {
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-// Decode reads a cursor. accepts says whether the position is one of the list that is being read; a cursor that does
-// not parse or that it refuses is VALIDATION on `cursor`.
-func Decode[P any](cursor string, accepts func(P) bool) (P, error) {
+// Decode reads a cursor; "" is start, the position of the first page. accepts says whether the position is one of the
+// list that is being read; a cursor that does not parse or that it refuses is VALIDATION on `cursor`.
+func Decode[P any](cursor string, start P, accepts func(P) bool) (P, error) {
+	if cursor == "" {
+		return start, nil
+	}
 	var position, zero P
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil || json.Unmarshal(raw, &position) != nil || !accepts(position) {

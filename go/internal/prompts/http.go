@@ -180,11 +180,11 @@ type (
 )
 
 const (
-	promptsPath   = "/projects/{projectId}/prompts"
-	promptPathT   = promptsPath + "/{promptId}"
-	versionsPath  = promptPathT + "/versions"
-	publishedPath = "/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts"
-	resource      = "prompt"
+	promptsPath    = "/projects/{projectId}/prompts"
+	promptItemPath = promptsPath + "/{promptId}"
+	versionsPath   = promptItemPath + "/versions"
+	publishedPath  = "/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts"
+	resource       = "prompt"
 	// maxTextBody holds the longest text a version takes, however the JSON escapes it.
 	maxTextBody = 2 << 20
 )
@@ -233,7 +233,7 @@ func registerPrompts(a *api.API, s *Service) {
 	get := func(ctx context.Context, c tenant.Context, in *promptPath) (Prompted, error) {
 		return s.Get(ctx, c, in.ProjectID, in.PromptID)
 	}
-	api.Register(a, readable(operation("getPrompt", http.MethodGet, promptPathT, "A prompt",
+	api.Register(a, readable(operation("getPrompt", http.MethodGet, promptItemPath, "A prompt",
 		"With its newest version number and what every environment serves.", apierr.NotFound), takesPrompt),
 		guard.Can(resource, "read"), api.Respond(get, toPromptBody))
 }
@@ -251,7 +251,7 @@ func registerChanges(a *api.API, s *Service) {
 	change := func(ctx context.Context, c tenant.Context, in *updateInput) (Prompted, error) {
 		return s.Update(ctx, c, in.ProjectID, in.PromptID, Patch(in.Body))
 	}
-	api.Register(a, operation("updatePrompt", http.MethodPatch, promptPathT, "Change a prompt",
+	api.Register(a, operation("updatePrompt", http.MethodPatch, promptItemPath, "Change a prompt",
 		"Its description, and whether it is archived. An archived prompt is not listed by default and takes no new version "+
 			"nor publication; what it has published stays. Member, admin and owner.", apierr.NotFound),
 		guard.Can(resource, "create"), api.Respond(change, toPromptBody))

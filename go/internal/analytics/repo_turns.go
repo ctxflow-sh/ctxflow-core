@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -246,7 +247,7 @@ func loadPromptKeys(ctx context.Context, tx db.TenantTx, env db.Environment, f p
 		}
 		keys = slices.DeleteFunc(keys, func(key string) bool { return !wanted[key] })
 	}
-	return append([]string{}, keys...), nil
+	return slicesx.NonNil(keys), nil
 }
 
 // loadKeysOfTraces is the conversation keys of the spans of the traces.
