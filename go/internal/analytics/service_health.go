@@ -278,7 +278,7 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	never, err := neverRetrievedIn(ctx, tx, env, r, "documents", nil, 1)
+	never, err := neverRetrievedIn(ctx, tx, env, r, "chunks", nil, 1)
 	if err != nil {
 		return HealthSummary{}, err
 	}
