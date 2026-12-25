@@ -71,15 +71,16 @@ watch(
     before.value,
     after.value,
     versions.hasMore.value,
-    versions.loadingMore.value,
+    versions.fetching.value,
     versions.failed.value,
   ],
   () => {
     const missing = before.value === undefined || after.value === undefined;
+    // A request for more while the pages are read again would cancel that read.
     if (
       missing &&
       versions.hasMore.value &&
-      !versions.loadingMore.value &&
+      !versions.fetching.value &&
       !versions.failed.value
     )
       versions.fetchMore();
@@ -87,6 +88,13 @@ watch(
   { immediate: true },
 );
 
+/** A version that was asked for is not in the list and nothing more is coming. */
+const unreadable = computed(
+  () =>
+    (before.value === undefined || after.value === undefined) &&
+    !versions.fetching.value &&
+    (versions.failed.value || !versions.hasMore.value),
+);
 const lines = computed(() =>
   before.value === undefined || after.value === undefined
     ? null
@@ -97,7 +105,10 @@ const summary = computed(() => {
     lines.value?.filter((l) => l.kind === kind).length ?? 0;
   const added = count("added");
   const removed = count("removed");
-  if (added + removed === 0) return "The two versions have the same text.";
+  if (added + removed === 0)
+    return before.value?.text === after.value?.text
+      ? "The two versions have the same text."
+      : "Only the line breaks of the two versions differ.";
   return `${plural(added, "line")} added, ${removed} removed`;
 });
 
@@ -111,6 +122,7 @@ const split = ref(false);
     <PromptCrumbs
       :prompt-id="prompt.id"
       :name="prompt.name"
+      :archived="prompt.archivedAt !== null"
       :part="latest > 1 ? `v${from} → v${to}` : 'Changes'"
     />
     <PanelEmpty v-if="latest < 2" data-testid="prompt-diff-single">
@@ -159,7 +171,7 @@ const split = ref(false);
         </div>
       </div>
       <ViewError
-        v-if="versions.failed.value && lines === null"
+        v-if="unreadable"
         class="m-4"
         what="the versions"
         @retry="versions.retry()"

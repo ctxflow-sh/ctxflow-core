@@ -50,6 +50,7 @@ watch(open, (isOpen) => {
     :blocked="update.isPending.value"
     :error="error"
     :dirty="description !== current"
+    :busy="update.isPending.value"
     testid="prompt-description"
     @submit="submit"
   >

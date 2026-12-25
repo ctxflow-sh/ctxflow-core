@@ -83,6 +83,20 @@ async function use(version: Version): Promise<void> {
   if (await confirm()) startFrom(version);
 }
 
+/**
+ * The saved version becomes the start of the text. What was typed while it was on its way stays, and so does another
+ * version picked meanwhile.
+ */
+function continueFrom(
+  saved: Version,
+  sent: { base: Version | null; text: string; note: string },
+): void {
+  if (base.value !== sent.base) return;
+  base.value = saved;
+  if (text.value === sent.text) text.value = fieldText(saved.text);
+  if (note.value === sent.note) note.value = "";
+}
+
 /** What the last action did, until the next one. */
 const notice = ref<{ title: string; detail?: string } | null>(null);
 const failure = ref("");
@@ -101,12 +115,13 @@ const saveError = ref("");
 async function save(): Promise<void> {
   start();
   saveError.value = "";
+  const sent = { base: base.value, text: text.value, note: note.value };
   try {
     const saved = await create.mutateAsync({
       path,
-      body: { text: text.value, note: note.value },
+      body: { text: sent.text, note: sent.note },
     });
-    startFrom(saved);
+    continueFrom(saved, sent);
     await done(
       `v${saved.version} saved.`,
       "It is not published: publish it when you want your apps to get it.",
@@ -127,8 +142,14 @@ function askPublish(version: number): void {
 
 const update = useMutation(updatePromptMutation());
 const archiveOpen = ref(false);
+const archiving = ref(false);
+/** The dialog stays while its request runs: the answer must have a place to be told. */
+function setArchiveOpen(open: boolean): void {
+  if (!archiving.value) archiveOpen.value = open;
+}
 async function setArchived(value: boolean): Promise<void> {
   start();
+  archiving.value = true;
   try {
     await update.mutateAsync({ path, body: { archived: value } });
     await done(
@@ -140,6 +161,7 @@ async function setArchived(value: boolean): Promise<void> {
       `Could not ${value ? "archive" : "restore"} the prompt.`,
     );
   }
+  archiving.value = false;
   archiveOpen.value = false;
 }
 const describeOpen = ref(false);
@@ -155,7 +177,11 @@ const describeOpen = ref(false);
         @close="notice = null"
       />
     </div>
-    <PromptCrumbs :prompt-id="prompt.id" :name="prompt.name">
+    <PromptCrumbs
+      :prompt-id="prompt.id"
+      :name="prompt.name"
+      :archived="archived"
+    >
       <Button
         variant="outline"
         size="sm"
@@ -241,18 +267,18 @@ const describeOpen = ref(false);
       :environment-id="environmentId"
       :prompt-id="prompt.id"
       :environment="environment"
-      :live="live"
       @published="done(`v${$event} is live in ${environment}.`)"
       @failed="refresh"
     />
     <ConfirmDialog
-      v-model:open="archiveOpen"
+      :open="archiveOpen"
       :title="`Archive ${prompt.name}?`"
       description="It leaves the list and takes no new version or publication until you restore it. What is live stays live: your apps keep getting it."
       confirm-label="Archive"
       confirm-variant="default"
-      :loading="update.isPending.value"
+      :loading="archiving"
       testid="prompt-archive"
+      @update:open="setArchiveOpen"
       @confirm="setArchived(true)"
     />
     <ConfirmDialog

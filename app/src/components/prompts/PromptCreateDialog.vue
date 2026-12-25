@@ -71,6 +71,7 @@ watch(open, (isOpen) => {
     :blocked="blocked"
     :error="error"
     :dirty="Object.values(form).some((v) => v !== '')"
+    :busy="create.isPending.value"
     testid="prompt-create"
     @submit="submit"
   >

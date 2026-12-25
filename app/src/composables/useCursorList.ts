@@ -23,6 +23,8 @@ export function useCursorList<Item>(
     failed: computed(() => query.isError.value),
     hasMore: computed(() => query.hasNextPage.value),
     loadingMore: computed(() => query.isFetchingNextPage.value),
+    /** Any read is running, a reread of the pages included. */
+    fetching: computed(() => query.isFetching.value),
     fetchMore: () => void query.fetchNextPage(),
     retry: () => void query.refetch(),
   };
