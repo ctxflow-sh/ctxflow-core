@@ -9,6 +9,11 @@ const DAY_MS = 86_400_000;
 
 const text = (value: string) => ({ stringValue: value });
 
+const attributeValue = (value: string | number | string[]) => {
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(text) } };
+  return typeof value === "number" ? { intValue: String(value) } : text(value);
+};
+
 /** One OTLP span of `durationMs` starting at `startMs`. */
 function span(input: {
   traceId: string;
@@ -16,7 +21,7 @@ function span(input: {
   name: string;
   startMs: number;
   durationMs: number;
-  attributes: Record<string, string | number>;
+  attributes: Record<string, string | number | string[]>;
   failed?: boolean;
   /** A client span, as an HTTP or database call is. */
   client?: boolean;
@@ -32,8 +37,7 @@ function span(input: {
     endTimeUnixNano: nanos(input.startMs + input.durationMs),
     attributes: Object.entries(input.attributes).map(([key, value]) => ({
       key,
-      value:
-        typeof value === "number" ? { intValue: String(value) } : text(value),
+      value: attributeValue(value),
     })),
     status: { code: input.failed === true ? 2 : 1 },
   };
@@ -218,7 +222,7 @@ async function expectDays(locator: Locator, days: number, label = "") {
 /** The link of a tab of Overview. */
 const overviewTab = (
   page: Page,
-  name: "Overview" | "Latency" | "Pipelines & data",
+  name: "Overview" | "Latency" | "Context" | "Pipelines & data",
 ) =>
   page
     .getByRole("navigation", { name: "Overview" })
@@ -299,7 +303,7 @@ test("every block that Health showed is in a tab of Overview", async ({
     await expectOpens(page.getByTestId("alert-action"), keys);
   });
 
-  await test.step("the four tiles, their (i) and their links", async () => {
+  const expectTiles = async () => {
     await expect(page.getByTestId("health-tiles")).toBeVisible();
     for (const id of [
       "stale",
@@ -329,7 +333,9 @@ test("every block that Health showed is in a tab of Overview", async ({
         { query, ranged: true },
       );
     }
-  });
+  };
+
+  await test.step("the four tiles, their (i) and their links", expectTiles);
 
   const expectSecondary = async (
     id: string,
@@ -342,27 +348,17 @@ test("every block that Health showed is in a tab of Overview", async ({
     await expectOpens(figure, view(segment), options);
   };
 
-  await test.step("the secondary figures of Overview", async () => {
-    await expect(page.getByTestId("health-secondary")).toBeVisible();
-    // Turns: 26 agent turns and 2 traces without one in the recorded agent, and the 7 sent here.
-    // Its 21 retrieval calls succeed and deliver 71 items (2.0 per turn), and no ingestion span
-    // says when its source changed.
-    await expectSecondary("turns", "35", "conversations");
-    await expectSecondary(
-      "failed-retrievals",
-      "0 of 21 calls",
-      "conversations",
-      {
-        query: { issue: "failed-retrieval" },
-        ranged: true,
-      },
-    );
-    await expectSecondary("context-delivered", "2.0", "usage");
-    await expectSecondary("index-lag", "not measured", "index-health");
-    await expect(page.getByTestId("secondary-index-lag-info")).toBeVisible();
+  await test.step("the turn count is the Turns tile", async () => {
+    // 26 agent turns and 2 traces without one in the recorded agent, and the 7 sent here.
     await expect(
-      page.getByTestId("secondary-turns").locator("svg polyline"),
-    ).toHaveCount(1);
+      page.getByTestId("load-turns").getByTestId("card-value"),
+    ).toHaveText("35");
+    await expect(
+      page
+        .getByTestId("turns-chart")
+        .getByRole("paragraph")
+        .filter({ hasText: "in 30 days" }),
+    ).toHaveText(/^35\s*in 30 days/);
   });
 
   await test.step("needs attention", async () => {
@@ -395,7 +391,6 @@ test("every block that Health showed is in a tab of Overview", async ({
     string,
     [id: string, segment: string, query?: Record<string, string>][]
   > = {
-    freshness: [["stale-turns", "conversations", { issue: "stale" }]],
     ingest: [
       ["spans", "data-received"],
       ["last-agent", "data-received"],
@@ -424,15 +419,71 @@ test("every block that Health showed is in a tab of Overview", async ({
   };
   const moved = ["ingest", "artifacts", "pipelines"];
 
-  await test.step("Context freshness stays, the moved blocks are gone", async () => {
-    await expectGroup("freshness");
-    for (const group of moved) {
+  await test.step("the moved blocks are gone from Overview", async () => {
+    for (const group of [...moved, "freshness"]) {
       await expect(page.getByTestId(`health-group-${group}`)).toHaveCount(0);
-      for (const [id] of groups[group]) {
-        await expect(page.getByTestId(`kpi-${id}`)).toHaveCount(0);
-      }
     }
-    await expect(page.getByTestId("secondary-data-received")).toHaveCount(0);
+    for (const [id] of moved.flatMap((group) => groups[group])) {
+      await expect(page.getByTestId(`kpi-${id}`)).toHaveCount(0);
+    }
+    await expect(page.getByTestId("kpi-stale-turns")).toHaveCount(0);
+    await expect(page.getByTestId("health-secondary")).toHaveCount(0);
+    for (const id of [
+      "turns",
+      "failed-retrievals",
+      "context-delivered",
+      "index-lag",
+      "data-received",
+    ]) {
+      await expect(page.getByTestId(`secondary-${id}`)).toHaveCount(0);
+    }
+    await expect(page.getByTestId("context-tiles")).toHaveCount(0);
+  });
+
+  await test.step("the moved blocks on Context", async () => {
+    await overviewTab(page, "Context").click();
+    await expect(page).toHaveURL(/[?&]tab=context/);
+    await expectTiles();
+    const figures = [
+      {
+        id: "stale-turns",
+        value: "0 %",
+        link: /^0 of [1-9]\d* turns$/,
+        segment: "conversations",
+        options: { query: { issue: "stale" }, ranged: true },
+      },
+      {
+        id: "failed-retrievals",
+        value: "0 %",
+        link: /^0 of 21 calls$/,
+        segment: "conversations",
+        options: { query: { issue: "failed-retrieval" }, ranged: true },
+      },
+      // Its 21 retrieval calls deliver 71 items in 35 turns.
+      {
+        id: "items-per-turn",
+        value: "2.0",
+        link: /./,
+        segment: "usage",
+        options: {},
+      },
+    ];
+    for (const { id, value, link, segment, options } of figures) {
+      const tile = page.getByTestId(`context-${id}`);
+      await expect(tile.getByTestId("card-value")).toHaveText(value);
+      await expect(tile.getByTestId("card-drilldown")).toHaveText(link);
+      await expectOpens(
+        tile.getByTestId("card-drilldown"),
+        view(segment),
+        options,
+      );
+    }
+    // No ingestion span says when its source changed.
+    const lag = page.getByTestId("context-index-lag");
+    await expect(lag).toContainText("Not measured");
+    await expect(lag.getByTestId("card-value")).toHaveCount(0);
+    await expect(page.getByTestId("context-index-lag-info")).toBeVisible();
+    await expectOpens(lag.getByTestId("card-drilldown"), view("index-health"));
   });
 
   await test.step("the moved blocks on Pipelines & data", async () => {
@@ -457,7 +508,7 @@ test("every block that Health showed is in a tab of Overview", async ({
     ).toBeVisible();
     // A block is in one tab only.
     await expect(page.getByTestId("health-tiles")).toHaveCount(0);
-    await expect(page.getByTestId("health-group-freshness")).toHaveCount(0);
+    await expect(page.getByTestId("context-tiles")).toHaveCount(0);
     await overviewTab(page, "Overview").click();
     await expect(page.getByTestId("health-tiles")).toBeVisible();
   });
@@ -1113,5 +1164,218 @@ test("Pipelines & data charts spans, lag and runs per day and sums up each step"
     await expect(page.getByTestId("steps-executions")).toHaveCount(1);
     await expect(page.getByTestId("steps-more")).toHaveCount(0);
     await expect(page.getByTestId("steps-empty")).toHaveCount(0);
+  });
+});
+
+const sourceHash = (digit: string) => digit.repeat(64);
+
+/** A version of the source `id`, as the ingestion that parsed it declares it. */
+function sourceVersion(id: string, version: number, startMs: number) {
+  return span({
+    traceId: randomBytes(16).toString("hex"),
+    name: "ingest.parse",
+    startMs,
+    durationMs: 1000,
+    attributes: {
+      "ctxflow.ingest.operation": "parse",
+      "ctxflow.source_id": id,
+      "ctxflow.source_version": `v${version}`,
+      "ctxflow.source_hash": sourceHash(String(version)),
+    },
+  });
+}
+
+/**
+ * One agent turn with one span for each of `calls`: a tool call, a retrieval tool call that returned
+ * the first version of each source of `items`, or a generic retrieval. The first two are tool calls;
+ * only the generic one is a retrieval call of the failed retrievals figure.
+ */
+function contextTurn(
+  startMs: number,
+  ...calls: {
+    kind: "tool" | "retrieval" | "generic";
+    items?: string[];
+    failed?: boolean;
+  }[]
+) {
+  const traceId = randomBytes(16).toString("hex");
+  const agent = span({
+    traceId,
+    name: "invoke_agent helper",
+    startMs,
+    durationMs: 1000,
+    attributes: {
+      "gen_ai.operation.name": "invoke_agent",
+      "gen_ai.agent.name": "helper",
+    },
+  });
+  const attributes = ({
+    kind,
+    items = [],
+  }: (typeof calls)[number]): Record<string, string | string[]> => {
+    if (kind === "generic") return { "openinference.span.kind": "RETRIEVER" };
+    return {
+      // A retrieval with a tool name of its own is a tool call too; a generic one is not.
+      "ctxflow.tool.name": kind === "retrieval" ? "search" : "lookup",
+      "ctxflow.tool.kind": kind,
+      "ctxflow.retrieval.item_ids": items.map((id, i) => `${id}#${i}`),
+      "ctxflow.retrieval.item_metadata": items.map((id) =>
+        JSON.stringify({
+          "ctxflow.source_id": id,
+          "ctxflow.source_hash": sourceHash("1"),
+        }),
+      ),
+    };
+  };
+  const children = calls.map((call) =>
+    span({
+      traceId,
+      parent: agent.spanId,
+      name: call.kind === "generic" ? "retrieve" : "agent.tool_call",
+      startMs,
+      durationMs: 100,
+      failed: call.failed,
+      attributes: attributes(call),
+    }),
+  );
+  return [agent, ...children];
+}
+
+/** The value of each day of the table of `chart`, oldest first. */
+const dayValues = (chart: Locator) =>
+  chart
+    .getByRole("table")
+    .getByRole("row")
+    .evaluateAll((rows) =>
+      rows.slice(1).map((row) => row.lastElementChild?.textContent.trim()),
+    );
+
+test("the Context charts give each day, and Stale context is the same on Overview", async ({
+  page,
+  context,
+  seed,
+  baseURL,
+}) => {
+  const tenant = await seed.emptyTenant("e2e-overview-context");
+  // Noon UTC, so that every span of a day stays on it.
+  const noon = (daysAgo: number) =>
+    (Math.floor(Date.now() / DAY_MS) - daysAgo + 0.5) * DAY_MS;
+  // "changed" has a second version, so its first one is stale; "kept" has one version.
+  await send(
+    baseURL!,
+    tenant.secret,
+    [
+      sourceVersion("changed", 1, noon(10)),
+      sourceVersion("changed", 2, noon(9)),
+      sourceVersion("kept", 1, noon(10)),
+    ],
+    "corpus",
+  );
+  // 3 days ago: one stale item of four; one turn of four with neither retrieval nor tool call; one
+  // failed tool call of three; one generic retrieval call, not failed.
+  // 2 days ago: one stale item of two; one turn of four without retrieval; one failed tool call of
+  // two; two failed generic retrieval calls of three.
+  // 1 day ago: two turns with nothing, so no item, no tool call and no retrieval. Today: nothing.
+  await send(baseURL!, tenant.secret, [
+    ...contextTurn(
+      noon(3),
+      { kind: "retrieval", items: ["changed", "kept", "kept", "kept"] },
+      { kind: "generic" },
+    ),
+    ...contextTurn(noon(3)),
+    ...contextTurn(noon(3), { kind: "tool" }),
+    ...contextTurn(noon(3), { kind: "tool", failed: true }),
+    ...contextTurn(noon(2), { kind: "retrieval", items: ["changed", "kept"] }),
+    ...contextTurn(noon(2), { kind: "retrieval", failed: true }),
+    ...contextTurn(
+      noon(2),
+      { kind: "generic", failed: true },
+      { kind: "generic", failed: true },
+      { kind: "generic" },
+    ),
+    ...contextTurn(noon(2)),
+    ...contextTurn(noon(1)),
+    ...contextTurn(noon(1)),
+  ]);
+  await seed.signIn(context, tenant);
+  await page.goto(`${environmentPath(tenant)}?tab=context`);
+
+  const none = /^no data$/;
+  const charts = [
+    {
+      id: "stale-context",
+      total: /^33(\.3)? %\s*2 of 6 items$/,
+      days: [/^25 %$/, /^50 %$/, none, none],
+      issue: "stale",
+    },
+    {
+      id: "missing-retrieval",
+      total: /^40 %\s*4 of 10 turns$/,
+      days: [/^25 %$/, /^25 %$/, /^100 %$/, none],
+      issue: "missing-retrieval",
+    },
+    {
+      id: "failed-tools",
+      total: /^40 %\s*2 of 5 calls$/,
+      days: [/^33(\.3)? %$/, /^50 %$/, none, none],
+      issue: "failed-tool",
+    },
+    {
+      id: "failed-retrievals",
+      total: /^50 %\s*2 of 4 calls$/,
+      days: [/^0 %$/, /^(67|66\.7) %$/, none, none],
+      issue: "failed-retrieval",
+    },
+  ];
+  /** The last four rows are the three days with turns and today; every day before has no data. */
+  const saysDays = async (chart: Locator, days: RegExp[]) => {
+    await expect(chart.getByRole("table")).toBeAttached();
+    const values = await dayValues(chart);
+    expect(values.length).toBeGreaterThanOrEqual(30);
+    expect(values.slice(0, -4).filter((value) => value !== "no data")).toEqual(
+      [],
+    );
+    for (const [index, value] of values.slice(-4).entries()) {
+      expect(value, `day ${index} of the last four`).toMatch(days[index]);
+    }
+  };
+
+  await test.step("the four charts of Context", async () => {
+    for (const { id, total, days, issue } of charts) {
+      const chart = page.getByTestId(`${id}-chart`);
+      await expect(
+        chart.getByRole("paragraph").filter({ hasText: " of " }),
+      ).toHaveText(total);
+      await saysDays(chart, days);
+      await expectOpens(
+        chart.getByTestId(`${id}-more`),
+        `${environmentPath(tenant)}/conversations`,
+        { query: { issue }, ranged: true },
+      );
+    }
+    await expect(page.getByTestId("stale-cut-note")).toHaveCount(0);
+  });
+
+  await test.step("Stale context by items, the same on Overview", async () => {
+    // By turns it would differ: both turns with items hold a stale one.
+    await expect(
+      page.getByTestId("context-stale-turns").getByTestId("card-drilldown"),
+    ).toHaveText(/^2 of \d+ turns$/);
+    const chart = page.getByTestId("stale-context-chart");
+    const name = await chart
+      .getByRole("figure")
+      .first()
+      .getAttribute("aria-label");
+    const values = await dayValues(chart);
+    await overviewTab(page, "Overview").click();
+    await expect(page.getByTestId("context-tiles")).toHaveCount(0);
+    await expect(chart).toContainText(
+      /33(\.3)? %\s*of items with a known source state/,
+    );
+    await expect(chart.getByRole("figure").first()).toHaveAccessibleName(name!);
+    expect(await dayValues(chart)).toEqual(values);
+    await expect(page.getByTestId("tile-stale")).toContainText(
+      "2 of 6 items with a known source state",
+    );
   });
 });
