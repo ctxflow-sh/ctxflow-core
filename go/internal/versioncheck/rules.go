@@ -48,8 +48,8 @@ type Advisory struct {
 	URL      string `json:"advisory_url"`
 }
 
-// parseAnswer reads and checks an answer, received or stored. Fields it does not know are ignored; anything else that does not match the
-// contract refuses the whole answer.
+// parseAnswer reads and checks an answer, received or stored. Fields it does not know are ignored; anything else that
+// does not match the contract refuses the whole answer.
 func parseAnswer(body []byte) (answer, error) {
 	var fields map[string]json.RawMessage
 	var a answer
