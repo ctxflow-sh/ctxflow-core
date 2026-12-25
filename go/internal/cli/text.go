@@ -168,10 +168,26 @@ func blocks(items []any, fields []string) string {
 			out = append(out, "")
 		}
 		for _, field := range fields {
-			out = append(out, fieldLines(oneLine(field), blockValue(valueAt(item, field)))...)
+			value := valueAt(item, field)
+			out = append(out, fieldLines(oneLine(field)+partial(value), blockValue(value))...)
 		}
 	}
 	return joinLines(out)
+}
+
+// partial is what a block writes beside the name of a recorded text that it shows and that is not whole.
+func partial(value any) string {
+	v, _ := value.(object)
+	if text, _ := v.get("text").(string); text == "" {
+		return ""
+	}
+	switch {
+	case v.get("state") == "truncated":
+		return " (truncated)"
+	case v.get("cut") == true:
+		return " (cut)"
+	}
+	return ""
 }
 
 // blockValue is a value as a block shows it: a recorded text is its text, or why there is none (its state), and a list
@@ -180,7 +196,7 @@ func blockValue(value any) any {
 	switch v := value.(type) {
 	case object:
 		state, hasState := v.get("state").(string)
-		if !hasState {
+		if !hasState || !v.has("text") {
 			return v
 		}
 		if text, ok := v.get("text").(string); ok && text != "" {

@@ -65,7 +65,7 @@ func registerChat(a *api.API, svc *Service) {
 			"Give exactly one of `conversationRef`, `turnRef` or `traceId`; a turn without a conversation is a chat of one turn. "+
 			"Without `cursor` the page starts at the named turn, or at the first one. A page may hold fewer turns than `limit` "+
 			"when its texts are large. Long texts are cut (`cut`); `getTurnText` has them whole.", true).
-		Blocks("seq", "startedAt", "model", "status", "question", "answer"),
+		Blocks("seq", "turnRef", "startedAt", "model", "status", "question", "answer"),
 		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *chatInput) (*chatOutput, error) {
 			out, err := svc.ReadChat(ctx, tenant.From(t), in.EnvironmentID, ChatQuery{
 				ConversationRef: in.ConversationRef, TurnRef: in.TurnRef, TraceID: in.TraceID, Limit: in.Limit, Cursor: in.Cursor,

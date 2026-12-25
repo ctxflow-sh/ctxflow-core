@@ -81,7 +81,7 @@ A stored token is sent only to the server it was stored for. With a token from `
 
 **Output.** Data goes to stdout; errors and notices go to stderr, and stdout is empty on an error. Without `--json` an answer is text for people: a list is a table (at most 8 columns, long cells cut, identifiers whole; stderr names the fields left out) and an object is one line per field. With `--json` stdout is the JSON of the API, and the last line of stderr after an error is one JSON object: the error of the server, or `{"code":"CLIENT","message":"…"}`. Control characters and ANSI sequences of recorded data never reach the terminal.
 
-**Columns.** Most lists declare their columns (`x-cli-fields`): the table has exactly those, named by their path (`duration.p95Ms` is a field in an object), with `-` for a missing value and a list of values joined with `, `. The notice names the fields of which nothing is shown. `conversations get-chat` writes one block per turn instead, with the question and the answer whole; one with no text says why (`expired`, `not_received`, …).
+**Columns.** Most lists declare their columns (`x-cli-fields`): the table has exactly those, named by their path (`duration.p95Ms` is a field in an object), with `-` for a missing value and a list of values joined with `, `. The notice names the fields of which nothing is shown. `conversations get-chat` writes one block per turn instead, with its `turnRef` and with the question and the answer whole as the API gives them; one with no text says why (`expired`, `not_received`, …), and one marked `(cut)` or `(truncated)` is not all of the text: `turns get-text` gives the one that was cut.
 
 **Confirmation.** A command that removes something or cannot be undone (`scores delete`, `api-keys revoke`, a change of settings …) has `--yes`. Without it, and with a terminal on stdin and stderr, it says on stderr what it does, on which server and with which flags, and asks `Continue? [y/N]` before it sends anything; only `y` or `yes` goes on, anything else ends with exit status 1. With no terminal to ask on (a script, CI, a pipe, `/dev/null`) it needs `--yes` and ends with exit status 2 without it.
 
@@ -91,16 +91,16 @@ A stored token is sent only to the server it was stored for. With a token from `
 
 **Retries.** A request answered 429 with a `Retry-After` (seconds or an HTTP date) of at most 60 seconds is sent again after that wait, at most 3 times. A GET that meets 502, 503, 504 or a network failure is tried 2 more times, after 1 and 2 seconds or the longer `Retry-After` of the answer; one of more than 60 seconds ends the tries. Not tried again: a request that ran out of its time limit, and a 502, 503 or 504 that carries an error of the API other than `UNAVAILABLE`. Each try stops after 90 seconds; `--timeout 5m` changes the limit, `--timeout 0` removes it and `--no-retry` turns the further tries off.
 
-| Exit status | When                                                                                       |
-| ----------- | ------------------------------------------------------------------------------------------ |
-| 0           | Success                                                                                    |
-| 1           | Any other error of the API, an answer not from it, a missing operation, or a cancelled one |
-| 2           | Wrong use (a needed `--yes` too), found before any request, or a server with another URL   |
-| 3           | No token, a browser session that ended, a sign-in that was denied, or HTTP 401             |
-| 4           | HTTP 403                                                                                   |
-| 5           | HTTP 404 of something that does not exist                                                  |
-| 6           | HTTP 429, or a plan limit (`LIMIT_EXCEEDED`)                                               |
-| 7           | Network failure, time limit, or HTTP 502, 503, 504                                         |
+| Exit status | When                                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| 0           | Success                                                                                                     |
+| 1           | Any other error of the API, an answer not from it, a missing operation, or a cancelled command              |
+| 2           | Wrong use, found before any request (a missing `--yes` too), or a server that names itself with another URL |
+| 3           | No token, a browser session that ended, a sign-in that was denied, or HTTP 401                              |
+| 4           | HTTP 403                                                                                                    |
+| 5           | HTTP 404 of something that does not exist                                                                   |
+| 6           | HTTP 429, or a plan limit (`LIMIT_EXCEEDED`)                                                                |
+| 7           | Network failure, time limit, or HTTP 502, 503, 504                                                          |
 
 ## Environment
 

@@ -14781,6 +14781,7 @@
         "x-audience": "public",
         "x-cli-fields": [
           "seq",
+          "turnRef",
           "startedAt",
           "model",
           "status",

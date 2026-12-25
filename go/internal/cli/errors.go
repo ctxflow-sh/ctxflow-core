@@ -27,8 +27,10 @@ const (
 // exitHelp is the table of the exit statuses in the help.
 const exitHelp = `Exit statuses:
   0  success
-  1  any other error, an answer that is not from the ctxflow API, or an operation the server does not have
-  2  wrong use, found before any request, or a server that names itself with another URL
+  1  any other error, an answer that is not from the ctxflow API, an operation the server does not have, or a
+     command cancelled at its confirmation
+  2  wrong use, found before any request (also a missing --yes with no terminal to ask on), or a server that
+     names itself with another URL
   3  no token, one the server does not accept (401), a browser session that ended or a sign-in that was denied
   4  not allowed (403)
   5  what was asked for does not exist (404)

@@ -15,7 +15,7 @@ import (
 const listItems = "items"
 
 // mustHaveTextFields panics when a declared field of the readable output is not in an item of the list the operation
-// answers with: the command line would show an empty column.
+// answers with, or, for a table, is one a cell cannot hold: the command line would show an empty column.
 func (oc *opContext) mustHaveTextFields() {
 	if len(oc.op.Text.Fields) == 0 {
 		return
@@ -31,7 +31,22 @@ func (oc *opContext) mustHaveTextFields() {
 				panic(fmt.Sprintf("api: operation %q: field %q is not in the answer", oc.op.ID, path))
 			}
 		}
+		if oc.op.Text.Layout == "" && oc.api.holdsObject(at) {
+			panic(fmt.Sprintf("api: operation %q: field %q is an object, which a table cannot show", oc.op.ID, path))
+		}
 	}
+}
+
+// holdsObject is true for the schema of an object or of a list of objects, also as a branch of a union.
+func (a *API) holdsObject(s *huma.Schema) bool {
+	s = a.deref(s)
+	if s == nil {
+		return false
+	}
+	if s.Type == huma.TypeObject || a.holdsObject(s.Items) {
+		return true
+	}
+	return slices.ContainsFunc(slices.Concat(s.OneOf, s.AnyOf, s.AllOf), a.holdsObject)
 }
 
 // answerItem is the schema of an item of the list of the successful answer: the answer itself when it is an array, else
