@@ -11,7 +11,7 @@ import (
 type metricsInput struct {
 	EnvironmentPath
 	RangeQuery
-	Agent string `query:"agent" minLength:"1" maxLength:"1024"`
+	Agent string `query:"agent" minLength:"1" maxLength:"1024" doc:"Only this agent: an id from listEnvironmentAgents."`
 }
 
 type metricsOutput struct{ Body EnvironmentMetricsBody }

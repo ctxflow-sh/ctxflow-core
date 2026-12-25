@@ -6772,16 +6772,16 @@ export const zTestLlmConnectionPath = z.object({
 
 export const zTestLlmConnectionResponse = zLlmconnectionsTestBody;
 
-export const zListModelPriceListPath = z.object({
+export const zListModelPriceDefaultsPath = z.object({
     projectId: z.string().min(1)
 });
 
-export const zListModelPriceListQuery = z.object({
+export const zListModelPriceDefaultsQuery = z.object({
     q: z.string().optional(),
     limit: z.int().gte(1).lte(500).optional().default(100)
 });
 
-export const zListModelPriceListResponse = zModelpricesModelPriceListBody;
+export const zListModelPriceDefaultsResponse = zModelpricesModelPriceListBody;
 
 export const zListModelPricesPath = z.object({
     projectId: z.string().min(1)

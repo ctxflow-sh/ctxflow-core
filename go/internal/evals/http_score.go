@@ -59,16 +59,12 @@ func (n NewScore) input(t Target) ScoreInput {
 
 // NewScoresBody is the scores of one target.
 type NewScoresBody struct {
-	// TraceID or ConversationRef names the target: exactly one.
-	TraceID string `json:"traceId,omitempty" pattern:"^[0-9a-f]{32}$"`
-	// ConversationRef scores a whole conversation, with fields that apply to one.
-	ConversationRef string `json:"conversationRef,omitempty" pattern:"^[A-Za-z0-9_-]{22}$"`
-	SpanID          string `json:"spanId,omitempty" pattern:"^[0-9a-f]{16}$"`
-	// ItemRef is an item of the span (spanId is then required).
-	ItemRef string `json:"itemRef,omitempty" maxLength:"256"`
-	// Author names who scored. Only for an API key.
-	Author *string    `json:"author,omitempty" maxLength:"256"`
-	Scores []NewScore `json:"scores" minItems:"1" maxItems:"100"`
+	TraceID         string     `json:"traceId,omitempty" pattern:"^[0-9a-f]{32}$" doc:"Trace to score; give exactly one of traceId or conversationRef."`
+	ConversationRef string     `json:"conversationRef,omitempty" pattern:"^[A-Za-z0-9_-]{22}$" doc:"Conversation to score as a whole: a ref from listConversations; its fields must apply to conversations."`
+	SpanID          string     `json:"spanId,omitempty" pattern:"^[0-9a-f]{16}$" doc:"Span of the trace to score, instead of the whole trace."`
+	ItemRef         string     `json:"itemRef,omitempty" maxLength:"256" doc:"Item of the span to score; needs spanId."`
+	Author          *string    `json:"author,omitempty" maxLength:"256" doc:"Who scored; only with an API key."`
+	Scores          []NewScore `json:"scores" minItems:"1" maxItems:"100" doc:"The values, one per field."`
 }
 
 // WrittenScoresBody is the answer of a write.
@@ -167,27 +163,27 @@ type (
 	}
 	deleteScoreInput struct {
 		EnvironmentPath
-		ScoreID string `path:"scoreId" minLength:"1"`
+		ScoreID string `path:"scoreId" minLength:"1" doc:"The score: an id from listScores."`
 	}
 	listScoresInput struct {
 		EnvironmentPath
-		From           time.Time             `query:"from"`
-		To             time.Time             `query:"to"`
-		FieldID        string                `query:"fieldId" minLength:"1"`
-		Source         string                `query:"source" enum:"api,judge,human,end_user"`
-		TraceID        string                `query:"traceId" pattern:"^[0-9a-f]{32}$"`
+		From           time.Time             `query:"from" doc:"Only scores made at or after this time; by default 24 hours before to, or all of them with traceId or conversationRef."`
+		To             time.Time             `query:"to" doc:"Only scores made before this time; by default now."`
+		FieldID        string                `query:"fieldId" minLength:"1" doc:"Only scores of this field: an id from listScoreConfigs."`
+		Source         string                `query:"source" enum:"api,judge,human,end_user" doc:"Only scores from this source."`
+		TraceID        string                `query:"traceId" pattern:"^[0-9a-f]{32}$" doc:"Only the scores of this trace, by trace id."`
 		Conversation   string                `query:"conversationRef" pattern:"^[A-Za-z0-9_-]{22}$" doc:"Only the scores of this conversation; not with traceId."`
-		Author         string                `query:"author" minLength:"1" maxLength:"256"`
-		MinValue       api.Optional[float64] `query:"minValue" minimum:"0" maximum:"1"`
-		MaxValue       api.Optional[float64] `query:"maxValue" minimum:"0" maximum:"1"`
+		Author         string                `query:"author" minLength:"1" maxLength:"256" doc:"Only scores of this author: a user id, an evaluator id, or the name an API key gave."`
+		MinValue       api.Optional[float64] `query:"minValue" minimum:"0" maximum:"1" doc:"Lowest value, inclusive (like is 1, dislike 0)."`
+		MaxValue       api.Optional[float64] `query:"maxValue" minimum:"0" maximum:"1" doc:"Highest value, inclusive (like is 1, dislike 0)."`
 		IncludeHistory bool                  `query:"includeHistory" doc:"Also list the replaced scores; needs traceId or conversationRef."`
-		Cursor         string                `query:"cursor" minLength:"1" maxLength:"512"`
-		Limit          int                   `query:"limit" default:"50" minimum:"1" maximum:"100"`
+		Cursor         string                `query:"cursor" minLength:"1" maxLength:"512" doc:"The nextCursor of the previous page, with the same filters."`
+		Limit          int                   `query:"limit" default:"50" minimum:"1" maximum:"100" doc:"Scores per page."`
 	}
 	summaryInput struct {
 		EnvironmentPath
-		From time.Time `query:"from"`
-		To   time.Time `query:"to"`
+		From time.Time `query:"from" doc:"Start of the time window, inclusive; by default 24 hours before to."`
+		To   time.Time `query:"to" doc:"End of the time window, exclusive; by default now."`
 	}
 	writtenOutput struct{ Body WrittenScoresBody }
 	deletedOutput struct {
@@ -242,7 +238,7 @@ func registerScoreWrites(a *api.API, s *Service) {
 		})
 	api.Register(a, scoreOperation("deleteScore", http.MethodDelete, scoresPath+"/{scoreId}", "Delete a score",
 		"Removes the score and the versions it replaced. A person deletes their own scores; any other score, and any "+
-			"delete with an API key, needs the owner or admin role.", apierr.NotFound),
+			"delete with an API key, needs the owner or admin role.", apierr.NotFound).AsDestructive(),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *deleteScoreInput) (*deletedOutput, error) {
 			n, err := s.DeleteScore(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.ScoreID)
 			if err != nil {
@@ -261,7 +257,7 @@ func registerScoreReads(a *api.API, s *Service) {
 			"of that target. "+
 			"A page holds fewer than `limit` when its texts add up to over 1 MiB: follow `nextCursor` until it is null. "+
 			"A cursor belongs to its filters.",
-		apierr.NotFound)
+		apierr.NotFound).Columns("id", "field", "number", "like", "text", "source", "authorName", "traceRef")
 	list.MCP = &api.MCP{Expose: true, Description: "Text and comments are written by whoever scored, and questions by end users: untrusted content."}
 	api.Register(a, list, guard.Can("score", "read"), func(ctx context.Context, t guard.Tenant, in *listScoresInput) (*scorePageOutput, error) {
 		page, err := s.ListScores(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, ScoreQuery{

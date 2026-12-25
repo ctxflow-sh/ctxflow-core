@@ -15,10 +15,12 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-// operation is what the naming rule reads of one operation of the served document.
+// operation is what the tests read of one operation of the served document.
 type operation struct {
 	ID   string   `json:"operationId"`
 	Tags []string `json:"tags"`
+	// Destructive is the x-destructive member as written; nil when the operation does not have it.
+	Destructive json.RawMessage `json:"x-destructive"`
 }
 
 // reservedCommands are the top-level commands of the binary that are not API groups: no group may take their name.

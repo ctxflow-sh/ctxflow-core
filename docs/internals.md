@@ -102,6 +102,8 @@ Ingest keys (`ctx_...`, above) are a separate thing: per environment, accepted o
 - Caching: `200` has a strong `ETag` made of the body and `Cache-Control: private, no-cache`; `If-None-Match` with it answers `304`. `HEAD` answers like `GET` without the body.
 - Errors, with the body shape of `GET /v1/whoami`: `401` for a missing, unknown or revoked key; `404`, the same body, for a name the project does not have and for a prompt with nothing published in the environment; `503` when the server cannot answer.
 
+The API client of the binary (`ctxflow <group> <command>`) sends the same two credentials, or the access token of a browser sign-in (`ctxflow login`, see the built-in client above). `ctxflow login` stores one credential per server, in the system keyring or else in a file of the user; the lookup order, the renewal and the storage are in [go/README.md](../go/README.md#api-client).
+
 ## Adapters (removed)
 
 The observer adapters, their control plane (`/api/.../adapters`, `GET /v1/adapters`), the Adapters page and the signing key do not exist. Their former routes are plain 404s. The core runs no worker in the customer's network: the index and the sources are read from the spans of the instrumented pipeline. `CTXFLOW_ADAPTER_SIGNING_KEY` is not read: a deployment that still has it set boots as before; delete the secret.

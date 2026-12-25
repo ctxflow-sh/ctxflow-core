@@ -111,28 +111,27 @@ func toRolloutPageBody(p pagecursor.Page[Rollout]) RolloutPageBody {
 
 // NewPromptBody is the body of the create route.
 type NewPromptBody struct {
-	Name        string `json:"name" pattern:"^[a-z0-9][a-z0-9._-]{0,127}$"`
-	Text        string `json:"text" minLength:"1" maxLength:"100000"`
-	Description string `json:"description,omitempty" maxLength:"500"`
-	Note        string `json:"note,omitempty" maxLength:"500"`
+	Name        string `json:"name" pattern:"^[a-z0-9][a-z0-9._-]{0,127}$" doc:"Name the application asks for, unique in the project (archived prompts included); it cannot be changed."`
+	Text        string `json:"text" minLength:"1" maxLength:"100000" doc:"Text of version 1; {{name}} is a variable that the application fills."`
+	Description string `json:"description,omitempty" maxLength:"500" doc:"What the prompt is for."`
+	Note        string `json:"note,omitempty" maxLength:"500" doc:"A note about version 1."`
 }
 
 // PromptPatchBody is the body of the update route: at least one field.
 type PromptPatchBody struct {
-	Description *string `json:"description,omitempty" maxLength:"500"`
-	Archived    *bool   `json:"archived,omitempty"`
+	Description *string `json:"description,omitempty" maxLength:"500" doc:"What the prompt is for."`
+	Archived    *bool   `json:"archived,omitempty" doc:"true archives the prompt, false brings it back; what it has published stays."`
 }
 
 // NewVersionBody is the body of the route that adds a version.
 type NewVersionBody struct {
-	Text string `json:"text" minLength:"1" maxLength:"100000"`
-	Note string `json:"note,omitempty" maxLength:"500"`
+	Text string `json:"text" minLength:"1" maxLength:"100000" doc:"Text of the version; {{name}} is a variable that the application fills."`
+	Note string `json:"note,omitempty" maxLength:"500" doc:"What changed in this version."`
 }
 
 // PublishBody is the body of the publish route.
 type PublishBody struct {
-	// Variants are the versions to serve: no version twice, and the weights sum 100.
-	Variants []VariantBody `json:"variants" minItems:"1" maxItems:"10" nullable:"false"`
+	Variants []VariantBody `json:"variants" minItems:"1" maxItems:"10" nullable:"false" doc:"The versions to serve, each with its weight: no version twice, and the weights sum 100."`
 }
 
 type (
@@ -146,35 +145,35 @@ type (
 	}
 	promptPath struct {
 		ProjectID string `path:"projectId" minLength:"1"`
-		PromptID  string `path:"promptId" minLength:"1"`
+		PromptID  string `path:"promptId" minLength:"1" doc:"The prompt: an id from listPrompts."`
 	}
 	updateInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
-		PromptID  string `path:"promptId" minLength:"1"`
+		PromptID  string `path:"promptId" minLength:"1" doc:"The prompt: an id from listPrompts."`
 		Body      PromptPatchBody
 	}
 	versionInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
-		PromptID  string `path:"promptId" minLength:"1"`
+		PromptID  string `path:"promptId" minLength:"1" doc:"The prompt: an id from listPrompts."`
 		Body      NewVersionBody
 	}
 	listVersionsInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
-		PromptID  string `path:"promptId" minLength:"1"`
-		Cursor    string `query:"cursor" minLength:"1" maxLength:"512"`
-		Limit     int    `query:"limit" default:"20" minimum:"1" maximum:"50"`
+		PromptID  string `path:"promptId" minLength:"1" doc:"The prompt: an id from listPrompts."`
+		Cursor    string `query:"cursor" minLength:"1" maxLength:"512" doc:"The nextCursor of the previous page."`
+		Limit     int    `query:"limit" default:"20" minimum:"1" maximum:"50" doc:"Versions per page."`
 	}
 	listRolloutsInput struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
 		EnvironmentID string `path:"environmentId" minLength:"1"`
-		PromptID      string `path:"promptId" minLength:"1"`
-		Cursor        string `query:"cursor" minLength:"1" maxLength:"512"`
-		Limit         int    `query:"limit" default:"50" minimum:"1" maximum:"100"`
+		PromptID      string `path:"promptId" minLength:"1" doc:"The prompt: an id from listPrompts."`
+		Cursor        string `query:"cursor" minLength:"1" maxLength:"512" doc:"The nextCursor of the previous page."`
+		Limit         int    `query:"limit" default:"50" minimum:"1" maximum:"100" doc:"Publications per page."`
 	}
 	publishInput struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
 		EnvironmentID string `path:"environmentId" minLength:"1"`
-		PromptID      string `path:"promptId" minLength:"1"`
+		PromptID      string `path:"promptId" minLength:"1" doc:"The prompt: an id from listPrompts."`
 		Body          PublishBody
 	}
 )

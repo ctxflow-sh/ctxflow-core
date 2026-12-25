@@ -37,12 +37,12 @@ func toConversationBody(environmentID string, q QueueConversation) QueueConversa
 type (
 	conversationsInput struct {
 		QueuePath
-		Cursor string `query:"cursor" minLength:"1" maxLength:"512"`
-		Limit  int    `query:"limit" default:"50" minimum:"1" maximum:"100"`
+		Cursor string `query:"cursor" minLength:"1" maxLength:"512" doc:"The nextCursor of the previous page."`
+		Limit  int    `query:"limit" default:"50" minimum:"1" maximum:"100" doc:"Conversations per page."`
 	}
 	conversationPath struct {
 		QueuePath
-		ConversationID string `path:"conversationId" minLength:"1"`
+		ConversationID string `path:"conversationId" minLength:"1" doc:"The conversation: an id from listAnnotationQueueConversations."`
 	}
 	conversationsOutput struct {
 		Body struct {

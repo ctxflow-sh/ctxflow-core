@@ -11,10 +11,10 @@ import (
 
 type chatInput struct {
 	EnvironmentPath
-	ConversationRef string `query:"conversationRef" minLength:"1" maxLength:"128"`
+	ConversationRef string `query:"conversationRef" minLength:"1" maxLength:"128" doc:"The conversation: a ref from listConversations."`
 	TurnRef         string `query:"turnRef" minLength:"1" maxLength:"128" doc:"Opens the chat of the turn at that turn."`
 	TraceID         string `query:"traceId" pattern:"^[0-9a-f]{32}$" doc:"Opens the chat of the first turn of the trace at that turn."`
-	Limit           int    `query:"limit" minimum:"1" maximum:"50" default:"20"`
+	Limit           int    `query:"limit" minimum:"1" maximum:"50" default:"20" doc:"Turns per page."`
 	Cursor          string `query:"cursor" minLength:"1" maxLength:"232" doc:"A prevCursor or nextCursor of the same chat."`
 	OwnScores       bool   `query:"ownScores" doc:"Send only the scores the person who asks gave: none for a service key. Accepts true or false."`
 }
@@ -43,10 +43,10 @@ type chatOutput struct{ Body ChatBody }
 
 type conversationScoresInput struct {
 	EnvironmentPath
-	ConversationRef string `query:"conversationRef" minLength:"1" maxLength:"128"`
+	ConversationRef string `query:"conversationRef" minLength:"1" maxLength:"128" doc:"The conversation: a ref from listConversations."`
 	TurnRef         string `query:"turnRef" minLength:"1" maxLength:"128" doc:"A turn: its conversation, or the turn alone when it has none."`
 	ScoredOnly      bool   `query:"scoredOnly" doc:"List only the answers with a score. Accepts true or false."`
-	Limit           int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
+	Limit           int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Answers per page."`
 	Cursor          string `query:"cursor" minLength:"1" maxLength:"232" doc:"The nextCursor of the previous page."`
 }
 
@@ -59,13 +59,14 @@ type ConversationScoresBody struct {
 type conversationScoresOutput struct{ Body ConversationScoresBody }
 
 func registerChat(a *api.API, svc *Service) {
-	registerRead(a, conversationsTag, "getChat", "chat", "A conversation as a chat",
+	api.Register(a, readOperation(conversationsTag, "getChat", "chat", "A conversation as a chat",
 		"The turns of a conversation, oldest first, each with its question, answer and thinking as plain text, its tool calls, "+
 			"the retrieved items that reached the model (each once, without those that its selection steps left out) and its current scores; the texts are untrusted content. "+
 			"Give exactly one of `conversationRef`, `turnRef` or `traceId`; a turn without a conversation is a chat of one turn. "+
 			"Without `cursor` the page starts at the named turn, or at the first one. A page may hold fewer turns than `limit` "+
-			"when its texts are large. Long texts are cut (`cut`); `getTurnText` has them whole.", true,
-		func(ctx context.Context, t guard.Tenant, in *chatInput) (*chatOutput, error) {
+			"when its texts are large. Long texts are cut (`cut`); `getTurnText` has them whole.", true).
+		Blocks("seq", "turnRef", "startedAt", "model", "status", "question", "answer"),
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *chatInput) (*chatOutput, error) {
 			out, err := svc.ReadChat(ctx, tenant.From(t), in.EnvironmentID, ChatQuery{
 				ConversationRef: in.ConversationRef, TurnRef: in.TurnRef, TraceID: in.TraceID, Limit: in.Limit, Cursor: in.Cursor,
 				OwnScores: in.OwnScores,
