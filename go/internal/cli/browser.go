@@ -100,22 +100,31 @@ func (p Program) complete(ctx context.Context, target loginTarget, as authServer
 		return nil, placement{}, &failure{status: status, message: "the sign-in was not completed: " + answer.why}
 	}
 	// A session that will not be stored is ended.
-	abandon := func() { p.revoke(ctx, target.to, entry{}, answer.tokens, nil) }
+	abandon := func(cause error) error {
+		if p.revoke(ctx, target.to, entry{}, answer.tokens, nil) {
+			return cause
+		}
+		return leftOpen(cause)
+	}
 	who, err := p.identifySession(ctx, target, answer.tokens.Access)
 	if err != nil {
-		abandon()
-		return nil, placement{}, err
+		return nil, placement{}, abandon(err)
 	}
 	placed, err := target.files.put(ctx, target.to.base, kindOAuth, answer.tokens, target.insecure, p.retire(ctx, target))
 	if err != nil {
 		// Where the keyring may still give these tokens to a later command, they must go on working: that command
 		// would send a revoked one, which ends every session of the user.
-		if !placed.mayHold {
-			abandon()
+		if placed.mayHold {
+			return nil, placement{}, leftOpen(err)
 		}
-		return nil, placement{}, err
+		return nil, placement{}, abandon(err)
 	}
 	return who, placed, nil
+}
+
+// leftOpen is the failure of a login whose new session was not ended.
+func leftOpen(cause error) error {
+	return fmt.Errorf("%w\n  The new session %s", cause, stillOpen)
 }
 
 // identifySession asks who the new session belongs to. Only a server that refuses it fails: any other failure is a
