@@ -99,7 +99,8 @@ func registerMetrics(a *api.API, svc *Service) {
 	registerRead(a, environmentsTag, "getIngestMetrics", "metrics/ingest", "Spans received by an environment",
 		"The spans received and their ingest lag (from the end of a span to its reception), per UTC day received and over the whole "+
 			"range, from `from` (inclusive) to `to` (exclusive). Re-sent spans count. A span with no end time, or one that ends after it was "+
-			"received, has no lag. The spans are the ones the health of the environment counts over the same range. Without `from` and `to` "+
+			"received, has no lag. The spans are the ones the health of the environment counts over the same range. `total.spans` is "+
+			"unavailable only when the environment never received a span: a range without any gives 0. Without `from` and `to` "+
 			"the window is the last 24 hours.", false,
 		loadHandler(svc, svc.IngestMetrics, ingestMetricsBody))
 	registerRead(a, environmentsTag, "getPipelineMetrics", "metrics/pipelines", "Pipeline runs of an environment",
