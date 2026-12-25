@@ -93,7 +93,14 @@ Scripts and CI authenticate with `Authorization: Bearer <key>`, on public operat
 - **Service key** (`ctxs_...`): owned by the organization. Role `viewer`, `member` or `admin` (never `owner`, and never above the role of its creator: 403), optionally restricted to one project, always expires: at most 90 days by default, which is also the expiry of a key created without one. `CTXFLOW_SERVICE_KEY_MAX_DAYS` sets another maximum (1 to 36500); a malformed value fails at startup. A key limited to one project cannot create projects or read the usage of the organization (403).
 - **Personal access token** (`ctxp_...`): owned by a user, tied to one organization, acts with the user's live role there. Expiry 1 to 365 days.
 
-Ingest keys (`ctx_...`, above) are a separate thing: per environment, accepted only by OTLP ingestion. `GET /api/v1/whoami` tells the holder of a service key or a personal token who it is; `GET /v1/whoami` is for ingest keys. How to call the API: [Getting started](onboarding.md#7-read-the-results-through-the-api).
+Ingest keys (`ctx_...`, above) are a separate thing: per environment, accepted only by the `/v1/*` routes (ingestion, `GET /v1/whoami` and the prompt download). `GET /api/v1/whoami` tells the holder of a service key or a personal token who it is; `GET /v1/whoami` is for ingest keys. How to call the API: [Getting started](onboarding.md#7-read-the-results-through-the-api).
+
+## Prompt download
+
+`GET /v1/prompts/{name}` gives an application what is live of a prompt in the environment of its ingest key: `{"name", "seed", "variants": [{"version", "weight", "text"}]}`, variants by ascending version. An archived prompt with something published is served. It only reads: it does not set `last_used_at` and records no rejection.
+
+- Caching: `200` has a strong `ETag` made of the body and `Cache-Control: private, no-cache`; `If-None-Match` with it answers `304`. `HEAD` answers like `GET` without the body.
+- Errors, with the body shape of `GET /v1/whoami`: `401` for a missing, unknown or revoked key; `404`, the same body, for a name the project does not have and for a prompt with nothing published in the environment; `503` when the server cannot answer.
 
 ## Adapters (removed)
 

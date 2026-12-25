@@ -424,6 +424,66 @@ func (q *Queries) LiveRollouts(ctx context.Context, arg LiveRolloutsParams) ([]L
 	return items, nil
 }
 
+const liveTexts = `-- name: LiveTexts :many
+SELECT r.seed, v.version, rv.weight, v.text
+FROM prompt p
+CROSS JOIN LATERAL (
+  SELECT x.id, x.seed FROM prompt_rollout x
+  WHERE x.tenant_id = p.tenant_id AND x.project_id = p.project_id AND x.prompt_id = p.id AND x.environment_id = $1
+  ORDER BY x.created_at DESC LIMIT 1
+) r
+JOIN prompt_rollout_variant rv ON rv.tenant_id = p.tenant_id AND rv.project_id = p.project_id AND rv.rollout_id = r.id
+JOIN prompt_version v ON v.tenant_id = rv.tenant_id AND v.project_id = rv.project_id AND v.id = rv.version_id
+WHERE p.tenant_id = $2 AND p.project_id = $3 AND p.name = $4
+ORDER BY v.version
+`
+
+type LiveTextsParams struct {
+	EnvironmentID string
+	TenantID      string
+	ProjectID     string
+	Name          string
+}
+
+type LiveTextsRow struct {
+	Seed    string
+	Version int32
+	Weight  int32
+	Text    string
+}
+
+// What one environment serves for the prompt with a name, by ascending version. No row when the project has no such
+// prompt or the environment has nothing published. An archived prompt is served too.
+func (q *Queries) LiveTexts(ctx context.Context, arg LiveTextsParams) ([]LiveTextsRow, error) {
+	rows, err := q.db.Query(ctx, liveTexts,
+		arg.EnvironmentID,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.Name,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LiveTextsRow
+	for rows.Next() {
+		var i LiveTextsRow
+		if err := rows.Scan(
+			&i.Seed,
+			&i.Version,
+			&i.Weight,
+			&i.Text,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockPrompt = `-- name: LockPrompt :one
 SELECT id, tenant_id, project_id, name, description, archived_at, created_at FROM prompt WHERE tenant_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE
 `
