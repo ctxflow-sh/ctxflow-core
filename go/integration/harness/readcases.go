@@ -134,6 +134,8 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("getToolCallMetrics", env+"/metrics/tool-calls", false, ranged(readArgs(ids.ActionEnv))),
 		get("getAppCallMetrics", env+"/metrics/app-calls", false, ranged(readArgs(ids.ActionEnv))),
 		get("getModelCallMetrics", env+"/metrics/model-calls", false, ranged(readArgs(ids.Env))),
+		get("getContextMetrics", env+"/metrics/context", false, ranged(readArgs(ids.Env))),
+		get("getStaleContextMetrics", env+"/metrics/stale-context", false, ranged(readArgs(ids.Env))),
 		get("getEnvironmentStatus", env+"/status", false, readArgs(ids.Env)),
 		get("getEnvironmentCapabilities", env+"/capabilities", false, readArgs(ids.Env)),
 		get("listEnvironmentAgents", env+"/agents", true, ranged(readArgs(ids.Env))),
