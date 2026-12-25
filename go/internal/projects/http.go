@@ -51,7 +51,7 @@ type NameBody struct {
 
 // SettingsPatchBody is the body of the settings route: at least one field.
 type SettingsPatchBody struct {
-	StoreText         *bool `json:"storeText,omitempty" doc:"Whether the project keeps the text of prompts, answers and other content."`
+	StoreText         *bool `json:"storeText,omitempty" doc:"Whether new text of prompts, answers and other content is stored; turning it off does not delete the text already stored."`
 	TextRetentionDays *int  `json:"textRetentionDays,omitempty" minimum:"1" maximum:"3650" doc:"Days the text is kept, from its arrival."`
 }
 

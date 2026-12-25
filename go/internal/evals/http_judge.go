@@ -77,7 +77,7 @@ func toEvaluatorBody(v EvaluatorView) EvaluatorBody {
 // NewEvaluatorBody is the body of the create route.
 type NewEvaluatorBody struct {
 	Name         string `json:"name" doc:"Name of the evaluator, unique in the project, 1 to 80 characters after trimming."`
-	FieldID      string `json:"fieldId" minLength:"1" doc:"The number or like score field it fills: an id from listScoreConfigs."`
+	FieldID      string `json:"fieldId" minLength:"1" doc:"The field it fills, an active number or like field of answers: an id from listScoreConfigs."`
 	Instructions string `json:"instructions" maxLength:"32768" doc:"The prompt of the judge; it needs {{answer}}."`
 }
 
@@ -89,7 +89,7 @@ type PromptBody struct {
 // DefaultModelBody is the body of the default-model route; two empty texts remove the default.
 type DefaultModelBody struct {
 	ConnectionID string `json:"connectionId" doc:"A connection from listLlmConnections; empty, with an empty model, removes the default."`
-	Model        string `json:"model" maxLength:"200" doc:"A model that the connection offers (listLlmConnectionModels)."`
+	Model        string `json:"model" maxLength:"200" doc:"Name of the model, such as one from listLlmConnectionModels; empty, with an empty connectionId, removes the default."`
 }
 
 // RunFilterBody is which turns a run judges.
@@ -149,7 +149,7 @@ type EstimateBody struct {
 type PreviewRequestBody struct {
 	EvaluatorID  string  `json:"evaluatorId" minLength:"1" doc:"The evaluator: an id from listEvaluators."`
 	TurnRef      string  `json:"turnRef" minLength:"1" maxLength:"128" doc:"The turn: a ref from listConversationTurns."`
-	Instructions *string `json:"instructions,omitempty" maxLength:"32768" doc:"A prompt to try without saving it; omit for the one in use, empty for the built-in one."`
+	Instructions *string `json:"instructions,omitempty" maxLength:"32768" doc:"A prompt to try without saving it; omit for the one in use, empty for the built-in one of a built-in evaluator."`
 }
 
 // PreviewBody is the prompt of a turn as a model would get it.

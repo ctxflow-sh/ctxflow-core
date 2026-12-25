@@ -42,7 +42,7 @@ func toBody(c Connection) ConnectionBody {
 type NewConnectionBody struct {
 	Name     string `json:"name" doc:"Name of the connection, unique in the project, 1 to 80 characters after trimming."`
 	Provider string `json:"provider" enum:"openai,anthropic,openai_compatible,anthropic_compatible" doc:"Kind of API the connection calls; it cannot be changed."`
-	BaseURL  string `json:"baseUrl,omitempty" maxLength:"2048" doc:"URL of the server with its version path, such as https://models.example.com/v1; required for the compatible providers only."`
+	BaseURL  string `json:"baseUrl,omitempty" maxLength:"2048" doc:"URL of the server with its version path, such as https://models.example.com/v1; required for the compatible providers, refused for the others."`
 	APIKey   string `json:"apiKey,omitempty" maxLength:"2048" writeOnly:"true" doc:"Key of the provider, required for openai and anthropic; stored encrypted and never returned."`
 }
 

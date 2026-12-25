@@ -9626,7 +9626,7 @@
             "type": "string"
           },
           "model": {
-            "description": "A model that the connection offers (listLlmConnectionModels).",
+            "description": "Name of the model, such as one from listLlmConnectionModels; empty, with an empty connectionId, removes the default.",
             "maxLength": 200,
             "type": "string"
           }
@@ -9909,7 +9909,7 @@
       "EvalsNewEvaluatorBody": {
         "properties": {
           "fieldId": {
-            "description": "The number or like score field it fills: an id from listScoreConfigs.",
+            "description": "The field it fills, an active number or like field of answers: an id from listScoreConfigs.",
             "minLength": 1,
             "type": "string"
           },
@@ -9958,7 +9958,7 @@
       "EvalsNewQueueBody": {
         "properties": {
           "fieldIds": {
-            "description": "Ids of the score fields the queue asks for, in order: active fields that people are offered (listScoreConfigs).",
+            "description": "Ids of the score fields the queue asks for, in order: active fields of answers that people are offered (listScoreConfigs).",
             "items": {
               "type": "string"
             },
@@ -10104,7 +10104,7 @@
             "type": "string"
           },
           "instructions": {
-            "description": "A prompt to try without saving it; omit for the one in use, empty for the built-in one.",
+            "description": "A prompt to try without saving it; omit for the one in use, empty for the built-in one of a built-in evaluator.",
             "maxLength": 32768,
             "type": "string"
           },
@@ -11608,7 +11608,7 @@
             "writeOnly": true
           },
           "baseUrl": {
-            "description": "URL of the server with its version path, such as https://models.example.com/v1; required for the compatible providers only.",
+            "description": "URL of the server with its version path, such as https://models.example.com/v1; required for the compatible providers, refused for the others.",
             "maxLength": 2048,
             "type": "string"
           },
@@ -11795,7 +11795,7 @@
             "type": "string"
           },
           "model": {
-            "description": "Model name, matched exactly with the model of a call.",
+            "description": "Model name, matched exactly with the model of a call, 1 to 200 characters after trimming.",
             "type": "string"
           },
           "outputUsd": {
@@ -11804,7 +11804,7 @@
             "type": "string"
           },
           "provider": {
-            "description": "Limits the price to one provider; null or absent for any.",
+            "description": "Limits the price to one provider, at most 100 characters after trimming; null or absent for any.",
             "type": ["string", "null"]
           },
           "validFrom": {
@@ -11987,7 +11987,7 @@
       "ProjectsSettingsPatchBody": {
         "properties": {
           "storeText": {
-            "description": "Whether the project keeps the text of prompts, answers and other content.",
+            "description": "Whether new text of prompts, answers and other content is stored; turning it off does not delete the text already stored.",
             "type": "boolean"
           },
           "textRetentionDays": {
@@ -13100,12 +13100,12 @@
             }
           },
           {
-            "description": "Keep only the calls with no user. Accepts true/false, on/off.",
+            "description": "Only the calls with no user; not with user. Accepts true or false.",
             "explode": false,
             "in": "query",
             "name": "unattributed",
             "schema": {
-              "description": "Keep only the calls with no user. Accepts true/false, on/off.",
+              "description": "Only the calls with no user; not with user. Accepts true or false.",
               "type": "boolean"
             }
           },
@@ -20731,7 +20731,7 @@
     },
     "/environments/{environmentId}/pipelines": {
       "get": {
-        "description": "Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound the start of the run; `status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. `instrumented` is false when the environment has no step at all. Without `from` and `to` the window is the last 24 hours.",
+        "description": "Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound when the spans of a run were received; `status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. `instrumented` is false when the environment has no step at all. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listPipelineRuns",
         "parameters": [
           {
@@ -22445,23 +22445,23 @@
             }
           },
           {
-            "description": "Only spans of the service with exactly this name.",
+            "description": "Keep spans of the service with exactly this name, or traces with such a span.",
             "explode": false,
             "in": "query",
             "name": "service",
             "schema": {
-              "description": "Only spans of the service with exactly this name.",
+              "description": "Keep spans of the service with exactly this name, or traces with such a span.",
               "maxLength": 200,
               "type": "string"
             }
           },
           {
-            "description": "Only spans with this status.",
+            "description": "Keep spans with this status, or traces with such a span.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "description": "Only spans with this status.",
+              "description": "Keep spans with this status, or traces with such a span.",
               "enum": ["unset", "ok", "error"],
               "type": "string"
             }
@@ -22921,23 +22921,23 @@
             }
           },
           {
-            "description": "Only spans of the service with exactly this name.",
+            "description": "Keep spans of the service with exactly this name, or traces with such a span.",
             "explode": false,
             "in": "query",
             "name": "service",
             "schema": {
-              "description": "Only spans of the service with exactly this name.",
+              "description": "Keep spans of the service with exactly this name, or traces with such a span.",
               "maxLength": 200,
               "type": "string"
             }
           },
           {
-            "description": "Only spans with this status.",
+            "description": "Keep spans with this status, or traces with such a span.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "description": "Only spans with this status.",
+              "description": "Keep spans with this status, or traces with such a span.",
               "enum": ["unset", "ok", "error"],
               "type": "string"
             }
@@ -31897,12 +31897,12 @@
             }
           },
           {
-            "description": "Only scores of this author: a user id, or the name an API key gave.",
+            "description": "Only scores of this author: a user id, an evaluator id, or the name an API key gave.",
             "explode": false,
             "in": "query",
             "name": "author",
             "schema": {
-              "description": "Only scores of this author: a user id, or the name an API key gave.",
+              "description": "Only scores of this author: a user id, an evaluator id, or the name an API key gave.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"

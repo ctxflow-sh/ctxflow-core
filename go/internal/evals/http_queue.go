@@ -113,7 +113,7 @@ func (f ConversationFilterBody) filter() *ConversationFilter {
 // NewQueueBody is the body of the create route.
 type NewQueueBody struct {
 	Name     string   `json:"name" doc:"Name of the queue, 1 to 80 characters after trimming."`
-	FieldIDs []string `json:"fieldIds" minItems:"1" maxItems:"50" uniqueItems:"true" doc:"Ids of the score fields the queue asks for, in order: active fields that people are offered (listScoreConfigs)."`
+	FieldIDs []string `json:"fieldIds" minItems:"1" maxItems:"50" uniqueItems:"true" doc:"Ids of the score fields the queue asks for, in order: active fields of answers that people are offered (listScoreConfigs)."`
 }
 
 // TurnSelectionBody is the turns to add: exactly one of the three.

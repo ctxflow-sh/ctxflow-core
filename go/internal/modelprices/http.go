@@ -41,8 +41,8 @@ func toBody(p StoredPrice) ModelPriceBody {
 // ModelPriceInputBody is a price as a client writes it. Prices are decimal strings in USD per 1M tokens, of at most 6
 // decimals and at most 1000000.
 type ModelPriceInputBody struct {
-	Model         string  `json:"model" doc:"Model name, matched exactly with the model of a call."`
-	Provider      *string `json:"provider,omitempty" nullable:"true" doc:"Limits the price to one provider; null or absent for any."`
+	Model         string  `json:"model" doc:"Model name, matched exactly with the model of a call, 1 to 200 characters after trimming."`
+	Provider      *string `json:"provider,omitempty" nullable:"true" doc:"Limits the price to one provider, at most 100 characters after trimming; null or absent for any."`
 	ValidFrom     *string `json:"validFrom,omitempty" nullable:"true" format:"date-time" doc:"When the price starts to apply; null or absent for since ever."`
 	InputUSD      string  `json:"inputUsd" pattern:"^\\d+(\\.\\d+)?$" doc:"USD per 1M input tokens, a decimal string with at most 6 decimals."`
 	OutputUSD     string  `json:"outputUsd" pattern:"^\\d+(\\.\\d+)?$" doc:"USD per 1M output tokens, a decimal string with at most 6 decimals."`

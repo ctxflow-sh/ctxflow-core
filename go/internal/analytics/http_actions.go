@@ -28,7 +28,7 @@ type actionCallsInput struct {
 	RangeQuery
 	Agent        string `query:"agent" minLength:"1" maxLength:"1024" doc:"Only this agent: an id from listEnvironmentAgents."`
 	User         string `query:"user" minLength:"1" maxLength:"256" doc:"Only calls of this end user, by user.id."`
-	Unattributed bool   `query:"unattributed" doc:"Keep only the calls with no user. Accepts true/false, on/off."`
+	Unattributed bool   `query:"unattributed" doc:"Only the calls with no user; not with user. Accepts true or false."`
 	PageQuery
 }
 

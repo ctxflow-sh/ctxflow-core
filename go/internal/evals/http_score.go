@@ -173,7 +173,7 @@ type (
 		Source         string                `query:"source" enum:"api,judge,human,end_user" doc:"Only scores from this source."`
 		TraceID        string                `query:"traceId" pattern:"^[0-9a-f]{32}$" doc:"Only the scores of this trace, by trace id."`
 		Conversation   string                `query:"conversationRef" pattern:"^[A-Za-z0-9_-]{22}$" doc:"Only the scores of this conversation; not with traceId."`
-		Author         string                `query:"author" minLength:"1" maxLength:"256" doc:"Only scores of this author: a user id, or the name an API key gave."`
+		Author         string                `query:"author" minLength:"1" maxLength:"256" doc:"Only scores of this author: a user id, an evaluator id, or the name an API key gave."`
 		MinValue       api.Optional[float64] `query:"minValue" minimum:"0" maximum:"1" doc:"Lowest value, inclusive (like is 1, dislike 0)."`
 		MaxValue       api.Optional[float64] `query:"maxValue" minimum:"0" maximum:"1" doc:"Highest value, inclusive (like is 1, dislike 0)."`
 		IncludeHistory bool                  `query:"includeHistory" doc:"Also list the replaced scores; needs traceId or conversationRef."`

@@ -25,8 +25,8 @@ type PageParams struct {
 	From    string `query:"from" format:"date-time" doc:"Only what was received at or after this time; by default 24 hours ago."`
 	To      string `query:"to" format:"date-time" doc:"Only what was received before this time, at most 366 days after from; by default now."`
 	Q       string `query:"q" maxLength:"200" doc:"Text to find in a span name, trace id or span id, ignoring case."`
-	Service string `query:"service" maxLength:"200" doc:"Only spans of the service with exactly this name."`
-	Status  string `query:"status" enum:"unset,ok,error" doc:"Only spans with this status."`
+	Service string `query:"service" maxLength:"200" doc:"Keep spans of the service with exactly this name, or traces with such a span."`
+	Status  string `query:"status" enum:"unset,ok,error" doc:"Keep spans with this status, or traces with such a span."`
 	TraceID string `query:"traceId" pattern:"^[0-9a-f]{32}$" doc:"Only this trace, by trace id."`
 	Cursor  string `query:"cursor" minLength:"1" maxLength:"2000" doc:"The nextCursor of the previous page, with the same filters and sort."`
 	Limit   int32  `query:"limit" default:"25" minimum:"1" maximum:"100" doc:"Items per page."`
