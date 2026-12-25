@@ -95,6 +95,8 @@ Scripts and CI authenticate with `Authorization: Bearer <key>`, on public operat
 
 Ingest keys (`ctx_...`, above) are a separate thing: per environment, accepted only by OTLP ingestion. `GET /api/v1/whoami` tells the holder of a service key or a personal token who it is; `GET /v1/whoami` is for ingest keys. How to call the API: [Getting started](onboarding.md#7-read-the-results-through-the-api).
 
+The API client of the binary (`ctxflow <group> <command>`) sends the same two credentials. `ctxflow login --with-token` stores one per server, in the system keyring or else in a file of the user; the lookup order and the storage are in [go/README.md](../go/README.md#api-client).
+
 ## Adapters (removed)
 
 The observer adapters, their control plane (`/api/.../adapters`, `GET /v1/adapters`), the Adapters page and the signing key do not exist. Their former routes are plain 404s. The core runs no worker in the customer's network: the index and the sources are read from the spans of the instrumented pipeline. `CTXFLOW_ADAPTER_SIGNING_KEY` is not read: a deployment that still has it set boots as before; delete the secret.
