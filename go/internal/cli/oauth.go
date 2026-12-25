@@ -434,7 +434,8 @@ func (s *session) giveUp(file saved, stored entry) error {
 		return err
 	}
 	ended := sessionEnded(s.via.base, s.via.login())
-	ended.message = "The last renewal of your session did not finish, so it cannot go on.\n" + ended.message
+	ended.message = "The last renewal of your session did not finish, so it cannot go on.\n" + ended.message +
+		"\nWarning: the session " + stillOpen
 	return ended
 }
 
