@@ -192,6 +192,29 @@ async function pickRange(page: Page, from: string, to: string) {
   await page.getByTestId("range-apply").click();
 }
 
+const UNIT_MS: Record<string, number> = {
+  ms: 1,
+  s: 1000,
+  min: 60_000,
+  h: 3_600_000,
+  d: DAY_MS,
+};
+
+/**
+ * The duration written in `locator` after `label` is `days` days, within 3 %: the rounding of one
+ * decimal and the seconds between the making of the spans and their reception.
+ */
+async function expectDays(locator: Locator, days: number, label = "") {
+  await expect(locator).toHaveText(
+    new RegExp(`${label}.*\\d\\s?(ms|s|min|h|d)`),
+  );
+  const written = (await locator.innerText()).split(label || "\0").at(-1)!;
+  const ms = [
+    ...written.matchAll(/(\d+(?:\.\d+)?)\s?(ms|min|s|h|d)\b/g),
+  ].reduce((sum, [, value, unit]) => sum + Number(value) * UNIT_MS[unit], 0);
+  expect(Math.abs(ms / DAY_MS / days - 1), written).toBeLessThan(0.03);
+}
+
 /** The link of a tab of Overview. */
 const overviewTab = (
   page: Page,
@@ -959,6 +982,7 @@ test("Pipelines & data charts spans, lag and runs per day and sums up each step"
 }) => {
   const tenant = await seed.emptyTenant("e2e-overview-pipelines");
   // Four runs and one agent turn (without one the page waits for data), received today: 9 spans.
+  // The turn started 6 days ago and took all of them but the last minute; its model call, 500 ms.
   // 3 days ago: alpha, extract 50 ms; load fails in 100 ms and its retry takes 200 ms.
   // 2 days ago: alpha, extract 150 ms; load fails in 600 ms, so the run failed.
   // 1 day ago: beta, a parse phase of 2 s with no step name; a run with no name, extract 80 ms.
@@ -990,8 +1014,8 @@ test("Pipelines & data charts spans, lag and runs per day and sums up each step"
     ...run("b1", 1, "beta", [{ phase: "parse", durationMs: 2000 }]),
     ...run("u1", 1, undefined, [{ step: "extract", durationMs: 80 }]),
     ...turn({
-      startMs: Date.now() - 60_000,
-      durationMs: 1000,
+      startMs: Date.now() - 6 * DAY_MS,
+      durationMs: 6 * DAY_MS - 60_000,
       child: { model: "model-a", durationMs: 500 },
     }),
   ]);
@@ -1006,14 +1030,23 @@ test("Pipelines & data charts spans, lag and runs per day and sums up each step"
     await expect
       .poll(async () => (await chartDays(chart)).map(Object.values))
       .toEqual([["9"]]);
+    const more = page.getByTestId("spans-more");
+    await expect(more).toHaveText(/^Data received\s*→?$/);
+    await expectOpens(more, `${environmentPath(tenant)}/data-received`);
   });
 
   await test.step("Ingest lag, measured today only", async () => {
     const chart = page.getByTestId("ingest-lag-chart");
-    // The last row of the table is today.
-    await expect(
-      chart.getByRole("table").getByRole("row").last(),
-    ).toContainText(/\d\s?(ms|s|min|h|d)\b/);
+    // Lag is from the end of a span to its reception. Without the seconds of the durations, in
+    // days: 0 (the turn), 1, 1, 2, 2, 3, 3, 3 and 6 (the model call). Average 21 / 9; p95
+    // (continuous) 3 + 0.6 * (6 - 3) = 4.8.
+    const average = 21 / 9;
+    const figures = chart.getByRole("paragraph");
+    await expectDays(figures.filter({ hasText: "average" }), average);
+    await expectDays(figures.filter({ hasText: "p95" }), 4.8, "p95");
+    // The last row of the table is today, the only day with a lag.
+    const today = chart.getByRole("table").getByRole("row").last();
+    await expectDays(today.getByRole("cell").last(), average);
     await expect.poll(async () => (await chartDays(chart)).length).toBe(1);
   });
 
@@ -1029,6 +1062,11 @@ test("Pipelines & data charts spans, lag and runs per day and sums up each step"
         { Runs: "0", Failed: "1" },
         { Runs: "2", Failed: "0" },
       ]);
+    const more = page.getByTestId("runs-more");
+    await expect(more).toHaveText(/^Pipelines\s*→?$/);
+    await expectOpens(more, `${environmentPath(tenant)}/pipelines`, {
+      ranged: true,
+    });
   });
 
   await test.step("By step", async () => {
