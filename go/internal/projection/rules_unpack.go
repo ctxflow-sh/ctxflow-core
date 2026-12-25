@@ -50,12 +50,36 @@ type columns struct {
 	LlmTokensCacheRead  *int64  `json:"llm_tokens_cache_read"`
 	LlmTokensCacheWrite *int64  `json:"llm_tokens_cache_write"`
 	LlmTokensReasoning  *int64  `json:"llm_tokens_reasoning"`
+	promptColumns
 	toolColumns
 	PairID *string `json:"pair_id"`
 	appColumns
 	stepColumns
 	observedColumns
 	selectionColumns
+}
+
+// promptColumns are the `prompt_*` columns: the prompt a model call used; both null on any other span.
+type promptColumns struct {
+	PromptName *string `json:"prompt_name"`
+	// PromptVersion is null when the application used its own fallback text, and always null without a name.
+	PromptVersion *int32 `json:"prompt_version"`
+}
+
+// promptColumnsOf are the prompt a model call names (`ctxflow.prompt.*`). A version without a name, or one that is not
+// a whole number from 1 that fits the column, is left out.
+func promptColumnsOf(a *Attributes, isModelCall bool) promptColumns {
+	if !isModelCall {
+		return promptColumns{}
+	}
+	out := promptColumns{PromptName: a.keyPtr(semconv.PromptName)}
+	if out.PromptName == nil {
+		return out
+	}
+	if version, ok, _ := positiveInt32Of(a, semconv.PromptVersion); ok {
+		out.PromptVersion = &version
+	}
+	return out
 }
 
 // toolColumns are the `tool_*` columns: all null (but the kind) unless the span is a tool call.
@@ -469,6 +493,7 @@ func unpack(c canonical, s structure) unpacked {
 		LlmTokensIn: tokensOf(a, semconv.LlmUsageInput), LlmTokensOut: tokensOf(a, semconv.LlmUsageOutput),
 		LlmTokensCacheRead: tokensOf(a, semconv.LlmUsageCacheRead), LlmTokensCacheWrite: tokensOf(a, semconv.LlmUsageCacheWrite),
 		LlmTokensReasoning: tokensOf(a, semconv.LlmUsageReasoning),
+		promptColumns:      promptColumnsOf(a, llmOperation != nil),
 		toolColumns:        toolColumnsOf(a, s, toolKind, callID, status, dialectOf),
 		appColumns:         app, stepColumns: step.columns, observedColumns: observedOf(a, step.record, step.isRecordWrite),
 	}
