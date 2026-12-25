@@ -43,7 +43,10 @@ type operation struct {
 			Schema any `json:"schema"`
 		} `json:"content"`
 	} `json:"requestBody"`
-	Guard string `json:"x-guard"`
+	Guard       string     `json:"x-guard"`
+	Destructive bool       `json:"x-destructive"`
+	TextFields  []string   `json:"x-cli-fields"`
+	TextLayout  api.Layout `json:"x-cli-layout"`
 }
 
 type parameter struct {
@@ -61,8 +64,11 @@ type endpoint struct {
 	method, path         string
 	summary, description string
 	needsToken           bool
-	fields               []field
-	body                 *body
+	// destructive is set for a command that asks before it runs, and text is how its answer is read by a person.
+	destructive bool
+	text        api.TextOutput
+	fields      []field
+	body        *body
 }
 
 // queries are the query parameters the endpoint takes.
@@ -165,7 +171,8 @@ func newEndpoint(method, path string, raw json.RawMessage, lookup func(string) (
 	e := endpoint{
 		group: groupName(op.Tags[0]), name: commandName(op.Tags[0], op.ID), tag: op.Tags[0],
 		method: method, path: path, summary: op.Summary, description: op.Description,
-		needsToken: op.Guard != "none",
+		needsToken: op.Guard != "none", destructive: op.Destructive,
+		text: api.TextOutput{Fields: op.TextFields, Layout: op.TextLayout},
 	}
 	for _, p := range op.Parameters {
 		if p.In != "path" && p.In != "query" {
@@ -206,6 +213,9 @@ func (e *endpoint) check() error {
 	}
 	if e.body != nil {
 		flags[flagData] = true
+	}
+	if e.destructive {
+		flags[flagYes] = true
 	}
 	path := e.path
 	for _, f := range e.fields {
