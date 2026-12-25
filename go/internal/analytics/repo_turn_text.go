@@ -125,7 +125,7 @@ func (s textScope) fallback(ctx context.Context, tx db.TenantTx, wanted []turnSp
 	return readTurnRows(wanted, func(spans []byte) ([]TextFallbackRowsRow, error) {
 		return New(db.Q(tx)).TextFallbackRows(ctx, TextFallbackRowsParams{
 			Wanted: spans, Floor: s.env.ReceivedFrom(), LiveFrom: s.liveFrom,
-			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: semconv.TextKeys(role), KeyPattern: semconv.IndexedMessageKeyPattern(role),
+			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: fallbackKeys(role), KeyPattern: semconv.IndexedMessageKeyPattern(role),
 			EventKeys: semconv.EventTextKeys(role), First: first, RowLimit: fallbackRows,
 		})
 	})

@@ -20,11 +20,47 @@ type message struct {
 	callLines []string
 	// unknown is true when a lenient read skipped something of it.
 	unknown bool
+	// marks are the places in text of the media marks, which are not words the writer wrote.
+	marks []int
+	// results is true when the message holds the result of a tool.
+	results bool
+	// blocks is true for content blocks that came with no message around them: one message, not a list of them.
+	blocks bool
+	// cut is true when the stored content of the message was not kept whole: what else it holds is not known.
+	cut bool
+	// lost is true in the place of a list of messages that was cut: what came last is not known.
+	lost bool
 }
 
 func (m message) isPerson() bool { return m.role == "user" || m.role == "human" }
 
-func (m message) fromPerson() bool { return m.isPerson() && len(m.text) > 0 }
+// decides is whether the message decides the question of its input: one of the person, unless it only carries tool
+// results. One with no role never does.
+func (m message) decides() bool { return m.isPerson() && !m.onlyResults() }
+
+// ofTool is whether the message calls a tool or holds what one gave.
+func (m message) ofTool() bool { return m.calls || m.role == "tool" || m.role == "function" }
+
+func (m message) onlyResults() bool {
+	return m.results && !m.unknown && !m.cut && len(m.text) == 0
+}
+
+// written is the texts of the message without its media marks.
+func (m message) written() []string {
+	var out []string
+	for i, text := range m.text {
+		if !slices.Contains(m.marks, i) {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// addMark adds the mark of a media part.
+func (m *message) addMark(kind string) {
+	m.marks = append(m.marks, len(m.text))
+	m.text = append(m.text, "["+kind+"]")
+}
 
 func (m message) fromModel() bool {
 	return m.role == "assistant" || m.role == "model" || m.role == "ai"
@@ -64,8 +100,8 @@ func isCut(o map[string]any) bool {
 	return cut
 }
 
-// startsCall is whether an object the value was cut in is seen to be a tool call, or to hold one: its type is that of a
-// tool part, it has the member of a call with no type, or its `tool_calls` list has begun.
+// startsCall is whether an object the value was cut in is seen to be a tool call or result, or to hold one: its type is
+// that of a tool part, it has the member of one with no type, or its `tool_calls` list has begun.
 func startsCall(o map[string]any) bool {
 	if !isCut(o) {
 		return false
@@ -73,7 +109,7 @@ func startsCall(o map[string]any) bool {
 	calls, _ := o["tool_calls"].([]any)
 	has := func(key string) bool { return o[key] != nil || o[cutKey] == key }
 	return len(calls) > 0 || o[cutKey] == "tool_calls" || slices.Contains(toolParts, partKind(o)) ||
-		has("toolUse") || slices.ContainsFunc(untypedCalls, has)
+		has("toolUse") || has("toolResult") || slices.ContainsFunc(untypedCalls, has)
 }
 
 // readMessage is the message an object is; role is that of one that names none. ok is false when it is no message.
@@ -186,11 +222,17 @@ var (
 		"image": "image", "image_url": "image", "input_image": "image", "audio": "audio", "input_audio": "audio",
 		"video": "video", "file": "file", "input_file": "file", "document": "file", "blob": "attachment", "uri": "attachment",
 	}
+	// resultParts are the tool parts that hold the result of a call.
+	resultParts = []string{"tool_call_response", "tool_result", "function_call_output", "server_tool_call_response", "web_search_tool_result", "tool-result", "tool-approval-response"}
+	// strandsMedia is the mark of each media block of Strands (a Bedrock ContentBlock).
+	strandsMedia     = map[string]string{"image": "image", "document": "file", "video": "video"}
 	textPartKeys     = []string{"type", "block_type", "text", "content", "annotations", "citations", "cache_control", "logprobs", "thought", "thoughtSignature", "thought_signature", "providerOptions", "providerMetadata"}
 	thinkingPartKeys = []string{"type", "block_type", "thinking", "content", "text", "summary", "signature", "id", "encrypted_content", "status", "reasoning", "providerOptions", "providerMetadata"}
 	// untypedCalls and untypedMedia are the members that say what a part without a type is.
 	untypedCalls = []string{"functionCall", "function_call", "functionResponse", "function_response", "executableCode", "codeExecutionResult"}
-	untypedMedia = []string{"inlineData", "inline_data", "fileData", "file_data"}
+	// untypedResults are those of untypedCalls that hold a result.
+	untypedResults = []string{"functionResponse", "function_response", "codeExecutionResult"}
+	untypedMedia   = []string{"inlineData", "inline_data", "fileData", "file_data"}
 )
 
 func partKind(part map[string]any) string {
@@ -202,7 +244,7 @@ func partKind(part map[string]any) string {
 }
 
 // addPart adds one part by its kind; false when a strict read does not know it. A part cut before its end says nothing:
-// what it is may be in what is missing, except that a tool call it is seen to start was requested.
+// what it is may be in what is missing, except for a tool call or result it is seen to start.
 func (m *message) addPart(part map[string]any, strict bool) bool {
 	if isCut(part) {
 		m.calls = m.calls || startsCall(part)
@@ -223,12 +265,13 @@ func (m *message) addPart(part map[string]any, strict bool) bool {
 		m.redacted = true
 	case slices.Contains(toolParts, kind):
 		m.calls = true
+		m.results = m.results || slices.Contains(resultParts, kind)
 	case mediaParts[kind] != "":
 		mark := mediaParts[kind]
 		if modality, ok := part["modality"].(string); ok {
 			mark = modality
 		}
-		m.text = append(m.text, "["+mark+"]")
+		m.addMark(mark)
 	default:
 		m.unknown = true
 		return !strict
@@ -245,8 +288,9 @@ func (m *message) addUntypedPart(part map[string]any, strict bool) bool {
 		return m.addTextPart(part, strict)
 	case slices.ContainsFunc(untypedCalls, has):
 		m.calls = true
+		m.results = m.results || slices.ContainsFunc(untypedResults, has)
 	case slices.ContainsFunc(untypedMedia, has):
-		m.text = append(m.text, "[file]")
+		m.addMark("file")
 	default:
 		m.unknown = true
 		return !strict
@@ -254,8 +298,8 @@ func (m *message) addUntypedPart(part map[string]any, strict bool) bool {
 	return true
 }
 
-// addReplyBlock adds a block that only a reply has: a tool call the value was cut in, or a Strands block of reasoning or
-// of a tool; false for any other part.
+// addReplyBlock adds a block that comes with no message around it: a tool call or result the value was cut in, or a
+// Strands block of reasoning, of a tool or of media; false for any other part.
 func (m *message) addReplyBlock(part map[string]any) bool {
 	if startsCall(part) {
 		m.calls = true
@@ -264,7 +308,7 @@ func (m *message) addReplyBlock(part map[string]any) bool {
 	return partKind(part) == "" && m.addStrandsBlock(part)
 }
 
-// addStrandsBlock adds a Strands block that holds reasoning or a tool call; false for any other part.
+// addStrandsBlock adds a Strands block that holds reasoning, a tool call or result, or media; false for any other part.
 func (m *message) addStrandsBlock(part map[string]any) bool {
 	if len(part) != 1 {
 		return false
@@ -275,10 +319,17 @@ func (m *message) addStrandsBlock(part map[string]any) bool {
 		m.redacted = true
 		return true
 	}
+	for member, mark := range strandsMedia {
+		if isObject(part[member]) {
+			m.addMark(mark)
+			return true
+		}
+	}
 	if part["toolUse"] == nil && part["toolResult"] == nil {
 		return false
 	}
 	m.calls = true
+	m.results = m.results || part["toolResult"] != nil
 	return true
 }
 

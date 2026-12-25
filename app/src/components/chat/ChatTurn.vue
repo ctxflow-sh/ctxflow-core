@@ -9,7 +9,7 @@ import OriginalLink from "@/components/chat/OriginalLink.vue";
 import CostAmount from "@/components/views/CostAmount.vue";
 import { Button } from "@/components/ui/button";
 import { useWholeText } from "@/composables/useWholeText";
-import { textReason, truncatedNote } from "@/lib/turn-text";
+import { questionReason, textReason, truncatedNote } from "@/lib/turn-text";
 import { formatAmount, spokenMinimum } from "@/lib/usd";
 import type {
   AnalyticsChatText,
@@ -101,6 +101,11 @@ const chip = (what: string): string[] => [
 const kept = (name: "question" | "answer" | "thinking"): string | null =>
   cut(name) ? null : truncatedNote(texts.value[name]);
 
+/** The line in the place of a question with no text; null when there is one. */
+const unasked = computed(() =>
+  questionReason(texts.value.question, props.storeText, props.retentionDays),
+);
+
 /** The button that selects an answer to annotate; in a sheet it also opens the panel. */
 const annotatable = computed(
   () =>
@@ -130,12 +135,8 @@ function clicked(event: MouseEvent): void {
       data-testid="chat-question"
     >
       <span class="sr-only">Person, turn {{ turn.seq }}: </span>
-      <template v-if="texts.question.text !== null">{{
-        texts.question.text
-      }}</template>
-      <span v-else class="text-muted-foreground italic">{{
-        reason(texts.question)
-      }}</span>
+      <template v-if="unasked === null">{{ texts.question.text }}</template>
+      <span v-else class="text-muted-foreground italic">{{ unasked }}</span>
       <p v-if="kept('question')" class="text-xs text-muted-foreground">
         {{ kept("question") }}
       </p>

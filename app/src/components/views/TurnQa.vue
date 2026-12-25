@@ -8,7 +8,7 @@
 import { computed, ref, useId, watch } from "vue";
 import { useResizeObserver } from "@vueuse/core";
 import { Skeleton } from "@/components/ui/skeleton";
-import { textReason, truncatedNote } from "@/lib/turn-text";
+import { questionReason, textReason, truncatedNote } from "@/lib/turn-text";
 import type {
   AnalyticsTextValue as TextValue,
   AnalyticsTurnText as TurnText,
@@ -43,16 +43,21 @@ const parts = computed((): Part[] => {
   if (t === null) {
     return [NONE("Question", "turn-question"), NONE("Answer", "turn-answer")];
   }
-  const make = (label: string, testid: string, value: TextValue): Part => ({
+  const make = (
+    label: string,
+    testid: string,
+    value: TextValue,
+    reasonOf: typeof textReason,
+  ): Part => ({
     label,
     testid,
     value,
-    reason: textReason(value, t.storeText, t.retentionDays),
+    reason: reasonOf(value, t.storeText, t.retentionDays),
     note: truncatedNote(value),
   });
   return [
-    make("Question", "turn-question", t.prompt),
-    make("Answer", "turn-answer", t.answer),
+    make("Question", "turn-question", t.prompt, questionReason),
+    make("Answer", "turn-answer", t.answer, textReason),
   ];
 });
 
@@ -111,9 +116,15 @@ watch(
       <span class="w-16 shrink-0 text-xs text-muted-foreground">{{
         p.label
       }}</span>
-      <p v-if="p.reason !== null" class="min-w-0 text-muted-foreground italic">
-        {{ p.reason }}
-      </p>
+      <div v-if="p.reason !== null" class="min-w-0 text-muted-foreground">
+        <p class="italic">{{ p.reason }}</p>
+        <span
+          v-if="p.note !== null"
+          class="text-xs tabular-nums"
+          data-testid="turn-qa-truncated"
+          >{{ p.note }}</span
+        >
+      </div>
       <div v-else class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
         <p
           :id="idOf(p.testid)"

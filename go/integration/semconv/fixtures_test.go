@@ -889,39 +889,55 @@ var notReadShapes = []struct{ name, stored string }{
 }
 
 // nowReadShapes are the values of groups B and C that the one turn-text reader reads (AC-3): the question is the text of
-// the last user message, the answer the text of the last assistant message.
-var nowReadShapes = []struct{ name, stored, question, answer string }{
-	{"group B LangChain human and ai roles", `[{"role":"human","content":"hi"},{"role":"ai","content":"yo"}]`, "hi", "yo"},
-	{"R-g human and model roles in one chat list", `[{"role":"human","content":"hi"},{"role":"model","content":"yo"}]`, "hi", "yo"},
-	{"group C request object with extra keys", `{"model":"m","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}],"tools":[]}`, "hi", "yo"},
+// the last user message, the answer the text of the last assistant message. A question input ends with that user message:
+// after a reply with no tool call the latest question would not be in the input.
+var nowReadShapes = []struct{ name, input, output, question, answer string }{
+	{
+		"group B LangChain human and ai roles",
+		`[{"role":"human","content":"older"},{"role":"ai","content":"reply"},{"role":"human","content":"hi"}]`,
+		`[{"role":"human","content":"hi"},{"role":"ai","content":"yo"}]`,
+		"hi", "yo",
+	},
+	{
+		"R-g human and model roles in one chat list",
+		`[{"role":"human","content":"older"},{"role":"model","content":"reply"},{"role":"human","content":"hi"}]`,
+		`[{"role":"human","content":"hi"},{"role":"model","content":"yo"}]`,
+		"hi", "yo",
+	},
+	{
+		"group C request object with extra keys",
+		`{"model":"m","messages":[{"role":"user","content":"older"},{"role":"assistant","content":"reply"},{"role":"user","content":"hi"}],"tools":[]}`,
+		`{"model":"m","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}],"tools":[]}`,
+		"hi", "yo",
+	},
 }
 
 // nowReadShapesShowPlainText shows each value of nowReadShapes as the question and as the answer of a turn.
 func (f *dialectSuite) nowReadShapesShowPlainText(t *testing.T) {
 	for _, tc := range nowReadShapes {
-		f.shapeAsQuestionAndAnswer(t, tc.name, tc.stored, tc.question, tc.answer)
+		f.shapeAsQuestionAndAnswer(t, tc.name, tc.input, tc.output, tc.question, tc.answer)
 	}
 }
 
-// shapeAsQuestionAndAnswer shows a stored value as the question and as the answer of a turn and checks the two texts.
-func (f *dialectSuite) shapeAsQuestionAndAnswer(t *testing.T, name, stored, wantQuestion, wantAnswer string) {
+// shapeAsQuestionAndAnswer shows input as the question of a turn and output as the answer of a turn and checks the two texts.
+func (f *dialectSuite) shapeAsQuestionAndAnswer(t *testing.T, name, input, output, wantQuestion, wantAnswer string) {
 	t.Run(name+" as question", func(t *testing.T) {
 		run, turns := f.editedRun(t, vercel6,
-			attrEdit{"ai.prompt", `{"prompt":"` + asked + `"}`, stored},
-			attrEdit{"ai.prompt.messages", `[{"role":"user","content":[{"type":"text","text":"` + asked + `"}]}]`, stored})
+			attrEdit{"ai.prompt", `{"prompt":"` + asked + `"}`, input},
+			attrEdit{"ai.prompt.messages", `[{"role":"user","content":[{"type":"text","text":"` + asked + `"}]}]`, input})
 		for _, u := range turns {
 			harness.Equal(t, "question of turn "+u.Ref, textOf(f.turnText(t, run, u).Prompt), wantQuestion)
 		}
 	})
 	t.Run(name+" as answer", func(t *testing.T) {
-		f.assertStoredAnswer(t, stored, wantAnswer)
+		f.assertStoredAnswer(t, output, wantAnswer)
 	})
 }
 
 // notReadShapesStayUnchanged shows each value of notReadShapes as the question and as the answer of a turn.
 func (f *dialectSuite) notReadShapesStayUnchanged(t *testing.T) {
 	for _, tc := range notReadShapes {
-		f.shapeAsQuestionAndAnswer(t, tc.name, tc.stored, tc.stored, tc.stored)
+		f.shapeAsQuestionAndAnswer(t, tc.name, tc.stored, tc.stored, tc.stored, tc.stored)
 	}
 }
 

@@ -240,8 +240,7 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 	if err != nil {
 		return err
 	}
-	thinkingKeys := append(slices.Clone(semconv.TextKeys(semconv.TextOutput)), reasoningKey)
-	thinking, err := s.thinkingRows(ctx, tx, all, thinkingKeys)
+	thinking, err := s.thinkingRows(ctx, tx, all, fallbackKeys(semconv.TextOutput))
 	if err != nil {
 		return err
 	}
@@ -306,7 +305,7 @@ func (s textScope) readRows(ctx context.Context, tx db.TenantTx, wants []turnWan
 		shown = append(shown, w.pairs()...)
 	}
 	keys, patterns, eventKeys := roleKeys(semconv.TextInput, semconv.TextOutput)
-	keys = append([]string{ingest.OmittedTextKey, ingest.StatusMessageKey}, keys...)
+	keys = append([]string{ingest.OmittedTextKey, ingest.StatusMessageKey, reasoningKey}, keys...)
 	stored, err := s.rowsBySpan(ctx, tx, traceIDs, spanIDs, keys, patterns, eventKeys)
 	if err != nil {
 		return nil, err

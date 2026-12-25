@@ -120,10 +120,41 @@ export function textReason(
   return null;
 }
 
-/** The note for a text cut at the per-attribute cap; null when the text is whole or missing. */
+/** A truncated question with no text is one that is not known. */
+function unknownQuestion(v: TextValue): boolean {
+  return v.state === "truncated" && v.text === "";
+}
+
+/** The line that stands for a question with no text to show; null when there is one. */
+export function questionReason(
+  v: TextValue | null | undefined,
+  storeText: boolean,
+  retentionDays: number,
+): string | null {
+  if (v && unknownQuestion(v)) {
+    return "The question is not known: the input was cut, or the person's last message is not in it.";
+  }
+  return textReason(v, storeText, retentionDays);
+}
+
+/** The note for a text cut at the per-attribute cap; null when nothing of the stored value was left out. */
 export function truncatedNote(v: TextValue): string | null {
   if (v.state !== "truncated") return null;
-  return `First ${formatBytes(v.keptBytes ?? utf8Bytes(v.text ?? ""))} of ${formatBytes(v.bytes ?? 0)} kept.`;
+  // With no text and no kept size, nothing of a stored value was cut.
+  if (v.keptBytes === undefined && !v.text) return null;
+  const kept = v.keptBytes ?? utf8Bytes(v.text ?? "");
+  const received = v.bytes ?? 0;
+  if (kept >= received) return null;
+  return `First ${formatBytes(kept)} of ${formatBytes(received)} kept.`;
+}
+
+/** How a question is named where only its text is shown. */
+export function questionName(v: TextValue): string {
+  if (v.text) return v.text;
+  if (v.text === null) return "a question with no stored text";
+  return unknownQuestion(v)
+    ? "a question that is not known"
+    : "a question with no text";
 }
 
 /** A string, a punctuation mark or a literal of JSON, as it is written. */

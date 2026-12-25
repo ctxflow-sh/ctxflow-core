@@ -46,6 +46,13 @@ var (
 	}
 )
 
+// The keys among those that hold all the messages of a run, the reply of this turn too, not only what was sent to the
+// model.
+var runTextKeys = []string{"pydantic_ai.all_messages"}
+
+// IsRunTextKey reports whether key holds all the messages of a run.
+func IsRunTextKey(key string) bool { return slices.Contains(runTextKeys, NormalizeKey(key)) }
+
 var normalizedKeys = sync.OnceValue(func() map[TextRole][]string {
 	out := map[TextRole][]string{}
 	for role, list := range map[TextRole][]string{TextInput: inputTextKeys, TextOutput: outputTextKeys} {
