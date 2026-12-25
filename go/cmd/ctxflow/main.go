@@ -132,8 +132,8 @@ func onSignalShutdown(ctx context.Context, logger *slog.Logger, stop func(), fin
 	})
 }
 
-// runClient runs a command of the API client (help and completion too). It needs no database, no configuration of the
-// server and no logger.
+// runClient runs a command of the API client (help, completion and version too). It needs no database, no configuration
+// of the server and no logger.
 func runClient(args []string) int {
 	return cli.Run(context.Background(), cli.Program{
 		Version: version, Usage: usage(), Reserved: commandNames(),

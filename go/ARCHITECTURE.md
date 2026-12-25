@@ -6,7 +6,7 @@ This file covers how the Go code is laid out and which rules the linters enforce
 
 ```
 cmd/ctxflow/                 the binary (subcommands `serve`, `openapi`, `migrate`, `sweep`, `span rebuild`, `oauth-client`, `setup`,
-                             `reset-password`, `bootstrap-roles`, `help`) and the API client
+                             `reset-password`, `bootstrap-roles`, `help`, `version`) and the API client
 internal/cli/                the API client: commands built at start from the embedded public OpenAPI document
 internal/<module>/           one package per domain module
     service.go               use case: business rules, unit of work
