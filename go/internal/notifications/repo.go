@@ -29,7 +29,7 @@ func eventOf(r ListEventsRow) Notification {
 			TenantID: ptrx.Or(r.TenantID), ProjectID: ptrx.Or(r.ProjectID), EnvironmentID: ptrx.Or(r.EnvironmentID),
 			UserID: ptrx.Or(r.UserID),
 		},
-		Title: r.Title, Body: r.Body, Link: r.Link, ActionLabel: r.ActionLabel, Occurrences: int(r.Occurrences),
+		Title: r.Title, Body: r.Body, Actions: actionsOf(r.ActionLabel, r.Link), Occurrences: int(r.Occurrences),
 		CreatedAt: r.CreatedAt, LastAt: r.LastAt, ExpiresAt: r.ExpiresAt, Read: r.IsRead, Archived: r.IsArchived,
 	}
 }
