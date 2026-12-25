@@ -177,10 +177,18 @@ func identifier(field string) bool {
 // cell is a value on one line, cut when it is long. An identifier is never cut: it is what the next command takes.
 func cell(column string, value any) string {
 	text := oneLine(scalar(value))
-	if identifier(column) || utf8.RuneCountInString(text) <= maxCell {
+	if identifier(column) {
 		return text
 	}
-	return string([]rune(text)[:maxCell-1]) + "…"
+	return cut(text, maxCell)
+}
+
+// cut is text with at most limit characters, the last one saying that there was more.
+func cut(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	return string([]rune(text)[:limit-1]) + "…"
 }
 
 func oneLine(text string) string {

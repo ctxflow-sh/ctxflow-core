@@ -22,9 +22,9 @@ type server struct {
 	// url is base followed by the base path of the API.
 	url string
 	// timeout is the longest a try may take, its answer included; zero is no limit.
-	timeout   time.Duration
-	token     string
-	userAgent string
+	timeout    time.Duration
+	credential credential
+	userAgent  string
 	// noRetry turns off the further tries, and notices is where each of them is announced.
 	noRetry bool
 	notices io.Writer
@@ -95,8 +95,8 @@ func (s server) try(ctx context.Context, c call) (response, *progress, error) {
 	if c.body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if s.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.token)
+	if s.credential.token != "" {
+		req.Header.Set("Authorization", "Bearer "+s.credential.token)
 	}
 	res, err := s.client.Do(req)
 	if err != nil {

@@ -49,8 +49,8 @@ Health answers 503 when the database ping does not finish in 5 s.
 The same binary calls the public API of a server: `ctxflow <group> <command> [flags]`, one command per operation of the public OpenAPI document. It needs no database and no server configuration.
 
 ```sh
-export CTXFLOW_TOKEN=<service key or personal token>
-export CTXFLOW_API_URL=http://localhost:3000   # default: https://app.ctxflow.sh
+./ctxflow login --with-token --api-url http://localhost:3000 < token.txt   # a service key or a personal token
+./ctxflow whoami
 ./ctxflow projects create --name "My app"
 ./ctxflow projects list
 ./ctxflow help                  # the groups and their commands
@@ -59,7 +59,20 @@ export CTXFLOW_API_URL=http://localhost:3000   # default: https://app.ctxflow.sh
 
 The commands are built at start from [internal/cli/openapi.public.json](internal/cli/openapi.public.json), which is embedded in the binary: `pnpm api:generate` writes it and `pnpm check:api` fails when it is stale or two operations would get one command. In the container run it as `ctxflow <group> <command>` (`docker compose exec core ctxflow help`).
 
-An empty `CTXFLOW_TOKEN` or `CTXFLOW_API_URL` counts as not set, so an empty `CTXFLOW_API_URL` means the default server. An empty `--token` or `--api-url` is an error.
+**Signing in.** `login --with-token` reads a service key or a personal token from the standard input, never from the command line, checks it against the server and stores it for that server; a token the server does not accept changes nothing. `logout` removes the stored credential of one server, and the token itself stays valid until it is revoked on the Credentials page. `whoami` says who the next command is, on which server and where the token comes from; `whoami --json` is `{"server", "source", "identity"}`, where `source` is `flag`, `environment`, `keyring` or `file` and `identity` is the answer of `GET /api/v1/whoami`, or `null` on a server that does not have it. On such a server both commands check the token with `GET /api/v1/projects`.
+
+**Which token and server.** A command takes the first of each:
+
+| Token                                    | Server                         |
+| ---------------------------------------- | ------------------------------ |
+| `--token`                                | `--api-url`                    |
+| `CTXFLOW_TOKEN`                          | `CTXFLOW_API_URL`              |
+| the one stored by `login` for the server | the server of the last `login` |
+|                                          | `https://app.ctxflow.sh`       |
+
+A stored token is sent only to the server it was stored for. With a token from `--token` or `CTXFLOW_TOKEN` and a server from `--api-url` or `CTXFLOW_API_URL`, the stored credentials are not read, so CI needs no home directory. An empty `CTXFLOW_TOKEN` or `CTXFLOW_API_URL` counts as not set. An empty `--token` or `--api-url` is an error.
+
+**Where it is stored.** `ctxflow/credentials.json` in the configuration directory of the user (`~/.config` on Linux, `~/Library/Application Support` on macOS, `%AppData%` on Windows) lists the servers, and the token goes to the system keyring (service `ctxflow`, one item per server). When the keyring is missing, refuses it or does not answer in 30 seconds, `login` warns and writes the token to that file, unencrypted and readable only by you (mode 0600; on Windows the permissions of your user folder protect it). `login --insecure-storage` chooses the file.
 
 **Output.** Data goes to stdout; errors and notices go to stderr, and stdout is empty on an error. Without `--json` an answer is text for people: a list is a table (at most 8 columns, long cells cut, identifiers whole; stderr names the fields left out) and an object is one line per field. With `--json` stdout is the JSON of the API, and the last line of stderr after an error is one JSON object: the error of the server, or `{"code":"CLIENT","message":"…"}`. Control characters and ANSI sequences of recorded data never reach the terminal.
 

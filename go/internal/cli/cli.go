@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/spf13/cobra"
 )
@@ -45,14 +43,19 @@ type Program struct {
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	Getenv         func(string) string
+
+	// secrets hides values from Stderr; Run sets it.
+	secrets *redacting
 }
 
 // Run runs args, the arguments of the program, as an API command (or help or completion) and returns the exit status
 // (see exitHelp).
 func Run(ctx context.Context, p Program, args []string) int {
 	// Every message of the error output is cleaned before the tokens are looked for in it.
-	p.Stderr = cleaning{redact(p.Stderr, args, p.Getenv(accessVar))}
-	basePath, endpoints, err := load(publicDocument, append([]string{cmdHelp, cmdCompletion}, p.Reserved...))
+	p.secrets = redact(p.Stderr, args, p.Getenv(accessVar))
+	p.Stderr = cleaning{p.secrets}
+	own := []string{cmdHelp, cmdCompletion, cmdLogin, cmdLogout, cmdWhoami}
+	basePath, endpoints, err := load(publicDocument, append(own, p.Reserved...))
 	if err != nil {
 		err = &failure{status: exitFailed, message: "the API commands cannot be built: " + err.Error()}
 		return p.report(err, nil, wantsJSON(args))
@@ -110,7 +113,8 @@ func wantsJSON(args []string) bool {
 	return on
 }
 
-// root builds the command tree: a command per group, one per endpoint under it, help and completion.
+// root builds the command tree: a command per group, one per endpoint under it, those of the account, help and
+// completion.
 func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 	root := &cobra.Command{
 		Use: "ctxflow", SilenceErrors: true, SilenceUsage: true,
@@ -122,8 +126,9 @@ func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 	root.SetOut(p.Stdout)
 	root.SetErr(p.Stderr)
 	flags := root.PersistentFlags()
-	flags.String(flagToken, "", "access token (default: $"+accessVar+")")
-	flags.String(flagAPIURL, "", "URL of the server (default: $"+apiURLVar+", then "+defaultAPIURL+")")
+	flags.String(flagToken, "", "access token (default: $"+accessVar+", then the stored one)")
+	flags.String(flagAPIURL, "",
+		"URL of the server (default: $"+apiURLVar+", then the server of the last login, then "+defaultAPIURL+")")
 	flags.Duration(flagTimeout, defaultTimeout,
 		"longest time each try of a request may take, such as 30s or 5m; 0 is no limit; a try that runs out of it is not repeated")
 	flags.Bool(flagJSON, false, "print the answer as JSON")
@@ -140,6 +145,7 @@ func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 		}
 		group.AddCommand(p.command(basePath, e))
 	}
+	root.AddCommand(p.accountCommands(basePath)...)
 	root.AddCommand(completionCommand(root))
 	root.SetHelpCommand(helpCommand(root))
 	// Added now and not when cobra runs, so that it is already a command when a mistyped one is looked for.
@@ -231,10 +237,6 @@ func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (s
 	if err := refuseEmpty(cmd, flagToken, flagAPIURL); err != nil {
 		return server{}, err
 	}
-	apiURL, err := cmd.Flags().GetString(flagAPIURL)
-	if err != nil {
-		return server{}, err
-	}
 	timeout, err := cmd.Flags().GetDuration(flagTimeout)
 	if err != nil {
 		return server{}, err
@@ -246,35 +248,28 @@ func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (s
 	if err != nil {
 		return server{}, err
 	}
-	named := cmp.Or(apiURL, p.Getenv(apiURLVar))
-	base, err := parseBaseURL(cmp.Or(named, defaultAPIURL))
+	base, isDefault, err := p.address(cmd)
 	if err != nil {
 		return server{}, err
 	}
 	to := server{
-		base: base, isDefault: named == "", url: base + basePath, timeout: timeout, userAgent: "ctxflow-cli/" + p.Version,
+		base: base, isDefault: isDefault, url: base + basePath, timeout: timeout, userAgent: "ctxflow-cli/" + p.Version,
 		noRetry: noRetry, notices: p.Stderr, client: newClient(),
 	}
 	if !needsToken {
 		return to, nil
 	}
-	token, err := cmd.Flags().GetString(flagToken)
-	if err != nil {
+	if to.credential, err = p.credential(cmd, base); err != nil {
 		return server{}, err
-	}
-	to.token = strings.TrimSpace(cmp.Or(token, p.Getenv(accessVar)))
-	if to.token == "" {
-		return server{}, &failure{status: exitCredential, message: "this command needs a token: pass --" + flagToken + " or set " + accessVar}
-	}
-	if strings.ContainsFunc(to.token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return server{}, errors.New("the token has white space or a control character inside")
 	}
 	return to, nil
 }
 
 // redacting hides secrets from what is written to the error output.
 type redacting struct {
-	out     io.Writer
+	out io.Writer
+	// pairs are the values to hide, each followed by what is written instead, and secrets replaces them.
+	pairs   []string
 	secrets *strings.Replacer
 }
 
@@ -283,25 +278,28 @@ var tokenShape = regexp.MustCompile(`ctx[sp]?_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+(\
 
 // redact hides, in what is written to out, anything shaped like a token and the values given as a token: a message
 // must not print one, whether it comes from the flag parser or from a server.
-func redact(out io.Writer, args []string, fromEnv string) io.Writer {
-	values := []string{fromEnv}
+func redact(out io.Writer, args []string, fromEnv string) *redacting {
+	r := &redacting{out: out, secrets: strings.NewReplacer()}
+	r.hide(fromEnv)
 	for i, a := range args {
 		if value, ok := strings.CutPrefix(a, "--"+flagToken+"="); ok {
-			values = append(values, value)
+			r.hide(value)
 		} else if a == "--"+flagToken && i+1 < len(args) {
-			values = append(values, args[i+1])
+			r.hide(args[i+1])
 		}
 	}
-	var pairs []string
-	for _, v := range values {
-		if v = strings.TrimSpace(v); len(v) >= 8 {
-			pairs = append(pairs, v, "[token]")
-		}
-	}
-	return redacting{out: out, secrets: strings.NewReplacer(pairs...)}
+	return r
 }
 
-func (r redacting) Write(p []byte) (int, error) {
+// hide adds a value to hide from what is written from now on. One too short to be a secret is left.
+func (r *redacting) hide(value string) {
+	if value = strings.TrimSpace(value); len(value) >= 8 {
+		r.pairs = append(r.pairs, value, "[token]")
+		r.secrets = strings.NewReplacer(r.pairs...)
+	}
+}
+
+func (r *redacting) Write(p []byte) (int, error) {
 	text := tokenShape.ReplaceAllString(r.secrets.Replace(string(p)), "[token]")
 	if _, err := io.WriteString(r.out, text); err != nil {
 		return 0, err

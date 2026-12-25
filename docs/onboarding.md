@@ -121,6 +121,15 @@ The secret is shown once. Revoke a credential on the same page. These keys are n
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/projects"
 ```
 
+The `ctxflow` binary also calls the API from a terminal. Sign in once, with the key in a file, and later commands need no `--token`:
+
+```sh
+ctxflow login --with-token --api-url <core> < token.txt
+ctxflow projects list
+```
+
+The other commands, where the key is stored and what takes precedence over it are in [API client](../go/README.md#api-client).
+
 A Bearer request that has no session cookie is not subject to the origin check of mutating requests. The web app uses its session cookie on the same endpoints. In the browser console you can call `fetch("/api/v1/...")` with it. With `curl`, copy the HttpOnly cookie from the developer tools (Application, Cookies, `<core>`): `ctxflow.session_token` over `http`, `__Secure-ctxflow.session_token` over `https`, sent as `-H "Cookie: <cookie name>=<cookie value>"`.
 
 The examples below use `-H "Authorization: Bearer <key>"`.
