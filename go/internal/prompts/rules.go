@@ -2,12 +2,15 @@ package prompts
 
 import (
 	"crypto/rand"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 )
 
 // totalWeight is what the weights of the variants of a publication add up to.
@@ -15,6 +18,9 @@ const totalWeight = 100
 
 // variable is `{{name}}`, with optional spaces or tabs inside the braces. Any other brace text is plain text.
 var variable = regexp.MustCompile(`\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*\}\}`)
+
+// promptName is the format of the name of a prompt, the same as the pattern of the create body.
+var promptName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 
 // variables is the distinct names of the variables of a text, in order of first use.
 func variables(text string) []string {
@@ -25,6 +31,18 @@ func variables(text string) []string {
 		}
 	}
 	return out
+}
+
+// matchesTag reports whether an If-None-Match header names tag: `*`, or a list with it. The comparison is the weak one
+// HTTP asks for here, so the `W/` form that a proxy may make of the tag matches too.
+func matchesTag(header []string, tag string) bool {
+	for candidate := range strings.SplitSeq(strings.Join(header, ","), ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "*" || strings.TrimPrefix(candidate, "W/") == tag {
+			return true
+		}
+	}
+	return false
 }
 
 // Variant is one version a publication serves and its share of the calls.
@@ -83,4 +101,48 @@ func seedFor(live *Rollout, next []Variant) string {
 		return live.Seed
 	}
 	return rand.Text()
+}
+
+// endOfTime is later than every publication: where the first page of them starts.
+var endOfTime = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// versionPosition is where a page of the versions of a prompt ends.
+type versionPosition struct {
+	Prompt  string `json:"p"`
+	Version int32  `json:"n"`
+}
+
+func versionCursor(v PromptVersion) string {
+	return pagecursor.Encode(versionPosition{Prompt: v.PromptID, Version: v.Version})
+}
+
+// versionsBefore is the number the versions of a page are below: every version without a cursor.
+func versionsBefore(promptID, cursor string) (int32, error) {
+	if cursor == "" {
+		return math.MaxInt32, nil
+	}
+	at, err := pagecursor.Decode(cursor, func(p versionPosition) bool { return p.Prompt == promptID && p.Version > 0 })
+	return at.Version, err
+}
+
+// rolloutPosition is where a page of the publications of a prompt in an environment ends.
+type rolloutPosition struct {
+	Prompt      string    `json:"p"`
+	Environment string    `json:"e"`
+	At          time.Time `json:"a"`
+}
+
+func rolloutCursor(where Publication, last Rollout) string {
+	return pagecursor.Encode(rolloutPosition{Prompt: where.PromptID, Environment: where.EnvironmentID, At: last.CreatedAt})
+}
+
+// rolloutsBefore is the time the publications of a page were made before.
+func rolloutsBefore(where Publication, cursor string) (time.Time, error) {
+	if cursor == "" {
+		return endOfTime, nil
+	}
+	at, err := pagecursor.Decode(cursor, func(p rolloutPosition) bool {
+		return p.Prompt == where.PromptID && p.Environment == where.EnvironmentID && !p.At.IsZero()
+	})
+	return at.At, err
 }

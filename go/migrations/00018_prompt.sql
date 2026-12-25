@@ -3,7 +3,8 @@
 -- Prompt management: the prompts of a project (prompt), their texts (prompt_version), the publications of a prompt in an
 -- environment (prompt_rollout) and the versions each publication serves, with their weights (prompt_rollout_variant).
 --
--- Versions and publications are never changed. The newest publication of a prompt in an environment is the live one.
+-- Versions and publications are never changed: the app role may not update them. The newest publication of a prompt in
+-- an environment is the live one.
 --
 -- ctxflow_purge_step keeps its previous text, with one more table in its list: prompt_rollout (its variants go with it).
 -- Prompts and their versions have no environment; they go with the row of their project, by its foreign key.
@@ -113,6 +114,8 @@ ALTER TABLE ONLY public.prompt_rollout_variant FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.prompt_rollout_variant ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_project_isolation ON public.prompt_rollout_variant USING (((tenant_id = NULLIF(current_setting('app.tenant_id'::text, true), ''::text)) AND (project_id = NULLIF(current_setting('app.project_id'::text, true), ''::text)))) WITH CHECK (((tenant_id = NULLIF(current_setting('app.tenant_id'::text, true), ''::text)) AND (project_id = NULLIF(current_setting('app.project_id'::text, true), ''::text))));
 GRANT SELECT, DELETE ON TABLE public.prompt_rollout_variant TO ctxflow_purger;
+
+REVOKE UPDATE ON TABLE public.prompt_version, public.prompt_rollout, public.prompt_rollout_variant FROM ctxflow_app;
 
 GRANT CREATE ON SCHEMA public TO ctxflow_purger;
 SET LOCAL ROLE ctxflow_purger;

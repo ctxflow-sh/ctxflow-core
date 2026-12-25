@@ -39,9 +39,11 @@ FROM prompt_version v WHERE v.tenant_id = @tenant_id AND v.project_id = @project
 RETURNING *;
 
 -- name: ListVersions :many
+-- The versions of a prompt below a number, newest first.
 SELECT * FROM prompt_version
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND prompt_id = @prompt_id
-ORDER BY version DESC;
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND prompt_id = @prompt_id AND version < @before_version
+ORDER BY version DESC
+LIMIT @row_limit::int;
 
 -- name: VersionIDs :many
 SELECT id, version FROM prompt_version
@@ -61,11 +63,12 @@ WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id
 ORDER BY p.prompt_id, e.created_at, e.id;
 
 -- name: ListRollouts :many
--- The publications of a prompt in an environment, newest first.
+-- The publications of a prompt in an environment made before a time, newest first.
 SELECT * FROM prompt_rollout
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND prompt_id = @prompt_id AND environment_id = @environment_id
+  AND created_at < @before_at
 ORDER BY created_at DESC
-LIMIT sqlc.narg('newest')::int;
+LIMIT @row_limit::int;
 
 -- name: ListVariants :many
 -- The versions of some publications, each publication by ascending version.
@@ -74,6 +77,21 @@ FROM prompt_rollout_variant rv
 JOIN prompt_version v ON v.tenant_id = rv.tenant_id AND v.project_id = rv.project_id AND v.id = rv.version_id
 WHERE rv.tenant_id = @tenant_id AND rv.project_id = @project_id AND rv.rollout_id = ANY(@rollout_ids::text[])
 ORDER BY rv.rollout_id, v.version;
+
+-- name: LiveTexts :many
+-- What one environment serves for the prompt with a name, by ascending version. No row when the project has no such
+-- prompt or the environment has nothing published. An archived prompt is served too.
+SELECT r.seed, v.version, rv.weight, v.text
+FROM prompt p
+CROSS JOIN LATERAL (
+  SELECT x.id, x.seed FROM prompt_rollout x
+  WHERE x.tenant_id = p.tenant_id AND x.project_id = p.project_id AND x.prompt_id = p.id AND x.environment_id = @environment_id
+  ORDER BY x.created_at DESC LIMIT 1
+) r
+JOIN prompt_rollout_variant rv ON rv.tenant_id = p.tenant_id AND rv.project_id = p.project_id AND rv.rollout_id = r.id
+JOIN prompt_version v ON v.tenant_id = rv.tenant_id AND v.project_id = rv.project_id AND v.id = rv.version_id
+WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.name = @name
+ORDER BY v.version;
 
 -- name: InsertRollout :one
 -- The time of a publication is later than every earlier one of the prompt in the environment, whatever the clock says.

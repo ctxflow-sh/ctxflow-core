@@ -2,6 +2,8 @@ package ingest
 
 import (
 	"net/http"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 type scoresBody struct {
@@ -24,7 +26,7 @@ func (h *Handler) acceptScores(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if format, known := wireFormat(r); !known || format != FormatJSON {
-		fail(w, FormatJSON, http.StatusUnsupportedMediaType, rpcInvalidArgument, "Content-Type must be application/json")
+		fail(w, FormatJSON, http.StatusUnsupportedMediaType, wire.RPCInvalidArgument, "Content-Type must be application/json")
 		return nil
 	}
 	gzipped, ok := contentEncoding(w, r, FormatJSON)
@@ -52,7 +54,7 @@ func (h *Handler) acceptScores(w http.ResponseWriter, r *http.Request) error {
 func (h *Handler) readScores(w http.ResponseWriter, r *http.Request, gzipped bool) (request scoreRequest, done bool, err error) {
 	body, err := h.readBody(w, r, gzipped)
 	if err == nil && body == nil {
-		fail(w, FormatJSON, http.StatusRequestEntityTooLarge, rpcInvalidArgument, "request body too large")
+		fail(w, FormatJSON, http.StatusRequestEntityTooLarge, wire.RPCInvalidArgument, "request body too large")
 		return request, true, nil
 	}
 	if err == nil {

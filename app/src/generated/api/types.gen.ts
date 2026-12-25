@@ -3881,6 +3881,11 @@ export type PromptsRolloutBody = {
     variants: Array<PromptsVariantBody>;
 };
 
+export type PromptsRolloutPageBody = {
+    items: Array<PromptsRolloutBody>;
+    nextCursor: string | null;
+};
+
 export type PromptsVariantBody = {
     version: number;
     weight: number;
@@ -3894,6 +3899,11 @@ export type PromptsVersionBody = {
     text: string;
     variables: Array<string>;
     version: number;
+};
+
+export type PromptsVersionPageBody = {
+    items: Array<PromptsVersionBody>;
+    nextCursor: string | null;
 };
 
 export type PurgeDeleteImpactBody = {
@@ -8881,7 +8891,10 @@ export type ListPromptRolloutsData = {
         environmentId: string;
         promptId: string;
     };
-    query?: never;
+    query?: {
+        cursor?: string;
+        limit?: number;
+    };
     url: '/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts';
 };
 
@@ -8898,7 +8911,7 @@ export type ListPromptRolloutsErrors = {
 export type ListPromptRolloutsError = ListPromptRolloutsErrors[keyof ListPromptRolloutsErrors];
 
 export type ListPromptRolloutsResponses = {
-    200: Array<PromptsRolloutBody>;
+    200: PromptsRolloutPageBody;
 };
 
 export type ListPromptRolloutsResponse = ListPromptRolloutsResponses[keyof ListPromptRolloutsResponses];
@@ -9762,7 +9775,10 @@ export type ListPromptVersionsData = {
         projectId: string;
         promptId: string;
     };
-    query?: never;
+    query?: {
+        cursor?: string;
+        limit?: number;
+    };
     url: '/projects/{projectId}/prompts/{promptId}/versions';
 };
 
@@ -9779,7 +9795,7 @@ export type ListPromptVersionsErrors = {
 export type ListPromptVersionsError = ListPromptVersionsErrors[keyof ListPromptVersionsErrors];
 
 export type ListPromptVersionsResponses = {
-    200: Array<PromptsVersionBody>;
+    200: PromptsVersionPageBody;
 };
 
 export type ListPromptVersionsResponse = ListPromptVersionsResponses[keyof ListPromptVersionsResponses];
