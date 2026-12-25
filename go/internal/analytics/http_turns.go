@@ -23,8 +23,8 @@ type conversationsInput struct {
 	Document string `query:"document" minLength:"1" maxLength:"4096" doc:"The source_id of a document: conversations that retrieved a chunk of it."`
 	Kind     string `query:"kind" enum:"no_retrieval,tool_failed,retrieval_failed,stale_context"`
 	// PromptVersion is 0 when absent.
-	PromptName    string `query:"promptName" minLength:"1" maxLength:"256" doc:"Conversations with a model call of the window that used the prompt of this name."`
-	PromptVersion int32  `query:"promptVersion" minimum:"1" maximum:"2147483647" doc:"With promptName: the model call used this version of the prompt."`
+	PromptName    string `query:"promptName" minLength:"1" maxLength:"256" doc:"Conversations with a model call that started in the range and used the prompt of this name; with dateMode started the conversation must also start in the range. A call that used a fallback text matches by name."`
+	PromptVersion int32  `query:"promptVersion" minimum:"1" maximum:"2147483647" doc:"With promptName: the model call that started in the range used this version of the prompt. A call that used a fallback text has no version and matches only by name."`
 	scoring.Params
 	PageQuery
 }

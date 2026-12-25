@@ -48,7 +48,7 @@ WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_
 
 -- name: ConversationCandidates :many
 -- The candidate conversations of the filters, newest first start first: the spans of each key group by key (index
--- span_conversation_idx), the agent, user, document and prompt filters narrow to the traces that hold a match (candidates: the
+-- span_conversation_idx), the agent, user and document filters narrow to the traces that hold a match (candidates: the
 -- turns refine them), and the dates are conditions on the aggregate. started bounds the first start; active asks that
 -- the conversation overlaps the range. The keyset is the order.
 SELECT c.conversation_key::text AS conversation_key, c.first_seen AS first_seen, c.last_seen AS last_seen
@@ -74,13 +74,6 @@ FROM (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
           AND c.received_at >= @floor AND d.kind = 'chunk' AND NOT d.dropped AND d.declared ->> 'ctxflow.source_id' = @document::text))
-      AND (NOT @has_prompt::bool OR s.trace_id IN (
-        SELECT m.trace_id FROM span m
-        WHERE m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id
-          AND m.received_at >= @floor AND m.llm_operation IS NOT NULL
-          AND m.started_at >= @from_at::timestamptz AND m.started_at < @to_at::timestamptz
-          AND m.prompt_name = @prompt_name::text
-          AND (sqlc.narg('prompt_version')::integer IS NULL OR m.prompt_version = sqlc.narg('prompt_version')::integer)))
     GROUP BY s.conversation_key) k
   GROUP BY k.conversation_key
   HAVING CASE WHEN @active::bool THEN max(k.last_seen) >= @from_at::timestamptz ELSE min(k.first_seen) >= @from_at::timestamptz END
@@ -89,6 +82,23 @@ FROM (
 WHERE (NOT @has_after::bool OR (c.first_seen, c.conversation_key) < (@after_first::timestamptz, @after_key::text))
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
 LIMIT @max_rows::int;
+
+-- name: PromptConversationKeys :many
+-- The conversations with a model call of the window that used the prompt, narrowed in this order: the calls of the window
+-- (index span_activity_started_idx), their traces, and the conversation keys of the spans of those traces (the call may
+-- carry no key; index span_identity_idx). With keys given, only those of them.
+SELECT DISTINCT s.conversation_key::text AS conversation_key
+FROM span s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.trace_id = ANY(ARRAY(
+    SELECT DISTINCT m.trace_id FROM span m
+    WHERE m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id
+      AND m.received_at >= @floor AND m.llm_operation IS NOT NULL
+      AND m.started_at >= @from_at::timestamptz AND m.started_at < @to_at::timestamptz
+      AND m.prompt_name = @prompt_name::text
+      AND (sqlc.narg('prompt_version')::integer IS NULL OR m.prompt_version = sqlc.narg('prompt_version')::integer)))
+  AND s.conversation_key IS NOT NULL AND s.received_at >= @floor
+  AND (sqlc.narg('keys')::text[] IS NULL OR s.conversation_key = ANY(sqlc.narg('keys')::text[]));
 
 -- name: TraceConversationKeys :many
 -- The conversation keys of the spans of the traces given (span_identity_idx).

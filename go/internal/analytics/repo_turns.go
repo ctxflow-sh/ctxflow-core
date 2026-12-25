@@ -185,7 +185,6 @@ type candidateFilters struct {
 	Agent    string
 	User     string
 	Document string
-	Prompt   promptFilter
 	// Keys, when not nil, keeps only these conversations.
 	Keys []string
 }
@@ -204,7 +203,6 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 		Active: f.Active, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		HasFloor: env.Floor != nil, Floor: env.ReceivedFrom(),
 		HasAgent: f.Agent != "", Agent: f.Agent, HasUser: f.User != "", EndUser: f.User, HasDocument: f.Document != "", Document: f.Document,
-		HasPrompt: f.Prompt.Name != "", PromptName: f.Prompt.Name, PromptVersion: f.Prompt.Version,
 		FromAt: f.From, ToAt: f.To, MaxRows: wire.Int32(limit),
 		Keys: f.Keys,
 	}
@@ -220,6 +218,19 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 		out[i] = candidate{Key: r.ConversationKey, FirstSeen: timeOfValue(r.FirstSeen), LastSeen: timeOfValue(r.LastSeen)}
 	}
 	return out, nil
+}
+
+// loadPromptKeys is the conversations with a model call of [from, to) that used the prompt, among `among` when it is not
+// nil. The result is never nil.
+func loadPromptKeys(ctx context.Context, tx db.TenantTx, env db.Environment, f promptFilter, from, to time.Time, among []string) ([]string, error) {
+	keys, err := New(db.Q(tx)).PromptConversationKeys(ctx, PromptConversationKeysParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Floor: env.ReceivedFrom(),
+		FromAt: from, ToAt: to, PromptName: f.Name, PromptVersion: f.Version, Keys: among,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("conversations of a prompt: %w", err)
+	}
+	return append([]string{}, keys...), nil
 }
 
 // loadKeysOfTraces is the conversation keys of the spans of the traces.

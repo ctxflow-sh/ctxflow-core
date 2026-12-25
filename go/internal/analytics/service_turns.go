@@ -337,13 +337,19 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if err != nil {
 		return ConversationPage{}, err
 	}
+	// The prompt narrows to whole conversations, so their dates come from all their spans.
+	if q.Prompt.Name != "" && !scores.empty() {
+		if scores.keys, err = loadPromptKeys(ctx, tx, env, q.Prompt, q.From, q.To, scores.keys); err != nil {
+			return ConversationPage{}, err
+		}
+	}
 	// A kind the environment cannot compute lists nothing: its rows would be false.
 	if scores.empty() || (q.Kind != "" && !kinds.Available[q.Kind]) {
 		return ConversationPage{Items: []ConversationSummary{}, OmissionKindsUnavailable: kinds.Unavailable}, nil
 	}
 	scan := &conversationScan{
 		tx: tx, env: env, q: q, kinds: kinds, book: book, firstText: map[string]string{}, items: []ConversationSummary{}, scored: scored,
-		filters: candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document, Prompt: q.Prompt, Keys: scores.keys},
+		filters: candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document, Keys: scores.keys},
 	}
 	if q.Cursor != "" {
 		p, err := decodePosition(q.Cursor)

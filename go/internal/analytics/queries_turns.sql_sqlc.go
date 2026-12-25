@@ -323,21 +323,14 @@ FROM (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
           AND c.received_at >= $7 AND d.kind = 'chunk' AND NOT d.dropped AND d.declared ->> 'ctxflow.source_id' = $13::text))
-      AND (NOT $14::bool OR s.trace_id IN (
-        SELECT m.trace_id FROM span m
-        WHERE m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
-          AND m.received_at >= $7 AND m.llm_operation IS NOT NULL
-          AND m.started_at >= $15::timestamptz AND m.started_at < $16::timestamptz
-          AND m.prompt_name = $17::text
-          AND ($18::integer IS NULL OR m.prompt_version = $18::integer)))
     GROUP BY s.conversation_key) k
   GROUP BY k.conversation_key
-  HAVING CASE WHEN $1::bool THEN max(k.last_seen) >= $15::timestamptz ELSE min(k.first_seen) >= $15::timestamptz END
-     AND min(k.first_seen) < $16::timestamptz
+  HAVING CASE WHEN $1::bool THEN max(k.last_seen) >= $14::timestamptz ELSE min(k.first_seen) >= $14::timestamptz END
+     AND min(k.first_seen) < $15::timestamptz
 ) c
-WHERE (NOT $19::bool OR (c.first_seen, c.conversation_key) < ($20::timestamptz, $21::text))
+WHERE (NOT $16::bool OR (c.first_seen, c.conversation_key) < ($17::timestamptz, $18::text))
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
-LIMIT $22::int
+LIMIT $19::int
 `
 
 type ConversationCandidatesParams struct {
@@ -354,11 +347,8 @@ type ConversationCandidatesParams struct {
 	EndUser       string
 	HasDocument   bool
 	Document      string
-	HasPrompt     bool
 	FromAt        time.Time
 	ToAt          time.Time
-	PromptName    string
-	PromptVersion *int32
 	HasAfter      bool
 	AfterFirst    time.Time
 	AfterKey      string
@@ -372,7 +362,7 @@ type ConversationCandidatesRow struct {
 }
 
 // The candidate conversations of the filters, newest first start first: the spans of each key group by key (index
-// span_conversation_idx), the agent, user, document and prompt filters narrow to the traces that hold a match (candidates: the
+// span_conversation_idx), the agent, user and document filters narrow to the traces that hold a match (candidates: the
 // turns refine them), and the dates are conditions on the aggregate. started bounds the first start; active asks that
 // the conversation overlaps the range. The keyset is the order.
 func (q *Queries) ConversationCandidates(ctx context.Context, arg ConversationCandidatesParams) ([]ConversationCandidatesRow, error) {
@@ -390,11 +380,8 @@ func (q *Queries) ConversationCandidates(ctx context.Context, arg ConversationCa
 		arg.EndUser,
 		arg.HasDocument,
 		arg.Document,
-		arg.HasPrompt,
 		arg.FromAt,
 		arg.ToAt,
-		arg.PromptName,
-		arg.PromptVersion,
 		arg.HasAfter,
 		arg.AfterFirst,
 		arg.AfterKey,
@@ -1393,6 +1380,66 @@ func (q *Queries) ProjectTextSettings(ctx context.Context, arg ProjectTextSettin
 	var i ProjectTextSettingsRow
 	err := row.Scan(&i.StoreText, &i.RetentionDays, &i.LiveFrom)
 	return i, err
+}
+
+const promptConversationKeys = `-- name: PromptConversationKeys :many
+SELECT DISTINCT s.conversation_key::text AS conversation_key
+FROM span s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.trace_id = ANY(ARRAY(
+    SELECT DISTINCT m.trace_id FROM span m
+    WHERE m.tenant_id = $1 AND m.project_id = $2 AND m.environment_id = $3
+      AND m.received_at >= $4 AND m.llm_operation IS NOT NULL
+      AND m.started_at >= $5::timestamptz AND m.started_at < $6::timestamptz
+      AND m.prompt_name = $7::text
+      AND ($8::integer IS NULL OR m.prompt_version = $8::integer)))
+  AND s.conversation_key IS NOT NULL AND s.received_at >= $4
+  AND ($9::text[] IS NULL OR s.conversation_key = ANY($9::text[]))
+`
+
+type PromptConversationKeysParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Floor         time.Time
+	FromAt        time.Time
+	ToAt          time.Time
+	PromptName    string
+	PromptVersion *int32
+	Keys          []string
+}
+
+// The conversations with a model call of the window that used the prompt, narrowed in this order: the calls of the window
+// (index span_activity_started_idx), their traces, and the conversation keys of the spans of those traces (the call may
+// carry no key; index span_identity_idx). With keys given, only those of them.
+func (q *Queries) PromptConversationKeys(ctx context.Context, arg PromptConversationKeysParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, promptConversationKeys,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Floor,
+		arg.FromAt,
+		arg.ToAt,
+		arg.PromptName,
+		arg.PromptVersion,
+		arg.Keys,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var conversation_key string
+		if err := rows.Scan(&conversation_key); err != nil {
+			return nil, err
+		}
+		items = append(items, conversation_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const questionRows = `-- name: QuestionRows :many

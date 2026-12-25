@@ -15147,24 +15147,24 @@
             }
           },
           {
-            "description": "Conversations with a model call of the window that used the prompt of this name.",
+            "description": "Conversations with a model call that started in the range and used the prompt of this name; with dateMode started the conversation must also start in the range. A call that used a fallback text matches by name.",
             "explode": false,
             "in": "query",
             "name": "promptName",
             "schema": {
-              "description": "Conversations with a model call of the window that used the prompt of this name.",
+              "description": "Conversations with a model call that started in the range and used the prompt of this name; with dateMode started the conversation must also start in the range. A call that used a fallback text matches by name.",
               "maxLength": 256,
               "minLength": 1,
               "type": "string"
             }
           },
           {
-            "description": "With promptName: the model call used this version of the prompt.",
+            "description": "With promptName: the model call that started in the range used this version of the prompt. A call that used a fallback text has no version and matches only by name.",
             "explode": false,
             "in": "query",
             "name": "promptVersion",
             "schema": {
-              "description": "With promptName: the model call used this version of the prompt.",
+              "description": "With promptName: the model call that started in the range used this version of the prompt. A call that used a fallback text has no version and matches only by name.",
               "maximum": 2147483647,
               "minimum": 1,
               "type": "integer"
