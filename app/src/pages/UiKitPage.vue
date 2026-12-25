@@ -7,7 +7,6 @@ import { toast } from "vue-sonner";
 import { useColorMode } from "@/composables/useColorMode";
 import SuccessNotice from "@/components/app/SuccessNotice.vue";
 import KitLicense from "@/components/app/KitLicense.vue";
-import KitVersion from "@/components/app/KitVersion.vue";
 import KitAccountData from "@/components/app/KitAccountData.vue";
 import KitDeletion from "@/components/app/KitDeletion.vue";
 import KitSection from "@/components/app/KitSection.vue";
@@ -426,10 +425,6 @@ const progress = ref(64);
 
       <KitSection title="License">
         <KitLicense />
-      </KitSection>
-
-      <KitSection title="Version">
-        <KitVersion />
       </KitSection>
 
       <KitSection title="Success notice · bar">

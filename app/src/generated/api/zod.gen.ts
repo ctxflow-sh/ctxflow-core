@@ -3915,8 +3915,13 @@ export const zNotInstanceAdminError = z.object({
     status: z.literal(403)
 });
 
+export const zNotificationsActionBody = z.object({
+    href: z.string(),
+    label: z.string()
+});
+
 export const zNotificationsNotificationBody = z.object({
-    actionLabel: z.string(),
+    actions: z.array(zNotificationsActionBody),
     archived: z.boolean(),
     blocking: z.boolean(),
     body: z.string(),
@@ -3925,7 +3930,6 @@ export const zNotificationsNotificationBody = z.object({
     expiresAt: z.iso.datetime().nullable(),
     kind: z.string(),
     lastAt: z.iso.datetime(),
-    link: z.string(),
     occurrences: z.int(),
     organizationId: z.string().nullable(),
     projectId: z.string().nullable(),
@@ -5038,34 +5042,6 @@ export const zValidationError = z.object({
     defined: z.literal(true),
     message: z.string().default('Input validation failed'),
     status: z.literal(400)
-});
-
-export const zVersioncheckAdvisoryBody = z.object({
-    fixedIn: z.string(),
-    severity: z.enum([
-        'low',
-        'medium',
-        'high',
-        'critical'
-    ]),
-    url: z.string()
-});
-
-export const zVersioncheckReleaseBody = z.object({
-    notesUrl: z.string(),
-    publishedAt: z.iso.datetime(),
-    version: z.string()
-});
-
-export const zVersioncheckStatusBody = z.object({
-    advisories: z.array(zVersioncheckAdvisoryBody),
-    checkedAt: z.iso.datetime().nullable(),
-    currentVersion: z.string(),
-    enabled: z.boolean(),
-    latest: zVersioncheckReleaseBody.nullable(),
-    outdated: z.boolean().nullable(),
-    supported: z.boolean().nullable(),
-    upgradeUrl: z.string()
 });
 
 export const zLlmconnectionsConnectionPatchBodyWritable = z.object({
@@ -6813,7 +6789,5 @@ export const zCreatePasswordResetLinkPath = z.object({
 });
 
 export const zCreatePasswordResetLinkResponse = zAuthResetLinkBody;
-
-export const zGetVersionCheckResponse = zVersioncheckStatusBody;
 
 export const zGetCurrentCredentialResponse = zCredentialsCurrent;

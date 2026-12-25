@@ -39,19 +39,22 @@ export function bellCount(unread: number): string {
 export const BLOCKING_REASON: Readonly<Record<string, string>> = {
   "quota.cap": "Stays here until ingest resumes",
   "license.expired": "Stays here until the license is renewed",
+  "version.security": "Stays here until the server is upgraded",
 };
 
-/** How long a deleted or archived condition stays out, by the first part of its kind. */
+/** How long a deleted or archived condition stays out, by its kind or else by the first part of it. */
 const HIDDEN_UNTIL: Readonly<Record<string, string>> = {
   quota: "Hidden until next month.",
   license: "Hidden until the date changes.",
   rebuild: "Hidden until an upgrade needs a new rebuild.",
   email: "Hidden. You can still confirm your email from Account.",
+  version: "Hidden until the next release.",
+  "version.advisory": "Hidden until the next release or a new advisory.",
 };
 
 /** What is said of a deleted or archived condition; undefined for an event, which does not come back. */
 export function hiddenUntil(item: NotificationItemData): string | undefined {
   return item.type === "condition"
-    ? HIDDEN_UNTIL[item.kind.split(".")[0] ?? ""]
+    ? (HIDDEN_UNTIL[item.kind] ?? HIDDEN_UNTIL[item.kind.split(".")[0] ?? ""])
     : undefined;
 }
