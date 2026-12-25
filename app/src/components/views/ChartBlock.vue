@@ -114,5 +114,6 @@ const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
         </p>
       </template>
     </div>
+    <slot name="footer" />
   </Panel>
 </template>

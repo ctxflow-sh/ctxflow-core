@@ -1,9 +1,11 @@
 <script setup lang="ts">
-/** The daily charts of Overview: turns, tokens by model and turns with stale context. */
+/** The daily charts of Overview: turns and tokens, each whole or by group, and turns with stale context. */
 import { computed } from "vue";
 import { LineBandChart, StackedBarChart } from "@/components/charts/lazy";
 import ChartBlock from "@/components/views/ChartBlock.vue";
 import FigureLine from "@/components/views/FigureLine.vue";
+import SegmentedSwitch from "@/components/views/SegmentedSwitch.vue";
+import SeriesLegend from "@/components/views/SeriesLegend.vue";
 import type {
   AnalyticsHealthBody as Health,
   AnalyticsModelCallMetricsBody as CallMetrics,
@@ -20,8 +22,11 @@ import {
   lengthInDays,
   tokenSeries,
   tokenSum,
+  turnSeries,
   unmeasuredGap,
   type BlockRead,
+  type TokenGroupBy,
+  type TurnGroupBy,
 } from "@/lib/overview";
 import { formatRatio, plural } from "@/lib/format";
 import { missingSignal } from "@/lib/missing-signal";
@@ -29,12 +34,31 @@ import { missingSignal } from "@/lib/missing-signal";
 const props = defineProps<{
   turns: BlockRead<TurnMetrics>;
   calls: BlockRead<CallMetrics>;
+  callsByAgent: BlockRead<CallMetrics>;
+  callsByService: BlockRead<CallMetrics>;
   health: BlockRead<Health>;
   /** Days of the axes before an answer: those of the figures on screen, else of the range asked for. */
   requestedDays: string[];
   /** Window of the answer of Health on screen: it has none of its own. */
   healthDays: string[];
 }>();
+
+const turnsBy = defineModel<"total" | TurnGroupBy>("turnsBy", {
+  required: true,
+});
+const tokensBy = defineModel<TokenGroupBy>("tokensBy", { required: true });
+
+const TURN_SWITCH = [
+  { id: "total", label: "Total" },
+  { id: "agent", label: "Agent" },
+  { id: "service", label: "Service" },
+] as const;
+const TOKEN_SWITCH = [
+  { id: "model", label: "Model" },
+  { id: "agent", label: "Agent" },
+  { id: "service", label: "Service" },
+] as const;
+const GROUPS = { model: "Models", agent: "Agents", service: "Services" };
 
 const HEIGHT = 120;
 /** A figure and, under it, up to two lines of legend. */
@@ -59,38 +83,57 @@ function axisOf(data: TurnMetrics | CallMetrics | null | undefined) {
   };
 }
 
+const mostFrom = (label: string | undefined): string =>
+  label === undefined ? "" : `, most from ${label}`;
+
 const turnView = computed(() => {
   const data = props.turns.data;
+  const by = turnsBy.value;
   const { days, labels, length } = axisOf(data);
   const values = byDay(days, data?.days ?? [], (d) => d.turns, 0);
   const total = data?.total.turns ?? 0;
   const top = Math.max(0, ...values);
+  const groups = by === "total" || !data ? [] : turnSeries(data, by, days);
+  const grouped = by === "total" ? "" : ` by ${by}`;
   return {
     labels,
-    values,
     total,
     length,
     max: axisMax(values),
-    name: `Turns per day, ${span(labels)}: ${formatCount(total)} in total, at most ${formatCount(top)} on ${labels[values.indexOf(top)] ?? ""}`,
+    legend: by === "total" ? null : { label: GROUPS[by], series: groups },
+    series:
+      by === "total"
+        ? [{ key: "turns", label: "Turns", color: "var(--series-1)", values }]
+        : groups,
+    name: `Turns per day${grouped}, ${span(labels)}: ${formatCount(total)} in total, at most ${formatCount(top)} on ${labels[values.indexOf(top)] ?? ""}${mostFrom(groups[0]?.label)}`,
   };
 });
 
+/** The read that has the groups of the tokens chart. */
+const tokenRead = computed(
+  () =>
+    ({
+      model: props.calls,
+      agent: props.callsByAgent,
+      service: props.callsByService,
+    })[tokensBy.value],
+);
+
 const tokenView = computed(() => {
-  const data = props.calls.data;
+  const data = tokenRead.value.data;
+  const by = tokensBy.value;
   const { days, labels, length } = axisOf(data);
-  const series = data ? tokenSeries(data, days) : [];
-  const figure = data?.total.tokens;
+  const series = data ? tokenSeries(data, by, days) : [];
+  // The total and its coverage are the same whatever the groups.
+  const figure = props.calls.data?.total.tokens;
   const total = tokenSum(figure?.value ?? null);
   const perDay = byDay(days, data?.days ?? [], (d) => tokenSum(d.tokens), 0);
   return {
     labels,
     figure,
     written: formatTokens(figure?.value ?? null),
-    series: series.map((s) => ({
-      ...s,
-      color:
-        s.rank === null ? "var(--series-other)" : `var(--series-${s.rank + 1})`,
-    })),
+    series,
+    legend: GROUPS[by],
     length,
     max: axisMax(perDay),
     coverage:
@@ -100,19 +143,22 @@ const tokenView = computed(() => {
     gap: data
       ? unmeasuredGap(days, props.turns.data?.days ?? null, data.days)
       : undefined,
-    name: `Tokens per day by model, ${span(labels)}: ${total === null ? "—" : formatCount(total)} in total${mostFrom(series[0]?.label)}`,
+    name: `Tokens per day by ${by}, ${span(labels)}: ${total === null ? "—" : formatCount(total)} in total${mostFrom(series[0]?.label)}`,
   };
 });
 
-const mostFrom = (label: string | undefined): string =>
-  label === undefined ? "" : `, most from ${label}`;
-
 const tokenState = computed(() => {
-  const state = stateOf(props.calls);
-  return state === "ready" && tokenView.value.figure?.status === "unavailable"
-    ? "unavailable"
-    : state;
+  if (tokenView.value.figure?.status === "unavailable") return "unavailable";
+  if (props.calls.failed || tokenRead.value.failed) return "failed";
+  return props.calls.data && tokenRead.value.data ? "ready" : "pending";
 });
+
+function retryTokens(): void {
+  if (props.calls.failed) props.calls.retry();
+  if (tokensBy.value !== "model" && tokenRead.value.failed) {
+    tokenRead.value.retry();
+  }
+}
 
 const freshness = computed(() => props.health.data?.data.freshness);
 const staleView = computed(() => {
@@ -163,7 +209,7 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10} %`;
       title="Turns"
       :state="stateOf(turns)"
       :height="HEIGHT"
-      :sub-height="40"
+      :sub-height="SUB_WITH_LEGEND"
       :labels="turnView.labels"
       what="the turns"
       quiet
@@ -171,12 +217,22 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10} %`;
       data-testid="turns-chart"
       @retry="turns.retry()"
     >
+      <template #actions>
+        <SegmentedSwitch
+          v-model="turnsBy"
+          :options="TURN_SWITCH"
+          label="Turns by"
+          testid="turns-by"
+        />
+      </template>
       <template #sub>
         <FigureLine :value="formatCount(turnView.total)">
           in {{ plural(turnView.length, "day") }}
         </FigureLine>
+        <SeriesLegend v-if="turnView.legend" v-bind="turnView.legend" />
       </template>
       <StackedBarChart
+        :key="turnsBy"
         :name="turnView.name"
         :labels="turnView.labels"
         :height="HEIGHT"
@@ -184,50 +240,39 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10} %`;
         :format="formatCount"
         :axis-format="formatCompact"
         whole
-        :series="[
-          {
-            key: 'turns',
-            label: 'Turns',
-            color: 'var(--series-1)',
-            values: turnView.values,
-          },
-        ]"
+        :series="turnView.series"
       />
     </ChartBlock>
 
     <ChartBlock
-      title="Tokens by model"
+      title="Tokens"
       :state="tokenState"
       :height="HEIGHT"
       :sub-height="SUB_WITH_LEGEND"
       :labels="tokenView.labels"
       what="the model calls"
-      quiet
+      :quiet="tokensBy === 'model' || calls.failed"
       :reason="tokenView.figure?.reason"
       class="border-b border-border lg:border-r"
-      data-testid="tokens-by-model-chart"
-      @retry="calls.retry()"
+      data-testid="tokens-chart"
+      @retry="retryTokens"
     >
+      <template #actions>
+        <SegmentedSwitch
+          v-model="tokensBy"
+          :options="TOKEN_SWITCH"
+          label="Tokens by"
+          testid="tokens-by"
+        />
+      </template>
       <template #sub>
         <FigureLine :value="tokenView.written">
           in {{ plural(tokenView.length, "day") }}{{ tokenView.coverage }}
         </FigureLine>
-        <ul class="grid grid-cols-2 gap-x-3 text-xs" aria-label="Models">
-          <li
-            v-for="s in tokenView.series"
-            :key="s.key"
-            class="flex min-w-0 items-center gap-1.5"
-          >
-            <span
-              class="h-0.5 w-3 shrink-0"
-              :style="{ background: s.color }"
-              aria-hidden="true"
-            />
-            <span class="truncate" :title="s.label">{{ s.label }}</span>
-          </li>
-        </ul>
+        <SeriesLegend :label="tokenView.legend" :series="tokenView.series" />
       </template>
       <StackedBarChart
+        :key="tokensBy"
         :name="tokenView.name"
         :labels="tokenView.labels"
         :height="HEIGHT"

@@ -16,17 +16,33 @@ import type { RouteLocationRaw } from "vue-router";
 import type {
   AnalyticsHealthBody as Health,
   AnalyticsModelCallMetricsBody as CallMetrics,
+  AnalyticsToolCallMetricsBody as ToolCallMetrics,
   AnalyticsTurnMetricsBody as TurnMetrics,
 } from "@/generated/api/types.gen";
 import type { KpiLinks } from "@/lib/health-data";
-import type { LatencyLineKey, LatencyMetric } from "@/lib/latency-lines";
-import { daysOf, outsideNote, type BlockRead } from "@/lib/overview";
+import {
+  LATENCY_METRICS,
+  type LatencyLineKey,
+  type OverviewLatencyMetric,
+} from "@/lib/latency-lines";
+import {
+  daysOf,
+  outsideNote,
+  type BlockRead,
+  type TokenGroupBy,
+  type TurnGroupBy,
+} from "@/lib/overview";
 import { computed } from "vue";
 
 const props = defineProps<{
   health: BlockRead<Health>;
   turns: BlockRead<TurnMetrics>;
   calls: BlockRead<CallMetrics>;
+  /** The model calls grouped by agent and by service, asked for when the tokens chart shows them. */
+  callsByAgent: BlockRead<CallMetrics>;
+  callsByService: BlockRead<CallMetrics>;
+  /** Asked for when the latency chart shows the tool calls. */
+  tools: BlockRead<ToolCallMetrics>;
   turnsChange: string | null;
   links: KpiLinks;
   stoppedSignals: number;
@@ -37,12 +53,43 @@ const props = defineProps<{
   latencyTo: RouteLocationRaw;
 }>();
 const lines = defineModel<LatencyLineKey[]>("lines", { required: true });
-const metric = defineModel<LatencyMetric>("metric", { required: true });
+const metric = defineModel<OverviewLatencyMetric>("metric", { required: true });
+const turnsBy = defineModel<"total" | TurnGroupBy>("turnsBy", {
+  required: true,
+});
+const tokensBy = defineModel<TokenGroupBy>("tokensBy", { required: true });
+
+const latencyRead = computed(
+  () =>
+    ({
+      turn: props.turns,
+      "model-call": props.calls,
+      "tool-call": props.tools,
+    })[metric.value],
+);
+/** Nothing answered yet: there is nothing to draw with the latency controls. */
+const waiting = computed(
+  () =>
+    !props.turns.data &&
+    !props.calls.data &&
+    !props.turns.failed &&
+    !props.calls.failed,
+);
 
 const outside = computed(() =>
   outsideNote(
-    props.turns.data?.total.startedOutside ?? 0,
-    props.calls.data?.total.startedOutside ?? 0,
+    [props.turns.data?.total.startedOutside ?? 0, LATENCY_METRICS.turn.unit],
+    [
+      props.calls.data?.total.startedOutside ?? 0,
+      LATENCY_METRICS["model-call"].unit,
+    ],
+    // Only while a chart draws them.
+    [
+      metric.value === "tool-call"
+        ? (props.tools.data?.total.startedOutside ?? 0)
+        : 0,
+      LATENCY_METRICS["tool-call"].unit,
+    ],
   ),
 );
 
@@ -66,12 +113,14 @@ const healthDays = computed(() =>
         <LatencyPanel
           v-model:lines="lines"
           :metric="metric"
-          :turns="turns"
-          :calls="calls"
+          :read="latencyRead"
+          :turn-days="
+            metric === 'model-call' ? (turns.data?.days ?? null) : undefined
+          "
           :requested-days="requestedDays"
           :height="196"
           testid="latency-chart"
-          :controls="{ to: latencyTo }"
+          :controls="{ to: latencyTo, waiting }"
           class="border-b border-border lg:col-span-2 lg:border-r"
           @metric="metric = $event"
         />
@@ -106,8 +155,12 @@ const healthDays = computed(() =>
         </div>
       </div>
       <OverviewCharts
+        v-model:turns-by="turnsBy"
+        v-model:tokens-by="tokensBy"
         :turns="turns"
         :calls="calls"
+        :calls-by-agent="callsByAgent"
+        :calls-by-service="callsByService"
         :health="health"
         :requested-days="requestedDays"
         :health-days="healthDays"

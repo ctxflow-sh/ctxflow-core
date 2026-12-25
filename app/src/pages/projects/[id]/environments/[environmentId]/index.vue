@@ -25,7 +25,7 @@ import { formatDateTime } from "@/lib/format";
 import {
   DEFAULT_LATENCY_LINES,
   type LatencyLineKey,
-  type LatencyMetric,
+  type OverviewLatencyMetric,
 } from "@/lib/latency-lines";
 import {
   changeText,
@@ -34,14 +34,18 @@ import {
   lengthInDays,
   previousWindow,
   type BlockRead,
+  type TokenGroupBy,
+  type TurnGroupBy,
 } from "@/lib/overview";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Button } from "@/components/ui/button";
 import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import {
+  getAppCallMetricsOptions,
   getEnvironmentHealthOptions,
   getModelCallMetricsOptions,
+  getToolCallMetricsOptions,
   getTurnMetricsOptions,
   listLedgerEventsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
@@ -65,7 +69,10 @@ const tabs = computed(() =>
 );
 /** What the latency charts of both tabs draw. */
 const lines = ref<LatencyLineKey[]>(DEFAULT_LATENCY_LINES);
-const metric = ref<LatencyMetric>("turn");
+/** The choices of the switches of Overview. */
+const metric = ref<OverviewLatencyMetric>("turn");
+const turnsBy = ref<"total" | TurnGroupBy>("total");
+const tokensBy = ref<TokenGroupBy>("model");
 
 const reads = useViewReads("Overview", env, {
   blockwise: true,
@@ -86,6 +93,28 @@ const turnsRead = useWindowRead(reads, {
 const callsRead = useWindowRead(reads, {
   query: () => getModelCallMetricsOptions(window()),
 });
+// Asked for only while a chart or a table shows them.
+const toolsRead = useWindowRead(reads, {
+  query: () => getToolCallMetricsOptions(window()),
+  enabled: () => tab.value === "latency" || metric.value === "tool-call",
+});
+const appCallsRead = useWindowRead(reads, {
+  query: () => getAppCallMetricsOptions(window()),
+  enabled: () => tab.value === "latency",
+});
+// One read per grouping, so that the figures of one never show under the name of the other.
+function useCallGroups(by: "agent" | "service") {
+  return useWindowRead(reads, {
+    query: () =>
+      getModelCallMetricsOptions({
+        path: { environmentId: env.environmentId },
+        query: { ...env.range.value, by },
+      }),
+    enabled: () => tab.value === "overview" && tokensBy.value === by,
+  });
+}
+const agentCallsRead = useCallGroups("agent");
+const serviceCallsRead = useCallGroups("service");
 // The newest page of the ledger, for the link to its newest readable event: apart from the figures, a failed read only hides the link.
 const { data: ledgerPage } = useWindowRead(reads, {
   query: () =>
@@ -124,6 +153,10 @@ function blockRead<T>(read: ReturnType<typeof useWindowRead<T>>): BlockRead<T> {
 const health = blockRead(healthRead);
 const turns = blockRead(turnsRead);
 const calls = blockRead(callsRead);
+const tools = blockRead(toolsRead);
+const appCalls = blockRead(appCallsRead);
+const callsByAgent = blockRead(agentCallsRead);
+const callsByService = blockRead(serviceCallsRead);
 
 /** `+6.2% vs previous 30 d`; null until it is known that the previous period compares. */
 const turnsChange = computed(() => {
@@ -291,9 +324,14 @@ const alert = computed(() => {
             v-if="tab === 'overview'"
             v-model:lines="lines"
             v-model:metric="metric"
+            v-model:turns-by="turnsBy"
+            v-model:tokens-by="tokensBy"
             :health="health"
             :turns="turns"
             :calls="calls"
+            :calls-by-agent="callsByAgent"
+            :calls-by-service="callsByService"
+            :tools="tools"
             :turns-change="turnsChange"
             :links="links"
             :stopped-signals="status?.stopped.length ?? 0"
@@ -306,6 +344,9 @@ const alert = computed(() => {
             v-model:lines="lines"
             :turns="turns"
             :calls="calls"
+            :tools="tools"
+            :app-calls="appCalls"
+            :app-calls-to="{ path: env.pathOf('app-calls'), query: range }"
             :requested-days="axisDays"
           />
         </BusyRegion>
