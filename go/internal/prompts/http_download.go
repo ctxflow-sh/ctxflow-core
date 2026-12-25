@@ -10,21 +10,30 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// downloadPrefix is the path of the download route before the name of the prompt.
-const downloadPrefix = "/v1/prompts/"
+const (
+	// downloadPrefix is the path of the download route before the name of the prompt.
+	downloadPrefix = "/v1/prompts/"
+	// touchTimeout bounds the write that marks a key as used.
+	touchTimeout = 10 * time.Second
+)
 
-// KeyResolver resolves the ingest key of an `Authorization` header value; nil when there is no usable key.
-type KeyResolver interface {
+// IngestKeys is what the download needs of the ingest keys.
+type IngestKeys interface {
+	// ResolveBearer resolves the key of an `Authorization` header value; nil when there is no usable key.
 	ResolveBearer(ctx context.Context, authorization string) (*apikeys.Key, error)
+	// Touch marks the key as used.
+	Touch(ctx context.Context, key apikeys.Key) error
 }
 
 type downloadBody struct {
@@ -41,14 +50,17 @@ type downloadVariant struct {
 
 type download struct {
 	svc  *Service
-	keys KeyResolver
-	log  *slog.Logger
+	keys IngestKeys
+	// bg tracks the writes that outlive their request.
+	bg  *background.Group
+	log *slog.Logger
 }
 
 // RegisterDownload mounts GET /v1/prompts/{name}, the route an application downloads its prompts from. It is
-// authenticated by the ingest key, so it is mounted with guard.None and checks the key itself. It only reads.
-func RegisterDownload(a *api.API, s *Service, keys KeyResolver, log *slog.Logger) {
-	d := &download{svc: s, keys: keys, log: log}
+// authenticated by the ingest key, so it is mounted with guard.None and checks the key itself. Its only write marks
+// an accepted key as used.
+func RegisterDownload(a *api.API, s *Service, keys IngestKeys, bg *background.Group, log *slog.Logger) {
+	d := &download{svc: s, keys: keys, bg: bg, log: log}
 	api.Raw(a, http.MethodGet, downloadPrefix+"{name}", guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) {
 		d.serve(w, r)
 	})
@@ -80,6 +92,8 @@ func (d *download) answer(w http.ResponseWriter, r *http.Request) error {
 		httpserver.WriteJSON(w, http.StatusUnauthorized, wire.RPCStatus{Code: wire.RPCUnauthenticated, Message: "unauthenticated"})
 		return nil
 	}
+	// Once the answer is written, and also when the client left before it: the key was accepted.
+	defer d.touch(ctx, *key)
 	name := strings.TrimPrefix(r.URL.Path, downloadPrefix)
 	target := Target{TenantID: key.TenantID, ProjectID: key.ProjectID, EnvironmentID: key.EnvironmentID}
 	live, err := d.svc.LiveTexts(ctx, target, name)
@@ -95,6 +109,15 @@ func (d *download) answer(w http.ResponseWriter, r *http.Request) error {
 		Variants: slicesx.Map(live, func(v LiveTextsRow) downloadVariant {
 			return downloadVariant{Version: v.Version, Weight: v.Weight, Text: v.Text}
 		}),
+	})
+}
+
+// touch marks the key as used without the request waiting for it. Best effort: a failure is only logged.
+func (d *download) touch(parent context.Context, key apikeys.Key) {
+	d.bg.Spawn(parent, touchTimeout, func(ctx context.Context) {
+		if err := d.keys.Touch(ctx, key); err != nil {
+			d.log.Error("prompt download: last_used_at not updated", "error", err)
+		}
 	})
 }
 

@@ -339,7 +339,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	modelprices.Register(contract, modelprices.NewService(pool, licenses, priceList))
 	promptService := prompts.NewService(pool)
 	prompts.Register(contract, promptService)
-	prompts.RegisterDownload(contract, promptService, apikeys.NewService(pool), logger)
+	prompts.RegisterDownload(contract, promptService, apikeys.NewService(pool), bg, logger)
 	purger := tenancy.purger
 	ingester, err := registerIngest(ctx, logger, upgradeMode, contract, pool, runner, instances, meter, purger, tenancy.evals, bg, activity)
 	if err != nil {
