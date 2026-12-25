@@ -16,8 +16,10 @@ function span(input: {
   name: string;
   startMs: number;
   durationMs: number;
-  attributes: Record<string, string>;
+  attributes: Record<string, string | number>;
   failed?: boolean;
+  /** A client span, as an HTTP or database call is. */
+  client?: boolean;
 }) {
   const nanos = (ms: number) => String(BigInt(ms) * 1_000_000n);
   return {
@@ -25,12 +27,13 @@ function span(input: {
     spanId: randomBytes(8).toString("hex"),
     parentSpanId: input.parent ?? "",
     name: input.name,
-    kind: 1,
+    kind: input.client === true ? 3 : 1,
     startTimeUnixNano: nanos(input.startMs),
     endTimeUnixNano: nanos(input.startMs + input.durationMs),
     attributes: Object.entries(input.attributes).map(([key, value]) => ({
       key,
-      value: text(value),
+      value:
+        typeof value === "number" ? { intValue: String(value) } : text(value),
     })),
     status: { code: input.failed === true ? 2 : 1 },
   };
@@ -83,16 +86,21 @@ function turn(input: {
   return [agent, childSpan];
 }
 
+/** Sends `spans` as the service `service`; `null` sends them with no service name. */
 async function send(
   baseURL: string,
   secret: string,
   spans: ReturnType<typeof span>[],
+  service: string | null = "helper",
 ) {
   const response = await postTraces({ baseUrl: baseURL }, secret, {
     resourceSpans: [
       {
         resource: {
-          attributes: [{ key: "service.name", value: text("helper") }],
+          attributes:
+            service === null
+              ? []
+              : [{ key: "service.name", value: text(service) }],
         },
         scopeSpans: [{ scope: { name: "overview.e2e" }, spans }],
       },
@@ -110,6 +118,69 @@ async function sendRejected(baseURL: string, tenant: Tenant) {
   expect(response.status).toBe(401);
 }
 
+/**
+ * One trace with a model call of `tokens` tokens, inside a turn of `agent`; without `agent` the
+ * model call is the root and the trace has no agent.
+ */
+function tokenTurn(input: {
+  startMs: number;
+  agent?: string;
+  model: string;
+  tokens: number;
+}) {
+  const traceId = randomBytes(16).toString("hex");
+  const root =
+    input.agent === undefined
+      ? undefined
+      : span({
+          traceId,
+          name: `invoke_agent ${input.agent}`,
+          startMs: input.startMs,
+          durationMs: 1000,
+          attributes: {
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.agent.name": input.agent,
+          },
+        });
+  const call = span({
+    traceId,
+    parent: root?.spanId,
+    name: `chat ${input.model}`,
+    startMs: input.startMs,
+    durationMs: 500,
+    attributes: {
+      "gen_ai.operation.name": "chat",
+      "gen_ai.provider.name": "openai",
+      "gen_ai.request.model": input.model,
+      "gen_ai.usage.input_tokens": input.tokens - 1,
+      "gen_ai.usage.output_tokens": 1,
+    },
+  });
+  return root === undefined ? [call] : [root, call];
+}
+
+/**
+ * The data table of `chart`, one record for each day with something on it, oldest first: the text
+ * of each series column under its header.
+ */
+async function chartDays(chart: Locator) {
+  const [head = [], ...body] = await chart
+    .getByRole("table")
+    .getByRole("row")
+    .evaluateAll((rows) =>
+      rows.map((row) =>
+        Array.from(row.children, (cell) => cell.textContent.trim()),
+      ),
+    );
+  return body
+    .map((cells) =>
+      Object.fromEntries(
+        head.slice(1).map((name, i) => [name, cells[i + 1] ?? ""]),
+      ),
+    )
+    .filter((day) => Object.values(day).some((value) => /[1-9]/.test(value)));
+}
+
 const isoDay = (daysAgo: number) =>
   new Date(Date.now() - daysAgo * DAY_MS).toLocaleDateString("sv-SE");
 
@@ -120,6 +191,12 @@ async function pickRange(page: Page, from: string, to: string) {
   await page.getByTestId("range-to").fill(to);
   await page.getByTestId("range-apply").click();
 }
+
+/** The link of a tab of Overview. */
+const overviewTab = (page: Page, name: "Overview" | "Latency") =>
+  page
+    .getByRole("navigation", { name: "Overview" })
+    .getByRole("link", { name, exact: true });
 
 /**
  * `link` opens `path` (with its `#` part) with exactly `query`, plus the range of the page when
@@ -369,7 +446,7 @@ test("Overview shows every block that Health showed", async ({
   });
 });
 
-test("the latency chart follows Turn and Model call, and p95 and p99 show and hide", async ({
+test("the latency charts follow turns and calls, their lines show and hide, and By tool adds up", async ({
   page,
   context,
   seed,
@@ -377,21 +454,84 @@ test("the latency chart follows Turn and Model call, and p95 and p99 show and hi
 }) => {
   const tenant = await seed.emptyTenant("e2e-overview-latency");
   // Three days. Turns of 6, 10 and 8 s (average 8 s); model calls of 1, 3 and 2 s (average 2 s).
-  const days = [
-    { daysAgo: 3, turnMs: 6000, callMs: 1000 },
-    { daysAgo: 2, turnMs: 10_000, callMs: 3000 },
-    { daysAgo: 1, turnMs: 8000, callMs: 2000 },
+  // Tool calls: search_kb 100, 200 and 600 ms, lookup 50 and 150 ms (average of the five 220 ms).
+  // HTTP and database calls inside the turns: 300, 400 and 800 ms (average 500 ms).
+  const days: {
+    daysAgo: number;
+    turnMs: number;
+    callMs: number;
+    tools: Record<string, number>;
+    app: { name: string; ms: number; attributes: Record<string, string> };
+  }[] = [
+    {
+      daysAgo: 3,
+      turnMs: 6000,
+      callMs: 1000,
+      tools: { search_kb: 100, lookup: 50 },
+      app: {
+        name: "GET",
+        ms: 300,
+        attributes: { "http.request.method": "GET" },
+      },
+    },
+    {
+      daysAgo: 2,
+      turnMs: 10_000,
+      callMs: 3000,
+      tools: { search_kb: 200, lookup: 150 },
+      app: {
+        name: "SELECT orders",
+        ms: 400,
+        attributes: {
+          "db.system.name": "postgresql",
+          "db.operation.name": "SELECT",
+        },
+      },
+    },
+    {
+      daysAgo: 1,
+      turnMs: 8000,
+      callMs: 2000,
+      tools: { search_kb: 600 },
+      app: {
+        name: "POST",
+        ms: 800,
+        attributes: { "http.request.method": "POST" },
+      },
+    },
   ];
   await send(
     baseURL!,
     tenant.secret,
-    days.flatMap((day) =>
-      turn({
-        startMs: Date.now() - day.daysAgo * DAY_MS,
+    days.flatMap((day) => {
+      const startMs = Date.now() - day.daysAgo * DAY_MS;
+      const spans = turn({
+        startMs,
         durationMs: day.turnMs,
         child: { model: "model-a", durationMs: day.callMs },
-      }),
-    ),
+      });
+      const { traceId, spanId: parent } = spans[0];
+      const child = { traceId, parent, startMs };
+      const tools = Object.entries(day.tools).map(([tool, durationMs]) =>
+        span({
+          ...child,
+          name: `execute_tool ${tool}`,
+          durationMs,
+          attributes: {
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.tool.name": tool,
+          },
+        }),
+      );
+      const app = span({
+        ...child,
+        name: day.app.name,
+        durationMs: day.app.ms,
+        client: true,
+        attributes: day.app.attributes,
+      });
+      return [...spans, ...tools, app];
+    }),
   );
   await seed.signIn(context, tenant);
   await page.goto(environmentPath(tenant));
@@ -399,11 +539,12 @@ test("the latency chart follows Turn and Model call, and p95 and p99 show and hi
   const chart = page.getByTestId("latency-chart");
   const turnSwitch = page.getByTestId("latency-metric-turn");
   const callSwitch = page.getByTestId("latency-metric-model-call");
-  // The values of each day are read from the table of the chart, never from its axis.
-  const rows = chart.getByRole("table").getByRole("row");
-  const daysWithData = rows.filter({ hasText: /\d\s?m?s/ });
-  // One turn and one call per day, so the last column (max) is the duration of that day.
-  const expectDays = async (values: RegExp[]) => {
+  const toolSwitch = page.getByTestId("latency-metric-tool-call");
+  // The last column (max) is the longest turn or call of that day.
+  const expectDays = async (values: RegExp[], of: Locator = chart) => {
+    // The values of each day are read from the table of the chart, never from its axis.
+    const rows = of.getByRole("table").getByRole("row");
+    const daysWithData = rows.filter({ hasText: /\d\s?m?s/ });
     await expect(daysWithData).toHaveCount(values.length);
     for (const [index, value] of values.entries()) {
       await expect(daysWithData.nth(index).getByRole("cell").last()).toHaveText(
@@ -416,28 +557,53 @@ test("the latency chart follows Turn and Model call, and p95 and p99 show and hi
       .toBeAttached();
     await expect.soft(rows.filter({ hasText: "not measured" })).toHaveCount(0);
   };
+  const metrics = {
+    turn: {
+      name: /turn latency/i,
+      average: /average 8(\.0)? s/i,
+      days: [/^6(\.0)? s$/, /^10(\.0)? s$/, /^8(\.0)? s$/],
+    },
+    "model-call": {
+      name: /model call latency/i,
+      average: /average 2(\.0)? s/i,
+      days: [/^1(\.0)? s$/, /^3(\.0)? s$/, /^2(\.0)? s$/],
+    },
+    "tool-call": {
+      name: /tool call latency/i,
+      average: /average 220 ms/i,
+      days: [/^100 ms$/, /^200 ms$/, /^600 ms$/],
+    },
+    "app-call": {
+      name: /HTTP, DB and MCP call latency/i,
+      average: /average 500 ms/i,
+      days: [/^300 ms$/, /^400 ms$/, /^800 ms$/],
+    },
+  };
   // The chart says what it draws: its name sums it up, and its table holds each day.
-  const saysTurns = async () => {
-    await expect(chart).toHaveAttribute("data-metric", "turn");
-    await expect(chart).toHaveAccessibleName(/turn latency/i);
-    await expect(chart).toHaveAccessibleName(/average 8(\.0)? s/i);
-    await expectDays([/^6(\.0)? s$/, /^10(\.0)? s$/, /^8(\.0)? s$/]);
+  const says = async (metric: keyof typeof metrics, of: Locator = chart) => {
+    const expected = metrics[metric];
+    await expect(of).toHaveAttribute("data-metric", metric);
+    await expect(of).toHaveAccessibleName(expected.name);
+    await expect(of).toHaveAccessibleName(expected.average);
+    await expectDays(expected.days, of);
   };
 
-  await test.step("Turn and Model call", async () => {
+  await test.step("Turn, Model call and Tool call", async () => {
     await expect(turnSwitch).toHaveAttribute("aria-pressed", "true");
-    await saysTurns();
+    await says("turn");
 
     await callSwitch.click();
     await expect(callSwitch).toHaveAttribute("aria-pressed", "true");
     await expect(turnSwitch).toHaveAttribute("aria-pressed", "false");
-    await expect(chart).toHaveAttribute("data-metric", "model-call");
-    await expect(chart).toHaveAccessibleName(/model call latency/i);
-    await expect(chart).toHaveAccessibleName(/average 2(\.0)? s/i);
-    await expectDays([/^1(\.0)? s$/, /^3(\.0)? s$/, /^2(\.0)? s$/]);
+    await says("model-call");
+
+    await toolSwitch.click();
+    await expect(toolSwitch).toHaveAttribute("aria-pressed", "true");
+    await expect(callSwitch).toHaveAttribute("aria-pressed", "false");
+    await says("tool-call");
 
     await turnSwitch.click();
-    await saysTurns();
+    await says("turn");
   });
 
   await test.step("p95 and p99", async () => {
@@ -462,5 +628,227 @@ test("the latency chart follows Turn and Model call, and p95 and p99 show and hi
       await expect(button).toHaveAttribute("aria-pressed", "false");
       await expect(series).toHaveCount(0);
     }
+  });
+
+  const charts = (Object.keys(metrics) as (keyof typeof metrics)[]).map(
+    (metric) => ({
+      metric,
+      chart: page.getByTestId(`latency-chart-${metric}`),
+    }),
+  );
+
+  await test.step("the four charts of the Latency tab", async () => {
+    await overviewTab(page, "Latency").click();
+    for (const { metric, chart: each } of charts) await says(metric, each);
+    // One set of line buttons for the four charts.
+    const p95 = page.getByTestId("latency-line-p95");
+    await expect(p95).toHaveCount(1);
+    await p95.click();
+    for (const { chart: each } of charts) {
+      await expect(each.getByTestId("latency-series-p95")).toBeVisible();
+    }
+    await p95.click();
+    await expect(page.getByTestId("latency-series-p95")).toHaveCount(0);
+  });
+
+  await test.step("the app call note", async () => {
+    const note = page.getByTestId("latency-app-call-note");
+    await expect(note).toContainText(
+      "Includes calls made inside turns. App calls lists only those outside them.",
+    );
+    await expectOpens(
+      note.getByRole("link"),
+      `${environmentPath(tenant)}/app-calls`,
+      { ranged: true },
+    );
+  });
+
+  await test.step("By tool", async () => {
+    // Most calls first. Columns: Calls, Min, Average, Max, p95, p99 (continuous percentiles).
+    const rows = page
+      .getByTestId("latency-tools")
+      .getByTestId("latency-tools-row");
+    await expect(rows).toHaveCount(2);
+    const cells = (index: number) => rows.nth(index).locator("th, td");
+    await expect(cells(0)).toHaveText([
+      "search_kb",
+      "3",
+      "100 ms",
+      "300 ms",
+      "600 ms",
+      "560 ms",
+      "592 ms",
+    ]);
+    await expect(cells(1)).toHaveText([
+      "lookup",
+      "2",
+      "50 ms",
+      "100 ms",
+      "150 ms",
+      "145 ms",
+      "149 ms",
+    ]);
+    await expect(page.getByTestId("latency-tools-more")).toHaveCount(0);
+  });
+});
+
+test("the Turns and Tokens charts split by agent and service and keep the choice", async ({
+  page,
+  context,
+  seed,
+  baseURL,
+}) => {
+  const tenant = await seed.emptyTenant("e2e-overview-groups");
+  // Turns and tokens, 3, 2 and 1 days ago: 3, 2 and 2 turns (7); 70, 35 and 110 tokens (215).
+  const trace = (
+    daysAgo: number,
+    agent: string | undefined,
+    model: string,
+    tokens: number,
+  ) =>
+    tokenTurn({
+      startMs: Date.now() - daysAgo * DAY_MS,
+      agent,
+      model,
+      tokens,
+    });
+  const byService: [string | null, ReturnType<typeof span>[][]][] = [
+    [
+      "api",
+      [
+        trace(3, "support-agent", "model-a", 10),
+        trace(3, "support-agent", "model-a", 20),
+        trace(2, "support-agent", "model-a", 30),
+        trace(1, "support-agent", "model-a", 60),
+        trace(1, "billing-agent", "model-b", 50),
+      ],
+    ],
+    ["worker", [trace(3, "billing-agent", "model-b", 40)]],
+    [null, [trace(2, undefined, "model-a", 5)]],
+  ];
+  for (const [service, traces] of byService) {
+    await send(baseURL!, tenant.secret, traces.flat(), service);
+  }
+  await seed.signIn(context, tenant);
+  await page.goto(environmentPath(tenant));
+
+  const turns = page.getByTestId("turns-chart");
+  const tokens = page.getByTestId("tokens-chart");
+  /** The three days of a chart, from the values of each series. */
+  const byDay = (series: Record<string, [number, number, number]>) =>
+    [0, 1, 2].map((day) =>
+      Object.fromEntries(
+        Object.entries(series).map(([name, values]) => [
+          name,
+          String(values[day]),
+        ]),
+      ),
+    );
+  const splits = {
+    turns: {
+      chart: turns,
+      totals: [3, 2, 2],
+      agent: {
+        name: /turns per day by agent.*most from support-agent/i,
+        days: byDay({
+          "support-agent": [2, 1, 1],
+          "billing-agent": [1, 0, 1],
+          "No agent": [0, 1, 0],
+        }),
+      },
+      service: {
+        name: /turns per day by service.*most from api/i,
+        days: byDay({
+          api: [2, 1, 2],
+          worker: [1, 0, 0],
+          "No service": [0, 1, 0],
+        }),
+      },
+    },
+    tokens: {
+      chart: tokens,
+      totals: [70, 35, 110],
+      model: {
+        name: /tokens.*by model.*most from model-a/i,
+        days: byDay({ "model-a": [30, 35, 60], "model-b": [40, 0, 50] }),
+      },
+      agent: {
+        name: /tokens.*by agent.*most from support-agent/i,
+        days: byDay({
+          "support-agent": [30, 30, 60],
+          "billing-agent": [40, 0, 50],
+          "No agent": [0, 5, 0],
+        }),
+      },
+      service: {
+        name: /tokens.*by service.*most from api/i,
+        days: byDay({
+          api: [30, 30, 110],
+          worker: [40, 0, 0],
+          "No service": [0, 5, 0],
+        }),
+      },
+    },
+  };
+  const pressed = async (ids: string[], chosen: string) => {
+    for (const id of ids) {
+      await expect(page.getByTestId(id)).toHaveAttribute(
+        "aria-pressed",
+        String(id === chosen),
+      );
+    }
+  };
+  const turnSwitches = ["turns-by-total", "turns-by-agent", "turns-by-service"];
+  const tokenSwitches = [
+    "tokens-by-model",
+    "tokens-by-agent",
+    "tokens-by-service",
+  ];
+  const says = async (
+    chart: Locator,
+    expected: { name: RegExp; days: Record<string, string>[] },
+  ) => {
+    await expect(chart.getByRole("figure")).toHaveAccessibleName(expected.name);
+    await expect.poll(() => chartDays(chart)).toEqual(expected.days);
+  };
+  /** The values of each day without their headers, and what they add up to. */
+  const dayTotals = async (chart: Locator) =>
+    (await chartDays(chart)).map((day) =>
+      Object.values(day).reduce((sum, value) => sum + Number(value), 0),
+    );
+
+  await test.step("Turns: Total, Agent and Service", async () => {
+    await pressed(turnSwitches, "turns-by-total");
+    await expect.poll(() => dayTotals(turns)).toEqual(splits.turns.totals);
+    for (const by of ["agent", "service"] as const) {
+      await page.getByTestId(`turns-by-${by}`).click();
+      await pressed(turnSwitches, `turns-by-${by}`);
+      await says(turns, splits.turns[by]);
+      expect(await dayTotals(turns)).toEqual(splits.turns.totals);
+    }
+    await page.getByTestId("turns-by-total").click();
+    await expect.poll(() => dayTotals(turns)).toEqual(splits.turns.totals);
+  });
+
+  await test.step("Tokens: Model, Agent and Service", async () => {
+    await pressed(tokenSwitches, "tokens-by-model");
+    await says(tokens, splits.tokens.model);
+    for (const by of ["agent", "service"] as const) {
+      await page.getByTestId(`tokens-by-${by}`).click();
+      await pressed(tokenSwitches, `tokens-by-${by}`);
+      await says(tokens, splits.tokens[by]);
+      expect(await dayTotals(tokens)).toEqual(splits.tokens.totals);
+    }
+  });
+
+  await test.step("the choice stays after another tab", async () => {
+    await page.getByTestId("turns-by-agent").click();
+    await overviewTab(page, "Latency").click();
+    await expect(page.getByTestId("latency-chart-turn")).toBeVisible();
+    await overviewTab(page, "Overview").click();
+    await pressed(turnSwitches, "turns-by-agent");
+    await says(turns, splits.turns.agent);
+    await pressed(tokenSwitches, "tokens-by-service");
+    await says(tokens, splits.tokens.service);
   });
 });
