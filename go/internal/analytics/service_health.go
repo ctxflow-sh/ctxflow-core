@@ -111,7 +111,7 @@ func failedToolsOf(failed []WindowFiguresRow, roots map[string]string) []failedT
 
 // readWindow reads every figure of health that reads the turns and calls of the range.
 func readWindow(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (healthWindow, error) {
-	rows, err := loadWindowFigures(ctx, tx, env, r.From, r.To)
+	rows, err := loadWindowFigures(ctx, tx, env, r.From, r.To, false)
 	if err != nil {
 		return healthWindow{}, err
 	}

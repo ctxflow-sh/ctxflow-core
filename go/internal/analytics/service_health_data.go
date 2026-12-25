@@ -212,6 +212,7 @@ func lastRunsOf(ctx context.Context, tx db.TenantTx, env db.Environment) (runs [
 	return runs, min(len(g.ordered), maxRunGroups), nil
 }
 
+// readFailedRuns is the start of the failed runs that started in the range, from the newest ones up to the sample cap.
 func readFailedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (failedRunStarts, error) {
 	list, next, err := pagedRuns(ctx, tx, env, r, "failed")
 	if err != nil {
@@ -259,12 +260,11 @@ func pipelineFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 		return HealthPipelines{}, err
 	}
 	if !instrumented {
-		const noSteps, unlock = noteNoPipelineSteps, pipelineStepsUnlock
 		docs := signalGuidePath(SignalIndexWrites)
 		return HealthPipelines{
-			Runs: unavailable[PipelineRunCounts](noSteps, new(unlock), docs), FailedRuns: unavailable[Ratio](noSteps, new(unlock), docs),
-			NotThrough: unavailable[int](noSteps, new(unlock), docs), Duration: unavailable[RunDuration](noSteps, new(unlock), docs),
-			LastRuns: unavailable[LastRuns](noSteps, new(unlock), docs),
+			Runs: unavailable[PipelineRunCounts](noteNoPipelineSteps, new(pipelineStepsUnlock), docs), FailedRuns: unavailable[Ratio](noteNoPipelineSteps, new(pipelineStepsUnlock), docs),
+			NotThrough: unavailable[int](noteNoPipelineSteps, new(pipelineStepsUnlock), docs), Duration: unavailable[RunDuration](noteNoPipelineSteps, new(pipelineStepsUnlock), docs),
+			LastRuns: unavailable[LastRuns](noteNoPipelineSteps, new(pipelineStepsUnlock), docs),
 		}, nil
 	}
 	counts, err := loadRunCounts(ctx, tx, env, r.From, r.To)

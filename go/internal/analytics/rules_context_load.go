@@ -38,6 +38,9 @@ type ContextLoad struct {
 // unitFigure is the figure of the units of one kind: the bad ones over all of them, in total as Health gives it and per
 // day. A figure that cannot be shown lists no day.
 func unitFigure(why *unavailability, readings []unitReading, unit, empty string) ContextFigure {
+	if why != nil {
+		return ContextFigure{Total: unavailable[Ratio](why.reason, why.unlockedBy, nil), Days: []RatioDay{}}
+	}
 	out := ContextFigure{Days: []RatioDay{}}
 	var total unitReading
 	for _, r := range readings {
@@ -50,9 +53,6 @@ func unitFigure(why *unavailability, readings []unitReading, unit, empty string)
 		default:
 			out.Days = append(out.Days, RatioDay{Day: r.day, Numerator: r.bad, Denominator: r.calls})
 		}
-	}
-	if why != nil {
-		return ContextFigure{Total: unavailable[Ratio](why.reason, why.unlockedBy, nil), Days: []RatioDay{}}
 	}
 	out.Total = ratioFigure(total.bad, total.calls, empty)
 	slices.SortFunc(out.Days, func(a, b RatioDay) int { return cmp.Compare(a.Day, b.Day) })
