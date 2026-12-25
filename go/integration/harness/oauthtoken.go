@@ -47,14 +47,25 @@ func OAuthAccessToken(t testing.TB, s *Server, cookie string) string {
 // belong to one organization, accepts the consent and returns the address the browser is sent back to.
 func ApproveAuthorization(t testing.TB, s *Server, cookie, authorize string) *url.URL {
 	t.Helper()
+	return answerConsent(t, s, cookie, authorize, true)
+}
+
+// DenyAuthorization is ApproveAuthorization for a user who refuses the consent.
+func DenyAuthorization(t testing.TB, s *Server, cookie, authorize string) *url.URL {
+	t.Helper()
+	return answerConsent(t, s, cookie, authorize, false)
+}
+
+func answerConsent(t testing.TB, s *Server, cookie, authorize string, accept bool) *url.URL {
+	t.Helper()
 	authorized := GetNoFollow(t, authorize, map[string]string{"Cookie": cookie})
 	consentPage := authorized.Header.Get("Location")
 	if authorized.Status != http.StatusFound {
 		consentPage = redirectAnswer(t, authorized)
 	}
-	approved := API(t, s, Credential{Cookie: cookie}, http.MethodPost, "/api/auth/oauth2/consent",
-		map[string]any{"accept": true, "oauth_query": parseAddress(t, consentPage).RawQuery}).RequireStatus(t, http.StatusOK)
-	return parseAddress(t, redirectAnswer(t, approved))
+	answered := API(t, s, Credential{Cookie: cookie}, http.MethodPost, "/api/auth/oauth2/consent",
+		map[string]any{"accept": accept, "oauth_query": parseAddress(t, consentPage).RawQuery}).RequireStatus(t, http.StatusOK)
+	return parseAddress(t, redirectAnswer(t, answered))
 }
 
 // redirectAnswer is the address of an answer that sends the browser somewhere as JSON.

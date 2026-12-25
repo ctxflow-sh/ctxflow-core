@@ -184,11 +184,15 @@ func liveTokens(rows []tokenRow) int {
 
 type browserSuite struct{ s *harness.Server }
 
-// TestOAuth signs in with the browser and follows the session: renewal, end, two commands at once, an interrupted
-// renewal and a server without OAuth. The environment has no PATH, so no browser ever opens.
+// TestOAuth signs in with the browser and follows the session: a refused login, renewal, end, a second login, two
+// commands at once, an interrupted renewal and a server without OAuth. The environment has no PATH, so no browser ever opens.
 func TestOAuth(t *testing.T) {
 	f := &browserSuite{s: harness.StartServer(t)}
 	t.Run("login, a command, a renewal and logout", f.lifecycle)
+	t.Run("a callback of another issuer ends the login and stores nothing", f.wrongIssuer)
+	t.Run("a refused consent is exit 3 and stores nothing", f.deniedConsent)
+	t.Run("a new login revokes the earlier session and works", f.secondLogin)
+	t.Run("a renewal interrupted a moment ago is repeated and recovers the session", f.recentInterruption)
 	t.Run("two commands at once with an expired token rotate once", f.concurrentRenewal)
 	t.Run("a renewal interrupted long ago asks for login and leaves the other sessions", f.interruptedRenewal)
 	t.Run("a server with OAuth off explains the login with a token", f.oauthOff)
@@ -206,6 +210,15 @@ func (f *browserSuite) lifecycle(t *testing.T) {
 	f.logsOut(t, p, u, renewed)
 }
 
+// withQuery is a copy of address with another value of one query parameter.
+func withQuery(address *url.URL, name, value string) *url.URL {
+	changed := *address
+	query := changed.Query()
+	query.Set(name, value)
+	changed.RawQuery = query.Encode()
+	return &changed
+}
+
 // loginWithForgedState is the login, with a request of a forged state before the true callback.
 func (f *browserSuite) loginWithForgedState(t *testing.T, p *person, u browserUser) grant {
 	t.Helper()
@@ -213,11 +226,7 @@ func (f *browserSuite) loginWithForgedState(t *testing.T, p *person, u browserUs
 	callback := approve(t, f.s, u, address)
 	code := callback.Query().Get("code")
 
-	forged := *callback
-	query := forged.Query()
-	query.Set("state", "forged-"+query.Get("state"))
-	forged.RawQuery = query.Encode()
-	status, _ := visit(t, &forged)
+	status, _ := visit(t, withQuery(callback, "state", "forged-"+callback.Query().Get("state")))
 	harness.Equal(t, "status of a forged state", status, http.StatusBadRequest)
 	if proc.Exited() {
 		t.Fatalf("a forged state ended the login:\n%s", proc.Stderr())
@@ -304,6 +313,94 @@ func (f *browserSuite) logsOut(t *testing.T, p *person, u browserUser, g grant) 
 	p.assertNotOnDisk(t, g.Secret.Access)
 	p.assertNotOnDisk(t, g.Secret.Refresh)
 	p.do(t, 3, "projects", "list", "--api-url", f.s.BaseURL)
+}
+
+// assertNothingStored checks that a login that did not complete left no credential and no session.
+func assertNothingStored(t *testing.T, p *person, u browserUser) {
+	t.Helper()
+	if _, err := os.Stat(p.storePath()); !os.IsNotExist(err) {
+		t.Errorf("a credential file exists (stat: %v)", err)
+	}
+	harness.Equal(t, "refresh tokens of the user", len(tokenRows(t, u)), 0)
+}
+
+// wrongIssuer is a true approval whose callback names another authorization server: the code must not be exchanged.
+func (f *browserSuite) wrongIssuer(t *testing.T) {
+	u, p := newBrowserUser(t), newPerson(t)
+	proc, address := startLogin(t, p, f.s)
+	callback := approve(t, f.s, u, address)
+	if callback.Query().Get("iss") == "" {
+		t.Fatal("the server names no issuer in the callback, so there is none to change")
+	}
+
+	_, page := visit(t, withQuery(callback, "iss", "http://127.0.0.1:9/api/auth"))
+
+	assertContains(t, page, "Sign-in was not completed")
+	res := proc.Wait(t, commandLimit)
+	if res.ExitCode == 0 {
+		t.Errorf("exit 0 after a callback of another issuer\nstderr: %s", res.Stderr)
+	}
+	assertNoSecret(t, res.Stdout+res.Stderr+page, callback.Query().Get("code"))
+	assertNothingStored(t, p, u)
+}
+
+func (f *browserSuite) deniedConsent(t *testing.T) {
+	u, p := newBrowserUser(t), newPerson(t)
+	proc, address := startLogin(t, p, f.s)
+	callback := harness.DenyAuthorization(t, f.s, u.member.Cookie, address)
+	harness.Equal(t, "error of the callback", callback.Query().Get("error"), "access_denied")
+
+	_, page := visit(t, callback)
+
+	assertContains(t, page, "Sign-in was not completed")
+	harness.Equal(t, "stdout", p.finish(t, proc, 3).Stdout, "")
+	assertNothingStored(t, p, u)
+}
+
+func (f *browserSuite) secondLogin(t *testing.T) {
+	u, p := newBrowserUser(t), newPerson(t)
+	signIn(t, p, f.s, u)
+	earlier := harness.Only(t, tokenRows(t, u), "refresh token")
+
+	signIn(t, p, f.s, u)
+
+	rows := tokenRows(t, u)
+	harness.Equal(t, "refresh tokens after the second login", [2]int{len(rows), liveTokens(rows)}, [2]int{2, 1})
+	replaced := harness.Find(t, rows, "the token of the first login", func(r tokenRow) bool { return r.ID == earlier.ID })
+	if replaced.Revoked == nil {
+		t.Error("the earlier session is not revoked")
+	}
+	// The new session works, also after a renewal.
+	assertContains(t, p.do(t, 0, "projects", "list", "--json").Stdout, u.tenant.ProjectID)
+	p.expire(t, f.s.BaseURL, time.Time{})
+	assertContains(t, p.do(t, 0, "projects", "list", "--json").Stdout, u.tenant.ProjectID)
+}
+
+// recentInterruption is a command that died in a renewal and another one right after it, inside the 25 s in which the
+// renewal may be sent again.
+func (f *browserSuite) recentInterruption(t *testing.T) {
+	u, p := newBrowserUser(t), newPerson(t)
+	signIn(t, p, f.s, u)
+	spent := harness.Only(t, tokenRows(t, u), "refresh token")
+	f.dieInRenewal(t, p, u, spent.ID)
+	cut := p.grant(t, f.s.BaseURL)
+
+	res := p.do(t, 0, "projects", "list", "--json")
+
+	if since := time.Since(*cut.RenewingSince); since >= 25*time.Second {
+		t.Fatalf("the second command ended %s after the renewal: too slow to tell anything", since)
+	}
+	assertContains(t, res.Stdout, u.tenant.ProjectID)
+	recovered := f.assertStored(t, p)
+	p.hide(recovered)
+	assertNoSecret(t, res.Stdout+res.Stderr, recovered.Secret.Access)
+	assertNoSecret(t, res.Stdout+res.Stderr, recovered.Secret.Refresh)
+	harness.Equal(t, "the spent token is replaced", recovered.Secret.Refresh == cut.Secret.Refresh, false)
+	rows := tokenRows(t, u)
+	harness.Equal(t, "refresh tokens: one rotation", [2]int{len(rows), liveTokens(rows)}, [2]int{2, 1})
+	// The recovered session renews again.
+	p.expire(t, f.s.BaseURL, time.Time{})
+	p.do(t, 0, "projects", "list")
 }
 
 // lockWaiters is how many connections to the database wait for a lock: the requests that HoldLock keeps in the server.
