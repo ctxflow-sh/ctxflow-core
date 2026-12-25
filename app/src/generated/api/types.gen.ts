@@ -3831,6 +3831,65 @@ export type ProjectsSettingsPatchBody = {
     textRetentionDays?: number;
 };
 
+export type PromptsLiveBody = {
+    environmentId: string;
+    publishedAt: string;
+    variants: Array<PromptsVariantBody>;
+};
+
+export type PromptsNewPromptBody = {
+    description?: string;
+    name: string;
+    note?: string;
+    text: string;
+};
+
+export type PromptsNewVersionBody = {
+    note?: string;
+    text: string;
+};
+
+export type PromptsPromptBody = {
+    archivedAt: string | null;
+    createdAt: string;
+    description: string;
+    id: string;
+    latestVersion: number;
+    live: Array<PromptsLiveBody>;
+    name: string;
+};
+
+export type PromptsPromptPatchBody = {
+    archived?: boolean;
+    description?: string;
+};
+
+export type PromptsPublishBody = {
+    variants: Array<PromptsVariantBody>;
+};
+
+export type PromptsRolloutBody = {
+    createdAt: string;
+    createdBy: string;
+    id: string;
+    variants: Array<PromptsVariantBody>;
+};
+
+export type PromptsVariantBody = {
+    version: number;
+    weight: number;
+};
+
+export type PromptsVersionBody = {
+    createdAt: string;
+    createdBy: string;
+    id: string;
+    note: string;
+    text: string;
+    variables: Array<string>;
+    version: number;
+};
+
 export type PurgeDeleteImpactBody = {
     activeApiKeys: number;
     environments: number | null;
@@ -8807,6 +8866,64 @@ export type GetEnvironmentPendingImpactResponses = {
 
 export type GetEnvironmentPendingImpactResponse = GetEnvironmentPendingImpactResponses[keyof GetEnvironmentPendingImpactResponses];
 
+export type ListPromptRolloutsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        promptId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts';
+};
+
+export type ListPromptRolloutsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListPromptRolloutsError = ListPromptRolloutsErrors[keyof ListPromptRolloutsErrors];
+
+export type ListPromptRolloutsResponses = {
+    200: Array<PromptsRolloutBody>;
+};
+
+export type ListPromptRolloutsResponse = ListPromptRolloutsResponses[keyof ListPromptRolloutsResponses];
+
+export type PublishPromptData = {
+    body: PromptsPublishBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+        promptId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts';
+};
+
+export type PublishPromptErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type PublishPromptError = PublishPromptErrors[keyof PublishPromptErrors];
+
+export type PublishPromptResponses = {
+    200: PromptsRolloutBody;
+};
+
+export type PublishPromptResponse = PublishPromptResponses[keyof PublishPromptResponses];
+
 export type PurgeEnvironmentData = {
     body?: never;
     path: {
@@ -9518,6 +9635,174 @@ export type GetProjectPendingImpactResponses = {
 };
 
 export type GetProjectPendingImpactResponse = GetProjectPendingImpactResponses[keyof GetProjectPendingImpactResponses];
+
+export type ListPromptsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        includeArchived?: boolean;
+    };
+    url: '/projects/{projectId}/prompts';
+};
+
+export type ListPromptsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListPromptsError = ListPromptsErrors[keyof ListPromptsErrors];
+
+export type ListPromptsResponses = {
+    200: Array<PromptsPromptBody>;
+};
+
+export type ListPromptsResponse = ListPromptsResponses[keyof ListPromptsResponses];
+
+export type CreatePromptData = {
+    body: PromptsNewPromptBody;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/prompts';
+};
+
+export type CreatePromptErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreatePromptError = CreatePromptErrors[keyof CreatePromptErrors];
+
+export type CreatePromptResponses = {
+    200: PromptsPromptBody;
+};
+
+export type CreatePromptResponse = CreatePromptResponses[keyof CreatePromptResponses];
+
+export type GetPromptData = {
+    body?: never;
+    path: {
+        projectId: string;
+        promptId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/prompts/{promptId}';
+};
+
+export type GetPromptErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetPromptError = GetPromptErrors[keyof GetPromptErrors];
+
+export type GetPromptResponses = {
+    200: PromptsPromptBody;
+};
+
+export type GetPromptResponse = GetPromptResponses[keyof GetPromptResponses];
+
+export type UpdatePromptData = {
+    body: PromptsPromptPatchBody;
+    path: {
+        projectId: string;
+        promptId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/prompts/{promptId}';
+};
+
+export type UpdatePromptErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdatePromptError = UpdatePromptErrors[keyof UpdatePromptErrors];
+
+export type UpdatePromptResponses = {
+    200: PromptsPromptBody;
+};
+
+export type UpdatePromptResponse = UpdatePromptResponses[keyof UpdatePromptResponses];
+
+export type ListPromptVersionsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        promptId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/prompts/{promptId}/versions';
+};
+
+export type ListPromptVersionsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListPromptVersionsError = ListPromptVersionsErrors[keyof ListPromptVersionsErrors];
+
+export type ListPromptVersionsResponses = {
+    200: Array<PromptsVersionBody>;
+};
+
+export type ListPromptVersionsResponse = ListPromptVersionsResponses[keyof ListPromptVersionsResponses];
+
+export type CreatePromptVersionData = {
+    body: PromptsNewVersionBody;
+    path: {
+        projectId: string;
+        promptId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/prompts/{promptId}/versions';
+};
+
+export type CreatePromptVersionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreatePromptVersionError = CreatePromptVersionErrors[keyof CreatePromptVersionErrors];
+
+export type CreatePromptVersionResponses = {
+    200: PromptsVersionBody;
+};
+
+export type CreatePromptVersionResponse = CreatePromptVersionResponses[keyof CreatePromptVersionResponses];
 
 export type PurgeProjectNowData = {
     body?: never;

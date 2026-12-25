@@ -4075,6 +4075,65 @@ export const zProjectsSettingsPatchBody = z.object({
     textRetentionDays: z.int().gte(1).lte(3650).optional()
 });
 
+export const zPromptsNewPromptBody = z.object({
+    description: z.string().max(500).optional(),
+    name: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/),
+    note: z.string().max(500).optional(),
+    text: z.string().min(1).max(100000)
+});
+
+export const zPromptsNewVersionBody = z.object({
+    note: z.string().max(500).optional(),
+    text: z.string().min(1).max(100000)
+});
+
+export const zPromptsPromptPatchBody = z.object({
+    archived: z.boolean().optional(),
+    description: z.string().max(500).optional()
+});
+
+export const zPromptsVariantBody = z.object({
+    version: z.int().gte(1).lte(2147483647),
+    weight: z.int().gte(1).lte(100)
+});
+
+export const zPromptsLiveBody = z.object({
+    environmentId: z.string(),
+    publishedAt: z.iso.datetime(),
+    variants: z.array(zPromptsVariantBody)
+});
+
+export const zPromptsPromptBody = z.object({
+    archivedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    description: z.string(),
+    id: z.string(),
+    latestVersion: z.int(),
+    live: z.array(zPromptsLiveBody),
+    name: z.string()
+});
+
+export const zPromptsPublishBody = z.object({
+    variants: z.array(zPromptsVariantBody).min(1).max(10)
+});
+
+export const zPromptsRolloutBody = z.object({
+    createdAt: z.iso.datetime(),
+    createdBy: z.string(),
+    id: z.string(),
+    variants: z.array(zPromptsVariantBody)
+});
+
+export const zPromptsVersionBody = z.object({
+    createdAt: z.iso.datetime(),
+    createdBy: z.string(),
+    id: z.string(),
+    note: z.string(),
+    text: z.string(),
+    variables: z.array(z.string()),
+    version: z.int()
+});
+
 export const zPurgeDeleteImpactBody = z.object({
     activeApiKeys: z.int(),
     environments: z.int().nullable(),
@@ -6263,6 +6322,24 @@ export const zGetEnvironmentPendingImpactPath = z.object({
 
 export const zGetEnvironmentPendingImpactResponse = zPurgeDeleteImpactBody;
 
+export const zListPromptRolloutsPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    promptId: z.string().min(1)
+});
+
+export const zListPromptRolloutsResponse = z.array(zPromptsRolloutBody);
+
+export const zPublishPromptBody = zPromptsPublishBody;
+
+export const zPublishPromptPath = z.object({
+    projectId: z.string().min(1),
+    environmentId: z.string().min(1),
+    promptId: z.string().min(1)
+});
+
+export const zPublishPromptResponse = zPromptsRolloutBody;
+
 export const zPurgeEnvironmentPath = z.object({
     projectId: z.string().min(1),
     environmentId: z.string().min(1)
@@ -6478,6 +6555,56 @@ export const zGetProjectPendingImpactPath = z.object({
 });
 
 export const zGetProjectPendingImpactResponse = zPurgeDeleteImpactBody;
+
+export const zListPromptsPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListPromptsQuery = z.object({
+    includeArchived: z.boolean().optional()
+});
+
+export const zListPromptsResponse = z.array(zPromptsPromptBody);
+
+export const zCreatePromptBody = zPromptsNewPromptBody;
+
+export const zCreatePromptPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zCreatePromptResponse = zPromptsPromptBody;
+
+export const zGetPromptPath = z.object({
+    projectId: z.string().min(1),
+    promptId: z.string().min(1)
+});
+
+export const zGetPromptResponse = zPromptsPromptBody;
+
+export const zUpdatePromptBody = zPromptsPromptPatchBody;
+
+export const zUpdatePromptPath = z.object({
+    projectId: z.string().min(1),
+    promptId: z.string().min(1)
+});
+
+export const zUpdatePromptResponse = zPromptsPromptBody;
+
+export const zListPromptVersionsPath = z.object({
+    projectId: z.string().min(1),
+    promptId: z.string().min(1)
+});
+
+export const zListPromptVersionsResponse = z.array(zPromptsVersionBody);
+
+export const zCreatePromptVersionBody = zPromptsNewVersionBody;
+
+export const zCreatePromptVersionPath = z.object({
+    projectId: z.string().min(1),
+    promptId: z.string().min(1)
+});
+
+export const zCreatePromptVersionResponse = zPromptsVersionBody;
 
 export const zPurgeProjectNowPath = z.object({
     projectId: z.string().min(1)

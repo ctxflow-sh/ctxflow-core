@@ -311,3 +311,10 @@ sql:
         <<: *gogen
         package: notifications
         out: internal/notifications
+  - <<: *module
+    queries: internal/prompts/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: prompts
+        out: internal/prompts
