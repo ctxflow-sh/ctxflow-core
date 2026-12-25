@@ -187,6 +187,8 @@ type placement struct {
 	refused error
 	// leftover is why the earlier secret is still in the system keyring, nil when it is not.
 	leftover error
+	// mayHold is set by a put that failed when the system keyring may hold the new secret where it is still read.
+	mayHold bool
 }
 
 // read is the secret of the entry of server, from where it is stored.
@@ -259,7 +261,8 @@ func (s store) put(ctx context.Context, server string, kind credentialKind, kept
 		var undo func() error
 		placed, undo, err = s.keep(file, server, kind, kept, insecure)
 		if err != nil {
-			return abandoned(err, server, undo, placed.refused)
+			placed.mayHold, err = abandoned(err, server, undo, placed.refused)
+			return err
 		}
 		if session {
 			retire(earlier, replaced, unread)
@@ -270,19 +273,21 @@ func (s store) put(ctx context.Context, server string, kind credentialKind, kept
 }
 
 // abandoned is the failure of a put whose file was not written: it takes the new secret out of the system keyring, and
-// says what could not be undone.
-func abandoned(cause error, server string, undo func() error, refused error) error {
+// says what could not be undone. mayHold is set when the new secret may still be there.
+func abandoned(cause error, server string, undo func() error, refused error) (mayHold bool, failed error) {
 	message := cause.Error()
 	if undo != nil {
 		if err := undo(); err != nil {
+			mayHold = true
 			message += fmt.Sprintf("\n  The system keyring could not be put back as it was (%v): the new token may be in the %s.",
 				err, keyringItem(server))
 		}
 	}
 	if errors.Is(refused, errKeyringSlow) {
+		mayHold = true
 		message += "\n  " + mayBeHeld(server)
 	}
-	return &failure{status: exitFailed, message: message}
+	return mayHold, &failure{status: exitFailed, message: message}
 }
 
 // removal is what remove took away.

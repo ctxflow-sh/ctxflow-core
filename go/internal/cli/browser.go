@@ -108,7 +108,11 @@ func (p Program) complete(ctx context.Context, target loginTarget, as authServer
 	}
 	placed, err := target.files.put(ctx, target.to.base, kindOAuth, answer.tokens, target.insecure, p.retire(ctx, target))
 	if err != nil {
-		abandon()
+		// Where the keyring may still give these tokens to a later command, they must go on working: that command
+		// would send a revoked one, which ends every session of the user.
+		if !placed.mayHold {
+			abandon()
+		}
 		return nil, placement{}, err
 	}
 	return who, placed, nil
