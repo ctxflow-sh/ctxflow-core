@@ -111,12 +111,14 @@ type staleContextFold struct {
 	turnsStale           map[string]bool
 	staleOrder           []string
 	days                 map[string]*dayAcc
+	itemDays             map[string]*StaleContextItemDay
 }
 
 func newStaleContextFold() *staleContextFold {
 	return &staleContextFold{
 		sources: map[string]bool{}, knownSource: map[string]bool{}, staleBy: map[string]*staleAcc{},
 		turnsKnown: map[string]bool{}, turnsStale: map[string]bool{}, days: map[string]*dayAcc{},
+		itemDays: map[string]*StaleContextItemDay{},
 	}
 }
 
@@ -141,18 +143,50 @@ func (f *staleContextFold) add(item sliceItem, e EvaluatedItem) {
 	if stale {
 		f.addStale(item.turn, e)
 	}
-	if known && item.occurredAt != nil {
-		day := item.occurredAt.UTC().Format("2006-01-02")
-		d := f.days[day]
-		if d == nil {
-			d = &dayAcc{known: map[string]bool{}, stale: map[string]bool{}}
-			f.days[day] = d
-		}
-		d.known[item.turn] = true
-		if stale {
-			d.stale[item.turn] = true
-		}
+	if known {
+		f.addDays(item, stale)
 	}
+}
+
+// addDays counts an item of known state, and its turn, on the day of its call.
+func (f *staleContextFold) addDays(item sliceItem, stale bool) {
+	if item.occurredAt == nil {
+		return
+	}
+	day := item.occurredAt.UTC().Format("2006-01-02")
+	f.addItemDay(day, stale)
+	d := f.days[day]
+	if d == nil {
+		d = &dayAcc{known: map[string]bool{}, stale: map[string]bool{}}
+		f.days[day] = d
+	}
+	d.known[item.turn] = true
+	if stale {
+		d.stale[item.turn] = true
+	}
+}
+
+// addItemDay counts one item of known state on a day.
+func (f *staleContextFold) addItemDay(day string, stale bool) {
+	d := f.itemDays[day]
+	if d == nil {
+		d = &StaleContextItemDay{Day: day}
+		f.itemDays[day] = d
+	}
+	d.Known++
+	if stale {
+		d.Stale++
+	}
+}
+
+// sortedItemDays is the items of known state and the stale ones per UTC day, oldest first.
+func (f *staleContextFold) sortedItemDays() []StaleContextItemDay {
+	out := make([]StaleContextItemDay, 0, len(f.itemDays))
+	for _, d := range f.itemDays {
+		out = append(out, *d)
+	}
+	slices.SortFunc(out, func(a, b StaleContextItemDay) int { return cmp.Compare(a.Day, b.Day) })
+	return out
 }
 
 // addStale records a stale item of a turn.
@@ -214,6 +248,9 @@ func (f *staleContextFold) aggregate(truncated bool, opts StaleContextOptions) S
 	}
 	if opts.TurnCounts {
 		agg.HasTurnCounts, agg.TurnsKnown, agg.TurnsStale, agg.TurnDays = true, len(f.turnsKnown), len(f.turnsStale), f.turnDays()
+	}
+	if opts.ItemDays {
+		agg.ItemDays = f.sortedItemDays()
 	}
 	if opts.StaleTurns {
 		agg.StaleTurns = append(make([]string, 0, len(f.staleOrder)), f.staleOrder...)

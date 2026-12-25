@@ -4,6 +4,7 @@
  * of the server in `why`, never a 0.
  */
 import type { RouteLocationRaw } from "vue-router";
+import type { DrillDown } from "@/composables/useDrillDownLinks";
 import type { Figure } from "@/lib/figure";
 import { displayName } from "#shared/display-name";
 import { formatDateTime, formatRatio, formatSeconds, plural } from "./format";
@@ -22,20 +23,27 @@ interface KpiWhy {
   docsPath: string | null;
 }
 
+/** The test ids of a row, its label and its value. */
+interface TestIds {
+  row: string;
+  label: string;
+  value: string;
+}
+
 /** One figure of a group. */
 interface Kpi {
   id: string;
   label: string;
   value: string;
   sub?: string;
-  /** The sub-line is too long to share the row: it has a line of its own, kept when there is none. */
-  subBelow?: boolean;
   to: RouteLocationRaw;
   spark: number[] | null;
   tone: StateTone;
   why: KpiWhy | null;
   /** Always-on explanation of the figure: the (i) next to its label when the tile has no `why`. */
   hint?: string;
+  /** The test ids of the row, its label and its value, when they are not the `kpi-*` ones. */
+  testids?: TestIds;
 }
 
 /** One line of a group's list (the last run of a pipeline, the last rejection of a key). */
@@ -50,7 +58,7 @@ interface KpiLine {
 
 /** A group of figures with its title and an optional list below. */
 export interface KpiGroup {
-  id: "ingest" | "pipelines" | "artifacts" | "freshness";
+  id: "ingest" | "pipelines" | "artifacts";
   title: string;
   kpis: Kpi[];
   linesTitle: string | null;
@@ -64,10 +72,7 @@ export interface KpiGroup {
 }
 
 /** Links of the views behind the figures. */
-export interface KpiLinks {
-  /** The range of the page, kept on every link. */
-  range: { from: string; to: string };
-  pathOf: (segment: string) => string;
+export interface KpiLinks extends DrillDown {
   keysHref: string;
   /** Seq of the newest readable event (first of the newest ledger page); null when there is none. */
   lastEventSeq: number | null;
@@ -84,6 +89,7 @@ const GROUPS = {
       spans: "Spans received",
       "last-agent": "Last agent data",
       "last-ingestion": "Last ingestion data",
+      "data-received": "Data received",
     },
   },
   pipelines: {
@@ -106,27 +112,76 @@ const GROUPS = {
       chunks: "Index writes",
     },
   },
-  freshness: {
-    title: "Context freshness",
-    linesTitle: null,
-    labels: { "stale-turns": "Turns with stale context" },
+} as const;
+
+/** The groups of the data side, in the order of their columns. */
+export const DATA_GROUPS = [
+  "ingest",
+  "artifacts",
+  "pipelines",
+] as const satisfies ReadonlyArray<KpiGroup["id"]>;
+
+/** The signal families the environment sends, out of the ones collected, and how many stopped. */
+interface ReceivedSignals {
+  active: number;
+  collected: number;
+  stopped: number;
+}
+
+/** The row that leads to what the environment sends: its link and test ids are known before its value. */
+const RECEIVED_ROW = {
+  segment: "data-received",
+  testids: {
+    row: "secondary-data-received",
+    label: "secondary-label",
+    value: "secondary-value",
   },
 } as const;
+
+/**
+ * The room a group keeps under its figures for a usual answer: rows of its list, the link under them and its
+ * note. A longer answer makes the group taller.
+ */
+interface GroupRoom {
+  lines: number;
+  link: boolean;
+  note: boolean;
+}
+
+const ROOM: Record<KpiGroup["id"], GroupRoom> = {
+  // Two rows also cover the taller "no rejection" sentence.
+  ingest: { lines: 2, link: true, note: false },
+  // The server lists the last run of five pipelines at most, then links to the rest.
+  pipelines: { lines: 5, link: true, note: false },
+  artifacts: { lines: 0, link: false, note: true },
+};
+
+/** A row of a group before its figure; `segment` is the view it already links to. */
+export interface PendingRow {
+  label: string;
+  segment?: string;
+  testids?: TestIds;
+}
+
+function pendingRow(id: string, label: string): PendingRow {
+  return id === "data-received" ? { label, ...RECEIVED_ROW } : { label };
+}
 
 /** The groups as they show before any figure. */
 export const PENDING_GROUPS: ReadonlyArray<{
   id: KpiGroup["id"];
   title: string;
-  labels: readonly string[];
+  rows: readonly PendingRow[];
   linesTitle: string | null;
-  /** Its rows have their sub-line on a line of its own. */
-  subBelow?: boolean;
-}> = (["ingest", "pipelines", "artifacts", "freshness"] as const).map((id) => ({
+  room: GroupRoom;
+}> = DATA_GROUPS.map((id) => ({
   id,
   title: GROUPS[id].title,
-  labels: Object.values(GROUPS[id].labels),
+  rows: Object.entries(GROUPS[id].labels).map(([row, label]) =>
+    pendingRow(row, label),
+  ),
   linesTitle: GROUPS[id].linesTitle,
-  subBelow: id === "freshness",
+  room: ROOM[id],
 }));
 
 /** `240 ms` under a second, else `6 min`, `2 h 14 min`. */
@@ -143,7 +198,7 @@ function whyOf(f: Figure<unknown>): KpiWhy | null {
 /** A tile of a figure: the value of `show` when there is one, else "—" and the why. */
 function tile<T>(
   f: Figure<T>,
-  base: Pick<Kpi, "id" | "label" | "to" | "hint" | "subBelow">,
+  base: Pick<Kpi, "id" | "label" | "to" | "hint">,
   show: (
     v: T,
   ) => Pick<Kpi, "value"> & Partial<Pick<Kpi, "sub" | "spark" | "tone">>,
@@ -191,19 +246,32 @@ const RUN_TONE: Record<PipelineLastRun["status"], StateTone> = {
   ok: "ok",
 };
 
-/** The four groups of the data side, in display order. */
+/** The row of the data side that leads to what the environment sends. Its view is not tied to a range. */
+function receivedTile(received: ReceivedSignals, links: KpiLinks): Kpi {
+  return {
+    id: "data-received",
+    label: GROUPS.ingest.labels["data-received"],
+    value: `${received.active}/${received.collected}`,
+    to: links.pathOf(RECEIVED_ROW.segment),
+    spark: null,
+    tone: received.stopped > 0 ? "attention" : "neutral",
+    why: null,
+    testids: RECEIVED_ROW.testids,
+  };
+}
+
+/** The groups of the data side. */
 export function dataGroups(
   data: HealthData,
   links: KpiLinks,
-  /** A shorter "why" of the freshness figure than the one of the figure itself. */
-  freshnessWhy: KpiWhy | null = null,
+  received: ReceivedSignals,
 ): KpiGroup[] {
   const { range, pathOf } = links;
   const to = (segment: string, query: Record<string, string> = {}) => ({
     path: pathOf(segment),
     query: { ...range, ...query },
   });
-  const { ingest, pipelines, artifacts, freshness } = data;
+  const { ingest, pipelines, artifacts } = data;
 
   const rejections: KpiLine[] = (ingest.rejections.value ?? []).map((r) => ({
     id: r.keyId,
@@ -248,6 +316,7 @@ export function dataGroups(
           "The ingestion has not sent any data yet",
           to("data-received"),
         ),
+        receivedTile(received, links),
       ],
       linesTitle: GROUPS.ingest.linesTitle,
       lines: rejections,
@@ -406,35 +475,6 @@ export function dataGroups(
                   `${k.kind === "" ? "plain value" : k.kind} ${k.artifacts} (${plural(k.versions, "version")})`,
               )
               .join(", ")}`,
-      more: null,
-    },
-    {
-      id: "freshness",
-      title: GROUPS.freshness.title,
-      kpis: [
-        {
-          ...tile(
-            freshness,
-            {
-              id: "stale-turns",
-              label: GROUPS.freshness.labels["stale-turns"],
-              subBelow: true,
-              to: to("conversations", { issue: "stale" }),
-            },
-            (v) => ({
-              value: formatRatio(v.turns.ratio) ?? NO_VALUE,
-              sub: `${v.turns.numerator} of ${plural(v.turns.denominator, "turn")} with a known source state`,
-              spark: v.byDay.map((d) => d.stale),
-              tone: v.turns.numerator === 0 ? "ok" : "attention",
-            }),
-          ),
-          why: freshnessWhy ?? whyOf(freshness),
-        },
-      ],
-      linesTitle: null,
-      lines: [],
-      emptyLines: null,
-      note: null,
       more: null,
     },
   ];

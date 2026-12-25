@@ -429,7 +429,8 @@ items AS (
 SELECT jsonb_build_object(
   'trace_id', items.trace_id, 'item_ref', items.item_ref, 'kind', items.kind, 'verifiable', items.verifiable,
   'declared', items.declared, 't', items.t, 'started_at', items.started_at,
-  'calls_cut', (SELECT count(*) FROM newest) > $1::bigint) AS body
+  'calls_cut', (SELECT count(*) FROM newest) > $1::bigint,
+  'cut_at', (SELECT CASE WHEN count(*) = count(n.started_at) THEN min(n.started_at) END FROM newest n)) AS body
 FROM items
 ORDER BY items.started_at DESC NULLS LAST, items.id DESC, items.trace_id, items.item_ref
 LIMIT $2::bigint
@@ -451,7 +452,9 @@ type LineageSliceItemsParams struct {
 // The retrieved items of a slice, one per (turn, chunk), from span_document of the tool spans received in the window
 // (a nil bound is open), narrowed first by window and agent (the turn spans of the agent that are no sub-agent: the
 // walk up the parent chain stops at an agent or tool span, or a step span). The newest calls are kept: more than
-// call_budget calls tells the read was cut. The turn of an item is its trace, the time its call's start.
+// call_budget calls tells the read was cut, and `cut_at` is then the start of the oldest call looked at, null when a
+// call without a start was looked at (they come last, so only such calls were left out). The turn of an item is its
+// trace, the time its call's start.
 func (q *Queries) LineageSliceItems(ctx context.Context, arg LineageSliceItemsParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, lineageSliceItems,
 		arg.CallBudget,

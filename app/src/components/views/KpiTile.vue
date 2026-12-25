@@ -40,6 +40,8 @@ withDefaults(
     showReason?: boolean;
     /** The list behind the count; makes `sub` a link. */
     to?: RouteLocationRaw;
+    /** The accessible name of that link, when `sub` alone does not say what it leads to. */
+    linkLabel?: string;
     /** 0..1, drawn as a bar; no bar when absent. */
     ratio?: number;
     /** Text of the (i); the `info` slot adds to it. No (i) when neither is given. */
@@ -165,6 +167,7 @@ defineEmits<{ retry: [] }>();
           v-if="to && sub"
           :to="to"
           class="flex w-fit max-w-full items-center gap-1 truncate text-xs text-primary underline-offset-2 hover:underline"
+          :aria-label="linkLabel"
           :data-testid="drilldownTestid"
           >{{ sub }}<ArrowRight class="size-3 shrink-0" aria-hidden="true"
         /></RouterLink>

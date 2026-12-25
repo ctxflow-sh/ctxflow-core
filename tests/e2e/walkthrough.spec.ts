@@ -1009,11 +1009,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     );
 
     // Health and Usage name the delivered figure "items" (chunks and records).
-    await page.goto(envPath);
+    await page.goto(`${envPath}?tab=context`);
     await expect(
-      page
-        .getByTestId("secondary-context-delivered")
-        .getByTestId("secondary-label"),
+      page.getByTestId("context-items-per-turn").getByTestId("card-title"),
     ).toHaveText("Items per turn");
 
     // The trace id of the turn opens the turn: the URL becomes the conversation with the turn
