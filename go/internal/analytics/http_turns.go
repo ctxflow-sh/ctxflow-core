@@ -74,10 +74,12 @@ type turnDetailOutput struct{ Body TurnDetailBody }
 type turnTextOutput struct{ Body TurnText }
 
 func registerTurns(a *api.API, svc *Service) {
-	registerRead(a, conversationsTag, "listConversations", "conversations", "Conversations of an environment",
+	api.Register(a, readOperation(conversationsTag, "listConversations", "conversations", "Conversations of an environment",
 		"Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). "+
 			"`scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field; then a page may be short or empty with a `nextCursor` (follow it until it is null). "+
-			"`dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.", true, func(ctx context.Context, t guard.Tenant, in *conversationsInput) (*conversationsOutput, error) {
+			"`dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.", true).
+		Columns("ref", "title", "agent.name", "principalRef", "turnCount", "lastSeen", "cost.amount"),
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *conversationsInput) (*conversationsOutput, error) {
 			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
@@ -109,9 +111,11 @@ func registerTurns(a *api.API, svc *Service) {
 			})
 			return &issueCountsOutput{Body: out}, err
 		})
-	registerRead(a, conversationsTag, "listConversationTurns", "conversations/{conversationRef}/turns", "Turns of a conversation",
+	api.Register(a, readOperation(conversationsTag, "listConversationTurns", "conversations/{conversationRef}/turns", "Turns of a conversation",
 		"In time order. The cursor is the ref of the last turn of the previous page. `scoreFieldId`, with `scoreSource`, "+
-			"`scoreMin` and `scoreMax`, keeps the turns whose trace holds a current score of that field; `seq` stays the place in the whole conversation.", true, func(ctx context.Context, t guard.Tenant, in *conversationTurnsInput) (*conversationTurnsOutput, error) {
+			"`scoreMin` and `scoreMax`, keeps the turns whose trace holds a current score of that field; `seq` stays the place in the whole conversation.", true).
+		Columns("ref", "seq", "startedAt", "status", "model", "tokensIn", "tokensOut", "cost.amount"),
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *conversationTurnsInput) (*conversationTurnsOutput, error) {
 			scores, err := in.Filter()
 			if err != nil {
 				return nil, err

@@ -89,6 +89,7 @@ func registerReads(a *api.API, s *Service) {
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP: &api.MCP{Expose: true, Description: "Start here: returns the project ids that the other tools need. Call listEnvironments " +
 			"with a project id to get the environment ids that every environment read needs."},
+		Text: api.TextOutput{Fields: []string{"id", "name", "slug", "storeText", "textRetentionDays", "createdAt", "deletedAt"}},
 	}, guard.Can("project", "read"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*listOutput, error) {
 		rows, err := s.List(ctx, tenant.From(t))
 		if err != nil {
@@ -145,7 +146,7 @@ func registerWrites(a *api.API, s *Service) {
 		Summary:     "Change the text settings of a project",
 		Description: "\"Store text\" and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
 		Audience:    api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false},
-		Errors: []apierr.Code{apierr.NotFound, apierr.LimitExceeded},
+		Errors: []apierr.Code{apierr.NotFound, apierr.LimitExceeded}, Destructive: true,
 	}, guard.Can("project", "update"), func(ctx context.Context, t guard.Tenant, in *settingsInput) (*settingsOutput, error) {
 		row, err := s.UpdateSettings(ctx, tenant.From(t), in.ProjectID,
 			SettingsPatch{StoreText: in.Body.StoreText, TextRetentionDays: in.Body.TextRetentionDays})

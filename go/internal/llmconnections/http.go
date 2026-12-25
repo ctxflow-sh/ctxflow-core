@@ -154,7 +154,8 @@ func Register(a *api.API, s *Service) {
 
 func registerRead(a *api.API, s *Service) {
 	api.Register(a, operation("listLlmConnections", http.MethodGet, connectionsPath, "Model connections of a project",
-		"Oldest first. A key is never returned.", apierr.NotFound),
+		"Oldest first. A key is never returned.", apierr.NotFound).
+		Columns("id", "name", "provider", "baseUrl", "keyLast4", "keyState", "lastUsedAt"),
 		guard.Can(resource, "read"), func(ctx context.Context, t guard.Tenant, in *listInput) (*listOutput, error) {
 			rows, err := s.List(ctx, tenant.From(t), in.ProjectID)
 			if err != nil {
@@ -185,6 +186,7 @@ func registerUse(a *api.API, s *Service) {
 	remove := operation("deleteLlmConnection", http.MethodDelete, connectionPathT, "Delete a model connection",
 		"The key is deleted with it. Owner and admin.", apierr.NotFound)
 	remove.SuccessStatus = http.StatusNoContent
+	remove.Destructive = true
 	api.Register(a, remove, guard.Can(resource, "configure"), func(ctx context.Context, t guard.Tenant, in *connectionPath) (*emptyOutput, error) {
 		if err := s.Delete(ctx, tenant.From(t), in.ProjectID, in.ConnectionID); err != nil {
 			return nil, err

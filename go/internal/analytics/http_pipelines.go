@@ -122,10 +122,11 @@ func registerPipelines(a *api.API, svc *Service) {
 			out, err := svc.PipelineRunGraph(ctx, ctxOf(t), in.EnvironmentID, in.RunRef)
 			return &pipelineGraphOutput{Body: out}, err
 		})
-	registerRead(a, pipelinesTag, "listPipelineRunItems", "pipelines/{runRef}/items", "Items a pipeline run generated",
+	api.Register(a, readOperation(pipelinesTag, "listPipelineRunItems", "pipelines/{runRef}/items", "Items a pipeline run generated",
 		"The distinct items the steps of the run name (pages, sections, chunks, records...), by kind, ref and version (keyset), with the steps that output and take each. "+
-			"`kind`, `edge` (an edge id of the graph) and `step` (a node id) narrow the page; `kinds` counts the whole run.", false,
-		func(ctx context.Context, t guard.Tenant, in *runItemsInput) (*runItemsOutput, error) {
+			"`kind`, `edge` (an edge id of the graph) and `step` (a node id) narrow the page; `kinds` counts the whole run.", false).
+		Columns("ref", "name", "kind", "versionLabel", "producedBy", "consumedBy"),
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *runItemsInput) (*runItemsOutput, error) {
 			out, err := svc.PipelineRunItems(ctx, ctxOf(t), in.EnvironmentID, in.RunRef,
 				RunItemsQuery{Kind: in.Kind, Edge: in.Edge, Step: in.Step, Cursor: in.Cursor, Limit: in.Limit})
 			return &runItemsOutput{Body: out}, err

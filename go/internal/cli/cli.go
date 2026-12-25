@@ -22,6 +22,7 @@ const (
 	flagTimeout = "timeout"
 	flagNoRetry = "no-retry"
 	flagAll     = "all"
+	flagYes     = "yes"
 
 	// accessVar and apiURLVar are the variables of the client. The ingest key of the SDKs and the base URL of the server
 	// have their own and are never read here.
@@ -44,13 +45,15 @@ type Program struct {
 	Stdout, Stderr io.Writer
 	Getenv         func(string) string
 
-	// secrets hides values from Stderr; Run sets it.
-	secrets *redacting
+	// secrets hides values from Stderr, and interactive says that there is a person to ask; Run sets both.
+	secrets     *redacting
+	interactive bool
 }
 
 // Run runs args, the arguments of the program, as an API command (or help or completion) and returns the exit status
 // (see exitHelp).
 func Run(ctx context.Context, p Program, args []string) int {
+	p.interactive = isTerminal(p.Stdin) && isTerminal(p.Stderr)
 	// Every message of the error output is cleaned before the tokens are looked for in it.
 	p.secrets = redact(p.Stderr, args, p.Getenv(accessVar))
 	p.Stderr = cleaning{p.secrets}
@@ -171,6 +174,35 @@ func noArguments(_ *cobra.Command, args []string) error {
 	return nil
 }
 
+// commandFlags are the values of the flags of one command.
+type commandFlags struct {
+	inputs   []*input
+	all, yes bool
+	data     string
+}
+
+// addFlags gives the command a flag per input of the endpoint, and those its kind of operation takes.
+func addFlags(cmd *cobra.Command, e endpoint) *commandFlags {
+	flags := &commandFlags{inputs: make([]*input, len(e.fields))}
+	for i, f := range e.fields {
+		flags.inputs[i] = &input{field: f}
+		flag := cmd.Flags().VarPF(flags.inputs[i], f.flag, "", f.usage())
+		if f.kind == kindBool {
+			flag.NoOptDefVal = "true"
+		}
+	}
+	if paged(e.queries()) {
+		cmd.Flags().BoolVar(&flags.all, flagAll, false, "get every page and give them as one answer")
+	}
+	if e.body != nil {
+		cmd.Flags().StringVar(&flags.data, flagData, "", "the whole body: JSON, @file, or - for the standard input; body flags override its fields")
+	}
+	if e.destructive {
+		cmd.Flags().BoolVar(&flags.yes, flagYes, false, "do not ask for confirmation")
+	}
+	return flags
+}
+
 // command is the command of an endpoint: a flag per input, and the request when it runs.
 func (p Program) command(basePath string, e endpoint) *cobra.Command {
 	long := e.summary
@@ -178,28 +210,13 @@ func (p Program) command(basePath string, e endpoint) *cobra.Command {
 		long += "\n\n" + e.description
 	}
 	cmd := &cobra.Command{Use: e.name, Short: e.summary, Long: long, Args: noArguments}
-	inputs := make([]*input, len(e.fields))
-	for i, f := range e.fields {
-		inputs[i] = &input{field: f}
-		flag := cmd.Flags().VarPF(inputs[i], f.flag, "", f.usage())
-		if f.kind == kindBool {
-			flag.NoOptDefVal = "true"
-		}
-	}
-	var all bool
-	if paged(e.queries()) {
-		cmd.Flags().BoolVar(&all, flagAll, false, "get every page and give them as one answer")
-	}
-	var data string
-	if e.body != nil {
-		cmd.Flags().StringVar(&data, flagData, "", "the whole body: JSON, @file, or - for the standard input; body flags override its fields")
-	}
+	flags := addFlags(cmd, e)
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		var given *string
 		if cmd.Flags().Changed(flagData) {
-			given = &data
+			given = &flags.data
 		}
-		request, err := newCall(e, inputs, given, cmd.InOrStdin())
+		request, err := newCall(e, flags.inputs, given, cmd.InOrStdin())
 		if err != nil {
 			return err
 		}
@@ -207,12 +224,17 @@ func (p Program) command(basePath string, e endpoint) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if e.destructive && !flags.yes {
+			if err := p.confirm(cmd, question(e, flags.inputs, given, to.base)); err != nil {
+				return err
+			}
+		}
 		asJSON, err := cmd.Flags().GetBool(flagJSON)
 		if err != nil {
 			return err
 		}
 		out := output{out: cmd.OutOrStdout(), notices: cmd.ErrOrStderr(), json: asJSON}
-		return out.run(cmd.Context(), to, request, all)
+		return out.run(cmd.Context(), to, request, flags.all)
 	}
 	return cmd
 }

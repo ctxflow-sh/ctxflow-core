@@ -7,6 +7,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"unicode/utf8"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 )
 
 const (
@@ -27,21 +29,23 @@ type rendering struct {
 	emptyList bool
 }
 
-// render writes a list as a table, under the other fields of its answer, and anything else as lines of fields. paged is
-// set for an operation that takes pages: no other answer is read as a page.
-func render(answer any, paged bool) rendering {
+// render writes a list as a table or as blocks, under the other fields of its answer, and anything else as lines of
+// fields. paged is set for an operation that takes pages: no other answer is read as a page. shape is what the operation
+// declares of its list.
+func render(answer any, paged bool, shape api.TextOutput) rendering {
+	declared := len(shape.Fields) > 0
 	if items, ok := answer.([]any); ok {
-		return table(items)
+		return list(items, shape)
 	}
 	root, ok := answer.(object)
 	if !ok {
 		return rendering{text: joinLines(lines(answer))}
 	}
-	p, ok := listOf(root, paged)
+	p, ok := listOf(root, paged, declared)
 	if !ok {
 		return rendering{text: joinLines(lines(root))}
 	}
-	out := table(p.items(root))
+	out := list(p.items(root), shape)
 	// The other fields are kept even with no item: they can say why the list is empty.
 	above := joinLines(lines(without(root, p)))
 	if above != "" && out.text != "" {
@@ -52,8 +56,9 @@ func render(answer any, paged bool) rendering {
 }
 
 // listOf is the list an answer is about: the one of a page, its items, or the only array of a flat answer. An answer
-// with other objects is a record that holds a list, and is shown whole.
-func listOf(root object, paged bool) (page, bool) {
+// with other objects is a record that holds a list, and is shown whole, unless the operation declared the fields of
+// that list.
+func listOf(root object, paged, declared bool) (page, bool) {
 	if paged {
 		if p, ok := findPage(root); ok && p.list != "" {
 			return p, true
@@ -64,7 +69,7 @@ func listOf(root object, paged bool) (page, bool) {
 		return page{}, false
 	}
 	p := page{list: name}
-	if name == fieldItems {
+	if name == fieldItems || declared {
 		return p, true
 	}
 	nested := slices.ContainsFunc(root, func(m member) bool { _, is := m.value.(object); return is })
@@ -98,6 +103,30 @@ func allObjects(items []any) bool {
 	return !slices.ContainsFunc(items, func(item any) bool { _, ok := item.(object); return !ok })
 }
 
+// list is the items as the operation declares them, or else as the table of the fields they have.
+func list(items []any, shape api.TextOutput) rendering {
+	if len(shape.Fields) == 0 || len(items) == 0 || !allObjects(items) {
+		return table(items)
+	}
+	// The fields of which nothing is shown are named.
+	shown := make([]string, len(shape.Fields))
+	for i, path := range shape.Fields {
+		shown[i], _, _ = strings.Cut(path, ".")
+	}
+	var omitted []string
+	fields, _ := fieldsOf(items)
+	for _, field := range fields {
+		if !slices.Contains(shown, field) {
+			omitted = append(omitted, oneLine(field))
+		}
+	}
+	write := grid
+	if shape.Layout == api.LayoutBlocks {
+		write = blocks
+	}
+	return rendering{text: write(items, shape.Fields), omitted: omitted}
+}
+
 // table is one row per item, with the fields that hold plain values as columns. Items with no such field are listed.
 func table(items []any) rendering {
 	if len(items) == 0 {
@@ -107,6 +136,11 @@ func table(items []any) rendering {
 	if len(columns) == 0 || !allObjects(items) {
 		return rendering{text: joinLines(lines(items))}
 	}
+	return rendering{text: grid(items, columns), omitted: omitted}
+}
+
+// grid is a header and one row per item, with a column per path.
+func grid(items []any, columns []string) string {
 	var text strings.Builder
 	w := tabwriter.NewWriter(&text, 0, 0, 2, ' ', 0)
 	writeRow := func(cells []string) { _, _ = w.Write([]byte(strings.Join(cells, "\t") + "\n")) }
@@ -116,15 +150,92 @@ func table(items []any) rendering {
 	}
 	writeRow(header)
 	for _, item := range items {
-		row, _ := item.(object)
 		cells := make([]string, len(columns))
 		for i, column := range columns {
-			cells[i] = cell(column, row.get(column))
+			cells[i] = cell(column, valueAt(item, column))
 		}
 		writeRow(cells)
 	}
 	_ = w.Flush() // a strings.Builder takes every write
-	return rendering{text: text.String(), omitted: omitted}
+	return text.String()
+}
+
+// blocks is one block per item, separated by an empty line: a field per line, and a long text whole below its name.
+func blocks(items []any, fields []string) string {
+	var out []string
+	for i, item := range items {
+		if i > 0 {
+			out = append(out, "")
+		}
+		for _, field := range fields {
+			value := valueAt(item, field)
+			out = append(out, fieldLines(oneLine(field)+partial(value), blockValue(value))...)
+		}
+	}
+	return joinLines(out)
+}
+
+// partial is what a block writes beside the name of a recorded text that it shows and that is not whole.
+func partial(value any) string {
+	v, _ := value.(object)
+	if text, _ := v.get("text").(string); text == "" {
+		return ""
+	}
+	switch {
+	case v.get("state") == "truncated":
+		return " (truncated)"
+	case v.get("cut") == true:
+		return " (cut)"
+	}
+	return ""
+}
+
+// blockValue is a value as a block shows it: a recorded text is its text, or why there is none (its state), and a list
+// of plain values is on one line.
+func blockValue(value any) any {
+	switch v := value.(type) {
+	case object:
+		state, hasState := v.get("state").(string)
+		if !hasState || !v.has("text") {
+			return v
+		}
+		if text, ok := v.get("text").(string); ok && text != "" {
+			return text
+		}
+		return state
+	case []any:
+		return plain(v)
+	}
+	return value
+}
+
+// valueAt follows a path of fields from an item, nil when it leads nowhere.
+func valueAt(item any, path string) any {
+	for name := range strings.SplitSeq(path, ".") {
+		row, _ := item.(object)
+		item = row.get(name)
+	}
+	return item
+}
+
+// plain is a value as text; a list of plain values is joined.
+func plain(value any) string {
+	items, ok := value.([]any)
+	if !ok {
+		return scalar(value)
+	}
+	texts := make([]string, len(items))
+	for i, item := range items {
+		switch item.(type) {
+		case object, []any:
+			return noValue
+		}
+		texts[i] = scalar(item)
+	}
+	if len(texts) == 0 {
+		return noValue
+	}
+	return strings.Join(texts, ", ")
 }
 
 // columnsOf splits the fields of the items into the columns, id and name first, and those left out.
@@ -176,8 +287,8 @@ func identifier(field string) bool {
 
 // cell is a value on one line, cut when it is long. An identifier is never cut: it is what the next command takes.
 func cell(column string, value any) string {
-	text := oneLine(scalar(value))
-	if identifier(column) {
+	text := oneLine(plain(value))
+	if identifier(column[strings.LastIndex(column, ".")+1:]) {
 		return text
 	}
 	return cut(text, maxCell)

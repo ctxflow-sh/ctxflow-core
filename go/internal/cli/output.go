@@ -62,7 +62,7 @@ func (o output) writeJSON(body []byte) error {
 
 // text prints the answer for a person, and says when there is more of it.
 func (o output) text(c call, answer any, all bool) error {
-	r := render(answer, paged(c.takes))
+	r := render(answer, paged(c.takes), c.text)
 	if err := o.print(r); err != nil {
 		return err
 	}

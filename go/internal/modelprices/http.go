@@ -135,6 +135,7 @@ func registerChanges(a *api.API, s *Service) {
 	remove := operation("deleteModelPrice", http.MethodDelete, pricePathT, "Delete a model price",
 		"Owner and admin.", apierr.NotFound)
 	remove.SuccessStatus = http.StatusNoContent
+	remove.Destructive = true
 	api.Register(a, remove, guard.Can(resource, "configure"), func(ctx context.Context, t guard.Tenant, in *pricePath) (*emptyOutput, error) {
 		return &emptyOutput{}, s.Delete(ctx, tenant.From(t), in.ProjectID, in.PriceID)
 	})

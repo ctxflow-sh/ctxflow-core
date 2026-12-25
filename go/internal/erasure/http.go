@@ -186,7 +186,7 @@ func Register(a *api.API, s *Service) {
 	})
 	api.Register(a, endUsers("eraseEndUser", http.MethodPost, "/erase", "Requests the erasure of one end user's data",
 		"The traces where the user appears and the scores the user gave are hidden and erased for good after the grace period; an owner or an admin can cancel until then.",
-		apierr.NotFound, apierr.Conflict),
+		apierr.NotFound, apierr.Conflict).AsDestructive(),
 		perm, userAction(s.Request))
 	api.Register(a, endUsers("cancelEndUserErasure", http.MethodPost, "/erase/cancel", "Cancels the pending erasure of one end user",
 		"Inside its grace period: the data comes back.", apierr.NotFound, apierr.Conflict),

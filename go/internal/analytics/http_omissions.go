@@ -92,10 +92,11 @@ func registerOmissions(a *api.API, svc *Service) {
 			})
 			return &omissionSummaryOutput{Body: omissionSummaryBody(out)}, err
 		})
-	registerRead(a, omissionsTag, "listOmissions", "omissions", "Omissions of an environment",
+	api.Register(a, readOperation(omissionsTag, "listOmissions", "omissions", "Omissions of an environment",
 		"Newest first (keyset on time, turn, kind, subject), filtered by `kind`, `from` (inclusive), `to` (exclusive) and `agent`. "+
-			"Kinds whose signals are missing are listed in `unavailable` and give no rows. Without `from` and `to` the window is the last 24 hours.", true,
-		func(ctx context.Context, t guard.Tenant, in *omissionsInput) (*omissionsOutput, error) {
+			"Kinds whose signals are missing are listed in `unavailable` and give no rows. Without `from` and `to` the window is the last 24 hours.", true).
+		Columns("occurredAt", "kind", "subject", "reason", "confidence", "turnRef"),
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *omissionsInput) (*omissionsOutput, error) {
 			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
@@ -105,10 +106,11 @@ func registerOmissions(a *api.API, svc *Service) {
 			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &omissionsOutput{Body: omissionPageBody(out)}, err
 		})
-	registerRead(a, actionsTag, "listToolStats", "actions/tools", "Calls per tool in a window",
+	api.Register(a, readOperation(actionsTag, "listToolStats", "actions/tools", "Calls per tool in a window",
 		"Without `from` and `to` the window is the last 24 hours; at most 30 days. Calls with reads, writes and `unknown`, failures, median and p95 duration, "+
-			"and the endpoints and tables the operations of the tool reached. `agent` keeps one agent. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.", true,
-		func(ctx context.Context, t guard.Tenant, in *toolStatsInput) (*toolStatsOutput, error) {
+			"and the endpoints and tables the operations of the tool reached. `agent` keeps one agent. A later page (`offset` above 0) needs `from` and `to`: pass the `window` of the first page.", true).
+		Columns("toolName", "calls", "failures", "reads", "writes", "duration.medianMs", "duration.p95Ms"),
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *toolStatsInput) (*toolStatsOutput, error) {
 			if err := svc.offsetRange(&in.RangeQuery, in.Offset); err != nil {
 				return nil, err
 			}

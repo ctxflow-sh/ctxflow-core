@@ -181,7 +181,8 @@ func registerReads(a *api.API, s *Service) {
 			"toward the head. `from` (inclusive) and `to` (exclusive) keep only events received in the window. Events received before "+
 			"the retention start, at or below the stored floor, or of a trace with a pending end-user erasure are never returned. "+
 			"The ledger never stores content text.",
-		"Use it to browse the tamper-evident ledger of an environment: what was received and when, in which order, and how the hashes link."),
+		"Use it to browse the tamper-evident ledger of an environment: what was received and when, in which order, and how the hashes link.").
+		Columns("seq", "eventTime", "kind", "traceId", "hash"),
 		guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *eventsInput) (*eventsOutput, error) {
 			raw := RawEventsQuery{Limit: in.Limit, AtTime: in.AtTime, From: in.From, To: in.To, Cursor: in.Cursor}
 			if in.At.IsSet {

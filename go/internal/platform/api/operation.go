@@ -43,6 +43,21 @@ type MCP struct {
 	Description string
 }
 
+// Layout is how the command line writes the items of a list as text; the zero value is a table.
+type Layout string
+
+// LayoutBlocks is one block per item, with a field per line and long texts whole.
+const LayoutBlocks Layout = "blocks"
+
+// TextOutput declares the answer of an operation as the command line writes it for a person. The zero value leaves the
+// choice to the command line.
+type TextOutput struct {
+	// Fields are the fields of an item of the list of the answer, in the order they are shown; a dot leads into an
+	// object (duration.p95Ms).
+	Fields []string
+	Layout Layout
+}
+
 // Operation is the declaration of one route of the API: where it is, who it is for and what it
 // may answer. Every field of the metadata is explicit, there are no defaults, so none is forgotten.
 type Operation struct {
@@ -76,6 +91,29 @@ type Operation struct {
 	// Statuses are the statuses of the undefined errors a wire operation (RegisterWire) answers: the document lists
 	// each one as the undefined error. It is empty for any other operation.
 	Statuses []int
+	// Destructive marks an operation that removes something or cannot be undone: the command line asks before it sends
+	// it and MCP tools say so. Every public DELETE is one.
+	Destructive bool
+	// Text is how the command line shows the answer.
+	Text TextOutput
+}
+
+// AsDestructive is o marked as destructive.
+func (o Operation) AsDestructive() Operation {
+	o.Destructive = true
+	return o
+}
+
+// Columns is o with the fields of its readable output as the columns of a table.
+func (o Operation) Columns(fields ...string) Operation {
+	o.Text = TextOutput{Fields: fields}
+	return o
+}
+
+// Blocks is o with the fields of its readable output as one block per item.
+func (o Operation) Blocks(fields ...string) Operation {
+	o.Text = TextOutput{Fields: fields, Layout: LayoutBlocks}
+	return o
 }
 
 // Info is the metadata of a registered operation, as the MCP server and tools read it at runtime.
@@ -91,6 +129,7 @@ type Info struct {
 	Scope       Scope
 	MCP         *MCP
 	LargeRead   bool
+	Destructive bool
 	// Guard is the kind of guard and Permissions what it requires.
 	Guard       string
 	Permissions map[string][]string
@@ -99,6 +138,19 @@ type Info struct {
 }
 
 var methods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
+
+// commandLineProblem says what is wrong in what the operation declares for the command line, empty when nothing is.
+func (o Operation) commandLineProblem() string {
+	switch {
+	case o.Audience == AudiencePublic && o.Method == http.MethodDelete && !o.Destructive:
+		return "a public DELETE is declared destructive"
+	case o.Text.Layout != "" && o.Text.Layout != LayoutBlocks:
+		return fmt.Sprintf("layout %q is not %q", o.Text.Layout, LayoutBlocks)
+	case o.Text.Layout != "" && len(o.Text.Fields) == 0:
+		return "a layout needs the fields it shows"
+	}
+	return ""
+}
 
 // validate panics when the declaration is not complete: registration happens at boot, so a wrong
 // operation stops the process before it serves anything.
@@ -134,6 +186,9 @@ func (o Operation) validate() {
 		}
 	default:
 		fail("audience %q is not public or internal", o.Audience)
+	}
+	if problem := o.commandLineProblem(); problem != "" {
+		fail("%s", problem)
 	}
 	for _, code := range o.Errors {
 		if !apierr.Declarable(code) {

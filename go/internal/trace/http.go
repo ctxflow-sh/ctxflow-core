@@ -90,6 +90,7 @@ func Register(a *api.API, svc Reader) {
 		Description: "Newest first by default, filtered and paged with a cursor. Without `from` and `to` the window is the last 24 hours. " +
 			"A sort other than `newest` and `oldest` needs a window of at most 1 day. A read that takes over 3 seconds is cancelled (503).",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true, Description: "Each span has `ledgerSeq`: pass it to `getLedgerEvent` to open the ledger event of that span version."}, Errors: spanErrs,
+		Text: api.TextOutput{Fields: []string{"spanRef", "name", "kind", "serviceName", "startedAt", "durationMs", "status"}},
 	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *spansInput) (*spanPageOutput, error) {
 		q := in.queryOf(TypeSpan, in.Sort)
 		q.SpanID, q.HasSpanID = in.SpanID, in.SpanID != ""
@@ -109,6 +110,7 @@ func Register(a *api.API, svc Reader) {
 			"on a span of it. When many scores pass, a newest or oldest page reads a bounded number of rows: it may be short or " +
 			"empty with a `nextCursor` (follow it until it is null), and another sort orders only the newest traces read.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: errs,
+		Text: api.TextOutput{Fields: []string{"traceRef", "name", "firstStartedAt", "durationMs", "spanCount", "errorCount", "serviceNames"}},
 	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *tracesInput) (*tracePageOutput, error) {
 		q, err := in.query()
 		if err != nil {
