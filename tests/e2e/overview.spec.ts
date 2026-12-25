@@ -350,7 +350,7 @@ test("every block that Health showed is in a tab of Overview", async ({
     await tile.getByTestId("card-drilldown").click();
     await expect(page).toHaveURL(/[?&]level=chunks/);
     await expect(page.getByTestId("never-chunks")).toBeVisible();
-    await expect(page.getByTestId("never-ratio")).toHaveText(
+    await expect(page.getByTestId("figure-never")).toContainText(
       new RegExp(`${never}\\s*/\\s*${live}`),
     );
   });

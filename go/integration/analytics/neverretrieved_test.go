@@ -196,7 +196,7 @@ func (n *neverSuite) partial(t *testing.T) {
 	docs.assertTotal(t, 4, 6)
 	harness.AssertJSONEqual(t, "guard", harness.JSONAt(t, docs.doc, "result", "value", "guard"),
 		`{"matchRate":`+ratioText(2, 3)+`,"retrievalIdCoverage":`+ratioText(3, 3)+`,"complete":false}`)
-	// Chunks, not documents: doc-a has two, one of them retrieved, and counts as one chunk never retrieved.
+	// Both levels give 4 of 6 here; documentsBySource has the data where the tile has to choose.
 	n.assertHealthTile(t, n.a)
 	page := resultOf(t, docs.neverBody).Page
 	if page.NextCursor != nil {
@@ -314,6 +314,8 @@ func (n *neverSuite) documentsBySource(t *testing.T) {
 	ids := chunkIDs(t, resultOf(t, chunks.neverBody).Page)
 	slices.Sort(ids)
 	harness.Equal(t, "chunks", ids, []string{"r1", "x2", "y1", "z1", "z2"})
+	// The tile counts chunks: 5 of 6, not the 2 of 6 of the documents.
+	n.assertHealthTile(t, a)
 }
 
 func (n *neverSuite) idsNotInIndex(t *testing.T) {

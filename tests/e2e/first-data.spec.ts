@@ -80,6 +80,34 @@ async function passAMinute(page: Page) {
   await page.clock.runFor(POLL_STEP_MS);
 }
 
+/**
+ * Records, on the root element of the page, what is too brief to assert on: `data-waiting-lost` when
+ * the waiting state is gone at any moment, and `data-notices`, the count of notices ever shown.
+ */
+async function recordPage(page: Page) {
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const notice = "[data-sonner-toast]";
+    root.dataset.notices = "0";
+    new MutationObserver((records) => {
+      if (!document.querySelector('[data-testid="waiting-for-data"]')) {
+        root.dataset.waitingLost = "true";
+      }
+      const shown = records
+        .flatMap((record) => [...record.addedNodes])
+        .filter((node) => node instanceof Element)
+        .reduce(
+          (sum, node) =>
+            sum +
+            Number(node.matches(notice)) +
+            node.querySelectorAll(notice).length,
+          0,
+        );
+      root.dataset.notices = String(Number(root.dataset.notices) + shown);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+}
+
 test("Overview shows pipeline steps at once and reads again at the first signal", async ({
   page,
   context,
@@ -93,10 +121,31 @@ test("Overview shows pipeline steps at once and reads again at the first signal"
     `/projects/${tenant.projectId}/environments/${tenant.environmentId}`,
   );
   const waiting = page.getByTestId("waiting-for-data");
-  await expect(waiting).toBeVisible();
+  await expect(waiting).toContainText("Waiting for the first trace");
   await page.clock.pauseAt(Date.now() + 5_000);
+  const root = page.locator("html");
   const tabs = page.getByRole("navigation", { name: "Overview" });
   const notice = page.locator("[data-sonner-toast]");
+  await recordPage(page);
+
+  await test.step("a failed check of what was received changes nothing", async () => {
+    // The read the page asks whether any span was received with.
+    const check = "**/metrics/ingest?*";
+    let failed = 0;
+    await page.route(check, (route) => {
+      failed += 1;
+      return route.fulfill({ status: 500, body: "" });
+    });
+    await expect
+      .poll(async () => {
+        await passAMinute(page);
+        await expect(waiting).toContainText("Waiting for the first trace");
+        return failed;
+      })
+      .toBeGreaterThanOrEqual(3);
+    await expect(root).not.toHaveAttribute("data-waiting-lost");
+    await page.unroute(check);
+  });
 
   await test.step("a pipeline step, which is no signal, shows the tabs", async () => {
     await sendSpan(baseURL!, tenant.secret, {
@@ -111,26 +160,6 @@ test("Overview shows pipeline steps at once and reads again at the first signal"
     await expect(notice).toHaveCount(0);
   });
 
-  await test.step("a failed check of what was received changes nothing", async () => {
-    // The read the page asks whether any span was received with.
-    const check = "**/metrics/ingest?*";
-    let failed = 0;
-    await page.route(check, (route) => {
-      failed += 1;
-      return route.fulfill({ status: 500, body: "" });
-    });
-    await expect
-      .poll(async () => {
-        await passAMinute(page);
-        return failed;
-      })
-      .toBeGreaterThan(0);
-    await page.clock.runFor(30_000);
-    await expect(tabs).toBeVisible();
-    await expect(waiting).toHaveCount(0);
-    await page.unroute(check);
-  });
-
   await test.step("the first signal is read, with no second notice", async () => {
     await sendSpan(baseURL!, tenant.secret, {
       "gen_ai.operation.name": "invoke_agent",
@@ -142,7 +171,9 @@ test("Overview shows pipeline steps at once and reads again at the first signal"
         return turns.innerText();
       })
       .toBe("1");
-    await expect(notice).toHaveCount(0);
+    await page.clock.runFor(POLL_STEP_MS);
+    // One notice in the whole visit: the one of the pipeline step.
+    await expect(root).toHaveAttribute("data-notices", "1");
   });
 });
 
