@@ -14,9 +14,13 @@ import (
 // withoutNestedLoops runs a read over CTEs that the planner cannot count with nested loops off (it picks a nested loop
 // that rescans a CTE per row), with the JIT off too (the planner prices the forbidden nested loop at a huge cost, which
 // would make it compile the statement for seconds), then puts both settings back as they were. A failed read leaves the
-// transaction aborted, so nothing is reset and the original error is kept. Reads are not nested inside one another.
+// transaction aborted, so nothing is put back and the original error is kept.
 func withoutNestedLoops(ctx context.Context, tx db.TenantTx, read func() error) error {
-	jit, err := tx.JITOn(ctx)
+	nestedLoops, err := tx.Current(ctx, db.NestedLoops(false))
+	if err != nil {
+		return err
+	}
+	jit, err := tx.Current(ctx, db.JIT(false))
 	if err != nil {
 		return err
 	}
@@ -26,7 +30,7 @@ func withoutNestedLoops(ctx context.Context, tx db.TenantTx, read func() error) 
 	if err := read(); err != nil {
 		return err
 	}
-	return tx.SetLocal(ctx, db.NestedLoops(false).Reset(), db.JIT(jit))
+	return tx.SetLocal(ctx, nestedLoops, jit)
 }
 
 // receivedDay is the spans or traces received on one UTC day.
@@ -83,20 +87,25 @@ func loadKeyRejections(ctx context.Context, tx db.TenantTx, env db.Environment) 
 	return out, nil
 }
 
-// loadRunCounts is the runs started in the window per UTC day.
-func loadRunCounts(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (map[string]int, error) {
+// loadRunCounts is the runs started in the window per UTC day, and the runs with a span received in the window that
+// started outside it.
+func loadRunCounts(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (byDay map[string]int, outside int, err error) {
 	rows, err := New(db.Q(tx)).RunCountsByDay(ctx, RunCountsByDayParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("run counts: %w", err)
+		return nil, 0, fmt.Errorf("run counts: %w", err)
 	}
-	out := make(map[string]int, len(rows))
+	byDay = make(map[string]int, len(rows))
 	for _, r := range rows {
-		out[r.Day] = int(r.Runs)
+		if r.Day == "" {
+			outside = int(r.Runs)
+			continue
+		}
+		byDay[r.Day] = int(r.Runs)
 	}
-	return out, nil
+	return byDay, outside, nil
 }
 
 // artifactsDeclared is whether the environment declared any artifact, and any document.
@@ -218,13 +227,15 @@ func loadTurnsByDay(ctx context.Context, tx db.TenantTx, env db.Environment, fro
 	return out, nil
 }
 
-// windowFigureRows are the rows of the window statement: counts of turns and calls, the turns without retrieval per
-// agent and the failed tool calls per tool.
-func loadWindowFigures(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]WindowFiguresRow, error) {
+// loadWindowFigures is the rows of the window statement over [from, to): counts of turns and calls, the turns without
+// retrieval per agent and the failed tool calls per tool; byDay adds the rows of the units per day and per name.
+func loadWindowFigures(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, byDay bool) ([]WindowFiguresRow, error) {
 	var rows []WindowFiguresRow
+	first, end := rangeDays(from, to)
 	err := withoutNestedLoops(ctx, tx, func() (err error) {
 		rows, err = New(db.Q(tx)).WindowFigures(ctx, WindowFiguresParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
+			ByDay: byDay, BucketFrom: first, BucketLast: bucketLast(end),
 		})
 		return err
 	})

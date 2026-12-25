@@ -35,9 +35,11 @@ where k.tenant_id = @tenant_id and k.project_id = @project_id and k.environment_
 order by k.last_rejected_at desc;
 
 -- name: RunCountsByDay :many
--- Runs per UTC start day: the runs with a span received in the range whose first start is in the range too. The
--- range narrows the spans first; each run's first start is one probe of span_pipeline_idx.
-select to_char(m.s at time zone 'UTC', 'YYYY-MM-DD')::text as day, count(*)::int as runs
+-- Runs with a span received in the range, per UTC day of their first start; the runs whose first start is outside the
+-- range are one row with an empty day. The range narrows the spans first; each run's first start is one probe of
+-- span_pipeline_idx. The steps of the runs (PipelineStepFigures) take the same runs: change the two together.
+select case when m.s >= @from_at::timestamptz and m.s < @to_at::timestamptz
+            then to_char(m.s at time zone 'UTC', 'YYYY-MM-DD') else '' end::text as day, count(*)::int as runs
 from (
   select distinct run_span.pipeline_ref from span run_span
   where run_span.tenant_id = @tenant_id and run_span.project_id = @project_id and run_span.environment_id = @environment_id
@@ -49,7 +51,7 @@ cross join lateral (
   where first_span.tenant_id = @tenant_id and first_span.project_id = @project_id and first_span.environment_id = @environment_id
     and first_span.pipeline_ref = c.pipeline_ref and first_span.received_at >= @floor_at::timestamptz
 ) m
-where m.s >= @from_at::timestamptz and m.s < @to_at::timestamptz
+where m.s is not null
 group by 1;
 
 -- name: ArtifactsDeclared :one
@@ -160,10 +162,17 @@ order by s.started_at desc limit 1;
 -- day (''), one with no start goes to the day it was received, and each day carries the latency. A turn lasts from
 -- the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only the turns that
 -- start inside [bucket_from, bucket_last] count and there is no latency.
+-- `whole_range` also adds, per agent and per service (`dim`), the turns of each one (`key`) in total and per day: the
+-- agent of the agent span, and the service of the turn span, which for a trace turn is the first root span of the
+-- trace, or its earliest span when no root was received. `list_turns` also returns the agent turns as one JSON list
+-- (`dim` is 'turns') of [trace id, start, agent, agent name], for the reads that place a call in its turn. Each extra part costs nothing unless asked for.
 with recursive act as materialized (
   select distinct on (s.trace_id, s.span_id)
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.ended_at, s.received_at, s.turn_kind,
-         s.tool_name, s.tool_kind
+         s.tool_name, s.tool_kind,
+         case when @whole_range::boolean or @list_turns::boolean then coalesce(s.agent_name, s.agent_key) end as agent,
+         case when @whole_range::boolean or @list_turns::boolean then s.agent_name end as agent_name,
+         case when @whole_range::boolean then nullif(s.service_name, '') end as service
   from span s
   where s.tenant_id = @tenant_id and s.project_id = @project_id and s.environment_id = @environment_id
     and s.received_at >= @from_at::timestamptz and s.received_at < @to_at::timestamptz
@@ -186,7 +195,7 @@ sub_up(id, trace_id, next, state, depth) as (
   where u.state = 0 and u.next is not null and u.depth < 32),
 sub_roots as (select distinct id from sub_up where state = 1),
 agent_turn as (
-  select a.trace_id, a.started_at, a.ended_at, a.received_at, false as trace_turn
+  select a.trace_id, a.started_at, a.ended_at, a.received_at, false as trace_turn, a.agent, a.agent_name, a.service
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
@@ -194,7 +203,7 @@ agent_turn as (
 turns as (
   select * from agent_turn
   union all
-  select a.trace_id, min(a.started_at), null::timestamptz, min(a.received_at), true
+  select a.trace_id, min(a.started_at), null::timestamptz, min(a.received_at), true, null::text, null::text, null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 timed as (
@@ -205,12 +214,15 @@ timed as (
                 then extract(epoch from whole.ended_at - whole.started_at) * 1000
               when not t.trace_turn and t.ended_at >= t.started_at
                 then extract(epoch from t.ended_at - t.started_at) * 1000
-         end::float8 as ms
+         end::float8 as ms,
+         t.agent, t.agent_name, case when t.trace_turn then nullif(whole.service, '') else t.service end as service
   from turns t
   left join lateral (
-    select min(v.started_at) as started_at, max(v.ended_at) as ended_at
+    select min(v.started_at) as started_at, max(v.ended_at) as ended_at,
+           (array_agg(v.service_name order by (v.parent_span_id is not null), v.started_at nulls last, v.span_id))[1]
+             as service
     from (
-      select distinct on (x.span_id) x.started_at, x.ended_at
+      select distinct on (x.span_id) x.started_at, x.ended_at, x.span_id, x.parent_span_id, x.service_name
       from span x
       where x.tenant_id = @tenant_id and x.project_id = @project_id and x.environment_id = @environment_id
         and x.trace_id = t.trace_id and x.received_at >= @floor_at::timestamptz
@@ -219,24 +231,45 @@ timed as (
   where @whole_range::boolean
      or (t.started_at >= @bucket_from::timestamptz and t.started_at <= @bucket_last::timestamptz))
 select (grouping(d.day) = 1)::boolean as is_total, coalesce(d.day, '')::text as day,
+       ''::text as dim, null::text as key, null::text as name, null::jsonb as turn_list,
        count(*)::bigint as turns, count(d.ms)::bigint as measured,
        coalesce(min(d.ms), 0)::float8 as min_ms, coalesce(avg(d.ms), 0)::float8 as avg_ms,
        coalesce(max(d.ms), 0)::float8 as max_ms,
        coalesce(percentile_cont(0.95) within group (order by d.ms), 0)::float8 as p95_ms,
        coalesce(percentile_cont(0.99) within group (order by d.ms), 0)::float8 as p99_ms
 from timed d
-group by grouping sets ((), (d.day));
+group by grouping sets ((), (d.day))
+union all
+select (grouping(k.day) = 1)::boolean, coalesce(k.day, '')::text, k.dim, k.key, min(k.name), null::jsonb,
+       count(*)::bigint, 0::bigint, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8
+from (
+  select 'agent'::text as dim, a.agent as key, a.agent_name as name, a.day from timed a where @whole_range::boolean
+  union all
+  select 'service'::text, v.service, v.service, v.day from timed v where @whole_range::boolean) k
+group by grouping sets ((k.dim, k.key), (k.dim, k.key, k.day))
+union all
+select false, ''::text, 'turns'::text, null::text, null::text,
+       jsonb_agg(jsonb_build_array(l.trace_id, l.started_at, l.agent, l.agent_name)),
+       0::bigint, 0::bigint, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8
+from agent_turn l
+where @list_turns::boolean
+having @list_turns::boolean;
 
 -- name: WindowFigures :many
 -- Every figure of Health that reads the turns and calls of the range, in one statement: the turn count, the logical
 -- calls (a client and server pair counting once), the turns without retrieval per agent and the failed tool calls per
--- tool with the newest turn.
+-- tool with the newest turn. With `by_day` it also returns the turns, the tool calls and the retrieval calls of the
+-- range in total, per UTC day of their start and per name (`unit_turn`, `unit_tool`, `unit_retrieval`), with their
+-- latency and how many are bad: a turn answered without retrieval, a call that failed. A call lasts from its earliest
+-- start to its latest end; with no start it goes to the day it was received; a day outside [bucket_from, bucket_last]
+-- is empty. A logical call (`g`) has one name, a known one before `unknown`; `judged` marks the turns answered without
+-- retrieval.
 with recursive act as materialized (
   select distinct on (s.trace_id, s.span_id)
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
          s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref,
          s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
-         s.pair_id, s.status, s.tool_status
+         s.pair_id, s.status, s.tool_status, s.received_at
   from span s
   where s.tenant_id = @tenant_id and s.project_id = @project_id and s.environment_id = @environment_id
     and s.received_at >= @from_at::timestamptz and s.received_at < @to_at::timestamptz
@@ -340,37 +373,69 @@ tstat as (
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
            f.conv, f.has_user),
-g as (select bool_or(c.is_tool) as tool, bool_or(c.status = 'error') as errored
-      from calls c group by c.trace_id, c.turn_span, c.lkey),
+judged as (
+  select t.*, (not t.has_retrieval and not t.has_unlinked
+    and (not t.trace_turn or t.has_client)
+    and (t.agent is null or t.agent in (select r.agent from tstat r where r.has_retrieval and r.agent is not null))
+    and not t.has_action) as unretrieved
+  from tstat t),
+g as (
+  select c.trace_id, c.turn_span, bool_or(c.is_tool) as tool, bool_or(c.status = 'error') as errored,
+         bool_or(c.is_tool and c.status = 'error') as tool_failed,
+         (array_agg(c.name order by (c.name = 'unknown'), c.is_tool desc, (c.side = 'server') desc, c.id))[1] as name,
+         min(c.started_at) as started_at, max(c.ended_at) as ended_at, min(c.id) as first_id
+  from calls c group by c.trace_id, c.turn_span, c.lkey),
 failed as (
-  select c.trace_id, t.ref_span, t.trace_turn, t.started_at,
-         (array_agg(c.name order by (c.name = 'unknown'), c.is_tool desc, (c.side = 'server') desc, c.id))[1] as tool
-  from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
-  group by c.trace_id, c.turn_span, t.ref_span, t.trace_turn, t.started_at, c.lkey
-  having bool_or(c.is_tool and c.status = 'error'))
+  select g.trace_id, t.ref_span, t.trace_turn, t.started_at, g.name as tool
+  from g join tstat t on t.trace_id = g.trace_id and t.turn_span is not distinct from g.turn_span
+  where g.tool_failed),
+units as (
+  select 'unit_turn'::text as unit, coalesce(t.started_at, a.received_at) as at, null::text as name,
+         t.unretrieved as bad, null::float8 as ms
+  from judged t
+  join act a on a.trace_id = t.trace_id and a.span_id = t.ref_span
+  union all
+  select case when g.tool then 'unit_tool' else 'unit_retrieval' end, coalesce(g.started_at, a.received_at), g.name,
+         case when g.tool then g.tool_failed else g.errored end,
+         case when g.ended_at >= g.started_at then extract(epoch from g.ended_at - g.started_at) * 1000 end::float8
+  from g join act a on a.id = g.first_id),
+dated as (
+  select u.unit, u.name, u.bad, u.ms,
+         case when u.at between @bucket_from::timestamptz and @bucket_last::timestamptz
+              then to_char(u.at at time zone 'UTC', 'YYYY-MM-DD') end as day
+  from units u
+  where @by_day::boolean)
 select 'turns'::text as k, count(*)::bigint as n, null::text as agent, null::text as agent_name,
-       null::text as tool, null::text as trace_id, null::text as span, null::boolean as trace_turn
+       null::text as tool, null::text as trace_id, null::text as span, null::boolean as trace_turn, false as by_day, false as by_name, ''::text as day, 0::bigint as bad, 0::bigint as measured,
+       0::float8 as min_ms, 0::float8 as avg_ms, 0::float8 as max_ms, 0::float8 as p95_ms, 0::float8 as p99_ms
 from turns
 union all
-select 'tool_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean
+select 'tool_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean, false, false, '', 0, 0, 0, 0, 0, 0, 0
 from g where tool
 union all
-select 'other_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean
+select 'other_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean, false, false, '', 0, 0, 0, 0, 0, 0, 0
 from g where not tool
 union all
-select 'failed_other', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean
+select 'failed_other', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean, false, false, '', 0, 0, 0, 0, 0, 0, 0
 from g where errored and not tool
 union all
-select 'no_retrieval', count(*), t.agent, min(t.agent_name), null::text, null::text, null::text, null::boolean
-from tstat t where (not t.has_retrieval and not t.has_unlinked
-  and (not t.trace_turn or t.has_client)
-  and (t.agent is null or t.agent in (select r.agent from tstat r where r.has_retrieval and r.agent is not null))) and not t.has_action group by t.agent
+select 'no_retrieval', count(*), t.agent, min(t.agent_name), null::text, null::text, null::text, null::boolean, false, false, '', 0, 0, 0, 0, 0, 0, 0
+from judged t where t.unretrieved group by t.agent
 union all
 select 'failed_tool', count(*), null::text, null::text, f.tool,
        (array_agg(f.trace_id order by f.started_at desc nulls last, f.trace_id))[1],
        (array_agg(f.ref_span order by f.started_at desc nulls last, f.trace_id))[1],
-       (array_agg(f.trace_turn order by f.started_at desc nulls last, f.trace_id))[1]
-from failed f group by f.tool;
+       (array_agg(f.trace_turn order by f.started_at desc nulls last, f.trace_id))[1], false, false, '', 0, 0, 0, 0, 0, 0, 0
+from failed f group by f.tool
+union all
+select d.unit, count(*), null::text, null::text, d.name, null::text, null::text, null::boolean,
+       (grouping(d.day) = 0)::boolean, (grouping(d.name) = 0)::boolean, coalesce(d.day, '')::text,
+       count(*) filter (where d.bad)::bigint, count(d.ms)::bigint,
+       coalesce(min(d.ms), 0)::float8, coalesce(avg(d.ms), 0)::float8, coalesce(max(d.ms), 0)::float8,
+       coalesce(percentile_cont(0.95) within group (order by d.ms), 0)::float8,
+       coalesce(percentile_cont(0.99) within group (order by d.ms), 0)::float8
+from dated d
+group by grouping sets ((d.unit), (d.unit, d.day), (d.unit, d.name));
 
 -- name: TraceRootSpans :many
 -- The turn span of a trace turn is the trace's earliest parentless span, which need not be an activity span.

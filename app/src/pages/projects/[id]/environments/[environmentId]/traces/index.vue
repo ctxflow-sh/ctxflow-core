@@ -69,7 +69,7 @@ import type {
   TraceSummary,
 } from "@/generated/api/types.gen";
 
-const view = useEnvironmentView();
+const view = useEnvironmentView({ anySpan: true });
 
 const route = useRoute();
 const router = useRouter();

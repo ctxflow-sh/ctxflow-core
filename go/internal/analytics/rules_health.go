@@ -55,6 +55,17 @@ var figureRequires = map[string][]Signal{
 	figIndexLag:         {SignalIndexWrites, SignalSourceReads},
 }
 
+// windowWhys is why each figure of the turns and calls of a range cannot be shown, nil for one that can.
+type windowWhys struct{ noRetrieval, failedTools, failedRetrievals *unavailability }
+
+func windowWhysOf(present map[Signal]bool, hasRetrieval bool) windowWhys {
+	return windowWhys{
+		noRetrieval:      unavailableWhy([]Signal{SignalAgentTurns, SignalTools}, true, present, hasRetrieval),
+		failedTools:      unavailableWhy([]Signal{SignalTools}, false, present, hasRetrieval),
+		failedRetrievals: unavailableWhy([]Signal{SignalAgentTurns}, false, present, hasRetrieval),
+	}
+}
+
 // ratioFigure is a ratio from a numerator and a denominator; nothing to count is unavailable, not 0 %.
 func ratioFigure(numerator, denominator int, empty string) Figure[Ratio] {
 	if denominator > 0 {

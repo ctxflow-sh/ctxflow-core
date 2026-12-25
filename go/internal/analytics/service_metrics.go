@@ -59,16 +59,16 @@ func environmentMetricsIn(ctx context.Context, tx db.TenantTx, env db.Environmen
 
 // readMetricSums reads the sums of retrievals with ids, tool calls linked and turns rebuilt with nested loops off: an aggregate reads many rows on purpose, and with an
 // agent the planner would estimate about one row and rescan the turn CTE per row.
-func readMetricSums(ctx context.Context, tx db.TenantTx, env db.Environment, q MetricsQuery) (map[string]metricSum, error) {
+func readMetricSums(ctx context.Context, tx db.TenantTx, env db.Environment, q MetricsQuery) (sums map[string]metricSum, err error) {
 	// The JIT stays off for the rest of the transaction: compiling costs more than these statements run.
-	if err := tx.SetLocal(ctx, db.NestedLoops(false), db.JIT(false)); err != nil {
+	if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
 		return nil, err
 	}
-	sums, err := loadMetricSums(ctx, tx, env, q.From, q.To, q.agentOf())
-	if err != nil {
-		return nil, err
-	}
-	return sums, tx.SetLocal(ctx, db.NestedLoops(false).Reset())
+	err = withoutNestedLoops(ctx, tx, func() (err error) {
+		sums, err = loadMetricSums(ctx, tx, env, q.From, q.To, q.agentOf())
+		return err
+	})
+	return sums, err
 }
 
 // staleContextResult is the stale context of the slice, from the aggregate the caller gave or read here.
