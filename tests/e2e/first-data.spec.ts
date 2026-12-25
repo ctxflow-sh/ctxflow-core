@@ -117,25 +117,25 @@ test("Overview shows pipeline steps at once and reads again at the first signal"
   const tenant = await seed.emptyTenant("e2e-first-data-overview");
   await seed.signIn(context, tenant);
   await page.clock.install({ time: Date.now() });
+  // The read the page asks whether any span was received with: it fails from the very first one.
+  const check = "**/metrics/ingest?*";
+  let failed = 0;
+  await page.route(check, (route) => {
+    failed += 1;
+    return route.fulfill({ status: 500, body: "" });
+  });
   await page.goto(
     `/projects/${tenant.projectId}/environments/${tenant.environmentId}`,
   );
   const waiting = page.getByTestId("waiting-for-data");
   await expect(waiting).toContainText("Waiting for the first trace");
+  await recordPage(page);
   await page.clock.pauseAt(Date.now() + 5_000);
   const root = page.locator("html");
   const tabs = page.getByRole("navigation", { name: "Overview" });
   const notice = page.locator("[data-sonner-toast]");
-  await recordPage(page);
 
   await test.step("a failed check of what was received changes nothing", async () => {
-    // The read the page asks whether any span was received with.
-    const check = "**/metrics/ingest?*";
-    let failed = 0;
-    await page.route(check, (route) => {
-      failed += 1;
-      return route.fulfill({ status: 500, body: "" });
-    });
     await expect
       .poll(async () => {
         await passAMinute(page);
