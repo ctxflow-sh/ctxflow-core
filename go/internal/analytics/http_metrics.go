@@ -67,9 +67,14 @@ func registerMetrics(a *api.API, svc *Service) {
 			"client and server pair, the HTTP request that carries a model, tool or MCP call, MCP protocol messages and tool calls. Without `from` "+
 			"and `to` the window is the last 24 hours.", false,
 		loadHandler(svc, svc.AppCallMetrics, appCallMetricsBody))
-	registerRead(a, environmentsTag, "getContextMetrics", "metrics/context", "Context figures of an environment",
-		"Stale context, missing retrieval, failed tool calls and failed retrieval calls, each over the whole range and per UTC day of the start "+
-			"of the unit. The totals are the ones of the metrics and the health of the environment over the same range. The range selects by the "+
+	registerRead(a, environmentsTag, "getStaleContextMetrics", "metrics/stale-context", "Stale context of an environment",
+		"The retrieved items with a stale source over the items with a known source state, over the whole range and per UTC day of the start "+
+			"of the retrieval call. The total is the one of the metrics of the environment over the same range. The range selects by the "+
 			"time received, from `from` (inclusive) to `to` (exclusive). Without `from` and `to` the window is the last 24 hours.", false,
+		loadHandler(svc, svc.StaleContextMetrics, staleContextMetricsBody))
+	registerRead(a, environmentsTag, "getContextMetrics", "metrics/context", "Context figures of an environment",
+		"Missing retrieval, failed tool calls and failed retrieval calls, each over the whole range and per UTC day of the start of the "+
+			"unit. The totals are the ones of the health of the environment over the same range. The range selects by the time received, from "+
+			"`from` (inclusive) to `to` (exclusive). Without `from` and `to` the window is the last 24 hours.", false,
 		loadHandler(svc, svc.ContextMetrics, contextMetricsBody))
 }

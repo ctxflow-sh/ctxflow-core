@@ -391,7 +391,6 @@ export type AnalyticsContextMetricsBody = {
     failedRetrievals: AnalyticsContextFigureBody;
     failedTools: AnalyticsContextFigureBody;
     missingRetrieval: AnalyticsContextFigureBody;
-    stale: AnalyticsStaleContextFigureBody;
     window: AnalyticsAppliedWindow;
 };
 
@@ -1950,6 +1949,11 @@ export type AnalyticsStaleContextFigureBody = {
 export type AnalyticsStaleContextLevelsBody = {
     contentHashes: number;
     versionsOnly: number;
+};
+
+export type AnalyticsStaleContextMetricsBody = {
+    stale: AnalyticsStaleContextFigureBody;
+    window: AnalyticsAppliedWindow;
 };
 
 export type AnalyticsStaleContextSourcesBody = {
@@ -6340,6 +6344,36 @@ export type GetModelCallMetricsResponses = {
 };
 
 export type GetModelCallMetricsResponse = GetModelCallMetricsResponses[keyof GetModelCallMetricsResponses];
+
+export type GetStaleContextMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/stale-context';
+};
+
+export type GetStaleContextMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetStaleContextMetricsError = GetStaleContextMetricsErrors[keyof GetStaleContextMetricsErrors];
+
+export type GetStaleContextMetricsResponses = {
+    200: AnalyticsStaleContextMetricsBody;
+};
+
+export type GetStaleContextMetricsResponse = GetStaleContextMetricsResponses[keyof GetStaleContextMetricsResponses];
 
 export type GetToolCallMetricsData = {
     body?: never;

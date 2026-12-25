@@ -38,14 +38,23 @@ func readLoad[R, T any](ctx context.Context, s *Service, c tenant.Context, envir
 	return out, err
 }
 
-// ToolCallMetrics is the tool calls of the environment over r, per day, per tool and in total, in one snapshot. The
-// calls are the ones the failed tools of Health are counted over.
-func (s *Service) ToolCallMetrics(ctx context.Context, c tenant.Context, environmentID string, r Range) (out ToolCallLoad, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+// readWithSignals is read, with the signals the environment has.
+func (s *Service) readWithSignals(ctx context.Context, c tenant.Context, environmentID string,
+	fn func(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool) error,
+) error {
+	return s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		present, err := loadSignals(ctx, tx, env)
 		if err != nil {
 			return err
 		}
+		return fn(ctx, tx, env, present)
+	})
+}
+
+// ToolCallMetrics is the tool calls of the environment over r, per day, per tool and in total, in one snapshot. The
+// calls are the ones the failed tools of Health are counted over.
+func (s *Service) ToolCallMetrics(ctx context.Context, c tenant.Context, environmentID string, r Range) (out ToolCallLoad, err error) {
+	err = s.readWithSignals(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool) error {
 		why := windowWhysOf(present, false).failedTools
 		var tools []callGroupReading
 		if why == nil {
@@ -71,21 +80,24 @@ func (s *Service) AppCallMetrics(ctx context.Context, c tenant.Context, environm
 	return readLoad(ctx, s, c, environmentID, r, loadAppCallReadings, appCallLoadOf)
 }
 
-// ContextMetrics is the stale context, the missing retrieval and the failed tool and retrieval calls of the environment
-// over r, per day and in total, in one snapshot, with the totals of Health.
-func (s *Service) ContextMetrics(ctx context.Context, c tenant.Context, environmentID string, r Range) (out ContextLoad, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+// StaleContextMetrics is the retrieved items with a stale source of the environment over r, per day and in total, in
+// one snapshot, with the total of the stale context metric.
+func (s *Service) StaleContextMetrics(ctx context.Context, c tenant.Context, environmentID string, r Range) (out StaleContextFigure, err error) {
+	err = s.readWithSignals(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool) (err error) {
 		// Large aggregates and probes: none gains from JIT compiling it.
 		if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
 			return err
 		}
-		present, err := loadSignals(ctx, tx, env)
-		if err != nil {
-			return err
-		}
-		if out.Stale, err = readStaleContextLoad(ctx, tx, env, r, present); err != nil {
-			return err
-		}
+		out, err = readStaleContextLoad(ctx, tx, env, r, present)
+		return err
+	})
+	return out, err
+}
+
+// ContextMetrics is the missing retrieval and the failed tool and retrieval calls of the environment over r, per day
+// and in total, in one snapshot, with the totals of Health.
+func (s *Service) ContextMetrics(ctx context.Context, c tenant.Context, environmentID string, r Range) (out ContextLoad, err error) {
+	err = s.readWithSignals(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool) error {
 		hasRetrieval, err := loadAnyRetrieval(ctx, tx, env)
 		if err != nil {
 			return err

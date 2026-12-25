@@ -82,14 +82,15 @@ func (t TenantTx) Current(ctx context.Context, s Setting) (Setting, error) {
 	return setting(s.name, value), nil
 }
 
-// JITOn is whether the JIT is on for the transaction, to put it back after a read that turns it off.
-func (t TenantTx) JITOn(ctx context.Context) (bool, error) {
+// PlannerOn is whether nested loops and the JIT are on for the transaction, to put them back after a read that turns
+// them off.
+func (t TenantTx) PlannerOn(ctx context.Context) (nestedLoops, jit bool, err error) {
 	if t.s.done.Load() {
-		return false, ErrClosed
+		return false, false, ErrClosed
 	}
-	var on bool
-	if err := t.s.tx.QueryRow(ctx, "select current_setting('jit') <> 'off'").Scan(&on); err != nil {
-		return false, fmt.Errorf("db: read jit: %w", err)
+	const query = "select current_setting('enable_nestloop') <> 'off', current_setting('jit') <> 'off'"
+	if err := t.s.tx.QueryRow(ctx, query).Scan(&nestedLoops, &jit); err != nil {
+		return false, false, fmt.Errorf("db: read planner settings: %w", err)
 	}
-	return on, nil
+	return nestedLoops, jit, nil
 }

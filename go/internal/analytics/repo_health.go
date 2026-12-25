@@ -16,7 +16,7 @@ import (
 // would make it compile the statement for seconds), then puts both settings back as they were. A failed read leaves the
 // transaction aborted, so nothing is reset and the original error is kept. Reads are not nested inside one another.
 func withoutNestedLoops(ctx context.Context, tx db.TenantTx, read func() error) error {
-	jit, err := tx.JITOn(ctx)
+	nestedLoops, jit, err := tx.PlannerOn(ctx)
 	if err != nil {
 		return err
 	}
@@ -26,7 +26,7 @@ func withoutNestedLoops(ctx context.Context, tx db.TenantTx, read func() error) 
 	if err := read(); err != nil {
 		return err
 	}
-	return tx.SetLocal(ctx, db.NestedLoops(false).Reset(), db.JIT(jit))
+	return tx.SetLocal(ctx, db.NestedLoops(nestedLoops), db.JIT(jit))
 }
 
 // receivedDay is the spans or traces received on one UTC day.
