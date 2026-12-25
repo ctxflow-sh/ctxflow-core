@@ -27,7 +27,7 @@ The project page shows the project id, the OTLP endpoint (with a copy button) an
 
 Open the project page, find the environment and press **Create key** in its section. **The secret is shown once**: copy it now. If you lose it, revoke it and create another. Keys look like `ctx_xxxxxxxx_...`. The same dialog shows the settings with your key already filled in (see step 5): **From the SDK** (the default) or **Through your collector** (optional). There is also an **Open this environment** button that takes you to the Conversations view of that environment.
 
-A key sends data to one environment only. Use one key per service or deployment so you can revoke them one by one.
+A key belongs to one environment only: it sends data there and downloads the prompts live there. Use one key per service or deployment so you can revoke them one by one.
 
 ## 5. Send traces
 
@@ -115,7 +115,7 @@ The API is served under `<core>/api/v1`. The public OpenAPI spec is at `<core>/a
 - **Service key** (`ctxs_...`): belongs to the organization, for CI and other automation. It has a role (viewer, member or admin; never above the role of the person who creates it, else 403), can be limited to one project, and always expires: at most 90 days by default (the operator can set another maximum with `CTXFLOW_SERVICE_KEY_MAX_DAYS`). A key limited to one project cannot create projects or read the usage of the organization.
 - **Personal access token** (`ctxp_...`): belongs to you, for your own scripts. It is fixed to one organization, acts with your current role there, and expires in 1 to 365 days.
 
-The secret is shown once. Revoke a credential on the same page. These keys are not the ingest keys (`ctx_...`) of step 4, which only send OTLP data.
+The secret is shown once. Revoke a credential on the same page. These keys are not the ingest keys (`ctx_...`) of step 4, which send the data of one environment and download its live prompts.
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/projects"

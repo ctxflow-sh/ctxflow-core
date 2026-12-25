@@ -135,14 +135,14 @@ function revokeConfirmed(): Promise<void> {
           ? `Create API key in ${environmentName}`
           : 'Create API key'
       "
-      create-description="The key sends data to this environment only."
+      create-description="The key sends data to this environment and downloads its live prompts, nothing else."
       :create-disabled="name.trim() === ''"
       :create-testid="`key-submit-${slug}`"
       :secret="secret"
       secret-title="Copy your API key"
       :secret-done-testid="`key-done-${slug}`"
       :revoke-name="revokeTarget?.name ?? null"
-      revoke-description="Services that use this key stop sending data at once. This cannot be undone."
+      revoke-description="Services that use this key stop sending data and downloading prompts at once. This cannot be undone."
       :revoke-testid="`key-revoke-confirm-${slug}`"
       @create="createNamed"
       @done="secret = null"

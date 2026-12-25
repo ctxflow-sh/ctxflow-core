@@ -39,7 +39,7 @@ const keysLabel = (n: number): string => `${n} ${n === 1 ? "key" : "keys"}`;
       <p
         class="border-b border-border px-3.5 py-2 text-xs text-muted-foreground"
       >
-        A key sends traces to one environment.
+        A key sends data to one environment and downloads its live prompts.
       </p>
     </template>
     <Tabs v-model="selected" class="gap-0">
