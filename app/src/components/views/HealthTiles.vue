@@ -56,7 +56,8 @@ const specs = computed((): Record<HealthTileId, TileSpec> => ({
     tone: "attention",
     to: {
       path: props.pathOf("documents"),
-      query: { ...props.range, tab: "never-retrieved" },
+      // By chunks: the level the tile counts.
+      query: { ...props.range, tab: "never-retrieved", level: "chunks" },
     },
     info: "Chunks in the index that no agent retrieved in the range.",
   },
