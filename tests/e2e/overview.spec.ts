@@ -663,6 +663,23 @@ test("the latency charts follow turns and calls, their lines show and hide, and 
     );
   });
 
+  await test.step("By model", async () => {
+    // Columns as in By tool: model calls of 1, 2 and 3 s.
+    const row = page
+      .getByTestId("latency-models")
+      .getByRole("row")
+      .filter({ hasText: "model-a" });
+    await expect(row.locator("th, td")).toHaveText([
+      "model-a",
+      "3",
+      "1 s",
+      "2 s",
+      "3 s",
+      "2.9 s",
+      "3 s",
+    ]);
+  });
+
   await test.step("By tool", async () => {
     // Most calls first. Columns: Calls, Min, Average, Max, p95, p99 (continuous percentiles).
     const rows = page
@@ -699,7 +716,8 @@ test("the Turns and Tokens charts split by agent and service and keep the choice
   baseURL,
 }) => {
   const tenant = await seed.emptyTenant("e2e-overview-groups");
-  // Turns and tokens, 3, 2 and 1 days ago: 3, 2 and 2 turns (7); 70, 35 and 110 tokens (215).
+  // Turns and tokens, 3, 2 and 1 days ago: 4, 2 and 3 turns (9); 75, 35 and 112 tokens (222).
+  // research-agent has the fewest of both, so it is the agent drawn as "Other (1)".
   const trace = (
     daysAgo: number,
     agent: string | undefined,
@@ -721,10 +739,14 @@ test("the Turns and Tokens charts split by agent and service and keep the choice
         trace(2, "support-agent", "model-a", 30),
         trace(1, "support-agent", "model-a", 60),
         trace(1, "billing-agent", "model-b", 50),
+        trace(1, "research-agent", "model-a", 2),
       ],
     ],
     ["worker", [trace(3, "billing-agent", "model-b", 40)]],
-    [null, [trace(2, undefined, "model-a", 5)]],
+    [
+      null,
+      [trace(3, undefined, "model-a", 5), trace(2, undefined, "model-a", 5)],
+    ],
   ];
   for (const [service, traces] of byService) {
     await send(baseURL!, tenant.secret, traces.flat(), service);
@@ -747,48 +769,60 @@ test("the Turns and Tokens charts split by agent and service and keep the choice
   const splits = {
     turns: {
       chart: turns,
-      totals: [3, 2, 2],
+      figure: 9,
+      totals: [4, 2, 3],
       agent: {
         name: /turns per day by agent.*most from support-agent/i,
         days: byDay({
           "support-agent": [2, 1, 1],
           "billing-agent": [1, 0, 1],
-          "No agent": [0, 1, 0],
+          "No agent": [1, 1, 0],
+          "Other (1)": [0, 0, 1],
         }),
       },
       service: {
         name: /turns per day by service.*most from api/i,
         days: byDay({
-          api: [2, 1, 2],
+          api: [2, 1, 3],
           worker: [1, 0, 0],
-          "No service": [0, 1, 0],
+          "No service": [1, 1, 0],
         }),
       },
     },
     tokens: {
       chart: tokens,
-      totals: [70, 35, 110],
+      figure: 222,
+      totals: [75, 35, 112],
       model: {
         name: /tokens.*by model.*most from model-a/i,
-        days: byDay({ "model-a": [30, 35, 60], "model-b": [40, 0, 50] }),
+        days: byDay({ "model-a": [35, 35, 62], "model-b": [40, 0, 50] }),
       },
       agent: {
         name: /tokens.*by agent.*most from support-agent/i,
         days: byDay({
           "support-agent": [30, 30, 60],
           "billing-agent": [40, 0, 50],
-          "No agent": [0, 5, 0],
+          "No agent": [5, 5, 0],
+          "Other (1)": [0, 0, 2],
         }),
       },
       service: {
         name: /tokens.*by service.*most from api/i,
         days: byDay({
-          api: [30, 30, 110],
+          api: [30, 30, 112],
           worker: [40, 0, 0],
-          "No service": [0, 5, 0],
+          "No service": [5, 5, 0],
         }),
       },
     },
+  };
+  /** The line with the total of a chart, with its coverage text. */
+  const figure = (chart: Locator) =>
+    chart.getByRole("paragraph").filter({ hasText: "in 30 days" });
+  const saysTotal = async (split: { chart: Locator; figure: number }) => {
+    await expect(figure(split.chart)).toHaveText(
+      new RegExp(`^${split.figure}\\s*in 30 days`),
+    );
   };
   const pressed = async (ids: string[], chosen: string) => {
     for (const id of ids) {
@@ -819,24 +853,31 @@ test("the Turns and Tokens charts split by agent and service and keep the choice
 
   await test.step("Turns: Total, Agent and Service", async () => {
     await pressed(turnSwitches, "turns-by-total");
+    await saysTotal(splits.turns);
     await expect.poll(() => dayTotals(turns)).toEqual(splits.turns.totals);
     for (const by of ["agent", "service"] as const) {
       await page.getByTestId(`turns-by-${by}`).click();
       await pressed(turnSwitches, `turns-by-${by}`);
       await says(turns, splits.turns[by]);
+      await saysTotal(splits.turns);
       expect(await dayTotals(turns)).toEqual(splits.turns.totals);
     }
     await page.getByTestId("turns-by-total").click();
+    await saysTotal(splits.turns);
     await expect.poll(() => dayTotals(turns)).toEqual(splits.turns.totals);
   });
 
   await test.step("Tokens: Model, Agent and Service", async () => {
     await pressed(tokenSwitches, "tokens-by-model");
     await says(tokens, splits.tokens.model);
+    await saysTotal(splits.tokens);
+    // The total and its coverage text stay as they are with the first option.
+    const coverage = await figure(tokens).innerText();
     for (const by of ["agent", "service"] as const) {
       await page.getByTestId(`tokens-by-${by}`).click();
       await pressed(tokenSwitches, `tokens-by-${by}`);
       await says(tokens, splits.tokens[by]);
+      await expect(figure(tokens)).toHaveText(coverage, { useInnerText: true });
       expect(await dayTotals(tokens)).toEqual(splits.tokens.totals);
     }
   });
