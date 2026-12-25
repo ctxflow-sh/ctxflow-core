@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -56,7 +57,11 @@ func RegisterDownload(a *api.API, s *Service, keys KeyResolver, log *slog.Logger
 func (d *download) serve(w http.ResponseWriter, r *http.Request) {
 	// An error is about one key and one moment: nothing may keep it.
 	w.Header().Set("Cache-Control", "no-store")
-	if err := d.answer(w, r); err != nil {
+	switch err := d.answer(w, r); {
+	case errors.Is(err, context.Canceled):
+		// The request context ends only when the client goes away: not a server fault, and nobody to answer.
+		d.log.Info("request cancelled by the client", "operation", r.Method+" "+downloadPrefix+"{name}")
+	case err != nil:
 		d.log.Error("prompt download: unavailable", "error", err)
 		httpserver.WriteJSON(w, http.StatusServiceUnavailable,
 			wire.RPCStatus{Code: wire.RPCUnavailable, Message: "temporarily unavailable"})
