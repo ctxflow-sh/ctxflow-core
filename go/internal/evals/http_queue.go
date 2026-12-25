@@ -244,7 +244,8 @@ func RegisterQueues(a *api.API, s *QueueService) {
 
 func registerQueueChanges(a *api.API, s *QueueService) {
 	list := queueOperation("listAnnotationQueues", http.MethodGet, queuesPath, "Annotation queues of an environment",
-		"Oldest first, with the fields each one asks for and its items by status. Archived queues only with `includeArchived`.")
+		"Oldest first, with the fields each one asks for and its items by status. Archived queues only with `includeArchived`.").
+		Columns("id", "name", "counts.pending", "counts.done", "counts.skipped", "createdAt", "archivedAt")
 	list.MCP = &api.MCP{Expose: true}
 	api.Register(a, list, guard.Can("score", "read"), func(ctx context.Context, t guard.Tenant, in *queuesInput) (*queuesOutput, error) {
 		ref := QueueRef{ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID}
@@ -265,7 +266,7 @@ func registerQueueChanges(a *api.API, s *QueueService) {
 			return queueAnswer(s.Rename(ctx, tenant.From(t), in.ref(), in.Body.Name))
 		})
 	api.Register(a, queueOperation("archiveAnnotationQueue", http.MethodPost, queueRoute+"/archive", "Archive an annotation queue",
-		"The queue leaves the list and can no longer be worked; its items and their scores are kept."),
+		"The queue leaves the list and can no longer be worked; its items and their scores are kept.").AsDestructive(),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *QueuePath) (*queueOutput, error) {
 			return queueAnswer(s.Archive(ctx, tenant.From(t), in.ref()))
 		})
@@ -276,6 +277,7 @@ func registerQueueDelete(a *api.API, s *QueueService) {
 	remove := queueOperation("deleteAnnotationQueue", http.MethodDelete, queueRoute, "Delete an annotation queue",
 		"Active or archived. Its items go with it; the scores given in it stay. It no longer counts for the limits. Owner and admin.")
 	remove.SuccessStatus = http.StatusNoContent
+	remove.Destructive = true
 	api.Register(a, remove, guard.Can("score", "configure"), func(ctx context.Context, t guard.Tenant, in *QueuePath) (*struct{}, error) {
 		if err := s.Delete(ctx, tenant.From(t), in.ref()); err != nil {
 			return nil, err
@@ -306,7 +308,8 @@ func registerQueueItems(a *api.API, s *QueueService) {
 			return &addedOutput{Body: AddedTurnsBody(out)}, nil
 		})
 	api.Register(a, queueOperation("listAnnotationQueueItems", http.MethodGet, queueRoute+"/items", "Items of a queue",
-		"In the order they were added, paged with a cursor."),
+		"In the order they were added, paged with a cursor.").
+		Columns("id", "traceRef", "status", "claimedBy", "claimedUntil", "completedBy", "completedAt"),
 		guard.Can("score", "read"), func(ctx context.Context, t guard.Tenant, in *itemsInput) (*itemsOutput, error) {
 			page, err := s.Items(ctx, tenant.From(t), in.ref(), ItemQuery{Status: in.Status, Cursor: in.Cursor, Limit: in.Limit})
 			if err != nil {

@@ -24689,6 +24689,16 @@
           "Actions"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "toolName",
+          "occurredAt",
+          "status",
+          "durationMs",
+          "access",
+          "userRef",
+          "turnRef"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -24908,6 +24918,15 @@
           "Actions"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "toolName",
+          "calls",
+          "failures",
+          "reads",
+          "writes",
+          "duration.medianMs",
+          "duration.p95Ms"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -26168,6 +26187,15 @@
           "Conversations"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "seq",
+          "startedAt",
+          "model",
+          "status",
+          "question",
+          "answer"
+        ],
+        "x-cli-layout": "blocks",
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -26739,6 +26767,15 @@
           "Conversations"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "ref",
+          "title",
+          "agent.name",
+          "principalRef",
+          "turnCount",
+          "lastSeen",
+          "cost.amount"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -27301,6 +27338,16 @@
           "Conversations"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "ref",
+          "seq",
+          "startedAt",
+          "status",
+          "model",
+          "tokensIn",
+          "tokensOut",
+          "cost.amount"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -27508,6 +27555,16 @@
           "Data"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "serviceName",
+          "protocol",
+          "host",
+          "targetTemplate",
+          "calls",
+          "errors",
+          "medianMs",
+          "p95Ms"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -27790,6 +27847,16 @@
           "Data"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "startedAt",
+          "serviceName",
+          "method",
+          "host",
+          "targetTemplate",
+          "status",
+          "durationMs"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -29958,6 +30025,13 @@
           "Ledger"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "seq",
+          "eventTime",
+          "kind",
+          "traceId",
+          "hash"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -30720,6 +30794,15 @@
           "Ledger"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "status",
+          "requestedAt",
+          "finishedAt",
+          "done",
+          "total",
+          "result.ok"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -31917,6 +32000,14 @@
           "Omissions"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "occurredAt",
+          "kind",
+          "subject",
+          "reason",
+          "confidence",
+          "turnRef"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -33270,6 +33361,14 @@
           "Pipelines"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "ref",
+          "name",
+          "kind",
+          "versionLabel",
+          "producedBy",
+          "consumedBy"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -34102,6 +34201,15 @@
           "Traces"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "spanRef",
+          "name",
+          "kind",
+          "serviceName",
+          "startedAt",
+          "durationMs",
+          "status"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -34622,6 +34730,15 @@
           "Traces"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "traceRef",
+          "name",
+          "firstStartedAt",
+          "durationMs",
+          "spanCount",
+          "errorCount",
+          "serviceNames"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -39115,6 +39232,15 @@
           "Projects"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "slug",
+          "storeText",
+          "textRetentionDays",
+          "createdAt",
+          "deletedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -40797,6 +40923,7 @@
           "End users"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "CONFLICT",
           "FORBIDDEN",
@@ -41512,6 +41639,14 @@
           "Environments"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "slug",
+          "status.state",
+          "status.lastEventAt",
+          "status.activeKeys"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -42262,6 +42397,15 @@
           "Annotation queues"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "counts.pending",
+          "counts.done",
+          "counts.skipped",
+          "createdAt",
+          "archivedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -42642,6 +42786,7 @@
           "Annotation queues"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -43035,6 +43180,7 @@
           "Annotation queues"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -44526,6 +44672,15 @@
           "Annotation queues"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "traceRef",
+          "status",
+          "claimedBy",
+          "claimedUntil",
+          "completedBy",
+          "completedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -45335,6 +45490,15 @@
           "API keys"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "prefix",
+          "createdAt",
+          "lastUsedAt",
+          "revokedAt",
+          "lastRejectionReason"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -45718,6 +45882,7 @@
           "API keys"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -46311,6 +46476,16 @@
           "Evaluators"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "evaluatorName",
+          "model",
+          "status",
+          "scored",
+          "skipped",
+          "failed",
+          "createdAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -48389,6 +48564,16 @@
           "Scores"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "field",
+          "number",
+          "like",
+          "text",
+          "source",
+          "authorName",
+          "traceRef"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -48985,6 +49170,7 @@
           "Scores"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -49360,6 +49546,7 @@
           "Environments"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "LIMIT_EXCEEDED",
@@ -49536,6 +49723,15 @@
           "Evaluators"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "field",
+          "valueType",
+          "version.version",
+          "defaultModel",
+          "builtIn"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -50467,6 +50663,15 @@
           "Model connections"
         ],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "provider",
+          "baseUrl",
+          "keyLast4",
+          "keyState",
+          "lastUsedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -50827,6 +51032,7 @@
           "Model connections"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -52122,6 +52328,7 @@
           "Model prices"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -53957,6 +54164,7 @@
           "Projects"
         ],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "LIMIT_EXCEEDED",

@@ -194,6 +194,7 @@ func registerListVerifications(a *api.API, v *Verifications, meter Meter) {
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP:    &api.MCP{Expose: true, Description: "Use it to see the last verification of an environment: when it ran, what it found, and whether one is running now."},
 		Errors: []apierr.Code{apierr.NotFound},
+		Text:   api.TextOutput{Fields: []string{"id", "status", "requestedAt", "finishedAt", "done", "total", "result.ok"}},
 	}, guard.Can("environment", "read"),
 		func(ctx context.Context, t guard.Tenant, in *listVerificationsInput) (*listVerificationsOutput, error) {
 			list, err := v.List(ctx, t.TenantID, t.ProjectID, in.EnvironmentID, in.Limit)

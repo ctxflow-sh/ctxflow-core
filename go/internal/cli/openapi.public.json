@@ -13274,6 +13274,16 @@
         "summary": "Tool calls of an environment",
         "tags": ["Actions"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "toolName",
+          "occurredAt",
+          "status",
+          "durationMs",
+          "access",
+          "userRef",
+          "turnRef"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -13494,6 +13504,15 @@
         "summary": "Calls per tool in a window",
         "tags": ["Actions"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "toolName",
+          "calls",
+          "failures",
+          "reads",
+          "writes",
+          "duration.medianMs",
+          "duration.p95Ms"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -14760,6 +14779,15 @@
         "summary": "A conversation as a chat",
         "tags": ["Conversations"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "seq",
+          "startedAt",
+          "model",
+          "status",
+          "question",
+          "answer"
+        ],
+        "x-cli-layout": "blocks",
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -15325,6 +15353,15 @@
         "summary": "Conversations of an environment",
         "tags": ["Conversations"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "ref",
+          "title",
+          "agent.name",
+          "principalRef",
+          "turnCount",
+          "lastSeen",
+          "cost.amount"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -15876,6 +15913,16 @@
         "summary": "Turns of a conversation",
         "tags": ["Conversations"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "ref",
+          "seq",
+          "startedAt",
+          "status",
+          "model",
+          "tokensIn",
+          "tokensOut",
+          "cost.amount"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -16084,6 +16131,16 @@
         "summary": "App calls grouped by service, protocol, host and route",
         "tags": ["Data"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "serviceName",
+          "protocol",
+          "host",
+          "targetTemplate",
+          "calls",
+          "errors",
+          "medianMs",
+          "p95Ms"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -16360,6 +16417,16 @@
         "summary": "The calls of one app-call group",
         "tags": ["Data"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "startedAt",
+          "serviceName",
+          "method",
+          "host",
+          "targetTemplate",
+          "status",
+          "durationMs"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -18535,6 +18602,7 @@
         "summary": "Events of the evidence ledger of an environment",
         "tags": ["Ledger"],
         "x-audience": "public",
+        "x-cli-fields": ["seq", "eventTime", "kind", "traceId", "hash"],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -19301,6 +19369,15 @@
         "summary": "Latest verifications of the evidence chain",
         "tags": ["Ledger"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "status",
+          "requestedAt",
+          "finishedAt",
+          "done",
+          "total",
+          "result.ok"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -20504,6 +20581,14 @@
         "summary": "Omissions of an environment",
         "tags": ["Omissions"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "occurredAt",
+          "kind",
+          "subject",
+          "reason",
+          "confidence",
+          "turnRef"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -21855,6 +21940,14 @@
         "summary": "Items a pipeline run generated",
         "tags": ["Pipelines"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "ref",
+          "name",
+          "kind",
+          "versionLabel",
+          "producedBy",
+          "consumedBy"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -22679,6 +22772,15 @@
         "summary": "Received spans of an environment",
         "tags": ["Traces"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "spanRef",
+          "name",
+          "kind",
+          "serviceName",
+          "startedAt",
+          "durationMs",
+          "status"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -23192,6 +23294,15 @@
         "summary": "Traces of an environment",
         "tags": ["Traces"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "traceRef",
+          "name",
+          "firstStartedAt",
+          "durationMs",
+          "spanCount",
+          "errorCount",
+          "serviceNames"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -24207,6 +24318,15 @@
         "summary": "Projects of the active organization",
         "tags": ["Projects"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "slug",
+          "storeText",
+          "textRetentionDays",
+          "createdAt",
+          "deletedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -25402,6 +25522,7 @@
         "summary": "Requests the erasure of one end user's data",
         "tags": ["End users"],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "CONFLICT",
           "FORBIDDEN",
@@ -26121,6 +26242,14 @@
         "summary": "Environments of a project with their ingest status",
         "tags": ["Environments"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "slug",
+          "status.state",
+          "status.lastEventAt",
+          "status.activeKeys"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -26696,6 +26825,15 @@
         "summary": "Annotation queues of an environment",
         "tags": ["Annotation queues"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "counts.pending",
+          "counts.done",
+          "counts.skipped",
+          "createdAt",
+          "archivedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -27078,6 +27216,7 @@
         "summary": "Delete an annotation queue",
         "tags": ["Annotation queues"],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -27473,6 +27612,7 @@
         "summary": "Archive an annotation queue",
         "tags": ["Annotation queues"],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -28967,6 +29107,15 @@
         "summary": "Items of a queue",
         "tags": ["Annotation queues"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "traceRef",
+          "status",
+          "claimedBy",
+          "claimedUntil",
+          "completedBy",
+          "completedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -29780,6 +29929,15 @@
         "summary": "API keys of an environment, newest first",
         "tags": ["API keys"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "prefix",
+          "createdAt",
+          "lastUsedAt",
+          "revokedAt",
+          "lastRejectionReason"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -30165,6 +30323,7 @@
         "summary": "Revokes an API key",
         "tags": ["API keys"],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -30581,6 +30740,16 @@
         "summary": "Runs of an environment",
         "tags": ["Evaluators"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "evaluatorName",
+          "model",
+          "status",
+          "scored",
+          "skipped",
+          "failed",
+          "createdAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -32109,6 +32278,16 @@
         "summary": "Scores of an environment",
         "tags": ["Scores"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "field",
+          "number",
+          "like",
+          "text",
+          "source",
+          "authorName",
+          "traceRef"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -32708,6 +32887,7 @@
         "summary": "Delete a score",
         "tags": ["Scores"],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -33085,6 +33265,7 @@
         "summary": "Changes the settings of an environment",
         "tags": ["Environments"],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "LIMIT_EXCEEDED",
@@ -33262,6 +33443,15 @@
         "summary": "Evaluators of a project",
         "tags": ["Evaluators"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "field",
+          "valueType",
+          "version.version",
+          "defaultModel",
+          "builtIn"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -34198,6 +34388,15 @@
         "summary": "Model connections of a project",
         "tags": ["Model connections"],
         "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "provider",
+          "baseUrl",
+          "keyLast4",
+          "keyState",
+          "lastUsedAt"
+        ],
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -34560,6 +34759,7 @@
         "summary": "Delete a model connection",
         "tags": ["Model connections"],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -35862,6 +36062,7 @@
         "summary": "Delete a model price",
         "tags": ["Model prices"],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "NOT_FOUND",
@@ -37186,6 +37387,7 @@
         "summary": "Change the text settings of a project",
         "tags": ["Projects"],
         "x-audience": "public",
+        "x-destructive": true,
         "x-errors": [
           "FORBIDDEN",
           "LIMIT_EXCEEDED",

@@ -57,6 +57,15 @@ func extensions[P any](op Operation, g guard.Guard[P]) map[string]any {
 	if op.LargeRead {
 		ext["x-large-read"] = true
 	}
+	if op.Destructive {
+		ext["x-destructive"] = true
+	}
+	if len(op.Text.Fields) > 0 {
+		ext["x-cli-fields"] = op.Text.Fields
+	}
+	if op.Text.Layout != "" {
+		ext["x-cli-layout"] = string(op.Text.Layout)
+	}
 	return ext
 }
 
@@ -64,7 +73,7 @@ func infoOf[P any](op Operation, g guard.Guard[P], declared map[apierr.Code]bool
 	return Info{
 		ID: op.ID, Method: op.Method, Path: op.Path, Tags: slices.Clone(op.Tags),
 		Summary: op.Summary, Description: op.Description,
-		Audience: op.Audience, Status: op.Status, Scope: op.Scope, MCP: op.MCP, LargeRead: op.LargeRead,
+		Audience: op.Audience, Status: op.Status, Scope: op.Scope, MCP: op.MCP, LargeRead: op.LargeRead, Destructive: op.Destructive,
 		Guard: string(g.Kind()), Permissions: g.Permissions(), Errors: sortedCodes(declared),
 	}
 }

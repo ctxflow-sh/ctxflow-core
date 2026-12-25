@@ -355,7 +355,8 @@ func registerEvaluators(a *api.API, s *Service) {
 		return &evaluatorsOutput{Body: slicesx.Map(rows, toEvaluatorBody)}, err
 	}
 	api.Register(a, readable(evaluatorOperation("listEvaluators", http.MethodGet, evaluatorsPath, "Evaluators of a project",
-		"Each with the field it fills and the prompt it uses now.", apierr.NotFound)), guard.Can(evaluatorRes, "read"), list)
+		"Each with the field it fills and the prompt it uses now.", apierr.NotFound)).
+		Columns("id", "name", "field", "valueType", "version.version", "defaultModel", "builtIn"), guard.Can(evaluatorRes, "read"), list)
 	versionsOf := func(ctx context.Context, t guard.Tenant, in *evaluatorPath) (*versionsOutput, error) {
 		rows, err := s.ListPromptVersions(ctx, tenant.From(t), in.ProjectID, in.EvaluatorID)
 		return &versionsOutput{Body: slicesx.Map(rows, toVersionBody)}, err
@@ -458,7 +459,8 @@ func registerRuns(a *api.API, j *Judge) {
 
 func registerRunReads(a *api.API, j *Judge) {
 	api.Register(a, readable(evaluatorOperation("listEvaluatorRuns", http.MethodGet, runsPath, "Runs of an environment",
-		"Newest first, paged with a cursor.", apierr.NotFound)),
+		"Newest first, paged with a cursor.", apierr.NotFound)).
+		Columns("id", "evaluatorName", "model", "status", "scored", "skipped", "failed", "createdAt"),
 		guard.Can(evaluatorRes, "run"), func(ctx context.Context, t guard.Tenant, in *listRunsInput) (*runPageOutput, error) {
 			page, err := j.List(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.Cursor, in.Limit)
 			if err != nil {

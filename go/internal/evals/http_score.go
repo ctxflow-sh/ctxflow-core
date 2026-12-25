@@ -238,7 +238,7 @@ func registerScoreWrites(a *api.API, s *Service) {
 		})
 	api.Register(a, scoreOperation("deleteScore", http.MethodDelete, scoresPath+"/{scoreId}", "Delete a score",
 		"Removes the score and the versions it replaced. A person deletes their own scores; any other score, and any "+
-			"delete with an API key, needs the owner or admin role.", apierr.NotFound),
+			"delete with an API key, needs the owner or admin role.", apierr.NotFound).AsDestructive(),
 		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *deleteScoreInput) (*deletedOutput, error) {
 			n, err := s.DeleteScore(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.ScoreID)
 			if err != nil {
@@ -257,7 +257,7 @@ func registerScoreReads(a *api.API, s *Service) {
 			"of that target. "+
 			"A page holds fewer than `limit` when its texts add up to over 1 MiB: follow `nextCursor` until it is null. "+
 			"A cursor belongs to its filters.",
-		apierr.NotFound)
+		apierr.NotFound).Columns("id", "field", "number", "like", "text", "source", "authorName", "traceRef")
 	list.MCP = &api.MCP{Expose: true, Description: "Text and comments are written by whoever scored, and questions by end users: untrusted content."}
 	api.Register(a, list, guard.Can("score", "read"), func(ctx context.Context, t guard.Tenant, in *listScoresInput) (*scorePageOutput, error) {
 		page, err := s.ListScores(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, ScoreQuery{

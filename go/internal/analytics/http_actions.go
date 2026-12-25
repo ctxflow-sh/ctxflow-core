@@ -40,10 +40,11 @@ type (
 
 // registerActions declares listActionCalls, listToolTargets and listActionUsers. listToolStats is with the omissions.
 func registerActions(a *api.API, svc *Service) {
-	registerRead(a, actionsTag, "listActionCalls", "actions/calls", "Tool calls of an environment",
+	api.Register(a, readOperation(actionsTag, "listActionCalls", "actions/calls", "Tool calls of an environment",
 		"Newest first (keyset on event time, call id), with status, remote/local, conversation and turn. `user` keeps one user, "+
-			"`unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads. Without `from` and `to` the window is the last 24 hours.", true,
-		func(ctx context.Context, t guard.Tenant, in *actionCallsInput) (*actionCallsOutput, error) {
+			"`unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads. Without `from` and `to` the window is the last 24 hours.", true).
+		Columns("id", "toolName", "occurredAt", "status", "durationMs", "access", "userRef", "turnRef"),
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *actionCallsInput) (*actionCallsOutput, error) {
 			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}

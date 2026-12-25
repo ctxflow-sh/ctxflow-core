@@ -213,7 +213,8 @@ func registerCrud(a *api.API, s *Service) {
 		}
 		return &statusOutput{Body: toRowBody(row).Status}, nil
 	})
-	list := public("listEnvironments", http.MethodGet, base, "Environments of a project with their ingest status", "", apierr.NotFound)
+	list := public("listEnvironments", http.MethodGet, base, "Environments of a project with their ingest status", "", apierr.NotFound).
+		Columns("id", "name", "slug", "status.state", "status.lastEventAt", "status.activeKeys")
 	list.MCP = &api.MCP{Expose: true, Description: "Takes a project id from listProjects. Returns the environment ids that every environment read needs."}
 	api.Register(a, list, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*listOutput, error) {
 		rows, err := s.List(ctx, tenant.From(t), in.ProjectID)
@@ -259,7 +260,7 @@ func registerSettings(a *api.API, s *Service) {
 		})
 	api.Register(a, public("updateEnvironmentSettings", http.MethodPatch, one+"/settings", "Changes the settings of an environment",
 		"A value above `retention.max_days` (and \"forever\", when that limit is set) is refused with `LIMIT_EXCEEDED`; "+
-			"a retention already stored above a lowered limit stays until it is changed.", apierr.NotFound, apierr.LimitExceeded),
+			"a retention already stored above a lowered limit stays until it is changed.", apierr.NotFound, apierr.LimitExceeded).AsDestructive(),
 		guard.Can("environment", "update"), func(ctx context.Context, t guard.Tenant, in *settingsInput) (*settingsOutput, error) {
 			days, err := s.UpdateSettings(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.Body.LedgerRetentionDays)
 			if err != nil {

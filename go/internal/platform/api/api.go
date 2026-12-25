@@ -231,6 +231,7 @@ func finishOperation[P any](a *API, op Operation, g guard.Guard[P], oc *opContex
 	oc.mustBindPathParams()
 	oc.describeParams()
 	oc.mustDescribe()
+	oc.mustHaveTextFields()
 	if hasInput(oc.doc) {
 		declared[apierr.Validation] = true
 	}

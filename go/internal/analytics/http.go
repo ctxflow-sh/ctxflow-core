@@ -168,12 +168,17 @@ func (q RangeQuery) checkWindow() error {
 
 // registerRead declares a read of an environment under a tag: public, project scope, the permission to read it.
 func registerRead[I, O any](a *api.API, tag, id, path, summary, description string, mcp bool, h func(context.Context, guard.Tenant, *I) (*O, error)) {
-	api.Register(a, api.Operation{
+	api.Register(a, readOperation(tag, id, path, summary, description, mcp), guard.Permission(readEnvironment), h)
+}
+
+// readOperation is the declaration of a read of an environment, for one that adds to it before it is registered.
+func readOperation(tag, id, path, summary, description string, mcp bool) api.Operation {
+	return api.Operation{
 		ID: id, Method: http.MethodGet, Path: "/environments/{environmentId}/" + path, Tags: []string{tag},
 		Summary: summary, Description: description,
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: mcp},
 		Errors: []apierr.Code{apierr.Validation, apierr.NotFound},
-	}, guard.Permission(readEnvironment), h)
+	}
 }
 
 // Register declares the operations of the analytics module on a.
