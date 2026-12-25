@@ -16,9 +16,7 @@ import (
 // range. A figure whose signal is missing is unavailable with the reason, never 0. Holds no content.
 
 const (
-	// runSample is the newest runs of the range the duration and the inputs not through are read from.
-	runSample = 500
-	runPage   = 50
+	runPage = 50
 	// runDetailCap is the runs with inputs not through whose detail is read to take the union of their inputs.
 	runDetailCap = 50
 )
@@ -59,7 +57,7 @@ func ingestReceivedFigure(ctx context.Context, tx db.TenantTx, env db.Environmen
 		return Figure[IngestReceived]{}, err
 	}
 	if !ever {
-		return unavailable[IngestReceived]("No span was received in this environment", nil, nil), nil
+		return unavailable[IngestReceived](noteNothingReceived, nil, nil), nil
 	}
 	out := IngestReceived{}
 	for _, d := range byDay {
@@ -169,16 +167,6 @@ func durationFigure(sample []PipelineRunSummary, sampleNote string, sampled bool
 	return available(measured)
 }
 
-func failedRunsFigure(failed, total int, cut bool) Figure[Ratio] {
-	if total == 0 {
-		return unavailable[Ratio]("No run started in this range", nil, nil)
-	}
-	if !cut {
-		return available(ratioOf(failed, total))
-	}
-	return partial(ratioOf(failed, total), fmt.Sprintf("Counted from the newest %d failed runs of the range.", runSample), nil, nil)
-}
-
 func notThroughFigure(total, inputs int, sampled, listCut bool, sampleNote string) Figure[int] {
 	if total == 0 {
 		return unavailable[int]("No run started in this range", nil, nil)
@@ -226,27 +214,38 @@ func lastRunsOf(ctx context.Context, tx db.TenantTx, env db.Environment) (runs [
 	return runs, min(len(g.ordered), maxRunGroups), nil
 }
 
-// sampleRuns is the newest runs that started in the range, and how many failed ones there are.
-func sampleRuns(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (sample []PipelineRunSummary, failed int, failedCut bool, err error) {
+func readFailedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (failedRunStarts, error) {
+	list, cut, err := pagedRuns(ctx, tx, env, r, "failed")
+	if err != nil {
+		return failedRunStarts{}, err
+	}
+	out := failedRunStarts{cut: cut}
+	for _, run := range list {
+		if startsIn(run.StartedAt, r) {
+			out.starts = append(out.starts, parseISO(run.StartedAt))
+		}
+	}
+	if cut && len(list) > 0 {
+		out.coveredAfter = parseISO(list[len(list)-1].StartedAt)
+	}
+	return out, nil
+}
+
+// sampleRuns is the newest runs that started in the range, and the failed ones.
+func sampleRuns(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (sample []PipelineRunSummary, failed failedRunStarts, err error) {
 	all, _, err := pagedRuns(ctx, tx, env, r, "")
 	if err != nil {
-		return nil, 0, false, err
+		return nil, failedRunStarts{}, err
 	}
-	failedList, failedCut, err := pagedRuns(ctx, tx, env, r, "failed")
-	if err != nil {
-		return nil, 0, false, err
+	if failed, err = readFailedRuns(ctx, tx, env, r); err != nil {
+		return nil, failedRunStarts{}, err
 	}
 	for _, run := range all {
 		if startsIn(run.StartedAt, r) {
 			sample = append(sample, run)
 		}
 	}
-	for _, run := range failedList {
-		if startsIn(run.StartedAt, r) {
-			failed++
-		}
-	}
-	return sample, failed, failedCut, nil
+	return sample, failed, nil
 }
 
 // pipelineFigures is the pipeline figures of the range, from the run readers of the pipelines page.
@@ -256,8 +255,7 @@ func pipelineFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 		return HealthPipelines{}, err
 	}
 	if !instrumented {
-		const noSteps = "No pipeline step was received in this environment"
-		const unlock = "Pipeline steps: ctxflow.step.name on the ingestion spans (the ctxflow SDK sends them)"
+		const noSteps, unlock = noteNoPipelineSteps, pipelineStepsUnlock
 		docs := signalGuidePath(SignalIndexWrites)
 		return HealthPipelines{
 			Runs: unavailable[PipelineRunCounts](noSteps, new(unlock), docs), FailedRuns: unavailable[Ratio](noSteps, new(unlock), docs),
@@ -269,11 +267,8 @@ func pipelineFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 	if err != nil {
 		return HealthPipelines{}, err
 	}
-	total := 0
-	for _, n := range counts {
-		total += n
-	}
-	sample, failed, failedCut, err := sampleRuns(ctx, tx, env, r)
+	total := totalRuns(counts)
+	sample, failed, err := sampleRuns(ctx, tx, env, r)
 	if err != nil {
 		return HealthPipelines{}, err
 	}
@@ -298,7 +293,7 @@ func pipelineFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 	})
 	return HealthPipelines{
 		Runs:       available(PipelineRunCounts{Total: total, ByDay: byDay}),
-		FailedRuns: failedRunsFigure(failed, total, failedCut),
+		FailedRuns: failedRunsFigure(len(failed.starts), total, failed.cut),
 		NotThrough: notThroughFigure(total, inputs, sampled, listCut, sampleNote),
 		Duration:   durationFigure(sample, sampleNote, sampled),
 		LastRuns:   available(LastRuns{Runs: lastRuns, More: max(0, groups-len(lastRuns))}),

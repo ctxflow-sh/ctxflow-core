@@ -59,22 +59,29 @@ type tokensReading struct {
 	measured, withIn, in, withOut, out int
 }
 
-// turnReading is the turns of one day, or of the whole range (isTotal).
+// turnReading is the turns of one day, or of the whole range (isTotal); with a dim, those of one agent or service
+// (key, name).
 type turnReading struct {
 	isTotal bool
+	dim     string
+	key     *string
+	name    *string
 	day     string
 	turns   int
 	latency latencyReading
 }
 
-// callReading is the calls of one group: of a provider and model (byModel), of a day (byDay), of both or of neither.
+// callReading is the calls of one group: of a provider and model (byModel), of a day (byDay), of both or of neither;
+// or of one agent or service (byGroup), over the range or on a day.
 type callReading struct {
-	byModel, byDay  bool
-	day             string
-	provider, model *string
-	calls           int
-	latency         latencyReading
-	tokens          tokensReading
+	byModel, byDay      bool
+	byGroup             bool
+	groupKey, groupName *string
+	day                 string
+	provider, model     *string
+	calls               int
+	latency             latencyReading
+	tokens              tokensReading
 }
 
 // latencyOf is the latency of `of` units; nil when none is measured.
@@ -125,13 +132,25 @@ type TurnLoad struct {
 	StartedOutside int
 	Latency        Figure[Latency]
 	Days           []TurnDayLoad
+	Agents         LoadSlices
+	Services       LoadSlices
 }
 
 // turnLoadOf arranges the readings of the turns, the days oldest first.
 func turnLoadOf(readings []turnReading) TurnLoad {
 	out := TurnLoad{Days: []TurnDayLoad{}}
 	var total turnReading
+	var agents, services []sliceReading
 	for _, r := range readings {
+		if r.dim != "" {
+			slice := sliceReading{key: r.key, name: r.name, byDay: !r.isTotal, day: r.day, count: r.turns}
+			if r.dim == groupByAgent {
+				agents = append(agents, slice)
+			} else {
+				services = append(services, slice)
+			}
+			continue
+		}
 		if r.isTotal {
 			total = r
 			continue
@@ -143,6 +162,7 @@ func turnLoadOf(readings []turnReading) TurnLoad {
 		out.Days = append(out.Days, TurnDayLoad{Day: r.day, Turns: r.turns, Latency: latencyOf(r.turns, r.latency)})
 	}
 	slices.SortFunc(out.Days, func(a, b TurnDayLoad) int { return cmp.Compare(a.Day, b.Day) })
+	out.Agents, out.Services = loadSlicesOf(agents), loadSlicesOf(services)
 	none := noteNoTurnLatency
 	if total.turns == 0 {
 		none = noteNoTurnsInRange
@@ -180,6 +200,8 @@ type CallLoad struct {
 	Days           []CallDayLoad
 	Models         []ModelLoad
 	MoreModels     int
+	// Groups is the calls per agent or service; nil when the read was not asked to group them.
+	Groups *LoadSlices
 }
 
 // modelKey identifies a provider and model, a missing name apart from an empty one.
@@ -220,6 +242,7 @@ func splitCallReadings(readings []callReading) (total callReading, startedOutsid
 	modelDays := map[modelKey][]CallDayLoad{}
 	for _, r := range readings {
 		switch {
+		case r.byGroup:
 		case r.byDay && r.day == "":
 			if !r.byModel {
 				startedOutside = r.calls
@@ -243,6 +266,17 @@ func splitCallReadings(readings []callReading) (total callReading, startedOutsid
 		sortCallDays(models[i].Days)
 	}
 	return total, startedOutside, days, models
+}
+
+// callSlicesOf is the calls per agent or service among the readings.
+func callSlicesOf(readings []callReading) LoadSlices {
+	var out []sliceReading
+	for _, r := range readings {
+		if r.byGroup {
+			out = append(out, sliceReading{key: r.groupKey, name: r.groupName, byDay: r.byDay, day: r.day, count: r.calls, tokens: r.tokens})
+		}
+	}
+	return loadSlicesOf(out)
 }
 
 // callLoadOf arranges the readings of the model calls: the days oldest first, the models with most calls first.

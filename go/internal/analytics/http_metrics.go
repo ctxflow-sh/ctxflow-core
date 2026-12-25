@@ -21,6 +21,12 @@ type loadInput struct {
 	RangeQuery
 }
 
+type callInput struct {
+	EnvironmentPath
+	RangeQuery
+	By string `query:"by" enum:"agent,service" doc:"Also list the calls per agent or per service."`
+}
+
 type loadOutput[B any] struct{ Body B }
 
 // loadHandler answers a read of the load of an environment over the window of the request.
@@ -31,6 +37,16 @@ func loadHandler[T, B any](svc *Service, read func(context.Context, tenant.Conte
 		}
 		out, err := read(ctx, ctxOf(t), in.EnvironmentID, in.window())
 		return &loadOutput[B]{Body: body(in.window(), out)}, err
+	}
+}
+
+// callHandler answers the read of the model calls, broken down as the request asks.
+func callHandler(svc *Service) func(context.Context, guard.Tenant, *callInput) (*loadOutput[ModelCallMetricsBody], error) {
+	return func(ctx context.Context, t guard.Tenant, in *callInput) (*loadOutput[ModelCallMetricsBody], error) {
+		read := func(ctx context.Context, c tenant.Context, environmentID string, r Range) (CallLoad, error) {
+			return svc.ModelCallMetrics(ctx, c, environmentID, r, in.By)
+		}
+		return loadHandler(svc, read, modelCallMetricsBody)(ctx, t, &loadInput{EnvironmentPath: in.EnvironmentPath, RangeQuery: in.RangeQuery})
 	}
 }
 
@@ -47,13 +63,16 @@ func registerMetrics(a *api.API, svc *Service) {
 	registerRead(a, environmentsTag, "getTurnMetrics", "metrics/turns", "Turns of an environment",
 		"The turns and their latency per UTC day of their start and over the whole range. The range selects by the time received, from "+
 			"`from` (inclusive) to `to` (exclusive); a turn that started on a UTC day outside it counts in the total (`startedOutside`) and on no day. "+
-			"The turns are the ones the health of the environment counts over the same range. Without `from` and `to` the window is the last 24 hours.", false,
+			"The turns are the ones the health of the environment counts over the same range. They are also listed per agent and per "+
+			"service, the ones with most turns first, at most 50 of each, with the rest summed apart. Without `from` and `to` the window is the last 24 hours.", false,
 		loadHandler(svc, svc.TurnMetrics, turnMetricsBody))
 	registerRead(a, environmentsTag, "getModelCallMetrics", "metrics/model-calls", "Model calls of an environment",
 		"The model calls, their latency and their tokens per UTC day of their start, per provider and model and over the whole range. The range "+
 			"selects by the time received, from `from` (inclusive) to `to` (exclusive); a call that started on a UTC day outside it counts in the total "+
-			"(`startedOutside`) and in its model, on no day. A call that wraps another call that reports tokens is counted once: as its direct parent, or through plain spans when it was still open as the inner one started. Without `from` and `to` the window is the last 24 hours.", false,
-		loadHandler(svc, svc.ModelCallMetrics, modelCallMetricsBody))
+			"(`startedOutside`) and in its model, on no day. A call that wraps another call that reports tokens is counted once: as its direct parent, or through plain spans when it was still open as the inner one started. "+
+			"With `by` the calls and their tokens are also listed per agent (the one of the turn of the call) or per service (the one of the call span), "+
+			"at most 50, with the rest summed apart. Without `from` and `to` the window is the last 24 hours.", false,
+		callHandler(svc))
 	registerRead(a, environmentsTag, "getToolCallMetrics", "metrics/tool-calls", "Tool calls of an environment",
 		"The tool calls and their latency per UTC day of their start, per tool and over the whole range. The range selects by the time "+
 			"received, from `from` (inclusive) to `to` (exclusive); a call that started on a UTC day outside it counts in the total "+
@@ -72,4 +91,15 @@ func registerMetrics(a *api.API, svc *Service) {
 			"of the unit. The totals are the ones of the metrics and the health of the environment over the same range. The range selects by the "+
 			"time received, from `from` (inclusive) to `to` (exclusive). Without `from` and `to` the window is the last 24 hours.", false,
 		loadHandler(svc, svc.ContextMetrics, contextMetricsBody))
+	registerRead(a, environmentsTag, "getIngestMetrics", "metrics/ingest", "Spans received by an environment",
+		"The spans received and their ingest lag (from the end of a span to its reception), per UTC day received and over the whole "+
+			"range, from `from` (inclusive) to `to` (exclusive). Re-sent spans count. A span with no end time, or one that ends after it was "+
+			"received, has no lag. The spans are the ones the health of the environment counts over the same range. Without `from` and `to` "+
+			"the window is the last 24 hours.", false,
+		loadHandler(svc, svc.IngestMetrics, ingestMetricsBody))
+	registerRead(a, environmentsTag, "getPipelineMetrics", "metrics/pipelines", "Pipeline runs of an environment",
+		"The pipeline runs per UTC day of their start, the failed ones and the latency of each step of each pipeline. The range selects by the "+
+			"time received, from `from` (inclusive) to `to` (exclusive). The runs and the failed runs are the ones the health of the environment "+
+			"counts over the same range. Without `from` and `to` the window is the last 24 hours.", false,
+		loadHandler(svc, svc.PipelineMetrics, pipelineMetricsBody))
 }

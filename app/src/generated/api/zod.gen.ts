@@ -653,6 +653,14 @@ export const zAnalyticsFigureBodyListKeyLastRejectionUnavailable = z.object({
     value: z.null()
 });
 
+export const zAnalyticsFigureBodyListStepLoadBodyUnavailable = z.object({
+    docsPath: z.string().nullable(),
+    reason: z.string(),
+    status: z.literal('unavailable'),
+    unlockedBy: z.string().nullable(),
+    value: z.null()
+});
+
 export const zAnalyticsFigureBodyNeverRetrievedContentBodyUnavailable = z.object({
     docsPath: z.string().nullable(),
     reason: z.string(),
@@ -716,6 +724,17 @@ export const zAnalyticsGroupNode = z.object({
     of: z.enum(['artifact', 'turn']),
     states: z.record(z.string(), z.int()),
     type: z.literal('group')
+});
+
+export const zAnalyticsGroupTurnDayBody = z.object({
+    day: z.iso.date(),
+    turns: z.int()
+});
+
+export const zAnalyticsAgentTurnsBody = z.object({
+    agent: zAnalyticsAgentRef.nullable(),
+    days: z.array(zAnalyticsGroupTurnDayBody),
+    turns: z.int()
 });
 
 export const zAnalyticsHealthArtifactsBody = z.object({
@@ -881,6 +900,23 @@ export const zAnalyticsFigureBodyLatency = z.union([
     zAnalyticsFigureBodyLatencyUnavailable
 ]);
 
+export const zAnalyticsIngestDayBody = z.object({
+    day: z.iso.date(),
+    lag: zAnalyticsLatency.nullable(),
+    spans: z.int()
+});
+
+export const zAnalyticsIngestTotalBody = z.object({
+    lag: zAnalyticsFigureBodyLatency,
+    spans: zAnalyticsFigureBodyInt
+});
+
+export const zAnalyticsIngestMetricsBody = z.object({
+    days: z.array(zAnalyticsIngestDayBody),
+    total: zAnalyticsIngestTotalBody,
+    window: zAnalyticsAppliedWindow
+});
+
 export const zAnalyticsLoadDayBody = z.object({
     calls: z.int(),
     day: z.iso.date(),
@@ -1030,6 +1066,11 @@ export const zAnalyticsOmissionSummaryBody = z.object({
     environmentId: z.string(),
     kinds: z.array(zAnalyticsOmissionKindSummaryBody),
     range: zAnalyticsOmissionRangeBody
+});
+
+export const zAnalyticsOtherTurnsBody = z.object({
+    days: z.array(zAnalyticsGroupTurnDayBody),
+    turns: z.int()
 });
 
 export const zAnalyticsPartialKind = z.object({
@@ -1497,6 +1538,18 @@ export const zAnalyticsRunItemsPage = z.object({
     truncated: z.boolean()
 });
 
+export const zAnalyticsRunLoadDayBody = z.object({
+    day: z.iso.date(),
+    failed: z.int().nullable(),
+    runs: z.int()
+});
+
+export const zAnalyticsRunLoadBody = z.object({
+    days: z.array(zAnalyticsRunLoadDayBody),
+    failed: zAnalyticsFigureBodyRatio,
+    total: zAnalyticsFigureBodyInt
+});
+
 export const zAnalyticsRunPathEnd = z.object({
     kind: z.string(),
     node: z.string()
@@ -1592,6 +1645,12 @@ export const zAnalyticsSelectionStepsBody = z.object({
     environmentId: z.string(),
     range: zAnalyticsAppliedRange,
     result: zAnalyticsFigureBodySelectionStepList
+});
+
+export const zAnalyticsServiceTurnsBody = z.object({
+    days: z.array(zAnalyticsGroupTurnDayBody),
+    service: z.string().nullable(),
+    turns: z.int()
 });
 
 export const zAnalyticsSignalCoverage = z.object({
@@ -1765,6 +1824,43 @@ export const zAnalyticsStepContextBody = z.object({
     stepStatus: z.enum(['ok', 'failed'])
 });
 
+export const zAnalyticsStepLoadBody = z.object({
+    executions: z.int(),
+    latency: zAnalyticsLatency.nullable(),
+    pipeline: z.string().nullable(),
+    runs: z.int(),
+    step: z.string()
+});
+
+export const zAnalyticsFigureBodyListStepLoadBodyAvailable = z.object({
+    docsPath: z.null(),
+    reason: z.null(),
+    status: z.literal('available'),
+    unlockedBy: z.null(),
+    value: z.array(zAnalyticsStepLoadBody)
+});
+
+export const zAnalyticsFigureBodyListStepLoadBodyPartial = z.object({
+    docsPath: z.string().nullable(),
+    reason: z.string(),
+    status: z.literal('partial'),
+    unlockedBy: z.string().nullable(),
+    value: z.array(zAnalyticsStepLoadBody)
+});
+
+export const zAnalyticsFigureBodyListStepLoadBody = z.union([
+    zAnalyticsFigureBodyListStepLoadBodyAvailable,
+    zAnalyticsFigureBodyListStepLoadBodyPartial,
+    zAnalyticsFigureBodyListStepLoadBodyUnavailable
+]);
+
+export const zAnalyticsPipelineMetricsBody = z.object({
+    moreSteps: z.int(),
+    runs: zAnalyticsRunLoadBody,
+    steps: zAnalyticsFigureBodyListStepLoadBody,
+    window: zAnalyticsAppliedWindow
+});
+
 export const zAnalyticsStepNode = z.object({
     attempt: z.int().nullable(),
     declared: z.record(z.string(), z.string()),
@@ -1872,6 +1968,20 @@ export const zAnalyticsCallTotalBody = z.object({
     tokens: zAnalyticsFigureBodyTokens
 });
 
+export const zAnalyticsGroupCallDayBody = z.object({
+    calls: z.int(),
+    day: z.iso.date(),
+    tokens: zAnalyticsTokens.nullable()
+});
+
+export const zAnalyticsCallGroupBody = z.object({
+    calls: z.int(),
+    days: z.array(zAnalyticsGroupCallDayBody),
+    key: z.string().nullable(),
+    name: z.string().nullable(),
+    tokens: zAnalyticsTokens.nullable()
+});
+
 export const zAnalyticsModelLoadBody = z.object({
     calls: z.int(),
     days: z.array(zAnalyticsCallDayBody),
@@ -1881,10 +1991,18 @@ export const zAnalyticsModelLoadBody = z.object({
     tokens: zAnalyticsTokens.nullable()
 });
 
+export const zAnalyticsOtherCallsBody = z.object({
+    calls: z.int(),
+    days: z.array(zAnalyticsGroupCallDayBody),
+    tokens: zAnalyticsTokens.nullable()
+});
+
 export const zAnalyticsModelCallMetricsBody = z.object({
     days: z.array(zAnalyticsCallDayBody),
+    groups: z.array(zAnalyticsCallGroupBody).nullable(),
     models: z.array(zAnalyticsModelLoadBody),
     moreModels: z.int(),
+    otherGroups: zAnalyticsOtherCallsBody.nullable(),
     total: zAnalyticsCallTotalBody,
     window: zAnalyticsAppliedWindow
 });
@@ -2045,7 +2163,11 @@ export const zAnalyticsTurnTotalBody = z.object({
 });
 
 export const zAnalyticsTurnMetricsBody = z.object({
+    agents: z.array(zAnalyticsAgentTurnsBody),
     days: z.array(zAnalyticsTurnDayBody),
+    otherAgents: zAnalyticsOtherTurnsBody.nullable(),
+    otherServices: zAnalyticsOtherTurnsBody.nullable(),
+    services: z.array(zAnalyticsServiceTurnsBody),
     total: zAnalyticsTurnTotalBody,
     window: zAnalyticsAppliedWindow
 });
@@ -5407,16 +5529,39 @@ export const zGetContextMetricsQuery = z.object({
 
 export const zGetContextMetricsResponse = zAnalyticsContextMetricsBody;
 
+export const zGetIngestMetricsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetIngestMetricsQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zGetIngestMetricsResponse = zAnalyticsIngestMetricsBody;
+
 export const zGetModelCallMetricsPath = z.object({
     environmentId: z.string().min(1)
 });
 
 export const zGetModelCallMetricsQuery = z.object({
     from: z.iso.datetime().optional(),
-    to: z.iso.datetime().optional()
+    to: z.iso.datetime().optional(),
+    by: z.enum(['agent', 'service']).optional()
 });
 
 export const zGetModelCallMetricsResponse = zAnalyticsModelCallMetricsBody;
+
+export const zGetPipelineMetricsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetPipelineMetricsQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zGetPipelineMetricsResponse = zAnalyticsPipelineMetricsBody;
 
 export const zGetToolCallMetricsPath = z.object({
     environmentId: z.string().min(1)

@@ -22,11 +22,41 @@ type TurnDayBody struct {
 	Latency api.Nullable[Latency] `json:"latency"`
 }
 
+// GroupTurnDayBody is the turns of a group on one UTC day.
+type GroupTurnDayBody struct {
+	Day   string `json:"day" format:"date"`
+	Turns int    `json:"turns"`
+}
+
+// AgentTurnsBody is the turns of one agent.
+type AgentTurnsBody struct {
+	Agent api.Nullable[AgentRef] `json:"agent"`
+	Turns int                    `json:"turns"`
+	Days  []GroupTurnDayBody     `json:"days"`
+}
+
+// ServiceTurnsBody is the turns of one service.
+type ServiceTurnsBody struct {
+	Service *string            `json:"service" nullable:"true"`
+	Turns   int                `json:"turns"`
+	Days    []GroupTurnDayBody `json:"days"`
+}
+
+// OtherTurnsBody is the turns of the agents or services past the ones listed.
+type OtherTurnsBody struct {
+	Turns int                `json:"turns"`
+	Days  []GroupTurnDayBody `json:"days"`
+}
+
 // TurnMetricsBody is the response of the turn metrics. A day with no turn is not listed.
 type TurnMetricsBody struct {
-	Window AppliedWindow `json:"window"`
-	Total  TurnTotalBody `json:"total"`
-	Days   []TurnDayBody `json:"days"`
+	Window        AppliedWindow                `json:"window"`
+	Total         TurnTotalBody                `json:"total"`
+	Days          []TurnDayBody                `json:"days"`
+	Agents        []AgentTurnsBody             `json:"agents" doc:"Most turns first, then name; at most 50. A turn with no agent span has a null agent."`
+	OtherAgents   api.Nullable[OtherTurnsBody] `json:"otherAgents"`
+	Services      []ServiceTurnsBody           `json:"services" doc:"Most turns first, then name; at most 50."`
+	OtherServices api.Nullable[OtherTurnsBody] `json:"otherServices"`
 }
 
 // CallTotalBody is the model calls of the whole range.
@@ -55,6 +85,29 @@ type ModelLoadBody struct {
 	Days     []CallDayBody         `json:"days"`
 }
 
+// GroupCallDayBody is the model calls of a group on one UTC day.
+type GroupCallDayBody struct {
+	Day    string               `json:"day" format:"date"`
+	Calls  int                  `json:"calls"`
+	Tokens api.Nullable[Tokens] `json:"tokens"`
+}
+
+// CallGroupBody is the model calls of one agent or service: its id or name (key) and its display name.
+type CallGroupBody struct {
+	Key    *string              `json:"key" nullable:"true"`
+	Name   *string              `json:"name" nullable:"true"`
+	Calls  int                  `json:"calls"`
+	Tokens api.Nullable[Tokens] `json:"tokens"`
+	Days   []GroupCallDayBody   `json:"days"`
+}
+
+// OtherCallsBody is the model calls of the agents or services past the ones listed.
+type OtherCallsBody struct {
+	Calls  int                  `json:"calls"`
+	Tokens api.Nullable[Tokens] `json:"tokens"`
+	Days   []GroupCallDayBody   `json:"days"`
+}
+
 // ModelCallMetricsBody is the response of the model call metrics. A day with no call is not listed.
 type ModelCallMetricsBody struct {
 	Window     AppliedWindow   `json:"window"`
@@ -62,6 +115,9 @@ type ModelCallMetricsBody struct {
 	Days       []CallDayBody   `json:"days"`
 	Models     []ModelLoadBody `json:"models" doc:"Most calls first, then provider, then model; at most 50."`
 	MoreModels int             `json:"moreModels" doc:"Models past the ones listed; the totals include them."`
+
+	Groups      api.Nullable[[]CallGroupBody] `json:"groups" doc:"Null without by. Most calls first, then name; at most 50."`
+	OtherGroups api.Nullable[OtherCallsBody]  `json:"otherGroups"`
 }
 
 func loadWindowBody(r Range) AppliedWindow {
@@ -72,10 +128,35 @@ func turnDayBody(d TurnDayLoad) TurnDayBody {
 	return TurnDayBody{Day: d.Day, Turns: d.Turns, Latency: nullableOf(d.Latency)}
 }
 
+func groupTurnDayBody(d sliceDay) GroupTurnDayBody {
+	return GroupTurnDayBody{Day: d.day, Turns: d.count}
+}
+
+func agentTurnsBody(g LoadSlice) AgentTurnsBody {
+	var agent *AgentRef
+	if g.Key != nil {
+		agent = new(agentRefOf(*g.Key, g.Name))
+	}
+	return AgentTurnsBody{Agent: nullableOf(agent), Turns: g.count, Days: slicesx.Map(g.days, groupTurnDayBody)}
+}
+
+func serviceTurnsBody(g LoadSlice) ServiceTurnsBody {
+	return ServiceTurnsBody{Service: g.Key, Turns: g.count, Days: slicesx.Map(g.days, groupTurnDayBody)}
+}
+
+func otherTurnsBody(g *LoadSlice) api.Nullable[OtherTurnsBody] {
+	if g == nil {
+		return nullableOf[OtherTurnsBody](nil)
+	}
+	return api.Some(OtherTurnsBody{Turns: g.count, Days: slicesx.Map(g.days, groupTurnDayBody)})
+}
+
 func turnMetricsBody(r Range, t TurnLoad) TurnMetricsBody {
 	return TurnMetricsBody{
 		Window: loadWindowBody(r), Total: TurnTotalBody{Turns: t.Turns, StartedOutside: t.StartedOutside, Latency: figureBody(t.Latency)},
-		Days: slicesx.Map(t.Days, turnDayBody),
+		Days:   slicesx.Map(t.Days, turnDayBody),
+		Agents: slicesx.Map(t.Agents.Top, agentTurnsBody), OtherAgents: otherTurnsBody(t.Agents.Other),
+		Services: slicesx.Map(t.Services.Top, serviceTurnsBody), OtherServices: otherTurnsBody(t.Services.Other),
 	}
 }
 
@@ -90,14 +171,40 @@ func modelLoadBody(m ModelLoad) ModelLoadBody {
 	}
 }
 
+func groupCallDayBody(d sliceDay) GroupCallDayBody {
+	return GroupCallDayBody{Day: d.day, Calls: d.count, Tokens: nullableOf(tokensOf(d.count, d.tokens))}
+}
+
+func callGroupBody(g LoadSlice) CallGroupBody {
+	return CallGroupBody{
+		Key: g.Key, Name: g.Name, Calls: g.count, Tokens: nullableOf(tokensOf(g.count, g.tokens)),
+		Days: slicesx.Map(g.days, groupCallDayBody),
+	}
+}
+
+// callGroupsBody sets the groups of a read that was asked for them.
+func callGroupsBody(out *ModelCallMetricsBody, groups *LoadSlices) {
+	if groups == nil {
+		return
+	}
+	out.Groups = api.Some(slicesx.Map(groups.Top, callGroupBody))
+	if g := groups.Other; g != nil {
+		out.OtherGroups = api.Some(OtherCallsBody{
+			Calls: g.count, Tokens: nullableOf(tokensOf(g.count, g.tokens)), Days: slicesx.Map(g.days, groupCallDayBody),
+		})
+	}
+}
+
 func modelCallMetricsBody(r Range, c CallLoad) ModelCallMetricsBody {
-	return ModelCallMetricsBody{
+	out := ModelCallMetricsBody{
 		Window: loadWindowBody(r),
 		Total: CallTotalBody{
 			Calls: figureBody(c.Calls), StartedOutside: c.StartedOutside, Latency: figureBody(c.Latency), Tokens: figureBody(c.Tokens),
 		},
 		Days: slicesx.Map(c.Days, callDayBody), Models: slicesx.Map(c.Models, modelLoadBody), MoreModels: c.MoreModels,
 	}
+	callGroupsBody(&out, c.Groups)
+	return out
 }
 
 // LoadTotalBody is the calls of the whole range.

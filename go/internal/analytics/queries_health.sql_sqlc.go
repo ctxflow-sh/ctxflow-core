@@ -978,10 +978,13 @@ const turnsByDay = `-- name: TurnsByDay :many
 with recursive act as materialized (
   select distinct on (s.trace_id, s.span_id)
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.ended_at, s.received_at, s.turn_kind,
-         s.tool_name, s.tool_kind
+         s.tool_name, s.tool_kind,
+         case when $1::boolean or $2::boolean then coalesce(s.agent_name, s.agent_key) end as agent,
+         case when $1::boolean or $2::boolean then s.agent_name end as agent_name,
+         case when $1::boolean then nullif(s.service_name, '') end as service
   from span s
-  where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3
-    and s.received_at >= $4::timestamptz and s.received_at < $5::timestamptz
+  where s.tenant_id = $3 and s.project_id = $4 and s.environment_id = $5
+    and s.received_at >= $6::timestamptz and s.received_at < $7::timestamptz
     and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
   order by s.trace_id, s.span_id, s.seq desc),
 sub_up(id, trace_id, next, state, depth) as (
@@ -994,46 +997,52 @@ sub_up(id, trace_id, next, state, depth) as (
   from sub_up u cross join lateral (
     select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
     from span p
-    where p.tenant_id = $1 and p.project_id = $2 and p.environment_id = $3
-      and p.received_at >= $6::timestamptz
+    where p.tenant_id = $3 and p.project_id = $4 and p.environment_id = $5
+      and p.received_at >= $8::timestamptz
       and p.trace_id = u.trace_id and p.span_id = u.next
     order by p.seq desc nulls last limit 1) p
   where u.state = 0 and u.next is not null and u.depth < 32),
 sub_roots as (select distinct id from sub_up where state = 1),
 agent_turn as (
-  select a.trace_id, a.started_at, a.ended_at, a.received_at, false as trace_turn
+  select a.trace_id, a.span_id, a.started_at, a.ended_at, a.received_at, false as trace_turn, a.agent, a.agent_name,
+         a.service
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
   where a.turn_kind = 'agent' and p.span_id is null and not exists (select 1 from sub_roots r where r.id = a.id)),
 turns as (
-  select trace_id, started_at, ended_at, received_at, trace_turn from agent_turn
+  select trace_id, span_id, started_at, ended_at, received_at, trace_turn, agent, agent_name, service from agent_turn
   union all
-  select a.trace_id, min(a.started_at), null::timestamptz, min(a.received_at), true
+  select a.trace_id, null::text, min(a.started_at), null::timestamptz, min(a.received_at), true, null::text, null::text,
+         null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 timed as (
-  select case when coalesce(t.started_at, t.received_at) between $7::timestamptz and $8::timestamptz
+  select case when coalesce(t.started_at, t.received_at) between $9::timestamptz and $10::timestamptz
               then to_char(coalesce(t.started_at, t.received_at) at time zone 'UTC', 'YYYY-MM-DD') end as day,
-         case when not $9::boolean then null
+         case when not $1::boolean then null
               when t.trace_turn and whole.ended_at >= whole.started_at
                 then extract(epoch from whole.ended_at - whole.started_at) * 1000
               when not t.trace_turn and t.ended_at >= t.started_at
                 then extract(epoch from t.ended_at - t.started_at) * 1000
-         end::float8 as ms
+         end::float8 as ms,
+         t.agent, t.agent_name, case when t.trace_turn then nullif(whole.service, '') else t.service end as service
   from turns t
   left join lateral (
-    select min(v.started_at) as started_at, max(v.ended_at) as ended_at
+    select min(v.started_at) as started_at, max(v.ended_at) as ended_at,
+           (array_agg(v.service_name order by (v.parent_span_id is not null), v.started_at nulls last, v.span_id))[1]
+             as service
     from (
-      select distinct on (x.span_id) x.started_at, x.ended_at
+      select distinct on (x.span_id) x.started_at, x.ended_at, x.span_id, x.parent_span_id, x.service_name
       from span x
-      where x.tenant_id = $1 and x.project_id = $2 and x.environment_id = $3
-        and x.trace_id = t.trace_id and x.received_at >= $6::timestamptz
-        and $9::boolean and t.trace_turn
+      where x.tenant_id = $3 and x.project_id = $4 and x.environment_id = $5
+        and x.trace_id = t.trace_id and x.received_at >= $8::timestamptz
+        and $1::boolean and t.trace_turn
       order by x.span_id, x.seq desc nulls last) v) whole on true
-  where $9::boolean
-     or (t.started_at >= $7::timestamptz and t.started_at <= $8::timestamptz))
+  where $1::boolean
+     or (t.started_at >= $9::timestamptz and t.started_at <= $10::timestamptz))
 select (grouping(d.day) = 1)::boolean as is_total, coalesce(d.day, '')::text as day,
+       ''::text as dim, null::text as key, null::text as name, null::jsonb as turn_list,
        count(*)::bigint as turns, count(d.ms)::bigint as measured,
        coalesce(min(d.ms), 0)::float8 as min_ms, coalesce(avg(d.ms), 0)::float8 as avg_ms,
        coalesce(max(d.ms), 0)::float8 as max_ms,
@@ -1041,9 +1050,27 @@ select (grouping(d.day) = 1)::boolean as is_total, coalesce(d.day, '')::text as 
        coalesce(percentile_cont(0.99) within group (order by d.ms), 0)::float8 as p99_ms
 from timed d
 group by grouping sets ((), (d.day))
+union all
+select (grouping(k.day) = 1)::boolean, coalesce(k.day, '')::text, k.dim, k.key, min(k.name), null::jsonb,
+       count(*)::bigint, 0::bigint, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8
+from (
+  select 'agent'::text as dim, a.agent as key, a.agent_name as name, a.day from timed a where $1::boolean
+  union all
+  select 'service'::text, v.service, v.service, v.day from timed v where $1::boolean) k
+group by grouping sets ((k.dim, k.key), (k.dim, k.key, k.day))
+union all
+select false, ''::text, 'turns'::text, null::text, null::text,
+       jsonb_agg(jsonb_build_object('trace_id', l.trace_id, 'span_id', l.span_id, 'started_at', l.started_at,
+                                    'agent', l.agent, 'agent_name', l.agent_name)),
+       0::bigint, 0::bigint, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8
+from agent_turn l
+where $2::boolean
+having $2::boolean
 `
 
 type TurnsByDayParams struct {
+	WholeRange    bool
+	ListTurns     bool
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
@@ -1052,12 +1079,15 @@ type TurnsByDayParams struct {
 	FloorAt       time.Time
 	BucketFrom    time.Time
 	BucketLast    time.Time
-	WholeRange    bool
 }
 
 type TurnsByDayRow struct {
 	IsTotal  bool
 	Day      string
+	Dim      string
+	Key      *string
+	Name     *string
+	TurnList []byte
 	Turns    int64
 	Measured int64
 	MinMs    float64
@@ -1072,8 +1102,14 @@ type TurnsByDayRow struct {
 // day (”), one with no start goes to the day it was received, and each day carries the latency. A turn lasts from
 // the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only the turns that
 // start inside [bucket_from, bucket_last] count and there is no latency.
+// `whole_range` also adds, per agent and per service (`dim`), the turns of each one (`key`) in total and per day: the
+// agent of the agent span, and the service of the turn span, which for a trace turn is the first root span of the
+// trace. `list_turns` also returns the agent turns as one JSON list (`dim` is 'turns'), for the reads that place a
+// call in its turn. Each extra part costs nothing unless asked for.
 func (q *Queries) TurnsByDay(ctx context.Context, arg TurnsByDayParams) ([]TurnsByDayRow, error) {
 	rows, err := q.db.Query(ctx, turnsByDay,
+		arg.WholeRange,
+		arg.ListTurns,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -1082,7 +1118,6 @@ func (q *Queries) TurnsByDay(ctx context.Context, arg TurnsByDayParams) ([]Turns
 		arg.FloorAt,
 		arg.BucketFrom,
 		arg.BucketLast,
-		arg.WholeRange,
 	)
 	if err != nil {
 		return nil, err
@@ -1094,6 +1129,10 @@ func (q *Queries) TurnsByDay(ctx context.Context, arg TurnsByDayParams) ([]Turns
 		if err := rows.Scan(
 			&i.IsTotal,
 			&i.Day,
+			&i.Dim,
+			&i.Key,
+			&i.Name,
+			&i.TurnList,
 			&i.Turns,
 			&i.Measured,
 			&i.MinMs,

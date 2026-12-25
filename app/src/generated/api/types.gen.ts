@@ -73,6 +73,12 @@ export type AnalyticsAgentRef = {
     name: string | null;
 };
 
+export type AnalyticsAgentTurnsBody = {
+    agent: AnalyticsAgentRef | null;
+    days: Array<AnalyticsGroupTurnDayBody>;
+    turns: number;
+};
+
 export type AnalyticsAmbiguousCandidates = {
     candidates: number;
 };
@@ -222,6 +228,14 @@ export type AnalyticsCallDayBody = {
     calls: number;
     day: string;
     latency: AnalyticsLatency | null;
+    tokens: AnalyticsTokens | null;
+};
+
+export type AnalyticsCallGroupBody = {
+    calls: number;
+    days: Array<AnalyticsGroupCallDayBody>;
+    key: string | null;
+    name: string | null;
     tokens: AnalyticsTokens | null;
 };
 
@@ -975,6 +989,32 @@ export type AnalyticsFigureBodyListKeyLastRejectionUnavailable = {
     value: null;
 };
 
+export type AnalyticsFigureBodyListStepLoadBody = AnalyticsFigureBodyListStepLoadBodyAvailable | AnalyticsFigureBodyListStepLoadBodyPartial | AnalyticsFigureBodyListStepLoadBodyUnavailable;
+
+export type AnalyticsFigureBodyListStepLoadBodyAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: Array<AnalyticsStepLoadBody>;
+};
+
+export type AnalyticsFigureBodyListStepLoadBodyPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: Array<AnalyticsStepLoadBody>;
+};
+
+export type AnalyticsFigureBodyListStepLoadBodyUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
 export type AnalyticsFigureBodyNeverRetrievedContentBody = AnalyticsFigureBodyNeverRetrievedContentBodyAvailable | AnalyticsFigureBodyNeverRetrievedContentBodyPartial | AnalyticsFigureBodyNeverRetrievedContentBodyUnavailable;
 
 export type AnalyticsFigureBodyNeverRetrievedContentBodyAvailable = {
@@ -1142,6 +1182,12 @@ export type AnalyticsFreshnessTrend = {
     turns: AnalyticsRatio;
 };
 
+export type AnalyticsGroupCallDayBody = {
+    calls: number;
+    day: string;
+    tokens: AnalyticsTokens | null;
+};
+
 export type AnalyticsGroupNode = {
     count: number;
     depth: number;
@@ -1153,6 +1199,11 @@ export type AnalyticsGroupNode = {
         [key: string]: number;
     };
     type: 'group';
+};
+
+export type AnalyticsGroupTurnDayBody = {
+    day: string;
+    turns: number;
 };
 
 export type AnalyticsHealthArtifactsBody = {
@@ -1259,10 +1310,27 @@ export type AnalyticsIndexLagBody = {
     pending: AnalyticsLagPending;
 };
 
+export type AnalyticsIngestDayBody = {
+    day: string;
+    lag: AnalyticsLatency | null;
+    spans: number;
+};
+
+export type AnalyticsIngestMetricsBody = {
+    days: Array<AnalyticsIngestDayBody>;
+    total: AnalyticsIngestTotalBody;
+    window: AnalyticsAppliedWindow;
+};
+
 export type AnalyticsIngestReceived = {
     byDay: Array<AnalyticsReceivedDay>;
     spans: number;
     traces: number;
+};
+
+export type AnalyticsIngestTotalBody = {
+    lag: AnalyticsFigureBodyLatency;
+    spans: AnalyticsFigureBodyInt;
 };
 
 export type AnalyticsIssueCounts = {
@@ -1386,8 +1454,10 @@ export type AnalyticsMetricsRangeBody = {
 
 export type AnalyticsModelCallMetricsBody = {
     days: Array<AnalyticsCallDayBody>;
+    groups: Array<AnalyticsCallGroupBody> | null;
     models: Array<AnalyticsModelLoadBody>;
     moreModels: number;
+    otherGroups: AnalyticsOtherCallsBody | null;
     total: AnalyticsCallTotalBody;
     window: AnalyticsAppliedWindow;
 };
@@ -1548,6 +1618,17 @@ export type AnalyticsOperationView = {
     transport: Array<AnalyticsOperationView>;
 };
 
+export type AnalyticsOtherCallsBody = {
+    calls: number;
+    days: Array<AnalyticsGroupCallDayBody>;
+    tokens: AnalyticsTokens | null;
+};
+
+export type AnalyticsOtherTurnsBody = {
+    days: Array<AnalyticsGroupTurnDayBody>;
+    turns: number;
+};
+
 export type AnalyticsPartialKind = {
     kind: 'no_retrieval' | 'tool_failed' | 'retrieval_failed' | 'stale_context';
     reason: string;
@@ -1574,6 +1655,13 @@ export type AnalyticsPipelineLastRun = {
     status: 'ok' | 'failed' | 'open';
     stepNameCount: number;
     stepNames: Array<string>;
+};
+
+export type AnalyticsPipelineMetricsBody = {
+    moreSteps: number;
+    runs: AnalyticsRunLoadBody;
+    steps: AnalyticsFigureBodyListStepLoadBody;
+    window: AnalyticsAppliedWindow;
 };
 
 export type AnalyticsPipelineRunCounts = {
@@ -1815,6 +1903,18 @@ export type AnalyticsRunItemsPage = {
     truncated: boolean;
 };
 
+export type AnalyticsRunLoadBody = {
+    days: Array<AnalyticsRunLoadDayBody>;
+    failed: AnalyticsFigureBodyRatio;
+    total: AnalyticsFigureBodyInt;
+};
+
+export type AnalyticsRunLoadDayBody = {
+    day: string;
+    failed: number | null;
+    runs: number;
+};
+
 export type AnalyticsRunPathEnd = {
     kind: string;
     node: string;
@@ -1869,6 +1969,12 @@ export type AnalyticsSelectionStepsBody = {
     environmentId: string;
     range: AnalyticsAppliedRange;
     result: AnalyticsFigureBodySelectionStepList;
+};
+
+export type AnalyticsServiceTurnsBody = {
+    days: Array<AnalyticsGroupTurnDayBody>;
+    service: string | null;
+    turns: number;
 };
 
 export type AnalyticsSignalCapabilityBody = {
@@ -1978,6 +2084,14 @@ export type AnalyticsStepContextBody = {
     runRef: string | null;
     stepName: string;
     stepStatus: 'ok' | 'failed';
+};
+
+export type AnalyticsStepLoadBody = {
+    executions: number;
+    latency: AnalyticsLatency | null;
+    pipeline: string | null;
+    runs: number;
+    step: string;
 };
 
 export type AnalyticsStepNode = {
@@ -2200,7 +2314,11 @@ export type AnalyticsTurnDetailBody = {
 };
 
 export type AnalyticsTurnMetricsBody = {
+    agents: Array<AnalyticsAgentTurnsBody>;
     days: Array<AnalyticsTurnDayBody>;
+    otherAgents: AnalyticsOtherTurnsBody | null;
+    otherServices: AnalyticsOtherTurnsBody | null;
+    services: Array<AnalyticsServiceTurnsBody>;
     total: AnalyticsTurnTotalBody;
     window: AnalyticsAppliedWindow;
 };
@@ -6311,6 +6429,36 @@ export type GetContextMetricsResponses = {
 
 export type GetContextMetricsResponse = GetContextMetricsResponses[keyof GetContextMetricsResponses];
 
+export type GetIngestMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/ingest';
+};
+
+export type GetIngestMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetIngestMetricsError = GetIngestMetricsErrors[keyof GetIngestMetricsErrors];
+
+export type GetIngestMetricsResponses = {
+    200: AnalyticsIngestMetricsBody;
+};
+
+export type GetIngestMetricsResponse = GetIngestMetricsResponses[keyof GetIngestMetricsResponses];
+
 export type GetModelCallMetricsData = {
     body?: never;
     path: {
@@ -6319,6 +6467,7 @@ export type GetModelCallMetricsData = {
     query?: {
         from?: string;
         to?: string;
+        by?: 'agent' | 'service';
     };
     url: '/environments/{environmentId}/metrics/model-calls';
 };
@@ -6340,6 +6489,36 @@ export type GetModelCallMetricsResponses = {
 };
 
 export type GetModelCallMetricsResponse = GetModelCallMetricsResponses[keyof GetModelCallMetricsResponses];
+
+export type GetPipelineMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/pipelines';
+};
+
+export type GetPipelineMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetPipelineMetricsError = GetPipelineMetricsErrors[keyof GetPipelineMetricsErrors];
+
+export type GetPipelineMetricsResponses = {
+    200: AnalyticsPipelineMetricsBody;
+};
+
+export type GetPipelineMetricsResponse = GetPipelineMetricsResponses[keyof GetPipelineMetricsResponses];
 
 export type GetToolCallMetricsData = {
     body?: never;

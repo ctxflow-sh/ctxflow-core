@@ -21,9 +21,18 @@ func (s *Service) TurnMetrics(ctx context.Context, c tenant.Context, environment
 }
 
 // ModelCallMetrics is the model calls of the environment over r, per day, per provider and model and in total, in one
-// snapshot.
-func (s *Service) ModelCallMetrics(ctx context.Context, c tenant.Context, environmentID string, r Range) (CallLoad, error) {
-	return readLoad(ctx, s, c, environmentID, r, loadCallReadings, callLoadOf)
+// snapshot. With groupBy (groupByAgent or groupByService, else empty) also per group.
+func (s *Service) ModelCallMetrics(ctx context.Context, c tenant.Context, environmentID string, r Range, groupBy string) (CallLoad, error) {
+	load := func(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]callReading, error) {
+		return loadCallReadings(ctx, tx, env, from, to, groupBy)
+	}
+	return readLoad(ctx, s, c, environmentID, r, load, func(readings []callReading) CallLoad {
+		out := callLoadOf(readings)
+		if groupBy != "" {
+			out.Groups = new(callSlicesOf(readings))
+		}
+		return out
+	})
 }
 
 // readLoad reads the calls of the environment over r with load, in one snapshot, and arranges them.

@@ -160,10 +160,17 @@ order by s.started_at desc limit 1;
 -- day (''), one with no start goes to the day it was received, and each day carries the latency. A turn lasts from
 -- the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only the turns that
 -- start inside [bucket_from, bucket_last] count and there is no latency.
+-- `whole_range` also adds, per agent and per service (`dim`), the turns of each one (`key`) in total and per day: the
+-- agent of the agent span, and the service of the turn span, which for a trace turn is the first root span of the
+-- trace. `list_turns` also returns the agent turns as one JSON list (`dim` is 'turns'), for the reads that place a
+-- call in its turn. Each extra part costs nothing unless asked for.
 with recursive act as materialized (
   select distinct on (s.trace_id, s.span_id)
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.ended_at, s.received_at, s.turn_kind,
-         s.tool_name, s.tool_kind
+         s.tool_name, s.tool_kind,
+         case when @whole_range::boolean or @list_turns::boolean then coalesce(s.agent_name, s.agent_key) end as agent,
+         case when @whole_range::boolean or @list_turns::boolean then s.agent_name end as agent_name,
+         case when @whole_range::boolean then nullif(s.service_name, '') end as service
   from span s
   where s.tenant_id = @tenant_id and s.project_id = @project_id and s.environment_id = @environment_id
     and s.received_at >= @from_at::timestamptz and s.received_at < @to_at::timestamptz
@@ -186,7 +193,8 @@ sub_up(id, trace_id, next, state, depth) as (
   where u.state = 0 and u.next is not null and u.depth < 32),
 sub_roots as (select distinct id from sub_up where state = 1),
 agent_turn as (
-  select a.trace_id, a.started_at, a.ended_at, a.received_at, false as trace_turn
+  select a.trace_id, a.span_id, a.started_at, a.ended_at, a.received_at, false as trace_turn, a.agent, a.agent_name,
+         a.service
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
@@ -194,7 +202,8 @@ agent_turn as (
 turns as (
   select * from agent_turn
   union all
-  select a.trace_id, min(a.started_at), null::timestamptz, min(a.received_at), true
+  select a.trace_id, null::text, min(a.started_at), null::timestamptz, min(a.received_at), true, null::text, null::text,
+         null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 timed as (
@@ -205,12 +214,15 @@ timed as (
                 then extract(epoch from whole.ended_at - whole.started_at) * 1000
               when not t.trace_turn and t.ended_at >= t.started_at
                 then extract(epoch from t.ended_at - t.started_at) * 1000
-         end::float8 as ms
+         end::float8 as ms,
+         t.agent, t.agent_name, case when t.trace_turn then nullif(whole.service, '') else t.service end as service
   from turns t
   left join lateral (
-    select min(v.started_at) as started_at, max(v.ended_at) as ended_at
+    select min(v.started_at) as started_at, max(v.ended_at) as ended_at,
+           (array_agg(v.service_name order by (v.parent_span_id is not null), v.started_at nulls last, v.span_id))[1]
+             as service
     from (
-      select distinct on (x.span_id) x.started_at, x.ended_at
+      select distinct on (x.span_id) x.started_at, x.ended_at, x.span_id, x.parent_span_id, x.service_name
       from span x
       where x.tenant_id = @tenant_id and x.project_id = @project_id and x.environment_id = @environment_id
         and x.trace_id = t.trace_id and x.received_at >= @floor_at::timestamptz
@@ -219,13 +231,30 @@ timed as (
   where @whole_range::boolean
      or (t.started_at >= @bucket_from::timestamptz and t.started_at <= @bucket_last::timestamptz))
 select (grouping(d.day) = 1)::boolean as is_total, coalesce(d.day, '')::text as day,
+       ''::text as dim, null::text as key, null::text as name, null::jsonb as turn_list,
        count(*)::bigint as turns, count(d.ms)::bigint as measured,
        coalesce(min(d.ms), 0)::float8 as min_ms, coalesce(avg(d.ms), 0)::float8 as avg_ms,
        coalesce(max(d.ms), 0)::float8 as max_ms,
        coalesce(percentile_cont(0.95) within group (order by d.ms), 0)::float8 as p95_ms,
        coalesce(percentile_cont(0.99) within group (order by d.ms), 0)::float8 as p99_ms
 from timed d
-group by grouping sets ((), (d.day));
+group by grouping sets ((), (d.day))
+union all
+select (grouping(k.day) = 1)::boolean, coalesce(k.day, '')::text, k.dim, k.key, min(k.name), null::jsonb,
+       count(*)::bigint, 0::bigint, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8
+from (
+  select 'agent'::text as dim, a.agent as key, a.agent_name as name, a.day from timed a where @whole_range::boolean
+  union all
+  select 'service'::text, v.service, v.service, v.day from timed v where @whole_range::boolean) k
+group by grouping sets ((k.dim, k.key), (k.dim, k.key, k.day))
+union all
+select false, ''::text, 'turns'::text, null::text, null::text,
+       jsonb_agg(jsonb_build_object('trace_id', l.trace_id, 'span_id', l.span_id, 'started_at', l.started_at,
+                                    'agent', l.agent, 'agent_name', l.agent_name)),
+       0::bigint, 0::bigint, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8
+from agent_turn l
+where @list_turns::boolean
+having @list_turns::boolean;
 
 -- name: WindowFigures :many
 -- Every figure of Health that reads the turns and calls of the range, in one statement: the turn count, the logical
