@@ -129,6 +129,8 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("getEnvironmentHealth", env+"/health", true, ranged(readArgs(ids.Env))),
 		get("getEnvironmentMetrics", env+"/metrics", true, ranged(readArgs(ids.Env))),
 		get("getTurnMetrics", env+"/metrics/turns", false, ranged(readArgs(ids.Env))),
+		get("getIngestMetrics", env+"/metrics/ingest", false, ranged(readArgs(ids.Env))),
+		get("getPipelineMetrics", env+"/metrics/pipelines", false, ranged(readArgs(ids.Env))),
 		get("getToolCallMetrics", env+"/metrics/tool-calls", false, ranged(readArgs(ids.ActionEnv))),
 		get("getAppCallMetrics", env+"/metrics/app-calls", false, ranged(readArgs(ids.ActionEnv))),
 		get("getModelCallMetrics", env+"/metrics/model-calls", false, ranged(readArgs(ids.Env))),
