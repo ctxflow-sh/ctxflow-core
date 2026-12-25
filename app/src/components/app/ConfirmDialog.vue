@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Generic destructive confirmation. The consequences go in the default slot. With `expected` the
+ * Generic confirmation, destructive unless `confirmVariant` says otherwise. The consequences go in the default slot. With `expected` the
  * user must type that text before the confirm button turns on. Presentational: the parent owns
  * the request and sets `loading`; the dialog closes only when the parent sets `open` to false.
  */
@@ -27,6 +27,8 @@ const props = withDefaults(
     /** Text to type to confirm (a name, an id). Omit to confirm with the button alone. */
     expected?: string;
     confirmLabel?: string;
+    /** `default` for a confirmation that removes nothing. */
+    confirmVariant?: "destructive" | "default";
     /** Label of the confirm button while `loading`. */
     loadingLabel?: string;
     loading?: boolean;
@@ -39,6 +41,7 @@ const props = withDefaults(
     description: undefined,
     expected: undefined,
     confirmLabel: "Delete",
+    confirmVariant: "destructive",
     loadingLabel: "Working…",
     loading: false,
     confirmDisabled: false,
@@ -141,7 +144,7 @@ function submit(): void {
             </AlertDialogCancel>
             <Button
               type="submit"
-              variant="destructive"
+              :variant="confirmVariant"
               :disabled="!matches || loading || confirmDisabled"
               :data-testid="`${testid}-submit`"
             >
