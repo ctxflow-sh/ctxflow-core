@@ -83,22 +83,16 @@ WHERE (NOT @has_after::bool OR (c.first_seen, c.conversation_key) < (@after_firs
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
 LIMIT @max_rows::int;
 
--- name: PromptConversationKeys :many
--- The conversations with a model call of the window that used the prompt, narrowed in this order: the calls of the window
--- (index span_activity_started_idx), their traces, and the conversation keys of the spans of those traces (the call may
--- carry no key; index span_identity_idx). With keys given, only those of them.
-SELECT DISTINCT s.conversation_key::text AS conversation_key
-FROM span s
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-  AND s.trace_id = ANY(ARRAY(
-    SELECT DISTINCT m.trace_id FROM span m
-    WHERE m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id
-      AND m.received_at >= @floor AND m.llm_operation IS NOT NULL
-      AND m.started_at >= @from_at::timestamptz AND m.started_at < @to_at::timestamptz
-      AND m.prompt_name = @prompt_name::text
-      AND (sqlc.narg('prompt_version')::integer IS NULL OR m.prompt_version = sqlc.narg('prompt_version')::integer)))
-  AND s.conversation_key IS NOT NULL AND s.received_at >= @floor
-  AND (sqlc.narg('keys')::text[] IS NULL OR s.conversation_key = ANY(sqlc.narg('keys')::text[]));
+-- name: PromptTraces :many
+-- The traces with a model call of the window that used the prompt (index span_activity_started_idx). Their conversations
+-- are read apart, with the ids as a parameter: an array of a subquery is not hashed when it ends up as a filter.
+SELECT DISTINCT m.trace_id
+FROM span m
+WHERE m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id
+  AND m.received_at >= @floor AND m.llm_operation IS NOT NULL
+  AND m.started_at >= @from_at::timestamptz AND m.started_at < @to_at::timestamptz
+  AND m.prompt_name = @prompt_name::text
+  AND (sqlc.narg('prompt_version')::integer IS NULL OR m.prompt_version = sqlc.narg('prompt_version')::integer);
 
 -- name: TraceConversationKeys :many
 -- The conversation keys of the spans of the traces given (span_identity_idx).

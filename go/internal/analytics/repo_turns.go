@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -221,14 +222,29 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 }
 
 // loadPromptKeys is the conversations with a model call of [from, to) that used the prompt, among `among` when it is not
-// nil. The result is never nil.
+// nil. The calls give the traces and the spans of the traces give the keys, as a call may carry none. The result is never
+// nil.
 func loadPromptKeys(ctx context.Context, tx db.TenantTx, env db.Environment, f promptFilter, from, to time.Time, among []string) ([]string, error) {
-	keys, err := New(db.Q(tx)).PromptConversationKeys(ctx, PromptConversationKeysParams{
+	traces, err := New(db.Q(tx)).PromptTraces(ctx, PromptTracesParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Floor: env.ReceivedFrom(),
-		FromAt: from, ToAt: to, PromptName: f.Name, PromptVersion: f.Version, Keys: among,
+		FromAt: from, ToAt: to, PromptName: f.Name, PromptVersion: f.Version,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("conversations of a prompt: %w", err)
+		return nil, fmt.Errorf("traces of a prompt: %w", err)
+	}
+	if len(traces) == 0 {
+		return []string{}, nil
+	}
+	keys, err := loadKeysOfTraces(ctx, tx, env, traces)
+	if err != nil {
+		return nil, err
+	}
+	if among != nil {
+		wanted := make(map[string]bool, len(among))
+		for _, key := range among {
+			wanted[key] = true
+		}
+		keys = slices.DeleteFunc(keys, func(key string) bool { return !wanted[key] })
 	}
 	return append([]string{}, keys...), nil
 }

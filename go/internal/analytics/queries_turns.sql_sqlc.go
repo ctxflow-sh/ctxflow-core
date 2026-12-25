@@ -1382,22 +1382,17 @@ func (q *Queries) ProjectTextSettings(ctx context.Context, arg ProjectTextSettin
 	return i, err
 }
 
-const promptConversationKeys = `-- name: PromptConversationKeys :many
-SELECT DISTINCT s.conversation_key::text AS conversation_key
-FROM span s
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-  AND s.trace_id = ANY(ARRAY(
-    SELECT DISTINCT m.trace_id FROM span m
-    WHERE m.tenant_id = $1 AND m.project_id = $2 AND m.environment_id = $3
-      AND m.received_at >= $4 AND m.llm_operation IS NOT NULL
-      AND m.started_at >= $5::timestamptz AND m.started_at < $6::timestamptz
-      AND m.prompt_name = $7::text
-      AND ($8::integer IS NULL OR m.prompt_version = $8::integer)))
-  AND s.conversation_key IS NOT NULL AND s.received_at >= $4
-  AND ($9::text[] IS NULL OR s.conversation_key = ANY($9::text[]))
+const promptTraces = `-- name: PromptTraces :many
+SELECT DISTINCT m.trace_id
+FROM span m
+WHERE m.tenant_id = $1 AND m.project_id = $2 AND m.environment_id = $3
+  AND m.received_at >= $4 AND m.llm_operation IS NOT NULL
+  AND m.started_at >= $5::timestamptz AND m.started_at < $6::timestamptz
+  AND m.prompt_name = $7::text
+  AND ($8::integer IS NULL OR m.prompt_version = $8::integer)
 `
 
-type PromptConversationKeysParams struct {
+type PromptTracesParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
@@ -1406,14 +1401,12 @@ type PromptConversationKeysParams struct {
 	ToAt          time.Time
 	PromptName    string
 	PromptVersion *int32
-	Keys          []string
 }
 
-// The conversations with a model call of the window that used the prompt, narrowed in this order: the calls of the window
-// (index span_activity_started_idx), their traces, and the conversation keys of the spans of those traces (the call may
-// carry no key; index span_identity_idx). With keys given, only those of them.
-func (q *Queries) PromptConversationKeys(ctx context.Context, arg PromptConversationKeysParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, promptConversationKeys,
+// The traces with a model call of the window that used the prompt (index span_activity_started_idx). Their conversations
+// are read apart, with the ids as a parameter: an array of a subquery is not hashed when it ends up as a filter.
+func (q *Queries) PromptTraces(ctx context.Context, arg PromptTracesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, promptTraces,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -1422,7 +1415,6 @@ func (q *Queries) PromptConversationKeys(ctx context.Context, arg PromptConversa
 		arg.ToAt,
 		arg.PromptName,
 		arg.PromptVersion,
-		arg.Keys,
 	)
 	if err != nil {
 		return nil, err
@@ -1430,11 +1422,11 @@ func (q *Queries) PromptConversationKeys(ctx context.Context, arg PromptConversa
 	defer rows.Close()
 	var items []string
 	for rows.Next() {
-		var conversation_key string
-		if err := rows.Scan(&conversation_key); err != nil {
+		var trace_id string
+		if err := rows.Scan(&trace_id); err != nil {
 			return nil, err
 		}
-		items = append(items, conversation_key)
+		items = append(items, trace_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

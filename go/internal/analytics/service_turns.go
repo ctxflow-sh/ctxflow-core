@@ -337,14 +337,15 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if err != nil {
 		return ConversationPage{}, err
 	}
+	// A kind the environment cannot compute lists nothing: its rows would be false.
+	unavailable := q.Kind != "" && !kinds.Available[q.Kind]
 	// The prompt narrows to whole conversations, so their dates come from all their spans.
-	if q.Prompt.Name != "" && !scores.empty() {
+	if q.Prompt.Name != "" && !unavailable && !scores.empty() {
 		if scores.keys, err = loadPromptKeys(ctx, tx, env, q.Prompt, q.From, q.To, scores.keys); err != nil {
 			return ConversationPage{}, err
 		}
 	}
-	// A kind the environment cannot compute lists nothing: its rows would be false.
-	if scores.empty() || (q.Kind != "" && !kinds.Available[q.Kind]) {
+	if unavailable || scores.empty() {
 		return ConversationPage{Items: []ConversationSummary{}, OmissionKindsUnavailable: kinds.Unavailable}, nil
 	}
 	scan := &conversationScan{
