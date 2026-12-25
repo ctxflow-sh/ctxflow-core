@@ -7411,12 +7411,12 @@
             "type": "array"
           },
           "evaluatedFrom": {
-            "description": "The first day that is evaluated in full when the range holds more retrieved items than are evaluated; no earlier day is listed. Null when all are evaluated.",
+            "description": "The first day that is evaluated in full when the range holds more retrieved items than are evaluated; no earlier day is listed. It can be the day after the range, and then no day is listed. Null when all are evaluated, or when only items whose retrieval call has no start were left out.",
             "format": "date",
             "type": ["string", "null"]
           },
           "startedOutside": {
-            "description": "Items of the denominator that no day lists: their turn started on a UTC day that the range does not touch.",
+            "description": "Items of the denominator that no day lists: their retrieval call started on a UTC day that the range does not touch.",
             "type": "integer"
           },
           "total": {

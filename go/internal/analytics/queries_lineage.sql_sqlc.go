@@ -408,7 +408,7 @@ agent_traces AS (
   WHERE NOT EXISTS (SELECT 1 FROM sub_roots r WHERE r.trace_id = c.trace_id AND r.span_id = c.span_id)
   GROUP BY c.trace_id),
 calls AS MATERIALIZED (
-  SELECT DISTINCT ON (s.trace_id, s.span_id) s.id, s.seq, s.trace_id, s.span_id, s.started_at, s.received_at
+  SELECT DISTINCT ON (s.trace_id, s.span_id) s.id, s.seq, s.trace_id, s.span_id, s.started_at
   FROM span s
   WHERE s.tenant_id = $4 AND s.project_id = $5 AND s.environment_id = $6
     AND s.received_at >= $7
@@ -418,19 +418,19 @@ calls AS MATERIALIZED (
     AND ($3::text IS NULL OR s.trace_id IN (SELECT t.trace_id FROM agent_traces t))
   ORDER BY s.trace_id, s.span_id, s.seq DESC),
 newest AS MATERIALIZED (
-  SELECT id, seq, trace_id, span_id, started_at, received_at FROM calls c ORDER BY c.started_at DESC NULLS LAST, c.id DESC LIMIT $10::bigint),
+  SELECT id, seq, trace_id, span_id, started_at FROM calls c ORDER BY c.started_at DESC NULLS LAST, c.id DESC LIMIT $10::bigint),
 items AS (
   SELECT DISTINCT ON (c.trace_id, d.item_ref) c.trace_id, d.item_ref, d.kind, d.verifiable,
          d.declared, (extract(epoch FROM c.started_at) * 1000000)::float8 AS t,
-         c.started_at AS started_at, c.received_at, c.id
+         c.started_at AS started_at, c.id
   FROM newest c JOIN span_document d ON d.span_id = c.id
   WHERE d.tenant_id = $4 AND d.project_id = $5 AND d.environment_id = $6 AND NOT d.dropped
   ORDER BY c.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' IS NULL), c.id)
 SELECT jsonb_build_object(
   'trace_id', items.trace_id, 'item_ref', items.item_ref, 'kind', items.kind, 'verifiable', items.verifiable,
-  'declared', items.declared, 't', items.t, 'started_at', items.started_at, 'received_at', items.received_at,
+  'declared', items.declared, 't', items.t, 'started_at', items.started_at,
   'calls_cut', (SELECT count(*) FROM newest) > $1::bigint,
-  'cut_at', (SELECT min(n.started_at) FROM newest n)) AS body
+  'cut_at', (SELECT CASE WHEN count(*) = count(n.started_at) THEN min(n.started_at) END FROM newest n)) AS body
 FROM items
 ORDER BY items.started_at DESC NULLS LAST, items.id DESC, items.trace_id, items.item_ref
 LIMIT $2::bigint
@@ -452,8 +452,9 @@ type LineageSliceItemsParams struct {
 // The retrieved items of a slice, one per (turn, chunk), from span_document of the tool spans received in the window
 // (a nil bound is open), narrowed first by window and agent (the turn spans of the agent that are no sub-agent: the
 // walk up the parent chain stops at an agent or tool span, or a step span). The newest calls are kept: more than
-// call_budget calls tells the read was cut, and `cut_at` is then the start of the oldest call looked at. The turn of an
-// item is its trace, the time its call's start.
+// call_budget calls tells the read was cut, and `cut_at` is then the start of the oldest call looked at, null when a
+// call without a start was looked at (they come last, so only such calls were left out). The turn of an item is its
+// trace, the time its call's start.
 func (q *Queries) LineageSliceItems(ctx context.Context, arg LineageSliceItemsParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, lineageSliceItems,
 		arg.CallBudget,

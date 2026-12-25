@@ -148,15 +148,13 @@ func (f *staleContextFold) add(item sliceItem, e EvaluatedItem) {
 	}
 }
 
-// addDays counts an item of known state on its day, and its turn on the day of its call.
+// addDays counts an item of known state, and its turn, on the day of its call.
 func (f *staleContextFold) addDays(item sliceItem, stale bool) {
-	if at := item.at(); at != nil {
-		f.addItemDay(at.UTC().Format("2006-01-02"), stale)
-	}
 	if item.occurredAt == nil {
 		return
 	}
 	day := item.occurredAt.UTC().Format("2006-01-02")
+	f.addItemDay(day, stale)
 	d := f.days[day]
 	if d == nil {
 		d = &dayAcc{known: map[string]bool{}, stale: map[string]bool{}}

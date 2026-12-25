@@ -301,17 +301,9 @@ func pushSource(out map[string]*sourceGroups, e sourceEvt, name string) {
 	g.add(name, e)
 }
 
-// sliceItem is a retrieved item of a slice with its turn (the trace), the start of its call and when it was received.
+// sliceItem is a retrieved item of a slice with its turn (the trace) and the start of its call.
 type sliceItem struct {
 	LineageItem
-	turn                   string
-	occurredAt, receivedAt *time.Time
-}
-
-// at is the time an item is placed at: the start of its call, or with no start when the call was received.
-func (i sliceItem) at() *time.Time {
-	if i.occurredAt != nil {
-		return i.occurredAt
-	}
-	return i.receivedAt
+	turn       string
+	occurredAt *time.Time
 }

@@ -73,7 +73,7 @@ type StaleContextAggregate struct {
 	TurnsKnown, TurnsStale int
 	TurnDays               []StaleContextTurnDay
 	HasTurnCounts          bool
-	// ItemDays is the items per day of their turn, oldest first; nil when not asked for.
+	// ItemDays is the items per day their retrieval call started, oldest first; nil when not asked for.
 	ItemDays []StaleContextItemDay
 	// UnevaluatedUntil is, when the coverage is truncated, the latest time of what was not evaluated: every later day is
 	// evaluated in full. Nil when not truncated or when no time tells.

@@ -71,7 +71,6 @@ type itemBody struct {
 	Declared   json.RawMessage `json:"declared"`
 	T          *float64        `json:"t"`
 	StartedAt  *time.Time      `json:"started_at"`
-	ReceivedAt *time.Time      `json:"received_at"`
 	CallsCut   bool            `json:"calls_cut"`
 	CutAt      *time.Time      `json:"cut_at"`
 }
@@ -85,7 +84,7 @@ func sliceItemOf(b itemBody) sliceItem {
 		origin := "tool_call"
 		item.T, item.TOrigin = &t, &origin
 	}
-	return sliceItem{LineageItem: item, turn: b.TraceID, occurredAt: b.StartedAt, receivedAt: b.ReceivedAt}
+	return sliceItem{LineageItem: item, turn: b.TraceID, occurredAt: b.StartedAt}
 }
 
 // sliceItemsOf decodes the rows of the slice or probe query, and when any row says the read of calls was cut, the
@@ -130,7 +129,8 @@ func loadSliceItems(ctx context.Context, tx db.TenantTx, env db.Environment, sco
 	}
 	out := sliceRead{items: items[:min(len(items), limit)], truncated: len(items) > limit || callsCut, unevaluated: cutAt}
 	if len(items) > limit {
-		if at := items[limit].at(); at != nil && (out.unevaluated == nil || at.After(*out.unevaluated)) {
+		// Items with no start come last: one of them first left out says nothing about a day.
+		if at := items[limit].occurredAt; at != nil && (out.unevaluated == nil || at.After(*out.unevaluated)) {
 			out.unevaluated = at
 		}
 	}

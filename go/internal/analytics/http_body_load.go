@@ -162,9 +162,9 @@ type ContextFigureBody struct {
 // StaleContextFigureBody is the stale context over the whole range and per day.
 type StaleContextFigureBody struct {
 	Total          FigureBody[Ratio] `json:"total"`
-	StartedOutside int               `json:"startedOutside" doc:"Items of the denominator that no day lists: their turn started on a UTC day that the range does not touch."`
+	StartedOutside int               `json:"startedOutside" doc:"Items of the denominator that no day lists: their retrieval call started on a UTC day that the range does not touch."`
 	Days           []RatioDayBody    `json:"days" doc:"A day with a denominator of 0 is not listed."`
-	EvaluatedFrom  *string           `json:"evaluatedFrom" nullable:"true" format:"date" doc:"The first day that is evaluated in full when the range holds more retrieved items than are evaluated; no earlier day is listed. Null when all are evaluated."`
+	EvaluatedFrom  *string           `json:"evaluatedFrom" nullable:"true" format:"date" doc:"The first day that is evaluated in full when the range holds more retrieved items than are evaluated; no earlier day is listed. It can be the day after the range, and then no day is listed. Null when all are evaluated, or when only items whose retrieval call has no start were left out."`
 }
 
 // ContextMetricsBody is the response of the context metrics.
