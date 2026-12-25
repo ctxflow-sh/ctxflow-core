@@ -29,7 +29,9 @@ type callback struct {
 	// redirect is its address, the redirect_uri of the authorization request.
 	redirect string
 	state    string
-	server   *http.Server
+	// retry is the command that starts another sign-in.
+	retry  string
+	server *http.Server
 	// visits takes the first request that carries the state, and claimed is set once it came.
 	visits  chan visit
 	claimed atomic.Bool
@@ -65,22 +67,22 @@ var answerTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 </html>
 `))
 
-// notCompleted is the page of a sign-in that failed.
-func notCompleted(status int, reason string) answerPage {
+// notCompleted is the page of a sign-in that failed; retry is the command that starts another one.
+func notCompleted(status int, reason, retry string) answerPage {
 	return answerPage{
 		status: status, Title: "Sign-in was not completed", Text: reason,
-		Note: `Go back to the terminal and run ctxflow login again.`,
+		Note: "Go back to the terminal and run " + retry + " again.",
 	}
 }
 
 // listen starts the local server on a free port of the loopback address. state is what the request must carry.
-func listen(ctx context.Context, state string) (*callback, error) {
+func listen(ctx context.Context, state, retry string) (*callback, error) {
 	var config net.ListenConfig
 	listener, err := config.Listen(ctx, "tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, &failure{status: exitFailed, message: fmt.Sprintf("listen for the browser: %v", err)}
 	}
-	c := &callback{redirect: "http://" + listener.Addr().String() + callbackPath, state: state, visits: make(chan visit, 1)}
+	c := &callback{redirect: "http://" + listener.Addr().String() + callbackPath, state: state, retry: retry, visits: make(chan visit, 1)}
 	c.server = &http.Server{
 		Handler: c, ReadHeaderTimeout: callbackRead, ReadTimeout: callbackRead, MaxHeaderBytes: callbackHeader,
 		ErrorLog: log.New(io.Discard, "", 0),
@@ -101,11 +103,11 @@ func (c *callback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(c.state)) != 1 {
-		show(w, notCompleted(http.StatusBadRequest, "This address does not belong to the sign-in that is under way."))
+		show(w, notCompleted(http.StatusBadRequest, "This address does not belong to the sign-in that is under way.", c.retry))
 		return
 	}
 	if !c.claimed.CompareAndSwap(false, true) {
-		show(w, notCompleted(http.StatusConflict, "This sign-in was already answered."))
+		show(w, notCompleted(http.StatusConflict, "This sign-in was already answered.", c.retry))
 		return
 	}
 	v := visit{query: query, page: make(chan answerPage, 1)}
@@ -140,7 +142,7 @@ func (c *callback) wait(ctx context.Context, limit time.Duration) (visit, error)
 	case <-ctx.Done():
 		message := "the sign-in was canceled"
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			message = fmt.Sprintf("no answer from the browser in %s: run \"ctxflow %s\" again", limit, cmdLogin)
+			message = fmt.Sprintf("no answer from the browser in %s: run \"%s\" again", limit, c.retry)
 		}
 		return visit{}, &failure{status: exitCredential, message: message}
 	}

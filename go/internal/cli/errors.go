@@ -147,7 +147,7 @@ func apiMessage(to server, c call, status int, e envelope) string {
 	if status == http.StatusUnauthorized && to.credential.token != "" {
 		fmt.Fprintf(&text, "\n  %s refused the token from %s: it is wrong, revoked or expired, or it belongs to another server.",
 			to.base, to.credential.from())
-		if again := to.credential.again(); again != "" {
+		if again := to.credential.again(to.login); again != "" {
 			fmt.Fprintf(&text, "\n  Run \"%s\" to store another one.", again)
 		}
 		if to.isDefault {

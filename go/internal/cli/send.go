@@ -30,6 +30,8 @@ type server struct {
 	noRetry bool
 	notices io.Writer
 	client  *http.Client
+	// login writes the command that signs in to this server, with the given flags.
+	login func(flags ...string) string
 }
 
 // response is a complete answer of the server.

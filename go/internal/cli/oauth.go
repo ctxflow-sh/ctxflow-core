@@ -77,11 +77,11 @@ func discover(ctx context.Context, to server) (authServer, error) {
 	if err := to.document(ctx, to.base+resourceMetadataPath, &resource); err != nil {
 		return authServer{}, err
 	}
-	if err := checkResource(to.base, resource.Resource); err != nil {
+	if err := to.checkResource(resource.Resource); err != nil {
 		return authServer{}, err
 	}
 	if len(resource.AuthorizationServers) == 0 {
-		return authServer{}, noBrowserLogin(to.base)
+		return authServer{}, to.noBrowserLogin()
 	}
 	issuer := resource.AuthorizationServers[0]
 	if err := sameOrigin(to.base, issuer); err != nil {
@@ -89,7 +89,7 @@ func discover(ctx context.Context, to server) (authServer, error) {
 	}
 	parsed, err := url.Parse(issuer)
 	if err != nil {
-		return authServer{}, noBrowserLogin(to.base)
+		return authServer{}, to.noBrowserLogin()
 	}
 	var metadata struct {
 		Issuer        string `json:"issuer"`
@@ -129,7 +129,7 @@ func (s server) document(ctx context.Context, address string, out any) error {
 	case res.status >= http.StatusInternalServerError:
 		return &failure{status: exitUnavailable, message: fmt.Sprintf("%s is not available (HTTP %d)", s.base, res.status)}
 	case res.status == http.StatusNotFound || !json.Valid(res.body):
-		return noBrowserLogin(s.base)
+		return s.noBrowserLogin()
 	case res.status != http.StatusOK || json.Unmarshal(res.body, out) != nil:
 		return &failure{status: exitFailed, message: fmt.Sprintf(
 			"%s does not give its discovery documents (HTTP %d)", s.base, res.status)}
@@ -137,18 +137,19 @@ func (s server) document(ctx context.Context, address string, out any) error {
 	return nil
 }
 
-func noBrowserLogin(base string) *failure {
+func (s server) noBrowserLogin() *failure {
 	return &failure{status: exitFailed, message: fmt.Sprintf(
 		"%s does not offer browser login: it is an older version, or OAuth is off.\n"+
-			"  Create a personal token in the web app and run: ctxflow %s --%s < token.txt", base, cmdLogin, flagWithToken)}
+			"  Create a personal token in the web app and run: %s < token.txt", s.base, s.login("--"+flagWithToken))}
 }
 
 // checkResource checks that the server names itself as the user does: a token is valid only for the name the server
 // gives to its API.
-func checkResource(base, resource string) error {
+func (s server) checkResource(resource string) error {
+	base := s.base
 	named, found := strings.CutSuffix(resource, resourcePath)
 	if !found {
-		return noBrowserLogin(base)
+		return s.noBrowserLogin()
 	}
 	other, err := parseBaseURL(named)
 	switch {
@@ -319,12 +320,12 @@ func (s *session) renew(ctx context.Context, stale string) (string, error) {
 		case !found:
 			return &failure{status: exitCredential, message: fmt.Sprintf("you signed out of %s while this command ran", base)}
 		case stored.Storage == "":
-			return sessionEnded(base, file.Current)
+			return sessionEnded(base, s.via.login())
 		}
 		kept, err := s.files.read(base, stored)
 		if err != nil {
 			return &failure{status: exitCredential, message: fmt.Sprintf(
-				"cannot use the session of %s: %v\n  Run \"ctxflow %s\" again.", base, err, cmdLogin)}
+				"cannot use the session of %s: %v\n  Run \"%s\" again.", base, err, s.via.login())}
 		}
 		s.program.hideSecret(kept)
 		renewedElsewhere := stored.Kind != kindOAuth ||
@@ -367,7 +368,7 @@ func (s *session) refresh(ctx context.Context, file saved, stored entry, kept se
 		if err := s.end(file, stored); err != nil {
 			return secret{}, err
 		}
-		return secret{}, sessionEnded(s.via.base, file.Current)
+		return secret{}, sessionEnded(s.via.base, s.via.login())
 	case unsent, unprocessed, rejected:
 		// The note stays when an earlier request may have spent the token.
 		if !found && !spent {
@@ -398,7 +399,7 @@ func (s *session) giveUp(file saved, stored entry) error {
 	if err := s.end(file, stored); err != nil {
 		return err
 	}
-	ended := sessionEnded(s.via.base, file.Current)
+	ended := sessionEnded(s.via.base, s.via.login())
 	ended.message = "A renewal of your session was interrupted, so it cannot go on.\n" + ended.message
 	return ended
 }
@@ -452,12 +453,7 @@ func (s *session) end(file saved, stored entry) error {
 	return nil
 }
 
-// sessionEnded is the failure of a command whose browser login is over. current is the server a login with no URL goes
-// to.
-func sessionEnded(base, current string) *failure {
-	command := "ctxflow " + cmdLogin
-	if base != current {
-		command += " --" + flagAPIURL + " " + base
-	}
-	return &failure{status: exitCredential, message: fmt.Sprintf("Your session on %s has ended. Run \"%s\".", base, command)}
+// sessionEnded is the failure of a command whose browser login is over; login is the command that signs in again.
+func sessionEnded(base, login string) *failure {
+	return &failure{status: exitCredential, message: fmt.Sprintf("Your session on %s has ended. Run \"%s\".", base, login)}
 }

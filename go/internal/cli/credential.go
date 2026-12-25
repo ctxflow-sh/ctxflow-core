@@ -52,15 +52,31 @@ func (c credential) from() string {
 	return string(c.source)
 }
 
-// again is the command that stores another credential in place of this one, empty for one that was not stored.
-func (c credential) again() string {
+// again is the command that stores another credential in place of this one, empty for one that was not stored. login
+// writes the login command of the server.
+func (c credential) again(login func(...string) string) string {
 	switch {
 	case c.session != nil:
-		return "ctxflow " + cmdLogin
+		return login()
 	case c.source == sourceKeyring || c.source == sourceFile:
-		return "ctxflow " + cmdLogin + " --" + flagWithToken
+		return login("--" + flagWithToken)
 	}
 	return ""
+}
+
+// loginCommand is the login to suggest for base. It names base when a command without --api-url would go to another
+// server, so that no credential is sent there.
+func (p Program) loginCommand(base string, flags ...string) string {
+	words := append([]string{"ctxflow", cmdLogin}, flags...)
+	named := p.Getenv(apiURLVar)
+	if named == "" {
+		// A store that cannot be read names no server: base is then named unless it is the default one.
+		named, _ = lastLogin()
+	}
+	if bare, err := parseBaseURL(cmp.Or(named, defaultAPIURL)); err != nil || bare != base {
+		words = append(words, "--"+flagAPIURL, base)
+	}
+	return strings.Join(words, " ")
 }
 
 // address is the server a command goes to: --api-url, then CTXFLOW_API_URL, then the server of the last login, then
@@ -113,8 +129,8 @@ func (p Program) credential(cmd *cobra.Command, base string) (credential, error)
 // storedCredential is the credential stored for base, and only for it.
 func (p Program) storedCredential(base string) (credential, error) {
 	none := &failure{status: exitCredential, message: fmt.Sprintf(
-		"this command needs a token, and there is none stored for %s: run \"ctxflow %s\" (or \"ctxflow %s --%s\"), "+
-			"pass --%s or set %s", base, cmdLogin, cmdLogin, flagWithToken, flagToken, accessVar)}
+		"this command needs a token, and there is none stored for %s: run \"%s\" (or \"%s\"), pass --%s or set %s",
+		base, p.loginCommand(base), p.loginCommand(base, "--"+flagWithToken), flagToken, accessVar)}
 	files, err := openStore()
 	if err != nil {
 		return credential{}, none
@@ -128,7 +144,7 @@ func (p Program) storedCredential(base string) (credential, error) {
 		return credential{}, none
 	}
 	if stored.Storage == "" {
-		return credential{}, sessionEnded(base, file.Current)
+		return credential{}, sessionEnded(base, p.loginCommand(base))
 	}
 	out := credential{source: sourceFile, path: files.path()}
 	if stored.Storage == inKeyring {
@@ -136,12 +152,13 @@ func (p Program) storedCredential(base string) (credential, error) {
 	}
 	kept, err := files.read(base, stored)
 	if err != nil {
-		again := cmdLogin
+		var flags []string
 		if stored.Kind != kindOAuth {
-			again += " --" + flagWithToken
+			flags = []string{"--" + flagWithToken}
 		}
 		return credential{}, &failure{status: exitCredential, message: fmt.Sprintf(
-			"cannot use the token of %s stored in %s: %v\n  Run \"ctxflow %s\" again.", base, out.from(), err, again)}
+			"cannot use the token of %s stored in %s: %v\n  Run \"%s\" again.",
+			base, out.from(), err, p.loginCommand(base, flags...))}
 	}
 	p.hideSecret(kept)
 	out.token = kept.bearer()

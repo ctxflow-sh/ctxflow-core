@@ -37,7 +37,7 @@ func (p Program) browserLogin(ctx context.Context, target loginTarget) error {
 	}
 	verifier, state := oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
 	p.secrets.hide(verifier)
-	local, err := listen(ctx, state)
+	local, err := listen(ctx, state, target.to.login())
 	if err != nil {
 		return err
 	}
@@ -51,8 +51,8 @@ func (p Program) browserLogin(ctx context.Context, target loginTarget) error {
 	notices := target.notices
 	notices.notice("Opening your browser to sign in to " + target.to.base)
 	notices.notice("If it does not open, visit this address on this computer:\n  " + address)
-	notices.notice("A browser on another computer cannot come back here: use \"ctxflow " + cmdLogin + " --" +
-		flagWithToken + "\" instead.")
+	notices.notice("A browser on another computer cannot come back here: use \"" +
+		target.to.login("--"+flagWithToken) + "\" instead.")
 	openBrowser(address)
 	notices.notice("Waiting for your approval (Ctrl+C to cancel)…")
 
@@ -65,7 +65,7 @@ func (p Program) browserLogin(ctx context.Context, target loginTarget) error {
 		"code_verifier": {verifier}, "resource": {as.resource},
 	})
 	if err != nil {
-		v.page <- notCompleted(http.StatusOK, p.secrets.scrub(clean(err.Error())))
+		v.page <- notCompleted(http.StatusOK, p.secrets.scrub(clean(err.Error())), local.retry)
 		return err
 	}
 	// The page comes after the credential is stored, so what it says is true.

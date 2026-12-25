@@ -255,6 +255,7 @@ func (p Program) server(cmd *cobra.Command, basePath string, needsToken bool) (s
 	to := server{
 		base: base, isDefault: isDefault, url: base + basePath, timeout: timeout, userAgent: "ctxflow-cli/" + p.Version,
 		noRetry: noRetry, notices: p.Stderr, client: newClient(),
+		login: func(flags ...string) string { return p.loginCommand(base, flags...) },
 	}
 	if !needsToken {
 		return to, nil
