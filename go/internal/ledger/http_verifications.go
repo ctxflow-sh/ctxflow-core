@@ -104,7 +104,7 @@ type startVerificationOutput struct {
 
 type getVerificationInput struct {
 	EnvironmentID  string `path:"environmentId" minLength:"1"`
-	VerificationID string `path:"verificationId" minLength:"1"`
+	VerificationID string `path:"verificationId" minLength:"1" doc:"The verification: an id from listLedgerVerifications."`
 }
 
 type verificationOutput struct{ Body VerificationBody }

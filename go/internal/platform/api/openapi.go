@@ -300,6 +300,7 @@ func (a *API) buildSpecs() error {
 		constify(root)
 		if v == ViewPublic {
 			filterPublic(root)
+			secure(root)
 		}
 		pruneComponents(root)
 		out, err := json.MarshalIndent(root, "", "  ")

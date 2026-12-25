@@ -35,8 +35,7 @@ type CreatedKeyBody struct {
 
 // NameBody is the body of the create and rotate routes: the name of the new key.
 type NameBody struct {
-	// Name is trimmed: 1 to 80 characters.
-	Name string `json:"name"`
+	Name string `json:"name" doc:"Name of the new key, 1 to 80 characters after trimming."`
 }
 
 func toKeyBody(k Key) KeyBody {
@@ -76,12 +75,12 @@ type (
 	keyPath struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
 		EnvironmentID string `path:"environmentId" minLength:"1"`
-		KeyID         string `path:"keyId" minLength:"1"`
+		KeyID         string `path:"keyId" minLength:"1" doc:"The key: an id from listApiKeys."`
 	}
 	rotateInput struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
 		EnvironmentID string `path:"environmentId" minLength:"1"`
-		KeyID         string `path:"keyId" minLength:"1"`
+		KeyID         string `path:"keyId" minLength:"1" doc:"The key: an id from listApiKeys."`
 		Body          NameBody
 	}
 )

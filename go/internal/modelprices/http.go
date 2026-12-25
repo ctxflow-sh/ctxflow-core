@@ -41,16 +41,13 @@ func toBody(p StoredPrice) ModelPriceBody {
 // ModelPriceInputBody is a price as a client writes it. Prices are decimal strings in USD per 1M tokens, of at most 6
 // decimals and at most 1000000.
 type ModelPriceInputBody struct {
-	// Model is matched exactly with the model of a call; trimmed, 1 to 200 characters.
-	Model string `json:"model"`
-	// Provider limits the price to one provider; null or absent for any. Trimmed and lower-cased, at most 100 characters.
-	Provider *string `json:"provider,omitempty" nullable:"true"`
-	// ValidFrom is when the price starts to apply; null or absent for since ever.
-	ValidFrom     *string `json:"validFrom,omitempty" nullable:"true" format:"date-time"`
-	InputUSD      string  `json:"inputUsd" pattern:"^\\d+(\\.\\d+)?$"`
-	OutputUSD     string  `json:"outputUsd" pattern:"^\\d+(\\.\\d+)?$"`
-	CacheReadUSD  *string `json:"cacheReadUsd,omitempty" nullable:"true" pattern:"^\\d+(\\.\\d+)?$"`
-	CacheWriteUSD *string `json:"cacheWriteUsd,omitempty" nullable:"true" pattern:"^\\d+(\\.\\d+)?$"`
+	Model         string  `json:"model" doc:"Model name, matched exactly with the model of a call, 1 to 200 characters after trimming."`
+	Provider      *string `json:"provider,omitempty" nullable:"true" doc:"Limits the price to one provider, at most 100 characters after trimming; null or absent for any."`
+	ValidFrom     *string `json:"validFrom,omitempty" nullable:"true" format:"date-time" doc:"When the price starts to apply; null or absent for since ever."`
+	InputUSD      string  `json:"inputUsd" pattern:"^\\d+(\\.\\d+)?$" doc:"USD per 1M input tokens, a decimal string with at most 6 decimals."`
+	OutputUSD     string  `json:"outputUsd" pattern:"^\\d+(\\.\\d+)?$" doc:"USD per 1M output tokens, a decimal string with at most 6 decimals."`
+	CacheReadUSD  *string `json:"cacheReadUsd,omitempty" nullable:"true" pattern:"^\\d+(\\.\\d+)?$" doc:"USD per 1M cache read tokens; null when they cost as input."`
+	CacheWriteUSD *string `json:"cacheWriteUsd,omitempty" nullable:"true" pattern:"^\\d+(\\.\\d+)?$" doc:"USD per 1M cache write tokens; null when they cost as input."`
 }
 
 func inputOf(b ModelPriceInputBody) PriceInput {
@@ -70,11 +67,11 @@ type (
 	}
 	pricePath struct {
 		ProjectID string `path:"projectId" minLength:"1"`
-		PriceID   string `path:"priceId" minLength:"1"`
+		PriceID   string `path:"priceId" minLength:"1" doc:"The price: an id from listModelPrices."`
 	}
 	updateInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
-		PriceID   string `path:"priceId" minLength:"1"`
+		PriceID   string `path:"priceId" minLength:"1" doc:"The price: an id from listModelPrices."`
 		Body      ModelPriceInputBody
 	}
 	listOutput  struct{ Body []ModelPriceBody }

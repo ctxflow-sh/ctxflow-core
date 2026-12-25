@@ -9352,7 +9352,7 @@ export type TestLlmConnectionResponses = {
 
 export type TestLlmConnectionResponse = TestLlmConnectionResponses[keyof TestLlmConnectionResponses];
 
-export type ListModelPriceListData = {
+export type ListModelPriceDefaultsData = {
     body?: never;
     path: {
         projectId: string;
@@ -9364,7 +9364,7 @@ export type ListModelPriceListData = {
     url: '/projects/{projectId}/model-price-list';
 };
 
-export type ListModelPriceListErrors = {
+export type ListModelPriceDefaultsErrors = {
     400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
@@ -9374,13 +9374,13 @@ export type ListModelPriceListErrors = {
     503: UnavailableError | UndefinedError;
 };
 
-export type ListModelPriceListError = ListModelPriceListErrors[keyof ListModelPriceListErrors];
+export type ListModelPriceDefaultsError = ListModelPriceDefaultsErrors[keyof ListModelPriceDefaultsErrors];
 
-export type ListModelPriceListResponses = {
+export type ListModelPriceDefaultsResponses = {
     200: ModelpricesModelPriceListBody;
 };
 
-export type ListModelPriceListResponse = ListModelPriceListResponses[keyof ListModelPriceListResponses];
+export type ListModelPriceDefaultsResponse = ListModelPriceDefaultsResponses[keyof ListModelPriceDefaultsResponses];
 
 export type ListModelPricesData = {
     body?: never;

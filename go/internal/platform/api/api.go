@@ -229,6 +229,8 @@ func humaOperation[P any](op Operation, g guard.Guard[P], maxBody int64, mw func
 // finishOperation completes a registered operation: its path parameters, its error responses and its entry.
 func finishOperation[P any](a *API, op Operation, g guard.Guard[P], oc *opContext, declared map[apierr.Code]bool, key routeKey) {
 	oc.mustBindPathParams()
+	oc.describeParams()
+	oc.mustDescribe()
 	if hasInput(oc.doc) {
 		declared[apierr.Validation] = true
 	}

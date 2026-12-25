@@ -10,18 +10,18 @@ import (
 type appCallsInput struct {
 	EnvironmentPath
 	RangeQuery
-	Offset int `query:"offset" minimum:"0" maximum:"1000000" default:"0"`
+	Offset int `query:"offset" minimum:"0" maximum:"1000000" default:"0" doc:"Groups to skip: the nextOffset of the previous page."`
 }
 
 type appCallRowsInput struct {
 	EnvironmentPath
 	RangeQuery
 	PageQuery
-	Protocol       string               `query:"protocol" required:"true" enum:"http,db,mcp"`
-	ServiceName    api.Optional[string] `query:"serviceName" maxLength:"4096"`
-	Host           api.Optional[string] `query:"host" maxLength:"4096"`
-	TargetTemplate api.Optional[string] `query:"targetTemplate" maxLength:"4096"`
-	Transport      api.Optional[string] `query:"transport" enum:"model,mcp"`
+	Protocol       string               `query:"protocol" required:"true" enum:"http,db,mcp" doc:"The protocol of the group, from listAppCallGroups."`
+	ServiceName    api.Optional[string] `query:"serviceName" maxLength:"4096" doc:"The serviceName of the group; omit it when the group has none."`
+	Host           api.Optional[string] `query:"host" maxLength:"4096" doc:"The host of the group; omit it when the group has none."`
+	TargetTemplate api.Optional[string] `query:"targetTemplate" maxLength:"4096" doc:"The targetTemplate of the group; omit it when the group has none."`
+	Transport      api.Optional[string] `query:"transport" enum:"model,mcp" doc:"Any value gives an empty page: a transport call has no row of its own."`
 }
 
 type (

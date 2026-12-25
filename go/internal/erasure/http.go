@@ -14,7 +14,7 @@ import (
 // UserBody is the body of the search, the erase and the cancel routes: the `user.id` as the application sends it,
 // compared as is, never trimmed or lower-cased.
 type UserBody struct {
-	UserID string `json:"userId" minLength:"1" maxLength:"1024"`
+	UserID string `json:"userId" minLength:"1" maxLength:"1024" doc:"The user.id of the end user, as the application sends it."`
 }
 
 // CountsBody is what exists for the user in one environment.
