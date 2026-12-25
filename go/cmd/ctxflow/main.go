@@ -55,6 +55,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/prompts"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/records"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/retention"
@@ -337,6 +338,9 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter)
 	llmconnections.Register(contract, models)
 	modelprices.Register(contract, modelprices.NewService(pool, licenses, priceList))
+	promptService := prompts.NewService(pool)
+	prompts.Register(contract, promptService)
+	prompts.RegisterDownload(contract, promptService, apikeys.NewService(pool), bg, logger)
 	purger := tenancy.purger
 	ingester, err := registerIngest(ctx, logger, upgradeMode, contract, pool, runner, instances, meter, purger, tenancy.evals, bg, activity)
 	if err != nil {

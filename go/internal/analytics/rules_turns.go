@@ -50,6 +50,9 @@ type DetailSpan struct {
 	ToolServer          *string
 	ToolDeclaredOp      *string
 	PairID              *string
+	// The prompt a model call used; see promptsOfTurn.
+	PromptName    *string
+	PromptVersion *int32
 	// The operation columns (HTTP, database and MCP calls) and the record write marker.
 	AppProtocol        *string
 	AppSide            *string
@@ -258,10 +261,16 @@ func logicalKeys(calls []*DetailSpan) map[string]string {
 
 // callsOfTurn is the tool call spans of a turn, in order: the tool spans the labels assign to the turn.
 func callsOfTurn(t *DetailTrace, turnSpanID string) []*DetailSpan {
+	return spansOfTurn(t, turnSpanID, isToolSpan)
+}
+
+// spansOfTurn are the spans of a turn that keep accepts, in call order. The spans of a trace are already the latest
+// version of each.
+func spansOfTurn(t *DetailTrace, turnSpanID string, keep func(*DetailSpan) bool) []*DetailSpan {
 	var out []*DetailSpan
 	for i := range t.Spans {
 		s := &t.Spans[i]
-		if !isToolSpan(s) {
+		if !keep(s) {
 			continue
 		}
 		if l, ok := t.Labels.Spans[s.SpanID]; ok && l.Turn.Value != nil && *l.Turn.Value == turnSpanID {

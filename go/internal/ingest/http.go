@@ -17,16 +17,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
-)
-
-// google.rpc.Code values used in OTLP error bodies.
-const (
-	rpcInvalidArgument   uint32 = 3
-	rpcUnauthenticated   uint32 = 16
-	rpcUnavailable       uint32 = 14
-	rpcResourceExhausted uint32 = 8
 )
 
 const (
@@ -78,11 +70,6 @@ func wireFormat(r *http.Request) (WireFormat, bool) {
 	return "", false
 }
 
-type rpcStatus struct {
-	Code    uint32 `json:"code"`
-	Message string `json:"message"`
-}
-
 // fail writes an OTLP error response: google.rpc.Status as protobuf or JSON, matching the request.
 func fail(w http.ResponseWriter, format WireFormat, status int, code uint32, message string) {
 	if format == FormatProtobuf {
@@ -91,7 +78,7 @@ func fail(w http.ResponseWriter, format WireFormat, status int, code uint32, mes
 		_, _ = w.Write(EncodeRPCStatus(code, message))
 		return
 	}
-	writeJSON(w, status, rpcStatus{Code: code, Message: message})
+	writeJSON(w, status, wire.RPCStatus{Code: code, Message: message})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
@@ -109,16 +96,7 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 func (h *Handler) unavailable(w http.ResponseWriter, route string, format WireFormat, err error) {
 	h.log.Error("ingest: unavailable", "route", route, "error", err)
 	w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds))
-	fail(w, format, http.StatusServiceUnavailable, rpcUnavailable, "temporarily unavailable, retry later")
-}
-
-// afterResponse runs a best-effort write after the response, detached from the request.
-func afterResponse(parent context.Context, bg *background.Group, fn func(ctx context.Context)) {
-	ctx, cancel := bg.Detached(parent, backgroundTimeout)
-	bg.Go(func() {
-		defer cancel()
-		fn(ctx)
-	})
+	fail(w, format, http.StatusServiceUnavailable, wire.RPCUnavailable, "temporarily unavailable, retry later")
 }
 
 func (h *Handler) traces(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +124,7 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireForm
 	// The key is checked before the content type on purpose: a client check sends a text/plain body and reads 401
 	// (bad key) or 415 (good key) without ingesting anything.
 	if !known {
-		fail(w, FormatJSON, http.StatusUnsupportedMediaType, rpcInvalidArgument, "Content-Type must be application/x-protobuf or application/json")
+		fail(w, FormatJSON, http.StatusUnsupportedMediaType, wire.RPCInvalidArgument, "Content-Type must be application/x-protobuf or application/json")
 		return nil
 	}
 	gzipped, ok := contentEncoding(w, r, format)
@@ -179,13 +157,13 @@ func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request, route str
 	if key == nil {
 		// Best effort and not waited for: lets the key list say why the data does not arrive, without making the 401
 		// wait for (or fail on) the database.
-		afterResponse(ctx, h.svc.bg, func(ctx context.Context) {
+		h.svc.bg.Spawn(ctx, backgroundTimeout, func(ctx context.Context) {
 			if err := h.keys.RecordRejection(ctx, authorization); err != nil {
 				h.log.Error("ingest: rejection not recorded", "route", route, "error", err)
 			}
 		})
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		fail(w, answer, http.StatusUnauthorized, rpcUnauthenticated, "unauthenticated")
+		fail(w, answer, http.StatusUnauthorized, wire.RPCUnauthenticated, "unauthenticated")
 		return nil, nil
 	}
 	if h.activity != nil {
@@ -202,7 +180,7 @@ func contentEncoding(w http.ResponseWriter, r *http.Request, format WireFormat) 
 		encoding = strings.ToLower(strings.Join(values, ", "))
 	}
 	if encoding != "gzip" && encoding != "identity" {
-		fail(w, format, http.StatusUnsupportedMediaType, rpcInvalidArgument, "Content-Encoding must be gzip or identity")
+		fail(w, format, http.StatusUnsupportedMediaType, wire.RPCInvalidArgument, "Content-Encoding must be gzip or identity")
 		return false, false
 	}
 	return encoding == "gzip", true
@@ -237,7 +215,7 @@ func (h *Handler) accept(w http.ResponseWriter, r *http.Request, format WireForm
 		return h.clientError(w, format, err)
 	}
 	if body == nil {
-		fail(w, format, http.StatusRequestEntityTooLarge, rpcInvalidArgument, "request body too large")
+		fail(w, format, http.StatusRequestEntityTooLarge, wire.RPCInvalidArgument, "request body too large")
 		return true, nil
 	}
 	request, err := DecodeTraceRequest(body, format, h.limits)
@@ -260,14 +238,14 @@ func (h *Handler) clientError(w http.ResponseWriter, format WireFormat, err erro
 	var rejection *RejectionError
 	switch {
 	case errors.As(err, &tooLarge):
-		fail(w, format, http.StatusRequestEntityTooLarge, rpcInvalidArgument, tooLarge.Msg)
+		fail(w, format, http.StatusRequestEntityTooLarge, wire.RPCInvalidArgument, tooLarge.Msg)
 	case errors.Is(err, ledger.ErrBatchTooLarge):
-		fail(w, format, http.StatusRequestEntityTooLarge, rpcInvalidArgument, "batch is too large")
+		fail(w, format, http.StatusRequestEntityTooLarge, wire.RPCInvalidArgument, "batch is too large")
 	case errors.As(err, &rejection):
-		fail(w, format, http.StatusBadRequest, rpcInvalidArgument, rejection.Msg)
+		fail(w, format, http.StatusBadRequest, wire.RPCInvalidArgument, rejection.Msg)
 	case errors.Is(err, ErrHardCap):
 		w.Header().Set("Retry-After", strconv.Itoa(RetryAfterSeconds(time.Now())))
-		fail(w, format, http.StatusTooManyRequests, rpcResourceExhausted, "monthly span limit reached: ingest resumes at the start of next month (UTC)")
+		fail(w, format, http.StatusTooManyRequests, wire.RPCResourceExhausted, "monthly span limit reached: ingest resumes at the start of next month (UTC)")
 	default:
 		return false, err
 	}
@@ -324,8 +302,7 @@ func (h *Handler) whoami(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	key, err := h.keys.ResolveBearer(ctx, r.Header.Get("Authorization"))
 	if err == nil && key == nil {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		writeJSON(w, http.StatusUnauthorized, rpcStatus{Code: rpcUnauthenticated, Message: "unauthenticated"})
+		httpserver.RefuseKey(w)
 		return
 	}
 	var who apikeys.Whoami
@@ -334,7 +311,7 @@ func (h *Handler) whoami(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		h.log.Error("whoami: unavailable", "route", "/v1/whoami", "error", err)
-		writeJSON(w, http.StatusServiceUnavailable, rpcStatus{Code: rpcUnavailable, Message: "temporarily unavailable"})
+		writeJSON(w, http.StatusServiceUnavailable, wire.RPCStatus{Code: wire.RPCUnavailable, Message: "temporarily unavailable"})
 		return
 	}
 	var out whoamiBody

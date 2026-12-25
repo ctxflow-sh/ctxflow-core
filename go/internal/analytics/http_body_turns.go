@@ -252,6 +252,7 @@ type TurnDetailBody struct {
 	OutsideTool         CallActivityBody                      `json:"outsideTool"`
 	ProtocolCalls       ProtocolCallsBody                     `json:"protocolCalls"`
 	ModelTransport      []ModelTransport                      `json:"modelTransport"`
+	Prompts             []PromptUse                           `json:"prompts" nullable:"false" doc:"The prompts the model calls of the turn used, each name and version once, in the order of first use; empty when no call names one."`
 	Omissions           []OmissionBody                        `json:"omissions"`
 	UnavailableOmission []UnavailableOmissionKind             `json:"unavailableOmissions"`
 	// Scores are the current scores of the trace of the turn, newest first.
@@ -336,7 +337,7 @@ func turnDetailBody(d TurnDetail) TurnDetailBody {
 		TurnFields: d.TurnFields, Cost: costDetailBody(d.Cost), Span: d.Span, ConversationKey: d.ConversationKey, Agent: nullableOf(d.Agent), PrincipalRef: d.PrincipalRef,
 		Closed: d.Closed, ToolCalls: make([]ToolCallBody, len(d.ToolCalls)), OutsideTool: activityBodyOf(d.OutsideTool),
 		ProtocolCalls:  ProtocolCallsBody{Count: d.ProtocolCalls.Count, Methods: d.ProtocolCalls.Methods, Operations: d.ProtocolCalls.Operations},
-		ModelTransport: d.ModelTransport, Omissions: make([]OmissionBody, len(d.Omissions)), UnavailableOmission: d.Unavailable,
+		ModelTransport: d.ModelTransport, Prompts: d.Prompts, Omissions: make([]OmissionBody, len(d.Omissions)), UnavailableOmission: d.Unavailable,
 		Selections: make([]SelectionBody, len(d.Selections)), RetrievedItems: d.RetrievedItems, DeliveredItems: d.DeliveredItems,
 		Delivered: contextItemBodies(d.Delivered.Shown), DeliveredTruncated: d.Delivered.Truncated, RetrievedComplete: d.RetrievedComplete,
 		Scores: d.Scores.Items, ScoresTruncated: d.Scores.Truncated,

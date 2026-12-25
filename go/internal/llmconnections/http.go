@@ -40,23 +40,17 @@ func toBody(c Connection) ConnectionBody {
 
 // NewConnectionBody is the body of the create route.
 type NewConnectionBody struct {
-	// Name is trimmed: 1 to 80 characters, unique in the project.
-	Name     string `json:"name"`
-	Provider string `json:"provider" enum:"openai,anthropic,openai_compatible,anthropic_compatible"`
-	// BaseURL is required for "openai_compatible" (the OpenAI API) and "anthropic_compatible" (the Messages API of
-	// Anthropic), with its version path, such as https://models.example.com/v1; not accepted for the others.
-	BaseURL string `json:"baseUrl,omitempty" maxLength:"2048"`
-	// APIKey is required for "openai" and "anthropic". It is stored encrypted and never returned.
-	APIKey string `json:"apiKey,omitempty" maxLength:"2048" writeOnly:"true"`
+	Name     string `json:"name" doc:"Name of the connection, unique in the project, 1 to 80 characters after trimming."`
+	Provider string `json:"provider" enum:"openai,anthropic,openai_compatible,anthropic_compatible" doc:"Kind of API the connection calls; it cannot be changed."`
+	BaseURL  string `json:"baseUrl,omitempty" maxLength:"2048" doc:"URL of the server with its version path, such as https://models.example.com/v1; required for the compatible providers, refused for the others."`
+	APIKey   string `json:"apiKey,omitempty" maxLength:"2048" writeOnly:"true" doc:"Key of the provider, required for openai and anthropic; stored encrypted and never returned."`
 }
 
 // ConnectionPatchBody is the body of the update route: at least one field. The provider cannot be changed.
 type ConnectionPatchBody struct {
-	Name *string `json:"name,omitempty"`
-	// BaseURL can only change together with apiKey.
-	BaseURL *string `json:"baseUrl,omitempty" maxLength:"2048"`
-	// APIKey replaces the key; empty removes the key of a compatible server.
-	APIKey *string `json:"apiKey,omitempty" maxLength:"2048" writeOnly:"true"`
+	Name    *string `json:"name,omitempty" doc:"New name of the connection, 1 to 80 characters after trimming."`
+	BaseURL *string `json:"baseUrl,omitempty" maxLength:"2048" doc:"New URL of a compatible server; send apiKey with it."`
+	APIKey  *string `json:"apiKey,omitempty" maxLength:"2048" writeOnly:"true" doc:"New key; empty removes the key of a compatible server."`
 }
 
 // TestBody is the result of a connection test.
@@ -115,11 +109,11 @@ type (
 	}
 	connectionPath struct {
 		ProjectID    string `path:"projectId" minLength:"1"`
-		ConnectionID string `path:"connectionId" minLength:"1"`
+		ConnectionID string `path:"connectionId" minLength:"1" doc:"The connection: an id from listLlmConnections."`
 	}
 	updateInput struct {
 		ProjectID    string `path:"projectId" minLength:"1"`
-		ConnectionID string `path:"connectionId" minLength:"1"`
+		ConnectionID string `path:"connectionId" minLength:"1" doc:"The connection: an id from listLlmConnections."`
 		Body         ConnectionPatchBody
 	}
 	listOutput       struct{ Body []ConnectionBody }
@@ -160,7 +154,8 @@ func Register(a *api.API, s *Service) {
 
 func registerRead(a *api.API, s *Service) {
 	api.Register(a, operation("listLlmConnections", http.MethodGet, connectionsPath, "Model connections of a project",
-		"Oldest first. A key is never returned.", apierr.NotFound),
+		"Oldest first. A key is never returned.", apierr.NotFound).
+		Columns("id", "name", "provider", "baseUrl", "keyLast4", "keyState", "lastUsedAt"),
 		guard.Can(resource, "read"), func(ctx context.Context, t guard.Tenant, in *listInput) (*listOutput, error) {
 			rows, err := s.List(ctx, tenant.From(t), in.ProjectID)
 			if err != nil {
@@ -191,6 +186,7 @@ func registerUse(a *api.API, s *Service) {
 	remove := operation("deleteLlmConnection", http.MethodDelete, connectionPathT, "Delete a model connection",
 		"The key is deleted with it. Owner and admin.", apierr.NotFound)
 	remove.SuccessStatus = http.StatusNoContent
+	remove.Destructive = true
 	api.Register(a, remove, guard.Can(resource, "configure"), func(ctx context.Context, t guard.Tenant, in *connectionPath) (*emptyOutput, error) {
 		if err := s.Delete(ctx, tenant.From(t), in.ProjectID, in.ConnectionID); err != nil {
 			return nil, err

@@ -845,7 +845,7 @@ INSERT INTO span (
   app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type,
   app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model,
   step_truncated, step_ignored, obs_kind, conversation_ref, selection_name, selection_reason, selection_received,
-  step_source_modified_at
+  step_source_modified_at, prompt_name, prompt_version
 )
 SELECT
   $1, $2, $3, r.seq, r.trace_id, r.span_id, r.trace_ref, r.span_ref, r.parent_span_id,
@@ -865,7 +865,7 @@ SELECT
   r.app_template_derived, r.app_server, r.app_declared_op, r.app_access_basis, r.app_protocol_call,
   r.app_graphql_type, r.app_status, r.app_adapter, r.step_kind, r.step_source_id, r.step_id_mode,
   r.step_chunker_version, r.step_embed_model, r.step_truncated, r.step_ignored, r.obs_kind, r.conversation_ref, r.selection_name,
-  r.selection_reason, r.selection_received, r.step_source_modified_at
+  r.selection_reason, r.selection_received, r.step_source_modified_at, r.prompt_name, r.prompt_version
 FROM jsonb_populate_recordset(NULL::span, $4::jsonb) WITH ORDINALITY AS r
 ORDER BY r.ordinality
 ON CONFLICT (tenant_id, project_id, environment_id, seq) DO UPDATE SET
@@ -914,7 +914,8 @@ ON CONFLICT (tenant_id, project_id, environment_id, seq) DO UPDATE SET
     step_truncated = excluded.step_truncated, step_ignored = excluded.step_ignored, obs_kind = excluded.obs_kind,
     conversation_ref = excluded.conversation_ref, selection_name = excluded.selection_name,
     selection_reason = excluded.selection_reason, selection_received = excluded.selection_received,
-    step_source_modified_at = excluded.step_source_modified_at
+    step_source_modified_at = excluded.step_source_modified_at, prompt_name = excluded.prompt_name,
+    prompt_version = excluded.prompt_version
 RETURNING id, seq
 `
 

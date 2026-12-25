@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * Filters of the conversations list, for the `filters` slot of a {@link Toolbar}: the Issues chips, then
- * compact User / Agent / Dates buttons (each opens its input) and one removable chip per active filter,
- * document included. The dates of the list are the range of the page (the range picker); Dates here
- * only picks what they bound. In the toolbar's sheet (`inSheet`) the same fields stack as full fields.
+ * compact User / Agent / Dates buttons (each opens its input) and one removable chip per active filter, document
+ * included. The dates of the list are the range of the page (the range picker); Dates here only picks what they bound.
+ * The prompt filter and its chips are a {@link PromptFilter} at the start of the toolbar row. In the toolbar's sheet
+ * (`inSheet`) the same fields stack as full fields, the prompt among them.
  */
 import { ref, computed, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -12,8 +13,11 @@ import ChipGroup from "@/components/views/ChipGroup.vue";
 import FilterChip from "@/components/views/FilterChip.vue";
 import ScoreFilter from "@/components/scores/ScoreFilter.vue";
 import IssueFilter from "@/components/views/IssueFilter.vue";
+import PromptFilter from "@/components/views/PromptFilter.vue";
 import {
   activeFilterKeys,
+  promptChips,
+  removePromptChip,
   type ConversationFilters,
 } from "@/components/views/types";
 import { Input } from "@/components/ui/input";
@@ -38,6 +42,16 @@ const props = defineProps<{
 }>();
 const filters = defineModel<ConversationFilters>({ required: true });
 const route = useRoute();
+
+/** The issue counts cannot take the prompt filter: under it the chips show none rather than wrong ones. */
+const shownCounts = computed(() =>
+  filters.value.prompt === "" ? (props.issueCounts?.byKind ?? null) : null,
+);
+const countsNote = computed(() =>
+  filters.value.prompt === ""
+    ? undefined
+    : "There are no numbers while a prompt filter is on.",
+);
 
 /** What the user field holds while typing; it applies on Enter or blur, not per keystroke. */
 const userDraft = ref(filters.value.principalRef);
@@ -111,7 +125,10 @@ const BUTTON =
     class="flex flex-col gap-4"
     data-testid="conversation-filters"
   >
-    <div v-if="chips.length > 0" class="flex flex-wrap gap-2">
+    <div
+      v-if="chips.length > 0 || promptChips(filters).length > 0"
+      class="flex flex-wrap gap-2"
+    >
       <FilterChip
         v-for="c in chips"
         :key="c.key"
@@ -119,13 +136,21 @@ const BUTTON =
         :testid="`filter-chip-${c.key}`"
         @remove="remove(c.key)"
       />
+      <FilterChip
+        v-for="c in promptChips(filters)"
+        :key="c.key"
+        :label="c.label"
+        :testid="`filter-chip-${c.key}`"
+        @remove="removePromptChip(filters, c.key)"
+      />
     </div>
     <div class="flex flex-col gap-1.5">
       <span class="text-xs text-muted-foreground">Issues</span>
       <IssueFilter
         wrap
         :active="filters.issue"
-        :counts="issueCounts?.byKind ?? null"
+        :counts="shownCounts"
+        :note="countsNote"
         :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
         :partial="issueCounts?.partial"
         :query="route.query"
@@ -158,6 +183,10 @@ const BUTTON =
       />
     </div>
     <div class="flex flex-col gap-1.5">
+      <span class="text-xs text-muted-foreground">Prompt</span>
+      <PromptFilter v-model="filters" :project-id="projectId" in-sheet />
+    </div>
+    <div class="flex flex-col gap-1.5">
       <span class="text-xs text-muted-foreground">Dates</span>
       <ChipGroup
         wrap
@@ -178,7 +207,8 @@ const BUTTON =
   >
     <IssueFilter
       :active="filters.issue"
-      :counts="issueCounts?.byKind ?? null"
+      :counts="shownCounts"
+      :note="countsNote"
       :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
       :query="route.query"
     />

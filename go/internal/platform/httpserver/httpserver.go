@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 const (
@@ -104,6 +106,12 @@ func counted(n *atomic.Int64, next http.Handler) http.Handler {
 		defer n.Add(-1)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// RefuseKey is the 401 of a /v1 route for a missing, unknown or revoked ingest key.
+func RefuseKey(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	WriteJSON(w, http.StatusUnauthorized, wire.RPCStatus{Code: wire.RPCUnauthenticated, Message: "unauthenticated"})
 }
 
 // WriteJSON answers with status and v as a JSON document.

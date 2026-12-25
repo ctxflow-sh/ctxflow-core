@@ -33,7 +33,8 @@ const projectId = computed(() => picked.value ?? projects.value[0]?.id ?? null);
     data-testid="ingest-keys"
   >
     <template #description>
-      Send traces to one environment. Managed per environment.
+      Send data to one environment and download its live prompts. Managed per
+      environment.
     </template>
     <QueryState
       :pending="projectsQuery.isPending.value"

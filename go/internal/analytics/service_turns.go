@@ -239,6 +239,7 @@ type ConversationQuery struct {
 	Agent    string
 	User     string
 	Document string
+	Prompt   promptFilter
 	Active   bool
 	Kind     string
 	Score    scoring.Filter
@@ -337,7 +338,14 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 		return ConversationPage{}, err
 	}
 	// A kind the environment cannot compute lists nothing: its rows would be false.
-	if scores.empty() || (q.Kind != "" && !kinds.Available[q.Kind]) {
+	unavailable := q.Kind != "" && !kinds.Available[q.Kind]
+	// The prompt narrows to whole conversations, so their dates come from all their spans.
+	if q.Prompt.Name != "" && !unavailable && !scores.empty() {
+		if scores.keys, err = loadPromptKeys(ctx, tx, env, q.Prompt, q.From, q.To, scores.keys); err != nil {
+			return ConversationPage{}, err
+		}
+	}
+	if unavailable || scores.empty() {
 		return ConversationPage{Items: []ConversationSummary{}, OmissionKindsUnavailable: kinds.Unavailable}, nil
 	}
 	scan := &conversationScan{
@@ -473,7 +481,7 @@ func (c *conversationScan) keep(cand candidate, f conversationFacts, match func(
 	c.items = append(c.items, conversationSummaryOf(c.env, cand, f, counts, c.kinds, c.book))
 }
 
-// matchesTurnFilters is whether the turns of a candidate conversation satisfy the agent, user and kind filters.
+// matchesTurnFilters is whether the turns of a candidate conversation satisfy the agent, user, prompt and kind filters.
 func matchesTurnFilters(f conversationFacts, counts map[string]int, q ConversationQuery) bool {
 	// A candidate holds a match somewhere in a trace; the turns decide.
 	if len(f.Turns) == 0 {
@@ -483,6 +491,9 @@ func matchesTurnFilters(f conversationFacts, counts map[string]int, q Conversati
 		return false
 	}
 	if q.User != "" && !anyTurn(f.Turns, func(t TurnView) bool { return t.Turn.EndUser != nil && *t.Turn.EndUser == q.User }) {
+		return false
+	}
+	if q.Prompt.Name != "" && !anyTurn(f.Turns, func(t TurnView) bool { return q.Prompt.usedIn(t, q.From, q.To) }) {
 		return false
 	}
 	return q.Kind == "" || counts[q.Kind] > 0

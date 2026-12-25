@@ -84,20 +84,27 @@ func boundName(name string) string {
 	return b.String() + ellipsis
 }
 
-// maxAttempt is the largest `step.attempt` the integer column stores.
-const maxAttempt = 2_147_483_647
+// positiveInt32Of is the value of a key when it is a whole number from 1 that fits an integer column. tooLarge
+// reports a whole number above the column range.
+func positiveInt32Of(a *Attributes, key string) (value int32, ok, tooLarge bool) {
+	n, found := a.number(key)
+	if !found || !isSafeInteger(n) || n < 1 {
+		return 0, false, false
+	}
+	if n > math.MaxInt32 {
+		return 0, false, true
+	}
+	return int32(n), true, false
+}
 
 // attemptOf is `ctxflow.step.attempt` when it is a whole number from 1 that fits the column. A whole number above the
 // column range is not stored and its key is reported in ignored.
 func attemptOf(a *Attributes) (attempt int32, ok bool, ignored []string) {
-	n, found := a.number(semconv.StepAttempt)
-	if !found || !isSafeInteger(n) || n < 1 {
-		return 0, false, nil
+	attempt, ok, tooLarge := positiveInt32Of(a, semconv.StepAttempt)
+	if tooLarge {
+		ignored = []string{semconv.StepAttempt}
 	}
-	if n > maxAttempt {
-		return 0, false, []string{semconv.StepAttempt}
-	}
-	return int32(n), true, nil
+	return attempt, ok, ignored
 }
 
 // statusOfCode is `ok`, `error` or `unset` from an OTLP status code.

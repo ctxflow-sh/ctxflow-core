@@ -1,8 +1,8 @@
 <script setup lang="ts">
-/** Conversations of an environment: the range of the page and filters (issue, user, agent, document), keyset pagination and per-row issues. */
+/** Conversations of an environment: the range of the page and filters (issue, user, agent, prompt, document), keyset pagination and per-row issues. */
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
-import { useTitle } from "@vueuse/core";
+import { useMediaQuery, useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ISSUES, issueSlugOf } from "@/lib/issues";
@@ -10,6 +10,7 @@ import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationList from "@/components/views/ConversationList.vue";
+import PromptFilter from "@/components/views/PromptFilter.vue";
 import Panel from "@/components/views/Panel.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -53,6 +54,8 @@ import type {
 const PAGE_SIZE = 20;
 
 const view = useEnvironmentView();
+/** From the width where the toolbar shows its filters in the row; below it the sheet has the prompt filter. */
+const wide = useMediaQuery("(min-width: 768px)");
 useTitle(() => `Conversations · ${view.environmentName.value} · ctxflow`);
 
 const route = useRoute();
@@ -69,7 +72,15 @@ function fromQuery(): Filters {
     issue: issueSlugOf(param("issue")),
     document: param("document"),
     score: parseScoreFilter(param),
+    prompt: param("prompt"),
+    promptVersion:
+      param("prompt") === "" ? null : versionOf(param("promptVersion")),
   };
+}
+/** A version of the URL; null for any, and for text that is not a version number. */
+function versionOf(text: string): number | null {
+  const version = /^[1-9]\d*$/.test(text) ? Number(text) : null;
+  return version !== null && version <= 2_147_483_647 ? version : null;
 }
 /** The range params of the URL: a filter change keeps the range of the page. */
 function rangeParams(): Record<string, string> {
@@ -88,6 +99,8 @@ function toQuery(f: Filters): Record<string, string> {
   if (f.dateMode !== "started") q.dateMode = f.dateMode;
   if (f.issue !== null) q.issue = f.issue;
   if (f.document !== "") q.document = f.document;
+  if (f.prompt !== "") q.prompt = f.prompt;
+  if (f.promptVersion !== null) q.promptVersion = String(f.promptVersion);
   return { ...q, ...scoreFilterQuery(f.score) };
 }
 /** The string params of the URL query: what the way back from a turn restores. */
@@ -179,8 +192,11 @@ const listParams = computed(() => ({
   kind:
     filters.value.issue === null ? undefined : ISSUES[filters.value.issue].kind,
   ...sliceQuery.value,
+  // Only the list takes the prompt: the issue counts and the queues have no such filter.
+  promptName: filters.value.prompt === "" ? undefined : filters.value.prompt,
+  promptVersion: filters.value.promptVersion ?? undefined,
 }));
-/** The filters of the list as the queues take them: they have no score filter. */
+/** The filters of the list as the queues take them: they have no score filter and no prompt filter. */
 function queueSelection(): TurnSelection {
   const { user, agent, document, dateMode, from, to } = sliceQuery.value;
   const { kind } = listParams.value;
@@ -241,12 +257,19 @@ async function recheck(): Promise<void> {
   await view.recheck();
 }
 
+/** The filters in use that "Send to queue" cannot take, by name. */
+const unqueueable = computed(() => [
+  ...(filters.value.score === null ? [] : ["score"]),
+  ...(filters.value.prompt === "" ? [] : ["prompt"]),
+]);
+
 /** The filters other than the issue chip: what "Only <issue>" drops. */
 const otherFilters = computed(
   () =>
     filters.value.principalRef !== "" ||
     filters.value.agentId !== null ||
     filters.value.document !== "" ||
+    filters.value.prompt !== "" ||
     filters.value.score !== null,
 );
 const filtered = computed(
@@ -309,7 +332,7 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
           :environment-id="view.environmentId"
           :selection="queueSelection"
           what="the turns of the conversations that match the range and the filters"
-          :blocked="filters.score !== null"
+          :blocked="unqueueable.length > 0"
           describedby="queue-add-blocked"
         />
       </ViewHeader>
@@ -332,6 +355,12 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
         <Toolbar :active-count="activeFilters">
           <template #leading>
             <ScoreFilter v-model="filters.score" :project-id="view.projectId" />
+            <!-- At the start of the row, as the score filter: a chip must show without scrolling. -->
+            <PromptFilter
+              v-if="wide"
+              v-model="filters"
+              :project-id="view.projectId"
+            />
           </template>
           <template #filters="{ inSheet }">
             <ConversationFilters
@@ -345,13 +374,15 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
           </template>
         </Toolbar>
         <p
-          v-if="filters.score !== null"
+          v-if="unqueueable.length > 0"
           id="queue-add-blocked"
           class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
           data-testid="queue-add-blocked"
         >
-          "Send to queue" cannot take the score filter. Remove that filter to
-          send these turns to a queue.
+          "Send to queue" cannot take the {{ unqueueable.join(" or the ") }}
+          filter. Remove
+          {{ unqueueable.length > 1 ? "those filters" : "that filter" }} to send
+          these turns to a queue.
         </p>
         <ViewError
           v-if="countsError"
@@ -422,7 +453,8 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
                   issueSpec === null
                     ? "matches these filters"
                     : `with ${issueSpec.label.toLowerCase()} for these filters`
-                }}.
+                }}
+                in this range.
               </p>
               <div class="flex flex-wrap justify-center gap-4 text-sm">
                 <RouterLink

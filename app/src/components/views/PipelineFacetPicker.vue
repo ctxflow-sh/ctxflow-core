@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** A filter button that opens the values the environment has for it (from its data) and picks one, or none. */
+/** A filter button that opens the values there are for it (from its data) and picks one, or none. */
 import { ref } from "vue";
 import { Check, ChevronDown } from "@lucide/vue";
 import {
@@ -19,9 +19,19 @@ defineProps<{
   anyLabel: string;
   /** `data-testid` of the button; the entries add `-option`. */
   testid: string;
+  /** What an entry reads, when it is not the value itself. */
+  labelOf?: (value: string) => string;
+  /** Says that the values could not be read, with a Retry. */
+  failure?: string;
 }>();
-const emit = defineEmits<{ pick: [value: string] }>();
+const emit = defineEmits<{ pick: [value: string]; retry: [] }>();
 const open = ref(false);
+const anyEntry = ref<HTMLButtonElement | null>(null);
+/** Retry goes away with the failure: the focus moves to the entry that is always there. */
+function retry(): void {
+  anyEntry.value?.focus();
+  emit("retry");
+}
 function pick(value: string): void {
   open.value = false;
   emit("pick", value);
@@ -46,6 +56,7 @@ const ENTRY =
       class="flex max-h-72 w-64 flex-col gap-0.5 overflow-y-auto p-1"
     >
       <button
+        ref="anyEntry"
         type="button"
         :class="ENTRY"
         :data-testid="`${testid}-option`"
@@ -55,6 +66,14 @@ const ENTRY =
         {{ anyLabel }}
         <Check v-if="current === ''" class="size-3.5" aria-hidden="true" />
       </button>
+      <p
+        v-if="failure"
+        role="alert"
+        class="px-2 py-1.5 text-xs text-destructive"
+      >
+        {{ failure }}
+        <button type="button" class="underline" @click="retry">Retry</button>
+      </p>
       <button
         v-for="v in values"
         :key="v"
@@ -65,7 +84,7 @@ const ENTRY =
         :data-value="v"
         @click="pick(v)"
       >
-        <span class="min-w-0 truncate">{{ v }}</span>
+        <span class="min-w-0 truncate">{{ labelOf?.(v) ?? v }}</span>
         <Check v-if="current === v" class="size-3.5" aria-hidden="true" />
       </button>
     </PopoverContent>

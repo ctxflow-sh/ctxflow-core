@@ -212,7 +212,7 @@ SELECT s.id, s.seq, s.received_at, s.trace_id, s.span_id, s.parent_span_id, s.na
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
   s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
-  s.selection_name, s.selection_reason, s.selection_received
+  s.selection_name, s.selection_reason, s.selection_received, s.prompt_name, s.prompt_version
 FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND s.id = ANY($4::bigint[]) AND s.received_at >= $5
@@ -287,6 +287,8 @@ type AppCallSpansByIDRow struct {
 	SelectionName       *string
 	SelectionReason     *string
 	SelectionReceived   *int32
+	PromptName          *string
+	PromptVersion       *int32
 }
 
 // The exact span rows of a calls page (row ids the page query chose), with the columns of DetailSpans.
@@ -366,6 +368,8 @@ func (q *Queries) AppCallSpansByID(ctx context.Context, arg AppCallSpansByIDPara
 			&i.SelectionName,
 			&i.SelectionReason,
 			&i.SelectionReceived,
+			&i.PromptName,
+			&i.PromptVersion,
 		); err != nil {
 			return nil, err
 		}

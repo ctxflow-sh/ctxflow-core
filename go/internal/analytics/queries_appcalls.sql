@@ -95,7 +95,7 @@ SELECT s.id, s.seq, s.received_at, s.trace_id, s.span_id, s.parent_span_id, s.na
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
   s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
-  s.selection_name, s.selection_reason, s.selection_received
+  s.selection_name, s.selection_reason, s.selection_received, s.prompt_name, s.prompt_version
 FROM span s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND s.id = ANY(@ids::bigint[]) AND s.received_at >= @floor;

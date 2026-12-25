@@ -49,8 +49,9 @@ Health answers 503 when the database ping does not finish in 5 s.
 The same binary calls the public API of a server: `ctxflow <group> <command> [flags]`, one command per operation of the public OpenAPI document. It needs no database and no server configuration.
 
 ```sh
-export CTXFLOW_TOKEN=<service key or personal token>
-export CTXFLOW_API_URL=http://localhost:3000   # default: https://app.ctxflow.sh
+./ctxflow login --api-url http://localhost:3000                             # sign in with your browser
+./ctxflow login --with-token --api-url http://localhost:3000 < token.txt   # or with a service key or a personal token
+./ctxflow whoami
 ./ctxflow projects create --name "My app"
 ./ctxflow projects list
 ./ctxflow help                  # the groups and their commands
@@ -59,9 +60,30 @@ export CTXFLOW_API_URL=http://localhost:3000   # default: https://app.ctxflow.sh
 
 The commands are built at start from [internal/cli/openapi.public.json](internal/cli/openapi.public.json), which is embedded in the binary: `pnpm api:generate` writes it and `pnpm check:api` fails when it is stale or two operations would get one command. In the container run it as `ctxflow <group> <command>` (`docker compose exec core ctxflow help`).
 
-An empty `CTXFLOW_TOKEN` or `CTXFLOW_API_URL` counts as not set, so an empty `CTXFLOW_API_URL` means the default server. An empty `--token` or `--api-url` is an error.
+**Signing in.** `login` opens the browser, where you approve the request for one organization, and stores the session for that server (authorization code with PKCE, as the built-in client `ctxflow-cli`). The address is also printed; the browser must run on the same computer, because it comes back to a port on `127.0.0.1`. Over SSH or in a container use `login --with-token`, which reads a service key or a personal token from the standard input, never from the command line, checks it against the server and stores it; a token the server does not accept changes nothing. A server with `CTXFLOW_OAUTH=off`, or an older one, offers only the token. Name the server as it names itself (`CTXFLOW_BASE_URL`): `localhost` and `127.0.0.1` are not the same server.
+
+`whoami` says who the next command is, on which server and where the credential comes from; `whoami --json` is `{"server", "source", "identity"}`, where `source` is `flag`, `environment`, `keyring` or `file` and `identity` is the answer of `GET /api/v1/whoami`, or `null` on a server that does not have it. On such a server `login --with-token` and `whoami` check the token with `GET /api/v1/projects`.
+
+**The browser session.** The access token lives 15 minutes. A command renews it when it is about to expire, or after a 401, so there is nothing to do; a session unused for 30 days ends. `--token` and `CTXFLOW_TOKEN` are never renewed. Commands that run at the same time share one renewal. If a renewal is cut off, or the server fails during one, run a command again within 25 seconds to keep the session; after that it asks you to `login` again on this computer. `logout` ends the session on the server and removes it; when the server cannot be reached it is only removed here, and it stays open until you revoke it in Connected apps. A new `login` on a server replaces the earlier one and ends its session. Revoking `ctxflow CLI` in Connected apps cuts every computer of that organization. Do not copy `credentials.json` to another computer: both would share one session, and the server ends all your CLI sessions when a refresh token is used twice. Sign in on each computer. `logout` of a token only removes it here: the token stays valid until it is revoked on the Credentials page.
+
+**Which token and server.** A command takes the first of each:
+
+| Token                                    | Server                         |
+| ---------------------------------------- | ------------------------------ |
+| `--token`                                | `--api-url`                    |
+| `CTXFLOW_TOKEN`                          | `CTXFLOW_API_URL`              |
+| the one stored by `login` for the server | the server of the last `login` |
+|                                          | `https://app.ctxflow.sh`       |
+
+A stored token is sent only to the server it was stored for. With a token from `--token` or `CTXFLOW_TOKEN` and a server from `--api-url` or `CTXFLOW_API_URL`, the stored credentials are not read, so CI needs no home directory. An empty `CTXFLOW_TOKEN` or `CTXFLOW_API_URL` counts as not set. An empty `--token` or `--api-url` is an error.
+
+**Where it is stored.** `ctxflow/credentials.json` in the configuration directory of the user (`~/.config` on Linux, `~/Library/Application Support` on macOS, `%AppData%` on Windows) lists the servers, and the token or the session goes to the system keyring (service `ctxflow`, one item per server). When the keyring is missing, refuses it or does not answer in 30 seconds, `login` warns and writes it to that file, unencrypted and readable only by you (mode 0600; on Windows the permissions of your user folder protect it). `login --insecure-storage` chooses the file.
 
 **Output.** Data goes to stdout; errors and notices go to stderr, and stdout is empty on an error. Without `--json` an answer is text for people: a list is a table (at most 8 columns, long cells cut, identifiers whole; stderr names the fields left out) and an object is one line per field. With `--json` stdout is the JSON of the API, and the last line of stderr after an error is one JSON object: the error of the server, or `{"code":"CLIENT","message":"…"}`. Control characters and ANSI sequences of recorded data never reach the terminal.
+
+**Columns.** Most lists declare their columns (`x-cli-fields`): the table has exactly those, named by their path (`duration.p95Ms` is a field in an object), with `-` for a missing value and a list of values joined with `, `. The notice names the fields of which nothing is shown. `conversations get-chat` writes one block per turn instead, with its `turnRef` and with the question and the answer whole as the API gives them; one with no text says why (`expired`, `not_received`, …), and one marked `(cut)` or `(truncated)` is not all of the text: `turns get-text` gives the one that was cut.
+
+**Confirmation.** A command that removes something or cannot be undone (`scores delete`, `api-keys revoke`, a change of settings …) has `--yes`. Without it, and with a terminal on stdin and stderr, it says on stderr what it does, on which server and with which flags, and asks `Continue? [y/N]` before it sends anything; only `y` or `yes` goes on, anything else ends with exit status 1. With no terminal to ask on (a script, CI, a pipe, `/dev/null`) it needs `--yes` and ends with exit status 2 without it.
 
 **Pages.** A command of a paged operation says on stderr when there is more. `--all` gets every page and gives them as one answer; `--limit` stays the size of a page. When the server chooses the time window (`window` in the answer), the later pages ask for that same one, and the notice names it.
 
@@ -69,16 +91,16 @@ An empty `CTXFLOW_TOKEN` or `CTXFLOW_API_URL` counts as not set, so an empty `CT
 
 **Retries.** A request answered 429 with a `Retry-After` (seconds or an HTTP date) of at most 60 seconds is sent again after that wait, at most 3 times. A GET that meets 502, 503, 504 or a network failure is tried 2 more times, after 1 and 2 seconds or the longer `Retry-After` of the answer; one of more than 60 seconds ends the tries. Not tried again: a request that ran out of its time limit, and a 502, 503 or 504 that carries an error of the API other than `UNAVAILABLE`. Each try stops after 90 seconds; `--timeout 5m` changes the limit, `--timeout 0` removes it and `--no-retry` turns the further tries off.
 
-| Exit status | When                                                                                        |
-| ----------- | ------------------------------------------------------------------------------------------- |
-| 0           | Success                                                                                     |
-| 1           | Any other error of the API, an answer that is not from it, or an operation the server lacks |
-| 2           | Wrong use, found before any request                                                         |
-| 3           | No token, or HTTP 401                                                                       |
-| 4           | HTTP 403                                                                                    |
-| 5           | HTTP 404 of something that does not exist                                                   |
-| 6           | HTTP 429, or a plan limit (`LIMIT_EXCEEDED`)                                                |
-| 7           | Network failure, time limit, or HTTP 502, 503, 504                                          |
+| Exit status | When                                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| 0           | Success                                                                                                     |
+| 1           | Any other error of the API, an answer not from it, a missing operation, or a cancelled command              |
+| 2           | Wrong use, found before any request (a missing `--yes` too), or a server that names itself with another URL |
+| 3           | No token, a browser session that ended, a sign-in that was denied, or HTTP 401                              |
+| 4           | HTTP 403                                                                                                    |
+| 5           | HTTP 404 of something that does not exist                                                                   |
+| 6           | HTTP 429, or a plan limit (`LIMIT_EXCEEDED`)                                                                |
+| 7           | Network failure, time limit, or HTTP 502, 503, 504                                                          |
 
 ## Environment
 

@@ -60,7 +60,7 @@ function stateOf(key: ApiKeySummary): KeyState {
       text: "replaced, still in use",
       tone: "attention",
       dot: "border-2 border-warning",
-      help: "Rotated: revoke it once the collector sends the new key.",
+      help: "Rotated: revoke it once every service uses the new key.",
     };
   if (key.lastUsedAt === null)
     return {

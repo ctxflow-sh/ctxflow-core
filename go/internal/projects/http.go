@@ -46,14 +46,13 @@ type SettingsBody struct {
 
 // NameBody is the body of the create and rename routes.
 type NameBody struct {
-	// Name is trimmed: 1 to 80 characters.
-	Name string `json:"name"`
+	Name string `json:"name" doc:"Name of the project, 1 to 80 characters after trimming."`
 }
 
 // SettingsPatchBody is the body of the settings route: at least one field.
 type SettingsPatchBody struct {
-	StoreText         *bool `json:"storeText,omitempty"`
-	TextRetentionDays *int  `json:"textRetentionDays,omitempty" minimum:"1" maximum:"3650"`
+	StoreText         *bool `json:"storeText,omitempty" doc:"Whether new text of prompts, answers and other content is stored; turning it off does not delete the text already stored."`
+	TextRetentionDays *int  `json:"textRetentionDays,omitempty" minimum:"1" maximum:"3650" doc:"Days the text is kept, from its arrival."`
 }
 
 type projectPath struct {
@@ -90,6 +89,7 @@ func registerReads(a *api.API, s *Service) {
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP: &api.MCP{Expose: true, Description: "Start here: returns the project ids that the other tools need. Call listEnvironments " +
 			"with a project id to get the environment ids that every environment read needs."},
+		Text: api.TextOutput{Fields: []string{"id", "name", "slug", "storeText", "textRetentionDays", "createdAt", "deletedAt"}},
 	}, guard.Can("project", "read"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*listOutput, error) {
 		rows, err := s.List(ctx, tenant.From(t))
 		if err != nil {
@@ -146,7 +146,7 @@ func registerWrites(a *api.API, s *Service) {
 		Summary:     "Change the text settings of a project",
 		Description: "\"Store text\" and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
 		Audience:    api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false},
-		Errors: []apierr.Code{apierr.NotFound, apierr.LimitExceeded},
+		Errors: []apierr.Code{apierr.NotFound, apierr.LimitExceeded}, Destructive: true,
 	}, guard.Can("project", "update"), func(ctx context.Context, t guard.Tenant, in *settingsInput) (*settingsOutput, error) {
 		row, err := s.UpdateSettings(ctx, tenant.From(t), in.ProjectID,
 			SettingsPatch{StoreText: in.Body.StoreText, TextRetentionDays: in.Body.TextRetentionDays})
