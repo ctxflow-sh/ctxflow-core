@@ -35,7 +35,7 @@ defineProps<{ item: NotificationItemData; more: number }>();
         <RouterLink
           v-if="more > 0"
           to="/notifications"
-          class="text-xs font-medium underline underline-offset-2"
+          class="inline-flex h-6 items-center text-xs font-medium underline underline-offset-2"
           data-testid="blocking-banner-more"
           >+{{ more }} more</RouterLink
         >

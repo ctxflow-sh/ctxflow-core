@@ -13,6 +13,7 @@ import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
+import BlockingBanner from "@/components/app/BlockingBanner.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import KeySetup from "@/components/app/KeySetup.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
@@ -22,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useAnswerInvitation } from "@/composables/useAnswerInvitation";
+import { useNotificationSummary } from "@/composables/useNotifications";
 import {
   createApiKey,
   createDemoAgentProject,
@@ -61,6 +63,14 @@ const leaving = ref(
 );
 if (leaving.value) void router.replace("/");
 useTitle(wantsNew ? "Create organization · ctxflow" : "Set up · ctxflow");
+
+// The page has no bell and leads to no app page: of the notifications, only a serious advisory of the running version
+// shows, and with no count of the others. The server gives it to instance admins only.
+const { summary } = useNotificationSummary();
+const securityBanner = computed(() => {
+  const banner = summary.value?.banner;
+  return banner?.kind === "version.security" ? banner : null;
+});
 
 /** Organizations the user deleted in the last days and can still bring back. */
 const { pending: pendingOrganizations } = usePendingOrganizations();
@@ -279,288 +289,302 @@ async function submitSetUp(): Promise<void> {
 </script>
 
 <template>
-  <div
-    v-if="!leaving && wantsNew"
-    data-testid="onboarding-form"
-    class="w-full max-w-sm rounded-xl border border-border bg-card p-8 shadow-[0_18px_48px_rgba(0,0,0,.55)]"
-  >
-    <div class="mb-8 flex flex-col items-center gap-4">
-      <CtxflowLockup :size="22" />
-      <p class="text-center text-sm text-muted-foreground">
-        Create your organization. Projects, members and keys live inside it.
-      </p>
-    </div>
-    <form class="space-y-3" @submit.prevent="submitOrganization">
-      <Label for="org-name" class="sr-only">Organization name</Label>
-      <Input
-        id="org-name"
-        v-model="orgName"
-        placeholder="Acme Inc."
-        autocomplete="organization"
-        data-testid="org-name"
-        :disabled="pending"
-      />
-      <Button
-        type="submit"
-        class="w-full"
-        data-testid="org-create"
-        :disabled="!canSubmit"
+  <!-- Over the padding of the auth layout, so the banner is as wide as the window. -->
+  <div class="-mx-4 flex flex-1 flex-col self-stretch">
+    <BlockingBanner v-if="securityBanner" :item="securityBanner" :more="0" />
+    <div class="flex flex-1 items-center justify-center px-4">
+      <div
+        v-if="!leaving && wantsNew"
+        data-testid="onboarding-form"
+        class="w-full max-w-sm rounded-xl border border-border bg-card p-8 shadow-[0_18px_48px_rgba(0,0,0,.55)]"
       >
-        Create organization
-      </Button>
-    </form>
-    <p class="mt-6 text-center text-xs">
-      <RouterLink to="/projects" class="text-muted-foreground hover:underline"
-        >Cancel</RouterLink
-      >
-    </p>
-  </div>
-
-  <section
-    v-else-if="!leaving && settled"
-    :class="[
-      'my-6 flex w-full flex-col gap-6 rounded-xl border border-border bg-card p-6 sm:my-10 sm:p-8',
-      step === 0 ? 'max-w-md' : 'max-w-xl',
-    ]"
-    data-testid="first-run"
-  >
-    <div class="flex items-center justify-between">
-      <CtxflowLogo :size="32" />
-      <ol
-        class="flex items-center gap-1.5 text-xs text-muted-foreground"
-        aria-label="Set-up steps"
-        data-testid="first-run-steps"
-      >
-        <li
-          v-for="(label, i) in steps"
-          :key="label"
-          :aria-current="step === i ? 'step' : undefined"
-          class="inline-flex items-center gap-1.5"
-        >
-          <span v-if="i > 0" class="h-px w-3 bg-border" aria-hidden="true" />
-          <span
-            :class="[
-              'inline-flex size-5 items-center justify-center rounded-full border text-[11px]',
-              step > i
-                ? 'border-success bg-success/15 text-success'
-                : step === i
-                  ? 'border-primary text-primary'
-                  : 'border-border',
-            ]"
-            ><Check v-if="step > i" class="size-3" /><template v-else>{{
-              i + 1
-            }}</template></span
-          >
-          <span class="sr-only sm:not-sr-only">{{ label }}</span>
-        </li>
-      </ol>
-    </div>
-
-    <h1
-      ref="heading"
-      tabindex="-1"
-      class="text-2xl font-semibold tracking-[-0.02em] outline-none"
-      data-testid="first-run-title"
-    >
-      {{ created === null ? "Set up" : "Your key" }}
-    </h1>
-
-    <div
-      v-if="created === null && invitations.length"
-      class="flex flex-col gap-3 rounded-lg border border-primary/40 px-4 py-3 text-sm"
-      data-testid="onboarding-invitations"
-    >
-      <h2 class="font-medium">You have been invited</h2>
-      <ul class="flex flex-col gap-3">
-        <li
-          v-for="i in invitations"
-          :key="i.id"
-          class="flex flex-col gap-2"
-          :data-testid="`onboarding-invitation-${i.id}`"
-        >
-          <span
-            >You were invited to
-            <span class="font-medium">{{ i.organizationName }}</span> as
-            <span class="font-mono">{{ i.role }}</span>.</span
-          >
-          <div class="flex gap-2">
-            <Button
-              size="sm"
-              :aria-label="`Accept the invitation to ${i.organizationName}`"
-              :data-testid="`onboarding-invitation-accept-${i.id}`"
-              :disabled="answering !== null"
-              @click="answerInvitation(i.id, true)"
-              >Accept</Button
-            >
-            <Button
-              size="sm"
-              variant="outline"
-              :aria-label="`Decline the invitation to ${i.organizationName}`"
-              :data-testid="`onboarding-invitation-decline-${i.id}`"
-              :disabled="answering !== null"
-              @click="answerInvitation(i.id, false)"
-              >Decline</Button
-            >
-          </div>
-        </li>
-      </ul>
-      <p class="text-muted-foreground">
-        Or set up a separate organization below.
-      </p>
-    </div>
-
-    <div
-      v-if="created === null && pendingOrganizations.length"
-      class="flex flex-col gap-2 rounded-lg border border-border px-4 py-3 text-sm"
-      data-testid="onboarding-pending"
-    >
-      <h2 class="font-medium">Pending deletion</h2>
-      <ul class="flex flex-col gap-1">
-        <li v-for="o in pendingOrganizations" :key="o.id">
-          <RouterLink
-            :to="`/pending-organization/${encodeURIComponent(o.id)}`"
-            class="text-primary underline-offset-4 hover:underline"
-            :data-testid="`onboarding-pending-${o.id}`"
-            >{{ o.name }}: cancel its deletion</RouterLink
-          >
-        </li>
-      </ul>
-    </div>
-
-    <form
-      v-if="created === null"
-      class="flex flex-col gap-6"
-      @submit.prevent="submitSetUp"
-    >
-      <div class="flex flex-col gap-4">
-        <div class="flex flex-col gap-2">
-          <Label for="fr-org">Organization</Label>
+        <div class="mb-8 flex flex-col items-center gap-4">
+          <CtxflowLockup :size="22" />
+          <p class="text-center text-sm text-muted-foreground">
+            Create your organization. Projects, members and keys live inside it.
+          </p>
+        </div>
+        <form class="space-y-3" @submit.prevent="submitOrganization">
+          <Label for="org-name" class="sr-only">Organization name</Label>
           <Input
-            id="fr-org"
+            id="org-name"
             v-model="orgName"
             placeholder="Acme Inc."
             autocomplete="organization"
             data-testid="org-name"
-            :disabled="pending || made.organization"
-          />
-        </div>
-        <div v-if="demoOffered" class="flex flex-col gap-2">
-          <span id="fr-start" class="text-sm font-medium">Start with</span>
-          <RadioGroupRoot
-            v-model="start"
-            class="grid gap-2 sm:grid-cols-2"
-            aria-labelledby="fr-start"
-            :disabled="pending || made.projectId !== null"
-            data-testid="first-run-start"
-            @keydown.capture="onEnvKeydown"
-            @keyup="arrowing = false"
-          >
-            <RadioGroupItem
-              value="demo"
-              data-testid="first-run-demo"
-              class="flex flex-col gap-1 rounded-md border border-border p-3 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:border-primary"
-              @focus="onStartFocus('demo')"
-            >
-              <span class="text-sm font-medium">A demo project</span>
-              <span class="text-xs text-muted-foreground">{{
-                demoChat
-                  ? "A ready RAG agent you can chat with. Watch ctxflow record it live."
-                  : "Sample traces of a RAG agent: pipelines, conversations, retrieved chunks."
-              }}</span>
-            </RadioGroupItem>
-            <RadioGroupItem
-              value="own"
-              data-testid="first-run-own"
-              class="flex flex-col gap-1 rounded-md border border-border p-3 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:border-primary"
-              @focus="onStartFocus('own')"
-            >
-              <span class="text-sm font-medium">Your own agent</span>
-              <span class="text-xs text-muted-foreground"
-                >Create a project and get a key to send your traces.</span
-              >
-            </RadioGroupItem>
-          </RadioGroupRoot>
-        </div>
-        <p
-          v-if="demo"
-          class="flex items-start gap-2 text-sm text-muted-foreground"
-          aria-live="polite"
-          data-testid="first-run-demo-hint"
-        >
-          <span
-            :class="[
-              'mt-1.5 size-2 shrink-0 rounded-full',
-              demoChat ? 'bg-success' : 'bg-warning',
-            ]"
-            aria-hidden="true"
-          />
-          {{
-            demoChat
-              ? "We create a demo project with sample data and open Chat demo."
-              : "We create a demo project with sample data. Live chat is off on this instance."
-          }}
-        </p>
-        <div v-if="!demo" class="flex flex-col gap-2">
-          <Label for="fr-project">Project</Label>
-          <Input
-            id="fr-project"
-            v-model="projectName"
-            placeholder="Support agent"
-            data-testid="project-name"
-            :disabled="pending || made.projectId !== null"
-          />
-        </div>
-        <div v-if="!demo" class="flex flex-col gap-2">
-          <span id="fr-env" class="text-sm font-medium">First environment</span>
-          <RadioGroupRoot
-            v-model="envSlug"
-            class="grid grid-cols-3 gap-1 rounded-md border border-border p-1"
-            aria-labelledby="fr-env"
             :disabled="pending"
-            data-testid="first-env"
-            @keydown.capture="onEnvKeydown"
-            @keyup="arrowing = false"
+          />
+          <Button
+            type="submit"
+            class="w-full"
+            data-testid="org-create"
+            :disabled="!canSubmit"
           >
-            <RadioGroupItem
-              v-for="e in DEFAULT_ENVIRONMENTS"
-              :key="e.slug"
-              :value="e.slug"
-              :data-testid="`first-env-${e.slug}`"
-              class="truncate rounded px-1 py-1.5 text-[13px] text-muted-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground sm:px-2 sm:text-sm"
-              @focus="onEnvFocus(e.slug)"
-            >
-              {{ e.name }}
-            </RadioGroupItem>
-          </RadioGroupRoot>
-        </div>
+            Create organization
+          </Button>
+        </form>
+        <p class="mt-6 text-center text-xs">
+          <RouterLink
+            to="/projects"
+            class="text-muted-foreground hover:underline"
+            >Cancel</RouterLink
+          >
+        </p>
       </div>
-      <Button
-        type="submit"
-        size="lg"
-        data-testid="first-run-create"
-        :disabled="!canSubmit"
-        >{{
-          !demo
-            ? "Create and get a key"
-            : demoChat
-              ? "Create and open the demo"
-              : "Create and explore"
-        }}<ArrowRight
-      /></Button>
-    </form>
 
-    <template v-else>
-      <div class="flex flex-col gap-1.5 text-sm">
-        <span class="text-muted-foreground">Endpoint</span>
-        <CopyId :value="endpoint" label="endpoint" testid="fr-endpoint" />
-      </div>
-      <KeySetup :secret="created.secret" :slug="created.slug" />
-      <Button as-child size="lg"
-        ><RouterLink
-          :to="environmentPath(created.projectId, created.environmentId)"
-          data-testid="first-run-health"
-          >Open Health<ArrowRight /></RouterLink
-      ></Button>
-    </template>
-  </section>
+      <section
+        v-else-if="!leaving && settled"
+        :class="[
+          'my-6 flex w-full flex-col gap-6 rounded-xl border border-border bg-card p-6 sm:my-10 sm:p-8',
+          step === 0 ? 'max-w-md' : 'max-w-xl',
+        ]"
+        data-testid="first-run"
+      >
+        <div class="flex items-center justify-between">
+          <CtxflowLogo :size="32" />
+          <ol
+            class="flex items-center gap-1.5 text-xs text-muted-foreground"
+            aria-label="Set-up steps"
+            data-testid="first-run-steps"
+          >
+            <li
+              v-for="(label, i) in steps"
+              :key="label"
+              :aria-current="step === i ? 'step' : undefined"
+              class="inline-flex items-center gap-1.5"
+            >
+              <span
+                v-if="i > 0"
+                class="h-px w-3 bg-border"
+                aria-hidden="true"
+              />
+              <span
+                :class="[
+                  'inline-flex size-5 items-center justify-center rounded-full border text-[11px]',
+                  step > i
+                    ? 'border-success bg-success/15 text-success'
+                    : step === i
+                      ? 'border-primary text-primary'
+                      : 'border-border',
+                ]"
+                ><Check v-if="step > i" class="size-3" /><template v-else>{{
+                  i + 1
+                }}</template></span
+              >
+              <span class="sr-only sm:not-sr-only">{{ label }}</span>
+            </li>
+          </ol>
+        </div>
+
+        <h1
+          ref="heading"
+          tabindex="-1"
+          class="text-2xl font-semibold tracking-[-0.02em] outline-none"
+          data-testid="first-run-title"
+        >
+          {{ created === null ? "Set up" : "Your key" }}
+        </h1>
+
+        <div
+          v-if="created === null && invitations.length"
+          class="flex flex-col gap-3 rounded-lg border border-primary/40 px-4 py-3 text-sm"
+          data-testid="onboarding-invitations"
+        >
+          <h2 class="font-medium">You have been invited</h2>
+          <ul class="flex flex-col gap-3">
+            <li
+              v-for="i in invitations"
+              :key="i.id"
+              class="flex flex-col gap-2"
+              :data-testid="`onboarding-invitation-${i.id}`"
+            >
+              <span
+                >You were invited to
+                <span class="font-medium">{{ i.organizationName }}</span> as
+                <span class="font-mono">{{ i.role }}</span>.</span
+              >
+              <div class="flex gap-2">
+                <Button
+                  size="sm"
+                  :aria-label="`Accept the invitation to ${i.organizationName}`"
+                  :data-testid="`onboarding-invitation-accept-${i.id}`"
+                  :disabled="answering !== null"
+                  @click="answerInvitation(i.id, true)"
+                  >Accept</Button
+                >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  :aria-label="`Decline the invitation to ${i.organizationName}`"
+                  :data-testid="`onboarding-invitation-decline-${i.id}`"
+                  :disabled="answering !== null"
+                  @click="answerInvitation(i.id, false)"
+                  >Decline</Button
+                >
+              </div>
+            </li>
+          </ul>
+          <p class="text-muted-foreground">
+            Or set up a separate organization below.
+          </p>
+        </div>
+
+        <div
+          v-if="created === null && pendingOrganizations.length"
+          class="flex flex-col gap-2 rounded-lg border border-border px-4 py-3 text-sm"
+          data-testid="onboarding-pending"
+        >
+          <h2 class="font-medium">Pending deletion</h2>
+          <ul class="flex flex-col gap-1">
+            <li v-for="o in pendingOrganizations" :key="o.id">
+              <RouterLink
+                :to="`/pending-organization/${encodeURIComponent(o.id)}`"
+                class="text-primary underline-offset-4 hover:underline"
+                :data-testid="`onboarding-pending-${o.id}`"
+                >{{ o.name }}: cancel its deletion</RouterLink
+              >
+            </li>
+          </ul>
+        </div>
+
+        <form
+          v-if="created === null"
+          class="flex flex-col gap-6"
+          @submit.prevent="submitSetUp"
+        >
+          <div class="flex flex-col gap-4">
+            <div class="flex flex-col gap-2">
+              <Label for="fr-org">Organization</Label>
+              <Input
+                id="fr-org"
+                v-model="orgName"
+                placeholder="Acme Inc."
+                autocomplete="organization"
+                data-testid="org-name"
+                :disabled="pending || made.organization"
+              />
+            </div>
+            <div v-if="demoOffered" class="flex flex-col gap-2">
+              <span id="fr-start" class="text-sm font-medium">Start with</span>
+              <RadioGroupRoot
+                v-model="start"
+                class="grid gap-2 sm:grid-cols-2"
+                aria-labelledby="fr-start"
+                :disabled="pending || made.projectId !== null"
+                data-testid="first-run-start"
+                @keydown.capture="onEnvKeydown"
+                @keyup="arrowing = false"
+              >
+                <RadioGroupItem
+                  value="demo"
+                  data-testid="first-run-demo"
+                  class="flex flex-col gap-1 rounded-md border border-border p-3 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:border-primary"
+                  @focus="onStartFocus('demo')"
+                >
+                  <span class="text-sm font-medium">A demo project</span>
+                  <span class="text-xs text-muted-foreground">{{
+                    demoChat
+                      ? "A ready RAG agent you can chat with. Watch ctxflow record it live."
+                      : "Sample traces of a RAG agent: pipelines, conversations, retrieved chunks."
+                  }}</span>
+                </RadioGroupItem>
+                <RadioGroupItem
+                  value="own"
+                  data-testid="first-run-own"
+                  class="flex flex-col gap-1 rounded-md border border-border p-3 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:border-primary"
+                  @focus="onStartFocus('own')"
+                >
+                  <span class="text-sm font-medium">Your own agent</span>
+                  <span class="text-xs text-muted-foreground"
+                    >Create a project and get a key to send your traces.</span
+                  >
+                </RadioGroupItem>
+              </RadioGroupRoot>
+            </div>
+            <p
+              v-if="demo"
+              class="flex items-start gap-2 text-sm text-muted-foreground"
+              aria-live="polite"
+              data-testid="first-run-demo-hint"
+            >
+              <span
+                :class="[
+                  'mt-1.5 size-2 shrink-0 rounded-full',
+                  demoChat ? 'bg-success' : 'bg-warning',
+                ]"
+                aria-hidden="true"
+              />
+              {{
+                demoChat
+                  ? "We create a demo project with sample data and open Chat demo."
+                  : "We create a demo project with sample data. Live chat is off on this instance."
+              }}
+            </p>
+            <div v-if="!demo" class="flex flex-col gap-2">
+              <Label for="fr-project">Project</Label>
+              <Input
+                id="fr-project"
+                v-model="projectName"
+                placeholder="Support agent"
+                data-testid="project-name"
+                :disabled="pending || made.projectId !== null"
+              />
+            </div>
+            <div v-if="!demo" class="flex flex-col gap-2">
+              <span id="fr-env" class="text-sm font-medium"
+                >First environment</span
+              >
+              <RadioGroupRoot
+                v-model="envSlug"
+                class="grid grid-cols-3 gap-1 rounded-md border border-border p-1"
+                aria-labelledby="fr-env"
+                :disabled="pending"
+                data-testid="first-env"
+                @keydown.capture="onEnvKeydown"
+                @keyup="arrowing = false"
+              >
+                <RadioGroupItem
+                  v-for="e in DEFAULT_ENVIRONMENTS"
+                  :key="e.slug"
+                  :value="e.slug"
+                  :data-testid="`first-env-${e.slug}`"
+                  class="truncate rounded px-1 py-1.5 text-[13px] text-muted-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground sm:px-2 sm:text-sm"
+                  @focus="onEnvFocus(e.slug)"
+                >
+                  {{ e.name }}
+                </RadioGroupItem>
+              </RadioGroupRoot>
+            </div>
+          </div>
+          <Button
+            type="submit"
+            size="lg"
+            data-testid="first-run-create"
+            :disabled="!canSubmit"
+            >{{
+              !demo
+                ? "Create and get a key"
+                : demoChat
+                  ? "Create and open the demo"
+                  : "Create and explore"
+            }}<ArrowRight
+          /></Button>
+        </form>
+
+        <template v-else>
+          <div class="flex flex-col gap-1.5 text-sm">
+            <span class="text-muted-foreground">Endpoint</span>
+            <CopyId :value="endpoint" label="endpoint" testid="fr-endpoint" />
+          </div>
+          <KeySetup :secret="created.secret" :slug="created.slug" />
+          <Button as-child size="lg"
+            ><RouterLink
+              :to="environmentPath(created.projectId, created.environmentId)"
+              data-testid="first-run-health"
+              >Open Health<ArrowRight /></RouterLink
+          ></Button>
+        </template>
+      </section>
+    </div>
+  </div>
 </template>
