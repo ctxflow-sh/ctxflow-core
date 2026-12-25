@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * The data side of Health in three columns (freshness, ingest and artifacts, pipelines) and the folded
- * "Not measured" line.
+ * The groups of the data side of Health that a tab shows, one to a column. Overview has the folded
+ * "Not measured" line under them; on Pipelines & data no other block reads Health, so a failure is announced
+ * here.
  */
 import { computed } from "vue";
 import HealthGroupPlaceholder from "@/components/views/HealthGroupPlaceholder.vue";
@@ -12,39 +13,44 @@ import type { AnalyticsHealthBody as Health } from "@/generated/api/types.gen";
 import {
   dataGroups,
   PENDING_GROUPS,
-  type KpiGroup,
+  TAB_GROUPS,
   type KpiLinks,
 } from "@/lib/health-data";
 import { missingSignal } from "@/lib/missing-signal";
 import type { BlockRead } from "@/lib/overview";
 
-const props = defineProps<{ health: BlockRead<Health>; links: KpiLinks }>();
+const props = defineProps<{
+  health: BlockRead<Health>;
+  links: KpiLinks;
+  tab: keyof typeof TAB_GROUPS;
+  /** Signals that stopped, from the status of the environment. */
+  stoppedSignals: number;
+}>();
 
-/** The columns of the grid, each with its groups in order. */
-const COLUMNS: ReadonlyArray<{ groups: KpiGroup["id"][]; class: string }> = [
-  { groups: ["freshness"], class: "md:border-r lg:border-b-0" },
-  { groups: ["ingest", "artifacts"], class: "lg:border-r lg:border-b-0" },
-  { groups: ["pipelines"], class: "md:col-span-2 lg:col-span-1 lg:border-b-0" },
-];
+/** The borders and the width of the columns of a tab, in their order. */
+const COLUMN_CLASS: Record<keyof typeof TAB_GROUPS, readonly string[]> = {
+  overview: ["md:col-span-2 lg:col-span-3 lg:border-b-0"],
+  pipelines: ["md:border-r", "lg:border-r", "md:col-span-2 lg:col-span-1"],
+};
 
 const groups = computed(() => {
   const health = props.health.data;
   return health
-    ? dataGroups(health.data, props.links, missingSignal(health, "stale"))
+    ? dataGroups(
+        health.data,
+        props.links,
+        { ...health.dataReceived, stopped: props.stoppedSignals },
+        missingSignal(health, "stale"),
+      )
     : null;
 });
 
 const columns = computed(() =>
-  COLUMNS.map((column) => ({
-    class: column.class,
-    shown: column.groups.flatMap(
-      (id) => groups.value?.filter((g) => g.id === id) ?? [],
-    ),
-    pending: groups.value
-      ? []
-      : column.groups.flatMap((id) =>
-          PENDING_GROUPS.filter((g) => g.id === id),
-        ),
+  TAB_GROUPS[props.tab].map((id, i) => ({
+    id,
+    class: COLUMN_CLASS[props.tab][i],
+    shown: groups.value?.filter((g) => g.id === id) ?? [],
+    pending: groups.value ? [] : PENDING_GROUPS.filter((g) => g.id === id),
   })),
 );
 </script>
@@ -54,7 +60,7 @@ const columns = computed(() =>
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
       <div
         v-for="(column, i) in columns"
-        :key="i"
+        :key="column.id"
         class="flex flex-col border-b border-border"
         :class="column.class"
       >
@@ -72,6 +78,7 @@ const columns = computed(() =>
           :lines-title="g.linesTitle"
           :sub-below="g.subBelow"
           :failed="health.failed"
+          :announce="tab === 'pipelines' && i === 0"
           class="not-first:border-t not-first:border-border"
           @retry="health.retry()"
         />
@@ -79,13 +86,15 @@ const columns = computed(() =>
     </div>
 
     <p
-      v-if="!health.data && !health.failed"
+      v-if="tab === 'overview' && !health.data && !health.failed"
       class="border-t border-border px-4 py-2 text-[13px]"
     >
       <Pulse class="w-56" />
     </p>
     <details
-      v-else-if="health.data && health.data.notMeasured.length > 0"
+      v-else-if="
+        tab === 'overview' && health.data && health.data.notMeasured.length > 0
+      "
       class="group border-t border-border px-4 py-2 text-[13px]"
       data-testid="not-measured"
     >

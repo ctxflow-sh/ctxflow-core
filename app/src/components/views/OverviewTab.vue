@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * Overview, the landing view of an environment: the load tiles and the Health tiles, latency next to "Needs
- * attention", the daily charts, the secondary figures of Health and its data side. Each block fills with its
- * own read. A range with no turns keeps only the data side.
+ * attention", the daily charts, the secondary figures of Health and its context freshness. Each block fills
+ * with its own read. A range with no turns keeps only the freshness.
  */
 import AttentionPlaceholder from "@/components/views/AttentionPlaceholder.vue";
 import AttentionRows from "@/components/views/AttentionRows.vue";
@@ -179,8 +179,12 @@ const healthDays = computed(() =>
       :health="health"
       :range="links.range"
       :path-of="links.pathOf"
+    />
+    <HealthData
+      tab="overview"
+      :health="health"
+      :links="links"
       :stopped-signals="stoppedSignals"
     />
-    <HealthData :health="health" :links="links" />
   </div>
 </template>

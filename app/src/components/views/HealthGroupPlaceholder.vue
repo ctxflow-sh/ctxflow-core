@@ -13,12 +13,19 @@ defineProps<{
   subBelow?: boolean;
   /** The read failed: the title stays, the body says so. */
   failed?: boolean;
+  /** This group announces the failure of the read. */
+  announce?: boolean;
 }>();
 defineEmits<{ retry: [] }>();
 </script>
 
 <template>
-  <FailedPanel v-if="failed" :title="title" @retry="$emit('retry')" />
+  <FailedPanel
+    v-if="failed"
+    :title="title"
+    :announce="announce"
+    @retry="$emit('retry')"
+  />
   <Panel v-else>
     <template #header><PanelHeader :title="title" /></template>
     <ul>

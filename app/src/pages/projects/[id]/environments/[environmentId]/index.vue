@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * The landing view of an environment, with two tabs: Overview (Health and the load of the range) and Latency
- * (`?tab=latency`). The page owns the reads, the range and what the tabs share; each block fills with its own
+ * The landing view of an environment, with three tabs: Overview (Health and the load of the range), Latency
+ * (`?tab=latency`) and Pipelines & data (`?tab=pipelines`). The page owns the reads, the range and what the tabs share; each block fills with its own
  * read and a range change applies to all together. At most one alert: a rejected key, else a silent agent
  * outside Development. Before the first data the gate shows the empty or waiting state instead.
  */
@@ -20,6 +20,7 @@ import BusyRegion from "@/components/views/BusyRegion.vue";
 import LatencyTab from "@/components/views/LatencyTab.vue";
 import LinkTabs from "@/components/views/LinkTabs.vue";
 import OverviewTab from "@/components/views/OverviewTab.vue";
+import PipelinesTab from "@/components/views/PipelinesTab.vue";
 import { sideTone } from "#shared/environment-status";
 import { formatDateTime } from "@/lib/format";
 import {
@@ -44,7 +45,9 @@ import ViewHeader from "@/components/views/ViewHeader.vue";
 import {
   getAppCallMetricsOptions,
   getEnvironmentHealthOptions,
+  getIngestMetricsOptions,
   getModelCallMetricsOptions,
+  getPipelineMetricsOptions,
   getToolCallMetricsOptions,
   getTurnMetricsOptions,
   listLedgerEventsOptions,
@@ -54,13 +57,15 @@ const env = useEnvironmentView();
 useTitle(() => `Overview · ${env.environmentName.value} · ctxflow`);
 
 const route = useRoute();
-const tab = computed(() =>
-  route.query.tab === "latency" ? "latency" : "overview",
-);
+const tab = computed(() => {
+  const asked = route.query.tab;
+  return asked === "latency" || asked === "pipelines" ? asked : "overview";
+});
 const tabs = computed(() =>
   [
     { id: "overview", label: "Overview", tab: undefined },
     { id: "latency", label: "Latency", tab: "latency" },
+    { id: "pipelines", label: "Pipelines & data", tab: "pipelines" },
   ].map((t) => ({
     id: t.id,
     label: t.label,
@@ -87,11 +92,22 @@ const healthRead = useWindowRead(reads, {
   // The Latency tab shows nothing of Health but the notice of an empty range: its charts do not wait.
   secondary: () => tab.value === "latency",
 });
+// Each read below is asked only while its tab shows it, so it does not hold back another tab.
 const turnsRead = useWindowRead(reads, {
   query: () => getTurnMetricsOptions(window()),
+  enabled: () => tab.value !== "pipelines",
 });
 const callsRead = useWindowRead(reads, {
   query: () => getModelCallMetricsOptions(window()),
+  enabled: () => tab.value !== "pipelines",
+});
+const ingestRead = useWindowRead(reads, {
+  query: () => getIngestMetricsOptions(window()),
+  enabled: () => tab.value === "pipelines",
+});
+const pipelinesRead = useWindowRead(reads, {
+  query: () => getPipelineMetricsOptions(window()),
+  enabled: () => tab.value === "pipelines",
 });
 // Asked for only while a chart or a table shows them.
 const toolsRead = useWindowRead(reads, {
@@ -163,6 +179,8 @@ const tools = blockRead(toolsRead);
 const appCalls = blockRead(appCallsRead);
 const callsByAgent = blockRead(agentCallsRead);
 const callsByService = blockRead(serviceCallsRead);
+const ingest = blockRead(ingestRead);
+const pipelines = blockRead(pipelinesRead);
 
 /** `+6.2% vs previous 30 d`; null until it is known that the previous period compares. */
 const turnsChange = computed(() => {
@@ -344,6 +362,15 @@ const alert = computed(() => {
             :requested-days="axisDays"
             :empty="emptyRange !== null"
             :latency-to="tabs[1]?.to ?? {}"
+          />
+          <PipelinesTab
+            v-else-if="tab === 'pipelines'"
+            :health="health"
+            :ingest="ingest"
+            :pipelines="pipelines"
+            :links="links"
+            :stopped-signals="status?.stopped.length ?? 0"
+            :requested-days="axisDays"
           />
           <LatencyTab
             v-else

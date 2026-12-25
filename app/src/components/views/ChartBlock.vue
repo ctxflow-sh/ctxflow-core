@@ -31,10 +31,18 @@ const props = withDefaults(
     docsPath?: string | null;
     /** What to know about the values, under the chart: two lines, taken from the height of the plot. */
     note?: string | null;
+    noteTestid?: string;
     /** A failure here is announced by another block of the same read. */
     quiet?: boolean;
   }>(),
-  { subHeight: 0, what: "the chart", reason: null, docsPath: null, note: null },
+  {
+    subHeight: 0,
+    what: "the chart",
+    reason: null,
+    docsPath: null,
+    note: null,
+    noteTestid: "started-outside",
+  },
 );
 defineEmits<{ retry: [] }>();
 
@@ -91,9 +99,7 @@ const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
           data-testid="doc-link"
           >guide</a
         >
-        <p v-if="note" class="text-xs" data-testid="started-outside">
-          {{ note }}.
-        </p>
+        <p v-if="note" class="text-xs" :data-testid="noteTestid">{{ note }}.</p>
       </div>
       <template v-else>
         <div
@@ -108,7 +114,7 @@ const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
           v-if="note"
           class="overflow-hidden px-3.5 text-xs text-muted-foreground"
           :style="{ height: `${NOTE_HEIGHT}px` }"
-          data-testid="started-outside"
+          :data-testid="noteTestid"
         >
           {{ note }}.
         </p>

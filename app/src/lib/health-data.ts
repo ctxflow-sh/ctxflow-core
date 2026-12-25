@@ -36,6 +36,8 @@ interface Kpi {
   why: KpiWhy | null;
   /** Always-on explanation of the figure: the (i) next to its label when the tile has no `why`. */
   hint?: string;
+  /** The test ids of the row, its label and its value, when they are not the `kpi-*` ones. */
+  testids?: { row: string; label: string; value: string };
 }
 
 /** One line of a group's list (the last run of a pipeline, the last rejection of a key). */
@@ -84,6 +86,7 @@ const GROUPS = {
       spans: "Spans received",
       "last-agent": "Last agent data",
       "last-ingestion": "Last ingestion data",
+      "data-received": "Data received",
     },
   },
   pipelines: {
@@ -112,6 +115,19 @@ const GROUPS = {
     labels: { "stale-turns": "Turns with stale context" },
   },
 } as const;
+
+/** The groups each tab of the page shows, in display order: a group is on one tab only. */
+export const TAB_GROUPS = {
+  overview: ["freshness"],
+  pipelines: ["ingest", "artifacts", "pipelines"],
+} as const satisfies Record<string, ReadonlyArray<KpiGroup["id"]>>;
+
+/** The signal families the environment sends, out of the ones collected, and how many stopped. */
+interface ReceivedSignals {
+  active: number;
+  collected: number;
+  stopped: number;
+}
 
 /** The groups as they show before any figure. */
 export const PENDING_GROUPS: ReadonlyArray<{
@@ -191,10 +207,29 @@ const RUN_TONE: Record<PipelineLastRun["status"], StateTone> = {
   ok: "ok",
 };
 
-/** The four groups of the data side, in display order. */
+/** The row of the data side that leads to what the environment sends. Its view is not tied to a range. */
+function receivedTile(received: ReceivedSignals, links: KpiLinks): Kpi {
+  return {
+    id: "data-received",
+    label: GROUPS.ingest.labels["data-received"],
+    value: `${received.active}/${received.collected}`,
+    to: links.pathOf("data-received"),
+    spark: null,
+    tone: received.stopped > 0 ? "attention" : "neutral",
+    why: null,
+    testids: {
+      row: "secondary-data-received",
+      label: "secondary-label",
+      value: "secondary-value",
+    },
+  };
+}
+
+/** The four groups of the data side. */
 export function dataGroups(
   data: HealthData,
   links: KpiLinks,
+  received: ReceivedSignals,
   /** A shorter "why" of the freshness figure than the one of the figure itself. */
   freshnessWhy: KpiWhy | null = null,
 ): KpiGroup[] {
@@ -248,6 +283,7 @@ export function dataGroups(
           "The ingestion has not sent any data yet",
           to("data-received"),
         ),
+        receivedTile(received, links),
       ],
       linesTitle: GROUPS.ingest.linesTitle,
       lines: rejections,

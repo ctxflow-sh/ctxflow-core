@@ -21,8 +21,6 @@ const props = defineProps<{
   /** The range of the page, kept on every drill-down link. */
   range: { from: string; to: string };
   pathOf: (segment: string) => string;
-  /** Signals that stopped, from the status of the environment. */
-  stoppedSignals: number;
 }>();
 
 // A preset is remembered by itself; a custom range travels in the link.
@@ -75,26 +73,18 @@ function indexLagWhy(f: AnalyticsFigureBodyIndexLagBody): SecondaryStat["why"] {
 
 /** Label and drill-down of each figure, known before the values. */
 const FIGURES = {
-  turns: { label: "Turns", segment: "conversations", ranged: true },
+  turns: { label: "Turns", segment: "conversations" },
   "failed-retrievals": {
     label: HEALTH_FIGURE_LABEL["failed-retrievals"],
     segment: "conversations",
-    ranged: true,
   },
   "context-delivered": {
     label: HEALTH_FIGURE_LABEL["context-delivered"],
     segment: "usage",
-    ranged: true,
   },
   "index-lag": {
     label: HEALTH_FIGURE_LABEL["index-lag"],
     segment: "index-health",
-    ranged: true,
-  },
-  "data-received": {
-    label: "Data received",
-    segment: "data-received",
-    ranged: false,
   },
 } as const;
 
@@ -104,20 +94,18 @@ const IDS: readonly FigureId[] = [
   "failed-retrievals",
   "context-delivered",
   "index-lag",
-  "data-received",
 ];
 
 /** A figure before its value: what it is and where it leads. */
 function figure(id: FigureId): SecondaryStat {
-  const { label, segment, ranged } = FIGURES[id];
+  const { label, segment } = FIGURES[id];
   return {
     id,
     label,
     value: undefined,
-    to:
-      ranged && custom()
-        ? { path: props.pathOf(segment), query: { ...props.range } }
-        : props.pathOf(segment),
+    to: custom()
+      ? { path: props.pathOf(segment), query: { ...props.range } }
+      : props.pathOf(segment),
     spark: null,
     tone: "neutral",
     why: null,
@@ -162,17 +150,12 @@ const secondary = computed((): SecondaryStat[] => {
           : `median ${formatSeconds(lag.medianSeconds)}`,
       why: indexLagWhy(h.indexLag),
     },
-    {
-      ...figure("data-received"),
-      value: `${h.dataReceived.active}/${h.dataReceived.collected}`,
-      tone: props.stoppedSignals > 0 ? "attention" : "neutral",
-    },
   ];
 });
 </script>
 
 <template>
-  <KpiStrip :cols="5" data-testid="health-secondary">
+  <KpiStrip :cols="4" data-testid="health-secondary">
     <div
       v-for="s in secondary"
       :key="s.id"
@@ -208,7 +191,6 @@ const secondary = computed((): SecondaryStat[] => {
             v-else
             :class="[
               'font-mono text-[15px] font-medium tabular-nums',
-              s.tone === 'attention' && 'text-warning',
               s.tone === 'failed' && 'text-destructive',
             ]"
             data-testid="secondary-value"

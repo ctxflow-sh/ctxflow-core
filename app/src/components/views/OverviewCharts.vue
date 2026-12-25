@@ -14,12 +14,12 @@ import type {
 import {
   axisMax,
   byDay,
+  chartAxis,
+  daySpan,
   dayLabels,
-  daysOf,
   formatCompact,
   formatCount,
   formatTokens,
-  lengthInDays,
   tokenSeries,
   tokenSum,
   turnSeries,
@@ -69,27 +69,13 @@ function stateOf(read: { failed: boolean; data: unknown }) {
   return read.data ? "ready" : "pending";
 }
 
-function span(labels: string[]): string {
-  return `${labels[0] ?? ""} to ${labels.at(-1) ?? ""}`;
-}
-
-/** The days of a chart: of the window of its answer, else the ones given for it. */
-function axisOf(data: TurnMetrics | CallMetrics | null | undefined) {
-  const days = data ? daysOf(data.window) : props.requestedDays;
-  return {
-    days,
-    labels: dayLabels(days),
-    length: data ? lengthInDays(data.window) : 0,
-  };
-}
-
 const mostFrom = (label: string | undefined): string =>
   label === undefined ? "" : `, most from ${label}`;
 
 const turnView = computed(() => {
   const data = props.turns.data;
   const by = turnsBy.value;
-  const { days, labels, length } = axisOf(data);
+  const { days, labels, length } = chartAxis(data, props.requestedDays);
   const values = byDay(days, data?.days ?? [], (d) => d.turns, 0);
   const total = data?.total.turns ?? 0;
   const top = Math.max(0, ...values);
@@ -105,7 +91,7 @@ const turnView = computed(() => {
       by === "total"
         ? [{ key: "turns", label: "Turns", color: "var(--series-1)", values }]
         : groups,
-    name: `Turns per day${grouped}, ${span(labels)}: ${formatCount(total)} in total, at most ${formatCount(top)} on ${labels[values.indexOf(top)] ?? ""}${mostFrom(groups[0]?.label)}`,
+    name: `Turns per day${grouped}, ${daySpan(labels)}: ${formatCount(total)} in total, at most ${formatCount(top)} on ${labels[values.indexOf(top)] ?? ""}${mostFrom(groups[0]?.label)}`,
   };
 });
 
@@ -122,7 +108,7 @@ const tokenRead = computed(
 const tokenView = computed(() => {
   const data = tokenRead.value.data;
   const by = tokensBy.value;
-  const { days, labels, length } = axisOf(data);
+  const { days, labels, length } = chartAxis(data, props.requestedDays);
   const series = data ? tokenSeries(data, by, days) : [];
   // The total and its coverage are the same whatever the groups.
   const figure = props.calls.data?.total.tokens;
@@ -143,7 +129,7 @@ const tokenView = computed(() => {
     gap: data
       ? unmeasuredGap(days, props.turns.data?.days ?? null, data.days)
       : undefined,
-    name: `Tokens per day by ${by}, ${span(labels)}: ${total === null ? "—" : formatCount(total)} in total${mostFrom(series[0]?.label)}`,
+    name: `Tokens per day by ${by}, ${daySpan(labels)}: ${total === null ? "—" : formatCount(total)} in total${mostFrom(series[0]?.label)}`,
   };
 });
 
@@ -185,7 +171,7 @@ const staleView = computed(() => {
     values,
     ratio,
     max: axisMax(values),
-    name: `Turns with stale context per day, ${span(labels)}: ${ratio} of turns with a known source state`,
+    name: `Turns with stale context per day, ${daySpan(labels)}: ${ratio} of turns with a known source state`,
   };
 });
 const staleWhy = computed(() =>

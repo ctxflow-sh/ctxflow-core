@@ -56,7 +56,8 @@ const modelRows = computed(() => {
     models?.map((m) => ({
       key: `${m.provider ?? ""}/${m.model ?? ""}`,
       name: modelName(m, models),
-      calls: m.calls,
+      count: m.calls,
+      units: m.calls,
       latency: m.latency,
     })) ?? null
   );
@@ -66,7 +67,8 @@ const toolRows = computed(
     props.tools.data?.tools.map((t) => ({
       key: t.tool,
       name: t.tool,
-      calls: t.calls,
+      count: t.calls,
+      units: t.calls,
       latency: t.latency,
     })) ?? null,
 );
@@ -117,7 +119,9 @@ const toolCalls = computed(() => props.tools.data?.total.calls);
       <!-- Side by side when each table has room for its columns. -->
       <div class="grid grid-cols-1 @min-[68rem]:grid-cols-2">
         <LatencyTable
+          title="By model"
           subject="Model"
+          plural="models"
           testid="latency-models"
           :rows="modelRows"
           :failed="calls.failed"
@@ -128,7 +132,9 @@ const toolCalls = computed(() => props.tools.data?.total.calls);
           @retry="calls.retry()"
         />
         <LatencyTable
+          title="By tool"
           subject="Tool"
+          plural="tools"
           testid="latency-tools"
           :rows="toolRows"
           :failed="tools.failed"

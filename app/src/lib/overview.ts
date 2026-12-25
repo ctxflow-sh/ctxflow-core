@@ -60,6 +60,24 @@ export function lengthInDays(window: AppliedWindow): number {
   );
 }
 
+/** The axis of a daily chart: the days of the window of its answer, else the ones asked for. */
+export function chartAxis(
+  data: { window: AppliedWindow } | null | undefined,
+  requestedDays: string[],
+) {
+  const days = data ? daysOf(data.window) : requestedDays;
+  return {
+    days,
+    labels: dayLabels(days),
+    length: data ? lengthInDays(data.window) : 0,
+  };
+}
+
+/** `1 Nov to 30 Nov`, the first and the last label of an axis. */
+export function daySpan(labels: string[]): string {
+  return `${labels[0] ?? ""} to ${labels.at(-1) ?? ""}`;
+}
+
 /** The window of the same length that ends where `window` starts. */
 export function previousWindow(window: AppliedWindow): AppliedWindow {
   const from = Date.parse(window.from);

@@ -29,12 +29,14 @@ defineProps<{ group: KpiGroup }>();
           :to="k.to"
           class="flex items-center gap-x-2.5 px-3.5 py-1.5 text-[13px] transition-colors hover:bg-accent/30"
           :class="k.subBelow && 'flex-wrap'"
-          :data-testid="`kpi-${k.id}`"
+          :data-testid="k.testids?.row ?? `kpi-${k.id}`"
           :data-status="k.why ? 'unavailable' : 'available'"
         >
-          <span class="flex-1 whitespace-nowrap text-muted-foreground">{{
-            k.label
-          }}</span>
+          <span
+            class="flex-1 whitespace-nowrap text-muted-foreground"
+            :data-testid="k.testids?.label"
+            >{{ k.label }}</span
+          >
           <!-- Next to a sub-line the value stays whole; alone (a date) it may take two lines. -->
           <span
             :class="[
@@ -42,7 +44,7 @@ defineProps<{ group: KpiGroup }>();
               k.sub && 'shrink-0 whitespace-nowrap',
               k.tone !== 'neutral' && TONE_TEXT[k.tone],
             ]"
-            data-testid="kpi-value"
+            :data-testid="k.testids?.value ?? 'kpi-value'"
             >{{ k.value }}</span
           >
           <span
