@@ -117,13 +117,14 @@ already hidden from every read.
   | `text:sweep`          | `retention`     | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
   | `ledger:sweep`        | `retention`     | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
   | `auth:sweep`          | `oauth`         | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
+  | `version:check`       | `versioncheck`  | 1 hour    | Asks the ctxflow hub about the running version, at most once a day. Not registered when the check is off.                                         |
   | `span:rebuild`        | `projection`    | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
   | `notifications.purge` | `notifications` | 24 hours  | Deletes expired and surplus notifications. A periodic kind of `runs` (below), not a job of this runner.                                           |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 
 - **Activity starts the jobs.** The table `job_run` (`name`, `started_at`) has one row per job, seeded far in the past,
-  so the first activity runs each of them (four rows, the claimed jobs; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
+  so the first activity runs each of them (five rows: the four sweeps and `version:check`, whose row stays unused when the check is off or the build has no version; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
   read and update it. The trigger rule: `Trigger.Kick` is called when (1) a request carries a session cookie that opens
   (any `/api` route, `/api/v1/auth/session` included, but not a request without a valid cookie), (2) a key, personal
   token or OAuth bearer resolves on a contract route, and (3) an OTLP ingest request's key resolves. Static files, the

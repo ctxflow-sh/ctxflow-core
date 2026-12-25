@@ -5,15 +5,18 @@ import AppSidebar from "@/components/app/AppSidebar.vue";
 import BlockingBanner from "@/components/app/BlockingBanner.vue";
 import ContextBar from "@/components/app/ContextBar.vue";
 import SuccessBar from "@/components/app/SuccessBar.vue";
+import VersionBanner from "@/components/app/VersionBanner.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import {
   useListsFollowSummary,
   useNotificationSummary,
   useRebuildRefresh,
 } from "@/composables/useNotifications";
+import { useCanManageLicense } from "@/composables/useLicenseStatus";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
 import { useVerifyWatcher } from "@/composables/useVerifyWatcher";
+import { useVersionNotice } from "@/composables/useVersionNotice";
 import { useShell } from "@/composables/useShell";
 import { environmentKeysPath } from "@/lib/nav";
 
@@ -43,6 +46,10 @@ const { summary, refresh: refreshSummary } = useNotificationSummary();
 useEventListener("focus", refreshSummary);
 useListsFollowSummary(summary);
 useRebuildRefresh();
+// A newer, unsupported or vulnerable version of the server: told to instance admins only.
+const version = useVersionNotice(useCanManageLicense());
+/** A high or critical vulnerability goes above the blocking notification; any other notice goes after it. */
+const versionIsUrgent = computed(() => version.value?.tone === "destructive");
 /** The Keys section of the settings of the environment on screen (or the last one), else the projects. */
 const keysTo = computed(() =>
   shell.projectId.value === null || shell.environmentId.value === null
@@ -81,11 +88,13 @@ const barEnvironmentId = computed(() =>
         :keys-to="keysTo"
         @refresh-environments="shell.refreshEnvironments()"
       />
+      <VersionBanner v-if="version && versionIsUrgent" :notice="version" />
       <BlockingBanner
         v-if="summary?.banner"
         :item="summary.banner"
         :more="summary.more"
       />
+      <VersionBanner v-if="version && !versionIsUrgent" :notice="version" />
       <!--
         Below lg the page scrolls with the window. From lg the main area is height-locked (h-svh)
         and the page root (EdgePage) fills this region and scrolls inside it.

@@ -7,6 +7,7 @@ One binary and a PostgreSQL are a complete install: the binary holds the server,
 - **PostgreSQL 16+** (17 recommended), reachable from the server, on a direct connection (not a transaction-mode pooler). An admin user that is a superuser, or (non-superuser, as on many managed providers) has `CREATEROLE`, `CREATEDB` and `BYPASSRLS`: see [README.md](https://github.com/ctxflow-sh/ctxflow-core/blob/main/deploy/README.md), "External (managed) Postgres". The admin is needed once, for `bootstrap-roles`.
 - **SMTP** for sign-in links and invitations, or password sign-in only: [README.md](https://github.com/ctxflow-sh/ctxflow-core/blob/main/deploy/README.md), "Requirements".
 - A reverse proxy with TLS in front of the server (below).
+- Outbound HTTPS to `hub.ctxflow.sh`: once a day the server checks whether its version is outdated or has a security advisory. You can turn it off with `CTXFLOW_VERSION_CHECK=off`: see [Version check](https://github.com/ctxflow-sh/ctxflow-core/blob/main/docs/configuration.md#version-check).
 
 ## Install
 
@@ -49,6 +50,8 @@ CTXFLOW_DATABASE_URL=postgres://ctxflow_app:<app password>@<host>:5432/ctxflow?s
 CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow?sslmode=require
 CTXFLOW_SMTP_URL=smtps://user:pass@smtp.example.com:465
 CTXFLOW_MAIL_FROM=ctxflow@example.com
+# The administrators of the instance, comma-separated. The first account must use an email from this list.
+CTXFLOW_INSTANCE_ADMINS=admin@example.com
 # Behind the proxy below: the header it sets with the client address.
 CTXFLOW_TRUSTED_IP_HEADER=x-real-ip
 ```

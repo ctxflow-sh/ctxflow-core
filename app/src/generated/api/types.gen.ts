@@ -4067,6 +4067,29 @@ export type ValidationIssue = {
     path: Array<string | number>;
 };
 
+export type VersioncheckAdvisoryBody = {
+    fixedIn: string;
+    severity: 'low' | 'medium' | 'high' | 'critical';
+    url: string;
+};
+
+export type VersioncheckReleaseBody = {
+    notesUrl: string;
+    publishedAt: string;
+    version: string;
+};
+
+export type VersioncheckStatusBody = {
+    advisories: Array<VersioncheckAdvisoryBody>;
+    checkedAt: string | null;
+    currentVersion: string;
+    enabled: boolean;
+    latest: VersioncheckReleaseBody | null;
+    outdated: boolean | null;
+    supported: boolean | null;
+    upgradeUrl: string;
+};
+
 export type LlmconnectionsConnectionPatchBodyWritable = {
     apiKey?: string;
     baseUrl?: string;
@@ -9547,6 +9570,28 @@ export type CreatePasswordResetLinkResponses = {
 };
 
 export type CreatePasswordResetLinkResponse = CreatePasswordResetLinkResponses[keyof CreatePasswordResetLinkResponses];
+
+export type GetVersionCheckData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/version-check';
+};
+
+export type GetVersionCheckErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetVersionCheckError = GetVersionCheckErrors[keyof GetVersionCheckErrors];
+
+export type GetVersionCheckResponses = {
+    200: VersioncheckStatusBody;
+};
+
+export type GetVersionCheckResponse = GetVersionCheckResponses[keyof GetVersionCheckResponses];
 
 export type GetCurrentCredentialData = {
     body?: never;

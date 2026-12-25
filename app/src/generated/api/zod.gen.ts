@@ -4713,6 +4713,34 @@ export const zValidationError = z.object({
     status: z.literal(400)
 });
 
+export const zVersioncheckAdvisoryBody = z.object({
+    fixedIn: z.string(),
+    severity: z.enum([
+        'low',
+        'medium',
+        'high',
+        'critical'
+    ]),
+    url: z.string()
+});
+
+export const zVersioncheckReleaseBody = z.object({
+    notesUrl: z.string(),
+    publishedAt: z.iso.datetime(),
+    version: z.string()
+});
+
+export const zVersioncheckStatusBody = z.object({
+    advisories: z.array(zVersioncheckAdvisoryBody),
+    checkedAt: z.iso.datetime().nullable(),
+    currentVersion: z.string(),
+    enabled: z.boolean(),
+    latest: zVersioncheckReleaseBody.nullable(),
+    outdated: z.boolean().nullable(),
+    supported: z.boolean().nullable(),
+    upgradeUrl: z.string()
+});
+
 export const zLlmconnectionsConnectionPatchBodyWritable = z.object({
     apiKey: z.string().max(2048).optional(),
     baseUrl: z.string().max(2048).optional(),
@@ -6350,5 +6378,7 @@ export const zCreatePasswordResetLinkPath = z.object({
 });
 
 export const zCreatePasswordResetLinkResponse = zAuthResetLinkBody;
+
+export const zGetVersionCheckResponse = zVersioncheckStatusBody;
 
 export const zGetCurrentCredentialResponse = zCredentialsCurrent;

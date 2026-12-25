@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The one banner of the layout: the blocking notification with the highest priority, and how many others block.
+ * The banner of the notifications: the blocking notification with the highest priority, and how many others block.
  * Presentational: the layout feeds it the summary.
  */
 import { RouterLink } from "vue-router";
