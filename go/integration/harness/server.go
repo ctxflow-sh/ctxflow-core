@@ -13,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -458,13 +460,18 @@ func RunClient(t testing.TB, env map[string]string, args ...string) CLIResult {
 	return RunClientWithInput(t, env, "", args...)
 }
 
-// noSessionBus is a D-Bus address that nothing listens on: a client process never reaches the keyring of the person who
-// runs the tests, which is found through the bus even with no variable set.
+// noSessionBus is a D-Bus address that nothing listens on. On Linux it keeps a client process away from the keyring of
+// the person who runs the tests, which is found through the bus even with no variable set. It has no effect on the
+// keyring of macOS or Windows.
 const noSessionBus = "unix:path=/nonexistent"
 
 // RunClientWithInput is RunClient with stdin as the standard input of the process. env may name another session bus.
 func RunClientWithInput(t testing.TB, env map[string]string, stdin string, args ...string) CLIResult {
 	t.Helper()
+	// Only the D-Bus keyring can be kept out of reach, so elsewhere a login that may write to the keyring is not run.
+	if runtime.GOOS != "linux" && slices.Contains(args, "login") && !slices.Contains(args, "--insecure-storage") {
+		t.Fatalf("this test stores a credential and can only run on Linux: on %s it could write to your real keyring", runtime.GOOS)
+	}
 	all := map[string]string{"DBUS_SESSION_BUS_ADDRESS": noSessionBus}
 	maps.Copy(all, env)
 	// Never nil: a nil environment would make the process inherit the one of the test runner.
