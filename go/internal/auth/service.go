@@ -59,9 +59,13 @@ type Principal struct {
 	Role     Role
 	// ProjectID is set for a key limited to one project.
 	ProjectID string
+	// CredentialID is the id of the key, or the client id of an OAuth token; empty for a session.
+	CredentialID string
+	// ExpiresAt is the expiry of an OAuth access token; zero for any other credential.
+	ExpiresAt time.Time
 }
 
-// RateLimitError is the refusal of a key that used its rate limit; it wraps the RATE_LIMITED error.
+// RateLimitError is the refusal of a key or an access token that used its rate limit; it wraps the RATE_LIMITED error.
 type RateLimitError struct {
 	// RetryAfter is the seconds until the current window ends.
 	RetryAfter int
@@ -72,7 +76,7 @@ func (e *RateLimitError) Error() string { return e.Unwrap().Error() }
 
 // Unwrap returns the domain error the client sees.
 func (e *RateLimitError) Unwrap() error {
-	return apierr.New(apierr.RateLimited, "Too many requests for this key")
+	return apierr.New(apierr.RateLimited, "Too many requests for this credential")
 }
 
 // OpenSession returns the session of a cookie token, it is
@@ -291,7 +295,7 @@ func (s *Service) serviceKey(ctx context.Context, tx db.Unscoped, row FindKeyByH
 	if err != nil {
 		return Principal{}, err
 	}
-	return Principal{Actor: ActorService, ActorID: row.ID, TenantID: row.ReferenceID, Role: meta.Role, ProjectID: meta.ProjectID}, nil
+	return Principal{Actor: ActorService, ActorID: row.ID, TenantID: row.ReferenceID, Role: meta.Role, ProjectID: meta.ProjectID, CredentialID: row.ID}, nil
 }
 
 // personalToken: the organization of the token exists and is not deleted, and the user still is a
@@ -318,7 +322,7 @@ func (s *Service) personalToken(ctx context.Context, tx db.Unscoped, row FindKey
 	if !ok {
 		return Principal{}, apierr.NewForbidden("")
 	}
-	return Principal{Actor: ActorUser, ActorID: row.ReferenceID, TenantID: meta.OrganizationID, Role: role}, nil
+	return Principal{Actor: ActorUser, ActorID: row.ReferenceID, TenantID: meta.OrganizationID, Role: role, CredentialID: row.ID}, nil
 }
 
 // checkProject refuses a key limited to a project that no longer exists in its organization.

@@ -1,16 +1,40 @@
 package license
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 )
 
 const defaultCacheSeconds = 60
 
-// ConfigFromEnv reads the license configuration of the environment through getenv: the key, the license server, the
+// publicHubURL is the public ctxflow hub, used when CTXFLOW_HUB_URL is empty.
+var publicHubURL = url.URL{Scheme: "https", Host: "hub.ctxflow.sh"}
+
+// ignoredHubVariable is a former name of CTXFLOW_HUB_URL; it has no effect.
+const ignoredHubVariable = "CTXFLOW_LICENSE_SERVER_URL"
+
+// hub is the ctxflow hub this instance talks to, without a final slash: the configured one, else the public one.
+func (c Config) hub() url.URL {
+	u := publicHubURL
+	if c.HubURL != nil {
+		u = *c.HubURL
+	}
+	u.Path, u.RawPath = strings.TrimRight(u.Path, "/"), strings.TrimRight(u.RawPath, "/")
+	return u
+}
+
+// withoutUserinfo is u without its user name and password, for the browser and the log.
+func withoutUserinfo(u url.URL) string {
+	u.User = nil
+	return u.String()
+}
+
+// ConfigFromEnv reads the license configuration of the environment through getenv: the key, the hub, the
 // cert, the cache windows, the keyring and the configured limits. The caller adds what comes from the rest of the
 // process configuration (the app secret, the public URL, the version, the instance admins).
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
@@ -22,9 +46,18 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	hubURL, err := config.ParseHubURL(getenv("CTXFLOW_HUB_URL"))
+	if err != nil {
+		return Config{}, err
+	}
+	var warning string
+	if strings.TrimSpace(getenv(ignoredHubVariable)) != "" {
+		warning = ignoredHubVariable + " is ignored: use CTXFLOW_HUB_URL"
+	}
 	return Config{
 		Key:                  strings.TrimSpace(getenv("CTXFLOW_LICENSE_KEY")),
-		ServerURL:            strings.TrimSpace(getenv("CTXFLOW_LICENSE_SERVER_URL")),
+		HubURL:               hubURL,
+		Warning:              warning,
 		Cert:                 strings.TrimSpace(getenv("CTXFLOW_LICENSE_CERT")),
 		CacheTTL:             envSeconds(getenv("CTXFLOW_LICENSE_CACHE_SECONDS"), defaultCacheSeconds),
 		EntitlementsCacheTTL: envSeconds(getenv("CTXFLOW_ENTITLEMENTS_CACHE_SECONDS"), defaultCacheSeconds),

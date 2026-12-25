@@ -4,16 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
 
 // The tables of the license are in their own Postgres schema; product tables never join them. The instance tables
-// are not tenant tables: they run in db.WithoutTenant, each call in its own short transaction (a call to the license
-// server must never sit in one), except storeInstanceCert, which is one transaction. The org cert is a tenant table.
+// are not tenant tables: they run in db.WithoutTenant, each call in its own short transaction (a call to the hub
+// must never sit in one), except storeInstanceCert, which is one transaction. The org cert is a tenant table.
 
-func instanceOf(row LicensingInstance) InstanceRecord {
-	return InstanceRecord{ID: row.ID, MaxSeenNow: row.MaxSeenNow, LastAttemptAt: row.LastAttemptAt, ClockSkewSeconds: row.ClockSkewSeconds}
+func instanceOf(row LicensingInstance, databaseNow time.Time) InstanceRecord {
+	return InstanceRecord{
+		ID: row.ID, MaxSeenNow: row.MaxSeenNow, LastAttemptAt: row.LastAttemptAt, ClockSkewSeconds: row.ClockSkewSeconds,
+		DatabaseNow: databaseNow,
+	}
 }
 
 // touchInstance returns the instance row, created by the first caller (on conflict do nothing) so every replica reads
@@ -27,7 +31,7 @@ func touchInstance(ctx context.Context, tx db.Unscoped, newID string, now int64)
 	if err != nil {
 		return InstanceRecord{}, fmt.Errorf("raise clock reading: %w", err)
 	}
-	return instanceOf(row), nil
+	return instanceOf(row.LicensingInstance, row.DatabaseNow.Time), nil
 }
 
 // findInstance reads the instance row without writing; false before the first start created it.
@@ -39,7 +43,7 @@ func findInstance(ctx context.Context, tx db.Unscoped) (InstanceRecord, bool, er
 	if err != nil {
 		return InstanceRecord{}, false, fmt.Errorf("read instance: %w", err)
 	}
-	return instanceOf(row), true, nil
+	return instanceOf(row.LicensingInstance, row.DatabaseNow.Time), true, nil
 }
 
 // findInstanceLicense reads the stored cert of the instance; false when there is none.
@@ -62,7 +66,7 @@ func recordAttempt(ctx context.Context, tx db.Unscoped) error {
 	return nil
 }
 
-// takeLease takes the lease on the license server calls for 2 minutes; false when another node holds it. The
+// takeLease takes the lease on the hub calls for 2 minutes; false when another node holds it. The
 // lease is a row with a deadline, not an advisory lock. The instance row must exist.
 func takeLease(ctx context.Context, tx db.Unscoped, owner string) (bool, error) {
 	_, err := New(db.Q(tx)).AcquireLease(ctx, owner)
@@ -83,7 +87,7 @@ func dropLease(ctx context.Context, tx db.Unscoped, owner string) error {
 	return nil
 }
 
-// grantWrite is what a cert from the license server adds to the write: the lease it is guarded by and the clock skew.
+// grantWrite is what a cert from the hub adds to the write: the lease it is guarded by and the clock skew.
 type grantWrite struct {
 	leaseOwner  string
 	skewSeconds *int32
@@ -97,6 +101,8 @@ type certWrite struct {
 	// storedToken is the (sealed) renewal token of a grant.
 	storedToken string
 	grant       *grantWrite
+	// replaces, when set, reports that the write would replace the stored license; it is then refused.
+	replaces func(CertRecord) bool
 }
 
 // storeResult is the outcome of storeInstanceCert.
@@ -107,6 +113,9 @@ const (
 	storedOlder
 	storedLeaseLost
 )
+
+// errReplaceRefused rolls the instance cert write back: it would replace a license without a confirmation.
+var errReplaceRefused = errors.New("license: replacement not confirmed")
 
 // storeInstanceCert stores a verified cert as the license of the instance, in the transaction tx. The high-water iat
 // of the license is raised first: older than it is refused, whatever was stored since. With a grant the renewal token
@@ -129,6 +138,9 @@ func storeInstanceCert(ctx context.Context, tx db.Unscoped, in certWrite) (store
 	if raised == 0 {
 		return storedOlder, nil
 	}
+	if err := refuseReplacement(ctx, tx, in); err != nil {
+		return 0, err
+	}
 	if in.grant == nil {
 		err = q.StorePastedCert(ctx, StorePastedCertParams{CertRaw: in.raw, LicenseID: in.licenseID, Iat: in.iat})
 	} else {
@@ -139,6 +151,21 @@ func storeInstanceCert(ctx context.Context, tx db.Unscoped, in certWrite) (store
 		return 0, fmt.Errorf("store cert: %w", err)
 	}
 	return stored, nil
+}
+
+// refuseReplacement returns errReplaceRefused when in may not replace the license the instance holds now.
+func refuseReplacement(ctx context.Context, tx db.Unscoped, in certWrite) error {
+	if in.replaces == nil {
+		return nil
+	}
+	held, found, err := findInstanceLicense(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if found && in.replaces(held) {
+		return errReplaceRefused
+	}
+	return nil
 }
 
 // orgExists is true when the organization exists.

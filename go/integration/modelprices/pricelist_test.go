@@ -83,6 +83,7 @@ func server(t *testing.T, dir string, bundled harness.ServerOption, hubURL strin
 	t.Helper()
 	opts := append([]harness.ServerOption{
 		harness.WithEnv("TMPDIR", dir), bundled, harness.WithEnv("CTXFLOW_HUB_URL", hubURL),
+		harness.WithEnv("CTXFLOW_PRICE_LIST_REFRESH_DAYS", ""), // the default period
 	}, more...)
 	return harness.StartServer(t, opts...)
 }

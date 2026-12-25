@@ -49,7 +49,7 @@ func (o *oauthSuite) metadata(t *testing.T) {
 			})
 		}
 	})
-	t.Run("with CTXFLOW_OAUTH=off: the documents are 404, a JWT-shaped bearer is 401 with no resource_metadata, DCR is closed", o.oauthOff)
+	t.Run("with CTXFLOW_OAUTH=off: the documents are 404, a 401 of MCP or of the REST API has no resource_metadata, DCR is closed", o.oauthOff)
 	t.Run("with CTXFLOW_OAUTH_DCR=off: the registration endpoint is closed and not advertised", o.dcrOff)
 }
 
@@ -68,11 +68,8 @@ func (o *oauthSuite) authServerDocument(t *testing.T) {
 			t.Errorf("grant_types_supported %v lacks %s", doc.GrantTypesSupported, grant)
 		}
 	}
-	for _, scope := range []string{"mcp", "offline_access"} {
-		if !slices.Contains(doc.ScopesSupported, scope) {
-			t.Errorf("scopes_supported %v lacks %s", doc.ScopesSupported, scope)
-		}
-	}
+	// Exact: a client may ask for everything listed here, so the scope of the REST API is not in it.
+	harness.Equal(t, "scopes_supported", doc.ScopesSupported, []string{"mcp", "offline_access"})
 }
 
 func (o *oauthSuite) documentMethods(t *testing.T, path string) {
@@ -85,7 +82,7 @@ func (o *oauthSuite) documentMethods(t *testing.T, path string) {
 }
 
 func (o *oauthSuite) oauthOff(t *testing.T) {
-	for _, path := range []string{authServerDocument, resourceDocument, resourceDocument + harness.MCPPath} {
+	for _, path := range []string{authServerDocument, resourceDocument, resourceDocument + harness.MCPPath, resourceDocument + "/api/v1"} {
 		harness.Equal(t, path, harness.Raw(t, o.off, http.MethodGet, path, nil, nil).Status, http.StatusNotFound)
 	}
 	headers := map[string]string{
@@ -97,8 +94,27 @@ func (o *oauthSuite) oauthOff(t *testing.T) {
 	if challenge := r.Header.Get("WWW-Authenticate"); strings.Contains(challenge, "resource_metadata") {
 		t.Errorf("WWW-Authenticate points to OAuth: %s", challenge)
 	}
+	o.assertOffChallenges(t)
 	closed := register(t, o.off, map[string]any{"redirect_uris": []string{redirectURI}})
 	harness.Equal(t, "registration", closed.Status, http.StatusNotFound)
+}
+
+// assertOffChallenges requires the 401 of the REST API with OAuth off: a bare Bearer challenge to no credential, to a
+// dead key and to a JWT, as no access token exists.
+func (o *oauthSuite) assertOffChallenges(t *testing.T) {
+	t.Helper()
+	export := harness.ProjectsPath + "/" + o.w.A.Tenant.ProjectID + "/export"
+	for _, path := range []string{harness.ProjectsPath, export, "/api/v1/account/oauth-consents"} {
+		for _, authorization := range []string{"", "Bearer ctxs_unknown", "Bearer aaa.bbb.ccc"} {
+			headers := map[string]string{}
+			if authorization != "" {
+				headers["Authorization"] = authorization
+			}
+			r := harness.Raw(t, o.off, http.MethodGet, path, headers, nil)
+			harness.AssertCode(t, r, http.StatusUnauthorized, "UNAUTHORIZED")
+			harness.AssertBearerChallenge(t, r, map[string]string{})
+		}
+	}
 }
 
 func (o *oauthSuite) dcrOff(t *testing.T) {

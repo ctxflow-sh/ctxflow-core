@@ -35,6 +35,8 @@ type licenseSuite struct {
 	// base is the one instant the dates of every cert count from, so that two certs of the same offsets hold the
 	// same dates.
 	base time.Time
+	// held is set once a cert is pasted. Each cert is of another license, so from then on a paste replaces one.
+	held bool
 }
 
 // resetLicense leaves the instance with no license, as the other tests of the package expect it.
@@ -86,8 +88,13 @@ func (f *licenseSuite) paste(t *testing.T, expIn, subEndIn time.Duration, state 
 		"features": []string{}, "limits": map[string]any{}, "iat": f.iat, "exp": f.base.Add(expIn).Unix(),
 		"sub_end": f.base.Add(subEndIn).Unix(),
 	})
-	harness.API(t, f.s, f.admin.cred, http.MethodPost, "/api/v1/license/cert", map[string]any{"cert": cert}).
+	body := map[string]any{"cert": cert}
+	if f.held {
+		body["replace"] = true
+	}
+	harness.API(t, f.s, f.admin.cred, http.MethodPost, "/api/v1/license/cert", body).
 		RequireStatus(t, http.StatusOK)
+	f.held = true
 	got := harness.OK[struct {
 		State string `json:"state"`
 	}](t, harness.Get(t, f.s, f.admin.cred, "/api/v1/license"))
@@ -108,7 +115,7 @@ func (f *licenseSuite) quiet(t *testing.T) {
 }
 
 func (f *licenseSuite) subEnd(t *testing.T) {
-	f.paste(t, 10*day, 10*day, "active")
+	f.paste(t, 5*day, 5*day, "active")
 	n := f.condition(t, f.admin, "inbox")
 	assertCondition(t, n, kindSubEnd, "warning", "instance", false)
 	harness.Equal(t, "summary", f.summary(t, f.admin), summary{Unread: 1})
@@ -120,10 +127,10 @@ func (f *licenseSuite) subEnd(t *testing.T) {
 	harness.Equal(t, "inbox of the other administrator", f.condition(t, f.second, "inbox"), n)
 
 	// A renewal that keeps the date is the same notification.
-	f.paste(t, 10*day, 10*day, "active")
+	f.paste(t, 5*day, 5*day, "active")
 	harness.Equal(t, "still archived", f.condition(t, f.admin, "archived"), with(n, false, true))
 
-	f.paste(t, 20*day, 20*day, "active")
+	f.paste(t, 6*day, 6*day, "active")
 	next := f.condition(t, f.admin, "inbox")
 	assertCondition(t, next, kindSubEnd, "warning", "instance", false)
 	if next.Ref == n.Ref {

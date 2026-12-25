@@ -33,9 +33,8 @@ type entitlementsBody struct {
 	Plan     string
 	Features []featureBody
 	// Limits are the named limits that have a value; one that is absent has no limit.
-	Limits        map[string]float64
-	License       *licenseBody
-	LicenseSource bool
+	Limits  map[string]float64
+	License *licenseBody
 }
 
 type featureBody struct{ Name, Label string }
@@ -71,7 +70,7 @@ type entSuite struct {
 	plain, limited *harness.Server
 	// plainCookie and limitedCookie are sessions of one tenant, on each of the two.
 	plainCookie, limitedCookie harness.Credential
-	// licensed has a license server stub and the test keyring (the license cases).
+	// licensed has a license stub and the test keyring (the license cases).
 	licensed *harness.Server
 	stub     *harness.LicenseStub
 	key      harness.CertKey
@@ -114,7 +113,7 @@ func (es *entSuite) setUp(t *testing.T) {
 	es.stub = harness.StartLicenseStub(t)
 	es.licensed = harness.StartServer(t, harness.WithEnvMap(map[string]string{
 		"CTXFLOW_LICENSE_CACHE_SECONDS":      "0",
-		"CTXFLOW_LICENSE_SERVER_URL":         es.stub.BaseURL,
+		"CTXFLOW_HUB_URL":                    es.stub.BaseURL,
 		"CTXFLOW_ENTITLEMENTS_CACHE_SECONDS": "0",
 		"CTXFLOW_INSTANCE_ADMINS":            instanceAdminEmail,
 		// The free plan takes its limits from the named-limit env vars; the cert replaces them.

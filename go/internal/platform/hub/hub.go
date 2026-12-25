@@ -1,6 +1,6 @@
 // Package hub calls the ctxflow hub through the client generated from openapi.json (package hubapi, `make hub-gen`).
-// A request carries no credential and nothing about this instance, follows no redirect, has a time limit and reads at
-// most 5 MB. No error of the package quotes the base URL.
+// A request carries nothing about this instance and no credential but that of the base URL, follows no redirect, has a
+// time limit and reads at most 5 MB. No error of the package quotes the base URL.
 package hub
 
 import (
@@ -105,11 +105,11 @@ type Client struct {
 	api *hubapi.Client
 }
 
-// New returns a client of the hub at baseURL, an absolute http or https URL without user information.
+// New returns a client of the hub at baseURL, an absolute http or https URL. The user and password it may carry are sent as basic auth.
 func New(baseURL string) (*Client, error) {
 	u, err := url.Parse(baseURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-		return nil, errors.New("hub: the base URL must be an absolute http or https URL without user information")
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, errors.New("hub: the base URL must be an absolute http or https URL")
 	}
 	t := &transport{next: http.DefaultTransport, timeout: callTimeout}
 	api, err := hubapi.NewClient(baseURL, hubapi.WithHTTPClient(t))
@@ -120,7 +120,7 @@ func New(baseURL string) (*Client, error) {
 }
 
 // transport sends the requests of the generated client. It works on a RoundTripper and not on an http.Client, so that
-// no redirect is followed, no credential is added and no error quotes the URL.
+// no redirect is followed, no credential but that of the base URL is sent and no error quotes the URL.
 type transport struct {
 	next    http.RoundTripper
 	timeout time.Duration
@@ -130,6 +130,10 @@ type transport struct {
 func (t *transport) Do(req *http.Request) (*http.Response, error) {
 	ctx, cancel := context.WithTimeout(req.Context(), t.timeout)
 	defer cancel()
+	if user := req.URL.User; user != nil {
+		password, _ := user.Password()
+		req.SetBasicAuth(user.Username(), password)
+	}
 	res, err := t.next.RoundTrip(req.WithContext(ctx))
 	if err != nil {
 		return nil, &Error{cause: err}

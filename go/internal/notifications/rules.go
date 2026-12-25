@@ -4,7 +4,9 @@ package notifications
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -223,7 +225,9 @@ type licenseFacts struct {
 	// State is the state of the license: "active", "grace", "expired" or "unlicensed".
 	State         string
 	SubEndWarning bool
-	Exp, SubEnd   *int64
+	// Pasted is true for a pasted certificate, which never renews online.
+	Pasted      bool
+	Exp, SubEnd *int64
 	// Grace is how long after Exp paid features stay on; Warning how long before SubEnd the warning starts.
 	Grace, Warning int64
 }
@@ -237,10 +241,13 @@ func licenseNotification(f licenseFacts) (Notification, bool) {
 	switch {
 	case f.State == "active" && f.SubEndWarning && f.SubEnd != nil:
 		kind, date, since = KindLicenseSubEnd, *f.SubEnd, *f.SubEnd-f.Warning
-		title, body = "Your subscription ends soon", "It ends on "+day(date)+". Renew to keep paid features."
+		title, body = "Your paid period ends on "+day(date), "An active subscription renews by itself. If you cancelled it, paid features stop after the grace period."
+		if f.Pasted && f.Exp != nil {
+			title, body = "Your certificate ends on "+day(*f.Exp), "Paid features stop after the grace period. Paste the new certificate from the email, or get it on the license page of the ctxflow hub."
+		}
 	case f.State == "grace" && f.Exp != nil:
 		kind, date, since = KindLicenseGrace, *f.Exp, *f.Exp
-		title, body = "License not renewed", "Paid features stop on "+day(date+f.Grace)+". Check the connection or renew now."
+		title, body = "License not renewed", "Paid features stop on "+day(date+f.Grace)+". Check the connection, or paste a new certificate on the License page."
 	case f.State == "expired" && f.Exp != nil:
 		kind, date, since = KindLicenseExpired, *f.Exp, *f.Exp+f.Grace
 		title, body = "License expired", "Paid features are off since "+day(since)+". Your data and ingest are not affected."
@@ -253,8 +260,9 @@ func licenseNotification(f licenseFacts) (Notification, bool) {
 }
 
 // rebuildNotification is the notification of the chains that wait to be rebuilt, one at a time. Its key is the
-// projection version they are rebuilt to, so a later rebuild is a new notification.
-func rebuildNotification(version string, pending int, capped bool, now time.Time) (Notification, bool) {
+// projection version they are rebuilt to, so a later rebuild is a new notification. In manual upgrade mode nothing
+// rebuilds by itself, and the text says which command does.
+func rebuildNotification(version string, pending int, capped, manual bool, now time.Time) (Notification, bool) {
 	if pending <= 0 {
 		return Notification{}, false
 	}
@@ -268,13 +276,24 @@ func rebuildNotification(version string, pending int, capped bool, now time.Time
 	n := condition(KindRebuildPending, KindRebuildPending+":"+version, Scope{}, now)
 	n.Title = "Data rebuild pending"
 	n.Body = "The data of " + count + " " + noun + " must be rebuilt after an upgrade. " +
-		"Views can show incomplete or older-format data until the rebuild finishes."
+		"Views can show incomplete or older-format data until the rebuild finishes. " + rebuildAdvice(manual)
 	return n, true
 }
 
-// emailNotification tells a user that their email is not verified.
+// rebuildAdvice says who finishes a pending rebuild.
+func rebuildAdvice(manual bool) string {
+	if manual {
+		return "Run ctxflow span rebuild to finish it."
+	}
+	return "It runs in the background."
+}
+
+// emailNotification tells a user that their email is not verified. Its key holds the address (hashed: the key goes into
+// the ref, which shows in URLs), so another address is a new notification.
 func emailNotification(userID, email string, now time.Time) Notification {
-	n := condition(KindEmailUnverified, KindEmailUnverified+":"+userID, Scope{UserID: userID}, now)
+	address := sha256.Sum256([]byte(email))
+	key := KindEmailUnverified + ":" + userID + ":" + hex.EncodeToString(address[:])
+	n := condition(KindEmailUnverified, key, Scope{UserID: userID}, now)
 	n.Title, n.Body = "Verify your email", "Confirm your email: we sent a link to "+email+"."
 	return n
 }
@@ -322,17 +341,18 @@ func quotaText(kind string, u quotaUsage) (title, body string) {
 	reset := u.ResetsAt.UTC().Format(dayLayout)
 	refusal := ""
 	if u.HardCap != nil {
-		refusal = fmt.Sprintf(" At %s spans, ingest answers 429 until %s.", count(*u.HardCap), reset)
+		refusal = fmt.Sprintf(" At %s spans new data is refused until %s.", count(*u.HardCap), reset)
 	}
 	switch kind {
 	case KindQuotaCap:
-		return "Span limit reached", fmt.Sprintf("Ingest answers 429 until %s: the cap of %s spans is reached. Nothing new is stored.",
-			reset, count(*u.HardCap))
+		return "Span limit reached", fmt.Sprintf("%s of %s spans used. New data is refused until %s.",
+			count(u.Spans), count(*u.HardCap), reset)
 	case KindQuotaOverage:
 		return "Over the included volume", fmt.Sprintf("%s spans over the %s included this month are billed as overage. Ingest keeps running.",
 			count(u.Spans-*u.Quota), count(*u.Quota))
 	case KindQuotaOver:
-		return "Over the span quota", "Data is still stored." + refusal
+		return "Over the span quota", fmt.Sprintf("%s of %s spans used this month. Data is still stored.",
+			count(u.Spans), count(*u.Quota)) + refusal
 	}
 	return "Close to the span quota", fmt.Sprintf("%s of %s spans used this month. The quota resets on %s.",
 		count(u.Spans), count(*u.Quota), reset) + refusal

@@ -28,6 +28,8 @@ interface Kpi {
   label: string;
   value: string;
   sub?: string;
+  /** The sub-line is too long to share the row: it has a line of its own, kept when there is none. */
+  subBelow?: boolean;
   to: RouteLocationRaw;
   spark: number[] | null;
   tone: StateTone;
@@ -62,7 +64,7 @@ export interface KpiGroup {
 }
 
 /** Links of the views behind the figures. */
-interface KpiLinks {
+export interface KpiLinks {
   /** The range of the page, kept on every link. */
   range: { from: string; to: string };
   pathOf: (segment: string) => string;
@@ -72,6 +74,60 @@ interface KpiLinks {
 }
 
 const NO_VALUE = "—";
+
+/** The titles and labels of the groups of the data side, known before any figure. */
+const GROUPS = {
+  ingest: {
+    title: "OTLP ingest",
+    linesTitle: "Last rejection per key",
+    labels: {
+      spans: "Spans received",
+      "last-agent": "Last agent data",
+      "last-ingestion": "Last ingestion data",
+    },
+  },
+  pipelines: {
+    title: "Pipelines",
+    linesTitle: "Last run per pipeline",
+    labels: {
+      runs: "Runs",
+      "failed-runs": "Failed runs",
+      "not-through": "Inputs that did not get through",
+      duration: "Run duration",
+    },
+  },
+  artifacts: {
+    title: "Artifacts",
+    linesTitle: null,
+    labels: {
+      artifacts: "New artifacts",
+      versions: "New versions",
+      "documents-updated": "Documents updated",
+      chunks: "Index writes",
+    },
+  },
+  freshness: {
+    title: "Context freshness",
+    linesTitle: null,
+    labels: { "stale-turns": "Turns with stale context" },
+  },
+} as const;
+
+/** The groups as they show before any figure. */
+export const PENDING_GROUPS: ReadonlyArray<{
+  id: KpiGroup["id"];
+  title: string;
+  labels: readonly string[];
+  linesTitle: string | null;
+  /** Its rows have their sub-line on a line of its own. */
+  subBelow?: boolean;
+}> = (["ingest", "pipelines", "artifacts", "freshness"] as const).map((id) => ({
+  id,
+  title: GROUPS[id].title,
+  labels: Object.values(GROUPS[id].labels),
+  linesTitle: GROUPS[id].linesTitle,
+  subBelow: id === "freshness",
+}));
 
 /** `240 ms` under a second, else `6 min`, `2 h 14 min`. */
 function formatMillis(ms: number): string {
@@ -87,7 +143,7 @@ function whyOf(f: Figure<unknown>): KpiWhy | null {
 /** A tile of a figure: the value of `show` when there is one, else "—" and the why. */
 function tile<T>(
   f: Figure<T>,
-  base: Pick<Kpi, "id" | "label" | "to" | "hint">,
+  base: Pick<Kpi, "id" | "label" | "to" | "hint" | "subBelow">,
   show: (
     v: T,
   ) => Pick<Kpi, "value"> & Partial<Pick<Kpi, "sub" | "spark" | "tone">>,
@@ -136,7 +192,12 @@ const RUN_TONE: Record<PipelineLastRun["status"], StateTone> = {
 };
 
 /** The four groups of the data side, in display order. */
-export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
+export function dataGroups(
+  data: HealthData,
+  links: KpiLinks,
+  /** A shorter "why" of the freshness figure than the one of the figure itself. */
+  freshnessWhy: KpiWhy | null = null,
+): KpiGroup[] {
   const { range, pathOf } = links;
   const to = (segment: string, query: Record<string, string> = {}) => ({
     path: pathOf(segment),
@@ -158,11 +219,15 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
   return [
     {
       id: "ingest",
-      title: "OTLP ingest",
+      title: GROUPS.ingest.title,
       kpis: [
         tile(
           ingest.received,
-          { id: "spans", label: "Spans received", to: to("data-received") },
+          {
+            id: "spans",
+            label: GROUPS.ingest.labels.spans,
+            to: to("data-received"),
+          },
           (v) => ({
             value: String(v.spans),
             sub: plural(v.traces, "trace"),
@@ -171,20 +236,20 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
         ),
         sideTile(
           "last-agent",
-          "Last agent data",
+          GROUPS.ingest.labels["last-agent"],
           ingest.lastReceived.agent,
           "The agent has not sent a trace yet",
           to("data-received"),
         ),
         sideTile(
           "last-ingestion",
-          "Last ingestion data",
+          GROUPS.ingest.labels["last-ingestion"],
           ingest.lastReceived.ingestion,
           "The ingestion has not sent any data yet",
           to("data-received"),
         ),
       ],
-      linesTitle: "Last rejection per key",
+      linesTitle: GROUPS.ingest.linesTitle,
       lines: rejections,
       emptyLines:
         ingest.rejections.status === "unavailable"
@@ -201,11 +266,15 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
     },
     {
       id: "pipelines",
-      title: "Pipelines",
+      title: GROUPS.pipelines.title,
       kpis: [
         tile(
           pipelines.runs,
-          { id: "runs", label: "Runs", to: to("pipelines") },
+          {
+            id: "runs",
+            label: GROUPS.pipelines.labels.runs,
+            to: to("pipelines"),
+          },
           (v) => ({
             value: String(v.total),
             spark: v.byDay.map((d) => d.runs),
@@ -215,7 +284,7 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           pipelines.failedRuns,
           {
             id: "failed-runs",
-            label: "Failed runs",
+            label: GROUPS.pipelines.labels["failed-runs"],
             to: to("pipelines", { status: "failed" }),
           },
           (v) => ({
@@ -228,7 +297,7 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           pipelines.notThrough,
           {
             id: "not-through",
-            label: "Inputs that did not get through",
+            label: GROUPS.pipelines.labels["not-through"],
             hint: NOT_THROUGH_HINT,
             to: to("pipelines", { groupBy: "status", open: "notThrough" }),
           },
@@ -236,14 +305,18 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
         ),
         tile(
           pipelines.duration,
-          { id: "duration", label: "Run duration", to: to("pipelines") },
+          {
+            id: "duration",
+            label: GROUPS.pipelines.labels.duration,
+            to: to("pipelines"),
+          },
           (v) => ({
             value: formatMillis(v.p50Ms),
             sub: `p95 ${formatMillis(v.p95Ms)} · ${plural(v.runs, "run")}`,
           }),
         ),
       ],
-      linesTitle: "Last run per pipeline",
+      linesTitle: GROUPS.pipelines.linesTitle,
       lines: (lastRuns?.runs ?? []).map((r) => ({
         id: r.runRef,
         tone: RUN_TONE[r.status],
@@ -273,11 +346,15 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
     },
     {
       id: "artifacts",
-      title: "Artifacts",
+      title: GROUPS.artifacts.title,
       kpis: [
         tile(
           artifacts.created,
-          { id: "artifacts", label: "New artifacts", to: to("documents") },
+          {
+            id: "artifacts",
+            label: GROUPS.artifacts.labels.artifacts,
+            to: to("documents"),
+          },
           (v) => ({
             value: String(v.byKind.reduce((n, k) => n + k.artifacts, 0)),
             spark: v.byDay.map((d) => d.artifacts),
@@ -285,7 +362,11 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
         ),
         tile(
           artifacts.created,
-          { id: "versions", label: "New versions", to: to("documents") },
+          {
+            id: "versions",
+            label: GROUPS.artifacts.labels.versions,
+            to: to("documents"),
+          },
           (v) => ({
             value: String(v.byKind.reduce((n, k) => n + k.versions, 0)),
             spark: v.byDay.map((d) => d.versions),
@@ -295,7 +376,7 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           artifacts.documentsUpdated,
           {
             id: "documents-updated",
-            label: "Documents updated",
+            label: GROUPS.artifacts.labels["documents-updated"],
             to: to("documents"),
           },
           (v) => ({ value: String(v) }),
@@ -304,7 +385,7 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           artifacts.chunks,
           {
             id: "chunks",
-            label: "Index writes",
+            label: GROUPS.artifacts.labels.chunks,
             to: to("index-health"),
           },
           (v) => ({
@@ -329,22 +410,26 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
     },
     {
       id: "freshness",
-      title: "Context freshness",
+      title: GROUPS.freshness.title,
       kpis: [
-        tile(
-          freshness,
-          {
-            id: "stale-turns",
-            label: "Turns with stale context",
-            to: to("conversations", { issue: "stale" }),
-          },
-          (v) => ({
-            value: formatRatio(v.turns.ratio) ?? NO_VALUE,
-            sub: `${v.turns.numerator} of ${plural(v.turns.denominator, "turn")} with a known source state`,
-            spark: v.byDay.map((d) => d.stale),
-            tone: v.turns.numerator === 0 ? "ok" : "attention",
-          }),
-        ),
+        {
+          ...tile(
+            freshness,
+            {
+              id: "stale-turns",
+              label: GROUPS.freshness.labels["stale-turns"],
+              subBelow: true,
+              to: to("conversations", { issue: "stale" }),
+            },
+            (v) => ({
+              value: formatRatio(v.turns.ratio) ?? NO_VALUE,
+              sub: `${v.turns.numerator} of ${plural(v.turns.denominator, "turn")} with a known source state`,
+              spark: v.byDay.map((d) => d.stale),
+              tone: v.turns.numerator === 0 ? "ok" : "attention",
+            }),
+          ),
+          why: freshnessWhy ?? whyOf(freshness),
+        },
       ],
       linesTitle: null,
       lines: [],

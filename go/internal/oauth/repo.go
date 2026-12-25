@@ -59,9 +59,32 @@ func updateConsentTx(ctx context.Context, tx db.Unscoped, p UpdateConsentParams)
 	return db.Wrap(queries(tx).UpdateConsent(ctx, p), "update consent")
 }
 
-func liveConsentScopesTx(ctx context.Context, tx db.Unscoped, userID, clientID, organizationID string) ([]string, error) {
-	scopes, err := queries(tx).FindLiveConsentScopes(ctx, FindLiveConsentScopesParams{UserID: &userID, ClientID: clientID, ReferenceID: &organizationID})
-	return lookup.Or(scopes, err, "find live consent", errGone)
+// liveConsent is a consent that still stands, with what it covers.
+type liveConsent = FindLiveConsentRow
+
+func liveConsentTx(ctx context.Context, tx db.Unscoped, userID, clientID, organizationID string) (liveConsent, error) {
+	row, err := queries(tx).FindLiveConsent(ctx, FindLiveConsentParams{UserID: &userID, ClientID: clientID, ReferenceID: &organizationID})
+	return lookup.Or(row, err, "find live consent", errGone)
+}
+
+// lockLiveConsentTx is liveConsentTx holding the consent against a revocation until the transaction ends.
+//
+// The order of the locks is the one of whoever deletes grants, so neither can deadlock the other: first the rows a
+// refresh token refers to (deleting a user, a membership or a client locks its row before the consent), then the
+// consent, and only then refresh token rows.
+func lockLiveConsentTx(ctx context.Context, tx db.Unscoped, userID, clientID, organizationID string) (liveConsent, error) {
+	q := queries(tx)
+	if _, err := q.LockUserKey(ctx, userID); err != nil {
+		return lookup.Or(liveConsent{}, err, "lock user", errGone)
+	}
+	if _, err := q.LockOrganizationKey(ctx, organizationID); err != nil {
+		return lookup.Or(liveConsent{}, err, "lock organization", errGone)
+	}
+	if _, err := q.LockClientKey(ctx, clientID); err != nil {
+		return lookup.Or(liveConsent{}, err, "lock client", errGone)
+	}
+	row, err := q.LockLiveConsent(ctx, LockLiveConsentParams{UserID: &userID, ClientID: clientID, ReferenceID: &organizationID})
+	return lookup.Or(liveConsent(row), err, "lock live consent", errGone)
 }
 
 // consentListing is a consent with its client and organization, for the connected apps screen.
@@ -225,6 +248,10 @@ func sweepOnceTx(ctx context.Context, tx db.Unscoped, now, refreshCutoff, idleCu
 func insertAssertionTx(ctx context.Context, tx db.Unscoped, id string, expires time.Time) (bool, error) {
 	n, err := queries(tx).InsertAssertion(ctx, InsertAssertionParams{ID: id, ExpiresAt: expires})
 	return n == 1, db.Wrap(err, "insert assertion")
+}
+
+func upsertBuiltinClientTx(ctx context.Context, tx db.Unscoped, p UpsertBuiltinClientParams) error {
+	return db.Wrap(queries(tx).UpsertBuiltinClient(ctx, p), "store built-in client")
 }
 
 func insertCLIClientTx(ctx context.Context, tx db.Unscoped, p InsertCLIClientParams) error {

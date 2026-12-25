@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -40,6 +41,9 @@ type Config struct {
 	Logger *slog.Logger
 	// Version is the version written to the OpenAPI document.
 	Version string
+	// Challenge is the WWW-Authenticate value of the 401 of a request under Prefix that a guard refuses; a plain
+	// `Bearer` when unset. A raw route with its own Challenge keeps that one.
+	Challenge func(r *http.Request) string
 	// Fallback, when set, answers a request that matches no route and is not under /api or /v1 (the web app).
 	// Those prefixes keep the error envelope.
 	Fallback http.Handler
@@ -99,6 +103,9 @@ func New(cfg Config) *API {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
+	if cfg.Challenge == nil {
+		cfg.Challenge = func(*http.Request) string { return "Bearer" }
+	}
 	installGlobals()
 
 	a := &API{
@@ -155,6 +162,7 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 				ProjectID:    projectIDOf(req),
 			})
 			if err != nil {
+				a.challenge(w, req, err, a.cfg.Challenge)
 				writeEnvelope(w, a.failure(op.ID, err, declared))
 				return
 			}
@@ -243,6 +251,7 @@ func RegisterWire[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(w 
 			req, w := humachi.Unwrap(ctx)
 			p, err := g.Check(a.cfg.Auth, guard.Call{Request: req, ProjectID: projectIDOf(req)})
 			if err != nil {
+				a.challenge(w, req, err, a.cfg.Challenge)
 				writeEnvelope(w, a.failure(op.ID, err, declared))
 				return
 			}
@@ -298,15 +307,24 @@ func Raw[P any](a *API, method, path string, g guard.Guard[P], h func(w http.Res
 		keys := a.rawKeys[path]
 		p, err := g.Check(a.cfg.Auth, guard.Call{Request: r, Public: keys, ProjectScope: keys, ProjectID: projectIDOf(r)})
 		if err != nil {
-			if de, ok := asDomain(err); ok && de.Code == apierr.Unauthorized && a.challenges[path] != nil {
-				w.Header().Set("WWW-Authenticate", a.challenges[path](r))
+			header := a.challenges[path]
+			if header == nil && strings.HasPrefix(path, Prefix+"/") {
+				header = a.cfg.Challenge
 			}
+			a.challenge(w, r, err, header)
 			// A raw route declares nothing: the error of its guard keeps its code and status, never defined.
 			a.WriteError(w, err)
 			return
 		}
 		h(w, r, p)
 	}))
+}
+
+// challenge sets the WWW-Authenticate header of a guard refusal that is a 401; header is nil for a route that has none.
+func (a *API) challenge(w http.ResponseWriter, r *http.Request, err error, header func(*http.Request) string) {
+	if de, ok := asDomain(err); ok && de.Code == apierr.Unauthorized && header != nil {
+		w.Header().Set("WWW-Authenticate", header(r))
+	}
 }
 
 func (a *API) mustBeOpen() {

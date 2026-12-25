@@ -977,13 +977,11 @@ func (q *Queries) TraceRootSpans(ctx context.Context, arg TraceRootSpansParams) 
 const turnsByDay = `-- name: TurnsByDay :many
 with recursive act as materialized (
   select distinct on (s.trace_id, s.span_id)
-         s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
-         s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref,
-         s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
-         s.pair_id, s.status, s.tool_status
+         s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.ended_at, s.received_at, s.turn_kind,
+         s.tool_name, s.tool_kind
   from span s
-  where s.tenant_id = $3 and s.project_id = $4 and s.environment_id = $5
-    and s.received_at >= $6::timestamptz and s.received_at < $7::timestamptz
+  where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3
+    and s.received_at >= $4::timestamptz and s.received_at < $5::timestamptz
     and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
   order by s.trace_id, s.span_id, s.seq desc),
 sub_up(id, trace_id, next, state, depth) as (
@@ -996,127 +994,95 @@ sub_up(id, trace_id, next, state, depth) as (
   from sub_up u cross join lateral (
     select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
     from span p
-    where p.tenant_id = $3 and p.project_id = $4 and p.environment_id = $5
-      and p.received_at >= $8::timestamptz
+    where p.tenant_id = $1 and p.project_id = $2 and p.environment_id = $3
+      and p.received_at >= $6::timestamptz
       and p.trace_id = u.trace_id and p.span_id = u.next
     order by p.seq desc nulls last limit 1) p
   where u.state = 0 and u.next is not null and u.depth < 32),
 sub_roots as (select distinct id from sub_up where state = 1),
 agent_turn as (
-  select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
-         false as trace_turn, a.span_id as ref_span, a.agent_name
+  select a.trace_id, a.started_at, a.ended_at, a.received_at, false as trace_turn
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
   where a.turn_kind = 'agent' and p.span_id is null and not exists (select 1 from sub_roots r where r.id = a.id)),
-turns as materialized (
-  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name from agent_turn
+turns as (
+  select trace_id, started_at, ended_at, received_at, trace_turn from agent_turn
   union all
-  select a.trace_id, null::text, min(a.started_at), null::text, true,
-         (array_agg(a.span_id order by (a.parent_span_id is not null), a.started_at nulls last, a.span_id))[1],
-         null::text
+  select a.trace_id, min(a.started_at), null::timestamptz, min(a.received_at), true
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
-raw_calls as (
-  select distinct on (a.id) a.id, a.trace_id, a.span_id, a.parent_span_id, a.started_at, a.ended_at as ended_at,
-         coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
-         coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
-         coalesce(a.tool_status, a.status) as status, t.turn_span, t.agent,
-         (coalesce(a.tool_kind, 'tool') = 'tool' or (coalesce(a.tool_kind, 'tool') = 'retrieval' and a.tool_name is not null and a.tool_name <> 'retrieval')) as is_tool
-  from act a join turns t on t.trace_id = a.trace_id
-  where a.tool_name is not null or a.tool_kind is not null
-  order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
-pair_twin_raw as materialized (
-      select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
-      from raw_calls s
-      join raw_calls c on c.trace_id = s.trace_id and (c.side = 'client' and c.pair_id is null and c.span_id <> s.span_id
-        and (c.span_id = s.parent_span_id
-          or (coalesce(c.name, 'unknown') = coalesce(s.name, 'unknown')
-            and c.started_at <= s.started_at and c.ended_at >= s.ended_at)))
-      where s.side = 'server' and s.pair_id is null
-      order by s.trace_id, s.span_id, (c.span_id = s.parent_span_id) desc, c.started_at desc nulls last, c.span_id),
-    pair_twin_transport as materialized (
-      select t.trace_id, t.span_id, h.span_id as client_span_id, h.pair_id as host_pair_id,
-             t.pair_id as pair_id
-      from raw_calls t join raw_calls h on h.trace_id = t.trace_id and (coalesce(t.side, 'client') = 'client'
-        and coalesce(t.name, 'unknown') = 'unknown'
-        and coalesce(h.side, 'client') = 'client'
-        and h.span_id = t.parent_span_id
-        and h.span_id <> t.span_id)),
-    pair_twin_partner as materialized (
-      select distinct on (p.trace_id, p.span_id) p.trace_id, p.span_id, t.client_span_id, t.host_pair_id
-      from pair_twin_transport t
-      join raw_calls p on p.trace_id = t.trace_id and p.pair_id = t.pair_id and p.span_id <> t.span_id
-      where t.pair_id is not null
-        and not exists (select 1 from pair_twin_transport x where x.trace_id = p.trace_id and x.span_id = p.span_id)
-      order by p.trace_id, p.span_id, t.span_id),
-    pair_twin as materialized (
-      select r.trace_id, r.span_id, coalesce(t.client_span_id, r.client_span_id) as client_span_id,
-             case when t.client_span_id is not null then t.host_pair_id end as host_pair_id
-      from pair_twin_raw r left join pair_twin_transport t on t.trace_id = r.trace_id and t.span_id = r.client_span_id
-      union all
-      select trace_id, span_id, client_span_id, host_pair_id from pair_twin_transport
-      union all
-      select trace_id, span_id, client_span_id, host_pair_id from pair_twin_partner),
-keyed_calls as (
-  select c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool,
-         (case when w.client_span_id is not null
-                    then coalesce('pair:' || w.host_pair_id, 'call:' || w.client_span_id)
-                   when c.pair_id is not null then 'pair:' || c.pair_id
-                   else 'call:' || c.span_id end) as lkey
-  from raw_calls c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
-calls as materialized (
-  select c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool, c.lkey, bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.lkey) as has_server_twin
-  from keyed_calls c),
-trace_facts as materialized (
-  select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
-  from act a group by a.trace_id),
-tstat as (
-  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-         coalesce(bool_or(c.kind = 'retrieval'), false) as has_retrieval,
-         coalesce(bool_or(c.is_tool), false) as has_action,
-         coalesce(bool_or(c.side = 'client'), false) as has_client,
-         coalesce(bool_or(c.side = 'client' and c.remote and not c.has_server_twin), false) as has_unlinked,
-         coalesce(bool_or(c.status = 'error'), false) as has_failed,
-         f.conv, f.conv is not null as has_conversation, f.has_user
+timed as (
+  select case when coalesce(t.started_at, t.received_at) between $7::timestamptz and $8::timestamptz
+              then to_char(coalesce(t.started_at, t.received_at) at time zone 'UTC', 'YYYY-MM-DD') end as day,
+         case when not $9::boolean then null
+              when t.trace_turn and whole.ended_at >= whole.started_at
+                then extract(epoch from whole.ended_at - whole.started_at) * 1000
+              when not t.trace_turn and t.ended_at >= t.started_at
+                then extract(epoch from t.ended_at - t.started_at) * 1000
+         end::float8 as ms
   from turns t
-  left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
-  join trace_facts f on f.trace_id = t.trace_id
-  group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-           f.conv, f.has_user)
-select to_char(t.started_at at time zone 'UTC', 'YYYY-MM-DD')::text as day, count(*)::bigint as n
-from turns t
-where t.started_at >= $1::timestamptz and t.started_at < $2::timestamptz
-group by 1
+  left join lateral (
+    select min(v.started_at) as started_at, max(v.ended_at) as ended_at
+    from (
+      select distinct on (x.span_id) x.started_at, x.ended_at
+      from span x
+      where x.tenant_id = $1 and x.project_id = $2 and x.environment_id = $3
+        and x.trace_id = t.trace_id and x.received_at >= $6::timestamptz
+        and $9::boolean and t.trace_turn
+      order by x.span_id, x.seq desc nulls last) v) whole on true
+  where $9::boolean
+     or (t.started_at >= $7::timestamptz and t.started_at <= $8::timestamptz))
+select (grouping(d.day) = 1)::boolean as is_total, coalesce(d.day, '')::text as day,
+       count(*)::bigint as turns, count(d.ms)::bigint as measured,
+       coalesce(min(d.ms), 0)::float8 as min_ms, coalesce(avg(d.ms), 0)::float8 as avg_ms,
+       coalesce(max(d.ms), 0)::float8 as max_ms,
+       coalesce(percentile_cont(0.95) within group (order by d.ms), 0)::float8 as p95_ms,
+       coalesce(percentile_cont(0.99) within group (order by d.ms), 0)::float8 as p99_ms
+from timed d
+group by grouping sets ((), (d.day))
 `
 
 type TurnsByDayParams struct {
-	DayFrom       time.Time
-	DayTo         time.Time
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
 	FromAt        time.Time
 	ToAt          time.Time
 	FloorAt       time.Time
+	BucketFrom    time.Time
+	BucketLast    time.Time
+	WholeRange    bool
 }
 
 type TurnsByDayRow struct {
-	Day string
-	N   int64
+	IsTotal  bool
+	Day      string
+	Turns    int64
+	Measured int64
+	MinMs    float64
+	AvgMs    float64
+	MaxMs    float64
+	P95Ms    float64
+	P99Ms    float64
 }
 
-// Turns per UTC day of their start, over the window turn set (step turns are not counted).
+// The turns of the window turn set (step turns are not counted) per UTC day of their start, and over all the days
+// (`is_total`). With `whole_range` every turn of the window counts: one that starts outside the bucket range has no
+// day (”), one with no start goes to the day it was received, and each day carries the latency. A turn lasts from
+// the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only the turns that
+// start inside [bucket_from, bucket_last] count and there is no latency.
 func (q *Queries) TurnsByDay(ctx context.Context, arg TurnsByDayParams) ([]TurnsByDayRow, error) {
 	rows, err := q.db.Query(ctx, turnsByDay,
-		arg.DayFrom,
-		arg.DayTo,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.FromAt,
 		arg.ToAt,
 		arg.FloorAt,
+		arg.BucketFrom,
+		arg.BucketLast,
+		arg.WholeRange,
 	)
 	if err != nil {
 		return nil, err
@@ -1125,7 +1091,17 @@ func (q *Queries) TurnsByDay(ctx context.Context, arg TurnsByDayParams) ([]Turns
 	var items []TurnsByDayRow
 	for rows.Next() {
 		var i TurnsByDayRow
-		if err := rows.Scan(&i.Day, &i.N); err != nil {
+		if err := rows.Scan(
+			&i.IsTotal,
+			&i.Day,
+			&i.Turns,
+			&i.Measured,
+			&i.MinMs,
+			&i.AvgMs,
+			&i.MaxMs,
+			&i.P95Ms,
+			&i.P99Ms,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

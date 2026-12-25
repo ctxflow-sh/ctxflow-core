@@ -40,13 +40,14 @@ func (cs *credSuite) scope(t *testing.T) {
 func (cs *credSuite) authentication(t *testing.T) {
 	t.Run("lets a service key and a personal token read a public procedure", cs.keysReadProjects)
 	t.Run("refuses a role that lacks the permission of a public write with FORBIDDEN", cs.roleCannotWrite)
-	t.Run("answers UNAUTHORIZED with WWW-Authenticate to an unknown, revoked or expired key", cs.deadKeys)
+	t.Run("answers UNAUTHORIZED with a challenge that points to the resource metadata to no credential, a malformed one, "+
+		"an ingest key and an unknown, revoked or expired key", cs.deadKeys)
 	t.Run("answers RATE_LIMITED with Retry-After to a key at its limit, and leaves the cookie alone", cs.rateLimited)
 	t.Run("slides the window: a key that was full before is allowed again, and the count rolls", cs.slidingWindow)
 	t.Run("rejects a personal token with FORBIDDEN once its user left the organization", cs.tokenUserLeft)
 	t.Run("reads the role of a personal token from the membership, not from the token", cs.tokenLiveRole)
 	t.Run("limits a project key to its project: the list, the project and its environments", cs.projectKey)
-	t.Run("keeps keys off the internal procedures", cs.internalProcedures)
+	t.Run("answers FORBIDDEN to a valid key on the internal procedures, those that take only a session included", cs.internalProcedures)
 	t.Run("refuses the end-user erasure writes to a service key and lets a personal token do them", cs.erasureWrites)
 }
 
@@ -68,15 +69,32 @@ func (cs *credSuite) roleCannotWrite(t *testing.T) {
 }
 
 func (cs *credSuite) deadKeys(t *testing.T) {
-	_, cookie := tenantWithOwner(t, "bearer-dead")
+	tenant, cookie := tenantWithOwner(t, "bearer-dead")
 	revoked := cs.createServiceKey(t, cookie, map[string]any{"name": "r", "role": "viewer"})
+	revokedToken := cs.createPersonalToken(t, cookie)
 	expired := cs.createServiceKey(t, cookie, map[string]any{"name": "e", "role": "viewer"})
 	harness.Equal(t, "revoke", harness.API(t, cs.s, harness.Credential{Cookie: cookie}, http.MethodPost, serviceKeysPath+"/"+revoked.ID+"/revoke", map[string]any{}).Status, 200)
+	harness.Equal(t, "revoke token", harness.API(t, cs.s, harness.Credential{Cookie: cookie}, http.MethodPost, personalPath+"/"+revokedToken.ID+"/revoke", map[string]any{}).Status, 200)
 	harness.Exec(t, `update apikey set expires_at = now() - interval '1 minute' where id = $1`, expired.ID)
-	for _, secret := range []string{"ctxs_" + strings.Repeat("x", 64), revoked.Secret, expired.Secret} {
-		r := cs.get(t, secret, "/api/v1/projects")
-		harness.AssertCode(t, r, 401, "UNAUTHORIZED")
-		harness.Equal(t, "WWW-Authenticate", r.Header.Get("WWW-Authenticate"), "Bearer")
+	// A public operation, the project export, an internal one and one of each kind that takes only a session. The expired
+	// key is removed by its first use, so it comes first on a public one.
+	paths := []string{
+		harness.ProjectsPath, harness.ProjectsPath + "/" + tenant.ProjectID + "/export", serviceKeysPath,
+		personalPath, "/api/v1/entitlements", "/api/v1/rebuild",
+	}
+	for _, authorization := range []string{
+		"Bearer " + expired.Secret, "", "Basic dXNlcjpwYXNz", "Bearer not-a-credential", "Bearer " + tenant.Secret,
+		"Bearer ctxs_" + strings.Repeat("x", 64), "Bearer " + revoked.Secret, "Bearer " + revokedToken.Secret,
+	} {
+		headers := map[string]string{}
+		if authorization != "" {
+			headers["Authorization"] = authorization
+		}
+		for _, path := range paths {
+			r := harness.Raw(t, cs.s, http.MethodGet, path, headers, nil)
+			harness.AssertCode(t, r, 401, "UNAUTHORIZED")
+			harness.AssertBearerChallenge(t, r, cs.s.APIResourceMetadata())
+		}
 	}
 }
 
@@ -167,10 +185,10 @@ func (cs *credSuite) internalProcedures(t *testing.T) {
 	for _, secret := range []string{service.Secret, personal.Secret} {
 		// permission() procedure: the key is valid but this is not an endpoint for keys.
 		harness.AssertCode(t, cs.get(t, secret, serviceKeysPath), 403, "FORBIDDEN")
-		// session() procedure: a key is no session.
-		harness.AssertCode(t, cs.get(t, secret, personalPath), 401, "UNAUTHORIZED")
-		// No middleware of its own: it reads the session only, so a key is no caller.
-		harness.AssertCode(t, cs.get(t, secret, "/api/v1/entitlements"), 401, "UNAUTHORIZED")
+		// Operations that take only a session (of a user, of a user in an organization, of an instance admin).
+		for _, path := range []string{personalPath, "/api/v1/entitlements", "/api/v1/rebuild"} {
+			harness.AssertKeyNotAccepted(t, cs.get(t, secret, path))
+		}
 	}
 }
 

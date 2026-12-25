@@ -15,9 +15,9 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-// freeLicensed is the free plan of the server with a license source: its limits come from the environment.
+// freeLicensed is the free plan of the server: its limits come from the environment.
 var freeLicensed = entitlementsBody{
-	Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"export.per_day": 7, "verify.per_day": 20, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80}, LicenseSource: true,
+	Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"export.per_day": 7, "verify.per_day": 20, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80},
 }
 
 var paidFeatures = []featureBody{{Name: feature, Label: "Test paid feature"}}
@@ -47,7 +47,7 @@ func (es *entSuite) pasteCert(t *testing.T, cert string) {
 	harness.Equal(t, "paste", r.Status, http.StatusOK)
 }
 
-// pushOrgCert is the push of the license server: no session, no origin; the signature is the credential.
+// pushOrgCert is the push of the hub: no session, no origin; the signature is the credential.
 func (es *entSuite) pushOrgCert(t *testing.T, cert string) harness.Resp {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"cert": cert})
@@ -84,7 +84,7 @@ func (es *entSuite) licensedBody(t *testing.T, cred harness.Credential) entitlem
 // paidBody is what an organization with the paid feature reads.
 func paidBody(limits map[string]float64, scope string) entitlementsBody {
 	return entitlementsBody{
-		Plan: "paid", Features: paidFeatures, Limits: limits, LicenseSource: true,
+		Plan: "paid", Features: paidFeatures, Limits: limits,
 		License: &licenseBody{Scope: scope, Plan: "paid", State: "active"},
 	}
 }
@@ -117,7 +117,7 @@ func (es *entSuite) withCert(t *testing.T) {
 		{"self-hosted: 403 without a cert, 200 with an instance cert, for every org", es.instanceCert},
 		{"self-hosted: a cert in grace still opens the paid route, a cert past the grace does not", es.certGrace},
 		{"requires a session", es.certRequiresSession},
-		{"org cert: the license server pushes an org cert, and only that org gets the feature", es.orgCertPushed},
+		{"org cert: the hub pushes an org cert, and only that org gets the feature", es.orgCertPushed},
 		{"org cert: the owner pulls the org cert, a member cannot, and a cert of another org is refused", es.orgCertPulled},
 		{"org cert: an org cert for an unknown org, another instance or the wrong scope is rejected", es.orgCertRejected},
 		{"org cert: a chunked push over 64 KiB gets 413 and the server stays up", es.chunkedPush},
@@ -196,7 +196,7 @@ func (es *entSuite) orgCertPulled(t *testing.T) {
 	harness.Equal(t, "paid route of A", es.paid(t, es.cookieA).Status, http.StatusOK)
 	es.expectNotLicensed(t, es.cookieB)
 
-	// The license server answers a request for org A with a cert that names org B.
+	// The hub answers a request for org A with a cert that names org B.
 	harness.Exec(t, `delete from licensing.org_license`)
 	es.setOrgLicense(t, map[string]any{"cert_org_id": orgB})
 	harness.Equal(t, "reason", reason(t, refresh(es.cookieA), http.StatusBadRequest), "wrong_org")

@@ -8,7 +8,7 @@
 //	go/integration/<domain>/     one package of tests per domain, named as go/internal/<domain> (projects, environments,
 //	                             apikeys, ingest, ledger, mcp, oauth, ...); a platform package uses its leaf name
 //	                             (config, httpserver, ...)
-//	go/integration/licensestub/  the license-server stub, a library for the tests and cmd/licensestub for the e2e
+//	go/integration/licensestub/  the license stub, a library for the tests and cmd/licensestub for the e2e
 //	go/integration/cmd/itrun/    runs the whole suite on one stack
 //	go/integration/upgrade/      the upgrade test (build tag upgrade, Docker images, not part of itrun): `make -C go upgrade`
 //

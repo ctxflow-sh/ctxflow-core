@@ -70,7 +70,7 @@ type Serve struct {
 
 // Hub is the configuration of the calls to the ctxflow hub.
 type Hub struct {
-	// HubURL is the base URL of the ctxflow hub (CTXFLOW_HUB_URL): https, or http for localhost.
+	// HubURL is the base URL of the ctxflow hub (CTXFLOW_HUB_URL); see ParseHubURL.
 	HubURL string `env:"CTXFLOW_HUB_URL" envDefault:"https://hub.ctxflow.sh"`
 }
 
@@ -231,14 +231,23 @@ func (c Serve) validate() error {
 	return errors.Join(errs...)
 }
 
-// validateHubURL checks CTXFLOW_HUB_URL. The value is not quoted: it may hold a credential.
-func (c Hub) validateHubURL() error {
-	u, err := url.Parse(c.HubURL)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
-		(u.Scheme != "https" && (u.Scheme != "http" || !isLocalHost(u.Hostname()))) {
-		return errors.New("CTXFLOW_HUB_URL must be an https URL (http only for localhost) without user, query or fragment")
+// ParseHubURL reads a value of CTXFLOW_HUB_URL, nil when empty: an absolute http or https URL with a host, and no
+// query or fragment (the paths of the hub are appended to it). The error never carries the value, which can hold a password.
+func ParseHubURL(raw string) (*url.URL, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
 	}
-	return nil
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || strings.ContainsAny(raw, "?#") {
+		return nil, errors.New("CTXFLOW_HUB_URL must be an absolute http or https URL with a host and no query or fragment, e.g. https://hub.ctxflow.sh")
+	}
+	return u, nil
+}
+
+func (c Hub) validateHubURL() error {
+	_, err := ParseHubURL(c.HubURL)
+	return err
 }
 
 // validateSPADir checks that CTXFLOW_SPA_DIR, when set, is an existing directory.

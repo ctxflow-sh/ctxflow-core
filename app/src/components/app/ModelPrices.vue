@@ -133,10 +133,10 @@ watch(
     // Reloading the page must not open the form again.
     void router.replace({ query });
     if (typeof edit === "string" && target === undefined) return;
-    openDialog(
-      target ?? null,
-      request === null ? null : await startOf(request),
-    );
+    const start = request === null ? null : await startOf(request);
+    // A form the person opened while the list was read stays as it is.
+    if (dialogOpen.value) return;
+    openDialog(target ?? null, start);
     fromAddress.value = true;
   },
   { immediate: true },

@@ -121,6 +121,7 @@ sql:
       - internal/analytics/queries_metrics.sql
       - internal/analytics/queries_omissions.sql
       - internal/analytics/queries_health.sql
+      - internal/analytics/queries_load.sql
       - internal/analytics/queries_index_lag.sql
       - internal/analytics/queries_catalog.sql
       - internal/analytics/queries_actions.sql
