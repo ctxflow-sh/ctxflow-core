@@ -22,6 +22,7 @@ import {
   ListTree,
   MessageCircle,
   MessagesSquare,
+  NotebookPen,
   Radio,
   RefreshCw,
   ShieldCheck,
@@ -92,6 +93,12 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         icon: Gauge,
       },
       { id: "evals", segment: "evals", label: "Evals", icon: ClipboardCheck },
+      {
+        id: "prompts",
+        segment: "prompts",
+        label: "Prompts",
+        icon: NotebookPen,
+      },
     ],
   },
   {

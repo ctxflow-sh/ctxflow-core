@@ -127,6 +127,12 @@ export const environmentRoutes: RouteRecordRaw[] = [
     meta: { layout: "default" },
   },
   {
+    path: `${BASE}/prompts`,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/prompts/index.vue"),
+    meta: { layout: "default" },
+  },
+  {
     path: `${BASE}/records`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/records/index.vue"),
