@@ -7,14 +7,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"time"
 
 	"github.com/cli/browser"
 	"golang.org/x/oauth2"
 )
-
-// loginWait is the longest login waits for the browser.
-const loginWait = 10 * time.Minute
 
 // openBrowser opens address in the browser of the user, without waiting: the address is printed too, so a failure is
 // not one of the login.
@@ -56,7 +52,7 @@ func (p Program) browserLogin(ctx context.Context, target loginTarget) error {
 	openBrowser(address)
 	notices.notice("Waiting for your approval (Ctrl+C to cancel)…")
 
-	v, err := local.wait(ctx, loginWait)
+	v, err := local.wait(ctx)
 	if err != nil {
 		return err
 	}

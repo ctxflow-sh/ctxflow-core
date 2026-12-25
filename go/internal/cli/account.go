@@ -28,6 +28,9 @@ const (
 	stillOpen = "could not be ended on the server, where it stays open for up to 30 days: " +
 		"revoke it in Connected apps of the web app."
 
+	// olderServer says why nothing names the user of a token.
+	olderServer = "This server is an older version: it does not say who the token belongs to."
+
 	// ingestKeyPrefix starts the keys that only send data.
 	ingestKeyPrefix = "ctx_"
 
@@ -250,7 +253,7 @@ func missingOperation(err error) bool {
 // greeting says who login signed in.
 func greeting(server string, who *identity) string {
 	if who == nil {
-		return "Signed in to " + server + ". This server is an older version: it does not say who the token belongs to."
+		return "Signed in to " + server + ". " + olderServer
 	}
 	if who.User != nil {
 		return oneLine(fmt.Sprintf("Signed in as %s (%s), %s in %s.", who.User.Name, who.User.Email, who.Role, who.Organization.Name))
@@ -336,7 +339,7 @@ func (p Program) whoami(cmd *cobra.Command, basePath string) error {
 		return out.writeIdentity(to, who)
 	}
 	if who == nil {
-		out.notice("This server is an older version: it does not say who the token belongs to.")
+		out.notice(olderServer)
 	}
 	return out.write([]byte(describe(to, who)))
 }

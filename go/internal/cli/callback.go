@@ -16,6 +16,9 @@ import (
 )
 
 const (
+	// loginWait is the longest login waits for the browser.
+	loginWait = 10 * time.Minute
+
 	callbackPath = "/callback"
 	// The limits of the local server, which anything on the computer can reach while it waits.
 	callbackRead   = 10 * time.Second
@@ -132,9 +135,9 @@ func show(w http.ResponseWriter, p answerPage) {
 	_ = answerTemplate.Execute(w, p)
 }
 
-// wait is the visit of the browser, or the failure of waiting longer than limit for it.
-func (c *callback) wait(ctx context.Context, limit time.Duration) (visit, error) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
+// wait is the visit of the browser, or the failure of waiting longer than loginWait for it.
+func (c *callback) wait(ctx context.Context) (visit, error) {
+	ctx, cancel := context.WithTimeout(ctx, loginWait)
 	defer cancel()
 	select {
 	case v := <-c.visits:
@@ -142,7 +145,7 @@ func (c *callback) wait(ctx context.Context, limit time.Duration) (visit, error)
 	case <-ctx.Done():
 		message := "the sign-in was canceled"
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			message = fmt.Sprintf("no answer from the browser in %s: run \"%s\" again", limit, c.retry)
+			message = fmt.Sprintf("no answer from the browser in %s: run \"%s\" again", loginWait, c.retry)
 		}
 		return visit{}, &failure{status: exitCredential, message: message}
 	}
