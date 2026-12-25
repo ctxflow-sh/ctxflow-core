@@ -8488,6 +8488,24 @@
         ],
         "type": "object"
       },
+      "AnalyticsPromptUse": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ],
+        "type": "object"
+      },
       "AnalyticsProtocolCallsBody": {
         "properties": {
           "count": {
@@ -11127,6 +11145,13 @@
               "null"
             ]
           },
+          "prompts": {
+            "description": "The prompts the model calls of the turn used, each name and version once, in the order of first use; empty when no call names one.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsPromptUse"
+            },
+            "type": "array"
+          },
           "protocolCalls": {
             "$ref": "#/components/schemas/AnalyticsProtocolCallsBody"
           },
@@ -11230,6 +11255,7 @@
           "outsideTool",
           "protocolCalls",
           "modelTransport",
+          "prompts",
           "omissions",
           "unavailableOmissions",
           "scores",
@@ -18494,6 +18520,279 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "PromptsLiveBody": {
+        "properties": {
+          "environmentId": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/PromptsVariantBody"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "environmentId",
+          "publishedAt",
+          "variants"
+        ],
+        "type": "object"
+      },
+      "PromptsNewPromptBody": {
+        "properties": {
+          "description": {
+            "description": "What the prompt is for.",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "name": {
+            "description": "Name the application asks for, unique in the project (archived prompts included); it cannot be changed.",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$",
+            "type": "string"
+          },
+          "note": {
+            "description": "A note about version 1.",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "text": {
+            "description": "Text of version 1; {{name}} is a variable that the application fills.",
+            "maxLength": 100000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text"
+        ],
+        "type": "object"
+      },
+      "PromptsNewVersionBody": {
+        "properties": {
+          "note": {
+            "description": "What changed in this version.",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "text": {
+            "description": "Text of the version; {{name}} is a variable that the application fills.",
+            "maxLength": 100000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "PromptsPromptBody": {
+        "properties": {
+          "archivedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "latestVersion": {
+            "type": "integer"
+          },
+          "live": {
+            "items": {
+              "$ref": "#/components/schemas/PromptsLiveBody"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "archivedAt",
+          "createdAt",
+          "latestVersion",
+          "live"
+        ],
+        "type": "object"
+      },
+      "PromptsPromptPatchBody": {
+        "properties": {
+          "archived": {
+            "description": "true archives the prompt, false brings it back; what it has published stays.",
+            "type": "boolean"
+          },
+          "description": {
+            "description": "What the prompt is for.",
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PromptsPublishBody": {
+        "properties": {
+          "variants": {
+            "description": "The versions to serve, each with its weight: no version twice, and the weights sum 100.",
+            "items": {
+              "$ref": "#/components/schemas/PromptsVariantBody"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "variants"
+        ],
+        "type": "object"
+      },
+      "PromptsRolloutBody": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/PromptsVariantBody"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "createdBy",
+          "createdAt",
+          "variants"
+        ],
+        "type": "object"
+      },
+      "PromptsRolloutPageBody": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PromptsRolloutBody"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "PromptsVariantBody": {
+        "properties": {
+          "version": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "weight": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "weight"
+        ],
+        "type": "object"
+      },
+      "PromptsVersionBody": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "variables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "text",
+          "note",
+          "createdBy",
+          "createdAt",
+          "variables"
+        ],
+        "type": "object"
+      },
+      "PromptsVersionPageBody": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PromptsVersionBody"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
         "type": "object"
       },
       "PurgeDeleteImpactBody": {
@@ -27203,7 +27502,7 @@
     },
     "/environments/{environmentId}/conversations": {
       "get": {
-        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field; then a page may be short or empty with a `nextCursor` (follow it until it is null). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
+        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind`, `promptName` with `promptVersion` (a model call of the range that used that prompt; `promptVersion` needs `promptName`) and `from` (inclusive) / `to` (exclusive). `scoreFieldId`, with `scoreSource`, `scoreMin` and `scoreMax`, keeps the conversations with a turn whose trace holds a current score of that field; then a page may be short or empty with a `nextCursor` (follow it until it is null). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listConversations",
         "parameters": [
           {
@@ -27303,6 +27602,30 @@
                 "stale_context"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Conversations with a model call that started in the range and used the prompt of this name; with dateMode started the conversation must also start in the range. A call that used a fallback text matches by name.",
+            "explode": false,
+            "in": "query",
+            "name": "promptName",
+            "schema": {
+              "description": "Conversations with a model call that started in the range and used the prompt of this name; with dateMode started the conversation must also start in the range. A call that used a fallback text matches by name.",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "With promptName: the model call that started in the range used this version of the prompt. A call that used a fallback text has no version and matches only by name.",
+            "explode": false,
+            "in": "query",
+            "name": "promptVersion",
+            "schema": {
+              "description": "With promptName: the model call that started in the range used this version of the prompt. A call that used a fallback text has no version and matches only by name.",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           {
@@ -49822,6 +50145,430 @@
         "x-status": "done"
       }
     },
+    "/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts": {
+      "get": {
+        "description": "Newest first, paged with a cursor; the first one of the first page is live.",
+        "operationId": "listPromptRollouts",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment id, from listEnvironments.",
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The prompt: an id from listPrompts.",
+            "in": "path",
+            "name": "promptId",
+            "required": true,
+            "schema": {
+              "description": "The prompt: an id from listPrompts.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The nextCursor of the previous page.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The nextCursor of the previous page.",
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Publications per page.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Publications per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptsRolloutPageBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Publications of a prompt in an environment",
+        "tags": [
+          "Prompts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Takes a project id from listProjects, a prompt id from listPrompts and an environment id from listEnvironments.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "prompt": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "post": {
+        "description": "One version with weight 100, or several that share the calls by their weights. 409 `CONFLICT` when the prompt is archived. Owner and admin.",
+        "operationId": "publishPrompt",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment id, from listEnvironments.",
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The prompt: an id from listPrompts.",
+            "in": "path",
+            "name": "promptId",
+            "required": true,
+            "schema": {
+              "description": "The prompt: an id from listPrompts.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptsPublishBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptsRolloutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Publish a prompt in an environment",
+        "tags": [
+          "Prompts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "prompt": [
+            "publish"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
     "/projects/{projectId}/environments/{environmentId}/purge": {
       "post": {
         "description": "Marks it to be purged without waiting for the grace period. It cannot be undone. 404 when it is not marked deleted; 409 when its project is deleted too.",
@@ -54643,6 +55390,1155 @@
             "delete"
           ]
         },
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/prompts": {
+      "get": {
+        "description": "By name, each with what every environment serves. Archived prompts only with `includeArchived`.",
+        "operationId": "listPrompts",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list the archived prompts.",
+            "explode": false,
+            "in": "query",
+            "name": "includeArchived",
+            "schema": {
+              "description": "Also list the archived prompts.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PromptsPromptBody"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Prompts of a project",
+        "tags": [
+          "Prompts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Takes a project id from listProjects.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "prompt": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "post": {
+        "description": "Stores the text as version 1 and publishes nothing. 409 `CONFLICT` when the name is in use, by an archived prompt too. Member, admin and owner.",
+        "operationId": "createPrompt",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptsNewPromptBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptsPromptBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Add a prompt",
+        "tags": [
+          "Prompts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "prompt": [
+            "create"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/prompts/{promptId}": {
+      "get": {
+        "description": "With its newest version number and what every environment serves.",
+        "operationId": "getPrompt",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The prompt: an id from listPrompts.",
+            "in": "path",
+            "name": "promptId",
+            "required": true,
+            "schema": {
+              "description": "The prompt: an id from listPrompts.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptsPromptBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "A prompt",
+        "tags": [
+          "Prompts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Takes a project id from listProjects and a prompt id from listPrompts.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "prompt": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "patch": {
+        "description": "Its description, and whether it is archived. An archived prompt is not listed by default and takes no new version nor publication; what it has published stays. Member, admin and owner.",
+        "operationId": "updatePrompt",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The prompt: an id from listPrompts.",
+            "in": "path",
+            "name": "promptId",
+            "required": true,
+            "schema": {
+              "description": "The prompt: an id from listPrompts.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptsPromptPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptsPromptBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Change a prompt",
+        "tags": [
+          "Prompts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "prompt": [
+            "create"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/prompts/{promptId}/versions": {
+      "get": {
+        "description": "Newest first, paged with a cursor.",
+        "operationId": "listPromptVersions",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The prompt: an id from listPrompts.",
+            "in": "path",
+            "name": "promptId",
+            "required": true,
+            "schema": {
+              "description": "The prompt: an id from listPrompts.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The nextCursor of the previous page.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The nextCursor of the previous page.",
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Versions per page.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "description": "Versions per page.",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptsVersionPageBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Versions of a prompt",
+        "tags": [
+          "Prompts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "Takes a project id from listProjects and a prompt id from listPrompts.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "prompt": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "post": {
+        "description": "It publishes nothing. 409 `CONFLICT` when the prompt is archived. Member, admin and owner.",
+        "operationId": "createPromptVersion",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The prompt: an id from listPrompts.",
+            "in": "path",
+            "name": "promptId",
+            "required": true,
+            "schema": {
+              "description": "The prompt: an id from listPrompts.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptsNewVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptsVersionBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Add a version to a prompt",
+        "tags": [
+          "Prompts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "prompt": [
+            "create"
+          ]
+        },
+        "x-scope": "project",
         "x-status": "done"
       }
     },

@@ -27,6 +27,8 @@ type ReadIDs struct {
 	ConnectionID string
 	// EvaluatorID is an evaluator of the project, and EvalRunID a run of it over Env that has ended.
 	EvaluatorID, EvalRunID string
+	// PromptID is a prompt of the project, published in Env.
+	PromptID string
 }
 
 // ReadCase is one read procedure of the API with a request that answers 200 over the scenarios.
@@ -194,6 +196,13 @@ func ReadCases(ids ReadIDs) []ReadCase {
 			map[string]string{"projectId": ids.ProjectID, "connectionId": ids.ConnectionID})),
 		get("listModelPrices", "/projects/{projectId}/model-prices", false, map[string]string{"projectId": ids.ProjectID}),
 		get("listModelPriceDefaults", "/projects/{projectId}/model-price-list", false, map[string]string{"projectId": ids.ProjectID}),
+		get("listPrompts", "/projects/{projectId}/prompts", true, map[string]string{"projectId": ids.ProjectID}),
+		get("getPrompt", "/projects/{projectId}/prompts/{promptId}", true,
+			map[string]string{"projectId": ids.ProjectID, "promptId": ids.PromptID}),
+		get("listPromptVersions", "/projects/{projectId}/prompts/{promptId}/versions", true,
+			map[string]string{"projectId": ids.ProjectID, "promptId": ids.PromptID}),
+		get("listPromptRollouts", "/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts", true,
+			map[string]string{"projectId": ids.ProjectID, "environmentId": ids.Env, "promptId": ids.PromptID}),
 		get("listEvaluators", "/projects/{projectId}/evaluators", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listEvaluatorVersions", "/projects/{projectId}/evaluators/{evaluatorId}/versions", true,
 			map[string]string{"projectId": ids.ProjectID, "evaluatorId": ids.EvaluatorID}),
@@ -276,7 +285,10 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	judge := NewJudge(t, s, owner, chunkEnv, NewFakeModel(t, nil))
 	run := judge.Launch(t, map[string]any{"from": rangeFrom, "to": rangeTo}, 1)
 	judge.Wait(t, run.ID, 2*time.Minute)
+	// a published prompt, so that the prompt reads answer rows
+	promptID := publishPrompt(t, s, owner, chunkEnv)
 	return ReadIDs{
+		PromptID:     promptID,
 		ConnectionID: judge.ConnectionID, EvaluatorID: judge.EvaluatorID, EvalRunID: run.ID,
 		ProjectID: chunkEnv.ProjectID, Env: chunkEnv.EnvironmentID, RecordEnv: recordEnv.EnvironmentID,
 		ActionEnv: actionEnv.EnvironmentID, ConversationRef: alice.Ref, TurnRef: ScenarioTraceID(chunkT2.n) + "-" + ScenarioSpanID(chunkT2.n, 1),
@@ -285,4 +297,16 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 		VerificationID: verification.ID,
 		QueueID:        queueID,
 	}
+}
+
+// publishPrompt creates a prompt in the project of tenant, publishes its first version in the environment and returns
+// its id.
+func publishPrompt(t testing.TB, s *Server, cred Credential, tenant Tenant) string {
+	t.Helper()
+	project := ProjectsPath + "/" + tenant.ProjectID
+	id := OK[struct{ ID string }](t, API(t, s, cred, http.MethodPost, project+"/prompts",
+		map[string]any{"name": "greeting", "text": "Hello {{name}}"})).ID
+	API(t, s, cred, http.MethodPost, project+"/environments/"+tenant.EnvironmentID+"/prompts/"+id+"/rollouts",
+		map[string]any{"variants": []any{map[string]any{"version": 1, "weight": 100}}}).RequireStatus(t, http.StatusOK)
+	return id
 }

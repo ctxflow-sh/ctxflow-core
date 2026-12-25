@@ -99,6 +99,8 @@ var readKeys = []string{
 	"ctxflow.pipeline.id",
 	"ctxflow.pipeline.name",
 	"ctxflow.pipeline.parent_id",
+	"ctxflow.prompt.name",
+	"ctxflow.prompt.version",
 	"ctxflow.retrieval.item_hashes",
 	"ctxflow.retrieval.item_ids",
 	"ctxflow.retrieval.item_metadata",

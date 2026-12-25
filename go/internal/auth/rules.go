@@ -48,6 +48,7 @@ var (
 		"llmConnection": {"read"},
 		"evaluator":     {"read"},
 		"modelPrice":    {"read"},
+		"prompt":        {"read"},
 	}
 	adminStatements = statements{
 		"organization":  {"update"},
@@ -60,16 +61,19 @@ var (
 		"llmConnection": {"read", "configure"},
 		"evaluator":     {"read", "run", "configure"},
 		"modelPrice":    {"read", "configure"},
+		"prompt":        {"read", "create", "publish"},
 	}
 	ownerStatements = withResource(adminStatements, "organization", "update", "delete")
-	// A member reads everything, creates environments, manages API keys, annotates and runs evaluators.
+	// A member reads everything, creates environments, manages API keys, annotates, runs evaluators and writes prompts.
 	memberStatements = withResource(
 		withResource(
 			withResource(
-				withResource(viewerStatements, "environment", "create", "read"),
-				"apiKey", "create", "read", "revoke"),
-			"score", "read", "annotate"),
-		"evaluator", "read", "run")
+				withResource(
+					withResource(viewerStatements, "environment", "create", "read"),
+					"apiKey", "create", "read", "revoke"),
+				"score", "read", "annotate"),
+			"evaluator", "read", "run"),
+		"prompt", "read", "create")
 )
 
 // withResource returns a copy of s where resource allows actions.

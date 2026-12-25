@@ -10,7 +10,7 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
   s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
-  s.selection_name, s.selection_reason, s.selection_received
+  s.selection_name, s.selection_reason, s.selection_received, s.prompt_name, s.prompt_version
 FROM span s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND s.trace_id = ANY(@trace_ids::text[]) AND s.received_at >= @floor
@@ -82,6 +82,17 @@ FROM (
 WHERE (NOT @has_after::bool OR (c.first_seen, c.conversation_key) < (@after_first::timestamptz, @after_key::text))
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
 LIMIT @max_rows::int;
+
+-- name: PromptTraces :many
+-- The traces with a model call of the window that used the prompt (index span_activity_started_idx). Their conversations
+-- are read apart, with the ids as a parameter: an array of a subquery is not hashed when it ends up as a filter.
+SELECT DISTINCT m.trace_id
+FROM span m
+WHERE m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id
+  AND m.received_at >= @floor AND m.llm_operation IS NOT NULL
+  AND m.started_at >= @from_at::timestamptz AND m.started_at < @to_at::timestamptz
+  AND m.prompt_name = @prompt_name::text
+  AND (sqlc.narg('prompt_version')::integer IS NULL OR m.prompt_version = sqlc.narg('prompt_version')::integer);
 
 -- name: TraceConversationKeys :many
 -- The conversation keys of the spans of the traces given (span_identity_idx).

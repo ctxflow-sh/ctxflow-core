@@ -461,7 +461,7 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
   s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
-  s.selection_name, s.selection_reason, s.selection_received
+  s.selection_name, s.selection_reason, s.selection_received, s.prompt_name, s.prompt_version
 FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND s.trace_id = ANY($4::text[]) AND s.received_at >= $5
@@ -537,6 +537,8 @@ type DetailSpansRow struct {
 	SelectionName       *string
 	SelectionReason     *string
 	SelectionReceived   *int32
+	PromptName          *string
+	PromptVersion       *int32
 }
 
 // The latest version of every span of the traces (a few, already narrowed by id; never a window), with the columns the
@@ -618,6 +620,8 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 			&i.SelectionName,
 			&i.SelectionReason,
 			&i.SelectionReceived,
+			&i.PromptName,
+			&i.PromptVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -1376,6 +1380,58 @@ func (q *Queries) ProjectTextSettings(ctx context.Context, arg ProjectTextSettin
 	var i ProjectTextSettingsRow
 	err := row.Scan(&i.StoreText, &i.RetentionDays, &i.LiveFrom)
 	return i, err
+}
+
+const promptTraces = `-- name: PromptTraces :many
+SELECT DISTINCT m.trace_id
+FROM span m
+WHERE m.tenant_id = $1 AND m.project_id = $2 AND m.environment_id = $3
+  AND m.received_at >= $4 AND m.llm_operation IS NOT NULL
+  AND m.started_at >= $5::timestamptz AND m.started_at < $6::timestamptz
+  AND m.prompt_name = $7::text
+  AND ($8::integer IS NULL OR m.prompt_version = $8::integer)
+`
+
+type PromptTracesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Floor         time.Time
+	FromAt        time.Time
+	ToAt          time.Time
+	PromptName    string
+	PromptVersion *int32
+}
+
+// The traces with a model call of the window that used the prompt (index span_activity_started_idx). Their conversations
+// are read apart, with the ids as a parameter: an array of a subquery is not hashed when it ends up as a filter.
+func (q *Queries) PromptTraces(ctx context.Context, arg PromptTracesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, promptTraces,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Floor,
+		arg.FromAt,
+		arg.ToAt,
+		arg.PromptName,
+		arg.PromptVersion,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var trace_id string
+		if err := rows.Scan(&trace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, trace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const questionRows = `-- name: QuestionRows :many

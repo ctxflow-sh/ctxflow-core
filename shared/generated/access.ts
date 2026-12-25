@@ -13,6 +13,7 @@ const ADMIN_STATEMENTS = {
   modelPrice: ["read", "configure"],
   organization: ["update"],
   project: ["create", "read", "update", "delete", "export", "erase"],
+  prompt: ["read", "create", "publish"],
   score: ["read", "annotate", "configure"],
 } as const;
 
@@ -33,6 +34,7 @@ export const ROLE_STATEMENTS = {
     modelPrice: ["read"],
     organization: [],
     project: ["read"],
+    prompt: ["read", "create"],
     score: ["read", "annotate"],
   },
   viewer: {
@@ -45,6 +47,7 @@ export const ROLE_STATEMENTS = {
     modelPrice: ["read"],
     organization: [],
     project: ["read"],
+    prompt: ["read"],
     score: ["read"],
   },
 } as const;
