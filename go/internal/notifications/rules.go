@@ -56,6 +56,10 @@ const (
 	KindRebuildPending     = "rebuild.pending"
 	KindEmailUnverified    = "email.unverified"
 	KindLedgerVerifyFailed = "ledger.verify_failed"
+	KindVersionSecurity    = "version.security"
+	KindVersionAdvisory    = "version.advisory"
+	KindVersionUnsupported = "version.unsupported"
+	KindVersionOutdated    = "version.outdated"
 )
 
 // kindSpec is what the catalogue says about a kind.
@@ -78,10 +82,14 @@ var catalogue = map[string]kindSpec{
 	KindRebuildPending:     {Type: TypeCondition, Severity: SeverityWarning},
 	KindEmailUnverified:    {Type: TypeCondition, Severity: SeverityWarning},
 	KindLedgerVerifyFailed: {Type: TypeEvent, Severity: SeverityCritical},
+	KindVersionSecurity:    {Type: TypeCondition, Severity: SeverityCritical, Blocking: true},
+	KindVersionAdvisory:    {Type: TypeCondition, Severity: SeverityWarning},
+	KindVersionUnsupported: {Type: TypeCondition, Severity: SeverityWarning},
+	KindVersionOutdated:    {Type: TypeCondition, Severity: SeverityInfo},
 }
 
 // bannerPriority orders the blocking kinds: the first one that is true takes the banner slot.
-var bannerPriority = []string{KindLicenseExpired, KindQuotaCap}
+var bannerPriority = []string{KindVersionSecurity, KindLicenseExpired, KindQuotaCap}
 
 // How long an event lives after it last happened, in days, and how long after it is resolved.
 const (

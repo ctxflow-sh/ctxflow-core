@@ -117,26 +117,28 @@ const actions = computed(() => {
           @navigate="emit('navigate')"
         />
         <NotificationResend v-if="item.kind === 'email.unverified'" />
-        <span class="flex-1" />
-        <span
-          v-if="item.blocking && BLOCKING_REASON[item.kind]"
-          class="text-xs text-muted-foreground"
-          data-testid="notification-blocking-reason"
-          >{{ BLOCKING_REASON[item.kind] }}</span
-        >
-        <Button
-          v-for="action in actions"
-          :key="action.key"
-          size="icon"
-          variant="ghost"
-          class="size-7 text-muted-foreground"
-          :aria-label="action.label"
-          :title="action.label"
-          :data-testid="`notification-${action.id}`"
-          @click="action.run"
-        >
-          <component :is="action.icon" />
-        </Button>
+        <!-- One group, so the buttons wrap together under the actions on a narrow screen. -->
+        <span class="ml-auto flex items-center gap-1">
+          <span
+            v-if="item.blocking && BLOCKING_REASON[item.kind]"
+            class="text-xs text-muted-foreground"
+            data-testid="notification-blocking-reason"
+            >{{ BLOCKING_REASON[item.kind] }}</span
+          >
+          <Button
+            v-for="action in actions"
+            :key="action.key"
+            size="icon"
+            variant="ghost"
+            class="size-7 text-muted-foreground"
+            :aria-label="action.label"
+            :title="action.label"
+            :data-testid="`notification-${action.id}`"
+            @click="action.run"
+          >
+            <component :is="action.icon" />
+          </Button>
+        </span>
       </div>
     </div>
   </li>

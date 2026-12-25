@@ -91,16 +91,17 @@ Ingestion and Target system are **not collected as signals of their own**: the D
 
 The bell in the top bar counts your unread notifications and shows a red dot when one of them is critical. It opens a panel with the ten first ones of the inbox. **View all**, or **Notifications** in the user menu, opens the page with the inbox, the archived ones and filters by severity and unread.
 
-**Read, archive and delete are yours alone**: they change nothing for other users. Most notifications are conditions, a state that is true now: it leaves every list as soon as it stops being true, and shows no time. **Archive** and **Delete** can be undone from the notice that stays for a few seconds. A deleted or archived condition does not come back while it is the same one: a quota notice stays hidden until next month, a license one until the date changes, a rebuild one until an upgrade needs a new rebuild. The email one stays hidden, and you can still confirm your email from Account. A new one, for example the quota going from the warning to over, shows again as unread. A failed ledger verification is an event, with the time it happened; a repeated one of the same environment counts one more and is unread again.
+**Read, archive and delete are yours alone**: they change nothing for other users. Most notifications are conditions, a state that is true now: it leaves every list as soon as it stops being true, and shows no time. **Archive** and **Delete** can be undone from the notice that stays for a few seconds. A deleted or archived condition does not come back while it is the same one: a quota notice stays hidden until next month, a license one until the date changes, a rebuild one until an upgrade needs a new rebuild, a version one until the next release or a change of its security advisories. The email one stays hidden, and you can still confirm your email from Account. A new one, for example the quota going from the warning to over, shows again as unread. A failed ledger verification is an event, with the time it happened; a repeated one of the same environment counts one more and is unread again.
 
 | Notification               | Who sees it                                                              |
 | -------------------------- | ------------------------------------------------------------------------ |
 | Span quota                 | Every member of the organization                                         |
 | License, data rebuild      | Instance administrators                                                  |
+| Version of the server      | Instance administrators                                                  |
 | Email not verified         | The user                                                                 |
 | Failed ledger verification | Who started it; when a service key did, every member of the organization |
 
-Two notifications **block**: the span cap (new data is refused) and an expired license (paid features are off). They show as a banner under the top bar while they are true, read or not, and cannot be archived or deleted.
+Three notifications **block**: a high or critical security advisory of the running version, an expired license (paid features are off) and the span cap (new data is refused). They cannot be archived or deleted. While one is true it shows as a banner under the top bar, read or not; there is one banner, for the first of them in that order, and it says how many more there are. The version of the server is checked once a day: see [Version check](configuration.md#version-check).
 
 An `info` or `warning` event is kept for 30 days after it last happened and a `critical` one for 90. At most 500 events are kept per organization, 200 for the instance and 100 personal ones per user, the oldest removed first. What you did with a condition is forgotten after 180 days without a change; a condition that is still true then shows as unread again.
 

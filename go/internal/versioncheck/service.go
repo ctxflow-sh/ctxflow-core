@@ -133,19 +133,31 @@ func newPingID() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// status is what the instance knows about its version. With no valid answer about the running version checkedAt,
-// latest, outdated and supported are nil and advisories is empty.
-type status struct {
-	enabled        bool
-	currentVersion string
-	checkedAt      *time.Time
-	answer         answer
+// Release is a released version of the core.
+type Release struct {
+	Version     string
+	NotesURL    string
+	PublishedAt time.Time
 }
 
-// status reads the database only.
-func (s *Service) status(ctx context.Context) (status, error) {
-	out := status{enabled: s.cfg.Enabled(), currentVersion: s.cfg.Version}
-	if !out.enabled {
+// Status is what the instance knows about its version. With no valid answer about the running version CheckedAt and
+// Latest are nil, Outdated and Unsupported false and Advisories empty.
+type Status struct {
+	CurrentVersion string
+	CheckedAt      *time.Time
+	Latest         *Release
+	Outdated       bool
+	Unsupported    bool
+	// Advisories are the security advisories that affect the running version, most severe first.
+	Advisories []Advisory
+	// UpgradeURL is the upgrade guide of Latest.
+	UpgradeURL string
+}
+
+// Status reads the database only.
+func (s *Service) Status(ctx context.Context) (Status, error) {
+	out := Status{CurrentVersion: s.cfg.Version, UpgradeURL: upgradeURL("")}
+	if !s.cfg.Enabled() {
 		return out, nil
 	}
 	var stored GetStateRow
@@ -156,9 +168,16 @@ func (s *Service) status(ctx context.Context) (status, error) {
 	if err != nil || stored.CheckedVersion == nil || *stored.CheckedVersion != s.cfg.Version {
 		return out, err
 	}
-	if err := json.Unmarshal(stored.Answer, &out.answer); err != nil {
-		return status{}, fmt.Errorf("decode the stored version check answer: %w", err)
+	var a answer
+	if err := json.Unmarshal(stored.Answer, &a); err != nil {
+		return Status{}, fmt.Errorf("decode the stored version check answer: %w", err)
 	}
-	out.checkedAt = stored.CheckedAt
+	out.CheckedAt, out.Advisories = stored.CheckedAt, a.Advisories
+	out.Outdated = a.Outdated != nil && *a.Outdated
+	out.Unsupported = a.Supported != nil && !*a.Supported
+	if r := a.Latest; r != nil {
+		out.Latest = &Release{Version: r.Version, NotesURL: r.NotesURL, PublishedAt: time.Unix(*r.PublishedAt, 0).UTC()}
+		out.UpgradeURL = upgradeURL(r.Version)
+	}
 	return out, nil
 }

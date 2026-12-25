@@ -31,7 +31,7 @@ type answer struct {
 	Outdated     *bool      `json:"outdated"`
 	Supported    *bool      `json:"supported"`
 	MinSupported *string    `json:"min_supported"`
-	Advisories   []advisory `json:"advisories"`
+	Advisories   []Advisory `json:"advisories"`
 }
 
 type release struct {
@@ -41,7 +41,8 @@ type release struct {
 	NotesURL    string `json:"notes_url"`
 }
 
-type advisory struct {
+// Advisory is a security advisory that affects a version.
+type Advisory struct {
 	Severity string `json:"severity"`
 	FixedIn  string `json:"fixed_in"`
 	URL      string `json:"advisory_url"`
@@ -91,7 +92,7 @@ func (r release) check() error {
 	return errors.Join(checkVersion("latest.version", r.Version), checkLink("latest.notes_url", r.NotesURL))
 }
 
-func (a advisory) check() error {
+func (a Advisory) check() error {
 	if !slices.Contains(severities, a.Severity) {
 		return errors.New("severity is not known")
 	}

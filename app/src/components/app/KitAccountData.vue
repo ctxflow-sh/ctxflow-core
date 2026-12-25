@@ -136,6 +136,57 @@ const overQuota: NotificationItemData = {
   read: true,
 };
 
+const GUIDE = { label: "Upgrade guide", href: "https://example.test/upgrade" };
+const NOTES = { label: "Release notes", href: "https://example.test/notes" };
+const outdated: NotificationItemData = {
+  ...atCap,
+  ref: "kit-outdated",
+  kind: "version.outdated",
+  severity: "info",
+  blocking: false,
+  scope: "instance",
+  organizationId: null,
+  title: "ctxflow 0.8.1 is available",
+  body: "This server runs 0.8.0.",
+  actions: [NOTES, GUIDE],
+};
+const unsupported: NotificationItemData = {
+  ...outdated,
+  ref: "kit-unsupported",
+  kind: "version.unsupported",
+  severity: "warning",
+  title: "Version 0.8.0 is no longer supported",
+  body: "Upgrade to 0.8.1 to keep getting fixes.",
+};
+const security: NotificationItemData = {
+  ...outdated,
+  ref: "kit-security",
+  kind: "version.security",
+  severity: "critical",
+  blocking: true,
+  title: "Security update: upgrade to 0.8.1",
+  body: "This server runs 0.8.0, which has a known high severity vulnerability.",
+  actions: [
+    { label: "View advisory", href: "https://example.test/advisory" },
+    GUIDE,
+  ],
+};
+const advisory: NotificationItemData = {
+  ...security,
+  ref: "kit-advisory",
+  kind: "version.advisory",
+  severity: "warning",
+  blocking: false,
+  body: "This server runs 0.8.0, which has 2 known vulnerabilities, the worst of medium severity.",
+};
+const versionItems = [security, advisory, unsupported, outdated];
+const archived: NotificationItemData = {
+  ...outdated,
+  ref: "kit-archived",
+  read: true,
+  archived: true,
+};
+
 const confirmCase = ref<"typed" | "loading" | "plain" | null>(null);
 const open = (c: "typed" | "loading" | "plain"): void => {
   confirmCase.value = c;
@@ -165,6 +216,24 @@ const noop = (): void => {};
         <ul>
           <NotificationItem :item="atCap" :now="NOW" />
           <NotificationItem :item="overQuota" :now="NOW" />
+        </ul>
+      </div>
+      <p class="text-sm text-muted-foreground">
+        Version of the server: one of these at a time, to instance admins only.
+      </p>
+      <div
+        class="overflow-hidden rounded-xl border border-border bg-background"
+        data-testid="kit-notifications-version"
+      >
+        <BlockingBanner :item="security" :more="1" />
+        <ul>
+          <NotificationItem
+            v-for="item in versionItems"
+            :key="item.ref"
+            :item="item"
+            :now="NOW"
+          />
+          <NotificationItem :item="archived" :now="NOW" />
         </ul>
       </div>
     </div>
