@@ -187,14 +187,16 @@ type outcome int
 const (
 	// granted gives tokens.
 	granted outcome = iota
-	// unsent never left, and unprocessed was turned away, with a 429, before the server did anything with it: only
-	// these two leave the token surely unspent.
+	// unsent never left, and unprocessed was turned away, with a 429, before the server did anything with it: these two
+	// leave the token surely unspent, as declined does.
 	unsent
 	unprocessed
 	// lost may have been processed with no answer that says so: the token it carried may be spent.
 	lost
-	// invalidGrant is a code or a refresh token that the server no longer takes, and rejected any other refusal.
+	// invalidGrant is a code or a refresh token that the server no longer takes. declined is another error of OAuth,
+	// which the server decides before it spends anything, and rejected any other refusal, which says nothing about that.
 	invalidGrant
+	declined
 	rejected
 )
 
@@ -245,6 +247,9 @@ func (p Program) requestTokens(ctx context.Context, to server, endpoint string, 
 		out.outcome = lost
 	case body.Error == "invalid_grant":
 		out.outcome = invalidGrant
+	case decodeErr == nil && body.Error != "" &&
+		(res.status == http.StatusBadRequest || res.status == http.StatusUnauthorized):
+		out.outcome = declined
 	}
 	return out
 }
@@ -400,7 +405,7 @@ func (s *session) refresh(ctx context.Context, file saved, stored entry, kept se
 			return secret{}, err
 		}
 		return secret{}, sessionEnded(s.via.base, s.via.login())
-	case unsent, unprocessed:
+	case unsent, unprocessed, declined:
 		// The note stays when an earlier request may have spent the token.
 		if err := s.unnote(file, stored, found || spent); err != nil {
 			return secret{}, err
@@ -423,13 +428,13 @@ func (s *session) ask(ctx context.Context, as authServer, kept secret, since tim
 	return answer, spent, sent
 }
 
-// giveUp ends a session whose renewal was interrupted too long ago to be sent again.
+// giveUp ends a session whose renewal did not end, too long ago to be sent again.
 func (s *session) giveUp(file saved, stored entry) error {
 	if err := s.end(file, stored); err != nil {
 		return err
 	}
 	ended := sessionEnded(s.via.base, s.via.login())
-	ended.message = "A renewal of your session was interrupted, so it cannot go on.\n" + ended.message
+	ended.message = "The last renewal of your session did not finish, so it cannot go on.\n" + ended.message
 	return ended
 }
 
@@ -450,14 +455,14 @@ func (s *session) unnote(file saved, stored entry, stays bool) error {
 
 // renewalFailure is the failure of a renewal that keeps the session.
 func renewalFailure(base string, answer grant) *failure {
-	status := exitUnavailable
+	status, why := exitUnavailable, answer.why
 	switch {
 	case answer.status == http.StatusTooManyRequests:
 		status = exitLimited
-	case answer.outcome == rejected:
-		status = exitCredential
+	case answer.outcome == declined || answer.outcome == rejected:
+		status, why = exitCredential, "the renewal was refused: "+why
 	}
-	return &failure{status: status, message: fmt.Sprintf("cannot renew your session on %s: %s", base, answer.why)}
+	return &failure{status: status, message: fmt.Sprintf("cannot renew your session on %s: %s", base, why)}
 }
 
 // store keeps the tokens of a renewal. The server has given them, so a failure to keep them is a warning: this command
