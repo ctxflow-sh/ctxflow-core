@@ -1263,6 +1263,17 @@ test("Pipelines & data charts spans, lag and runs per day and sums up each step"
     await expectRuns();
   });
 
+  await test.step("only the overview shows them: Conversations still waits", async () => {
+    await page.goto(overview);
+    await expect(overviewTab(page, "Pipelines & data")).toBeVisible();
+    await page.getByTestId("nav-conversations").click();
+    await expect(page).toHaveURL(/\/conversations/);
+    await expect(page.getByTestId("waiting-for-data")).toContainText(
+      "Waiting for the first trace",
+    );
+    await page.goto(`${overview}?tab=pipelines`);
+  });
+
   await test.step("runs started outside the range are said as turns are", async () => {
     const outside = page.getByTestId("started-outside");
     await expect(outside).toContainText(
