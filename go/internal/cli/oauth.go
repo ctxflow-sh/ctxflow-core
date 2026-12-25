@@ -187,7 +187,8 @@ type outcome int
 const (
 	// granted gives tokens.
 	granted outcome = iota
-	// unsent never left, and unprocessed was turned away before the server did anything with it.
+	// unsent never left, and unprocessed was turned away, with a 429, before the server did anything with it: only
+	// these two leave the token surely unspent.
 	unsent
 	unprocessed
 	// lost may have been processed with no answer that says so: the token it carried may be spent.
@@ -238,7 +239,7 @@ func (p Program) requestTokens(ctx context.Context, to server, endpoint string, 
 			Expiry: time.Now().Add(time.Duration(body.ExpiresIn) * time.Second).UTC(),
 		}
 		p.hideSecret(out.tokens)
-	case res.status == http.StatusTooManyRequests || res.status == http.StatusServiceUnavailable:
+	case res.status == http.StatusTooManyRequests:
 		out.outcome = unprocessed
 	case res.status >= http.StatusInternalServerError:
 		out.outcome = lost
@@ -255,6 +256,19 @@ func refreshForm(as authServer, refreshToken string) url.Values {
 	}
 }
 
+// sendNoted sends the refresh token of a renewal noted at since, which may have spent it already: only while the server
+// still repeats its answer, and with a request that ends by then. sent is false when it is too late to send it.
+func (p Program) sendNoted(ctx context.Context, to server, as authServer, refreshToken string, since time.Time) (
+	answer grant, sent bool,
+) {
+	if !inWindow(since) {
+		return grant{}, false
+	}
+	ctx, cancel := context.WithDeadline(ctx, since.Add(noteWindow))
+	defer cancel()
+	return p.requestTokens(ctx, to, as.token, refreshForm(as, refreshToken)), true
+}
+
 // revoke ends the session of a stored browser login on the server, under the lock, and reports whether it did. mark is
 // called, when it is not nil, before the token is revoked; an error of it stops the revocation.
 func (p Program) revoke(ctx context.Context, to server, stored entry, kept secret, mark func() error) bool {
@@ -269,8 +283,8 @@ func (p Program) revoke(ctx context.Context, to server, stored entry, kept secre
 	}
 	token := kept.Refresh
 	if stored.RenewingSince != nil {
-		renewed := p.requestTokens(ctx, to, as.token, refreshForm(as, token))
-		if renewed.outcome != granted {
+		renewed, sent := p.sendNoted(ctx, to, as, token, *stored.RenewingSince)
+		if !sent || renewed.outcome != granted {
 			return renewed.outcome == invalidGrant
 		}
 		token = renewed.tokens.Refresh
@@ -292,7 +306,12 @@ func (p Program) revoke(ctx context.Context, to server, stored entry, kept secre
 		res.status == http.StatusBadRequest && json.Unmarshal(res.body, &body) == nil && body.Error == "invalid_request"
 }
 
-func inWindow(since time.Time) bool { return time.Since(since).Abs() <= noteWindow }
+// inWindow is true while a renewal noted at since may be sent again. A note from the future says that the clock moved,
+// and then its age is not known.
+func inWindow(since time.Time) bool {
+	age := time.Since(since)
+	return age >= -time.Second && age <= noteWindow
+}
 
 // session is the stored browser login of a command, renewed while it runs.
 type session struct {
@@ -367,7 +386,11 @@ func (s *session) refresh(ctx context.Context, file saved, stored entry, kept se
 			return secret{}, err
 		}
 	}
-	answer, spent := s.ask(ctx, as, kept, *stored.RenewingSince)
+	// The clock is looked at again: the discovery documents may have taken long.
+	answer, spent, sent := s.ask(ctx, as, kept, *stored.RenewingSince)
+	if !sent {
+		return secret{}, s.giveUp(file, stored)
+	}
 	switch answer.outcome {
 	case granted:
 		s.store(file, stored, answer.tokens)
@@ -377,29 +400,27 @@ func (s *session) refresh(ctx context.Context, file saved, stored entry, kept se
 			return secret{}, err
 		}
 		return secret{}, sessionEnded(s.via.base, s.via.login())
-	case unsent, unprocessed, rejected:
+	case unsent, unprocessed:
 		// The note stays when an earlier request may have spent the token.
-		if !found && !spent {
-			stored.RenewingSince = nil
-			if err := s.note(file, stored); err != nil {
-				return secret{}, err
-			}
+		if err := s.unnote(file, stored, found || spent); err != nil {
+			return secret{}, err
 		}
-	case lost:
+	case lost, rejected:
 	}
 	return secret{}, renewalFailure(s.via.base, answer)
 }
 
-// ask sends the renewal, and once again when no answer says what became of it and the server still repeats its own.
-// spent is set when a request with no answer may have been processed.
-func (s *session) ask(ctx context.Context, as authServer, kept secret, since time.Time) (answer grant, spent bool) {
-	form := refreshForm(as, kept.Refresh)
-	answer = s.program.requestTokens(ctx, s.via, as.token, form)
+// ask sends the renewal noted at since, and once again when no answer says what became of it. spent is set when a
+// request with no answer may have been processed, and sent is false when it was too late to send any.
+func (s *session) ask(ctx context.Context, as authServer, kept secret, since time.Time) (answer grant, spent, sent bool) {
+	answer, sent = s.program.sendNoted(ctx, s.via, as, kept.Refresh, since)
 	spent = answer.outcome == lost
-	if spent && inWindow(since) {
-		answer = s.program.requestTokens(ctx, s.via, as.token, form)
+	if sent && spent {
+		if again, repeated := s.program.sendNoted(ctx, s.via, as, kept.Refresh, since); repeated {
+			answer = again
+		}
 	}
-	return answer, spent
+	return answer, spent, sent
 }
 
 // giveUp ends a session whose renewal was interrupted too long ago to be sent again.
@@ -416,6 +437,15 @@ func (s *session) giveUp(file saved, stored entry) error {
 func (s *session) note(file saved, stored entry) error {
 	file.Servers[s.via.base] = stored
 	return s.files.write(file)
+}
+
+// unnote removes the note of a renewal that did not spend the refresh token, unless it has to stay.
+func (s *session) unnote(file saved, stored entry, stays bool) error {
+	if stays {
+		return nil
+	}
+	stored.RenewingSince = nil
+	return s.note(file, stored)
 }
 
 // renewalFailure is the failure of a renewal that keeps the session.
