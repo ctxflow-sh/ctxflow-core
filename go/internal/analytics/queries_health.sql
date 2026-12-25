@@ -35,9 +35,11 @@ where k.tenant_id = @tenant_id and k.project_id = @project_id and k.environment_
 order by k.last_rejected_at desc;
 
 -- name: RunCountsByDay :many
--- Runs per UTC start day: the runs with a span received in the range whose first start is in the range too. The
--- range narrows the spans first; each run's first start is one probe of span_pipeline_idx.
-select to_char(m.s at time zone 'UTC', 'YYYY-MM-DD')::text as day, count(*)::int as runs
+-- Runs with a span received in the range, per UTC day of their first start; the runs whose first start is outside the
+-- range are one row with an empty day. The range narrows the spans first; each run's first start is one probe of
+-- span_pipeline_idx. The steps of the runs (PipelineStepFigures) take the same runs: change the two together.
+select case when m.s >= @from_at::timestamptz and m.s < @to_at::timestamptz
+            then to_char(m.s at time zone 'UTC', 'YYYY-MM-DD') else '' end::text as day, count(*)::int as runs
 from (
   select distinct run_span.pipeline_ref from span run_span
   where run_span.tenant_id = @tenant_id and run_span.project_id = @project_id and run_span.environment_id = @environment_id
@@ -49,7 +51,7 @@ cross join lateral (
   where first_span.tenant_id = @tenant_id and first_span.project_id = @project_id and first_span.environment_id = @environment_id
     and first_span.pipeline_ref = c.pipeline_ref and first_span.received_at >= @floor_at::timestamptz
 ) m
-where m.s >= @from_at::timestamptz and m.s < @to_at::timestamptz
+where m.s is not null
 group by 1;
 
 -- name: ArtifactsDeclared :one

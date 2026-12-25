@@ -7552,11 +7552,15 @@
           "failed": {
             "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           },
+          "startedOutside": {
+            "description": "Runs with a span received in the range, not counted because they started outside it.",
+            "type": "integer"
+          },
           "total": {
             "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
           }
         },
-        "required": ["total", "failed", "days"],
+        "required": ["total", "startedOutside", "failed", "days"],
         "type": "object"
       },
       "AnalyticsRunLoadDayBody": {
@@ -20920,7 +20924,7 @@
     },
     "/environments/{environmentId}/metrics/pipelines": {
       "get": {
-        "description": "The pipeline runs per UTC day of their start, the failed ones and the latency of each step of each pipeline. The range selects by the time received, from `from` (inclusive) to `to` (exclusive). The runs and the failed runs are the ones the health of the environment counts over the same range. Without `from` and `to` the window is the last 24 hours.",
+        "description": "The pipeline runs per UTC day of their start, the failed ones and the latency of each step of each pipeline. The range selects by the time received, from `from` (inclusive) to `to` (exclusive). The runs and the failed runs are the ones the health of the environment counts over the same range, and the steps are those of the same runs; a run that started outside the range is only counted in `runs.startedOutside`. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getPipelineMetrics",
         "parameters": [
           {

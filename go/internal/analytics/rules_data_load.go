@@ -25,7 +25,7 @@ const (
 	pipelineStepsUnlock = "Pipeline steps: ctxflow.step.name on the ingestion spans (the ctxflow SDK sends them)"
 
 	noteNoSpansInRange = "No span was received in this range"
-	noteNoStepsInRange = "No step of a pipeline run was received in this range"
+	noteNoStepsInRange = "No step of a run that started in this range was received"
 )
 
 // ingestReading is the spans of one day received, or of the whole range (isTotal), with the ones that have no lag.
@@ -115,13 +115,15 @@ type RunDayLoad struct {
 	Failed *int
 }
 
-// PipelineLoad is the pipeline runs and steps of a range. MoreSteps is the step rows past the ones listed.
+// PipelineLoad is the pipeline runs and steps of a range. StartedOutside is the runs with a span received in the range
+// that are not counted because they started outside it; MoreSteps is the step rows past the ones listed.
 type PipelineLoad struct {
-	Runs      Figure[int]
-	Failed    Figure[Ratio]
-	Days      []RunDayLoad
-	Steps     Figure[[]StepLoad]
-	MoreSteps int
+	Runs           Figure[int]
+	StartedOutside int
+	Failed         Figure[Ratio]
+	Days           []RunDayLoad
+	Steps          Figure[[]StepLoad]
+	MoreSteps      int
 }
 
 // uninstrumentedPipelineLoad is the pipeline load of an environment that never sent a pipeline step.
@@ -211,10 +213,11 @@ func stepsOf(readings []stepReading) (Figure[[]StepLoad], int) {
 }
 
 // pipelineLoadOf arranges the runs per day, the failed runs and the steps of an instrumented environment.
-func pipelineLoadOf(counts map[string]int, failed failedRunStarts, steps []stepReading) PipelineLoad {
+func pipelineLoadOf(counts map[string]int, startedOutside int, failed failedRunStarts, steps []stepReading) PipelineLoad {
 	total := totalRuns(counts)
 	out := PipelineLoad{
-		Runs: available(total), Failed: failedRunsFigure(len(failed.starts), total, failed.cut), Days: runDaysOf(counts, failed),
+		Runs: available(total), StartedOutside: startedOutside, Failed: failedRunsFigure(len(failed.starts), total, failed.cut),
+		Days: runDaysOf(counts, failed),
 	}
 	out.Steps, out.MoreSteps = stepsOf(steps)
 	return out

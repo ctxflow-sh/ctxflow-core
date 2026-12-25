@@ -23,8 +23,9 @@ group by grouping sets ((), (received.day));
 
 -- name: PipelineStepFigures :many
 -- The steps of the runs per pipeline and step name: the distinct runs, the step spans (a retry is one more) and their
--- latency. Narrowed to the run spans of the window (span_pipeline_received_idx), then the latest version of each. A
--- span with no step name uses its ingestion phase. A step span with no pipeline name takes the name of its run, the
+-- latency. The runs are the ones RunCountsByDay counts (first start in the window): change the two together. Narrowed
+-- to the run spans of the window (span_pipeline_received_idx), then the latest version of each; the first start is one
+-- probe of span_pipeline_idx for each run with a step. A span with no step name uses its ingestion phase. A step span with no pipeline name takes the name of its run, the
 -- smallest one any of its run spans gives (one probe of span_pipeline_idx for each run that needs it).
 with latest as materialized (
   select distinct on (s.trace_id, s.span_id)
@@ -42,10 +43,19 @@ steps as materialized (
            case when l.ended_at >= l.started_at then extract(epoch from l.ended_at - l.started_at) * 1000 end::float8 as ms
     from latest l) u
   where u.step is not null),
+counted as materialized (
+  select r.pipeline_ref
+  from (select distinct u.pipeline_ref from steps u) r
+  cross join lateral (
+    select min(s.started_at) as first_at from span s
+    where s.tenant_id = @tenant_id and s.project_id = @project_id and s.environment_id = @environment_id
+      and s.pipeline_ref = r.pipeline_ref and s.received_at >= @floor_at::timestamptz) f
+  where f.first_at >= @from_at::timestamptz and f.first_at < @to_at::timestamptz),
 -- The name of a run as PipelineRunNames (queries_pipelines.sql) reads it: change the two together.
 names as materialized (
   select r.pipeline_ref, n.name
-  from (select distinct u.pipeline_ref from steps u where u.pipeline_name is null) r
+  from (select distinct u.pipeline_ref from steps u join counted c on c.pipeline_ref = u.pipeline_ref
+        where u.pipeline_name is null) r
   cross join lateral (
     select min(s.pipeline_name) as name from span s
     where s.tenant_id = @tenant_id and s.project_id = @project_id and s.environment_id = @environment_id
@@ -58,5 +68,6 @@ select coalesce(t.pipeline_name, n.name, '')::text as pipeline,
        coalesce(percentile_cont(0.95) within group (order by t.ms), 0)::float8 as p95_ms,
        coalesce(percentile_cont(0.99) within group (order by t.ms), 0)::float8 as p99_ms
 from steps t
+join counted c on c.pipeline_ref = t.pipeline_ref
 left join names n on n.pipeline_ref = t.pipeline_ref
 group by 1, 2, 3;

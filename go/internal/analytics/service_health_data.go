@@ -267,7 +267,7 @@ func pipelineFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 			LastRuns: unavailable[LastRuns](noteNoPipelineSteps, new(pipelineStepsUnlock), docs),
 		}, nil
 	}
-	counts, err := loadRunCounts(ctx, tx, env, r.From, r.To)
+	counts, _, err := loadRunCounts(ctx, tx, env, r.From, r.To)
 	if err != nil {
 		return HealthPipelines{}, err
 	}

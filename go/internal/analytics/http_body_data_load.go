@@ -36,9 +36,10 @@ type RunLoadDayBody struct {
 
 // RunLoadBody is the pipeline runs of the whole range and per day.
 type RunLoadBody struct {
-	Total  FigureBody[int]   `json:"total"`
-	Failed FigureBody[Ratio] `json:"failed"`
-	Days   []RunLoadDayBody  `json:"days"`
+	Total          FigureBody[int]   `json:"total"`
+	StartedOutside int               `json:"startedOutside" doc:"Runs with a span received in the range, not counted because they started outside it."`
+	Failed         FigureBody[Ratio] `json:"failed"`
+	Days           []RunLoadDayBody  `json:"days"`
 }
 
 // StepLoadBody is the step spans of one pipeline and step name.
@@ -85,8 +86,11 @@ func stepsFigureBody(f Figure[[]StepLoad]) FigureBody[[]StepLoadBody] {
 
 func pipelineMetricsBody(r Range, p PipelineLoad) PipelineMetricsBody {
 	return PipelineMetricsBody{
-		Window:    loadWindowBody(r),
-		Runs:      RunLoadBody{Total: figureBody(p.Runs), Failed: figureBody(p.Failed), Days: slicesx.Map(p.Days, runLoadDayBody)},
+		Window: loadWindowBody(r),
+		Runs: RunLoadBody{
+			Total: figureBody(p.Runs), StartedOutside: p.StartedOutside, Failed: figureBody(p.Failed),
+			Days: slicesx.Map(p.Days, runLoadDayBody),
+		},
 		Steps:     stepsFigureBody(p.Steps),
 		MoreSteps: p.MoreSteps,
 	}

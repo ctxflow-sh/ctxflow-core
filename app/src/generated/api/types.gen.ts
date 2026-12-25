@@ -1954,6 +1954,7 @@ export type AnalyticsRunItemsPage = {
 export type AnalyticsRunLoadBody = {
     days: Array<AnalyticsRunLoadDayBody>;
     failed: AnalyticsFigureBodyRatio;
+    startedOutside: number;
     total: AnalyticsFigureBodyInt;
 };
 

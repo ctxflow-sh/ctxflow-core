@@ -40,7 +40,7 @@ func (s *Service) PipelineMetrics(ctx context.Context, c tenant.Context, environ
 			out = uninstrumentedPipelineLoad(signalGuidePath(SignalIndexWrites))
 			return nil
 		}
-		counts, err := loadRunCounts(ctx, tx, env, r.From, r.To)
+		counts, outside, err := loadRunCounts(ctx, tx, env, r.From, r.To)
 		if err != nil {
 			return err
 		}
@@ -49,7 +49,7 @@ func (s *Service) PipelineMetrics(ctx context.Context, c tenant.Context, environ
 			return err
 		}
 		steps, err := loadStepReadings(ctx, tx, env, r.From, r.To)
-		out = pipelineLoadOf(counts, failed, steps)
+		out = pipelineLoadOf(counts, outside, failed, steps)
 		return err
 	})
 	return out, err

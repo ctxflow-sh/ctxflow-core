@@ -105,6 +105,7 @@ func registerMetrics(a *api.API, svc *Service) {
 	registerRead(a, environmentsTag, "getPipelineMetrics", "metrics/pipelines", "Pipeline runs of an environment",
 		"The pipeline runs per UTC day of their start, the failed ones and the latency of each step of each pipeline. The range selects by the "+
 			"time received, from `from` (inclusive) to `to` (exclusive). The runs and the failed runs are the ones the health of the environment "+
-			"counts over the same range. Without `from` and `to` the window is the last 24 hours.", false,
+			"counts over the same range, and the steps are those of the same runs; a run that started outside the range is only counted in "+
+			"`runs.startedOutside`. Without `from` and `to` the window is the last 24 hours.", false,
 		loadHandler(svc, svc.PipelineMetrics, pipelineMetricsBody))
 }

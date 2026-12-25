@@ -867,28 +867,29 @@ func (q *Queries) ListAgents(ctx context.Context, arg ListAgentsParams) ([]ListA
 }
 
 const runCountsByDay = `-- name: RunCountsByDay :many
-select to_char(m.s at time zone 'UTC', 'YYYY-MM-DD')::text as day, count(*)::int as runs
+select case when m.s >= $1::timestamptz and m.s < $2::timestamptz
+            then to_char(m.s at time zone 'UTC', 'YYYY-MM-DD') else '' end::text as day, count(*)::int as runs
 from (
   select distinct run_span.pipeline_ref from span run_span
-  where run_span.tenant_id = $1 and run_span.project_id = $2 and run_span.environment_id = $3
+  where run_span.tenant_id = $3 and run_span.project_id = $4 and run_span.environment_id = $5
     and run_span.pipeline_ref is not null
-    and run_span.received_at >= $4::timestamptz and run_span.received_at < $5::timestamptz
+    and run_span.received_at >= $1::timestamptz and run_span.received_at < $2::timestamptz
 ) c
 cross join lateral (
   select min(first_span.started_at) as s from span first_span
-  where first_span.tenant_id = $1 and first_span.project_id = $2 and first_span.environment_id = $3
+  where first_span.tenant_id = $3 and first_span.project_id = $4 and first_span.environment_id = $5
     and first_span.pipeline_ref = c.pipeline_ref and first_span.received_at >= $6::timestamptz
 ) m
-where m.s >= $4::timestamptz and m.s < $5::timestamptz
+where m.s is not null
 group by 1
 `
 
 type RunCountsByDayParams struct {
+	FromAt        time.Time
+	ToAt          time.Time
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	FromAt        time.Time
-	ToAt          time.Time
 	FloorAt       time.Time
 }
 
@@ -897,15 +898,16 @@ type RunCountsByDayRow struct {
 	Runs int32
 }
 
-// Runs per UTC start day: the runs with a span received in the range whose first start is in the range too. The
-// range narrows the spans first; each run's first start is one probe of span_pipeline_idx.
+// Runs with a span received in the range, per UTC day of their first start; the runs whose first start is outside the
+// range are one row with an empty day. The range narrows the spans first; each run's first start is one probe of
+// span_pipeline_idx. The steps of the runs (PipelineStepFigures) take the same runs: change the two together.
 func (q *Queries) RunCountsByDay(ctx context.Context, arg RunCountsByDayParams) ([]RunCountsByDayRow, error) {
 	rows, err := q.db.Query(ctx, runCountsByDay,
+		arg.FromAt,
+		arg.ToAt,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.FromAt,
-		arg.ToAt,
 		arg.FloorAt,
 	)
 	if err != nil {

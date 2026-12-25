@@ -13,7 +13,7 @@ import type {
   AnalyticsPipelineMetricsBody as PipelineMetrics,
 } from "@/generated/api/types.gen";
 import type { KpiLinks } from "@/lib/health-data";
-import { formatCount, type BlockRead } from "@/lib/overview";
+import { formatCount, outsideNote, type BlockRead } from "@/lib/overview";
 
 const props = defineProps<{
   health: BlockRead<Health>;
@@ -29,6 +29,9 @@ const to = (segment: string) => ({
   query: props.links.range,
 });
 
+const outside = computed(() =>
+  outsideNote([props.pipelines.data?.runs.startedOutside ?? 0, "run"]),
+);
 const steps = computed(() => props.pipelines.data?.steps);
 const stepRows = computed(() => {
   const figure = steps.value;
@@ -59,10 +62,12 @@ const stepRows = computed(() => {
       :data-to="links.pathOf('data-received')"
       :pipelines-to="to('pipelines')"
     />
+    <!-- Room for two lines under `xl`: what the answer adds must not move what follows. -->
     <p
-      class="border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground"
+      class="min-h-[45px] border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground xl:min-h-0"
     >
       Days are in UTC.
+      <span v-if="outside" data-testid="started-outside">{{ outside }}.</span>
     </p>
     <HealthData
       :health="health"

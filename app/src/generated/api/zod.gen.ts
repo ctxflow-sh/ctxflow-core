@@ -1629,6 +1629,7 @@ export const zAnalyticsRunLoadDayBody = z.object({
 export const zAnalyticsRunLoadBody = z.object({
     days: z.array(zAnalyticsRunLoadDayBody),
     failed: zAnalyticsFigureBodyRatio,
+    startedOutside: z.int(),
     total: zAnalyticsFigureBodyInt
 });
 
