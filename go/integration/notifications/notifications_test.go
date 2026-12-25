@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,25 +33,40 @@ const (
 
 // notification is the notification object of the contract.
 type notification struct {
-	Ref            string  `json:"ref"`
-	Kind           string  `json:"kind"`
-	Type           string  `json:"type"`
-	Severity       string  `json:"severity"`
-	Blocking       bool    `json:"blocking"`
-	Scope          string  `json:"scope"`
-	OrganizationID *string `json:"organizationId"`
-	ProjectID      *string `json:"projectId"`
-	EnvironmentID  *string `json:"environmentId"`
-	Title          string  `json:"title"`
-	Body           string  `json:"body"`
-	Link           string  `json:"link"`
-	ActionLabel    string  `json:"actionLabel"`
-	Occurrences    int     `json:"occurrences"`
-	CreatedAt      string  `json:"createdAt"`
-	LastAt         string  `json:"lastAt"`
-	ExpiresAt      *string `json:"expiresAt"`
-	Read           bool    `json:"read"`
-	Archived       bool    `json:"archived"`
+	Ref            string   `json:"ref"`
+	Kind           string   `json:"kind"`
+	Type           string   `json:"type"`
+	Severity       string   `json:"severity"`
+	Blocking       bool     `json:"blocking"`
+	Scope          string   `json:"scope"`
+	OrganizationID *string  `json:"organizationId"`
+	ProjectID      *string  `json:"projectId"`
+	EnvironmentID  *string  `json:"environmentId"`
+	Title          string   `json:"title"`
+	Body           string   `json:"body"`
+	Actions        []action `json:"actions"`
+	Occurrences    int      `json:"occurrences"`
+	CreatedAt      string   `json:"createdAt"`
+	LastAt         string   `json:"lastAt"`
+	ExpiresAt      *string  `json:"expiresAt"`
+	Read           bool     `json:"read"`
+	Archived       bool     `json:"archived"`
+}
+
+// action is one button of a notification.
+type action struct {
+	Label string `json:"label"`
+	Href  string `json:"href"`
+}
+
+// assertPathAction checks that n has one action, with a label and a path of the web app, which it returns.
+func assertPathAction(t *testing.T, n notification) string {
+	t.Helper()
+	a := harness.Only(t, n.Actions, "actions of "+n.Kind)
+	if a.Label == "" || !strings.HasPrefix(a.Href, "/") {
+		t.Errorf("action %+v of %s has no label or no path of the web app", a, n.Kind)
+	}
+	return a.Href
 }
 
 // summary is the body of GET /notifications/summary.
@@ -132,7 +148,7 @@ func stable(t *testing.T, n notification) notification {
 	if n.Title == "" {
 		t.Errorf("notification %s has no title", n.Kind)
 	}
-	n.Title, n.Body, n.ActionLabel = "", "", ""
+	n.Title, n.Body = "", ""
 	return n
 }
 

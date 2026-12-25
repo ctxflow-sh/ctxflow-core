@@ -38,17 +38,15 @@ func (f *lifecycleSuite) listed(t *testing.T) {
 	f.first = f.only(t, f.actor, "inbox")
 	assertQuota(t, f.first, f.actor.tenant, kindWarn, "info", false)
 	harness.Equal(t, "read, archived", [2]bool{f.first.Read, f.first.Archived}, [2]bool{})
-	if f.first.Link != "" && f.first.Link[0] != '/' {
-		t.Errorf("link %q is neither empty nor a path of the web app", f.first.Link)
-	}
+	harness.Equal(t, "action of a quota notification", assertPathAction(t, f.first), "/license")
 	harness.Equal(t, "default box", f.list(t, f.actor, ""), []notification{f.first})
 	harness.Equal(t, "archived box", len(f.list(t, f.actor, "?box=archived")), 0)
 	harness.Equal(t, "summary", f.summary(t, f.actor), summary{Unread: 1})
 
 	raw := harness.OK[harness.Page[map[string]any]](t, harness.Get(t, f.s, f.actor.cred, route))
 	harness.Equal(t, "fields", slices.Sorted(maps.Keys(harness.Only(t, raw.Items, "items"))), []string{
-		"actionLabel", "archived", "blocking", "body", "createdAt", "environmentId", "expiresAt", "kind", "lastAt",
-		"link", "occurrences", "organizationId", "projectId", "read", "ref", "scope", "severity", "title", "type",
+		"actions", "archived", "blocking", "body", "createdAt", "environmentId", "expiresAt", "kind", "lastAt",
+		"occurrences", "organizationId", "projectId", "read", "ref", "scope", "severity", "title", "type",
 	})
 }
 
