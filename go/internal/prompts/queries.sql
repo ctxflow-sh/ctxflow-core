@@ -39,9 +39,11 @@ FROM prompt_version v WHERE v.tenant_id = @tenant_id AND v.project_id = @project
 RETURNING *;
 
 -- name: ListVersions :many
+-- The versions of a prompt below a number, newest first.
 SELECT * FROM prompt_version
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND prompt_id = @prompt_id
-ORDER BY version DESC;
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND prompt_id = @prompt_id AND version < @before_version
+ORDER BY version DESC
+LIMIT @row_limit::int;
 
 -- name: VersionIDs :many
 SELECT id, version FROM prompt_version
@@ -61,11 +63,12 @@ WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id
 ORDER BY p.prompt_id, e.created_at, e.id;
 
 -- name: ListRollouts :many
--- The publications of a prompt in an environment, newest first.
+-- The publications of a prompt in an environment made before a time, newest first.
 SELECT * FROM prompt_rollout
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND prompt_id = @prompt_id AND environment_id = @environment_id
+  AND created_at < @before_at
 ORDER BY created_at DESC
-LIMIT sqlc.narg('newest')::int;
+LIMIT @row_limit::int;
 
 -- name: ListVariants :many
 -- The versions of some publications, each publication by ascending version.

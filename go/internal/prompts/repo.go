@@ -110,6 +110,9 @@ func requirePrompt(ctx context.Context, tx db.TenantTx, tenantID, projectID, id 
 
 // requireEnvironment is NOT_FOUND when the project has no such live environment.
 func requireEnvironment(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) error {
+	if !storable(id) {
+		return apierr.NewNotFound(environmentNotFoundMessage)
+	}
 	exists, err := queries(tx).EnvironmentExists(ctx, EnvironmentExistsParams{TenantID: tenantID, ProjectID: projectID, ID: id})
 	if err == nil && !exists {
 		return apierr.NewNotFound(environmentNotFoundMessage)
@@ -181,8 +184,7 @@ func addRollout(ctx context.Context, tx db.TenantTx, p InsertRolloutParams, vers
 
 // liveRollout is the live publication of a prompt in an environment, nil when nothing is published.
 func liveRollout(ctx context.Context, tx db.TenantTx, p ListRolloutsParams) (*Rollout, error) {
-	newest := int32(1)
-	p.Newest = &newest
+	p.BeforeAt, p.RowLimit = endOfTime, 1
 	rollouts, err := readRollouts(ctx, tx, p)
 	if err != nil || len(rollouts) == 0 {
 		return nil, err

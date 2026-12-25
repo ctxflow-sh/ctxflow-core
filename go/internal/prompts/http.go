@@ -7,6 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -88,6 +89,26 @@ func toRolloutBody(r Rollout) RolloutBody {
 	return RolloutBody{ID: r.ID, CreatedBy: r.CreatedBy, CreatedAt: wire.ISO(r.CreatedAt), Variants: slicesx.Map(r.Variants, toVariantBody)}
 }
 
+// VersionPageBody is a page of the versions of a prompt.
+type VersionPageBody struct {
+	Items      []VersionBody `json:"items" nullable:"false"`
+	NextCursor *string       `json:"nextCursor" nullable:"true"`
+}
+
+func toVersionPageBody(p pagecursor.Page[PromptVersion]) VersionPageBody {
+	return VersionPageBody{Items: slicesx.Map(p.Items, toVersionBody), NextCursor: p.Next}
+}
+
+// RolloutPageBody is a page of the publications of a prompt in an environment.
+type RolloutPageBody struct {
+	Items      []RolloutBody `json:"items" nullable:"false"`
+	NextCursor *string       `json:"nextCursor" nullable:"true"`
+}
+
+func toRolloutPageBody(p pagecursor.Page[Rollout]) RolloutPageBody {
+	return RolloutPageBody{Items: slicesx.Map(p.Items, toRolloutBody), NextCursor: p.Next}
+}
+
 // NewPromptBody is the body of the create route.
 type NewPromptBody struct {
 	Name        string `json:"name" pattern:"^[a-z0-9][a-z0-9._-]{0,127}$"`
@@ -137,10 +158,18 @@ type (
 		PromptID  string `path:"promptId" minLength:"1"`
 		Body      NewVersionBody
 	}
-	rolloutsPath struct {
+	listVersionsInput struct {
+		ProjectID string `path:"projectId" minLength:"1"`
+		PromptID  string `path:"promptId" minLength:"1"`
+		Cursor    string `query:"cursor" minLength:"1" maxLength:"512"`
+		Limit     int    `query:"limit" default:"20" minimum:"1" maximum:"50"`
+	}
+	listRolloutsInput struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
 		EnvironmentID string `path:"environmentId" minLength:"1"`
 		PromptID      string `path:"promptId" minLength:"1"`
+		Cursor        string `query:"cursor" minLength:"1" maxLength:"512"`
+		Limit         int    `query:"limit" default:"50" minimum:"1" maximum:"100"`
 	}
 	publishInput struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
@@ -167,9 +196,16 @@ func operation(id, method, path, summary, description string, errs ...apierr.Cod
 	}
 }
 
-// readable is an operation that the MCP server offers too.
-func readable(op api.Operation) api.Operation {
-	op.MCP = &api.MCP{Expose: true, Description: "Takes a project id from listProjects."}
+// What the MCP server says about where the ids of a tool come from.
+const (
+	takesProject = "Takes a project id from listProjects."
+	takesPrompt  = "Takes a project id from listProjects and a prompt id from listPrompts."
+	takesRollout = "Takes a project id from listProjects, a prompt id from listPrompts and an environment id from listEnvironments."
+)
+
+// readable is an operation that the MCP server offers too, described to a model by description.
+func readable(op api.Operation, description string) api.Operation {
+	op.MCP = &api.MCP{Expose: true, Description: description}
 	return op
 }
 
@@ -192,13 +228,13 @@ func registerPrompts(a *api.API, s *Service) {
 		return s.List(ctx, c, in.ProjectID, in.IncludeArchived)
 	}
 	api.Register(a, readable(operation("listPrompts", http.MethodGet, promptsPath, "Prompts of a project",
-		"By name, each with what every environment serves. Archived prompts only with `includeArchived`.", apierr.NotFound)),
+		"By name, each with what every environment serves. Archived prompts only with `includeArchived`.", apierr.NotFound), takesProject),
 		guard.Can(resource, "read"), api.RespondList(list, toPromptBody))
 	get := func(ctx context.Context, c tenant.Context, in *promptPath) (Prompted, error) {
 		return s.Get(ctx, c, in.ProjectID, in.PromptID)
 	}
 	api.Register(a, readable(operation("getPrompt", http.MethodGet, promptPathT, "A prompt",
-		"With its newest version number and what every environment serves.", apierr.NotFound)),
+		"With its newest version number and what every environment serves.", apierr.NotFound), takesPrompt),
 		guard.Can(resource, "read"), api.Respond(get, toPromptBody))
 }
 
@@ -222,11 +258,12 @@ func registerChanges(a *api.API, s *Service) {
 }
 
 func registerVersions(a *api.API, s *Service) {
-	list := func(ctx context.Context, c tenant.Context, in *promptPath) ([]PromptVersion, error) {
-		return s.Versions(ctx, c, PromptRef(*in))
+	list := func(ctx context.Context, c tenant.Context, in *listVersionsInput) (pagecursor.Page[PromptVersion], error) {
+		ref := PromptRef{ProjectID: in.ProjectID, PromptID: in.PromptID}
+		return s.Versions(ctx, c, ref, pagecursor.Request{Cursor: in.Cursor, Limit: in.Limit})
 	}
 	api.Register(a, readable(operation("listPromptVersions", http.MethodGet, versionsPath, "Versions of a prompt",
-		"Newest first.", apierr.NotFound)), guard.Can(resource, "read"), api.RespondList(list, toVersionBody))
+		"Newest first, paged with a cursor.", apierr.NotFound), takesPrompt), guard.Can(resource, "read"), api.Respond(list, toVersionPageBody))
 	add := func(ctx context.Context, c tenant.Context, in *versionInput) (PromptVersion, error) {
 		return s.CreateVersion(ctx, c, in.ProjectID, in.PromptID, NewVersion{Text: in.Body.Text, Note: in.Body.Note})
 	}
@@ -246,9 +283,11 @@ func registerRollouts(a *api.API, s *Service) {
 		"One version with weight 100, or several that share the calls by their weights. 409 `CONFLICT` when the prompt is "+
 			"archived. Owner and admin.", apierr.NotFound, apierr.Conflict),
 		guard.Can(resource, "publish"), api.Respond(publish, toRolloutBody))
-	list := func(ctx context.Context, c tenant.Context, in *rolloutsPath) ([]Rollout, error) {
-		return s.Rollouts(ctx, c, Publication(*in))
+	list := func(ctx context.Context, c tenant.Context, in *listRolloutsInput) (pagecursor.Page[Rollout], error) {
+		where := Publication{ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID, PromptID: in.PromptID}
+		return s.Rollouts(ctx, c, where, pagecursor.Request{Cursor: in.Cursor, Limit: in.Limit})
 	}
 	api.Register(a, readable(operation("listPromptRollouts", http.MethodGet, publishedPath, "Publications of a prompt in an environment",
-		"Newest first; the first one is live.", apierr.NotFound)), guard.Can(resource, "read"), api.RespondList(list, toRolloutBody))
+		"Newest first, paged with a cursor; the first one of the first page is live.", apierr.NotFound), takesRollout),
+		guard.Can(resource, "read"), api.Respond(list, toRolloutPageBody))
 }

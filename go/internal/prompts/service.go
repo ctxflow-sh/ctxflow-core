@@ -9,8 +9,10 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/projectscope"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // Service holds the use cases of the prompts.
@@ -149,42 +151,37 @@ type PromptRef struct {
 	ProjectID, PromptID string
 }
 
-// Versions returns the versions of a prompt, newest first.
-func (s *Service) Versions(ctx context.Context, c tenant.Context, ref PromptRef) (out []PromptVersion, err error) {
-	projectID, promptID := ref.ProjectID, ref.PromptID
-	if err := onPrompt(promptID); err != nil {
-		return nil, err
+// Versions returns a page of the versions of a prompt, newest first.
+func (s *Service) Versions(ctx context.Context, c tenant.Context, ref PromptRef, page pagecursor.Request,
+) (out pagecursor.Page[PromptVersion], err error) {
+	before, err := versionsBefore(ref.PromptID, page.Cursor)
+	if err != nil {
+		return out, err
 	}
-	err = s.inProject(ctx, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
-		if err := requirePrompt(ctx, tx, c.TenantID, projectID, promptID); err != nil {
+	if err := onPrompt(ref.PromptID); err != nil {
+		return out, err
+	}
+	err = s.inProject(ctx, c, ref.ProjectID, true, func(ctx context.Context, tx db.TenantTx) error {
+		if err := requirePrompt(ctx, tx, c.TenantID, ref.ProjectID, ref.PromptID); err != nil {
 			return err
 		}
-		out, err = readVersions(ctx, tx, ListVersionsParams{TenantID: c.TenantID, ProjectID: projectID, PromptID: promptID})
+		rows, err := readVersions(ctx, tx, ListVersionsParams{
+			TenantID: c.TenantID, ProjectID: ref.ProjectID, PromptID: ref.PromptID, BeforeVersion: before,
+			RowLimit: wire.Int32(page.Limit + 1),
+		})
+		out = pagecursor.Cut(rows, page.Limit, versionCursor)
 		return err
 	})
 	return out, err
 }
 
-// onActive runs fn in a transaction that holds the lock of a prompt that is not archived.
-func (s *Service) onActive(ctx context.Context, c tenant.Context, projectID, promptID string,
-	first, fn func(context.Context, db.TenantTx) error,
-) error {
-	if err := onPrompt(promptID); err != nil {
-		return err
+// lockActive locks a prompt that takes new versions and publications until the transaction ends.
+func lockActive(ctx context.Context, tx db.TenantTx, tenantID, projectID, promptID string) error {
+	p, err := lockPromptRow(ctx, tx, tenantID, projectID, promptID)
+	if err == nil && p.ArchivedAt != nil {
+		return apierr.NewConflict(archivedMessage)
 	}
-	return s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
-		if err := first(ctx, tx); err != nil {
-			return err
-		}
-		p, err := lockPromptRow(ctx, tx, c.TenantID, projectID, promptID)
-		if err != nil {
-			return err
-		}
-		if p.ArchivedAt != nil {
-			return apierr.NewConflict(archivedMessage)
-		}
-		return fn(ctx, tx)
-	})
+	return err
 }
 
 // CreateVersion adds the next version of a prompt. It publishes nothing.
@@ -195,24 +192,19 @@ func (s *Service) CreateVersion(ctx context.Context, c tenant.Context, projectID
 	if err := checkStorable("note", n.Note); err != nil {
 		return out, err
 	}
-	nothing := func(context.Context, db.TenantTx) error { return nil }
-	err = s.onActive(ctx, c, projectID, promptID, nothing, func(ctx context.Context, tx db.TenantTx) error {
+	if err := onPrompt(promptID); err != nil {
+		return out, err
+	}
+	err = s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+		if err := lockActive(ctx, tx, c.TenantID, projectID, promptID); err != nil {
+			return err
+		}
 		out, err = addVersion(ctx, tx, InsertVersionParams{
 			TenantID: c.TenantID, ProjectID: projectID, PromptID: promptID, Text: n.Text, Note: n.Note, CreatedBy: c.AuditRef(),
 		})
 		return err
 	})
 	return out, err
-}
-
-// inEnvironment is NOT_FOUND when the project has no such environment.
-func inEnvironment(tenantID, projectID, environmentID string) func(context.Context, db.TenantTx) error {
-	return func(ctx context.Context, tx db.TenantTx) error {
-		if !storable(environmentID) {
-			return apierr.NewNotFound(environmentNotFoundMessage)
-		}
-		return requireEnvironment(ctx, tx, tenantID, projectID, environmentID)
-	}
 }
 
 // Publication names what to publish and where.
@@ -225,8 +217,16 @@ func (s *Service) Publish(ctx context.Context, c tenant.Context, p Publication, 
 	if err := checkVariants(variants); err != nil {
 		return out, err
 	}
-	here := inEnvironment(c.TenantID, p.ProjectID, p.EnvironmentID)
-	err = s.onActive(ctx, c, p.ProjectID, p.PromptID, here, func(ctx context.Context, tx db.TenantTx) error {
+	if err := onPrompt(p.PromptID); err != nil {
+		return out, err
+	}
+	err = s.inProject(ctx, c, p.ProjectID, false, func(ctx context.Context, tx db.TenantTx) error {
+		if err := requireEnvironment(ctx, tx, c.TenantID, p.ProjectID, p.EnvironmentID); err != nil {
+			return err
+		}
+		if err := lockActive(ctx, tx, c.TenantID, p.ProjectID, p.PromptID); err != nil {
+			return err
+		}
 		numbers := make([]int32, len(variants))
 		for i, v := range variants {
 			numbers[i] = v.Version
@@ -252,22 +252,29 @@ func (s *Service) Publish(ctx context.Context, c tenant.Context, p Publication, 
 	return out, err
 }
 
-// Rollouts returns the publications of a prompt in an environment, newest first: the first one is live.
-func (s *Service) Rollouts(ctx context.Context, c tenant.Context, p Publication) (out []Rollout, err error) {
-	if err := onPrompt(p.PromptID); err != nil {
-		return nil, err
+// Rollouts returns a page of the publications of a prompt in an environment, newest first: the first one of the first
+// page is live.
+func (s *Service) Rollouts(ctx context.Context, c tenant.Context, p Publication, page pagecursor.Request,
+) (out pagecursor.Page[Rollout], err error) {
+	before, err := rolloutsBefore(p, page.Cursor)
+	if err != nil {
+		return out, err
 	}
-	here := inEnvironment(c.TenantID, p.ProjectID, p.EnvironmentID)
+	if err := onPrompt(p.PromptID); err != nil {
+		return out, err
+	}
 	err = s.inProject(ctx, c, p.ProjectID, true, func(ctx context.Context, tx db.TenantTx) error {
-		if err := here(ctx, tx); err != nil {
+		if err := requireEnvironment(ctx, tx, c.TenantID, p.ProjectID, p.EnvironmentID); err != nil {
 			return err
 		}
 		if err := requirePrompt(ctx, tx, c.TenantID, p.ProjectID, p.PromptID); err != nil {
 			return err
 		}
-		out, err = readRollouts(ctx, tx, ListRolloutsParams{
+		rows, err := readRollouts(ctx, tx, ListRolloutsParams{
 			TenantID: c.TenantID, ProjectID: p.ProjectID, PromptID: p.PromptID, EnvironmentID: p.EnvironmentID,
+			BeforeAt: before, RowLimit: wire.Int32(page.Limit + 1),
 		})
+		out = pagecursor.Cut(rows, page.Limit, func(r Rollout) string { return rolloutCursor(p, r) })
 		return err
 	})
 	return out, err

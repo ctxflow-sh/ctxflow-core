@@ -3325,6 +3325,33 @@ export const listPromptRolloutsOptions = (options: Options<ListPromptRolloutsDat
     queryKey: listPromptRolloutsQueryKey(options)
 });
 
+export const listPromptRolloutsInfiniteQueryKey = (options: Options<ListPromptRolloutsData>): QueryKey<Options<ListPromptRolloutsData>> => createQueryKey('listPromptRollouts', options, true);
+
+export const listPromptRolloutsInfiniteOptions = (options: Options<ListPromptRolloutsData>) => {
+    const opts = infiniteQueryOptions<ListPromptRolloutsResponse, ListPromptRolloutsError, InfiniteData<ListPromptRolloutsResponse>, QueryKey<Options<ListPromptRolloutsData>>, string | Pick<QueryKey<Options<ListPromptRolloutsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListPromptRolloutsData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listPromptRollouts({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listPromptRolloutsInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
 export const publishPromptMutation = (options?: Partial<Options<PublishPromptData>>): UseMutationOptions<PublishPromptResponse, PublishPromptError, Options<PublishPromptData>> => {
     const mutationOptions: UseMutationOptions<PublishPromptResponse, PublishPromptError, Options<PublishPromptData>> = {
         mutationFn: async (fnOptions) => {
@@ -3798,6 +3825,33 @@ export const listPromptVersionsOptions = (options: Options<ListPromptVersionsDat
     },
     queryKey: listPromptVersionsQueryKey(options)
 });
+
+export const listPromptVersionsInfiniteQueryKey = (options: Options<ListPromptVersionsData>): QueryKey<Options<ListPromptVersionsData>> => createQueryKey('listPromptVersions', options, true);
+
+export const listPromptVersionsInfiniteOptions = (options: Options<ListPromptVersionsData>) => {
+    const opts = infiniteQueryOptions<ListPromptVersionsResponse, ListPromptVersionsError, InfiniteData<ListPromptVersionsResponse>, QueryKey<Options<ListPromptVersionsData>>, string | Pick<QueryKey<Options<ListPromptVersionsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListPromptVersionsData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listPromptVersions({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listPromptVersionsInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
 
 export const createPromptVersionMutation = (options?: Partial<Options<CreatePromptVersionData>>): UseMutationOptions<CreatePromptVersionResponse, CreatePromptVersionError, Options<CreatePromptVersionData>> => {
     const mutationOptions: UseMutationOptions<CreatePromptVersionResponse, CreatePromptVersionError, Options<CreatePromptVersionData>> = {

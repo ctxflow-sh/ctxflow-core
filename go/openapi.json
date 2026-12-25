@@ -17741,6 +17741,27 @@
         ],
         "type": "object"
       },
+      "PromptsRolloutPageBody": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PromptsRolloutBody"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
       "PromptsVariantBody": {
         "properties": {
           "version": {
@@ -17796,6 +17817,27 @@
           "createdBy",
           "createdAt",
           "variables"
+        ],
+        "type": "object"
+      },
+      "PromptsVersionPageBody": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PromptsVersionBody"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ],
         "type": "object"
       },
@@ -47356,7 +47398,7 @@
     },
     "/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts": {
       "get": {
-        "description": "Newest first; the first one is live.",
+        "description": "Newest first, paged with a cursor; the first one of the first page is live.",
         "operationId": "listPromptRollouts",
         "parameters": [
           {
@@ -47385,6 +47427,27 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -47392,10 +47455,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PromptsRolloutBody"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/PromptsRolloutPageBody"
                 }
               }
             },
@@ -47536,7 +47596,7 @@
           "VALIDATION"
         ],
         "x-guard": "permission",
-        "x-mcp-description": "Takes a project id from listProjects.",
+        "x-mcp-description": "Takes a project id from listProjects, a prompt id from listPrompts and an environment id from listEnvironments.",
         "x-mcp-expose": true,
         "x-permission": {
           "prompt": [
@@ -52999,7 +53059,7 @@
           "VALIDATION"
         ],
         "x-guard": "permission",
-        "x-mcp-description": "Takes a project id from listProjects.",
+        "x-mcp-description": "Takes a project id from listProjects and a prompt id from listPrompts.",
         "x-mcp-expose": true,
         "x-permission": {
           "prompt": [
@@ -53200,7 +53260,7 @@
     },
     "/projects/{projectId}/prompts/{promptId}/versions": {
       "get": {
-        "description": "Newest first.",
+        "description": "Newest first, paged with a cursor.",
         "operationId": "listPromptVersions",
         "parameters": [
           {
@@ -53220,6 +53280,27 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -53227,10 +53308,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PromptsVersionBody"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/PromptsVersionPageBody"
                 }
               }
             },
@@ -53371,7 +53449,7 @@
           "VALIDATION"
         ],
         "x-guard": "permission",
-        "x-mcp-description": "Takes a project id from listProjects.",
+        "x-mcp-description": "Takes a project id from listProjects and a prompt id from listPrompts.",
         "x-mcp-expose": true,
         "x-permission": {
           "prompt": [

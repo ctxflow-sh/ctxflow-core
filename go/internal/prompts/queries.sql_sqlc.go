@@ -228,8 +228,9 @@ func (q *Queries) ListPrompts(ctx context.Context, arg ListPromptsParams) ([]Lis
 const listRollouts = `-- name: ListRollouts :many
 SELECT id, tenant_id, project_id, prompt_id, environment_id, seed, created_by, created_at FROM prompt_rollout
 WHERE tenant_id = $1 AND project_id = $2 AND prompt_id = $3 AND environment_id = $4
+  AND created_at < $5
 ORDER BY created_at DESC
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type ListRolloutsParams struct {
@@ -237,17 +238,19 @@ type ListRolloutsParams struct {
 	ProjectID     string
 	PromptID      string
 	EnvironmentID string
-	Newest        *int32
+	BeforeAt      time.Time
+	RowLimit      int32
 }
 
-// The publications of a prompt in an environment, newest first.
+// The publications of a prompt in an environment made before a time, newest first.
 func (q *Queries) ListRollouts(ctx context.Context, arg ListRolloutsParams) ([]PromptRollout, error) {
 	rows, err := q.db.Query(ctx, listRollouts,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.PromptID,
 		arg.EnvironmentID,
-		arg.Newest,
+		arg.BeforeAt,
+		arg.RowLimit,
 	)
 	if err != nil {
 		return nil, err
@@ -319,18 +322,28 @@ func (q *Queries) ListVariants(ctx context.Context, arg ListVariantsParams) ([]L
 
 const listVersions = `-- name: ListVersions :many
 SELECT id, tenant_id, project_id, prompt_id, version, text, note, created_by, created_at FROM prompt_version
-WHERE tenant_id = $1 AND project_id = $2 AND prompt_id = $3
+WHERE tenant_id = $1 AND project_id = $2 AND prompt_id = $3 AND version < $4
 ORDER BY version DESC
+LIMIT $5::int
 `
 
 type ListVersionsParams struct {
-	TenantID  string
-	ProjectID string
-	PromptID  string
+	TenantID      string
+	ProjectID     string
+	PromptID      string
+	BeforeVersion int32
+	RowLimit      int32
 }
 
+// The versions of a prompt below a number, newest first.
 func (q *Queries) ListVersions(ctx context.Context, arg ListVersionsParams) ([]PromptVersion, error) {
-	rows, err := q.db.Query(ctx, listVersions, arg.TenantID, arg.ProjectID, arg.PromptID)
+	rows, err := q.db.Query(ctx, listVersions,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.PromptID,
+		arg.BeforeVersion,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

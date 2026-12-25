@@ -2,12 +2,15 @@ package prompts
 
 import (
 	"crypto/rand"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 )
 
 // totalWeight is what the weights of the variants of a publication add up to.
@@ -83,4 +86,48 @@ func seedFor(live *Rollout, next []Variant) string {
 		return live.Seed
 	}
 	return rand.Text()
+}
+
+// endOfTime is later than every publication: where the first page of them starts.
+var endOfTime = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// versionPosition is where a page of the versions of a prompt ends.
+type versionPosition struct {
+	Prompt  string `json:"p"`
+	Version int32  `json:"n"`
+}
+
+func versionCursor(v PromptVersion) string {
+	return pagecursor.Encode(versionPosition{Prompt: v.PromptID, Version: v.Version})
+}
+
+// versionsBefore is the number the versions of a page are below: every version without a cursor.
+func versionsBefore(promptID, cursor string) (int32, error) {
+	if cursor == "" {
+		return math.MaxInt32, nil
+	}
+	at, err := pagecursor.Decode(cursor, func(p versionPosition) bool { return p.Prompt == promptID && p.Version > 0 })
+	return at.Version, err
+}
+
+// rolloutPosition is where a page of the publications of a prompt in an environment ends.
+type rolloutPosition struct {
+	Prompt      string    `json:"p"`
+	Environment string    `json:"e"`
+	At          time.Time `json:"a"`
+}
+
+func rolloutCursor(where Publication, last Rollout) string {
+	return pagecursor.Encode(rolloutPosition{Prompt: where.PromptID, Environment: where.EnvironmentID, At: last.CreatedAt})
+}
+
+// rolloutsBefore is the time the publications of a page were made before.
+func rolloutsBefore(where Publication, cursor string) (time.Time, error) {
+	if cursor == "" {
+		return endOfTime, nil
+	}
+	at, err := pagecursor.Decode(cursor, func(p rolloutPosition) bool {
+		return p.Prompt == where.PromptID && p.Environment == where.EnvironmentID && !p.At.IsZero()
+	})
+	return at.At, err
 }

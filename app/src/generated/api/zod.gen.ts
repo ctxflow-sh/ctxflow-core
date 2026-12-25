@@ -4124,6 +4124,11 @@ export const zPromptsRolloutBody = z.object({
     variants: z.array(zPromptsVariantBody)
 });
 
+export const zPromptsRolloutPageBody = z.object({
+    items: z.array(zPromptsRolloutBody),
+    nextCursor: z.string().nullable()
+});
+
 export const zPromptsVersionBody = z.object({
     createdAt: z.iso.datetime(),
     createdBy: z.string(),
@@ -4132,6 +4137,11 @@ export const zPromptsVersionBody = z.object({
     text: z.string(),
     variables: z.array(z.string()),
     version: z.int()
+});
+
+export const zPromptsVersionPageBody = z.object({
+    items: z.array(zPromptsVersionBody),
+    nextCursor: z.string().nullable()
 });
 
 export const zPurgeDeleteImpactBody = z.object({
@@ -6328,7 +6338,12 @@ export const zListPromptRolloutsPath = z.object({
     promptId: z.string().min(1)
 });
 
-export const zListPromptRolloutsResponse = z.array(zPromptsRolloutBody);
+export const zListPromptRolloutsQuery = z.object({
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListPromptRolloutsResponse = zPromptsRolloutPageBody;
 
 export const zPublishPromptBody = zPromptsPublishBody;
 
@@ -6595,7 +6610,12 @@ export const zListPromptVersionsPath = z.object({
     promptId: z.string().min(1)
 });
 
-export const zListPromptVersionsResponse = z.array(zPromptsVersionBody);
+export const zListPromptVersionsQuery = z.object({
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(50).optional().default(20)
+});
+
+export const zListPromptVersionsResponse = zPromptsVersionPageBody;
 
 export const zCreatePromptVersionBody = zPromptsNewVersionBody;
 
