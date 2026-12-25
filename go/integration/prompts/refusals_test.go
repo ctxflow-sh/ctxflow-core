@@ -32,26 +32,38 @@ func TestPromptRefusalsAndStates(t *testing.T) {
 	t.Run("an archived prompt is hidden, frozen and still live until restored", r.archive)
 }
 
-// request is one call that must be refused.
-type request struct {
-	name, method, path string
-	body               any
-}
-
 // refused checks that each request answers the error and leaves the organization as it was.
 func (r *refusals) refused(t *testing.T, status int, code string, requests []request) {
+	t.Helper()
+	r.unchangedBy(t, requests, func(t *testing.T, resp harness.Resp) { harness.AssertCode(t, resp, status, code) })
+}
+
+// refusedOn is refused for a body outside the limits, with the issue on field.
+func (r *refusals) refusedOn(t *testing.T, field string, requests ...request) {
+	t.Helper()
+	r.unchangedBy(t, requests, func(t *testing.T, resp harness.Resp) { harness.AssertInvalid(t, resp, field) })
+}
+
+func (r *refusals) unchangedBy(t *testing.T, requests []request, check func(*testing.T, harness.Resp)) {
 	t.Helper()
 	for _, q := range requests {
 		t.Run(q.name, func(t *testing.T) {
 			before := harness.SnapshotTenant(t, r.tn.TenantID)
-			harness.AssertCode(t, harness.API(t, r.s, r.owner(), q.method, q.path, q.body), status, code)
+			check(t, harness.API(t, r.s, r.owner(), q.method, q.path, q.body))
 			harness.AssertUnchanged(t, r.tn.TenantID, before)
 		})
 	}
 }
 
+func long(n int) string { return strings.Repeat("a", n) }
+
 func (r *refusals) invalid(t *testing.T) {
-	long := func(n int) string { return strings.Repeat("a", n) }
+	t.Run("prompt", r.invalidPrompt)
+	t.Run("version and update", r.invalidChange)
+	t.Run("publication", r.invalidPublication)
+}
+
+func (r *refusals) invalidPrompt(t *testing.T) {
 	create := func(name string, body map[string]any) request {
 		return request{name, http.MethodPost, promptsPath(r.tn.ProjectID), body}
 	}
@@ -63,23 +75,8 @@ func (r *refusals) invalid(t *testing.T) {
 		body[key] = value
 		return create(name, body)
 	}
-	newVersion := func(name string, body map[string]any) request {
-		return request{name, http.MethodPost, versionsPath(r.tn.ProjectID, r.p.ID), body}
-	}
-	publish := func(name string, variants any) request {
-		return request{
-			name, http.MethodPost, rolloutsPath(r.tn.ProjectID, r.tn.EnvironmentID, r.p.ID),
-			map[string]any{"variants": variants},
-		}
-	}
-	eleven := make([]variant, 11)
-	for i := range eleven {
-		eleven[i] = variant{i + 1, 9}
-	}
-	eleven[10].Weight = 10
-	r.refused(t, http.StatusBadRequest, "VALIDATION", []request{
+	r.refusedOn(t, "name",
 		create("no name", map[string]any{"text": "t"}),
-		create("no text", map[string]any{"name": "fresh"}),
 		named("empty name", ""),
 		named("upper case name", "Fresh"),
 		named("name starting with a dash", "-fresh"),
@@ -88,29 +85,59 @@ func (r *refusals) invalid(t *testing.T) {
 		named("name with a space", "fre sh"),
 		named("name with a slash", "fre/sh"),
 		named("name of 129 characters", long(129)),
+	)
+	r.refusedOn(t, "text",
+		create("no text", map[string]any{"name": "fresh"}),
 		with("empty text", "text", ""),
 		with("text of 100001 characters", "text", long(100001)),
-		with("description of 501 characters", "description", long(501)),
-		with("note of 501 characters", "note", long(501)),
+	)
+	r.refusedOn(t, "description", with("description of 501 characters", "description", long(501)))
+	r.refusedOn(t, "note", with("note of 501 characters", "note", long(501)))
+}
+
+func (r *refusals) invalidChange(t *testing.T) {
+	newVersion := func(name string, body map[string]any) request {
+		return request{name, http.MethodPost, versionsPath(r.tn.ProjectID, r.p.ID), body}
+	}
+	patch := func(name string, body map[string]any) request {
+		return request{name, http.MethodPatch, promptPath(r.tn.ProjectID, r.p.ID), body}
+	}
+	r.refusedOn(t, "text",
 		newVersion("version without text", map[string]any{}),
 		newVersion("version with empty text", map[string]any{"text": ""}),
 		newVersion("version text too long", map[string]any{"text": long(100001)}),
-		newVersion("version note too long", map[string]any{"text": "t", "note": long(501)}),
-		{"patched description too long", http.MethodPatch, promptPath(r.tn.ProjectID, r.p.ID), map[string]any{"description": long(501)}},
-		{"archived that is not a boolean", http.MethodPatch, promptPath(r.tn.ProjectID, r.p.ID), map[string]any{"archived": "yes"}},
-		{"publication without variants", http.MethodPost, rolloutsPath(r.tn.ProjectID, r.tn.EnvironmentID, r.p.ID), map[string]any{}},
+	)
+	r.refusedOn(t, "note", newVersion("version note too long", map[string]any{"text": "t", "note": long(501)}))
+	r.refusedOn(t, "description", patch("patched description too long", map[string]any{"description": long(501)}))
+	r.refusedOn(t, "archived", patch("archived that is not a boolean", map[string]any{"archived": "yes"}))
+}
+
+func (r *refusals) invalidPublication(t *testing.T) {
+	path := rolloutsPath(r.tn.ProjectID, r.tn.EnvironmentID, r.p.ID)
+	publish := func(name string, variants any) request {
+		return request{name, http.MethodPost, path, map[string]any{"variants": variants}}
+	}
+	eleven := make([]variant, 11)
+	for i := range eleven {
+		eleven[i] = variant{i + 1, 9}
+	}
+	eleven[10].Weight = 10
+	r.refusedOn(t, "variants",
+		request{"publication without variants", http.MethodPost, path, map[string]any{}},
 		publish("no variant", []variant{}),
 		publish("eleven variants", eleven),
 		publish("a repeated version", []variant{{1, 50}, {1, 50}}),
 		publish("weights that sum 99", []variant{{1, 50}, {2, 49}}),
 		publish("weights that sum 101", []variant{{1, 50}, {2, 51}}),
 		publish("one weight below 100", []variant{{1, 99}}),
+	)
+	r.refusedOn(t, "weight",
 		publish("a weight of 0", []variant{{1, 100}, {2, 0}}),
 		publish("a weight of 101", []variant{{1, 101}}),
 		publish("a negative weight", []variant{{1, 150}, {2, -50}}),
 		publish("a fractional weight", []map[string]any{{"version": 1, "weight": 50.5}, {"version": 2, "weight": 49.5}}),
-		publish("version 0", []variant{{0, 100}}),
-	})
+	)
+	r.refusedOn(t, "version", publish("version 0", []variant{{0, 100}}))
 }
 
 func (r *refusals) nameInUse(t *testing.T) {

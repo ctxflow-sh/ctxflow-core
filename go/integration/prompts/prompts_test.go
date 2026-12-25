@@ -83,6 +83,12 @@ type rolloutRow struct {
 	CreatedAt     time.Time `db:"created_at"`
 }
 
+// request is one call of the API, named for its subtest.
+type request struct {
+	name, method, path string
+	body               any
+}
+
 type suite struct {
 	s *harness.Server
 	w *harness.World
