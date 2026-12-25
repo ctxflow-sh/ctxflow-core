@@ -19,7 +19,7 @@ import type {
   AnalyticsToolCallMetricsBody as ToolCallMetrics,
   AnalyticsTurnMetricsBody as TurnMetrics,
 } from "@/generated/api/types.gen";
-import type { KpiLinks } from "@/lib/health-data";
+import type { DrillDown } from "@/composables/useDrillDownLinks";
 import {
   LATENCY_METRICS,
   type LatencyLineKey,
@@ -44,8 +44,7 @@ const props = defineProps<{
   /** Asked for when the latency chart shows the tool calls. */
   tools: BlockRead<ToolCallMetrics>;
   turnsChange: string | null;
-  links: KpiLinks;
-  stoppedSignals: number;
+  links: DrillDown;
   requestedDays: string[];
   /** The range holds no turn: the figures of the turns leave their place to a notice of the page. */
   empty: boolean;

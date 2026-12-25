@@ -4,6 +4,7 @@
  * of the server in `why`, never a 0.
  */
 import type { RouteLocationRaw } from "vue-router";
+import type { DrillDown } from "@/composables/useDrillDownLinks";
 import type { Figure } from "@/lib/figure";
 import { displayName } from "#shared/display-name";
 import { formatDateTime, formatRatio, formatSeconds, plural } from "./format";
@@ -71,10 +72,7 @@ export interface KpiGroup {
 }
 
 /** Links of the views behind the figures. */
-export interface KpiLinks {
-  /** The range of the page, kept on every link. */
-  range: { from: string; to: string };
-  pathOf: (segment: string) => string;
+export interface KpiLinks extends DrillDown {
   keysHref: string;
   /** Seq of the newest readable event (first of the newest ledger page); null when there is none. */
   lastEventSeq: number | null;
@@ -176,7 +174,7 @@ export const PENDING_GROUPS: ReadonlyArray<{
   rows: readonly PendingRow[];
   linesTitle: string | null;
   room: GroupRoom;
-}> = (["ingest", "pipelines", "artifacts"] as const).map((id) => ({
+}> = DATA_GROUPS.map((id) => ({
   id,
   title: GROUPS[id].title,
   rows: Object.entries(GROUPS[id].labels).map(([row, label]) =>
