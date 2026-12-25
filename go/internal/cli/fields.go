@@ -50,7 +50,11 @@ type field struct {
 	explode  bool
 	// writeOnly is a secret: the API takes it and never gives it back.
 	writeOnly bool
-	help      string
+	// dateTime is a string that holds a moment; def, min and max are the default and the bounds of the schema, nil
+	// when it has none.
+	dateTime      bool
+	def, min, max any
+	help          string
 }
 
 // newField describes the input name from its schema, references inlined.
@@ -62,6 +66,11 @@ func newField(name string, in place, schema any, help string) field {
 	if f.kind == kindArray && in != inBody {
 		items := f.unwrap(s["items"])
 		f.item, f.enum = f.typeOf(items), f.enumOf(items)
+	}
+	f.dateTime = s["format"] == "date-time"
+	f.def = s["default"]
+	if f.kind == kindInt || f.kind == kindNumber {
+		f.min, f.max = s["minimum"], s["maximum"]
 	}
 	if f.help == "" {
 		f.help, _ = s["description"].(string)
@@ -141,6 +150,7 @@ func (f field) usage() string {
 	if len(f.enum) > 0 {
 		parts = append(parts, "One of: "+f.choices()+".")
 	}
+	parts = append(parts, f.limits()...)
 	if f.writeOnly {
 		parts = append(parts, "Takes only "+fromStdin+": the value is read from the standard input.")
 	}
@@ -154,6 +164,23 @@ func (f field) usage() string {
 		parts = append(parts, "null clears it.")
 	}
 	return strings.Join(parts, " ")
+}
+
+// limits says what the schema asks of a value beyond its type and its allowed values.
+func (f field) limits() []string {
+	var parts []string
+	for _, l := range []struct {
+		name  string
+		value any
+	}{{"Default", f.def}, {"Minimum", f.min}, {"Maximum", f.max}} {
+		if l.value != nil {
+			parts = append(parts, fmt.Sprintf("%s: %v.", l.name, l.value))
+		}
+	}
+	if f.dateTime {
+		parts = append(parts, "RFC 3339, such as 2026-12-24T00:00:00Z.")
+	}
+	return parts
 }
 
 // text checks a value of the type k given as text and returns it in its canonical form. An empty value is sent as it is.
