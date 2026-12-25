@@ -25,7 +25,7 @@ latest as materialized (
   where n.received_at >= $6::timestamptz and n.received_at < $7::timestamptz
   order by n.trace_id, n.span_id, n.seq desc),
 clients as materialized (
-  select n.trace_id, n.span_id, n.app_protocol from near n where n.app_side = 'client'),
+  select n.trace_id, n.span_id, n.app_protocol, n.pair_id from near n where n.app_side = 'client'),
 carriers as materialized (
   select s.trace_id, s.span_id from span s
   where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3
@@ -45,7 +45,8 @@ app_calls as (
     and not ((l.tool_name is not null or l.tool_kind is not null)
       and (coalesce(l.tool_kind, 'tool') = 'tool'
         or (l.tool_kind = 'retrieval' and l.tool_name is not null and l.tool_name <> 'retrieval')))
-    and not (l.app_side = 'server' and l.pair_id is not null)
+    and not exists (select 1 from clients c where c.trace_id = l.trace_id and c.pair_id = l.pair_id
+      and l.app_side = 'server')
     and not exists (select 1 from clients c where c.trace_id = l.trace_id and c.span_id = l.parent_span_id
       and c.app_protocol = l.app_protocol and l.app_side = 'server')
     and not exists (select 1 from carriers c where c.trace_id = l.trace_id and c.span_id = l.parent_span_id
@@ -90,8 +91,8 @@ type AppCallFiguresRow struct {
 // Queries of the load reader: the app calls of the window, that is every HTTP, database and MCP call, inside and outside
 // agent turns and pipeline steps.
 // Calls and latency over the whole window, per UTC day and per protocol (`by_day`, `by_protocol`). One call is the
-// latest version of its span. Not counted: the server half of a client/server pair (a request with a pair id, or one
-// whose parent is a client call of its protocol); an HTTP span under a model call, a client tool call to a named server
+// latest version of its span. Not counted: the server half of a client/server pair (a server span whose client span
+// was received: one of its trace with the same pair id, or its parent when that is a client call of its protocol); an HTTP span under a model call, a client tool call to a named server
 // or an MCP client call, which is their transport; an MCP protocol message; a call that is itself a tool call. The
 // parents are looked for in [near_from, near_to), wider than the window, so a parent received just outside it still
 // counts. The day is the one the call starts, or with no start the one it was received; a day outside
