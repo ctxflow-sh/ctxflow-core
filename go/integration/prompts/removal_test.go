@@ -18,12 +18,33 @@ func kept(t *testing.T, projectID string) [4]int {
 	return [4]int{count("prompt"), count("prompt_version"), count("prompt_rollout"), count("prompt_rollout_variant")}
 }
 
-// purge deletes the resource at path, asks for its purge and runs the sweep until gone.
-func (f *suite) purge(t *testing.T, path string, gone func() bool) {
+// remove deletes the resource at path: it then waits for its purge.
+func (f *suite) remove(t *testing.T, path string) {
 	t.Helper()
 	harness.API(t, f.s, f.owner(), http.MethodDelete, path, nil).RequireStatus(t, http.StatusOK)
+}
+
+// purge asks for the purge of the deleted resource at path and runs the sweep until gone.
+func (f *suite) purge(t *testing.T, path string, gone func() bool) {
+	t.Helper()
 	harness.API(t, f.s, f.owner(), http.MethodPost, path+"/purge", map[string]any{}).RequireStatus(t, http.StatusOK)
 	harness.RunTaskUntil(t, f.s, harness.TaskPurgeSweep, gone, 0)
+}
+
+// hiddenWhilePending checks a deleted environment that still waits for its purge: out of live, its rollouts not found.
+func (f *suite) hiddenWhilePending(t *testing.T, kept, gone harness.Tenant, promptID string) {
+	t.Helper()
+	harness.Equal(t, "publications still stored", len(rolloutRows(t, promptID, gone.EnvironmentID)), 2)
+	listed := harness.Only(t, f.list(t, kept.ProjectID, ""), "prompts")
+	for _, p := range []prompt{f.get(t, kept.ProjectID, promptID), listed} {
+		harness.Equal(t, "live environment", harness.Only(t, p.Live, "live").EnvironmentID, kept.EnvironmentID)
+	}
+	path := rolloutsPath(gone.ProjectID, gone.EnvironmentID, promptID)
+	before := harness.SnapshotTenant(t, kept.TenantID)
+	harness.AssertCode(t, harness.Get(t, f.s, f.owner(), path), http.StatusNotFound, "NOT_FOUND")
+	body := map[string]any{"variants": []variant{{1, 100}}}
+	harness.AssertCode(t, harness.API(t, f.s, f.owner(), http.MethodPost, path, body), http.StatusNotFound, "NOT_FOUND")
+	harness.AssertUnchanged(t, kept.TenantID, before)
 }
 
 func TestPromptRemoval(t *testing.T) {
@@ -43,7 +64,10 @@ func TestPromptRemoval(t *testing.T) {
 	t.Run("an environment takes its publications with it", func(t *testing.T) {
 		history := f.rollouts(t, tn, p.ID)
 		versions := f.versions(t, tn.ProjectID, p.ID)
-		f.purge(t, harness.ProjectsPath+"/"+tn.ProjectID+"/environments/"+staging.EnvironmentID, func() bool {
+		path := harness.ProjectsPath + "/" + tn.ProjectID + "/environments/" + staging.EnvironmentID
+		f.remove(t, path)
+		f.hiddenWhilePending(t, tn, staging, p.ID)
+		f.purge(t, path, func() bool {
 			_, exists := harness.FindEnvRow(t, staging.EnvironmentID)
 			return !exists
 		})
@@ -55,6 +79,7 @@ func TestPromptRemoval(t *testing.T) {
 		harness.Equal(t, "live environment", now.EnvironmentID, tn.EnvironmentID)
 	})
 	t.Run("a project takes everything with it", func(t *testing.T) {
+		f.remove(t, harness.ProjectsPath+"/"+tn.ProjectID)
 		f.purge(t, harness.ProjectsPath+"/"+tn.ProjectID, func() bool {
 			_, exists := harness.FindProjectRow(t, tn.ProjectID)
 			return !exists

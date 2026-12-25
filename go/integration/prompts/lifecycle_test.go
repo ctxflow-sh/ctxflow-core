@@ -34,7 +34,6 @@ func TestPromptLife(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"create makes the prompt and version 1 and publishes nothing", l.createStep},
-		{"the author is shown as on an evaluator version", l.author},
 		{"a new version gets the next number and publishes nothing", l.newVersion},
 		{"publish makes one version live in the environment", l.publishStep},
 		{"split serves two versions under a new seed", l.split},
@@ -75,6 +74,7 @@ func (l *life) createStep(t *testing.T) {
 	l.v1 = harness.Only(t, l.versions(t, l.tn.ProjectID, l.created.ID), "versions")
 	harness.Equal(t, "version 1", [3]any{l.v1.Version, l.v1.Text, l.v1.Note}, [3]any{1, firstText, "first"})
 	harness.Equal(t, "variables, distinct and in order of first use", l.v1.Variables, []string{"name", "question", "_x1"})
+	harness.Equal(t, "createdBy", l.v1.CreatedBy, l.w.A.UserIDs[harness.RoleOwner])
 	l.assertVersionRow(t, l.v1)
 	harness.Equal(t, "publications", len(rolloutRows(t, l.created.ID, l.tn.EnvironmentID)), 0)
 	harness.Equal(t, "rollouts", len(l.rollouts(t, l.tn, l.created.ID)), 0)
@@ -91,28 +91,8 @@ func (l *life) assertVersionRow(t *testing.T, v version) {
 		note = *row.Note
 	}
 	harness.Equal(t, "row note", note, v.Note)
-	if harness.Deref(t, row.CreatedBy, "created_by") == "" || v.CreatedBy == "" {
-		t.Errorf("version without an author: %+v", v)
-	}
+	harness.Equal(t, "row created_by", harness.Deref(t, row.CreatedBy, "created_by"), v.CreatedBy)
 	harness.AssertTimeText(t, "createdAt", v.CreatedAt, row.CreatedAt)
-}
-
-// author compares the createdBy of a prompt version with the one of an evaluator version of the same user.
-func (l *life) author(t *testing.T) {
-	project := harness.ProjectsPath + "/" + l.tn.ProjectID
-	field := send[struct {
-		ID string `json:"id"`
-	}](t, l.suite, http.MethodPost, project+"/score-configs", map[string]any{"name": "tone", "valueType": "like"})
-	type evaluatorVersion struct {
-		CreatedBy *string `json:"createdBy"`
-	}
-	evaluator := send[struct {
-		ID string `json:"id"`
-	}](t, l.suite, http.MethodPost, project+"/evaluators",
-		map[string]any{"name": "tone judge", "fieldId": field.ID, "instructions": "Is {{answer}} polite?"})
-	listed := send[[]evaluatorVersion](t, l.suite, http.MethodGet, project+"/evaluators/"+evaluator.ID+"/versions", nil)
-	want := harness.Deref(t, harness.First(t, listed, "evaluator versions").CreatedBy, "createdBy of the evaluator version")
-	harness.Equal(t, "createdBy", l.v1.CreatedBy, want)
 }
 
 func (l *life) newVersion(t *testing.T) {
@@ -133,8 +113,8 @@ func (l *life) newVersion(t *testing.T) {
 func (l *life) publishAndCheck(t *testing.T, variants ...variant) rollout {
 	t.Helper()
 	got := l.publish(t, l.tn, l.created.ID, variants...)
-	harness.Equal(t, "published variants", sorted(got.Variants), sorted(variants))
-	harness.Equal(t, "createdBy", got.CreatedBy, l.v1.CreatedBy)
+	harness.Equal(t, "published variants, by version", got.Variants, sorted(variants))
+	harness.Equal(t, "createdBy", got.CreatedBy, l.w.A.UserIDs[harness.RoleOwner])
 	l.published = append(l.published, got)
 
 	rows := rolloutRows(t, l.created.ID, l.tn.EnvironmentID)
@@ -142,8 +122,9 @@ func (l *life) publishAndCheck(t *testing.T, variants ...variant) rollout {
 		harness.Pluck(l.published, func(r rollout) string { return r.ID }))
 	for i, row := range rows {
 		harness.Equal(t, "row owner", [2]string{row.TenantID, row.ProjectID}, [2]string{l.tn.TenantID, l.tn.ProjectID})
-		if row.Seed == "" || harness.Deref(t, row.CreatedBy, "created_by") == "" {
-			t.Errorf("publication without seed or author: %+v", row)
+		harness.Equal(t, "row created_by", harness.Deref(t, row.CreatedBy, "created_by"), l.published[i].CreatedBy)
+		if row.Seed == "" {
+			t.Errorf("publication without seed: %+v", row)
 		}
 		harness.AssertTimeText(t, "createdAt", l.published[i].CreatedAt, row.CreatedAt)
 		harness.Equal(t, "variant rows", variantRows(t, row.ID), sorted(l.published[i].Variants))
@@ -153,7 +134,7 @@ func (l *life) publishAndCheck(t *testing.T, variants ...variant) rollout {
 	slices.Reverse(history)
 	harness.Equal(t, "rollouts, newest first", l.rollouts(t, l.tn, l.created.ID), history)
 	now := harness.Only(t, l.readBack(t).Live, "live environments")
-	harness.Equal(t, "live", [2]any{now.EnvironmentID, sorted(now.Variants)}, [2]any{l.tn.EnvironmentID, sorted(variants)})
+	harness.Equal(t, "live", [2]any{now.EnvironmentID, now.Variants}, [2]any{l.tn.EnvironmentID, sorted(variants)})
 	harness.Equal(t, "publishedAt", now.PublishedAt, got.CreatedAt)
 	return got
 }

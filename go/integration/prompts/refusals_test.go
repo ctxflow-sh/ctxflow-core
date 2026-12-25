@@ -163,7 +163,7 @@ func (r *refusals) limits(t *testing.T) {
 		ten = append(ten, variant{n, 1})
 	}
 	got := r.publish(t, tn, p.ID, ten...)
-	harness.Equal(t, "ten variants", sorted(got.Variants), ten)
+	harness.Equal(t, "ten variants", got.Variants, ten)
 	harness.Equal(t, "variant rows", variantRows(t, got.ID), ten)
 }
 
