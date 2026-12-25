@@ -7,6 +7,7 @@ package analytics
 // calls, items and source versions written here.
 
 import (
+	"regexp"
 	"strconv"
 	"testing"
 	"time"
@@ -285,21 +286,60 @@ func staleItems(prefix string, n int) []contextItem {
 	return items
 }
 
-// pastTheItemCap is 20,600 stale items: 400 on day 1, 600 on day 2 and 19,600 on day 3. The newest 20,000 are all of
-// day 3 and 400 of day 2, so day 3 is the first day evaluated in full. A span holds at most 10,000 list items.
+// itemsTurn is a turn of the agent support, in its own trace, with a retrieval call that returned the items.
+func itemsTurn(trace int, day string, items []contextItem) []harness.OTLPSpan {
+	return []harness.OTLPSpan{supportTurn(trace, day, 8), retrievalOf(trace, 2, day, 8*3600000, items...)}
+}
+
+// assertStaleAtCap reads the stale context of the window over more than 20,000 items or with items left out: 20,000 are
+// evaluated, all of them stale, the figure is partial and the days and evaluatedFrom are those given.
+func (m metricsSuite) assertStaleAtCap(t *testing.T, a dataAccount, window string, evaluatedFrom *string, days []ratioDay) contextFigure {
+	t.Helper()
+	got := m.context(t, a, window).Stale
+	assertFigure(t, "stale", got.Total, "partial")
+	assertContextFigure(t, "stale", got, expected{n: 20000, d: 20000, days: days})
+	harness.Equal(t, "evaluatedFrom", harness.TextOr(got.EvaluatedFrom, "null"), harness.TextOr(evaluatedFrom, "null"))
+	m.contextAgrees(t, a, window)
+	return got
+}
+
+// assertReasonNamesCap fails unless the reason of the figure names the limit of 20,000 items.
+func assertReasonNamesCap(t *testing.T, f contextFigure) {
+	t.Helper()
+	reason := harness.Deref(t, f.Total.Reason, "reason")
+	if !regexp.MustCompile(`\b20[,. ]?000\b`).MatchString(reason) {
+		t.Errorf("reason %q does not name the limit of 20,000 items", reason)
+	}
+}
+
+// pastTheItemCap grows one environment over the item cap, with stale items whose calls start two days ago, yesterday and
+// today. A span holds at most 10,000 list items.
 func (m metricsSuite) pastTheItemCap(t *testing.T) {
 	start := time.Now()
-	a := m.contextAccount(t, "metrics-context-cap",
-		supportTurn(1, metricDay1, 8), retrievalOf(1, 2, metricDay1, 8*3600000, staleItems("p", 400)...),
-		supportTurn(2, metricDay2, 8), retrievalOf(2, 2, metricDay2, 8*3600000, staleItems("q", 600)...),
-		supportTurn(3, metricDay3, 8),
-		retrievalOf(3, 2, metricDay3, 8*3600000, staleItems("r", 9800)...),
-		retrievalOf(3, 3, metricDay3, 8*3600000+200, staleItems("s", 9800)...))
-	sent := time.Since(start)
-	got := m.context(t, a, harness.Window).Stale
-	assertFigure(t, "stale", got.Total, "partial")
-	assertContextFigure(t, "stale", got, expected{n: 20000, d: 20000, days: []ratioDay{{metricDay3, 19600, 19600}}})
-	harness.Equal(t, "evaluatedFrom", harness.Deref(t, got.EvaluatedFrom, "evaluatedFrom"), metricDay3)
-	m.contextAgrees(t, a, harness.Window)
-	t.Logf("20,600 items: sent in %s, sent and read in %s", sent, time.Since(start))
+	today := start.UTC().Truncate(24 * time.Hour)
+	day := func(offset int) string { return today.AddDate(0, 0, offset).Format(time.DateOnly) }
+	// 20,000 dated items and one whose retrieval call has no start: only that one is left out.
+	spans := append(itemsTurn(1, day(-2), staleItems("p", 400)), itemsTurn(2, day(0), staleItems("r", 9800))...)
+	spans = append(spans, retrievalOf(2, 3, day(0), 8*3600000+200, staleItems("s", 9800)...),
+		without(retrievalOf(2, 4, day(0), 0, staleItems("n", 1)...), startField))
+	a := m.contextAccount(t, "metrics-context-cap", spans...)
+	m.assertStaleAtCap(t, a, harness.Window, nil, []ratioDay{{day(-2), 400, 400}, {day(0), 19600, 19600}})
+
+	// 600 items more, of yesterday: the newest 20,000 are all of today and 400 of yesterday.
+	send := func(trace, offset, n int) {
+		harness.IngestOK(t, m.s, a.tenant.Secret,
+			harness.RequestBody("metrics-agent", itemsTurn(trace, day(offset), staleItems("t"+strconv.Itoa(trace), n))...))
+	}
+	send(3, -1, 600)
+	todayOn := day(0)
+	got := m.assertStaleAtCap(t, a, harness.Window, &todayOn, []ratioDay{{todayOn, 19600, 19600}})
+	assertReasonNamesCap(t, got)
+
+	// 401 items more, of today: today holds 20,001, so the cut is inside the last day of the range.
+	send(4, 0, 401)
+	tomorrow := day(1)
+	window := "from=1970-01-01T00:00:00Z&to=" + time.Now().UTC().Format(time.RFC3339Nano)
+	got = m.assertStaleAtCap(t, a, window, &tomorrow, []ratioDay{})
+	assertReasonNamesCap(t, got)
+	t.Logf("21,002 items in three cuts: sent and read in %s", time.Since(start))
 }
