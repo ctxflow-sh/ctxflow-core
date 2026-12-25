@@ -266,6 +266,22 @@ sql:
         package: llmconnections
         out: internal/llmconnections
   - <<: *module
+    queries: internal/modelprices/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: modelprices
+        out: internal/modelprices
+        overrides:
+          - db_type: "pg_catalog.numeric"
+            nullable: true
+            go_type: { type: "string", pointer: true }
+          - db_type: "pg_catalog.timestamptz"
+            go_type: time.Time
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+  - <<: *module
     queries: internal/versioncheck/queries.sql
     gen:
       go:
@@ -281,6 +297,13 @@ sql:
           - db_type: "pg_catalog.timestamptz"
             nullable: true
             go_type: { import: "time", type: "Time", pointer: true }
+  - <<: *module
+    queries: internal/platform/projectscope/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: projectscope
+        out: internal/platform/projectscope
   - <<: *module
     queries: internal/notifications/queries.sql
     gen:

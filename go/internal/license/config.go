@@ -1,13 +1,13 @@
 package license
 
 import (
-	"errors"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 )
 
 const defaultCacheSeconds = 60
@@ -30,7 +30,7 @@ func (c Config) hub() url.URL {
 
 // HubFromEnv is the ctxflow hub this instance talks to, without a final slash, read through getenv.
 func HubFromEnv(getenv func(string) string) (url.URL, error) {
-	configured, err := parseHubURL(getenv("CTXFLOW_HUB_URL"))
+	configured, err := config.ParseHubURL(getenv("CTXFLOW_HUB_URL"))
 	if err != nil {
 		return url.URL{}, err
 	}
@@ -41,20 +41,6 @@ func HubFromEnv(getenv func(string) string) (url.URL, error) {
 func withoutUserinfo(u url.URL) string {
 	u.User = nil
 	return u.String()
-}
-
-// parseHubURL reads CTXFLOW_HUB_URL, nil when empty: an absolute http or https URL with a host, and no query or
-// fragment (the paths of the hub are appended to it). The error never carries the value, which can hold a password.
-func parseHubURL(raw string) (*url.URL, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil, nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || strings.ContainsAny(raw, "?#") {
-		return nil, errors.New("CTXFLOW_HUB_URL must be an absolute http or https URL with a host and no query or fragment, e.g. https://hub.ctxflow.sh")
-	}
-	return u, nil
 }
 
 // ConfigFromEnv reads the license configuration of the environment through getenv: the key, the hub, the
@@ -69,7 +55,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	hubURL, err := parseHubURL(getenv("CTXFLOW_HUB_URL"))
+	hubURL, err := config.ParseHubURL(getenv("CTXFLOW_HUB_URL"))
 	if err != nil {
 		return Config{}, err
 	}

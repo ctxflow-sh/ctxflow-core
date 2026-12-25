@@ -10,6 +10,7 @@ import {
   ArrowLeftRight,
   Bell,
   BookOpen,
+  CircleDollarSign,
   ClipboardCheck,
   Database,
   FileText,
@@ -155,10 +156,25 @@ export const EVALS_SETTINGS_NAV: ProjectNavItem = {
   permission: { llmConnection: ["read"] },
 };
 
+/** Model prices of the project: listed in the user menu, after the evals settings. */
+export const MODEL_PRICES_SETTINGS_NAV: ProjectNavItem = {
+  id: "model-prices-settings",
+  segment: "settings/model-prices",
+  label: "Model prices",
+  icon: CircleDollarSign,
+  permission: { modelPrice: ["read"] },
+};
+
+/** The settings of a project, in the order of the user menu. */
+export const PROJECT_SETTINGS_NAV: readonly ProjectNavItem[] = [
+  EVALS_SETTINGS_NAV,
+  MODEL_PRICES_SETTINGS_NAV,
+];
+
 /** Every page of a project that the sidebar can mark. */
 const PROJECT_PAGES: readonly ProjectNavItem[] = [
   ...PROJECT_NAV,
-  EVALS_SETTINGS_NAV,
+  ...PROJECT_SETTINGS_NAV,
 ];
 
 /** Path of a project page. */
@@ -242,7 +258,7 @@ export function environmentKeysPath(
 
 /**
  * The one active item of the sidebar for `path`: the environment view whose segment it is under,
- * else the project page (End-user data, Evals settings), else the organization, account or demo page, else "projects"
+ * else the project page (End-user data, settings of the project), else the organization, account or demo page, else "projects"
  * (the list and the project pages), else null. Turns belong to Conversations, unless the page says
  * otherwise with `override` (the turn of a pipeline step belongs to Pipelines).
  */

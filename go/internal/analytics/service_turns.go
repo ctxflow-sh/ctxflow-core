@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
@@ -319,13 +320,17 @@ func (s *Service) ListConversations(ctx context.Context, c tenant.Context, envir
 		if err != nil {
 			return ConversationPage{}, err
 		}
-		return listConversations(ctx, tx, env, q, scope, s.scoredKeys(tx, env, q.Score))
+		book, err := s.book(ctx, tx, env)
+		if err != nil {
+			return ConversationPage{}, err
+		}
+		return listConversations(ctx, tx, env, q, book, scope, s.scoredKeys(tx, env, q.Score))
 	})
 }
 
 // listConversations reads candidate batches of the filters and keeps the conversations whose turns pass them.
-func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery, scores conversationScope,
-	scored scoredMatcher,
+func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery, book modelprices.Book,
+	scores conversationScope, scored scoredMatcher,
 ) (ConversationPage, error) {
 	kinds, err := loadKindSet(ctx, tx, env)
 	if err != nil {
@@ -336,7 +341,7 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 		return ConversationPage{Items: []ConversationSummary{}, OmissionKindsUnavailable: kinds.Unavailable}, nil
 	}
 	scan := &conversationScan{
-		tx: tx, env: env, q: q, kinds: kinds, firstText: map[string]string{}, items: []ConversationSummary{}, scored: scored,
+		tx: tx, env: env, q: q, kinds: kinds, book: book, firstText: map[string]string{}, items: []ConversationSummary{}, scored: scored,
 		filters: candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document, Keys: scores.keys},
 	}
 	if q.Cursor != "" {
@@ -363,6 +368,7 @@ type conversationScan struct {
 	env     db.Environment
 	q       ConversationQuery
 	kinds   kindSet
+	book    modelprices.Book
 	filters candidateFilters
 	after   *position
 	items   []ConversationSummary
@@ -464,7 +470,7 @@ func (c *conversationScan) keep(cand candidate, f conversationFacts, match func(
 	if cand.FirstSeen != nil {
 		c.firstText[f.Key] = pgTime(*cand.FirstSeen)
 	}
-	c.items = append(c.items, conversationSummaryOf(c.env, cand, f, counts, c.kinds))
+	c.items = append(c.items, conversationSummaryOf(c.env, cand, f, counts, c.kinds, c.book))
 }
 
 // matchesTurnFilters is whether the turns of a candidate conversation satisfy the agent, user and kind filters.
@@ -486,7 +492,9 @@ func anyTurn(turns []TurnView, f func(TurnView) bool) bool {
 	return slices.ContainsFunc(turns, f)
 }
 
-func conversationSummaryOf(env db.Environment, cand candidate, f conversationFacts, counts map[string]int, kinds kindSet) ConversationSummary {
+func conversationSummaryOf(env db.Environment, cand candidate, f conversationFacts, counts map[string]int, kinds kindSet,
+	book modelprices.Book,
+) ConversationSummary {
 	first := f.Turns[0]
 	var principal *string
 	for _, t := range f.Turns {
@@ -509,6 +517,7 @@ func conversationSummaryOf(env db.Environment, cand candidate, f conversationFac
 		ID: ref, Ref: ref, Key: f.Key, Agent: agentRefOfTurn(first), PrincipalRef: principal,
 		FirstSeen: at(cand.FirstSeen), LastSeen: at(cand.LastSeen), TurnCount: len(f.Turns), Topics: f.Topics, Title: f.Title,
 		OmissionsByKind: omissionCountsOf(kinds.Available, counts), OmissionKindsUnavailable: kinds.Unavailable,
+		Cost: costOfConversation(f.Turns, book),
 	}
 }
 
@@ -543,10 +552,12 @@ func nextConversationCursor(full bool, page []ConversationSummary, firstText map
 	return &c
 }
 
-// turnSummaryOf is the wire form of a turn. seq is its 1-based place in its conversation.
-func turnSummaryOf(v TurnView, seq *int, counts OmissionCounts) TurnSummary {
-	return TurnSummary{
-		ID: v.Ref, Ref: v.Ref, ConversationRef: v.ConversationRef, Seq: seq, TraceID: v.TraceID,
+// turnRowOf is a turn as the lists show it, with its cost by the prices of book. seq is its 1-based place in its
+// conversation.
+func turnRowOf(v TurnView, seq *int, counts OmissionCounts, book modelprices.Book) TurnRow {
+	return TurnRow{
+		Cost: costOfTurn(v, book),
+		ID:   v.Ref, Ref: v.Ref, ConversationRef: v.ConversationRef, Seq: seq, TraceID: v.TraceID,
 		StartedAt: isoPtr(v.Turn.StartedAt), EndedAt: isoPtr(v.Turn.EndedAt), TokensIn: v.Turn.TokensIn, TokensOut: v.Turn.TokensOut,
 		Model: v.Turn.Model, Status: shownStatus(&v.Turn.Status, v.Turn.EndedAt), OmissionsByKind: counts,
 	}

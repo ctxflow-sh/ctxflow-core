@@ -1,5 +1,4 @@
-import { z } from "zod";
-import { ApiError, errorCode, errorStatus } from "@/lib/errors";
+import { errorStatus, limitMax } from "@/lib/errors";
 import type {
   EvalsAddedTurnsBody,
   EvalsTurnSelectionBody,
@@ -49,12 +48,9 @@ export function addSummary(p: AddProgress): string {
 /** What a queue can be filled with: every variant of the body but the cursor. */
 export type TurnSelection = Omit<EvalsTurnSelectionBody, "cursor">;
 
-const zLimit = z.object({ code: z.literal("limit_reached"), max: z.number() });
-
 /** True when the queue has no room for one more turn. */
 export const isQueueFull = (error: unknown): boolean =>
-  errorCode(error) === "limit_reached" &&
-  zLimit.safeParse(error instanceof ApiError ? error.data : undefined).success;
+  limitMax(error) !== null;
 
 /** True when the server refused because the reservation is not this person's now. */
 export const isNotHeld = (error: unknown): boolean =>

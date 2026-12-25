@@ -1,0 +1,16 @@
+# oapi-codegen settings of the hub client. `make hub-gen` runs it (tools/hubgen); the output is committed.
+package: hubapi
+generate:
+  models: true
+  client: true
+output-options:
+  # No ClientWithResponses: package hub reads the answers, and its parser does not pass the linters.
+  user-templates:
+    # A value with a line break is the text of the template (without one it is read as a path), and text/template does
+    # not replace a template with an empty one.
+    client-with-responses.tmpl: |
+      {{""}}
+  # Names the inline schemas of the response.
+  overlay:
+    path: internal/platform/hub/type-names.yaml
+    strict: true

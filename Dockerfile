@@ -46,6 +46,10 @@ RUN adduser -D -u 10001 ctxflow \
  && mkdir /licenses && apk list --installed > /licenses/apk-packages.txt
 # `auto`: the server start applies the migrations first (`ctxflow serve`, the default of the binary too).
 ENV HOST=0.0.0.0 PORT=3000 CTXFLOW_UPGRADE_MODE=auto
+# The list prices of the image: docker/price-list/model-prices.json of the build context. The release workflow writes
+# it there; without it the image is built all the same and starts with no list until it downloads one.
+ENV CTXFLOW_PRICE_LIST_FILE=/usr/local/share/ctxflow/model-prices.json
+COPY docker/price-list/ /usr/local/share/ctxflow/
 WORKDIR /app
 COPY --from=build /out/ctxflow /usr/local/bin/ctxflow
 COPY --from=build /out/THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt

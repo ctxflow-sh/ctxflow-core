@@ -5,6 +5,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
@@ -16,12 +17,23 @@ import (
 type Service struct {
 	pool   *db.Pool
 	scores scoring.Reader
+	prices PriceBooks
 	now    func() time.Time
 }
 
+// PriceBooks reads the model prices of a project, in the transaction of a read of one of its environments.
+type PriceBooks interface {
+	Book(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (modelprices.Book, error)
+}
+
 // NewService returns a Service that reads through pool.
-func NewService(pool *db.Pool, scores scoring.Reader) *Service {
-	return &Service{pool: pool, scores: scores, now: time.Now}
+func NewService(pool *db.Pool, scores scoring.Reader, prices PriceBooks) *Service {
+	return &Service{pool: pool, scores: scores, prices: prices, now: time.Now}
+}
+
+// book is the price book of the project of the environment: one read per request.
+func (s *Service) book(ctx context.Context, tx db.TenantTx, env db.Environment) (modelprices.Book, error) {
+	return s.prices.Book(ctx, tx, env.TenantID, env.ProjectID)
 }
 
 // Range is the window of a view: `from` inclusive, `to` exclusive.

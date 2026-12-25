@@ -94,6 +94,7 @@ const selection = computed(() => {
               : 'every turn of this conversation'
           "
           :about="about"
+          :cost="head?.cost"
         />
         <ChatWorkspace
           :project-id="view.projectId"

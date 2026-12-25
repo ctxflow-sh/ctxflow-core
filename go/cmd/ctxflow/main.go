@@ -37,6 +37,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/llmconnections"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/mcp"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/notifications"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/oauth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
@@ -45,6 +46,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/hub"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
@@ -217,7 +219,9 @@ type assembly struct {
 	contract *api.API
 	handler  http.Handler
 	licenses *license.Service
-	trigger  *jobclaim.Trigger
+	// prices holds the list prices of the models.
+	prices  *modelprices.Catalog
+	trigger *jobclaim.Trigger
 	// executions works the queue of the background executions (platform/runs).
 	executions *runs.Runner
 	purger     *purge.Service
@@ -281,10 +285,7 @@ func loadSettings(cfg config.Serve, logger *slog.Logger) (settings, error) {
 func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st settings, pool *db.Pool, offline bool) (*assembly, error) {
 	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins, OAuthOff: !st.oauth.Enabled}
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
-	webApp := spa.New(spa.Files(cfg.SPADir))
-	if !offline && !webApp.HasApp() {
-		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
-	}
+	webApp := newWebApp(cfg, logger, offline)
 	oauthID := oauth.NewIdentity(cfg.BaseURL)
 	contract := api.New(api.Config{
 		Auth: authenticator, Logger: logger, Version: version, Fallback: webApp,
@@ -317,9 +318,14 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, err
 	}
+	priceList, err := newPriceList(ctx, cfg, bg, logger, offline)
+	if err != nil {
+		return nil, err
+	}
 	activity := func() {
 		trigger.Kick()
 		executions.Activity()
+		priceList.Activity()
 	}
 	authenticator.SetActivity(activity)
 	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses, bg)
@@ -329,6 +335,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	models := llmconnections.NewService(pool,
 		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter)
 	llmconnections.Register(contract, models)
+	modelprices.Register(contract, modelprices.NewService(pool, licenses, priceList))
 	purger := tenancy.purger
 	ingester, err := registerIngest(ctx, logger, upgradeMode, contract, pool, runner, instances, meter, purger, tenancy.evals, bg, activity)
 	if err != nil {
@@ -353,7 +360,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
 	credentials.Register(contract, credentialService)
-	views, err := registerReads(contract, pool, tenancy.evals, models, executions, logger)
+	views, err := registerReads(contract, pool, tenancy.evals, models, executions, modelprices.Books{List: priceList}, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -389,7 +396,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, fmt.Errorf("build the API: %w", err)
 	}
-	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, trigger: trigger, executions: executions, purger: purger, ingester: ingester, bg: bg}, nil
+	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, prices: priceList, trigger: trigger, executions: executions, purger: purger, ingester: ingester, bg: bg}, nil
 }
 
 // listenAndServe serves the handler of a; activity starts the background jobs, so none runs before the listener is open
@@ -408,6 +415,8 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 		// An upgrade leaves chains to rebuild: that work does not wait for the first request.
 		a.trigger.RunAtStart(projection.JobName)
 		a.executions.Boot()
+		// A list that is already old does not wait for the first request either.
+		a.prices.Activity()
 		a.bg.Go(func() { a.trigger.WarnMissingRows(txmode.Background(runCtx)) })
 	}
 	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, httpGrace, ready); err != nil {
@@ -420,6 +429,29 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 	}
 	logger.Info("server stopped")
 	return nil
+}
+
+// newWebApp is the web app the server answers with; a server that has none says so.
+func newWebApp(cfg config.Serve, logger *slog.Logger, offline bool) *spa.Handler {
+	webApp := spa.New(spa.Files(cfg.SPADir))
+	if !offline && !webApp.HasApp() {
+		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
+	}
+	return webApp
+}
+
+// newPriceList loads the list prices the process has; it does not call the hub. The offline build has none.
+func newPriceList(ctx context.Context, cfg config.Serve, bg *background.Group, logger *slog.Logger, offline bool) (*modelprices.Catalog, error) {
+	if offline {
+		return nil, nil
+	}
+	client, err := hub.New(cfg.HubURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	list := modelprices.NewCatalog(ctx, client, modelprices.DefaultCatalogConfig(cfg.PriceListFile, cfg.PriceListDays()), bg, logger)
+	list.Load()
+	return list, nil
 }
 
 // registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
@@ -550,7 +582,7 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 	}, nil)
 	// The steps of a run read no limit, so the services need no entitlements here.
 	scores := evals.NewService(pool, nil)
-	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores), models, executions, logger)
+	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores, modelprices.Books{}), models, executions, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -683,8 +715,8 @@ func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, log
 
 // registerReads declares the analytics reads on the contract, and the evaluator runs, which read the turns they judge
 // through them, with their background kind on the runner.
-func registerReads(contract *api.API, pool *db.Pool, scores *evals.Service, models evals.Models, executions *runs.Runner, logger *slog.Logger) (*analytics.Service, error) {
-	reads := analytics.NewService(pool, scores)
+func registerReads(contract *api.API, pool *db.Pool, scores *evals.Service, models evals.Models, executions *runs.Runner, books modelprices.Books, logger *slog.Logger) (*analytics.Service, error) {
+	reads := analytics.NewService(pool, scores, books)
 	analytics.Register(contract, reads)
 	judge, err := evals.NewJudge(scores, reads, models, executions, logger)
 	if err != nil {

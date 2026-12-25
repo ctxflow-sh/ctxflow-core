@@ -1,9 +1,15 @@
 <script setup lang="ts">
-/** Who a conversation is with and how long it is, above the chat. */
+/** Who a conversation is with, how long it is and what it cost, above the chat. */
 import { RouterLink } from "vue-router";
+import CostAmount from "@/components/views/CostAmount.vue";
+import type { AnalyticsCost } from "@/generated/api/types.gen";
 import type { ChatAbout } from "@/lib/chat-links";
 
-defineProps<{ about: ChatAbout[] }>();
+defineProps<{
+  about: ChatAbout[];
+  /** Of the whole conversation; without an amount nothing is said. */
+  cost?: AnalyticsCost | null;
+}>();
 </script>
 
 <template>
@@ -23,6 +29,12 @@ defineProps<{ about: ChatAbout[] }>();
         >{{ p.text }}</RouterLink
       >
       <span v-else class="break-all">{{ p.text }}</span>
+    </li>
+    <li v-if="cost && cost.amount !== null">
+      <span class="mr-2" aria-hidden="true">·</span>
+      <span class="tabular-nums" data-testid="chat-conversation-cost"
+        >Cost <CostAmount :cost="cost"
+      /></span>
     </li>
   </ul>
 </template>

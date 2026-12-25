@@ -8,6 +8,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/llm"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/projectscope"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
@@ -30,7 +31,7 @@ func (s *Service) client(r LlmConnection) (*llm.Client, error) {
 // Open returns a client for a connection of the project, ready to call its model, and records the use. The error is
 // NOT_FOUND, ErrNeedsNewKey, or an error of package llm.
 func (s *Service) Open(ctx context.Context, c tenant.Context, projectID, id string) (client *llm.Client, out Connection, err error) {
-	err = s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		row, err := find(ctx, tx, keyOf(c, projectID, id), false)
 		if err != nil {
 			return err

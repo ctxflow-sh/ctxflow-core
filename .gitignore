@@ -5,5 +5,7 @@ dist
 !.env.example
 .quality
 test-results
+# Downloaded by the release before the image is built.
+docker/price-list/model-prices.json
 playwright-report
 
