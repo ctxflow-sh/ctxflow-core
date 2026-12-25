@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -52,6 +53,23 @@ func (p *ClientProcess) Exited() bool {
 	default:
 		return false
 	}
+}
+
+// Suspend freezes the process: it does nothing more, and its connections stay open, until it is killed.
+func (p *ClientProcess) Suspend(t testing.TB) {
+	t.Helper()
+	if err := p.cmd.Process.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatalf("suspend ctxflow: %v", err)
+	}
+}
+
+// Kill ends the process at once, as a crash does, and returns when it is gone.
+func (p *ClientProcess) Kill(t testing.TB) {
+	t.Helper()
+	if err := p.cmd.Process.Kill(); err != nil {
+		t.Fatalf("kill ctxflow: %v", err)
+	}
+	<-p.exited
 }
 
 // Wait waits for the process to end and returns its outcome. It fails the test when it is still running after timeout.

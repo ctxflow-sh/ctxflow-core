@@ -155,15 +155,13 @@ func approve(t *testing.T, s *harness.Server, u browserUser, address string) *ur
 }
 
 // signIn is a whole browser login of p as u.
-func signIn(t *testing.T, p *person, s *harness.Server, u browserUser) grant {
+func signIn(t *testing.T, p *person, s *harness.Server, u browserUser) {
 	t.Helper()
 	proc, address := startLogin(t, p, s)
 	status, _ := visit(t, approve(t, s, u, address))
 	harness.Equal(t, "status of the callback", status, http.StatusOK)
 	p.finish(t, proc, 0)
-	g := p.grant(t, s.BaseURL)
-	p.hide(g)
-	return g
+	p.hide(p.grant(t, s.BaseURL))
 }
 
 // tokenRow is a refresh token of the command line in the database.
@@ -308,6 +306,13 @@ func (f *browserSuite) logsOut(t *testing.T, p *person, u browserUser, g grant) 
 	p.do(t, 3, "projects", "list", "--api-url", f.s.BaseURL)
 }
 
+// lockWaiters is how many connections to the database wait for a lock: the requests that HoldLock keeps in the server.
+func lockWaiters(t *testing.T) int {
+	t.Helper()
+	return harness.One[int](t, `select count(*)::int from pg_stat_activity
+		where wait_event_type = 'Lock' and datname = current_database()`)
+}
+
 // concurrentRenewal holds the row of the refresh token, so that the first renewal stays in the server until the second
 // command has reached the credentials too: the two commands surely overlap.
 func (f *browserSuite) concurrentRenewal(t *testing.T) {
@@ -315,18 +320,13 @@ func (f *browserSuite) concurrentRenewal(t *testing.T) {
 	signIn(t, p, f.s, u)
 	p.expire(t, f.s.BaseURL, time.Time{})
 	release := harness.HoldLock(t, `select 1 from oauth_refresh_token where user_id = $1 for update`, u.member.UserID)
-	waiting := func() int {
-		return harness.One[int](t, `select count(*)::int from pg_stat_activity
-			where wait_event_type = 'Lock' and datname = current_database()`)
-	}
-
 	first := harness.StartClient(t, p.env, "projects", "list", "--json")
-	harness.Eventually(t, commandLimit, func() (bool, bool) { return true, waiting() == 1 })
+	harness.Eventually(t, commandLimit, func() (bool, bool) { return true, lockWaiters(t) == 1 })
 	// The first command is held in the server, so the next one to open the lock of the credentials is the second.
 	opened := harness.WatchOpens(t, filepath.Join(filepath.Dir(p.storePath()), "credentials.lock"))
 	second := harness.StartClient(t, p.env, "projects", "list", "--json")
 	// Without that lock the second command would wait in the server as the first does.
-	harness.Eventually(t, commandLimit, func() (bool, bool) { return true, opened() || waiting() == 2 })
+	harness.Eventually(t, commandLimit, func() (bool, bool) { return true, opened() || lockWaiters(t) == 2 })
 	release()
 
 	results := []harness.CLIResult{p.finish(t, first, 0), p.finish(t, second, 0)}
@@ -344,13 +344,18 @@ func (f *browserSuite) concurrentRenewal(t *testing.T) {
 	p.do(t, 0, "projects", "list")
 }
 
-// interruptedRenewal prepares a computer whose renewal reached the server and whose answer was lost long ago: its
-// stored token is spent. Sending it would end every session of the user.
+// interruptedRenewal is a computer whose renewal reached the server and whose command died before the answer, long ago:
+// its stored token is spent. Sending it again would end every session of the user.
 func (f *browserSuite) interruptedRenewal(t *testing.T) {
 	u, cut, other := newBrowserUser(t), newPerson(t), newPerson(t)
-	lost := signIn(t, cut, f.s, u)
+	signIn(t, cut, f.s, u)
+	spent := harness.Only(t, tokenRows(t, u), "refresh token")
 	signIn(t, other, f.s, u)
-	f.spend(t, u, lost.Secret.Refresh)
+	f.dieInRenewal(t, cut, u, spent.ID)
+	// The 30 s in which the server answers the spent token again are over, and so are the 25 s of the client: states
+	// reached otherwise only by waiting.
+	harness.Exec(t, `update oauth_refresh_token set rotation_replay_expires_at = now() - interval '1 second'
+		where user_id = $1 and rotation_replay_expires_at is not null`, u.member.UserID)
 	cut.expire(t, f.s.BaseURL, time.Now().Add(-time.Minute))
 	before := tokenRows(t, u)
 
@@ -365,19 +370,35 @@ func (f *browserSuite) interruptedRenewal(t *testing.T) {
 	harness.Equal(t, "refresh tokens after the other computer renews", len(tokenRows(t, u)), len(before)+1)
 }
 
-// spend renews with refresh as the interrupted command did, and then ends the 30 s in which the server answers the same
-// token again, a state that the API reaches only by waiting.
-func (f *browserSuite) spend(t *testing.T, u browserUser, refresh string) {
+// dieInRenewal runs a command that renews the token of the row id, and kills it after it sent the renewal and before it
+// could read the answer. The command itself must have recorded that the renewal was in course.
+func (f *browserSuite) dieInRenewal(t *testing.T, p *person, u browserUser, id string) {
 	t.Helper()
-	form := url.Values{
-		"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {"ctxflow-cli"},
-		"resource": {f.s.BaseURL + "/api/v1"},
+	p.expire(t, f.s.BaseURL, time.Time{})
+	held := p.grant(t, f.s.BaseURL)
+	release := harness.HoldLock(t, `select 1 from oauth_refresh_token where id = $1 for update`, id)
+	// The time in the file may have no fraction of a second.
+	started := time.Now().Truncate(time.Second)
+	command := harness.StartClient(t, p.env, "projects", "list")
+	harness.Eventually(t, commandLimit, func() (bool, bool) { return true, lockWaiters(t) == 1 })
+	// Suspended, not killed: the connection stays open, so the server goes on with the renewal.
+	command.Suspend(t)
+
+	noted := p.grant(t, f.s.BaseURL)
+	if noted.RenewingSince == nil {
+		t.Fatal("the renewal is sent and the file does not record it")
 	}
-	harness.Raw(t, f.s, http.MethodPost, "/api/auth/oauth2/token",
-		map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, []byte(form.Encode())).
-		RequireStatus(t, http.StatusOK)
-	harness.Exec(t, `update oauth_refresh_token set rotation_replay_expires_at = now() - interval '1 second'
-		where user_id = $1 and rotation_replay_expires_at is not null`, u.member.UserID)
+	if noted.RenewingSince.Before(started) || noted.RenewingSince.After(time.Now()) {
+		t.Errorf("renewal recorded at %s, sent after %s", noted.RenewingSince, started)
+	}
+	harness.Equal(t, "stored refresh token while the renewal is in course", noted.Secret.Refresh == held.Secret.Refresh, true)
+
+	release()
+	harness.Eventually(t, commandLimit, func() (bool, bool) {
+		row := harness.Find(t, tokenRows(t, u), "the token in renewal", func(r tokenRow) bool { return r.ID == id })
+		return true, row.Rotated != nil
+	})
+	command.Kill(t)
 }
 
 func (f *browserSuite) oauthOff(t *testing.T) {
