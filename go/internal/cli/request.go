@@ -247,8 +247,15 @@ func parseBaseURL(value string) (string, error) {
 		server := u.Scheme + "://" + u.Host + strings.TrimRight(strings.Join(segments[:i], "/"), "/")
 		return "", fmt.Errorf("the server URL is given without the path of the API: use %s", server)
 	}
+	// Written in one way, so that a server has one stored credential however its URL is typed.
+	u.Host = strings.ToLower(u.Host)
+	if port := u.Port(); port == "" || port == defaultPorts[u.Scheme] {
+		u.Host = strings.TrimSuffix(u.Host, ":"+port)
+	}
 	return strings.TrimRight(u.String(), "/"), nil
 }
+
+var defaultPorts = map[string]string{"https": "443", "http": "80"}
 
 func loopback(host string) bool {
 	ip := net.ParseIP(host)
