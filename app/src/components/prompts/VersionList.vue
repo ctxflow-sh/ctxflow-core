@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** The versions of a prompt, newest first, with what each one has live in the environment. */
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import ListStates from "@/components/prompts/ListStates.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +17,7 @@ import type {
 
 const props = defineProps<{
   promptId: string;
+  promptName: string;
   versions: CursorList<Version>;
   live: Live | undefined;
   environment: string;
@@ -34,6 +35,21 @@ defineEmits<{ use: [version: Version]; publish: [version: number] }>();
 
 const pathOf = useEnvPathOf();
 const person = usePersonName();
+const route = useRoute();
+/** The conversations that used a version, in the range of this page. */
+const conversationsOf = (version: number) => {
+  const { range, from, to } = route.query;
+  return {
+    path: pathOf("conversations"),
+    query: {
+      range,
+      from,
+      to,
+      prompt: props.promptName,
+      promptVersion: String(version),
+    },
+  };
+};
 const describedBy = (): string | undefined => {
   if (props.reason) return `blocked-${props.promptId}`;
   return props.archived ? "prompt-reason" : undefined;
@@ -94,13 +110,22 @@ const compare = () =>
             <p class="text-xs text-muted-foreground">
               {{ person(v.createdBy) }}, {{ formatDate(v.createdAt) }}
             </p>
-            <Badge
-              v-if="shareOf(live, v.version) > 0"
-              variant="outline"
-              class="mt-1 border-success text-success"
-              data-testid="prompt-version-share"
-              >{{ shareOf(live, v.version) }}% live</Badge
-            >
+            <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Badge
+                v-if="shareOf(live, v.version) > 0"
+                variant="outline"
+                class="border-success text-success"
+                data-testid="prompt-version-share"
+                >{{ shareOf(live, v.version) }}% live</Badge
+              >
+              <RouterLink
+                :to="conversationsOf(v.version)"
+                class="rounded-sm text-xs text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                :aria-label="`Conversations that used v${v.version}`"
+                data-testid="prompt-version-conversations"
+                >Conversations</RouterLink
+              >
+            </div>
           </div>
           <div class="ml-auto flex flex-wrap items-center gap-2">
             <Button

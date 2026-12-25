@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** A filter button that opens the values the environment has for it (from its data) and picks one, or none. */
+/** A filter button that opens the values there are for it (from its data) and picks one, or none. */
 import { ref } from "vue";
 import { Check, ChevronDown } from "@lucide/vue";
 import {
@@ -19,6 +19,8 @@ defineProps<{
   anyLabel: string;
   /** `data-testid` of the button; the entries add `-option`. */
   testid: string;
+  /** What an entry reads, when it is not the value itself. */
+  labelOf?: (value: string) => string;
 }>();
 const emit = defineEmits<{ pick: [value: string] }>();
 const open = ref(false);
@@ -65,7 +67,7 @@ const ENTRY =
         :data-value="v"
         @click="pick(v)"
       >
-        <span class="min-w-0 truncate">{{ v }}</span>
+        <span class="min-w-0 truncate">{{ labelOf?.(v) ?? v }}</span>
         <Check v-if="current === v" class="size-3.5" aria-hidden="true" />
       </button>
     </PopoverContent>

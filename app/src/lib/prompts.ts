@@ -61,6 +61,11 @@ export function newestIsNotLive(
   );
 }
 
+/** True when `version` alone is live, so publishing it would change nothing. */
+export function isOnlyLive(version: number, live: Live | undefined): boolean {
+  return live?.variants.length === 1 && live.variants[0]?.version === version;
+}
+
 /** What a publication of `version` changes, given what is live in the environment. */
 export function publishEffect(
   version: number,
@@ -69,6 +74,8 @@ export function publishEffect(
 ): string {
   if (live === undefined)
     return `Nothing is published in ${environment} yet. Apps of ${environment} start to get v${version}.`;
+  if (isOnlyLive(version, live))
+    return `v${version} is already live in ${environment}.`;
   if (live.variants.length > 1)
     return `The split that is live in ${environment} ends (${variantsText(live.variants)}). Every conversation there gets v${version}.`;
   return `v${version} replaces ${variantsText(live.variants)} in ${environment}.`;

@@ -1,7 +1,8 @@
-import { useQueryClient } from "@tanstack/vue-query";
+import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useCursorList } from "@/composables/useCursorList";
 import {
   getPromptQueryKey,
+  listPromptsOptions,
   listPromptRolloutsInfiniteQueryKey,
   listPromptsQueryKey,
   listPromptVersionsInfiniteQueryKey,
@@ -10,6 +11,16 @@ import {
   listPromptRollouts,
   listPromptVersions,
 } from "@/generated/api/sdk.gen";
+
+/** Every prompt of a project, archived ones included: conversations of the past may have used them. */
+export function useProjectPrompts(projectId: string) {
+  return useQuery(
+    listPromptsOptions({
+      path: { projectId },
+      query: { includeArchived: true },
+    }),
+  );
+}
 
 /** The versions of a prompt, newest first. */
 export function usePromptVersions(

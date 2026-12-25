@@ -8,7 +8,7 @@ import { computed, ref, watch } from "vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/errors";
-import { liveIn, publishEffect } from "@/lib/prompts";
+import { isOnlyLive, liveIn, publishEffect } from "@/lib/prompts";
 import {
   getPromptQueryKey,
   publishPromptMutation,
@@ -63,6 +63,12 @@ const effect = computed(() =>
       ),
 );
 
+const nothingToDo = computed(
+  () =>
+    fresh.value !== null &&
+    isOnlyLive(asked.value, liveIn(fresh.value, props.environmentId)),
+);
+
 watch(version, (next) => {
   open.value = next !== null;
   if (next === null) return;
@@ -110,7 +116,7 @@ async function confirm(): Promise<void> {
     confirm-variant="default"
     loading-label="Publishing…"
     :loading="sending"
-    :confirm-disabled="effect === null"
+    :confirm-disabled="effect === null || nothingToDo"
     testid="prompt-publish"
     @update:open="setOpen"
     @confirm="confirm"

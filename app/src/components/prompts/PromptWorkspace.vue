@@ -67,7 +67,10 @@ const { dirty, asking, confirm, answer } = useUnsavedChanges();
 watch([changed, note], () => {
   dirty.value = changed.value || note.value !== "";
 });
+/** How many times the text was started from a version. */
+let starts = 0;
 function startFrom(version: Version): void {
+  starts++;
   base.value = version;
   text.value = fieldText(version.text);
   note.value = "";
@@ -85,13 +88,13 @@ async function use(version: Version): Promise<void> {
 
 /**
  * The saved version becomes the start of the text. What was typed while it was on its way stays, and so does another
- * version picked meanwhile.
+ * version picked meanwhile, the one the text already had included.
  */
 function continueFrom(
   saved: Version,
-  sent: { base: Version | null; text: string; note: string },
+  sent: { starts: number; text: string; note: string },
 ): void {
-  if (base.value !== sent.base) return;
+  if (starts !== sent.starts) return;
   base.value = saved;
   if (text.value === sent.text) text.value = fieldText(saved.text);
   if (note.value === sent.note) note.value = "";
@@ -115,7 +118,7 @@ const saveError = ref("");
 async function save(): Promise<void> {
   start();
   saveError.value = "";
-  const sent = { base: base.value, text: text.value, note: note.value };
+  const sent = { starts, text: text.value, note: note.value };
   try {
     const saved = await create.mutateAsync({
       path,
@@ -246,6 +249,7 @@ const describeOpen = ref(false);
       <div class="min-w-0">
         <VersionList
           :prompt-id="prompt.id"
+          :prompt-name="prompt.name"
           :versions="versions"
           :live="live"
           :environment="environment"

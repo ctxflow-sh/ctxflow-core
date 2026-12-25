@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * Filters of the conversations list, for the `filters` slot of a {@link Toolbar}: the Issues chips, then
- * compact User / Agent / Dates buttons (each opens its input) and one removable chip per active filter,
- * document included. The dates of the list are the range of the page (the range picker); Dates here
+ * compact User / Agent / Prompt / Dates buttons (each opens its input; a chosen prompt adds Version) and one
+ * removable chip per active filter, document included. The dates of the list are the range of the page (the range picker); Dates here
  * only picks what they bound. In the toolbar's sheet (`inSheet`) the same fields stack as full fields.
  */
 import { ref, computed, watch } from "vue";
@@ -12,6 +12,7 @@ import ChipGroup from "@/components/views/ChipGroup.vue";
 import FilterChip from "@/components/views/FilterChip.vue";
 import ScoreFilter from "@/components/scores/ScoreFilter.vue";
 import IssueFilter from "@/components/views/IssueFilter.vue";
+import PromptFilter from "@/components/views/PromptFilter.vue";
 import {
   activeFilterKeys,
   type ConversationFilters,
@@ -38,6 +39,11 @@ const props = defineProps<{
 }>();
 const filters = defineModel<ConversationFilters>({ required: true });
 const route = useRoute();
+
+/** The issue counts cannot take the prompt filter: under it the chips show none rather than wrong ones. */
+const shownCounts = computed(() =>
+  filters.value.prompt === "" ? (props.issueCounts?.byKind ?? null) : null,
+);
 
 /** What the user field holds while typing; it applies on Enter or blur, not per keystroke. */
 const userDraft = ref(filters.value.principalRef);
@@ -73,6 +79,9 @@ const chips = computed(() =>
       if (key === "dates") return [{ key, label: dateModeLabel.value }];
       if (key === "document")
         return [{ key, label: `Document: ${f.document}` }];
+      if (key === "prompt") return [{ key, label: `Prompt: ${f.prompt}` }];
+      if (key === "promptVersion")
+        return [{ key, label: `Version: v${f.promptVersion}` }];
       return [];
     },
   ),
@@ -84,6 +93,10 @@ function remove(key: string): void {
   if (key === "user") f.principalRef = "";
   else if (key === "agent") f.agentId = null;
   else if (key === "document") f.document = "";
+  else if (key === "prompt") {
+    f.prompt = "";
+    f.promptVersion = null;
+  } else if (key === "promptVersion") f.promptVersion = null;
   else f.dateMode = "started";
 }
 
@@ -125,7 +138,7 @@ const BUTTON =
       <IssueFilter
         wrap
         :active="filters.issue"
-        :counts="issueCounts?.byKind ?? null"
+        :counts="shownCounts"
         :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
         :partial="issueCounts?.partial"
         :query="route.query"
@@ -158,6 +171,10 @@ const BUTTON =
       />
     </div>
     <div class="flex flex-col gap-1.5">
+      <span class="text-xs text-muted-foreground">Prompt</span>
+      <PromptFilter v-model="filters" :project-id="projectId" />
+    </div>
+    <div class="flex flex-col gap-1.5">
       <span class="text-xs text-muted-foreground">Dates</span>
       <ChipGroup
         wrap
@@ -178,7 +195,7 @@ const BUTTON =
   >
     <IssueFilter
       :active="filters.issue"
-      :counts="issueCounts?.byKind ?? null"
+      :counts="shownCounts"
       :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
       :query="route.query"
     />
@@ -238,6 +255,7 @@ const BUTTON =
         </button>
       </PopoverContent>
     </Popover>
+    <PromptFilter v-model="filters" :project-id="projectId" />
     <Popover>
       <PopoverTrigger as-child>
         <button type="button" :class="BUTTON" data-testid="filter-dates">

@@ -15,8 +15,9 @@ function quietEnd<Row>(
   start: number,
 ): number {
   let end = start;
-  for (const row of rows.slice(start)) {
-    if (!quiet(row)) break;
+  while (end < rows.length) {
+    const row = rows[end];
+    if (row === undefined || !quiet(row)) break;
     end++;
   }
   return end;
