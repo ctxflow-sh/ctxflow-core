@@ -448,14 +448,14 @@ test("every block that Health showed is in a tab of Overview", async ({
       {
         id: "stale-turns",
         value: "0 %",
-        link: /^0 of [1-9]\d* turns$/,
+        name: /^Turns with stale context: 0 % 0 of [1-9]\d* turns$/,
         segment: "conversations",
         options: { query: { issue: "stale" }, ranged: true },
       },
       {
         id: "failed-retrievals",
         value: "0 %",
-        link: /^0 of 21 calls$/,
+        name: "Failed retrieval calls: 0 % 0 of 21 calls",
         segment: "conversations",
         options: { query: { issue: "failed-retrieval" }, ranged: true },
       },
@@ -463,15 +463,17 @@ test("every block that Health showed is in a tab of Overview", async ({
       {
         id: "items-per-turn",
         value: "2.0",
-        link: /./,
+        name: "Items per turn: 2.0 average",
         segment: "usage",
         options: {},
       },
     ];
-    for (const { id, value, link, segment, options } of figures) {
+    for (const { id, value, name, segment, options } of figures) {
       const tile = page.getByTestId(`context-${id}`);
       await expect(tile.getByTestId("card-value")).toHaveText(value);
-      await expect(tile.getByTestId("card-drilldown")).toHaveText(link);
+      await expect(tile.getByTestId("card-drilldown")).toHaveAccessibleName(
+        name,
+      );
       await expectOpens(
         tile.getByTestId("card-drilldown"),
         view(segment),
@@ -483,6 +485,9 @@ test("every block that Health showed is in a tab of Overview", async ({
     await expect(lag).toContainText("Not measured");
     await expect(lag.getByTestId("card-value")).toHaveCount(0);
     await expect(page.getByTestId("context-index-lag-info")).toBeVisible();
+    await expect(lag.getByTestId("card-drilldown")).toHaveAccessibleName(
+      "Lag from source change: Index",
+    );
     await expectOpens(lag.getByTestId("card-drilldown"), view("index-health"));
   });
 
