@@ -115,10 +115,14 @@ type sliceRead struct {
 // loadSliceItems is the retrieved items of the scope, one per (turn, item): the newest first, at most limit; the read
 // looks at callsPerItem times limit tool spans.
 func loadSliceItems(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, limit, callsPerItem int) (sliceRead, error) {
-	bodies, err := New(db.Q(tx)).LineageSliceItems(ctx, LineageSliceItemsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Floor: env.ReceivedFrom(),
-		FromAt: raisedFrom(env, scope.From), ToAt: scope.To, Agent: scope.Agent,
-		CallLimit: int64(callsPerItem*limit + 1), CallBudget: int64(callsPerItem * limit), RowLimit: int64(limit + 1),
+	var bodies [][]byte
+	err := withoutNestedLoops(ctx, tx, func() (err error) {
+		bodies, err = New(db.Q(tx)).LineageSliceItems(ctx, LineageSliceItemsParams{
+			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Floor: env.ReceivedFrom(),
+			FromAt: raisedFrom(env, scope.From), ToAt: scope.To, Agent: scope.Agent,
+			CallLimit: int64(callsPerItem*limit + 1), CallBudget: int64(callsPerItem * limit), RowLimit: int64(limit + 1),
+		})
+		return err
 	})
 	if err != nil {
 		return sliceRead{}, fmt.Errorf("lineage slice items: %w", err)

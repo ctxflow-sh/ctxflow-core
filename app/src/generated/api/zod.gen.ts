@@ -1394,6 +1394,13 @@ export const zAnalyticsContextFigureBody = z.object({
     total: zAnalyticsFigureBodyRatio
 });
 
+export const zAnalyticsContextMetricsBody = z.object({
+    failedRetrievals: zAnalyticsContextFigureBody,
+    failedTools: zAnalyticsContextFigureBody,
+    missingRetrieval: zAnalyticsContextFigureBody,
+    window: zAnalyticsAppliedWindow
+});
+
 export const zAnalyticsReceivedDay = z.object({
     day: z.string(),
     spans: z.int(),
@@ -1722,17 +1729,14 @@ export const zAnalyticsStaleContextFigureBody = z.object({
     total: zAnalyticsFigureBodyRatio
 });
 
-export const zAnalyticsContextMetricsBody = z.object({
-    failedRetrievals: zAnalyticsContextFigureBody,
-    failedTools: zAnalyticsContextFigureBody,
-    missingRetrieval: zAnalyticsContextFigureBody,
-    stale: zAnalyticsStaleContextFigureBody,
-    window: zAnalyticsAppliedWindow
-});
-
 export const zAnalyticsStaleContextLevelsBody = z.object({
     contentHashes: z.int(),
     versionsOnly: z.int()
+});
+
+export const zAnalyticsStaleContextMetricsBody = z.object({
+    stale: zAnalyticsStaleContextFigureBody,
+    window: zAnalyticsAppliedWindow
 });
 
 export const zAnalyticsStaleContextSourcesBody = z.object({
@@ -5562,6 +5566,17 @@ export const zGetPipelineMetricsQuery = z.object({
 });
 
 export const zGetPipelineMetricsResponse = zAnalyticsPipelineMetricsBody;
+
+export const zGetStaleContextMetricsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetStaleContextMetricsQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zGetStaleContextMetricsResponse = zAnalyticsStaleContextMetricsBody;
 
 export const zGetToolCallMetricsPath = z.object({
     environmentId: z.string().min(1)
