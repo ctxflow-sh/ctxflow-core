@@ -5,6 +5,7 @@
  */
 import { computed } from "vue";
 import ChartPlaceholder from "@/components/charts/ChartPlaceholder.vue";
+import InfoPopover from "@/components/views/InfoPopover.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import Pulse from "@/components/views/Pulse.vue";
@@ -31,12 +32,26 @@ const props = withDefaults(
     docsPath?: string | null;
     /** What to know about the values, under the chart: two lines, taken from the height of the plot. */
     note?: string | null;
+    noteTestid?: string;
+    /** For a note that may not fit in its two lines: what an (i) beside it opens in full. */
+    noteLabel?: string | null;
     /** A failure here is announced by another block of the same read. */
     quiet?: boolean;
   }>(),
-  { subHeight: 0, what: "the chart", reason: null, docsPath: null, note: null },
+  {
+    subHeight: 0,
+    what: "the chart",
+    reason: null,
+    docsPath: null,
+    note: null,
+    noteTestid: "started-outside",
+    noteLabel: null,
+  },
 );
 defineEmits<{ retry: [] }>();
+
+/** Above this length a reason may not fit in its four lines: an (i) then opens it in full. */
+const LONG_REASON = 120;
 
 /** Two lines of the note, px. */
 const NOTE_HEIGHT = 32;
@@ -78,7 +93,15 @@ const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
         class="flex flex-1 flex-col items-center justify-center px-4 py-4 text-center text-sm text-muted-foreground"
         data-testid="chart-unavailable"
       >
-        <p>Not measured here.</p>
+        <p class="flex items-center gap-1.5">
+          Not measured here.
+          <InfoPopover
+            v-if="reason && reason.length > LONG_REASON"
+            :label="`why the ${title} is not measured`"
+            :text="`${reason}.`"
+            testid="chart-reason-info"
+          />
+        </p>
         <p v-if="reason" class="line-clamp-4 text-xs" :title="reason">
           {{ reason }}.
         </p>
@@ -91,9 +114,7 @@ const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
           data-testid="doc-link"
           >guide</a
         >
-        <p v-if="note" class="text-xs" data-testid="started-outside">
-          {{ note }}.
-        </p>
+        <p v-if="note" class="text-xs" :data-testid="noteTestid">{{ note }}.</p>
       </div>
       <template v-else>
         <div
@@ -104,15 +125,24 @@ const bodyHeight = computed(() => props.subHeight + props.height + AXIS_HEIGHT);
           <slot name="sub" />
         </div>
         <slot :height="plotHeight" />
-        <p
+        <div
           v-if="note"
-          class="overflow-hidden px-3.5 text-xs text-muted-foreground"
+          class="flex items-start gap-1.5 px-3.5 text-xs text-muted-foreground"
           :style="{ height: `${NOTE_HEIGHT}px` }"
-          data-testid="started-outside"
         >
-          {{ note }}.
-        </p>
+          <p class="line-clamp-2 min-w-0" :data-testid="noteTestid">
+            {{ note }}.
+          </p>
+          <InfoPopover
+            v-if="noteLabel"
+            :label="noteLabel"
+            :text="`${note}.`"
+            :testid="`${noteTestid}-info`"
+            class="ml-auto"
+          />
+        </div>
       </template>
     </div>
+    <slot name="footer" />
   </Panel>
 </template>

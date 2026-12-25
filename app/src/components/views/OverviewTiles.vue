@@ -1,35 +1,24 @@
 <script setup lang="ts">
 /**
  * The two rows of tiles of Overview: the load of the range (turns, model calls, tokens, turn latency) from the
- * metric reads and the four Health figures in state colour with their drill-down.
+ * metric reads and the four Health figures.
  */
 import { computed } from "vue";
-import type { RouteLocationRaw } from "vue-router";
-import DocLinkedText from "@/components/views/DocLinkedText.vue";
+import HealthTiles from "@/components/views/HealthTiles.vue";
 import KpiStrip from "@/components/views/KpiStrip.vue";
 import KpiTile from "@/components/views/KpiTile.vue";
-import {
-  HEALTH_FIGURE_LABEL,
-  HEALTH_TILES,
-  type HealthTileId,
-} from "#shared/health";
 import type {
   AnalyticsHealthBody as Health,
   AnalyticsModelCallMetricsBody as CallMetrics,
-  AnalyticsRatio as Ratio,
   AnalyticsTurnMetricsBody as TurnMetrics,
 } from "@/generated/api/types.gen";
-import type { Figure } from "@/lib/figure";
-import { formatRatio } from "@/lib/format";
-import { ISSUES } from "@/lib/issues";
-import { missingSignal } from "@/lib/missing-signal";
 import {
+  coveredText,
   formatCount,
   formatDuration,
   formatTokens,
   type BlockRead,
 } from "@/lib/overview";
-import type { StateTone } from "@/lib/state-tone";
 
 const props = defineProps<{
   health: BlockRead<Health>;
@@ -57,7 +46,7 @@ const turnsTiles = computed(() => {
   const latency = total?.latency;
   const covered =
     latency?.status === "partial"
-      ? ` · from ${formatCount(latency.value.measured)} of ${formatCount(latency.value.of)} turns`
+      ? ` · ${coveredText(latency.value, "turns")}`
       : "";
   return {
     turns: {
@@ -113,7 +102,7 @@ const callTiles = computed(() => {
       value: tokens?.value ? formatTokens(tokens.value) : undefined,
       sub:
         tokens?.status === "partial"
-          ? `from ${formatCount(tokens.value.measured)} of ${formatCount(tokens.value.of)} calls`
+          ? coveredText(tokens.value, "calls")
           : undefined,
       unavailable:
         tokens?.status === "unavailable"
@@ -129,82 +118,6 @@ const load = computed((): LoadTile[] => [
   callTiles.value.tokens,
   turnsTiles.value.latency,
 ]);
-
-interface TileSpec {
-  unit: string;
-  /** Tone when the count is above 0 (0 is green). */
-  tone: Exclude<StateTone, "ok" | "neutral">;
-  to: RouteLocationRaw;
-  info: string;
-}
-
-const conversations = (issue: string): RouteLocationRaw => ({
-  path: props.pathOf("conversations"),
-  query: { ...props.range, issue },
-});
-
-const TILE: Record<HealthTileId, TileSpec> = {
-  stale: {
-    unit: "items with a known source state",
-    tone: "attention",
-    to: conversations("stale"),
-    info: ISSUES.stale.info,
-  },
-  "missing-retrieval": {
-    unit: "turns",
-    tone: "attention",
-    to: conversations("missing-retrieval"),
-    info: ISSUES["missing-retrieval"].info,
-  },
-  "never-retrieved": {
-    unit: "chunks",
-    tone: "attention",
-    to: {
-      path: props.pathOf("documents"),
-      query: { ...props.range, tab: "never-retrieved" },
-    },
-    info: "Chunks in the index that no agent retrieved in the range.",
-  },
-  "failed-tools": {
-    unit: "calls",
-    tone: "failed",
-    to: conversations("failed-tool"),
-    info: ISSUES["failed-tool"].info,
-  },
-};
-
-const tiles = computed(() => {
-  const h = props.health.data;
-  return HEALTH_TILES.map((id) => {
-    const spec = TILE[id];
-    const f: Figure<Ratio> | undefined = h?.tiles[id];
-    const why = h ? missingSignal(h, id) : null;
-    if (!f || f.value === null)
-      return {
-        id,
-        spec,
-        f,
-        why,
-        value: undefined,
-        tone: "neutral" as const,
-        sub: undefined,
-        ratio: 0,
-        to: undefined,
-      };
-    const zero = f.value.numerator === 0;
-    return {
-      id,
-      spec,
-      f,
-      why,
-      value: formatRatio(f.value.ratio) ?? "—",
-      tone: zero ? ("ok" as const) : spec.tone,
-      sub: `${f.value.numerator} of ${f.value.denominator} ${spec.unit}`,
-      ratio: f.value.ratio,
-      to: zero ? undefined : spec.to,
-    };
-  });
-});
 </script>
 
 <template>
@@ -228,42 +141,6 @@ const tiles = computed(() => {
         @retry="t.read === 'turns' ? turns.retry() : calls.retry()"
       />
     </KpiStrip>
-    <KpiStrip :cols="4" data-testid="health-tiles">
-      <KpiTile
-        v-for="(t, i) in tiles"
-        :key="t.id"
-        :title="HEALTH_FIGURE_LABEL[t.id]"
-        :value="t.value"
-        :tone="t.tone"
-        :sub="t.sub"
-        :to="t.to"
-        :ratio="t.ratio"
-        :unavailable="
-          t.f?.status === 'unavailable'
-            ? { reason: t.why?.text ?? t.f.reason }
-            : undefined
-        "
-        :docs-path="t.why?.docsPath"
-        :pending="!health.data"
-        :failed="health.failed"
-        :quiet="i > 0"
-        steady
-        :testid="`tile-${t.id}`"
-        @retry="health.retry()"
-      >
-        <template #info>
-          <p>{{ t.spec.info }}</p>
-          <template v-if="t.f?.status === 'partial'">
-            <p class="text-muted-foreground">{{ t.f.reason }}.</p>
-          </template>
-          <p
-            v-if="!t.why && t.f && t.f.status !== 'available' && t.f.unlockedBy"
-          >
-            <span class="text-muted-foreground">Unlocked by </span
-            ><DocLinkedText :text="t.f.unlockedBy" />
-          </p>
-        </template>
-      </KpiTile>
-    </KpiStrip>
+    <HealthTiles :health="health" :range="range" :path-of="pathOf" />
   </div>
 </template>

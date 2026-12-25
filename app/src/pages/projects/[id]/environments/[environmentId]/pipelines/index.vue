@@ -61,7 +61,7 @@ function viewerZone(): string {
     : "UTC";
 }
 
-const env = useEnvironmentView();
+const env = useEnvironmentView({ anySpan: true });
 useTitle(() => `Pipelines · ${env.environmentName.value} · ctxflow`);
 const route = useRoute();
 const router = useRouter();

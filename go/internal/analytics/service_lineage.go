@@ -145,19 +145,21 @@ func loadSourceGroups(ctx context.Context, tx db.TenantTx, env db.Environment, k
 
 // aggregateStaleContext is the stale context of the retrieved items of the scope, one per (turn, item); sig is the signals when the caller has them.
 func aggregateStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, opts StaleContextOptions, sig *lineageSignals) (StaleContextAggregate, error) {
-	items, truncated, err := loadSliceItems(ctx, tx, env, scope, maxStaleContextItems, callsPerItemBudget)
+	slice, err := loadSliceItems(ctx, tx, env, scope, maxStaleContextItems, callsPerItemBudget)
 	if err != nil {
 		return StaleContextAggregate{}, err
 	}
-	evaluated, err := evaluateWith(ctx, tx, env, lineageItemsOf(items), sig)
+	evaluated, err := evaluateWith(ctx, tx, env, lineageItemsOf(slice.items), sig)
 	if err != nil {
 		return StaleContextAggregate{}, err
 	}
 	fold := newStaleContextFold()
 	for n, e := range evaluated {
-		fold.add(items[n], e)
+		fold.add(slice.items[n], e)
 	}
-	return fold.aggregate(truncated, opts), nil
+	out := fold.aggregate(slice.truncated, opts)
+	out.UnevaluatedUntil = slice.unevaluated
+	return out, nil
 }
 
 // lineageItemsOf is the items of the slice as the engine takes them.

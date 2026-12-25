@@ -1,35 +1,50 @@
 <script setup lang="ts">
 /**
  * Overview, the landing view of an environment: the load tiles and the Health tiles, latency next to "Needs
- * attention", the daily charts, the secondary figures of Health and its data side. Each block fills with its
- * own read. A range with no turns keeps only the data side.
+ * attention", the daily charts and the figures that are not measured. Each block fills with its own read. A range
+ * with no turns keeps only the last.
  */
 import AttentionPlaceholder from "@/components/views/AttentionPlaceholder.vue";
 import AttentionRows from "@/components/views/AttentionRows.vue";
 import FailedPanel from "@/components/views/FailedPanel.vue";
-import HealthData from "@/components/views/HealthData.vue";
-import HealthSecondary from "@/components/views/HealthSecondary.vue";
 import LatencyPanel from "@/components/views/LatencyPanel.vue";
+import NotMeasuredLine from "@/components/views/NotMeasuredLine.vue";
 import OverviewCharts from "@/components/views/OverviewCharts.vue";
 import OverviewTiles from "@/components/views/OverviewTiles.vue";
 import type { RouteLocationRaw } from "vue-router";
 import type {
   AnalyticsHealthBody as Health,
   AnalyticsModelCallMetricsBody as CallMetrics,
+  AnalyticsStaleContextMetricsBody as StaleMetrics,
+  AnalyticsToolCallMetricsBody as ToolCallMetrics,
   AnalyticsTurnMetricsBody as TurnMetrics,
 } from "@/generated/api/types.gen";
-import type { KpiLinks } from "@/lib/health-data";
-import type { LatencyLineKey, LatencyMetric } from "@/lib/latency-lines";
-import { daysOf, outsideNote, type BlockRead } from "@/lib/overview";
+import type { DrillDown } from "@/composables/useDrillDownLinks";
+import {
+  LATENCY_METRICS,
+  type LatencyLineKey,
+  type OverviewLatencyMetric,
+} from "@/lib/latency-lines";
+import {
+  outsideNote,
+  type BlockRead,
+  type TokenGroupBy,
+  type TurnGroupBy,
+} from "@/lib/overview";
 import { computed } from "vue";
 
 const props = defineProps<{
   health: BlockRead<Health>;
   turns: BlockRead<TurnMetrics>;
   calls: BlockRead<CallMetrics>;
+  stale: BlockRead<StaleMetrics>;
+  /** The model calls grouped by agent and by service, asked for when the tokens chart shows them. */
+  callsByAgent: BlockRead<CallMetrics>;
+  callsByService: BlockRead<CallMetrics>;
+  /** Asked for when the latency chart shows the tool calls. */
+  tools: BlockRead<ToolCallMetrics>;
   turnsChange: string | null;
-  links: KpiLinks;
-  stoppedSignals: number;
+  links: DrillDown;
   requestedDays: string[];
   /** The range holds no turn: the figures of the turns leave their place to a notice of the page. */
   empty: boolean;
@@ -37,17 +52,45 @@ const props = defineProps<{
   latencyTo: RouteLocationRaw;
 }>();
 const lines = defineModel<LatencyLineKey[]>("lines", { required: true });
-const metric = defineModel<LatencyMetric>("metric", { required: true });
+const metric = defineModel<OverviewLatencyMetric>("metric", { required: true });
+const turnsBy = defineModel<"total" | TurnGroupBy>("turnsBy", {
+  required: true,
+});
+const tokensBy = defineModel<TokenGroupBy>("tokensBy", { required: true });
+
+const latencyRead = computed(
+  () =>
+    ({
+      turn: props.turns,
+      "model-call": props.calls,
+      "tool-call": props.tools,
+    })[metric.value],
+);
+/** Nothing answered yet: there is nothing to draw with the latency controls. */
+const waiting = computed(
+  () =>
+    !props.turns.data &&
+    !props.calls.data &&
+    !props.turns.failed &&
+    !props.calls.failed,
+);
 
 const outside = computed(() =>
   outsideNote(
-    props.turns.data?.total.startedOutside ?? 0,
-    props.calls.data?.total.startedOutside ?? 0,
+    [props.turns.data?.total.startedOutside ?? 0, LATENCY_METRICS.turn.unit],
+    [
+      props.calls.data?.total.startedOutside ?? 0,
+      LATENCY_METRICS["model-call"].unit,
+    ],
+    // Only while a chart draws them.
+    [
+      metric.value === "tool-call"
+        ? (props.tools.data?.total.startedOutside ?? 0)
+        : 0,
+      LATENCY_METRICS["tool-call"].unit,
+    ],
+    [props.stale.data?.stale.startedOutside ?? 0, "item"],
   ),
-);
-
-const healthDays = computed(() =>
-  props.health.data ? daysOf(props.health.data.range) : props.requestedDays,
 );
 </script>
 
@@ -66,12 +109,14 @@ const healthDays = computed(() =>
         <LatencyPanel
           v-model:lines="lines"
           :metric="metric"
-          :turns="turns"
-          :calls="calls"
+          :read="latencyRead"
+          :turn-days="
+            metric === 'model-call' ? (turns.data?.days ?? null) : undefined
+          "
           :requested-days="requestedDays"
           :height="196"
           testid="latency-chart"
-          :controls="{ to: latencyTo }"
+          :controls="{ to: latencyTo, waiting }"
           class="border-b border-border lg:col-span-2 lg:border-r"
           @metric="metric = $event"
         />
@@ -106,11 +151,14 @@ const healthDays = computed(() =>
         </div>
       </div>
       <OverviewCharts
+        v-model:turns-by="turnsBy"
+        v-model:tokens-by="tokensBy"
         :turns="turns"
         :calls="calls"
-        :health="health"
+        :calls-by-agent="callsByAgent"
+        :calls-by-service="callsByService"
+        :stale="stale"
         :requested-days="requestedDays"
-        :health-days="healthDays"
       />
       <!-- Room for two lines under `lg`: what the answers add must not move what follows. -->
       <p
@@ -121,13 +169,6 @@ const healthDays = computed(() =>
         <span v-if="outside" data-testid="started-outside">{{ outside }}.</span>
       </p>
     </template>
-    <HealthSecondary
-      v-if="!empty && !health.failed"
-      :health="health"
-      :range="links.range"
-      :path-of="links.pathOf"
-      :stopped-signals="stoppedSignals"
-    />
-    <HealthData :health="health" :links="links" />
+    <NotMeasuredLine :health="health" />
   </div>
 </template>

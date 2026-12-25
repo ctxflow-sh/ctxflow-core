@@ -2,7 +2,7 @@
 /** One notification with its actions, in the bell panel and on the notifications page. */
 import { Archive, ArchiveRestore, Mail, MailOpen, Trash2 } from "@lucide/vue";
 import { computed } from "vue";
-import { RouterLink } from "vue-router";
+import NotificationAction from "@/components/app/NotificationAction.vue";
 import NotificationResend from "@/components/app/NotificationResend.vue";
 import { Button } from "@/components/ui/button";
 import { formatAgo } from "@/lib/api-keys";
@@ -23,7 +23,7 @@ const emit = defineEmits<{
   read: [read: boolean];
   archive: [archived: boolean];
   delete: [];
-  /** The link of the item was followed. */
+  /** An action of the item was followed inside the app. */
   navigate: [];
 }>();
 
@@ -109,41 +109,36 @@ const actions = computed(() => {
           class="mr-1 font-mono text-xs text-muted-foreground"
           >{{ formatAgo(item.lastAt, now) }}</span
         >
-        <Button
-          v-if="item.link && item.actionLabel"
-          as-child
-          size="sm"
-          variant="outline"
-          class="h-6 px-2 text-xs"
-        >
-          <RouterLink
-            :to="item.link"
-            data-testid="notification-action"
-            @click="emit('navigate')"
-            >{{ item.actionLabel }}</RouterLink
-          >
-        </Button>
+        <NotificationAction
+          v-for="itemAction in item.actions"
+          :key="itemAction.label"
+          :action="itemAction"
+          testid="notification-action"
+          @navigate="emit('navigate')"
+        />
         <NotificationResend v-if="item.kind === 'email.unverified'" />
-        <span class="flex-1" />
-        <span
-          v-if="item.blocking && BLOCKING_REASON[item.kind]"
-          class="text-xs text-muted-foreground"
-          data-testid="notification-blocking-reason"
-          >{{ BLOCKING_REASON[item.kind] }}</span
-        >
-        <Button
-          v-for="action in actions"
-          :key="action.key"
-          size="icon"
-          variant="ghost"
-          class="size-7 text-muted-foreground"
-          :aria-label="action.label"
-          :title="action.label"
-          :data-testid="`notification-${action.id}`"
-          @click="action.run"
-        >
-          <component :is="action.icon" />
-        </Button>
+        <!-- One group, so the buttons wrap together under the actions on a narrow screen. -->
+        <span class="ml-auto flex items-center gap-1">
+          <span
+            v-if="item.blocking && BLOCKING_REASON[item.kind]"
+            class="text-xs text-muted-foreground"
+            data-testid="notification-blocking-reason"
+            >{{ BLOCKING_REASON[item.kind] }}</span
+          >
+          <Button
+            v-for="action in actions"
+            :key="action.key"
+            size="icon"
+            variant="ghost"
+            class="size-7 text-muted-foreground"
+            :aria-label="action.label"
+            :title="action.label"
+            :data-testid="`notification-${action.id}`"
+            @click="action.run"
+          >
+            <component :is="action.icon" />
+          </Button>
+        </span>
       </div>
     </div>
   </li>

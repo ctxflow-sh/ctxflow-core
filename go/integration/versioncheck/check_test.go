@@ -24,7 +24,7 @@ func (f *suite) olderVersion(t *testing.T) {
 		t.Fatal("the instance has no license instance id to compare with")
 	}
 	f.answerWith(t, outdatedAnswer())
-	harness.Equal(t, "status before the first check", f.readStatus(t, s), noAnswer(true, oldVersion))
+	assertNoNotice(t, s, f.w.A.As(harness.RoleOwner))
 
 	before := dbNow(t)
 	run(t, s)
@@ -53,13 +53,10 @@ func (f *suite) olderVersion(t *testing.T) {
 		t.Errorf("checked_at %v is not the time of the check, which started at %v", checkedAt, before)
 	}
 
-	got := f.readStatus(t, s)
-	read := harness.Deref(t, got.CheckedAt, "checkedAt")
-	if read.Sub(checkedAt).Abs() >= time.Millisecond*2 {
-		t.Errorf("checkedAt %v, stored %v", read, checkedAt)
-	}
-	got.CheckedAt = nil
-	harness.Equal(t, "status (AC-5)", got, outdatedStatus())
+	n := harness.Only(t, f.notices(t, s), "notifications")
+	harness.Equal(t, "kind (AC-5)", n.Kind, "version.security")
+	harness.Equal(t, "title (AC-5)", n.Title, "Security update: upgrade to "+newVersion)
+	harness.AssertTimeText(t, "createdAt is the publication of the release", n.CreatedAt, time.Unix(publishedAt, 0))
 	harness.Equal(t, "version checks after the reads (AC-5: the read calls nobody)", len(f.pings(t)), 1)
 
 	// Deleting the row makes a new id. One computed from the instance id, which stays, would come back the same.
@@ -154,10 +151,10 @@ func (f *suite) twoServers(t *testing.T) {
 }
 
 // startByActivity makes the job due and sends an authenticated request, which is what starts the jobs.
-func (f *suite) startByActivity(t *testing.T, s *harness.Server) statusBody {
+func (f *suite) startByActivity(t *testing.T, s *harness.Server) {
 	t.Helper()
 	harness.Exec(t, `update job_run set started_at = 'epoch' where name = 'version:check'`)
-	return f.readStatus(t, s)
+	f.notices(t, s)
 }
 
 func (f *suite) activityStartsCheck(t *testing.T) {
@@ -173,9 +170,9 @@ func (f *suite) activityStartsCheck(t *testing.T) {
 }
 
 // assertNeverChecks tries every way the job starts and checks that nothing left the instance and nothing was stored.
-func (f *suite) assertNeverChecks(t *testing.T, s *harness.Server, version string) {
+func (f *suite) assertNeverChecks(t *testing.T, s *harness.Server) {
 	t.Helper()
-	harness.Equal(t, "status", f.startByActivity(t, s), noAnswer(false, version))
+	f.startByActivity(t, s)
 	// The answers of the two manual ways are not part of the rule: a job that is not registered may be unknown to both.
 	harness.Raw(t, s, http.MethodPost, "/api/_test/tasks/version:check", map[string]string{"Origin": s.BaseURL}, nil)
 	s.CLIAsServer(t, "sweep", "version:check")
@@ -185,17 +182,17 @@ func (f *suite) assertNeverChecks(t *testing.T, s *harness.Server, version strin
 
 	harness.Equal(t, "version checks", len(f.pings(t)), 0)
 	harness.Equal(t, "rows of version_check", len(rows(t)), 0)
-	harness.Equal(t, "status afterwards", f.readStatus(t, s), noAnswer(false, version))
+	assertNoNotice(t, s, f.w.A.As(harness.RoleOwner))
 }
 
 func (f *suite) checkOff(t *testing.T) {
 	f.reset(t)
-	f.assertNeverChecks(t, f.start(t, oldVersion, "CTXFLOW_VERSION_CHECK", "off"), oldVersion)
+	f.assertNeverChecks(t, f.start(t, oldVersion, "CTXFLOW_VERSION_CHECK", "off"))
 }
 
 func (f *suite) noVersion(t *testing.T) {
 	f.reset(t)
-	f.assertNeverChecks(t, f.start(t, ""), noBuildVersion)
+	f.assertNeverChecks(t, f.start(t, ""))
 }
 
 // failure is one way a check fails.
@@ -246,7 +243,7 @@ func answerFields(r checkRow) checkRow {
 
 func (f *suite) failedChecks(t *testing.T) {
 	s := f.checkOld(t)
-	stored, shown := answerFields(row(t)), f.readStatus(t, s)
+	stored, shown := answerFields(row(t)), f.notices(t, s)
 
 	for _, c := range failures() {
 		t.Run(c.name, func(t *testing.T) {
@@ -267,7 +264,7 @@ func (f *suite) failedChecks(t *testing.T) {
 			harness.Equal(t, "version checks", len(f.pings(t)), want)
 			harness.Equal(t, "the last valid answer", answerFields(row(t)), stored)
 			assertNextTurn(t, before, c.nextLo, c.nextHi)
-			harness.Equal(t, "status", f.readStatus(t, s), shown)
+			harness.Equal(t, "notifications", f.notices(t, s), shown)
 		})
 	}
 	if out := s.Output(); strings.Contains(out, `"level":"error"`) {
@@ -283,21 +280,21 @@ func (f *suite) failedChecks(t *testing.T) {
 		run(t, s)
 
 		harness.Equal(t, "version checks", len(f.pings(t)), 1)
-		got := f.readStatus(t, s)
-		harness.Equal(t, "latest", harness.Deref(t, got.Latest, "latest").Version, "0.9.0")
-		harness.Equal(t, "supported", harness.Deref(t, got.Supported, "supported"), false)
+		n := harness.Only(t, f.notices(t, s), "notifications")
+		harness.Equal(t, "kind", n.Kind, "version.unsupported")
+		harness.Equal(t, "body", n.Body, "Upgrade to 0.9.0 to keep getting fixes.")
 	})
 }
 
 func (f *suite) afterUpgrade(t *testing.T) {
 	old := f.checkOld(t)
-	harness.Equal(t, "outdated before the upgrade", harness.Deref(t, f.readStatus(t, old).Outdated, "outdated"), true)
+	harness.Equal(t, "notifications before the upgrade", len(f.notices(t, old)), 1)
 	stored := row(t)
 	f.stub.Control(t, "/control/clear-requests", nil)
 
 	upgraded := f.start(t, newVersion)
 
-	harness.Equal(t, "status after the upgrade", f.readStatus(t, upgraded), noAnswer(true, newVersion))
+	assertNoNotice(t, upgraded, f.w.A.As(harness.RoleOwner))
 	harness.Equal(t, "row", row(t), stored)
 	harness.Equal(t, "version checks", len(f.pings(t)), 0)
 }
@@ -308,10 +305,12 @@ func (f *suite) access(t *testing.T) {
 	noAdmin := f.start(t, oldVersion, "CTXFLOW_INSTANCE_ADMINS", "")
 	stored := row(t)
 	f.stub.Control(t, "/control/clear-requests", nil)
+	seen := f.notices(t, s)
+	harness.Equal(t, "notifications of the instance admin", len(seen), 1)
 
 	t.Run("401 with no session", func(t *testing.T) {
 		world := harness.SnapshotWorld(t, f.w)
-		harness.AssertCode(t, harness.Raw(t, s, http.MethodGet, statusPath, nil, nil), http.StatusUnauthorized, "UNAUTHORIZED")
+		harness.AssertCode(t, harness.Raw(t, s, http.MethodGet, noticesPath, nil, nil), http.StatusUnauthorized, "UNAUTHORIZED")
 		world.AssertUnchanged(t, f.w)
 	})
 	for _, c := range []struct {
@@ -325,14 +324,22 @@ func (f *suite) access(t *testing.T) {
 		{"owner of another organization", s, f.w.B.As(harness.RoleOwner)},
 		{"owner of the organization when no instance admin is listed", noAdmin, f.w.A.As(harness.RoleOwner)},
 	} {
-		t.Run("403 for the "+c.name, func(t *testing.T) {
+		t.Run("nothing for the "+c.name, func(t *testing.T) {
 			world := harness.SnapshotWorld(t, f.w)
-			harness.AssertCode(t, harness.Get(t, c.server, c.credential, statusPath), http.StatusForbidden, "FORBIDDEN")
+			assertNoNotice(t, c.server, c.credential)
 			world.AssertUnchanged(t, f.w)
 		})
 	}
-	t.Run("200 for the instance admin", func(t *testing.T) {
-		harness.Equal(t, "current version", f.readStatus(t, s).CurrentVersion, oldVersion)
+	t.Run("the instance admin sees it in another organization", func(t *testing.T) {
+		m := harness.SeedMember(t, f.w.B.Tenant, harness.MemberOpts{Role: harness.RoleViewer, Email: f.adminEmail})
+		harness.Equal(t, "notifications", inboxOf(t, s, harness.Credential{Cookie: m.Cookie}), seen)
+	})
+	t.Run("the instance admin sees it with no active organization", func(t *testing.T) {
+		token := harness.RandomToken(24)
+		// By SQL: a session of the same user that has no active organization.
+		harness.Exec(t, `insert into session (id, expires_at, token, updated_at, user_id)
+			values ($1, now() + interval '1 day', $1, now(), $2)`, token, f.w.A.UserIDs[harness.RoleOwner])
+		harness.Equal(t, "notifications", inboxOf(t, s, harness.Credential{Cookie: harness.SignSession(token)}), seen)
 	})
 	harness.Equal(t, "row", row(t), stored)
 	harness.Equal(t, "version checks", len(f.pings(t)), 0)

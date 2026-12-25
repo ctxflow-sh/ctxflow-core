@@ -12,6 +12,13 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
+// ActionBody is a button of a notification.
+type ActionBody struct {
+	Label string `json:"label"`
+	// Href is a path of the web app (it starts with a slash) or an https URL.
+	Href string `json:"href"`
+}
+
 // NotificationBody is one notification as the signed-in user sees it.
 type NotificationBody struct {
 	// Ref is opaque and stable while the notification is the same.
@@ -28,23 +35,22 @@ type NotificationBody struct {
 	EnvironmentID  *string `json:"environmentId" nullable:"true"`
 	Title          string  `json:"title"`
 	Body           string  `json:"body"`
-	// Link is a path of the web app, or empty; ActionLabel is the text of its button.
-	Link        string  `json:"link"`
-	ActionLabel string  `json:"actionLabel"`
-	Occurrences int     `json:"occurrences"`
-	CreatedAt   string  `json:"createdAt" format:"date-time"`
-	LastAt      string  `json:"lastAt" format:"date-time"`
-	ExpiresAt   *string `json:"expiresAt" format:"date-time" nullable:"true"`
-	Read        bool    `json:"read"`
-	Archived    bool    `json:"archived"`
+	// Actions are the buttons, in the order to show them.
+	Actions     []ActionBody `json:"actions" nullable:"false"`
+	Occurrences int          `json:"occurrences"`
+	CreatedAt   string       `json:"createdAt" format:"date-time"`
+	LastAt      string       `json:"lastAt" format:"date-time"`
+	ExpiresAt   *string      `json:"expiresAt" format:"date-time" nullable:"true"`
+	Read        bool         `json:"read"`
+	Archived    bool         `json:"archived"`
 }
 
 func toBody(n Notification) NotificationBody {
 	return NotificationBody{
 		Ref: n.Ref(), Kind: n.Kind, Type: string(n.Type), Severity: string(n.Severity), Blocking: n.Blocking,
 		Scope: n.Scope.Name(), OrganizationID: ptrx.NilIfZero(n.Scope.TenantID), ProjectID: ptrx.NilIfZero(n.Scope.ProjectID),
-		EnvironmentID: ptrx.NilIfZero(n.Scope.EnvironmentID), Title: n.Title, Body: n.Body, Link: n.Link,
-		ActionLabel: n.ActionLabel, Occurrences: n.Occurrences, CreatedAt: wire.ISO(n.CreatedAt), LastAt: wire.ISO(n.LastAt),
+		EnvironmentID: ptrx.NilIfZero(n.Scope.EnvironmentID), Title: n.Title, Body: n.Body,
+		Actions: slicesx.Map(n.Actions, func(a Action) ActionBody { return ActionBody(a) }), Occurrences: n.Occurrences, CreatedAt: wire.ISO(n.CreatedAt), LastAt: wire.ISO(n.LastAt),
 		ExpiresAt: wire.ISOPtr(n.ExpiresAt), Read: n.Read, Archived: n.Archived,
 	}
 }

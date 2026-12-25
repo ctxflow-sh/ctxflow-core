@@ -90,9 +90,7 @@ func assertEvent(t *testing.T, got notification, env harness.Tenant, occurrences
 	if got.Ref == "" || len(got.Ref) > 512 {
 		t.Errorf("ref %q is not 1 to 512 characters", got.Ref)
 	}
-	if got.Link != "" && got.Link[0] != '/' {
-		t.Errorf("link %q is neither empty nor a path of the web app", got.Link)
-	}
+	assertPathAction(t, got)
 }
 
 // eventOf is the event of env in the inbox of p.

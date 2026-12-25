@@ -340,11 +340,11 @@ export function useWindowRead<T, K extends QueryKey = QueryKey>(
     frozen = toValue(options.query);
     return frozen;
   });
-  // The state of the environment is part of the key: what was read before its first data is
-  // stale after it, and a read still on its way must not be joined across that change.
+  // The state of the environment is part of the key: what was read before its first data (or its
+  // first signal) is stale after it, and a read still on its way must not be joined across that change.
   const queryKey = computed<QueryKey>(() => [
     ...toValue(built.value.queryKey),
-    reads.env.state.value,
+    reads.env.spansOnly.value ? "spans-only" : reads.env.state.value,
   ]);
   const key = computed(() => JSON.stringify(queryKey.value));
   const status = ref<ReadStatus>("idle");

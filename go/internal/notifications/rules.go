@@ -56,6 +56,10 @@ const (
 	KindRebuildPending     = "rebuild.pending"
 	KindEmailUnverified    = "email.unverified"
 	KindLedgerVerifyFailed = "ledger.verify_failed"
+	KindVersionSecurity    = "version.security"
+	KindVersionAdvisory    = "version.advisory"
+	KindVersionUnsupported = "version.unsupported"
+	KindVersionOutdated    = "version.outdated"
 )
 
 // kindSpec is what the catalogue says about a kind.
@@ -78,10 +82,14 @@ var catalogue = map[string]kindSpec{
 	KindRebuildPending:     {Type: TypeCondition, Severity: SeverityWarning},
 	KindEmailUnverified:    {Type: TypeCondition, Severity: SeverityWarning},
 	KindLedgerVerifyFailed: {Type: TypeEvent, Severity: SeverityCritical},
+	KindVersionSecurity:    {Type: TypeCondition, Severity: SeverityCritical, Blocking: true},
+	KindVersionAdvisory:    {Type: TypeCondition, Severity: SeverityWarning},
+	KindVersionUnsupported: {Type: TypeCondition, Severity: SeverityWarning},
+	KindVersionOutdated:    {Type: TypeCondition, Severity: SeverityInfo},
 }
 
 // bannerPriority orders the blocking kinds: the first one that is true takes the banner slot.
-var bannerPriority = []string{KindLicenseExpired, KindQuotaCap}
+var bannerPriority = []string{KindVersionSecurity, KindLicenseExpired, KindQuotaCap}
 
 // How long an event lives after it last happened, in days, and how long after it is resolved.
 const (
@@ -121,6 +129,21 @@ func (s Scope) Name() string {
 	return "instance"
 }
 
+// Action is a button of a notification.
+type Action struct {
+	Label string
+	// Href is a path of the web app or an https URL.
+	Href string
+}
+
+// actionsOf is the list of one action that a label and a link make, empty when either is missing.
+func actionsOf(label, href string) []Action {
+	if label == "" || href == "" {
+		return []Action{}
+	}
+	return []Action{{Label: label, Href: href}}
+}
+
 // Notification is one item of the centre, as one user sees it.
 type Notification struct {
 	// ID is the key of a condition or the id of an event.
@@ -132,8 +155,7 @@ type Notification struct {
 	Scope       Scope
 	Title       string
 	Body        string
-	Link        string
-	ActionLabel string
+	Actions     []Action
 	Occurrences int
 	CreatedAt   time.Time
 	LastAt      time.Time
@@ -255,7 +277,7 @@ func licenseNotification(f licenseFacts) (Notification, bool) {
 		return Notification{}, false
 	}
 	n := condition(kind, kind+":"+strconv.FormatInt(date, 10), Scope{}, time.Unix(since, 0).UTC())
-	n.Title, n.Body, n.Link, n.ActionLabel = title, body, "/license", "View license"
+	n.Title, n.Body, n.Actions = title, body, actionsOf("View license", "/license")
 	return n, true
 }
 
@@ -368,7 +390,7 @@ func quotaNotification(tenantID string, u quotaUsage) (Notification, bool) {
 	start := u.ResetsAt.UTC().AddDate(0, -1, 0)
 	title, body := quotaText(kind, u)
 	n := condition(kind, kind+":"+tenantID+":"+start.Format("2006-01"), Scope{TenantID: tenantID}, start)
-	n.Title, n.Body, n.Link, n.ActionLabel = title, body, "/license", "View plan"
+	n.Title, n.Body, n.Actions = title, body, actionsOf("View plan", "/license")
 	return n, true
 }
 
@@ -377,6 +399,6 @@ func condition(kind, key string, scope Scope, since time.Time) Notification {
 	spec := catalogue[kind]
 	return Notification{
 		ID: key, Kind: kind, Type: spec.Type, Severity: spec.Severity, Blocking: spec.Blocking, Scope: scope,
-		Occurrences: 1, CreatedAt: since, LastAt: since,
+		Actions: []Action{}, Occurrences: 1, CreatedAt: since, LastAt: since,
 	}
 }
