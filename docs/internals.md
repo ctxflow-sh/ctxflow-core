@@ -97,7 +97,7 @@ Ingest keys (`ctx_...`, above) are a separate thing: per environment, accepted o
 
 ## Prompt download
 
-`GET /v1/prompts/{name}` gives an application what is live of a prompt in the environment of its ingest key: `{"name", "seed", "variants": [{"version", "weight", "text"}]}`, variants by ascending version. An archived prompt with something published is served. It writes no event and counts no usage. A request with an accepted key sets its `last_used_at`, whatever the answer, at most once per minute per key; the write is best effort and is not waited for. A refused request records no rejection.
+`GET /v1/prompts/{name}` gives an application what is live of a prompt in the environment of its ingest key: `{"name", "seed", "variants": [{"version", "weight", "text"}]}`, variants by ascending version. An archived prompt with something published is served. It writes no event and counts no usage. A served request (`200`, `304` or `404`, not `503`) sets the `last_used_at` of its key; the write is best effort and is not waited for. Each process remembers what it marked and tries at most once a minute per key, again after a failure, so after a rejection the key can take up to a minute to show as in use. A refused request records no rejection.
 
 - Caching: `200` has a strong `ETag` made of the body and `Cache-Control: private, no-cache`; `If-None-Match` with it answers `304`. `HEAD` answers like `GET` without the body.
 - Errors, with the body shape of `GET /v1/whoami`: `401` for a missing, unknown or revoked key; `404`, the same body, for a name the project does not have and for a prompt with nothing published in the environment; `503` when the server cannot answer.

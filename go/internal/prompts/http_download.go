@@ -32,8 +32,8 @@ const (
 type IngestKeys interface {
 	// ResolveBearer resolves the key of an `Authorization` header value; nil when there is no usable key.
 	ResolveBearer(ctx context.Context, authorization string) (*apikeys.Key, error)
-	// Touch marks the key as used.
-	Touch(ctx context.Context, key apikeys.Key) error
+	// TouchOnceAMinute marks the key as used, at most once a minute.
+	TouchOnceAMinute(ctx context.Context, key apikeys.Key) error
 }
 
 type downloadBody struct {
@@ -96,14 +96,14 @@ func (d *download) answer(w http.ResponseWriter, r *http.Request) error {
 		httpserver.WriteJSON(w, http.StatusUnauthorized, wire.RPCStatus{Code: wire.RPCUnauthenticated, Message: "unauthenticated"})
 		return nil
 	}
-	// Once the answer is written, and also when the client left before it: the key was accepted.
-	defer d.touch(ctx, *key)
 	name := strings.TrimPrefix(r.URL.Path, downloadPrefix)
 	target := Target{TenantID: key.TenantID, ProjectID: key.ProjectID, EnvironmentID: key.EnvironmentID}
 	live, err := d.svc.LiveTexts(ctx, target, name)
 	if err != nil {
 		return err
 	}
+	// Once the answer is written: the key was accepted and its request served.
+	defer d.touch(ctx, *key)
 	if len(live) == 0 {
 		httpserver.WriteJSON(w, http.StatusNotFound, wire.RPCStatus{Code: wire.RPCNotFound, Message: "prompt not found"})
 		return nil
@@ -119,7 +119,7 @@ func (d *download) answer(w http.ResponseWriter, r *http.Request) error {
 // touch marks the key as used without the request waiting for it. Best effort: a failure is only logged.
 func (d *download) touch(parent context.Context, key apikeys.Key) {
 	d.bg.Spawn(parent, touchTimeout, func(ctx context.Context) {
-		if err := d.keys.Touch(ctx, key); err != nil {
+		if err := d.keys.TouchOnceAMinute(ctx, key); err != nil {
 			d.log.Error("prompt download: last_used_at not updated", "error", err)
 		}
 	})
