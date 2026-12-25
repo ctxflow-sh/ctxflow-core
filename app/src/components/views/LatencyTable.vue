@@ -147,7 +147,7 @@ const COLUMNS = [
                 class="sticky left-0 bg-background px-3.5 py-1.5 text-left font-normal"
               >
                 <!-- The column stays on screen: a long name breaks before it covers the figures. -->
-                <div class="max-w-[40cqw]">
+                <div class="w-max max-w-[40cqw]">
                   <code class="text-xs wrap-break-word">{{ r.name }}</code>
                   <span
                     v-if="r.latency && r.latency.measured < r.units"

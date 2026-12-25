@@ -12,10 +12,12 @@ defineEmits<{ retry: [] }>();
 </script>
 
 <template>
-  <Panel>
+  <!-- In a cell taller than the message, the body takes the height and centres it, as a chart does. -->
+  <Panel class="[&>div]:flex [&>div]:flex-1 [&>div]:flex-col">
     <template #header><PanelHeader :title="title" /></template>
     <ViewError
       compact
+      class="flex-1"
       :quiet="!announce"
       what="the health figures"
       @retry="$emit('retry')"
