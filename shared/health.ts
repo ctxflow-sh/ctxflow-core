@@ -1,6 +1,6 @@
 /**
- * Health of an environment (UX pass, phase 3, B1): the landing view. Four primary tiles, a row of
- * secondary figures, at most 5 "Needs attention" rows and the figures that are not measured. The
+ * Health of an environment (UX pass, phase 3, B1): the landing view. Four primary tiles, at most 5
+ * "Needs attention" rows, the figures that are not measured and, on the Context tab, more figures. The
  * data comes from `GET /api/environments/:environmentId/health`; this file keeps what the UI adds to it.
  */
 /** The four primary tiles, in display order. */

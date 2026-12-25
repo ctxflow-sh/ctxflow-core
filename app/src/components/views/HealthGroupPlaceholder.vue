@@ -16,8 +16,6 @@ defineProps<{
   linesTitle: string | null;
   /** Where a row that links before its value leads. */
   pathOf: (segment: string) => string;
-  /** Its rows have a second line. */
-  subBelow?: boolean;
   /** The read failed: the title stays, the body says so. */
   failed?: boolean;
   /** This group announces the failure of the read. */
@@ -47,10 +45,9 @@ defineEmits<{ retry: [] }>();
           :is="row.segment && !room ? RouterLink : 'div'"
           :to="row.segment && !room ? pathOf(row.segment) : undefined"
           class="flex items-center gap-x-2.5 px-3.5 py-1.5 text-[13px]"
-          :class="[
-            subBelow && 'flex-wrap',
-            row.segment && !room && 'transition-colors hover:bg-accent/30',
-          ]"
+          :class="
+            row.segment && !room && 'transition-colors hover:bg-accent/30'
+          "
           :data-testid="room ? undefined : row.testids?.row"
         >
           <span
@@ -59,9 +56,6 @@ defineEmits<{ retry: [] }>();
             >{{ row.label }}</span
           >
           <Pulse class="w-14" />
-          <span v-if="subBelow" class="w-full text-xs"
-            ><Pulse class="w-3/5"
-          /></span>
         </component>
       </li>
     </ul>

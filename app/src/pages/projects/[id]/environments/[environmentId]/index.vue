@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * The landing view of an environment, with three tabs: Overview (Health and the load of the range), Latency
- * (`?tab=latency`) and Pipelines & data (`?tab=pipelines`). The page owns the reads, the range and what the tabs share; each block fills with its own
+ * The landing view of an environment, with four tabs: Overview (Health and the load of the range), Latency
+ * (`?tab=latency`), Context (`?tab=context`) and Pipelines & data (`?tab=pipelines`). The page owns the reads, the
+ * range and what the tabs share; each block fills with its own
  * read and a range change applies to all together. At most one alert: a rejected key, else a silent agent
  * outside Development. Before the first data the gate shows the empty or waiting state instead.
  */
@@ -17,6 +18,7 @@ import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import AlertLine from "@/components/views/AlertLine.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
+import ContextTab from "@/components/views/ContextTab.vue";
 import LatencyTab from "@/components/views/LatencyTab.vue";
 import LinkTabs from "@/components/views/LinkTabs.vue";
 import OverviewTab from "@/components/views/OverviewTab.vue";
@@ -44,10 +46,12 @@ import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import {
   getAppCallMetricsOptions,
+  getContextMetricsOptions,
   getEnvironmentHealthOptions,
   getIngestMetricsOptions,
   getModelCallMetricsOptions,
   getPipelineMetricsOptions,
+  getStaleContextMetricsOptions,
   getToolCallMetricsOptions,
   getTurnMetricsOptions,
   listLedgerEventsOptions,
@@ -59,12 +63,15 @@ useTitle(() => `Overview · ${env.environmentName.value} · ctxflow`);
 const route = useRoute();
 const tab = computed(() => {
   const asked = route.query.tab;
-  return asked === "latency" || asked === "pipelines" ? asked : "overview";
+  return asked === "latency" || asked === "context" || asked === "pipelines"
+    ? asked
+    : "overview";
 });
 const tabs = computed(() =>
   [
     { id: "overview", label: "Overview", tab: undefined },
     { id: "latency", label: "Latency", tab: "latency" },
+    { id: "context", label: "Context", tab: "context" },
     { id: "pipelines", label: "Pipelines & data", tab: "pipelines" },
   ].map((t) => ({
     id: t.id,
@@ -89,17 +96,27 @@ const window = () => ({
 });
 const healthRead = useWindowRead(reads, {
   query: () => getEnvironmentHealthOptions(window()),
-  // The Latency tab shows nothing of Health but the notice of an empty range: its charts do not wait.
-  secondary: () => tab.value === "latency",
+  // The charts of Latency and Context do not wait for Health, which can be slow: Latency shows only its notice of
+  // an empty range, and Context fills its tiles when it lands.
+  secondary: () => tab.value === "latency" || tab.value === "context",
 });
 // Each read below is asked only while its tab shows it, so it does not hold back another tab.
 const turnsRead = useWindowRead(reads, {
   query: () => getTurnMetricsOptions(window()),
-  enabled: () => tab.value !== "pipelines",
+  enabled: () => tab.value === "overview" || tab.value === "latency",
 });
 const callsRead = useWindowRead(reads, {
   query: () => getModelCallMetricsOptions(window()),
-  enabled: () => tab.value !== "pipelines",
+  enabled: () => tab.value === "overview" || tab.value === "latency",
+});
+// Its own read: the newest items are slower to evaluate than the other figures of the context.
+const staleRead = useWindowRead(reads, {
+  query: () => getStaleContextMetricsOptions(window()),
+  enabled: () => tab.value === "overview" || tab.value === "context",
+});
+const contextRead = useWindowRead(reads, {
+  query: () => getContextMetricsOptions(window()),
+  enabled: () => tab.value === "context",
 });
 const ingestRead = useWindowRead(reads, {
   query: () => getIngestMetricsOptions(window()),
@@ -112,7 +129,9 @@ const pipelinesRead = useWindowRead(reads, {
 // Asked for only while a chart or a table shows them.
 const toolsRead = useWindowRead(reads, {
   query: () => getToolCallMetricsOptions(window()),
-  enabled: () => tab.value === "latency" || metric.value === "tool-call",
+  enabled: () =>
+    tab.value === "latency" ||
+    (tab.value === "overview" && metric.value === "tool-call"),
 });
 const appCallsRead = useWindowRead(reads, {
   query: () => getAppCallMetricsOptions(window()),
@@ -143,7 +162,7 @@ const { data: ledgerPage } = useWindowRead(reads, {
 });
 // Not `reads.settled`: a read asked for on demand would switch the one below off and on, and so ask it again.
 const mainReadsEnded = computed(() =>
-  [healthRead, turnsRead, callsRead].every(
+  [healthRead, turnsRead, callsRead, staleRead].every(
     (r) => r.status.value === "success" || r.status.value === "error",
   ),
 );
@@ -164,13 +183,14 @@ const { data: previous } = useWindowRead(reads, {
 const lastEventSeq = computed(() => ledgerPage.value?.events[0]?.seq ?? null);
 const loading = useViewLoading(reads);
 // Only the reads of the open tab: the others are stale by then and are asked when their tab opens.
+const TAB_READS = {
+  overview: [turnsRead, callsRead, staleRead],
+  latency: [turnsRead, callsRead],
+  context: [staleRead, contextRead],
+  pipelines: [ingestRead, pipelinesRead],
+};
 env.refreshWhenReady(healthRead.refresh, () =>
-  Promise.all(
-    (tab.value === "pipelines"
-      ? [ingestRead, pipelinesRead]
-      : [turnsRead, callsRead]
-    ).map((r) => r.refresh()),
-  ),
+  Promise.all(TAB_READS[tab.value].map((r) => r.refresh())),
 );
 
 function blockRead<T>(read: ReturnType<typeof useWindowRead<T>>): BlockRead<T> {
@@ -187,6 +207,8 @@ const tools = blockRead(toolsRead);
 const appCalls = blockRead(appCallsRead);
 const callsByAgent = blockRead(agentCallsRead);
 const callsByService = blockRead(serviceCallsRead);
+const stale = blockRead(staleRead);
+const context = blockRead(contextRead);
 const ingest = blockRead(ingestRead);
 const pipelines = blockRead(pipelinesRead);
 
@@ -257,6 +279,8 @@ const axisDays = computed(() =>
   daysOf(
     turns.data?.window ??
       calls.data?.window ??
+      stale.data?.window ??
+      context.data?.window ??
       health.data?.range ??
       env.range.value,
   ),
@@ -361,6 +385,7 @@ const alert = computed(() => {
             :health="health"
             :turns="turns"
             :calls="calls"
+            :stale="stale"
             :calls-by-agent="callsByAgent"
             :calls-by-service="callsByService"
             :tools="tools"
@@ -370,6 +395,15 @@ const alert = computed(() => {
             :requested-days="axisDays"
             :empty="emptyRange !== null"
             :latency-to="tabs[1]?.to ?? {}"
+          />
+          <ContextTab
+            v-else-if="tab === 'context'"
+            :health="health"
+            :stale="stale"
+            :context="context"
+            :range="range"
+            :path-of="links.pathOf"
+            :requested-days="axisDays"
           />
           <PipelinesTab
             v-else-if="tab === 'pipelines'"

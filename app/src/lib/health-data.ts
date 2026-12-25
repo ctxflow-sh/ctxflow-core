@@ -35,8 +35,6 @@ interface Kpi {
   label: string;
   value: string;
   sub?: string;
-  /** The sub-line is too long to share the row: it has a line of its own, kept when there is none. */
-  subBelow?: boolean;
   to: RouteLocationRaw;
   spark: number[] | null;
   tone: StateTone;
@@ -59,7 +57,7 @@ interface KpiLine {
 
 /** A group of figures with its title and an optional list below. */
 export interface KpiGroup {
-  id: "ingest" | "pipelines" | "artifacts" | "freshness";
+  id: "ingest" | "pipelines" | "artifacts";
   title: string;
   kpis: Kpi[];
   linesTitle: string | null;
@@ -116,18 +114,14 @@ const GROUPS = {
       chunks: "Index writes",
     },
   },
-  freshness: {
-    title: "Context freshness",
-    linesTitle: null,
-    labels: { "stale-turns": "Turns with stale context" },
-  },
 } as const;
 
-/** The groups each tab of the page shows, in display order: a group is on one tab only. */
-export const TAB_GROUPS = {
-  overview: ["freshness"],
-  pipelines: ["ingest", "artifacts", "pipelines"],
-} as const satisfies Record<string, ReadonlyArray<KpiGroup["id"]>>;
+/** The groups of the data side, in the order of their columns. */
+export const DATA_GROUPS = [
+  "ingest",
+  "artifacts",
+  "pipelines",
+] as const satisfies ReadonlyArray<KpiGroup["id"]>;
 
 /** The signal families the environment sends, out of the ones collected, and how many stopped. */
 interface ReceivedSignals {
@@ -162,7 +156,6 @@ const ROOM: Record<KpiGroup["id"], GroupRoom> = {
   // The server lists the last run of five pipelines at most, then links to the rest.
   pipelines: { lines: 5, link: true, note: false },
   artifacts: { lines: 0, link: false, note: true },
-  freshness: { lines: 0, link: false, note: false },
 };
 
 /** A row of a group before its figure; `segment` is the view it already links to. */
@@ -182,17 +175,14 @@ export const PENDING_GROUPS: ReadonlyArray<{
   title: string;
   rows: readonly PendingRow[];
   linesTitle: string | null;
-  /** Its rows have their sub-line on a line of its own. */
-  subBelow?: boolean;
   room: GroupRoom;
-}> = (["ingest", "pipelines", "artifacts", "freshness"] as const).map((id) => ({
+}> = (["ingest", "pipelines", "artifacts"] as const).map((id) => ({
   id,
   title: GROUPS[id].title,
   rows: Object.entries(GROUPS[id].labels).map(([row, label]) =>
     pendingRow(row, label),
   ),
   linesTitle: GROUPS[id].linesTitle,
-  subBelow: id === "freshness",
   room: ROOM[id],
 }));
 
@@ -210,7 +200,7 @@ function whyOf(f: Figure<unknown>): KpiWhy | null {
 /** A tile of a figure: the value of `show` when there is one, else "—" and the why. */
 function tile<T>(
   f: Figure<T>,
-  base: Pick<Kpi, "id" | "label" | "to" | "hint" | "subBelow">,
+  base: Pick<Kpi, "id" | "label" | "to" | "hint">,
   show: (
     v: T,
   ) => Pick<Kpi, "value"> & Partial<Pick<Kpi, "sub" | "spark" | "tone">>,
@@ -272,20 +262,18 @@ function receivedTile(received: ReceivedSignals, links: KpiLinks): Kpi {
   };
 }
 
-/** The four groups of the data side. */
+/** The groups of the data side. */
 export function dataGroups(
   data: HealthData,
   links: KpiLinks,
   received: ReceivedSignals,
-  /** A shorter "why" of the freshness figure than the one of the figure itself. */
-  freshnessWhy: KpiWhy | null = null,
 ): KpiGroup[] {
   const { range, pathOf } = links;
   const to = (segment: string, query: Record<string, string> = {}) => ({
     path: pathOf(segment),
     query: { ...range, ...query },
   });
-  const { ingest, pipelines, artifacts, freshness } = data;
+  const { ingest, pipelines, artifacts } = data;
 
   const rejections: KpiLine[] = (ingest.rejections.value ?? []).map((r) => ({
     id: r.keyId,
@@ -489,35 +477,6 @@ export function dataGroups(
                   `${k.kind === "" ? "plain value" : k.kind} ${k.artifacts} (${plural(k.versions, "version")})`,
               )
               .join(", ")}`,
-      more: null,
-    },
-    {
-      id: "freshness",
-      title: GROUPS.freshness.title,
-      kpis: [
-        {
-          ...tile(
-            freshness,
-            {
-              id: "stale-turns",
-              label: GROUPS.freshness.labels["stale-turns"],
-              subBelow: true,
-              to: to("conversations", { issue: "stale" }),
-            },
-            (v) => ({
-              value: formatRatio(v.turns.ratio) ?? NO_VALUE,
-              sub: `${v.turns.numerator} of ${plural(v.turns.denominator, "turn")} with a known source state`,
-              spark: v.byDay.map((d) => d.stale),
-              tone: v.turns.numerator === 0 ? "ok" : "attention",
-            }),
-          ),
-          why: freshnessWhy ?? whyOf(freshness),
-        },
-      ],
-      linesTitle: null,
-      lines: [],
-      emptyLines: null,
-      note: null,
       more: null,
     },
   ];

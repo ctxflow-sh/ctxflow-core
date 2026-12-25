@@ -1,14 +1,16 @@
 <script setup lang="ts">
-/** The daily charts of Overview: turns and tokens, each whole or by group, and turns with stale context. */
+/** The daily charts of Overview: turns and tokens, each whole or by group, and stale context. */
 import { computed } from "vue";
-import { LineBandChart, StackedBarChart } from "@/components/charts/lazy";
+import { StackedBarChart } from "@/components/charts/lazy";
 import ChartBlock from "@/components/views/ChartBlock.vue";
 import FigureLine from "@/components/views/FigureLine.vue";
+import RatioChart from "@/components/views/RatioChart.vue";
 import SegmentedSwitch from "@/components/views/SegmentedSwitch.vue";
 import SeriesLegend from "@/components/views/SeriesLegend.vue";
 import type {
   AnalyticsHealthBody as Health,
   AnalyticsModelCallMetricsBody as CallMetrics,
+  AnalyticsStaleContextMetricsBody as StaleMetrics,
   AnalyticsTurnMetricsBody as TurnMetrics,
 } from "@/generated/api/types.gen";
 import {
@@ -16,7 +18,6 @@ import {
   byDay,
   chartAxis,
   daySpan,
-  dayLabels,
   formatCompact,
   formatCount,
   formatTokens,
@@ -28,7 +29,7 @@ import {
   type TokenGroupBy,
   type TurnGroupBy,
 } from "@/lib/overview";
-import { formatRatio, plural } from "@/lib/format";
+import { plural } from "@/lib/format";
 import { missingSignal } from "@/lib/missing-signal";
 
 const props = defineProps<{
@@ -36,11 +37,11 @@ const props = defineProps<{
   calls: BlockRead<CallMetrics>;
   callsByAgent: BlockRead<CallMetrics>;
   callsByService: BlockRead<CallMetrics>;
+  stale: BlockRead<StaleMetrics>;
+  /** Only for the short "why" of a stale context that is not measured. */
   health: BlockRead<Health>;
   /** Days of the axes before an answer: those of the figures on screen, else of the range asked for. */
   requestedDays: string[];
-  /** Window of the answer of Health on screen: it has none of its own. */
-  healthDays: string[];
 }>();
 
 const turnsBy = defineModel<"total" | TurnGroupBy>("turnsBy", {
@@ -146,47 +147,9 @@ function retryTokens(): void {
   }
 }
 
-const freshness = computed(() => props.health.data?.data.freshness);
-const staleView = computed(() => {
-  const days = props.healthDays;
-  const labels = dayLabels(days);
-  const trend = freshness.value?.value;
-  // The trend lists every day: one without a known item has turns that are not measured, or none. Only the
-  // turns of the range can say none; until they are here, or when they failed, it is not measured.
-  const turnDays = props.turns.data?.days;
-  const turned = new Set(
-    turnDays?.filter((d) => d.turns > 0).map((d) => d.day),
-  );
-  const values = byDay(
-    days,
-    trend?.byDay ?? [],
-    (d) => (d.known > 0 ? (d.stale / d.known) * 100 : null),
-    null,
-  ).map((v, i) =>
-    v === null && turnDays && !turned.has(days[i] ?? "") ? undefined : v,
-  );
-  const ratio = formatRatio(trend?.turns.ratio ?? null) ?? "—";
-  return {
-    labels,
-    values,
-    ratio,
-    max: axisMax(values),
-    name: `Turns with stale context per day, ${daySpan(labels)}: ${ratio} of turns with a known source state`,
-  };
-});
 const staleWhy = computed(() =>
   props.health.data ? missingSignal(props.health.data, "stale") : null,
 );
-const staleState = computed(() => {
-  const state = stateOf(props.health);
-  return state === "ready" &&
-    (freshness.value?.status === "unavailable" ||
-      freshness.value?.value?.turns.denominator === 0)
-    ? "unavailable"
-    : state;
-});
-
-const percent = (v: number): string => `${Math.round(v * 10) / 10} %`;
 </script>
 
 <template>
@@ -271,41 +234,21 @@ const percent = (v: number): string => `${Math.round(v * 10) / 10} %`;
       />
     </ChartBlock>
 
-    <ChartBlock
+    <RatioChart
       title="Stale context"
-      :state="staleState"
+      testid="stale-context"
+      what="the stale context"
+      unit="items"
+      caption="of items with a known source state"
+      :data="
+        stale.data && { window: stale.data.window, figure: stale.data.stale }
+      "
+      :failed="stale.failed"
+      :why="staleWhy"
+      :requested-days="requestedDays"
       :height="HEIGHT"
-      :sub-height="40"
-      :labels="staleView.labels"
-      what="the health figures"
-      quiet
-      :reason="staleWhy?.text ?? freshness?.reason"
-      :docs-path="staleWhy?.docsPath"
       class="border-b border-border"
-      data-testid="stale-context-chart"
-      @retry="health.retry()"
-    >
-      <template #sub>
-        <FigureLine :value="staleView.ratio">
-          of turns with a known source state
-        </FigureLine>
-      </template>
-      <LineBandChart
-        :name="staleView.name"
-        :labels="staleView.labels"
-        :height="HEIGHT"
-        :max="staleView.max"
-        :format="percent"
-        :series="[
-          {
-            key: 'stale',
-            label: 'Stale turns',
-            color: 'var(--series-1)',
-            width: 2,
-            values: staleView.values,
-          },
-        ]"
-      />
-    </ChartBlock>
+      @retry="stale.retry()"
+    />
   </div>
 </template>

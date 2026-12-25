@@ -1,21 +1,21 @@
 <script setup lang="ts">
 /**
  * Overview, the landing view of an environment: the load tiles and the Health tiles, latency next to "Needs
- * attention", the daily charts, the secondary figures of Health and its context freshness. Each block fills
- * with its own read. A range with no turns keeps only the freshness.
+ * attention", the daily charts and the figures that are not measured. Each block fills with its own read. A range
+ * with no turns keeps only the last.
  */
 import AttentionPlaceholder from "@/components/views/AttentionPlaceholder.vue";
 import AttentionRows from "@/components/views/AttentionRows.vue";
 import FailedPanel from "@/components/views/FailedPanel.vue";
-import HealthData from "@/components/views/HealthData.vue";
-import HealthSecondary from "@/components/views/HealthSecondary.vue";
 import LatencyPanel from "@/components/views/LatencyPanel.vue";
+import NotMeasuredLine from "@/components/views/NotMeasuredLine.vue";
 import OverviewCharts from "@/components/views/OverviewCharts.vue";
 import OverviewTiles from "@/components/views/OverviewTiles.vue";
 import type { RouteLocationRaw } from "vue-router";
 import type {
   AnalyticsHealthBody as Health,
   AnalyticsModelCallMetricsBody as CallMetrics,
+  AnalyticsStaleContextMetricsBody as StaleMetrics,
   AnalyticsToolCallMetricsBody as ToolCallMetrics,
   AnalyticsTurnMetricsBody as TurnMetrics,
 } from "@/generated/api/types.gen";
@@ -26,7 +26,6 @@ import {
   type OverviewLatencyMetric,
 } from "@/lib/latency-lines";
 import {
-  daysOf,
   outsideNote,
   type BlockRead,
   type TokenGroupBy,
@@ -38,6 +37,7 @@ const props = defineProps<{
   health: BlockRead<Health>;
   turns: BlockRead<TurnMetrics>;
   calls: BlockRead<CallMetrics>;
+  stale: BlockRead<StaleMetrics>;
   /** The model calls grouped by agent and by service, asked for when the tokens chart shows them. */
   callsByAgent: BlockRead<CallMetrics>;
   callsByService: BlockRead<CallMetrics>;
@@ -90,11 +90,8 @@ const outside = computed(() =>
         : 0,
       LATENCY_METRICS["tool-call"].unit,
     ],
+    [props.stale.data?.stale.startedOutside ?? 0, "item"],
   ),
-);
-
-const healthDays = computed(() =>
-  props.health.data ? daysOf(props.health.data.range) : props.requestedDays,
 );
 </script>
 
@@ -161,9 +158,9 @@ const healthDays = computed(() =>
         :calls="calls"
         :calls-by-agent="callsByAgent"
         :calls-by-service="callsByService"
+        :stale="stale"
         :health="health"
         :requested-days="requestedDays"
-        :health-days="healthDays"
       />
       <!-- Room for two lines under `lg`: what the answers add must not move what follows. -->
       <p
@@ -174,17 +171,6 @@ const healthDays = computed(() =>
         <span v-if="outside" data-testid="started-outside">{{ outside }}.</span>
       </p>
     </template>
-    <HealthSecondary
-      v-if="!empty && !health.failed"
-      :health="health"
-      :range="links.range"
-      :path-of="links.pathOf"
-    />
-    <HealthData
-      tab="overview"
-      :health="health"
-      :links="links"
-      :stopped-signals="stoppedSignals"
-    />
+    <NotMeasuredLine :health="health" />
   </div>
 </template>

@@ -65,7 +65,6 @@ const stepRows = computed(() => {
       Days are in UTC.
     </p>
     <HealthData
-      tab="pipelines"
       :health="health"
       :links="links"
       :stopped-signals="stoppedSignals"
