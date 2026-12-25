@@ -48,9 +48,10 @@ type stepLoad struct {
 type pipelineMetrics struct {
 	Window metricWindow `json:"window"`
 	Runs   struct {
-		Total  figureOf[int]         `json:"total"`
-		Failed figureOf[ratioFigure] `json:"failed"`
-		Days   []runsDay             `json:"days"`
+		Total          figureOf[int]         `json:"total"`
+		StartedOutside int                   `json:"startedOutside"`
+		Failed         figureOf[ratioFigure] `json:"failed"`
+		Days           []runsDay             `json:"days"`
 	} `json:"runs"`
 	Steps     figureOf[[]stepLoad] `json:"steps"`
 	MoreSteps int                  `json:"moreSteps"`
@@ -103,6 +104,10 @@ func (m metricsSuite) pipelines(t *testing.T, a dataAccount, window string) pipe
 	if got.Steps.Value != nil {
 		for i, row := range *got.Steps.Value {
 			(*got.Steps.Value)[i].Latency = round3(row.Latency)
+			// The steps cover the runs of the total, so no step has more runs.
+			if total := harness.Deref(t, got.Runs.Total.Value, "runs with steps"); row.Runs > total {
+				t.Errorf("step %s has %d runs, more than the %d of the total", row.Step, row.Runs, total)
+			}
 		}
 	}
 	return got
@@ -316,6 +321,7 @@ func (m metricsSuite) runFigures(t *testing.T, a dataAccount) {
 	assertFullWindow(t, got.Window)
 	assertFigure(t, "runs", got.Runs.Total, "available")
 	assertSame(t, "runs", got.Runs.Total.Value, 4)
+	harness.Equal(t, "runs started outside", got.Runs.StartedOutside, 0)
 	assertFigure(t, "failed", got.Runs.Failed, "available")
 	assertSame(t, "failed", got.Runs.Failed.Value, ratioFigure{Numerator: 1, Denominator: 4, Ratio: 0.25})
 	assertSame(t, "days", got.Runs.Days, []runsDay{
@@ -340,23 +346,37 @@ func assertNoSteps(t *testing.T, got pipelineMetrics) {
 	harness.Equal(t, "days and more steps", [2]int{len(got.Runs.Days), got.MoreSteps}, [2]int{})
 }
 
-// namedOutside reads the steps of day 2, with no name of their own, of two runs whose naming spans are received outside
-// that day: the one of p1 the day before, the one of p2 the day after.
+// namedOutside reads the steps of day 2, with no name of their own, of three runs named by spans received outside that
+// day. p1 and p2 start in it: the span that names p1 is received the day before, the one of p2 the day after. p0 started
+// the day before, so it is not a run of day 2: it is only counted as started outside, and its step is in no row.
 func (m metricsSuite) namedOutside(t *testing.T) {
+	job := func(trace int, day, run, name string) harness.OTLPSpan {
+		return spanAt(trace, 1, 0, day, "job "+name, 0, 5000,
+			harness.Attribute("ctxflow.pipeline.id", run), harness.Attribute("ctxflow.pipeline.name", name))
+	}
 	a := m.account(t, "metrics-pipelines-named-outside", []harness.OTLPSpan{
-		spanAt(1, 1, 0, metricDay1, "job early", 0, 5000,
-			harness.Attribute("ctxflow.pipeline.id", "p1"), harness.Attribute("ctxflow.pipeline.name", "early")),
+		job(1, metricDay2, "p1", "early"),
 		harness.StepSpan(stepOf(1, 2, metricDay2, "load", "p1", "", 0, 100)),
 		harness.StepSpan(stepOf(2, 1, metricDay2, "load", "p2", "", 0, 100)),
 		harness.StepSpan(stepOf(2, 2, metricDay3, "store", "p2", "late", 0, 100)),
+		job(3, metricDay1, "p0", "before"),
+		harness.StepSpan(stepOf(3, 2, metricDay2, "load", "p0", "", 0, 100)),
 	})
 	harness.AlignReceived(t, a.tenant.EnvironmentID)
-	got := m.pipelines(t, a, "from="+metricDay2+"T00:00:00Z&to="+metricDay3+"T00:00:00Z")
+	// A producer with a clock ahead: the job of p1 says it started on day 2 and is received on day 1.
+	harness.Exec(t, `update span set received_at = $2 where environment_id = $1 and name = 'job early'`,
+		a.tenant.EnvironmentID, harness.ParseTime(t, metricDay1+"T12:00:00.000Z"))
+	window := "from=" + metricDay2 + "T00:00:00Z&to=" + metricDay3 + "T00:00:00Z"
+	got := m.pipelines(t, a, window)
+	assertFigure(t, "runs", got.Runs.Total, "available")
+	assertSame(t, "runs", got.Runs.Total.Value, 2)
+	harness.Equal(t, "runs started outside", got.Runs.StartedOutside, 1)
 	latency := latencyOf(1, 1, 100, 100, 100, 100, 100)
 	assertSame(t, "steps", got.Steps.Value, []stepLoad{
 		{Pipeline: new("early"), Step: "load", Runs: 1, Executions: 1, Latency: latency},
 		{Pipeline: new("late"), Step: "load", Runs: 1, Executions: 1, Latency: latency},
 	})
+	m.runsAgree(t, a, window)
 }
 
 // manyRuns is n runs of one step each, started on the day, as the traces from the label first.
