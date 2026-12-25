@@ -103,6 +103,8 @@ func (f *deleteSuite) refusedWithoutYes(t *testing.T) {
 	assertContains(t, stderr, "terminal")
 	harness.Equal(t, "rows of the price", f.rows(t), 1)
 	before.AssertUnchanged(t, f.w)
+	listed := harness.Only(t, f.listed(t), "price listed before the delete")
+	harness.Equal(t, "id of the listed price", listed.ID, f.price.ID)
 }
 
 func (f *deleteSuite) deletedWithYes(t *testing.T) {
