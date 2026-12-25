@@ -16,8 +16,10 @@ one-shot, before core: bootstrap-roles (core migrates at its start)
 - **Ports**: 80 and 443 (TCP, and 443 UDP for HTTP/3) open to the internet. Port 80 is needed for the certificate challenge and the redirect to HTTPS. Nothing else is published.
 - **DNS**: an `A` (and `AAAA` if you have IPv6) record of `CTXFLOW_DOMAIN` (required, no default; for example `ctxflow.example.com`) pointing to the server, before the first start. In `direct` mode (the default) Caddy needs it to get a certificate (without it Caddy retries and logs the error). If your DNS is on Cloudflare: see "DNS and TLS on Cloudflare".
 - **SMTP**: sign-in links and invitations go by email. With mail configured, people can also sign in with an email link (the default of `CTXFLOW_AUTH_METHODS`); with `CTXFLOW_AUTH_METHODS` listing `magic-link` the server refuses to start without `CTXFLOW_SMTP_URL` + `CTXFLOW_MAIL_FROM` (or `CTXFLOW_MAIL_TRANSPORT=log`, for a trial only: anyone with log access can sign in). Without mail, password sign-in is the only email method, and invitations are created but not sent: the members page shows each invitation link, to copy and send by hand (a new person creates their account from the link).
+- **Outbound HTTPS** to `hub.ctxflow.sh`, optional: `core` asks for newer list prices of the models once a week while it has traffic, and sends no customer data. `CTXFLOW_PRICE_LIST_REFRESH_DAYS=0` turns it off and the list of the image is used; details in [the configuration reference](https://github.com/ctxflow-sh/ctxflow-core/blob/main/docs/configuration.md#list-prices).
 - **Backup storage**: an S3-compatible bucket and an access key that can read, write and delete in it. Prefer a different provider or region than the server.
 - **External Postgres only**: PostgreSQL 16+ (17 recommended) and an admin user that is a superuser, or (non-superuser, as the admin role of many managed providers) has `CREATEROLE` and `BYPASSRLS`, plus `CREATEDB` to hand the database over to `ctxflow` (see below).
+- **Outbound HTTPS** to `hub.ctxflow.sh`: once a day the server checks whether its version is outdated or has a security advisory. You can turn it off with `CTXFLOW_VERSION_CHECK=off`: see [Version check](https://github.com/ctxflow-sh/ctxflow-core/blob/main/docs/configuration.md#version-check).
 
 ## First deploy
 
@@ -147,6 +149,8 @@ Limits to know in `cloudflare` mode:
 
 ## Upgrade
 
+For an install without Docker (the release binary), follow "Upgrade" in [binary.md](binary.md#upgrade); the steps below are for the compose kit.
+
 What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build stops the server: core README, "Upgrades". The kit sets `auto`: `ctxflow serve` in `core` applies the pending migrations as the owner role in the same process and then starts the server. In `schema-manual` and `manual` it does not migrate.
 
 1. Read the release notes (`CHANGELOG.md`). **Take a backup**: `docker compose run --rm --no-deps backup now` (on a managed database also note the time, for point-in-time recovery). Migrations do not go backwards: a bad upgrade is undone by restoring (see Roll back). Note the current version.
@@ -273,9 +277,9 @@ Do First deploy up to the `.env` (same passwords and secrets, same kit version a
 | API keys (ingestion)                             | Revoke in the UI (project page) and create a new one; the collectors need the new key.                                                                                                                                                                       | UI.                                                                                             |
 | `age` key pair                                   | Old backups need the old private key. Keep it until they expire.                                                                                                                                                                                             | New recipient in `.env`, `docker compose up -d backup`.                                         |
 
-**License after changing `CTXFLOW_AUTH_SECRET`.** The renewal token that the license server gave the instance is stored encrypted with this secret. With another secret the core cannot decrypt it and treats the instance as not activated: "Renew now" fails with `not_activated`, and the cert that is stored keeps working until it expires (then grace, then expired). What to do:
+**License after changing `CTXFLOW_AUTH_SECRET`.** The renewal token that the ctxflow hub gave the instance is stored encrypted with this secret. With another secret the core cannot decrypt it and treats the instance as not activated: "Renew now" fails with `not_activated`, and the cert that is stored keeps working until it expires (then grace, then expired). What to do:
 
-- With `CTXFLOW_LICENSE_KEY` in `.env` (and `CTXFLOW_LICENSE_SERVER_URL` set): nothing to do. Changing `.env` restarts `core`, and at its start `core` activates again with the key (`StartEnvActivation`: it runs when the stored license has no readable renewal token) and stores a new token under the new secret. If the license server cannot be reached then, the background sync that requests start tries again later.
+- With `CTXFLOW_LICENSE_KEY` in `.env`: nothing to do. Changing `.env` restarts `core`, and at its start `core` activates again with the key (`StartEnvActivation`: it runs when the stored license has no readable renewal token) and stores a new token under the new secret. If the ctxflow hub cannot be reached then, the background sync that requests start tries again later.
 - Without the key (an activation token from the UI): activate again on the license page of the instance admin, and confirm the replace.
 - With `CTXFLOW_LICENSE_CERT` (offline): nothing, the cert does not use a renewal token.
 

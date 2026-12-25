@@ -1,5 +1,6 @@
-// Package licensestub is a stand-in for the license server, for tests: `POST /v1/activate`, `POST /v1/renew` and
-// `GET /v1/org-cert` as the core calls them, signed with an Ed25519 key made at start (or given), and a control API
+// Package licensestub is a stand-in for the ctxflow hub, for tests: `POST /v1/activate`, `POST /v1/renew`,
+// `GET /v1/org-cert` and `POST /v1/version-check` as the core calls them, the certs signed with an Ed25519 key made at
+// start (or given), and a control API
 // (`/control/...`) on a second port that stays up when the license endpoints are stopped. The Go tests use it in
 // process; the e2e start it as a process (cmd/licensestub). It never ships in the image.
 package licensestub
@@ -41,6 +42,8 @@ type Request struct {
 	Token  string   `json:"token,omitempty"`
 	// Key is the license key of an activation by key.
 	Key string `json:"key,omitempty"`
+	// Body is the received body of a version check, with its values.
+	Body map[string]any `json:"body,omitempty"`
 }
 
 // license is a license of the stub.
@@ -68,7 +71,7 @@ type orgLicense struct {
 	certOrgID string
 }
 
-// Stub is a running license-server stub.
+// Stub is a running license stub.
 type Stub struct {
 	key       ed25519.PrivateKey
 	rawPublic ed25519.PublicKey
@@ -81,6 +84,7 @@ type Stub struct {
 	requests         []Request
 	clockOffset      int64
 	dropNext         bool
+	versionAnswer    versionAnswer
 
 	port       int
 	license    *http.Server
@@ -99,7 +103,7 @@ func New(port, controlPort int, key ed25519.PrivateKey) (*Stub, error) {
 	}
 	s := &Stub{
 		key: key, secret: randomBytes(32), licenses: map[string]*license{}, orgLicenses: map[string]*orgLicense{},
-		activationTokens: map[string]string{},
+		activationTokens: map[string]string{}, versionAnswer: defaultVersionAnswer(),
 	}
 	pub, ok := key.Public().(ed25519.PublicKey)
 	if !ok {
@@ -318,8 +322,14 @@ func (s *Stub) handleLicense(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.RequestURI()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.requests = append(s.requests, Request{Path: path, Fields: keys(body), Token: field(body, "renewal_token"), Key: field(body, "key")})
+	call := Request{Path: path, Fields: keys(body), Token: field(body, "renewal_token"), Key: field(body, "key")}
+	if path == versionCheckPath {
+		call.Body = body
+	}
+	s.requests = append(s.requests, call)
 	switch path {
+	case versionCheckPath:
+		s.versionCheck(w, body)
 	case "/v1/activate":
 		s.activate(w, body)
 	case "/v1/renew":
@@ -517,6 +527,8 @@ func (s *Stub) route(path string, b map[string]any) answer {
 		return s.bind(b)
 	case "/control/activation-token":
 		return s.activationToken(b)
+	case "/control/version-check":
+		return s.setVersionCheck(b)
 	case "/control/clock":
 		f, isNum := b["offset_seconds"].(float64)
 		if !isNum || f != float64(int64(f)) {

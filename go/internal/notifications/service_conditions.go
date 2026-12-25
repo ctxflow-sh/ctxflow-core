@@ -35,7 +35,7 @@ func (s *Service) trueConditions(ctx context.Context, v Viewer) ([]Notification,
 	return out, nil
 }
 
-// instanceConditions returns the conditions of the license and of the rebuild.
+// instanceConditions returns the conditions of the license, of the rebuild and of the version.
 func (s *Service) instanceConditions(ctx context.Context) ([]Notification, error) {
 	status, err := s.sources.License.LicenseStatus(ctx)
 	if err != nil {
@@ -45,14 +45,21 @@ func (s *Service) instanceConditions(ctx context.Context) ([]Notification, error
 	if err != nil {
 		return nil, err
 	}
+	version, err := s.sources.Version.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := []Notification{}
+	if n, ok := versionNotification(version); ok {
+		out = append(out, n)
+	}
 	if n, ok := licenseNotification(licenseFacts{
-		State: string(status.State), SubEndWarning: status.SubEndWarning, Exp: status.Exp, SubEnd: status.SubEnd,
+		State: string(status.State), SubEndWarning: status.SubEndWarning, Pasted: status.LastRenewedAt == nil, Exp: status.Exp, SubEnd: status.SubEnd,
 		Grace: license.GraceSeconds, Warning: license.SubEndWarningSeconds,
 	}); ok {
 		out = append(out, n)
 	}
-	if n, ok := rebuildNotification(instance.ProjectionTag, pending, capped, time.Now()); ok {
+	if n, ok := rebuildNotification(instance.ProjectionTag, pending, capped, s.sources.ManualRebuild, time.Now()); ok {
 		out = append(out, n)
 	}
 	return out, nil

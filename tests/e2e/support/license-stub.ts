@@ -13,18 +13,20 @@ const readyLine = z.object({
   publicKey: z.string(),
 });
 
-/** One call the stub received: its path, the names of the body fields, and the renewal token if any. */
+/** One call the stub received: its path, the names of the body fields, the renewal token if any and, for a version check, the body. */
 export interface StubRequest {
   path: string;
   fields: string[];
   token?: string;
   /** The license key of an activation by key. */
   key?: string;
+  /** The received body of a version check, with its values. */
+  body?: Record<string, unknown>;
 }
 
-/** The license-server stub (Go, `go/integration/cmd/licensestub`) running as its own process, and its control API. */
+/** The license stub (Go, `go/integration/cmd/licensestub`) running as its own process, and its control API. */
 export interface LicenseStub {
-  /** Base URL of `/v1/activate` and `/v1/renew`. */
+  /** Base URL of `/v1/activate`, `/v1/renew` and `/v1/version-check`. */
   baseUrl: string;
   kid: string;
   publicKey: string;
@@ -93,6 +95,7 @@ export async function startLicenseStub(): Promise<LicenseStub> {
             fields: z.array(z.string()),
             token: z.string().optional(),
             key: z.string().optional(),
+            body: z.record(z.string(), z.unknown()).optional(),
           }),
         )
         .parse(await (await fetch(`${control}/control/requests`)).json()),

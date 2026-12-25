@@ -3,7 +3,7 @@
  * App navigation: organization switcher (with the organization pages), one project and
  * environment switcher with its status glyph (and the project pages), the views of that
  * environment in two groups, and a one-row user menu in the footer (account, the environment
- * settings, the evals settings, docs, theme, sign out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
+ * settings, the project settings, docs, theme, sign out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
  * opened from the context bar.
  */
 import type { Shell } from "@/composables/useShell";
@@ -37,8 +37,8 @@ import {
   DEMO_NAV,
   ENVIRONMENT_NAV_GROUPS,
   ENVIRONMENT_SETTINGS_NAV,
-  EVALS_SETTINGS_NAV,
   PROJECT_NAV,
+  PROJECT_SETTINGS_NAV,
   environmentPath,
   projectPath,
   type EnvironmentNavGroup,
@@ -149,7 +149,7 @@ function hrefOf(segment: string): string | null {
 
 /**
  * Entries of the user menu. After Account go the settings: of the environment (keys included), only inside one,
- * and of the evals of the project, on every page that has a project and for a role that may read them.
+ * and of the project (evals, model prices), on every page that has a project and for a role that may read them.
  */
 const userMenuItems = computed(() => {
   const [account, ...rest] = ACCOUNT_NAV;
@@ -159,20 +159,17 @@ const userMenuItems = computed(() => {
     ...(settingsHref === null
       ? []
       : [{ ...ENVIRONMENT_SETTINGS_NAV, href: settingsHref }]),
-    ...(projectId.value === null || !can(EVALS_SETTINGS_NAV.permission)
-      ? []
-      : [
-          {
-            ...EVALS_SETTINGS_NAV,
-            href: projectPath(projectId.value, EVALS_SETTINGS_NAV.segment),
-          },
-        ]),
+    ...PROJECT_SETTINGS_NAV.flatMap((item) =>
+      projectId.value === null || !can(item.permission)
+        ? []
+        : [{ ...item, href: projectPath(projectId.value, item.segment) }],
+    ),
     ...rest,
   ];
 });
 /** The settings entry of the user menu that is the active one, if any: the menu button stands in for it. */
 const activeSettings = computed(() =>
-  [ENVIRONMENT_SETTINGS_NAV, EVALS_SETTINGS_NAV].find(
+  [ENVIRONMENT_SETTINGS_NAV, ...PROJECT_SETTINGS_NAV].find(
     (item) => item.id === props.shell.activeId.value,
   ),
 );
@@ -198,7 +195,7 @@ async function signOut(): Promise<void> {
     >
       <RouterLink
         to="/"
-        aria-label="ctxflow"
+        aria-label="ctxflow.sh"
         data-testid="sidebar-logo-link"
         class="flex h-8 items-center px-2 transition-opacity hover:opacity-80"
       >

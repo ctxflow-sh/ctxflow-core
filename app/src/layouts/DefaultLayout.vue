@@ -7,6 +7,7 @@ import ContextBar from "@/components/app/ContextBar.vue";
 import SuccessBar from "@/components/app/SuccessBar.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import {
+  useListsFollowSummary,
   useNotificationSummary,
   useRebuildRefresh,
 } from "@/composables/useNotifications";
@@ -40,6 +41,7 @@ useVerifyWatcher();
 // regains focus.
 const { summary, refresh: refreshSummary } = useNotificationSummary();
 useEventListener("focus", refreshSummary);
+useListsFollowSummary(summary);
 useRebuildRefresh();
 /** The Keys section of the settings of the environment on screen (or the last one), else the projects. */
 const keysTo = computed(() =>

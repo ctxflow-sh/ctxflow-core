@@ -121,6 +121,7 @@ sql:
       - internal/analytics/queries_metrics.sql
       - internal/analytics/queries_omissions.sql
       - internal/analytics/queries_health.sql
+      - internal/analytics/queries_load.sql
       - internal/analytics/queries_index_lag.sql
       - internal/analytics/queries_catalog.sql
       - internal/analytics/queries_actions.sql
@@ -264,6 +265,45 @@ sql:
         <<: *gogen
         package: llmconnections
         out: internal/llmconnections
+  - <<: *module
+    queries: internal/modelprices/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: modelprices
+        out: internal/modelprices
+        overrides:
+          - db_type: "pg_catalog.numeric"
+            nullable: true
+            go_type: { type: "string", pointer: true }
+          - db_type: "pg_catalog.timestamptz"
+            go_type: time.Time
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+  - <<: *module
+    queries: internal/versioncheck/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: versioncheck
+        out: internal/versioncheck
+        overrides:
+          - db_type: "timestamptz"
+            go_type: time.Time
+          - db_type: "timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+  - <<: *module
+    queries: internal/platform/projectscope/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: projectscope
+        out: internal/platform/projectscope
   - <<: *module
     queries: internal/notifications/queries.sql
     gen:

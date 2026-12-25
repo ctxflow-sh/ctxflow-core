@@ -51,8 +51,30 @@ The layer of a file is its name. The `layers` analyzer enforces it (see [Enforce
 | OAuth client               | `golang.org/x/oauth2`                      |
 | HTTP contract              | `danielgtaylor/huma` v2 on `go-chi/chi` v5 |
 | Command line of the client | `spf13/cobra`                              |
+| Client of the ctxflow hub  | `oapi-codegen` (`make hub-gen`)            |
 
 Only the libraries the code uses are in `go.mod`; the rest arrive with the work that needs them.
+
+## The ctxflow hub (`internal/platform/hub`)
+
+The one place that calls the ctxflow hub. The contract is the hub's OpenAPI document: `openapi.json` is a copy of it cut to
+the operations the core calls and the schemas they use, and `hubapi/gen.go` (the types and the request of each operation)
+is generated from that copy by [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen), pinned in `tools.mod`. The
+only library it adds to the binary is `oapi-codegen/runtime`.
+
+- **Update the contract.** `make hub-gen HUB_OPENAPI=<the hub's full document>` writes the reduced copy and the client;
+  `make hub-gen` alone generates again from the committed copy. Never edit either file by hand. A new operation goes in
+  `operations` of `tools/hubgen`.
+- **Gate.** `make hub-check`, part of `make check`, fails when the copy is not in the form `hub-gen` writes or the client is stale.
+- **Linted like any code.** The linters accept a generated-code header only in sqlc and jet output, so `hubgen` rewrites it,
+  rewords four lines of the client template (`lintFixes`), leaves out the `ClientWithResponses` template
+  (`oapi-codegen.yaml`) and formats the result. `type-names.yaml` names the inline schemas of the answer.
+- **Transport.** No credential but the one written in `CTXFLOW_HUB_URL`, no redirect, 30 seconds per call, at most 5 MB (a longer answer is an error). The message of an
+  error names the kind of failure (name lookup, connection, TLS, timeout, status), never the URL nor its host. A failure is a `*hub.Error` with the status and the `Retry-After` of the answer.
+- **List prices** (`internal/modelprices`, `Catalog`). The one caller. Each process holds the list in memory behind an
+  atomic pointer, indexed by model, and keeps a copy of the download in `TMPDIR`. The hub validates nothing for us:
+  `ParsePriceList` takes a list as a whole or not at all. `go run ./tools/pricelist -out <file>` downloads and checks the
+  list a release carries. The refresh is not a claimed job: see [Background work](#background-work-without-crons).
 
 ## The HTTP contract layer
 
@@ -66,7 +88,7 @@ api.Register(a, api.Operation{
 }, guard.None(), handler) // handler: func(ctx, principal, *Input) (*Output, error)
 ```
 
-- **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.SessionTenant`, `guard.Tenant`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and these constructors: `None`, `Session`, `InstanceAdmin`, `OptionalTenant` (a session and, when it has one, the active organization), `BrowserTenant` (`OptionalTenant` for the web app alone: an API key gets 403) and `Permission(perms)`. The credential checks are the `guard.Authenticator` the server is built with: `internal/auth` implements it on the account tables (session cookie, service keys `ctxs_`, personal tokens `ctxp_`), and `auth.Middleware` adds the origin check for cookie mutations. `guard.DenyAll` refuses everything, for a server with no credentials. `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
+- **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.SessionTenant`, `guard.Tenant`, `guard.Caller`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and these constructors: `None`, `Session`, `InstanceAdmin`, `OptionalTenant` (a session and, when it has one, the active organization), `Permission(perms)` and `PermissionCaller(perms)` (the same checks as `Permission`; the handler receives the `guard.Caller`, which also names the credential). The credential checks are the `guard.Authenticator` the server is built with: `internal/auth` implements it on the account tables (session cookie, service keys `ctxs_`, personal tokens `ctxp_`), and `auth.Middleware` adds the origin check for cookie mutations. `guard.DenyAll` refuses everything, for a server with no credentials. `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
 - **Order.** The guard runs before the input is parsed: 401 and 403 come before 400.
 - **Metadata.** `Operation` has no defaults: audience, status, and for a public operation scope and `mcp`, are explicit (a wrong declaration panics at boot). They are written to the document as `x-audience`, `x-status`, `x-scope`, `x-guard`, `x-permission`, `x-errors`, `x-mcp-expose`, `x-mcp-description`, `x-large-read`, and `API.Operations()` returns them typed, for the MCP server.
 - **Errors.** `internal/platform/apierr` is the catalogue of error codes (code, status, default message, typed data). Services and repos (the data layer included, which knows no HTTP) return `*apierr.Error`; the layer answers `{defined, code, status, message, data?}`. Only a code the operation declared (or its guard raises) is `defined: true`; any other is a logged 500. Everything huma raises on its own (validation as 400 `VALIDATION` with `data.issues`, malformed JSON, 413, 415), unknown routes, wrong methods and panics use the same envelope.
@@ -85,10 +107,10 @@ Known limits: numbers in a query follow Go's parsing (`1e3` is not an integer); 
 
 Requests are checked against the account tables and their stored formats. Points to know:
 
-- A bearer `ctxs_` or `ctxp_` is a key and wins over a cookie. A JWT-shaped bearer is an OAuth access token: 401 with `WWW-Authenticate: Bearer error="invalid_token"`, off the MCP path (OAuth is on unless `CTXFLOW_OAUTH=off`, read in `internal/oauth/rules.go`). Any other bearer value (for example an ingest key) is ignored and the cookie path applies.
+- A bearer `ctxs_` or `ctxp_` is a key and wins over a cookie. A JWT-shaped bearer is an OAuth access token (OAuth is on unless `CTXFLOW_OAUTH=off`, read in `internal/oauth/rules.go`). It is issued for one protected resource (RFC 8707): the MCP endpoint (`<base>/api/v1/mcp`, scope `mcp`) or the API (`<base>/api/v1`, scope `api`), and it is refused on the other one. On the API it acts as the user, with the current role in the organization of the consent, on the operations a personal token reaches; a refused token is a 401 with `error="invalid_token"` in the challenge. Every 401 that the guard of a contract operation or of the export answers has `WWW-Authenticate: Bearer`, written by the contract layer (`api.Config.Challenge`); with OAuth on it names `resource_metadata="<base>/.well-known/oauth-protected-resource/api/v1"`, and `error="invalid_token"` only when an access token was sent and refused. An operation that takes only a session reads the bearer only when there is no valid session cookie: a usable key or access token is then a 403 `FORBIDDEN`, anything else a 401. The scope `api` and the API resource belong to the built-in client `ctxflow-cli` (`oauth.Service.Prepare`) alone, and a request for that scope always shows the consent page. No grant outlives its consent: the code exchange and the refresh lock the consent row (`FOR SHARE`) in the transaction that stores the refresh token, and refuse with `invalid_grant` when it is gone or does not cover the scope of the resource. The locks follow the order of whoever deletes grants (the user, organization and client rows the token refers to, then the consent, then refresh tokens), so neither deadlocks the other. Codes and access tokens name their consent, so a later approval does not revive them. API requests are limited per user and client with the same sliding window as a key, in memory per process (`internal/platform/ratewindow`): 429 with `Retry-After`. MCP requests with a token are not limited. Any other bearer value (for example an ingest key) is ignored and the cookie path applies.
 - A key is read in short read-only transactions; one UPDATE counts the rate window and records the use of the key (`last_request`, `updated_at`). A request refused by the rate limit does not record a use A database failure on any path is a 500.
 - When a session is renewed on read, the server writes the session cookie again (`Set-Cookie`, same attributes as at sign-in, `Max-Age` 7 days): see `setSessionCookie` in `internal/auth/http.go`.
-- `auth.Middleware` carries the origin check for cookie mutations and lets the Authenticator set `Retry-After`, `WWW-Authenticate` and `Set-Cookie`; without it those headers are not sent.
+- `auth.Middleware` carries the origin check for cookie mutations and lets the Authenticator set `Retry-After` and `Set-Cookie`; without it those headers are not sent.
 
 ## The web app (`internal/spa`)
 
@@ -108,6 +130,10 @@ sweeps) runs as named jobs of the process (`internal/platform/jobs`), started by
 Correctness never depends on a job: what a job does late, or not at all, only delays the removal of data that is
 already hidden from every read.
 
+- **The list prices are refreshed per replica**, so the claim below (one replica runs a job) does not fit: each process
+  has its own copy. The activity that kicks the jobs also calls `Catalog.Activity`: one comparison with the date the
+  next refresh is due, then at most one refresh at a time in the background group, under the context of the process,
+  so a stop aborts it. `CTXFLOW_JOBS` does not apply to it; `CTXFLOW_PRICE_LIST_REFRESH_DAYS=0` turns it off.
 - A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
   build route answers with). A module registers its jobs on the runner when it is built:
 
@@ -117,13 +143,14 @@ already hidden from every read.
   | `text:sweep`          | `retention`     | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
   | `ledger:sweep`        | `retention`     | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
   | `auth:sweep`          | `oauth`         | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
+  | `version:check`       | `versioncheck`  | 1 hour    | Asks the ctxflow hub about the running version, at most once a day. Not registered when the check is off.                                         |
   | `span:rebuild`        | `projection`    | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
   | `notifications.purge` | `notifications` | 24 hours  | Deletes expired and surplus notifications. A periodic kind of `runs` (below), not a job of this runner.                                           |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 
 - **Activity starts the jobs.** The table `job_run` (`name`, `started_at`) has one row per job, seeded far in the past,
-  so the first activity runs each of them (four rows, the claimed jobs; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
+  so the first activity runs each of them (five rows: the four sweeps and `version:check`, whose row stays unused when the check is off or the build has no version; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
   read and update it. The trigger rule: `Trigger.Kick` is called when (1) a request carries a session cookie that opens
   (any `/api` route, `/api/v1/auth/session` included, but not a request without a valid cookie), (2) a key, personal
   token or OAuth bearer resolves on a contract route, and (3) an OTLP ingest request's key resolves. Static files, the
@@ -303,14 +330,14 @@ The routes the app calls are operations of the API contract under `/api/v1/auth/
 
 Stateless Streamable HTTP (go-sdk), POST only (GET and DELETE are 405), mounted with `api.Raw` and `guard.Bearer()`: the credential is read from `Authorization: Bearer` alone, never from the cookie. Tools are derived at runtime from the public operations that declare `mcp.expose` (`API.Tools()`): the input schema is flat (path, query and body fields in one object). A tool call runs the operation in process through the router (`API.Invoke`) with the Authorization header of the request and no cookie, so the guard and the input validation of the operation apply on every call. A result is the response body as text; a defined error is `{code, message, data?}` as a tool error, any other error is `INTERNAL`.
 
-An OAuth access token is accepted only when `guard.IsMCP(ctx)`: `Authenticator.Caller` resolves it with the function set by `SetBearerResolver` (`oauth.Service.ResolveOAuthBearer`). On a contract route it stays a 401. The 401 challenge of the endpoint is `oauth.Challenge`.
+`Authenticator.Caller` resolves an OAuth access token with the function set by `SetBearerResolver` (`oauth.Service.ResolveOAuthBearer`), and tells it whether `guard.IsMCP(ctx)`: the endpoint takes only a token issued for the MCP resource with the scope `mcp`, never one for the API (see [Credential checks](#credential-checks-internalauth)). The 401 challenge of the endpoint is `oauth.Challenge`.
 
 Points to know:
 
 - The SDK's DNS-rebinding check (403 for a non-localhost `Host` on a loopback connection) is off: the endpoint takes only a bearer, never the cookie, and a reverse proxy on the same host would be refused by it.
 - A call to an unknown tool is a tool error `NOT_FOUND`. A request over the size limit of the operation is `PAYLOAD_TOO_LARGE`. The outer MCP request has no size cap of its own.
 - A body field with the name of a path or query parameter makes the boot fail: the flat input could not tell them apart.
-- **401 in a tool call:** a tool call that fails with 401 does not set `WWW-Authenticate` on the outer response (the sub-request marker suppresses it); the outer 401 of the endpoint carries the challenge. Other headers a sub-request asks for (`Retry-After`) do reach the outer response.
+- **401 in a tool call:** a tool call that fails with 401 does not set `WWW-Authenticate` on the outer response (the header stays on the sub-request, whose status and body are all the tool answer takes); the outer 401 of the endpoint carries the challenge. Other headers a sub-request asks for (`Retry-After`) do reach the outer response.
 
 ## Schema changes
 

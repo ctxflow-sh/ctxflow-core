@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures.ts";
 
-test("a signed-in user with one environment lands on its Health", async ({
+test("a signed-in user with one environment lands on its Overview", async ({
   page,
   context,
   seed,
@@ -16,5 +16,5 @@ test("a signed-in user with one environment lands on its Health", async ({
       `/projects/${tenant.projectId}/environments/${tenant.environmentId}$`,
     ),
   );
-  await expect(page.getByTestId("view-title")).toHaveText("Health");
+  await expect(page.getByTestId("view-title")).toHaveText("Overview");
 });

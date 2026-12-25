@@ -729,6 +729,58 @@
         "required": ["operations", "writes", "transport"],
         "type": "object"
       },
+      "AnalyticsCallDayBody": {
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "type": "string"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsLatency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsTokens"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["day", "calls", "latency", "tokens"],
+        "type": "object"
+      },
+      "AnalyticsCallTotalBody": {
+        "properties": {
+          "calls": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
+          },
+          "latency": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatency"
+          },
+          "startedOutside": {
+            "description": "Calls of the total that no day lists: they started on a UTC day that the range does not touch.",
+            "type": "integer"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyTokens"
+          }
+        },
+        "required": ["calls", "startedOutside", "latency", "tokens"],
+        "type": "object"
+      },
       "AnalyticsCatalogChunk": {
         "properties": {
           "filteredMostlyBy": {
@@ -964,6 +1016,17 @@
           "conversationRef": {
             "type": ["string", "null"]
           },
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCost"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every turn of the conversation, not only those of the page; null when no turn has a cost."
+          },
           "nextCursor": {
             "minLength": 1,
             "type": ["string", "null"]
@@ -996,13 +1059,14 @@
         },
         "required": [
           "agent",
+          "cost",
+          "turns",
           "conversationRef",
           "title",
           "principalRef",
           "turnCount",
           "storeText",
           "retentionDays",
-          "turns",
           "prevCursor",
           "nextCursor"
         ],
@@ -1177,6 +1241,16 @@
           "chunksTruncated": {
             "type": "boolean"
           },
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "endedAt": {
             "format": "date-time",
             "type": ["string", "null"]
@@ -1229,6 +1303,7 @@
           }
         },
         "required": [
+          "cost",
           "turnRef",
           "traceId",
           "traceRef",
@@ -1359,6 +1434,17 @@
       },
       "AnalyticsConversationContextBody": {
         "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCost"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every turn of the conversation; null when no turn has a cost."
+          },
           "endedAt": {
             "format": "date-time",
             "type": ["string", "null"]
@@ -1403,7 +1489,8 @@
           "firstSeen",
           "topics",
           "title",
-          "omissionsByKind"
+          "omissionsByKind",
+          "cost"
         ],
         "type": "object"
       },
@@ -1573,6 +1660,17 @@
               }
             ]
           },
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCost"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every turn of the conversation; null when no turn has a cost."
+          },
           "firstSeen": {
             "format": "date-time",
             "type": "string"
@@ -1624,7 +1722,8 @@
           "topics",
           "title",
           "omissionsByKind",
-          "omissionKindsUnavailable"
+          "omissionKindsUnavailable",
+          "cost"
         ],
         "type": "object"
       },
@@ -1650,6 +1749,227 @@
           }
         },
         "required": ["documents", "documentCount", "tools", "toolCount"],
+        "type": "object"
+      },
+      "AnalyticsCost": {
+        "properties": {
+          "amount": {
+            "description": "Sum of the calls that have a cost; null when none has one.",
+            "type": ["string", "null"]
+          },
+          "currency": {
+            "const": "USD",
+            "type": "string"
+          },
+          "pricedCalls": {
+            "type": "integer"
+          },
+          "reasons": {
+            "description": "Why calls have no cost, each reason once; empty when available.",
+            "items": {
+              "enum": [
+                "no_tokens",
+                "no_model",
+                "no_price",
+                "price_list_unavailable",
+                "inconsistent_tokens",
+                "several_models"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "available: every call has a cost. partial: some have. unavailable: none has.",
+            "enum": ["available", "partial", "unavailable"],
+            "type": "string"
+          },
+          "totalCalls": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "amount",
+          "currency",
+          "pricedCalls",
+          "totalCalls",
+          "reasons"
+        ],
+        "type": "object"
+      },
+      "AnalyticsCostDetail": {
+        "properties": {
+          "amount": {
+            "description": "Sum of the calls that have a cost; null when none has one.",
+            "type": ["string", "null"]
+          },
+          "currency": {
+            "const": "USD",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The calls by provider, model, applied price and reason: the priced ones first, the highest amount first, then the others by model, provider and reason.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsCostLine"
+            },
+            "type": "array"
+          },
+          "pricedCalls": {
+            "type": "integer"
+          },
+          "reasons": {
+            "description": "Why calls have no cost, each reason once; empty when available.",
+            "items": {
+              "enum": [
+                "no_tokens",
+                "no_model",
+                "no_price",
+                "price_list_unavailable",
+                "inconsistent_tokens",
+                "several_models"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "available: every call has a cost. partial: some have. unavailable: none has.",
+            "enum": ["available", "partial", "unavailable"],
+            "type": "string"
+          },
+          "totalCalls": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines",
+          "status",
+          "amount",
+          "currency",
+          "pricedCalls",
+          "totalCalls",
+          "reasons"
+        ],
+        "type": "object"
+      },
+      "AnalyticsCostLine": {
+        "properties": {
+          "amount": {
+            "type": ["string", "null"]
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "model": {
+            "type": ["string", "null"]
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCostPrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "type": ["string", "null"]
+          },
+          "reason": {
+            "enum": [
+              "no_tokens",
+              "no_model",
+              "no_price",
+              "price_list_unavailable",
+              "inconsistent_tokens",
+              "several_models",
+              null
+            ],
+            "type": ["string", "null"]
+          },
+          "tokensCacheRead": {
+            "type": "integer"
+          },
+          "tokensCacheWrite": {
+            "type": "integer"
+          },
+          "tokensIn": {
+            "description": "Input tokens, the cache tokens included.",
+            "type": "integer"
+          },
+          "tokensOut": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "calls",
+          "tokensIn",
+          "tokensOut",
+          "tokensCacheRead",
+          "tokensCacheWrite",
+          "amount",
+          "reason",
+          "price"
+        ],
+        "type": "object"
+      },
+      "AnalyticsCostPrice": {
+        "properties": {
+          "aboveInputTokens": {
+            "description": "The long-context tier that applied; null for none.",
+            "type": ["integer", "null"]
+          },
+          "cacheReadUsd": {
+            "description": "Null when those tokens cost as input.",
+            "type": ["string", "null"]
+          },
+          "cacheWriteUsd": {
+            "description": "Null when those tokens cost as input.",
+            "type": ["string", "null"]
+          },
+          "checkedAt": {
+            "description": "Date of the price list; null for a price of the project.",
+            "format": "date-time",
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": ["string", "null"]
+          },
+          "inputUsd": {
+            "type": "string"
+          },
+          "outputUsd": {
+            "type": "string"
+          },
+          "provider": {
+            "description": "The provider the price belongs to; null for a price of any provider.",
+            "type": ["string", "null"]
+          },
+          "source": {
+            "enum": ["project_price", "list_price"],
+            "type": "string"
+          },
+          "validFrom": {
+            "format": "date-time",
+            "type": ["string", "null"]
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "provider",
+          "validFrom",
+          "aboveInputTokens",
+          "checkedAt",
+          "inputUsd",
+          "outputUsd",
+          "cacheReadUsd",
+          "cacheWriteUsd"
+        ],
         "type": "object"
       },
       "AnalyticsCoverageSectionBody": {
@@ -3269,6 +3589,113 @@
         "required": ["status", "value", "reason", "unlockedBy", "docsPath"],
         "type": "object"
       },
+      "AnalyticsFigureBodyLatency": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatencyAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatencyPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatencyUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyLatencyAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsLatency"
+          }
+        },
+        "required": ["status", "value", "reason", "unlockedBy", "docsPath"],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyLatencyPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsLatency"
+          }
+        },
+        "required": ["status", "value", "reason", "unlockedBy", "docsPath"],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyLatencyUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": ["status", "value", "reason", "unlockedBy", "docsPath"],
+        "type": "object"
+      },
       "AnalyticsFigureBodyListIDStabilityRowBody": {
         "oneOf": [
           {
@@ -4030,6 +4457,113 @@
         "required": ["status", "value", "reason", "unlockedBy", "docsPath"],
         "type": "object"
       },
+      "AnalyticsFigureBodyTokens": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyTokensAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyTokensPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyTokensUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyTokensAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsTokens"
+          }
+        },
+        "required": ["status", "value", "reason", "unlockedBy", "docsPath"],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyTokensPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsTokens"
+          }
+        },
+        "required": ["status", "value", "reason", "unlockedBy", "docsPath"],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyTokensUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": ["status", "value", "reason", "unlockedBy", "docsPath"],
+        "type": "object"
+      },
       "AnalyticsFreshnessDay": {
         "properties": {
           "day": {
@@ -4738,6 +5272,48 @@
         "required": ["runs", "more"],
         "type": "object"
       },
+      "AnalyticsLatency": {
+        "properties": {
+          "avgMs": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxMs": {
+            "format": "double",
+            "type": "number"
+          },
+          "measured": {
+            "description": "Units with a duration.",
+            "type": "integer"
+          },
+          "minMs": {
+            "format": "double",
+            "type": "number"
+          },
+          "of": {
+            "description": "Units counted.",
+            "type": "integer"
+          },
+          "p95Ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "p99Ms": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "measured",
+          "of",
+          "minMs",
+          "avgMs",
+          "maxMs",
+          "p95Ms",
+          "p99Ms"
+        ],
+        "type": "object"
+      },
       "AnalyticsLatestSourceBody": {
         "properties": {
           "deleted": {
@@ -4888,6 +5464,76 @@
           }
         },
         "required": ["from", "to"],
+        "type": "object"
+      },
+      "AnalyticsModelCallMetricsBody": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsCallDayBody"
+            },
+            "type": "array"
+          },
+          "models": {
+            "description": "Most calls first, then provider, then model; at most 50.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsModelLoadBody"
+            },
+            "type": "array"
+          },
+          "moreModels": {
+            "description": "Models past the ones listed; the totals include them.",
+            "type": "integer"
+          },
+          "total": {
+            "$ref": "#/components/schemas/AnalyticsCallTotalBody"
+          },
+          "window": {
+            "$ref": "#/components/schemas/AnalyticsAppliedWindow"
+          }
+        },
+        "required": ["window", "total", "days", "models", "moreModels"],
+        "type": "object"
+      },
+      "AnalyticsModelLoadBody": {
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsCallDayBody"
+            },
+            "type": "array"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsLatency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "type": ["string", "null"]
+          },
+          "provider": {
+            "type": ["string", "null"]
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsTokens"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["provider", "model", "calls", "latency", "tokens", "days"],
         "type": "object"
       },
       "AnalyticsModelTransport": {
@@ -7274,6 +7920,28 @@
         "required": ["state", "text", "key", "bytes", "receivedAt"],
         "type": "object"
       },
+      "AnalyticsTokens": {
+        "properties": {
+          "in": {
+            "description": "Null when no call reports input tokens.",
+            "type": ["integer", "null"]
+          },
+          "measured": {
+            "description": "Calls that report token usage.",
+            "type": "integer"
+          },
+          "of": {
+            "description": "Calls counted.",
+            "type": "integer"
+          },
+          "out": {
+            "description": "Null when no call reports output tokens.",
+            "type": ["integer", "null"]
+          }
+        },
+        "required": ["measured", "of", "in", "out"],
+        "type": "object"
+      },
       "AnalyticsToolActionsBody": {
         "properties": {
           "calls": {
@@ -7570,6 +8238,29 @@
         "required": ["window", "items", "targetCount", "nextOffset"],
         "type": "object"
       },
+      "AnalyticsTurnDayBody": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "type": "string"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsLatency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "turns": {
+            "type": "integer"
+          }
+        },
+        "required": ["day", "turns", "latency"],
+        "type": "object"
+      },
       "AnalyticsTurnDetailBody": {
         "properties": {
           "agent": {
@@ -7600,6 +8291,16 @@
           },
           "conversationRef": {
             "type": ["string", "null"]
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCostDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "delivered": {
             "description": "The delivered items of a turn with selection steps, each once, under its ref (the id, when another item of the turn gives it for the same text), in the order of the output that last passed them on; at most 200. Each is described as the last retrieval or read that returned it did, else as the step that passed it on did. The items of a failed step are neither counted nor listed, whatever their delivery says in its own context items; neither is an item with no id and no text hash, which cannot be identified. Empty when the turn has no selection steps: every context item is delivered then.",
@@ -7722,6 +8423,7 @@
           }
         },
         "required": [
+          "cost",
           "span",
           "step",
           "conversation",
@@ -7756,6 +8458,24 @@
           "status",
           "omissionsByKind"
         ],
+        "type": "object"
+      },
+      "AnalyticsTurnMetricsBody": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsTurnDayBody"
+            },
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/AnalyticsTurnTotalBody"
+          },
+          "window": {
+            "$ref": "#/components/schemas/AnalyticsAppliedWindow"
+          }
+        },
+        "required": ["window", "total", "days"],
         "type": "object"
       },
       "AnalyticsTurnNode": {
@@ -7823,6 +8543,16 @@
           "conversationRef": {
             "type": ["string", "null"]
           },
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "endedAt": {
             "format": "date-time",
             "type": ["string", "null"]
@@ -7860,6 +8590,7 @@
           }
         },
         "required": [
+          "cost",
           "id",
           "ref",
           "conversationRef",
@@ -7911,6 +8642,22 @@
           "toolCalls",
           "toolCallsTruncated"
         ],
+        "type": "object"
+      },
+      "AnalyticsTurnTotalBody": {
+        "properties": {
+          "latency": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatency"
+          },
+          "startedOutside": {
+            "description": "Turns of the total that no day lists: they started on a UTC day that the range does not touch.",
+            "type": "integer"
+          },
+          "turns": {
+            "type": "integer"
+          }
+        },
+        "required": ["turns", "startedOutside", "latency"],
         "type": "object"
       },
       "AnalyticsTurnsDay": {
@@ -8111,6 +8858,120 @@
           }
         },
         "required": ["items", "nextCursor", "total", "done"],
+        "type": "object"
+      },
+      "CredentialsCurrent": {
+        "properties": {
+          "credential": {
+            "$ref": "#/components/schemas/CredentialsCurrentCredential",
+            "description": "The credential of the request."
+          },
+          "organization": {
+            "$ref": "#/components/schemas/CredentialsCurrentOrganization",
+            "description": "The organization where the credential is valid."
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CredentialsCurrentProject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The only project the credential may use. Null unless the key is limited to one project."
+          },
+          "role": {
+            "description": "The role of the credential in the organization.",
+            "enum": ["owner", "admin", "member", "viewer"],
+            "type": "string"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CredentialsCurrentUser"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The user the credential stands for. Null for a service key."
+          }
+        },
+        "required": ["credential", "user", "organization", "role", "project"],
+        "type": "object"
+      },
+      "CredentialsCurrentCredential": {
+        "properties": {
+          "expiresAt": {
+            "description": "When the key expires; for oauth, when the access token of this request expires. Null for a session and for a key that never expires.",
+            "format": "date-time",
+            "type": ["string", "null"]
+          },
+          "id": {
+            "description": "The id of the service key or personal token; for oauth, the client id. Null for a session.",
+            "type": ["string", "null"]
+          },
+          "name": {
+            "description": "The name of the key, or of the OAuth client. Null for a session, and for a key with no name.",
+            "type": ["string", "null"]
+          },
+          "type": {
+            "description": "What proved the request: a service key, a personal token, an OAuth access token or the session of the browser.",
+            "enum": ["service_key", "personal_token", "oauth", "session"],
+            "type": "string"
+          }
+        },
+        "required": ["type", "id", "name", "expiresAt"],
+        "type": "object"
+      },
+      "CredentialsCurrentOrganization": {
+        "properties": {
+          "id": {
+            "description": "The id of the organization.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of the organization.",
+            "type": "string"
+          }
+        },
+        "required": ["id", "name"],
+        "type": "object"
+      },
+      "CredentialsCurrentProject": {
+        "properties": {
+          "id": {
+            "description": "The id of the project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of the project.",
+            "type": "string"
+          }
+        },
+        "required": ["id", "name"],
+        "type": "object"
+      },
+      "CredentialsCurrentUser": {
+        "properties": {
+          "email": {
+            "description": "The email of the user.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The id of the user.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of the user.",
+            "type": "string"
+          }
+        },
+        "required": ["id", "name", "email"],
         "type": "object"
       },
       "DegradedData": {
@@ -10739,6 +11600,193 @@
           }
         },
         "required": ["ok", "failure"],
+        "type": "object"
+      },
+      "ModelpricesListModelPriceBody": {
+        "properties": {
+          "cacheReadUsd": {
+            "description": "Null when those tokens cost as input.",
+            "type": ["string", "null"]
+          },
+          "cacheWriteUsd": {
+            "description": "Null when those tokens cost as input.",
+            "type": ["string", "null"]
+          },
+          "inputUsd": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "outputUsd": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "tiers": {
+            "description": "Long-context prices, the lowest first.",
+            "items": {
+              "$ref": "#/components/schemas/ModelpricesListPriceTierBody"
+            },
+            "type": "array"
+          },
+          "validFrom": {
+            "format": "date-time",
+            "type": ["string", "null"]
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "validFrom",
+          "tiers",
+          "inputUsd",
+          "outputUsd",
+          "cacheReadUsd",
+          "cacheWriteUsd"
+        ],
+        "type": "object"
+      },
+      "ModelpricesListPriceTierBody": {
+        "properties": {
+          "aboveInputTokens": {
+            "type": "integer"
+          },
+          "cacheReadUsd": {
+            "description": "Null when those tokens cost as input.",
+            "type": ["string", "null"]
+          },
+          "cacheWriteUsd": {
+            "description": "Null when those tokens cost as input.",
+            "type": ["string", "null"]
+          },
+          "inputUsd": {
+            "type": "string"
+          },
+          "outputUsd": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "aboveInputTokens",
+          "inputUsd",
+          "outputUsd",
+          "cacheReadUsd",
+          "cacheWriteUsd"
+        ],
+        "type": "object"
+      },
+      "ModelpricesModelPriceBody": {
+        "properties": {
+          "cacheReadUsd": {
+            "type": ["string", "null"]
+          },
+          "cacheWriteUsd": {
+            "type": ["string", "null"]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "inputUsd": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "outputUsd": {
+            "type": "string"
+          },
+          "provider": {
+            "type": ["string", "null"]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "validFrom": {
+            "format": "date-time",
+            "type": ["string", "null"]
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "model",
+          "validFrom",
+          "inputUsd",
+          "outputUsd",
+          "cacheReadUsd",
+          "cacheWriteUsd",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ModelpricesModelPriceInputBody": {
+        "properties": {
+          "cacheReadUsd": {
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "type": ["string", "null"]
+          },
+          "cacheWriteUsd": {
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "type": ["string", "null"]
+          },
+          "inputUsd": {
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "outputUsd": {
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "type": "string"
+          },
+          "provider": {
+            "type": ["string", "null"]
+          },
+          "validFrom": {
+            "format": "date-time",
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["model", "inputUsd", "outputUsd"],
+        "type": "object"
+      },
+      "ModelpricesModelPriceListBody": {
+        "properties": {
+          "checkedAt": {
+            "description": "Date of the list; null with no list.",
+            "format": "date-time",
+            "type": ["string", "null"]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelpricesListModelPriceBody"
+            },
+            "type": "array"
+          },
+          "stale": {
+            "description": "The list is older than the refresh period and the last try to refresh it failed.",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "unavailable: the server has no price list.",
+            "enum": ["available", "unavailable"],
+            "type": "string"
+          },
+          "total": {
+            "description": "Prices that match, the ones over the limit included.",
+            "type": "integer"
+          }
+        },
+        "required": ["status", "checkedAt", "stale", "total", "items"],
         "type": "object"
       },
       "NextOutputBody": {
@@ -18403,6 +19451,376 @@
         ],
         "x-guard": "permission",
         "x-mcp-expose": true,
+        "x-permission": {
+          "environment": ["read"]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/metrics/model-calls": {
+      "get": {
+        "description": "The model calls, their latency and their tokens per UTC day of their start, per provider and model and over the whole range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive); a call that started on a UTC day outside it counts in the total (`startedOutside`) and in its model, on no day. A call that wraps another call that reports tokens is counted once: as its direct parent, or through plain spans when it was still open as the inner one started. Without `from` and `to` the window is the last 24 hours.",
+        "operationId": "getModelCallMetrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsModelCallMetricsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Model calls of an environment",
+        "tags": ["Environments"],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "environment": ["read"]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/metrics/turns": {
+      "get": {
+        "description": "The turns and their latency per UTC day of their start and over the whole range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive); a turn that started on a UTC day outside it counts in the total (`startedOutside`) and on no day. The turns are the ones the health of the environment counts over the same range. Without `from` and `to` the window is the last 24 hours.",
+        "operationId": "getTurnMetrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsTurnMetricsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Turns of an environment",
+        "tags": ["Environments"],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
         "x-permission": {
           "environment": ["read"]
         },
@@ -32553,6 +33971,904 @@
         "x-status": "done"
       }
     },
+    "/projects/{projectId}/model-price-list": {
+      "get": {
+        "description": "The price list the server has, by model, provider and start date, in USD per 1M tokens. A price of the project comes before the list.",
+        "operationId": "listModelPriceList",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of the model or of the provider, whatever its case.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Part of the model or of the provider, whatever its case.",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelpricesModelPriceListBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "List prices of the models",
+        "tags": ["Model prices"],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "modelPrice": ["read"]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/model-prices": {
+      "get": {
+        "description": "By model, provider and start date. Prices are in USD per 1M tokens.",
+        "operationId": "listModelPrices",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelpricesModelPriceBody"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Model prices of a project",
+        "tags": ["Model prices"],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "modelPrice": ["read"]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "post": {
+        "description": "409 `CONFLICT` when the project has a price with the same provider, model and start date, `LIMIT_EXCEEDED` at `model_prices.max`. Owner and admin.",
+        "operationId": "createModelPrice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelpricesModelPriceInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelpricesModelPriceBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LimitExceededError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Add a model price",
+        "tags": ["Model prices"],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "LIMIT_EXCEEDED",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "modelPrice": ["configure"]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/model-prices/{priceId}": {
+      "delete": {
+        "description": "Owner and admin.",
+        "operationId": "deleteModelPrice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "priceId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Delete a model price",
+        "tags": ["Model prices"],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "modelPrice": ["configure"]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "put": {
+        "description": "409 `CONFLICT` when the project has another price with the same provider, model and start date. Owner and admin.",
+        "operationId": "updateModelPrice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "priceId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelpricesModelPriceInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelpricesModelPriceBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Replace a model price",
+        "tags": ["Model prices"],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "modelPrice": ["configure"]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
     "/projects/{projectId}/score-configs": {
       "get": {
         "description": "In their order. Archived fields only with `includeArchived`.",
@@ -33757,6 +36073,144 @@
           "project": ["read"]
         },
         "x-scope": "organization",
+        "x-status": "done"
+      }
+    },
+    "/whoami": {
+      "get": {
+        "description": "The credential, the user it stands for, its organization and role, and the project it is limited to. Never includes the secret or its hash. An ingest key is not accepted here: use GET /v1/whoami.",
+        "operationId": "getCurrentCredential",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialsCurrent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Who the credential of the request is",
+        "tags": ["Credentials"],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "project": ["read"]
+        },
+        "x-scope": "project",
         "x-status": "done"
       }
     }

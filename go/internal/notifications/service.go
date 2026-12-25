@@ -13,6 +13,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/versioncheck"
 )
 
 const (
@@ -31,6 +32,11 @@ type LicenseReader interface {
 	LicenseStatus(ctx context.Context) (license.Status, error)
 }
 
+// VersionReader gives what is known about the running version; the versioncheck module implements it.
+type VersionReader interface {
+	Status(ctx context.Context) (versioncheck.Status, error)
+}
+
 // RebuildReader counts the chains that wait to be rebuilt; the instance module implements it.
 type RebuildReader interface {
 	PendingRebuild(ctx context.Context) (pending int, capped bool, err error)
@@ -41,6 +47,9 @@ type Sources struct {
 	Usage   UsageReader
 	License LicenseReader
 	Rebuild RebuildReader
+	Version VersionReader
+	// ManualRebuild is true when the upgrade mode leaves the rebuild to the operator.
+	ManualRebuild bool
 	// IsAdmin says who is an instance administrator.
 	IsAdmin func(email string, verified bool) bool
 }

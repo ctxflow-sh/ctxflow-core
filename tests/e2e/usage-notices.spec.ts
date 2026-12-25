@@ -27,7 +27,7 @@ test.beforeAll(async () => {
     CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify([
       { alg: "Ed25519", kid: stub.kid, publicKey: stub.publicKey },
     ]),
-    CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
+    CTXFLOW_HUB_URL: stub.baseUrl,
     CTXFLOW_LICENSE_CACHE_SECONDS: "0",
     CTXFLOW_LIMITS_SPANS_PER_MONTH: String(QUOTA),
     CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR: "1",

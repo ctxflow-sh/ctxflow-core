@@ -26,6 +26,8 @@ type licenseSuite struct {
 	*suite
 	key        harness.CertKey
 	instanceID string
+	// hub answers the version check.
+	hub *harness.LicenseStub
 	// admin and second are instance administrators; their role in the organization is the lowest.
 	admin, second person
 	// owner owns the organization and is not an instance administrator.
@@ -35,6 +37,8 @@ type licenseSuite struct {
 	// base is the one instant the dates of every cert count from, so that two certs of the same offsets hold the
 	// same dates.
 	base time.Time
+	// held is set once a cert is pasted. Each cert is of another license, so from then on a paste replaces one.
+	held bool
 }
 
 // resetLicense leaves the instance with no license, as the other tests of the package expect it.
@@ -49,13 +53,16 @@ func TestLicenseNotifications(t *testing.T) {
 	adminEmail := "admin-" + uuid.NewString() + "@example.test"
 	secondEmail := "admin-" + uuid.NewString() + "@example.test"
 	key := harness.NewCertKey(t)
+	hub := harness.StartLicenseStub(t)
 	s := harness.StartServer(t, harness.WithTrustedKeys(key.Trusted()), harness.WithEnvMap(map[string]string{
 		"CTXFLOW_LIMITS_SPANS_PER_MONTH":       "10",
 		"CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR": "2",
 		"CTXFLOW_LICENSE_CACHE_SECONDS":        "0",
 		"CTXFLOW_INSTANCE_ADMINS":              adminEmail + "," + secondEmail,
+		"CTXFLOW_HUB_URL":                      hub.BaseURL,
+		"CTXFLOW_TEST_VERSION":                 runningVersion,
 	}))
-	f := &licenseSuite{suite: &suite{s: s, w: harness.SeedWorld(t, s)}, key: key, iat: time.Now().Add(-100 * day).Unix(), base: time.Now()}
+	f := &licenseSuite{suite: &suite{s: s, w: harness.SeedWorld(t, s)}, key: key, hub: hub, iat: time.Now().Add(-100 * day).Unix(), base: time.Now()}
 	tenant := harness.SeedTenant(t, "license-notices")
 	admin := func(email string) person {
 		m := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleViewer, Email: email})
@@ -64,6 +71,7 @@ func TestLicenseNotifications(t *testing.T) {
 	f.admin, f.second, f.owner = admin(adminEmail), admin(secondEmail), member(t, tenant, harness.RoleOwner)
 	resetLicense(t)
 	t.Cleanup(func() { resetLicense(t) })
+	forgetVersionCheck(t)
 	status := harness.OK[struct {
 		InstanceID string `json:"instanceId"`
 	}](t, harness.Get(t, s, f.admin.cred, "/api/v1/license"))
@@ -73,7 +81,7 @@ func TestLicenseNotifications(t *testing.T) {
 	t.Run("subscription ending: license.sub_end for instance administrators only, back when the date changes", f.subEnd)
 	t.Run("grace: license.grace, back when the expiry date changes, also after a delete", f.grace)
 	t.Run("expired: license.expired, critical and blocking, in the banner", f.expired)
-	t.Run("expired and the quota at the hard cap: the license first in the banner and one more", f.bannerPriority)
+	t.Run("expired, a serious advisory and the quota at the hard cap: security, license, quota in the banner", f.bannerPriority)
 }
 
 // paste stores a cert that expires expIn after base and whose subscription ends subEndIn after base, and checks the
@@ -86,8 +94,13 @@ func (f *licenseSuite) paste(t *testing.T, expIn, subEndIn time.Duration, state 
 		"features": []string{}, "limits": map[string]any{}, "iat": f.iat, "exp": f.base.Add(expIn).Unix(),
 		"sub_end": f.base.Add(subEndIn).Unix(),
 	})
-	harness.API(t, f.s, f.admin.cred, http.MethodPost, "/api/v1/license/cert", map[string]any{"cert": cert}).
+	body := map[string]any{"cert": cert}
+	if f.held {
+		body["replace"] = true
+	}
+	harness.API(t, f.s, f.admin.cred, http.MethodPost, "/api/v1/license/cert", body).
 		RequireStatus(t, http.StatusOK)
+	f.held = true
 	got := harness.OK[struct {
 		State string `json:"state"`
 	}](t, harness.Get(t, f.s, f.admin.cred, "/api/v1/license"))
@@ -108,7 +121,7 @@ func (f *licenseSuite) quiet(t *testing.T) {
 }
 
 func (f *licenseSuite) subEnd(t *testing.T) {
-	f.paste(t, 10*day, 10*day, "active")
+	f.paste(t, 5*day, 5*day, "active")
 	n := f.condition(t, f.admin, "inbox")
 	assertCondition(t, n, kindSubEnd, "warning", "instance", false)
 	harness.Equal(t, "summary", f.summary(t, f.admin), summary{Unread: 1})
@@ -120,10 +133,10 @@ func (f *licenseSuite) subEnd(t *testing.T) {
 	harness.Equal(t, "inbox of the other administrator", f.condition(t, f.second, "inbox"), n)
 
 	// A renewal that keeps the date is the same notification.
-	f.paste(t, 10*day, 10*day, "active")
+	f.paste(t, 5*day, 5*day, "active")
 	harness.Equal(t, "still archived", f.condition(t, f.admin, "archived"), with(n, false, true))
 
-	f.paste(t, 20*day, 20*day, "active")
+	f.paste(t, 6*day, 6*day, "active")
 	next := f.condition(t, f.admin, "inbox")
 	assertCondition(t, next, kindSubEnd, "warning", "instance", false)
 	if next.Ref == n.Ref {
@@ -165,18 +178,24 @@ func (f *licenseSuite) expired(t *testing.T) {
 	harness.Equal(t, "banner", banner, n)
 	f.hiddenFromOthers(t, n.Ref)
 
+	f.assertStays(t, f.admin, n)
+	f.patchTimeless(t, f.admin, f.second, map[string]any{"read": true}, with(n, true, false))
+	harness.Equal(t, "read back", f.condition(t, f.admin, "inbox"), with(n, true, false))
+}
+
+// assertStays checks that the blocking condition n of p can be neither archived nor deleted: 409, and nothing changes.
+func (f *suite) assertStays(t *testing.T, p person, n notification) {
+	t.Helper()
 	for _, c := range []struct {
 		method string
 		body   any
 	}{{http.MethodPatch, map[string]any{"archived": true}}, {http.MethodDelete, nil}} {
-		state := stateOf(t, f.admin)
-		r := harness.API(t, f.s, f.admin.cred, c.method, itemRoute(n.Ref), c.body)
+		state := stateOf(t, p)
+		r := harness.API(t, f.s, p.cred, c.method, itemRoute(n.Ref), c.body)
 		harness.AssertCode(t, r, http.StatusConflict, "CONFLICT")
-		harness.Equal(t, "rows", stateOf(t, f.admin), state)
-		harness.Equal(t, "read back", f.condition(t, f.admin, "inbox"), n)
+		harness.Equal(t, "rows", stateOf(t, p), state)
+		harness.Equal(t, "read back", f.condition(t, p, "inbox"), n)
 	}
-	f.patchTimeless(t, f.admin, f.second, map[string]any{"read": true}, with(n, true, false))
-	harness.Equal(t, "read back", f.condition(t, f.admin, "inbox"), with(n, true, false))
 }
 
 // assertBanner checks which notification is in the banner of p and how many more block.
@@ -194,6 +213,14 @@ func (f *licenseSuite) bannerPriority(t *testing.T) {
 	kinds := harness.Pluck(f.list(t, f.second, ""), func(n notification) string { return n.Kind })
 	harness.Equal(t, "both, critical, by kind", kinds, []string{kindExpired, kindCap})
 
+	// A serious advisory of the running version goes before both.
+	harness.CheckVersion(t, f.s, f.hub, hubAnswer(nextVersion, false, true, advisory("high", nextVersion, "banner")))
+	f.assertBanner(t, f.admin, kindSecurity, 2)
+	f.assertBanner(t, f.owner, kindCap, 0)
+
 	f.paste(t, 200*day, 300*day, "active")
+	f.assertBanner(t, f.admin, kindSecurity, 1)
+
+	harness.CheckVersion(t, f.s, f.hub, hubAnswer(runningVersion, false, true))
 	f.assertBanner(t, f.admin, kindCap, 0)
 }

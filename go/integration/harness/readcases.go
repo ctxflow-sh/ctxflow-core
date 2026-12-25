@@ -114,7 +114,7 @@ var (
 )
 
 // ReadCases is every read procedure of the API under the active organization, with the ids of ids. The reads that
-// other blocks own are not here: invitation preview, deleted lists and delete impacts, credentials, license, OAuth,
+// other blocks own are not here: invitation preview, deleted lists and delete impacts, credential lists, license, OAuth,
 // demo agent, instance reads. searchEndUser is a POST read.
 func ReadCases(ids ReadIDs) []ReadCase {
 	const env = "/environments/{environmentId}"
@@ -128,6 +128,8 @@ func ReadCases(ids ReadIDs) []ReadCase {
 	return []ReadCase{
 		get("getEnvironmentHealth", env+"/health", true, ranged(readArgs(ids.Env))),
 		get("getEnvironmentMetrics", env+"/metrics", true, ranged(readArgs(ids.Env))),
+		get("getTurnMetrics", env+"/metrics/turns", false, ranged(readArgs(ids.Env))),
+		get("getModelCallMetrics", env+"/metrics/model-calls", false, ranged(readArgs(ids.Env))),
 		get("getEnvironmentStatus", env+"/status", false, readArgs(ids.Env)),
 		get("getEnvironmentCapabilities", env+"/capabilities", false, readArgs(ids.Env)),
 		get("listEnvironmentAgents", env+"/agents", true, ranged(readArgs(ids.Env))),
@@ -184,6 +186,8 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listLlmConnections", "/projects/{projectId}/llm-connections", false, map[string]string{"projectId": ids.ProjectID}),
 		noViewer(get("listLlmConnectionModels", "/projects/{projectId}/llm-connections/{connectionId}/models", false,
 			map[string]string{"projectId": ids.ProjectID, "connectionId": ids.ConnectionID})),
+		get("listModelPrices", "/projects/{projectId}/model-prices", false, map[string]string{"projectId": ids.ProjectID}),
+		get("listModelPriceList", "/projects/{projectId}/model-price-list", false, map[string]string{"projectId": ids.ProjectID}),
 		get("listEvaluators", "/projects/{projectId}/evaluators", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listEvaluatorVersions", "/projects/{projectId}/evaluators/{evaluatorId}/versions", true,
 			map[string]string{"projectId": ids.ProjectID, "evaluatorId": ids.EvaluatorID}),
@@ -210,6 +214,7 @@ func ReadCases(ids ReadIDs) []ReadCase {
 			Args: map[string]string{"projectId": ids.ProjectID, "userId": "alice"}, MCP: true, Scoped: true, AdminOnly: true,
 		},
 		{OperationID: "getUsage", Method: http.MethodGet, Template: "/usage", Args: map[string]string{}, MCP: true},
+		{OperationID: "getCurrentCredential", Method: http.MethodGet, Template: "/whoami", Args: map[string]string{}},
 	}
 }
 

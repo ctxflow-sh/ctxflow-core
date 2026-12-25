@@ -27,16 +27,19 @@ defineProps<{ group: KpiGroup }>();
       >
         <RouterLink
           :to="k.to"
-          class="flex items-center gap-2.5 px-3.5 py-1.5 text-[13px] transition-colors hover:bg-accent/30"
+          class="flex items-center gap-x-2.5 px-3.5 py-1.5 text-[13px] transition-colors hover:bg-accent/30"
+          :class="k.subBelow && 'flex-wrap'"
           :data-testid="`kpi-${k.id}`"
           :data-status="k.why ? 'unavailable' : 'available'"
         >
-          <span class="min-w-0 flex-1 truncate text-muted-foreground">{{
+          <span class="flex-1 whitespace-nowrap text-muted-foreground">{{
             k.label
           }}</span>
+          <!-- Next to a sub-line the value stays whole; alone (a date) it may take two lines. -->
           <span
             :class="[
               'font-mono font-medium tabular-nums',
+              k.sub && 'shrink-0 whitespace-nowrap',
               k.tone !== 'neutral' && TONE_TEXT[k.tone],
             ]"
             data-testid="kpi-value"
@@ -44,9 +47,18 @@ defineProps<{ group: KpiGroup }>();
           >
           <span
             v-if="k.sub"
-            class="truncate text-xs text-muted-foreground tabular-nums"
+            class="min-w-0 truncate text-xs text-muted-foreground tabular-nums"
+            :class="k.subBelow && 'order-last w-full'"
+            :title="k.sub"
             data-testid="kpi-sub"
             >{{ k.sub }}</span
+          >
+          <!-- The line of a sub-line that is not there: the row keeps its height. -->
+          <span
+            v-else-if="k.subBelow"
+            class="order-last w-full text-xs"
+            aria-hidden="true"
+            >&#8203;</span
           >
           <Sparkline
             v-if="k.spark"

@@ -29,7 +29,7 @@ func eventOf(r ListEventsRow) Notification {
 			TenantID: ptrx.Or(r.TenantID), ProjectID: ptrx.Or(r.ProjectID), EnvironmentID: ptrx.Or(r.EnvironmentID),
 			UserID: ptrx.Or(r.UserID),
 		},
-		Title: r.Title, Body: r.Body, Link: r.Link, ActionLabel: r.ActionLabel, Occurrences: int(r.Occurrences),
+		Title: r.Title, Body: r.Body, Actions: actionsOf(r.ActionLabel, r.Link), Occurrences: int(r.Occurrences),
 		CreatedAt: r.CreatedAt, LastAt: r.LastAt, ExpiresAt: r.ExpiresAt, Read: r.IsRead, Archived: r.IsArchived,
 	}
 }
@@ -62,16 +62,18 @@ func markEventsRead(ctx context.Context, tx db.Handle, params ReadAllEventsParam
 	return nil
 }
 
-// writeReceipts applies change to the receipts of the user, which it creates when missing.
-func writeReceipts(ctx context.Context, tx db.Handle, ensure EnsureReceiptsParams, change UpdateReceiptsParams) error {
+// writeReceipts applies change to the receipts of the user, after it creates those that ensure names, and returns how
+// many it changed.
+func writeReceipts(ctx context.Context, tx db.Handle, ensure EnsureReceiptsParams, change UpdateReceiptsParams) (int64, error) {
 	queries := New(db.Q(tx))
 	if err := queries.EnsureReceipts(ctx, ensure); err != nil {
-		return fmt.Errorf("create notification receipts: %w", err)
+		return 0, fmt.Errorf("create notification receipts: %w", err)
 	}
-	if err := queries.UpdateReceipts(ctx, change); err != nil {
-		return fmt.Errorf("update notification receipts: %w", err)
+	n, err := queries.UpdateReceipts(ctx, change)
+	if err != nil {
+		return 0, fmt.Errorf("update notification receipts: %w", err)
 	}
-	return nil
+	return n, nil
 }
 
 // storeEvent stores an event and returns the id of its row.

@@ -5,6 +5,7 @@ import { RouterLink } from "vue-router";
 import { TONE_BAR, TONE_TEXT, type StateTone } from "@/lib/state-tone";
 import { formatClock } from "@/lib/format";
 import { turnLabel } from "#shared/display-name";
+import CostAmount from "@/components/views/CostAmount.vue";
 import type { AnalyticsTurnSummary as TurnSummary } from "@/generated/api/types.gen";
 
 /** What a row of the turn list shows, worked out once by the list. */
@@ -19,6 +20,8 @@ export interface TurnRow {
   gap: string | null;
   duration: string | null;
   tokens: string | null;
+  /** The cost of the turn when it has an amount; without one the row says nothing. */
+  cost: TurnSummary["cost"];
   current: boolean;
   to: RouteLocationRaw;
 }
@@ -26,7 +29,7 @@ export interface TurnRow {
 
 <script setup lang="ts">
 /**
- * One turn of the list: a state dot, `Turn N · time · duration`, its tokens and model, and a chip
+ * One turn of the list: a state dot, `Turn N · time · duration`, its tokens, cost and model, and a chip
  * for each issue the server found (stale context, missing retrieval, failed tool or retrieval). The
  * row never shows the text of the turn. It is a link to the turn, highlighted when it is open.
  */
@@ -75,9 +78,16 @@ defineProps<{ row: TurnRow; strip?: boolean }>();
       >
     </span>
     <span
-      v-if="row.tokens !== null || row.turn.model"
+      v-if="row.tokens !== null || row.cost !== null || row.turn.model"
       class="truncate pl-4 text-xs text-muted-foreground"
-      >{{ [row.tokens, row.turn.model].filter((p) => p).join(" · ") }}</span
+      ><template v-if="row.tokens !== null">{{ row.tokens }}</template
+      ><template v-if="row.cost !== null"
+        ><template v-if="row.tokens !== null"> · </template
+        ><CostAmount :cost="row.cost" data-testid="turn-row-cost" /></template
+      ><template v-if="row.turn.model"
+        ><template v-if="row.tokens !== null || row.cost !== null"> · </template
+        >{{ row.turn.model }}</template
+      ></span
     >
     <span v-if="row.hints.length > 0" class="flex flex-wrap gap-x-3 pl-4">
       <span

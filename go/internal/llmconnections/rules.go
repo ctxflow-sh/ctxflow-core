@@ -31,7 +31,6 @@ const (
 
 // The messages of the errors of the connections.
 const (
-	projectNotFoundMessage    = "Project not found"
 	connectionNotFoundMessage = "Model connection not found"
 	nameTakenMessage          = "A connection with this name already exists"
 	nothingToChange           = "Nothing to change"

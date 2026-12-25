@@ -47,17 +47,20 @@ FROM (
 ) t
 ON CONFLICT DO NOTHING;
 
--- name: UpdateReceipts :exec
--- A null is_read or is_archived leaves that mark as it is.
+-- name: UpdateReceipts :execrows
+-- A null is_read, is_archived or is_deleted leaves that mark as it is; false clears it. Undoing a delete touches only
+-- the receipts that hold one.
 UPDATE notification_receipt SET
     read_at = CASE WHEN sqlc.narg('is_read')::boolean IS NULL THEN read_at
         WHEN sqlc.narg('is_read') THEN clock_timestamp() END,
     archived_at = CASE WHEN sqlc.narg('is_archived')::boolean IS NULL THEN archived_at
         WHEN sqlc.narg('is_archived') THEN clock_timestamp() END,
-    deleted_at = CASE WHEN @is_deleted::boolean THEN clock_timestamp() ELSE deleted_at END,
+    deleted_at = CASE WHEN sqlc.narg('is_deleted')::boolean IS NULL THEN deleted_at
+        WHEN sqlc.narg('is_deleted') THEN clock_timestamp() END,
     updated_at = now()
 WHERE user_id = @viewer_id
-    AND (notification_id = ANY(@notification_ids::text[]) OR condition_key = ANY(@condition_keys::text[]));
+    AND (notification_id = ANY(@notification_ids::text[]) OR condition_key = ANY(@condition_keys::text[]))
+    AND (sqlc.narg('is_deleted')::boolean IS DISTINCT FROM false OR deleted_at IS NOT NULL);
 
 -- name: UpsertEvent :one
 -- A live row of the same scope, kind and key counts one more occurrence; a row that expired starts again as a new one.

@@ -4,7 +4,9 @@ package notifications
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -54,6 +56,10 @@ const (
 	KindRebuildPending     = "rebuild.pending"
 	KindEmailUnverified    = "email.unverified"
 	KindLedgerVerifyFailed = "ledger.verify_failed"
+	KindVersionSecurity    = "version.security"
+	KindVersionAdvisory    = "version.advisory"
+	KindVersionUnsupported = "version.unsupported"
+	KindVersionOutdated    = "version.outdated"
 )
 
 // kindSpec is what the catalogue says about a kind.
@@ -76,10 +82,14 @@ var catalogue = map[string]kindSpec{
 	KindRebuildPending:     {Type: TypeCondition, Severity: SeverityWarning},
 	KindEmailUnverified:    {Type: TypeCondition, Severity: SeverityWarning},
 	KindLedgerVerifyFailed: {Type: TypeEvent, Severity: SeverityCritical},
+	KindVersionSecurity:    {Type: TypeCondition, Severity: SeverityCritical, Blocking: true},
+	KindVersionAdvisory:    {Type: TypeCondition, Severity: SeverityWarning},
+	KindVersionUnsupported: {Type: TypeCondition, Severity: SeverityWarning},
+	KindVersionOutdated:    {Type: TypeCondition, Severity: SeverityInfo},
 }
 
 // bannerPriority orders the blocking kinds: the first one that is true takes the banner slot.
-var bannerPriority = []string{KindLicenseExpired, KindQuotaCap}
+var bannerPriority = []string{KindVersionSecurity, KindLicenseExpired, KindQuotaCap}
 
 // How long an event lives after it last happened, in days, and how long after it is resolved.
 const (
@@ -119,6 +129,21 @@ func (s Scope) Name() string {
 	return "instance"
 }
 
+// Action is a button of a notification.
+type Action struct {
+	Label string
+	// Href is a path of the web app or an https URL.
+	Href string
+}
+
+// actionsOf is the list of one action that a label and a link make, empty when either is missing.
+func actionsOf(label, href string) []Action {
+	if label == "" || href == "" {
+		return []Action{}
+	}
+	return []Action{{Label: label, Href: href}}
+}
+
 // Notification is one item of the centre, as one user sees it.
 type Notification struct {
 	// ID is the key of a condition or the id of an event.
@@ -130,8 +155,7 @@ type Notification struct {
 	Scope       Scope
 	Title       string
 	Body        string
-	Link        string
-	ActionLabel string
+	Actions     []Action
 	Occurrences int
 	CreatedAt   time.Time
 	LastAt      time.Time
@@ -223,7 +247,9 @@ type licenseFacts struct {
 	// State is the state of the license: "active", "grace", "expired" or "unlicensed".
 	State         string
 	SubEndWarning bool
-	Exp, SubEnd   *int64
+	// Pasted is true for a pasted certificate, which never renews online.
+	Pasted      bool
+	Exp, SubEnd *int64
 	// Grace is how long after Exp paid features stay on; Warning how long before SubEnd the warning starts.
 	Grace, Warning int64
 }
@@ -237,10 +263,13 @@ func licenseNotification(f licenseFacts) (Notification, bool) {
 	switch {
 	case f.State == "active" && f.SubEndWarning && f.SubEnd != nil:
 		kind, date, since = KindLicenseSubEnd, *f.SubEnd, *f.SubEnd-f.Warning
-		title, body = "Your subscription ends soon", "It ends on "+day(date)+". Renew to keep paid features."
+		title, body = "Your paid period ends on "+day(date), "An active subscription renews by itself. If you cancelled it, paid features stop after the grace period."
+		if f.Pasted && f.Exp != nil {
+			title, body = "Your certificate ends on "+day(*f.Exp), "Paid features stop after the grace period. Paste the new certificate from the email, or get it on the license page of the ctxflow hub."
+		}
 	case f.State == "grace" && f.Exp != nil:
 		kind, date, since = KindLicenseGrace, *f.Exp, *f.Exp
-		title, body = "License not renewed", "Paid features stop on "+day(date+f.Grace)+". Check the connection or renew now."
+		title, body = "License not renewed", "Paid features stop on "+day(date+f.Grace)+". Check the connection, or paste a new certificate on the License page."
 	case f.State == "expired" && f.Exp != nil:
 		kind, date, since = KindLicenseExpired, *f.Exp, *f.Exp+f.Grace
 		title, body = "License expired", "Paid features are off since "+day(since)+". Your data and ingest are not affected."
@@ -248,13 +277,14 @@ func licenseNotification(f licenseFacts) (Notification, bool) {
 		return Notification{}, false
 	}
 	n := condition(kind, kind+":"+strconv.FormatInt(date, 10), Scope{}, time.Unix(since, 0).UTC())
-	n.Title, n.Body, n.Link, n.ActionLabel = title, body, "/license", "View license"
+	n.Title, n.Body, n.Actions = title, body, actionsOf("View license", "/license")
 	return n, true
 }
 
 // rebuildNotification is the notification of the chains that wait to be rebuilt, one at a time. Its key is the
-// projection version they are rebuilt to, so a later rebuild is a new notification.
-func rebuildNotification(version string, pending int, capped bool, now time.Time) (Notification, bool) {
+// projection version they are rebuilt to, so a later rebuild is a new notification. In manual upgrade mode nothing
+// rebuilds by itself, and the text says which command does.
+func rebuildNotification(version string, pending int, capped, manual bool, now time.Time) (Notification, bool) {
 	if pending <= 0 {
 		return Notification{}, false
 	}
@@ -268,13 +298,24 @@ func rebuildNotification(version string, pending int, capped bool, now time.Time
 	n := condition(KindRebuildPending, KindRebuildPending+":"+version, Scope{}, now)
 	n.Title = "Data rebuild pending"
 	n.Body = "The data of " + count + " " + noun + " must be rebuilt after an upgrade. " +
-		"Views can show incomplete or older-format data until the rebuild finishes."
+		"Views can show incomplete or older-format data until the rebuild finishes. " + rebuildAdvice(manual)
 	return n, true
 }
 
-// emailNotification tells a user that their email is not verified.
+// rebuildAdvice says who finishes a pending rebuild.
+func rebuildAdvice(manual bool) string {
+	if manual {
+		return "Run ctxflow span rebuild to finish it."
+	}
+	return "It runs in the background."
+}
+
+// emailNotification tells a user that their email is not verified. Its key holds the address (hashed: the key goes into
+// the ref, which shows in URLs), so another address is a new notification.
 func emailNotification(userID, email string, now time.Time) Notification {
-	n := condition(KindEmailUnverified, KindEmailUnverified+":"+userID, Scope{UserID: userID}, now)
+	address := sha256.Sum256([]byte(email))
+	key := KindEmailUnverified + ":" + userID + ":" + hex.EncodeToString(address[:])
+	n := condition(KindEmailUnverified, key, Scope{UserID: userID}, now)
 	n.Title, n.Body = "Verify your email", "Confirm your email: we sent a link to "+email+"."
 	return n
 }
@@ -322,17 +363,18 @@ func quotaText(kind string, u quotaUsage) (title, body string) {
 	reset := u.ResetsAt.UTC().Format(dayLayout)
 	refusal := ""
 	if u.HardCap != nil {
-		refusal = fmt.Sprintf(" At %s spans, ingest answers 429 until %s.", count(*u.HardCap), reset)
+		refusal = fmt.Sprintf(" At %s spans new data is refused until %s.", count(*u.HardCap), reset)
 	}
 	switch kind {
 	case KindQuotaCap:
-		return "Span limit reached", fmt.Sprintf("Ingest answers 429 until %s: the cap of %s spans is reached. Nothing new is stored.",
-			reset, count(*u.HardCap))
+		return "Span limit reached", fmt.Sprintf("%s of %s spans used. New data is refused until %s.",
+			count(u.Spans), count(*u.HardCap), reset)
 	case KindQuotaOverage:
 		return "Over the included volume", fmt.Sprintf("%s spans over the %s included this month are billed as overage. Ingest keeps running.",
 			count(u.Spans-*u.Quota), count(*u.Quota))
 	case KindQuotaOver:
-		return "Over the span quota", "Data is still stored." + refusal
+		return "Over the span quota", fmt.Sprintf("%s of %s spans used this month. Data is still stored.",
+			count(u.Spans), count(*u.Quota)) + refusal
 	}
 	return "Close to the span quota", fmt.Sprintf("%s of %s spans used this month. The quota resets on %s.",
 		count(u.Spans), count(*u.Quota), reset) + refusal
@@ -348,7 +390,7 @@ func quotaNotification(tenantID string, u quotaUsage) (Notification, bool) {
 	start := u.ResetsAt.UTC().AddDate(0, -1, 0)
 	title, body := quotaText(kind, u)
 	n := condition(kind, kind+":"+tenantID+":"+start.Format("2006-01"), Scope{TenantID: tenantID}, start)
-	n.Title, n.Body, n.Link, n.ActionLabel = title, body, "/license", "View plan"
+	n.Title, n.Body, n.Actions = title, body, actionsOf("View plan", "/license")
 	return n, true
 }
 
@@ -357,6 +399,6 @@ func condition(kind, key string, scope Scope, since time.Time) Notification {
 	spec := catalogue[kind]
 	return Notification{
 		ID: key, Kind: kind, Type: spec.Type, Severity: spec.Severity, Blocking: spec.Blocking, Scope: scope,
-		Occurrences: 1, CreatedAt: since, LastAt: since,
+		Actions: []Action{}, Occurrences: 1, CreatedAt: since, LastAt: since,
 	}
 }

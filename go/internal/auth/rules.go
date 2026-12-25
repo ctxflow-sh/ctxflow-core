@@ -47,6 +47,7 @@ var (
 		// A connection is read without its key.
 		"llmConnection": {"read"},
 		"evaluator":     {"read"},
+		"modelPrice":    {"read"},
 	}
 	adminStatements = statements{
 		"organization":  {"update"},
@@ -58,6 +59,7 @@ var (
 		"score":         {"read", "annotate", "configure"},
 		"llmConnection": {"read", "configure"},
 		"evaluator":     {"read", "run", "configure"},
+		"modelPrice":    {"read", "configure"},
 	}
 	ownerStatements = withResource(adminStatements, "organization", "update", "delete")
 	// A member reads everything, creates environments, manages API keys, annotates and runs evaluators.

@@ -95,6 +95,7 @@ const rows = computed<TurnRow[]>(() =>
     gap: gapOf(props.turns[i - 1]?.endedAt ?? null, t.startedAt),
     duration: formatSpan(t.startedAt, t.endedAt),
     tokens: tokensOf(t),
+    cost: t.cost === null || t.cost.amount === null ? null : t.cost,
     current: t.ref === props.currentRef,
     to: props.turnTo(t.ref),
   })),

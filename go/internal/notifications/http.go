@@ -12,6 +12,13 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
+// ActionBody is a button of a notification.
+type ActionBody struct {
+	Label string `json:"label"`
+	// Href is a path of the web app (it starts with a slash) or an https URL.
+	Href string `json:"href"`
+}
+
 // NotificationBody is one notification as the signed-in user sees it.
 type NotificationBody struct {
 	// Ref is opaque and stable while the notification is the same.
@@ -28,23 +35,22 @@ type NotificationBody struct {
 	EnvironmentID  *string `json:"environmentId" nullable:"true"`
 	Title          string  `json:"title"`
 	Body           string  `json:"body"`
-	// Link is a path of the web app, or empty; ActionLabel is the text of its button.
-	Link        string  `json:"link"`
-	ActionLabel string  `json:"actionLabel"`
-	Occurrences int     `json:"occurrences"`
-	CreatedAt   string  `json:"createdAt" format:"date-time"`
-	LastAt      string  `json:"lastAt" format:"date-time"`
-	ExpiresAt   *string `json:"expiresAt" format:"date-time" nullable:"true"`
-	Read        bool    `json:"read"`
-	Archived    bool    `json:"archived"`
+	// Actions are the buttons, in the order to show them.
+	Actions     []ActionBody `json:"actions" nullable:"false"`
+	Occurrences int          `json:"occurrences"`
+	CreatedAt   string       `json:"createdAt" format:"date-time"`
+	LastAt      string       `json:"lastAt" format:"date-time"`
+	ExpiresAt   *string      `json:"expiresAt" format:"date-time" nullable:"true"`
+	Read        bool         `json:"read"`
+	Archived    bool         `json:"archived"`
 }
 
 func toBody(n Notification) NotificationBody {
 	return NotificationBody{
 		Ref: n.Ref(), Kind: n.Kind, Type: string(n.Type), Severity: string(n.Severity), Blocking: n.Blocking,
 		Scope: n.Scope.Name(), OrganizationID: ptrx.NilIfZero(n.Scope.TenantID), ProjectID: ptrx.NilIfZero(n.Scope.ProjectID),
-		EnvironmentID: ptrx.NilIfZero(n.Scope.EnvironmentID), Title: n.Title, Body: n.Body, Link: n.Link,
-		ActionLabel: n.ActionLabel, Occurrences: n.Occurrences, CreatedAt: wire.ISO(n.CreatedAt), LastAt: wire.ISO(n.LastAt),
+		EnvironmentID: ptrx.NilIfZero(n.Scope.EnvironmentID), Title: n.Title, Body: n.Body,
+		Actions: slicesx.Map(n.Actions, func(a Action) ActionBody { return ActionBody(a) }), Occurrences: n.Occurrences, CreatedAt: wire.ISO(n.CreatedAt), LastAt: wire.ISO(n.LastAt),
 		ExpiresAt: wire.ISOPtr(n.ExpiresAt), Read: n.Read, Archived: n.Archived,
 	}
 }
@@ -70,6 +76,8 @@ type SummaryBody struct {
 type PatchBody struct {
 	Read     *bool `json:"read,omitempty"`
 	Archived *bool `json:"archived,omitempty"`
+	// Deleted false undoes a delete; DELETE stays the only way to delete.
+	Deleted *bool `json:"deleted,omitempty" enum:"false"`
 }
 
 // ReadAllBody is the result of marking everything read.
@@ -124,7 +132,7 @@ func Register(a *api.API, s *Service) {
 func registerReads(a *api.API, s *Service) {
 	api.Register(a, operation("listNotifications", http.MethodGet, listPath, "Notifications of the signed-in user",
 		"The conditions that are true now, on the first page only, then the events, newest first."),
-		guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, in *listInput) (*pageOutput, error) {
+		guard.OptionalTenant(), func(ctx context.Context, t guard.SessionTenant, in *listInput) (*pageOutput, error) {
 			q := Query{Box: in.Box, Severity: in.Severity, Cursor: in.Cursor, Limit: in.Limit}
 			if in.Unread.IsSet {
 				q.Unread = &in.Unread.Value
@@ -137,7 +145,7 @@ func registerReads(a *api.API, s *Service) {
 		})
 	api.Register(a, operation("getNotificationSummary", http.MethodGet, listPath+"/summary", "Unread counts and the banner",
 		"What the bell and the banner slot show."),
-		guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, _ *struct{}) (*summaryOutput, error) {
+		guard.OptionalTenant(), func(ctx context.Context, t guard.SessionTenant, _ *struct{}) (*summaryOutput, error) {
 			summary, err := s.Summary(ctx, s.viewerOf(t))
 			if err != nil {
 				return nil, err
@@ -152,22 +160,24 @@ func registerReads(a *api.API, s *Service) {
 
 func registerChanges(a *api.API, s *Service) {
 	api.Register(a, operation("updateNotification", http.MethodPatch, itemPath, "Mark a notification",
-		"Read or unread, archived or not, for the signed-in user only. A blocking notification cannot be archived.",
+		"Read or unread, archived or not, or back after a delete (`deleted: false`), for the signed-in user only. "+
+			"A blocking notification cannot be archived.",
 		apierr.NotFound, apierr.Conflict),
-		guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, in *patchInput) (*notificationOutput, error) {
-			if in.Body.Read == nil && in.Body.Archived == nil {
-				return nil, apierr.NewValidation([]apierr.ValidationIssue{{Message: "give read or archived", Path: []any{}}})
+		guard.OptionalTenant(), func(ctx context.Context, t guard.SessionTenant, in *patchInput) (*notificationOutput, error) {
+			if in.Body.Read == nil && in.Body.Archived == nil && in.Body.Deleted == nil {
+				return nil, apierr.NewValidation([]apierr.ValidationIssue{{Message: "give read, archived or deleted", Path: []any{}}})
 			}
-			n, err := s.Update(ctx, s.viewerOf(t), in.Ref, Patch{Read: in.Body.Read, Archived: in.Body.Archived})
+			patch := Patch{Read: in.Body.Read, Archived: in.Body.Archived, Restore: in.Body.Deleted != nil}
+			n, err := s.Update(ctx, s.viewerOf(t), in.Ref, patch)
 			if err != nil {
 				return nil, err
 			}
 			return &notificationOutput{Body: toBody(n)}, nil
 		})
 	remove := operation("deleteNotification", http.MethodDelete, itemPath, "Delete a notification",
-		"Hides it from the signed-in user for good. Not for a blocking notification.", apierr.NotFound, apierr.Conflict)
+		"Hides it from the signed-in user, until PATCH undoes it. Not for a blocking notification.", apierr.NotFound, apierr.Conflict)
 	remove.SuccessStatus = http.StatusNoContent
-	api.Register(a, remove, guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, in *refInput) (*emptyOutput, error) {
+	api.Register(a, remove, guard.OptionalTenant(), func(ctx context.Context, t guard.SessionTenant, in *refInput) (*emptyOutput, error) {
 		if err := s.Delete(ctx, s.viewerOf(t), in.Ref); err != nil {
 			return nil, err
 		}
@@ -175,7 +185,7 @@ func registerChanges(a *api.API, s *Service) {
 	})
 	api.Register(a, operation("readAllNotifications", http.MethodPost, listPath+"/read-all", "Mark every notification read",
 		"Every unread notification of the inbox the signed-in user sees now."),
-		guard.BrowserTenant(), func(ctx context.Context, t guard.SessionTenant, _ *struct{}) (*readAllOutput, error) {
+		guard.OptionalTenant(), func(ctx context.Context, t guard.SessionTenant, _ *struct{}) (*readAllOutput, error) {
 			updated, err := s.ReadAll(ctx, s.viewerOf(t))
 			if err != nil {
 				return nil, err

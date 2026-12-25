@@ -124,7 +124,11 @@ export default defineConfig(
     rules: {
       "no-restricted-imports": [
         "error",
-        { patterns: ["postgres", "protobufjs", "protobufjs/*"] },
+        {
+          // The roots of the chart library pull every chart, maps and 3D included: import each part.
+          paths: ["@unovis/ts", "@unovis/vue"],
+          patterns: ["postgres", "protobufjs", "protobufjs/*"],
+        },
       ],
     },
   },
