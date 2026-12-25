@@ -180,6 +180,14 @@ export function errorCode(error: unknown): string | null {
   return errorData(error, "code");
 }
 
+/** The `data.max` of a `limit_reached` error: how many there can be; null for any other failure. */
+export function limitMax(error: unknown): number | null {
+  if (errorCode(error) !== "limit_reached" || !(error instanceof ApiError))
+    return null;
+  const { max } = asRecord(error.data);
+  return typeof max === "number" ? max : null;
+}
+
 /** True for a call that does not exist or is malformed (404, 400): a page of it is "not found", not a retry. */
 export function isNotFound(error: unknown): boolean {
   const status = errorStatus(error);

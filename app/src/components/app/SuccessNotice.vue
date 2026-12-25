@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * A success notice with a check, a title and an optional second line. As a bar it is full width, with a close button
+ * A success notice with a check, a title and an optional second line or content. As a bar it is full width, with a close button
  * (it sits at the top of a page); as a block it has the radius of the card it sits in and no button; as a row it
  * takes the place of an entry of a list, which announces it itself. `action` is the slot of a button after the text.
  */
@@ -39,6 +39,7 @@ defineEmits<{ close: [] }>();
       <p v-if="detail" class="text-[13px] text-muted-foreground">
         {{ detail }}
       </p>
+      <slot />
     </div>
     <slot name="action" />
     <button

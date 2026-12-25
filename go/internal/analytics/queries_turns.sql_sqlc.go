@@ -457,7 +457,7 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.id, s.seq, s.received_at, s.trace_id, s.span_id, s.parent_span_id, s.name, s.service_name, s.started_at, s.ended_at,
   s.status, s.conversation_key, s.conversation_title, s.end_user_ref, s.pipeline_ref, s.pipeline_name, s.step_name,
   s.step_kind, s.step_attempt, s.step_status, s.turn_kind, s.agent_name, s.agent_key, s.llm_operation, s.llm_model,
-  s.llm_tokens_in, s.llm_tokens_out, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
+  s.llm_tokens_in, s.llm_tokens_out, s.llm_provider, s.llm_tokens_cache_read, s.llm_tokens_cache_write, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
   s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
@@ -477,63 +477,66 @@ type DetailSpansParams struct {
 }
 
 type DetailSpansRow struct {
-	ID                 int64
-	Seq                int64
-	ReceivedAt         time.Time
-	TraceID            string
-	SpanID             string
-	ParentSpanID       *string
-	Name               string
-	ServiceName        *string
-	StartedAt          *time.Time
-	EndedAt            *time.Time
-	Status             string
-	ConversationKey    *string
-	ConversationTitle  *string
-	EndUserRef         *string
-	PipelineRef        *string
-	PipelineName       *string
-	StepName           *string
-	StepKind           *string
-	StepAttempt        *int32
-	StepStatus         *string
-	TurnKind           *string
-	AgentName          *string
-	AgentKey           *string
-	LlmOperation       *string
-	LlmModel           *string
-	LlmTokensIn        *int64
-	LlmTokensOut       *int64
-	ToolName           *string
-	ToolKind           *string
-	ToolSide           *string
-	ToolRemote         *bool
-	ToolStatus         *string
-	ToolServer         *string
-	ToolDeclaredOp     *string
-	PairID             *string
-	AppProtocol        *string
-	AppSide            *string
-	AppOperation       *string
-	AppScheme          *string
-	AppHost            *string
-	AppPort            *int32
-	AppTarget          *string
-	AppTargetTemplate  *string
-	AppTemplateDerived *bool
-	AppSystem          *string
-	AppServer          *string
-	AppStatusCode      *int32
-	AppStatus          *string
-	AppDeclaredOp      *string
-	AppAccess          *string
-	AppAccessBasis     *string
-	AppProtocolCall    *bool
-	ObsKind            *string
-	ObsDataSource      *string
-	SelectionName      *string
-	SelectionReason    *string
-	SelectionReceived  *int32
+	ID                  int64
+	Seq                 int64
+	ReceivedAt          time.Time
+	TraceID             string
+	SpanID              string
+	ParentSpanID        *string
+	Name                string
+	ServiceName         *string
+	StartedAt           *time.Time
+	EndedAt             *time.Time
+	Status              string
+	ConversationKey     *string
+	ConversationTitle   *string
+	EndUserRef          *string
+	PipelineRef         *string
+	PipelineName        *string
+	StepName            *string
+	StepKind            *string
+	StepAttempt         *int32
+	StepStatus          *string
+	TurnKind            *string
+	AgentName           *string
+	AgentKey            *string
+	LlmOperation        *string
+	LlmModel            *string
+	LlmTokensIn         *int64
+	LlmTokensOut        *int64
+	LlmProvider         *string
+	LlmTokensCacheRead  *int64
+	LlmTokensCacheWrite *int64
+	ToolName            *string
+	ToolKind            *string
+	ToolSide            *string
+	ToolRemote          *bool
+	ToolStatus          *string
+	ToolServer          *string
+	ToolDeclaredOp      *string
+	PairID              *string
+	AppProtocol         *string
+	AppSide             *string
+	AppOperation        *string
+	AppScheme           *string
+	AppHost             *string
+	AppPort             *int32
+	AppTarget           *string
+	AppTargetTemplate   *string
+	AppTemplateDerived  *bool
+	AppSystem           *string
+	AppServer           *string
+	AppStatusCode       *int32
+	AppStatus           *string
+	AppDeclaredOp       *string
+	AppAccess           *string
+	AppAccessBasis      *string
+	AppProtocolCall     *bool
+	ObsKind             *string
+	ObsDataSource       *string
+	SelectionName       *string
+	SelectionReason     *string
+	SelectionReceived   *int32
 }
 
 // The latest version of every span of the traces (a few, already narrowed by id; never a window), with the columns the
@@ -582,6 +585,9 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 			&i.LlmModel,
 			&i.LlmTokensIn,
 			&i.LlmTokensOut,
+			&i.LlmProvider,
+			&i.LlmTokensCacheRead,
+			&i.LlmTokensCacheWrite,
 			&i.ToolName,
 			&i.ToolKind,
 			&i.ToolSide,

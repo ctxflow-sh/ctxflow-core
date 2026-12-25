@@ -4,8 +4,8 @@
  * A cell names itself in the card with `data-label` (a CSS label, not part of the cell text).
  *
  * Two sets: `CARDS_MD` breaks below `md` (the `CARD_*` exports below are its parts); `CARDS_LG` breaks
- * below `lg`, for the trace and span lists, whose six columns do not fit between `md` and `lg` (a sidebar
- * takes a third of that area). Both are written out in full, as Tailwind reads class names from the source.
+ * below `lg`, for the trace, span and conversation lists, whose columns do not fit between `md` and `lg` (a
+ * sidebar takes a third of that area). Both are written out in full, as Tailwind reads class names from the source.
  * `row`: a card with two columns, the cells placed by the table. `cell`: no padding, text wraps, left
  * aligned. `labelled`: a cell that shows its `data-label` and a space before the value ("Chunks 25"); the
  * label is CSS content, so it is not part of the cell text. `head`: the header stays for screen readers.

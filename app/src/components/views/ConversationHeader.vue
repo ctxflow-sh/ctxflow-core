@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Conversation header: the conversation name, then who, which agent, when, how long, how many
- * turns and the issue icons of the whole conversation. The conversation and trace ids are behind one popover with
+ * turns, what it cost and the issue icons of the whole conversation. The conversation and trace ids are behind one popover with
  * copy buttons: never inline.
  */
 
@@ -11,6 +11,7 @@ import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { Fingerprint } from "@lucide/vue";
 import { displayName } from "#shared/display-name";
 import CopyId from "@/components/app/CopyId.vue";
+import CostAmount from "@/components/views/CostAmount.vue";
 import IssueIcons from "@/components/views/IssueIcons.vue";
 import {
   Popover,
@@ -23,6 +24,7 @@ import { spanTo } from "@/lib/trace-links";
 import type {
   AnalyticsAgentRef as AgentRef,
   AnalyticsConversationTopics as ConversationTopics,
+  AnalyticsCost as Cost,
   AnalyticsOmissionCounts as OmissionCounts,
   TraceSpanLink as SpanLink,
 } from "@/generated/api/types.gen";
@@ -46,6 +48,7 @@ const props = defineProps<{
   startedAt: string | null;
   endedAt: string | null;
   omissionsByKind: OmissionCounts;
+  cost: Cost | null;
 }>();
 
 const pathOf = useEnvPathOf();
@@ -107,6 +110,9 @@ const duration = computed(() =>
         <template v-if="startedAt"> · {{ formatDateTime(startedAt) }}</template>
         <template v-if="duration"> · {{ duration }}</template>
         · {{ turnCount }} {{ turnCount === 1 ? "turn" : "turns" }}
+        <template v-if="cost && cost.amount !== null">
+          · <CostAmount :cost="cost" data-testid="conversation-cost" />
+        </template>
       </p>
     </div>
     <IssueIcons :counts="omissionsByKind" />

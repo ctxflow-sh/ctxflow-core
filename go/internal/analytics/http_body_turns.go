@@ -21,6 +21,7 @@ type ConversationSummaryBody struct {
 	Title                    *string                   `json:"title" nullable:"true"`
 	OmissionsByKind          OmissionCounts            `json:"omissionsByKind"`
 	OmissionKindsUnavailable []UnavailableOmissionKind `json:"omissionKindsUnavailable"`
+	Cost                     api.Nullable[Cost]        `json:"cost" doc:"Every turn of the conversation; null when no turn has a cost."`
 }
 
 // ConversationPageBody is one page of conversations on the wire.
@@ -36,7 +37,7 @@ func conversationPageBody(p ConversationPage) ConversationPageBody {
 		items[i] = ConversationSummaryBody{
 			ID: c.ID, Ref: c.Ref, Key: c.Key, Agent: nullableOf(c.Agent), PrincipalRef: c.PrincipalRef, FirstSeen: c.FirstSeen,
 			LastSeen: c.LastSeen, TurnCount: c.TurnCount, Topics: c.Topics, Title: c.Title, OmissionsByKind: c.OmissionsByKind,
-			OmissionKindsUnavailable: c.OmissionKindsUnavailable,
+			OmissionKindsUnavailable: c.OmissionKindsUnavailable, Cost: costBody(c.Cost),
 		}
 	}
 	return ConversationPageBody{Items: items, NextCursor: p.NextCursor, OmissionKindsUnavailable: p.OmissionKindsUnavailable}
@@ -233,11 +234,13 @@ type ConversationContextBody struct {
 	Topics          ConversationTopics `json:"topics"`
 	Title           *string            `json:"title" nullable:"true"`
 	OmissionsByKind OmissionCounts     `json:"omissionsByKind"`
+	Cost            api.Nullable[Cost] `json:"cost" doc:"Every turn of the conversation; null when no turn has a cost."`
 }
 
 // TurnDetailBody is one turn with its tool calls, items and omissions.
 type TurnDetailBody struct {
-	TurnSummary
+	TurnFields
+	Cost                api.Nullable[CostDetail]              `json:"cost"`
 	Span                trace.SpanLink                        `json:"span"`
 	Step                api.Nullable[StepContextBody]         `json:"step"`
 	Conversation        api.Nullable[ConversationContextBody] `json:"conversation"`
@@ -330,7 +333,7 @@ func omissionBodyOf(o Omission) OmissionBody {
 
 func turnDetailBody(d TurnDetail) TurnDetailBody {
 	out := TurnDetailBody{
-		TurnSummary: d.TurnSummary, Span: d.Span, ConversationKey: d.ConversationKey, Agent: nullableOf(d.Agent), PrincipalRef: d.PrincipalRef,
+		TurnFields: d.TurnFields, Cost: costDetailBody(d.Cost), Span: d.Span, ConversationKey: d.ConversationKey, Agent: nullableOf(d.Agent), PrincipalRef: d.PrincipalRef,
 		Closed: d.Closed, ToolCalls: make([]ToolCallBody, len(d.ToolCalls)), OutsideTool: activityBodyOf(d.OutsideTool),
 		ProtocolCalls:  ProtocolCallsBody{Count: d.ProtocolCalls.Count, Methods: d.ProtocolCalls.Methods, Operations: d.ProtocolCalls.Operations},
 		ModelTransport: d.ModelTransport, Omissions: make([]OmissionBody, len(d.Omissions)), UnavailableOmission: d.Unavailable,
@@ -358,6 +361,7 @@ func turnDetailBody(d TurnDetail) TurnDetailBody {
 		out.Conversation = api.Some(ConversationContextBody{
 			TurnCount: c.TurnCount, Position: c.Position, PrevTurnRef: c.PrevTurnRef, NextTurnRef: c.NextTurnRef, StartedAt: c.StartedAt,
 			EndedAt: c.EndedAt, FirstSeen: c.FirstSeen, Topics: c.Topics, Title: c.Title, OmissionsByKind: c.OmissionsByKind,
+			Cost: costBody(c.Cost),
 		})
 	}
 	return out

@@ -51,8 +51,30 @@ The layer of a file is its name. The `layers` analyzer enforces it (see [Enforce
 | OAuth client               | `golang.org/x/oauth2`                      |
 | HTTP contract              | `danielgtaylor/huma` v2 on `go-chi/chi` v5 |
 | Command line of the client | `spf13/cobra`                              |
+| Client of the ctxflow hub  | `oapi-codegen` (`make hub-gen`)            |
 
 Only the libraries the code uses are in `go.mod`; the rest arrive with the work that needs them.
+
+## The ctxflow hub (`internal/platform/hub`)
+
+The one place that calls the ctxflow hub. The contract is the hub's OpenAPI document: `openapi.json` is a copy of it cut to
+the operations the core calls and the schemas they use, and `hubapi/gen.go` (the types and the request of each operation)
+is generated from that copy by [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen), pinned in `tools.mod`. The
+only library it adds to the binary is `oapi-codegen/runtime`.
+
+- **Update the contract.** `make hub-gen HUB_OPENAPI=<the hub's full document>` writes the reduced copy and the client;
+  `make hub-gen` alone generates again from the committed copy. Never edit either file by hand. A new operation goes in
+  `operations` of `tools/hubgen`.
+- **Gate.** `make hub-check`, part of `make check`, fails when the copy is not in the form `hub-gen` writes or the client is stale.
+- **Linted like any code.** The linters accept a generated-code header only in sqlc and jet output, so `hubgen` rewrites it,
+  rewords four lines of the client template (`lintFixes`), leaves out the `ClientWithResponses` template
+  (`oapi-codegen.yaml`) and formats the result. `type-names.yaml` names the inline schemas of the answer.
+- **Transport.** No credential but the one written in `CTXFLOW_HUB_URL`, no redirect, 30 seconds per call, at most 5 MB (a longer answer is an error). The message of an
+  error names the kind of failure (name lookup, connection, TLS, timeout, status), never the URL nor its host. A failure is a `*hub.Error` with the status and the `Retry-After` of the answer.
+- **List prices** (`internal/modelprices`, `Catalog`). The one caller. Each process holds the list in memory behind an
+  atomic pointer, indexed by model, and keeps a copy of the download in `TMPDIR`. The hub validates nothing for us:
+  `ParsePriceList` takes a list as a whole or not at all. `go run ./tools/pricelist -out <file>` downloads and checks the
+  list a release carries. The refresh is not a claimed job: see [Background work](#background-work-without-crons).
 
 ## The HTTP contract layer
 
@@ -108,6 +130,10 @@ sweeps) runs as named jobs of the process (`internal/platform/jobs`), started by
 Correctness never depends on a job: what a job does late, or not at all, only delays the removal of data that is
 already hidden from every read.
 
+- **The list prices are refreshed per replica**, so the claim below (one replica runs a job) does not fit: each process
+  has its own copy. The activity that kicks the jobs also calls `Catalog.Activity`: one comparison with the date the
+  next refresh is due, then at most one refresh at a time in the background group, under the context of the process,
+  so a stop aborts it. `CTXFLOW_JOBS` does not apply to it; `CTXFLOW_PRICE_LIST_REFRESH_DAYS=0` turns it off.
 - A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
   build route answers with). A module registers its jobs on the runner when it is built:
 
@@ -117,13 +143,14 @@ already hidden from every read.
   | `text:sweep`          | `retention`     | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
   | `ledger:sweep`        | `retention`     | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
   | `auth:sweep`          | `oauth`         | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
+  | `version:check`       | `versioncheck`  | 1 hour    | Asks the ctxflow hub about the running version, at most once a day. Not registered when the check is off.                                         |
   | `span:rebuild`        | `projection`    | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
   | `notifications.purge` | `notifications` | 24 hours  | Deletes expired and surplus notifications. A periodic kind of `runs` (below), not a job of this runner.                                           |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 
 - **Activity starts the jobs.** The table `job_run` (`name`, `started_at`) has one row per job, seeded far in the past,
-  so the first activity runs each of them (four rows, the claimed jobs; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
+  so the first activity runs each of them (five rows: the four sweeps and `version:check`, whose row stays unused when the check is off or the build has no version; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
   read and update it. The trigger rule: `Trigger.Kick` is called when (1) a request carries a session cookie that opens
   (any `/api` route, `/api/v1/auth/session` included, but not a request without a valid cookie), (2) a key, personal
   token or OAuth bearer resolves on a contract route, and (3) an OTLP ingest request's key resolves. Static files, the
