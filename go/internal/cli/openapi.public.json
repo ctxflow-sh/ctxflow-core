@@ -1487,16 +1487,12 @@
           "missingRetrieval": {
             "$ref": "#/components/schemas/AnalyticsContextFigureBody"
           },
-          "stale": {
-            "$ref": "#/components/schemas/AnalyticsStaleContextFigureBody"
-          },
           "window": {
             "$ref": "#/components/schemas/AnalyticsAppliedWindow"
           }
         },
         "required": [
           "window",
-          "stale",
           "missingRetrieval",
           "failedTools",
           "failedRetrievals"
@@ -7839,6 +7835,18 @@
           }
         },
         "required": ["versionsOnly", "contentHashes"],
+        "type": "object"
+      },
+      "AnalyticsStaleContextMetricsBody": {
+        "properties": {
+          "stale": {
+            "$ref": "#/components/schemas/AnalyticsStaleContextFigureBody"
+          },
+          "window": {
+            "$ref": "#/components/schemas/AnalyticsAppliedWindow"
+          }
+        },
+        "required": ["window", "stale"],
         "type": "object"
       },
       "AnalyticsStaleContextSourcesBody": {
@@ -19869,7 +19877,7 @@
     },
     "/environments/{environmentId}/metrics/context": {
       "get": {
-        "description": "Stale context, missing retrieval, failed tool calls and failed retrieval calls, each over the whole range and per UTC day of the start of the unit. The totals are the ones of the metrics and the health of the environment over the same range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive). Without `from` and `to` the window is the last 24 hours.",
+        "description": "Missing retrieval, failed tool calls and failed retrieval calls, each over the whole range and per UTC day of the start of the unit. The totals are the ones of the health of the environment over the same range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive). Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getContextMetrics",
         "parameters": [
           {
@@ -20598,6 +20606,191 @@
           }
         },
         "summary": "Pipeline runs of an environment",
+        "tags": ["Environments"],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "environment": ["read"]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/metrics/stale-context": {
+      "get": {
+        "description": "The retrieved items with a stale source over the items with a known source state, over the whole range and per UTC day of the start of the retrieval call. The total is the one of the metrics of the environment over the same range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive). Without `from` and `to` the window is the last 24 hours.",
+        "operationId": "getStaleContextMetrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsStaleContextMetricsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Stale context of an environment",
         "tags": ["Environments"],
         "x-audience": "public",
         "x-errors": [

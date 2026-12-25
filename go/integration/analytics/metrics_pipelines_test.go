@@ -6,6 +6,7 @@ package analytics
 // The data goes in through OTLP; every expected figure is worked out by hand from the instants written here.
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -142,7 +143,7 @@ func (m metricsSuite) runsAgree(t *testing.T, a dataAccount, window string) {
 	harness.Equal(t, "status of the runs", got.Total.Status, health.Runs.Status)
 	harness.Equal(t, "status of the failed runs", got.Failed.Status, health.FailedRuns.Status)
 	assertSame(t, "failed runs", got.Failed.Value, health.FailedRuns.Value)
-	days, metrics, total, failed := map[string]int{}, map[string]int{}, 0, 0
+	days, metrics, total, failed, everyDay := map[string]int{}, map[string]int{}, 0, 0, true
 	if value := health.Runs.Value; value != nil {
 		total = value.Total
 		for _, d := range value.ByDay {
@@ -155,13 +156,16 @@ func (m metricsSuite) runsAgree(t *testing.T, a dataAccount, window string) {
 		metrics[d.Day] = d.Runs
 		if d.Failed != nil {
 			failed += *d.Failed
+		} else {
+			everyDay = false
 		}
 	}
 	assertSame(t, "runs per day", metrics, days)
 	if got.Total.Value != nil {
 		harness.Equal(t, "runs", *got.Total.Value, total)
 	}
-	if got.Failed.Value != nil {
+	// The days add up to the failed runs only when each of them is measured.
+	if got.Failed.Value != nil && everyDay {
 		harness.Equal(t, "failed runs of the days", failed, got.Failed.Value.Numerator)
 	}
 }
@@ -357,6 +361,89 @@ func (m metricsSuite) namedOutside(t *testing.T) {
 	})
 }
 
+// manyRuns is n runs of one step each, started on the day, as the traces from the label first.
+func manyRuns(first, n int, day string, failed bool) []harness.OTLPSpan {
+	spans := make([]harness.OTLPSpan, n)
+	for i := range n {
+		step := stepOf(first+i, 1, day, "load", "run-"+strconv.Itoa(first+i), "bulk", i, i+10)
+		step.Failed = failed
+		spans[i] = harness.StepSpan(step)
+	}
+	return spans
+}
+
+// cutFailedRuns reads 605 failed runs, more than the 500 that are read, newest start first: the 300 of March 12 and 200
+// of the 300 of March 11. Only the days after that one are fully covered: they give their failed runs, zero included,
+// and the older ones give null. The runs stay complete.
+func (m metricsSuite) cutFailedRuns(t *testing.T) {
+	var spans []harness.OTLPSpan
+	for _, runs := range []struct {
+		n      int
+		day    string
+		failed bool
+	}{
+		{2, "2026-03-09", false},
+		{5, metricDay1, true},
+		{300, metricDay2, true},
+		{300, metricDay3, true},
+		{1, metricDay3, false},
+		{2, "2026-03-13", false},
+	} {
+		spans = append(spans, manyRuns(len(spans)+1, runs.n, runs.day, runs.failed)...)
+	}
+	a := m.account(t, "metrics-pipelines-cut", spans)
+	harness.AlignReceived(t, a.tenant.EnvironmentID)
+	got := m.pipelines(t, a, marchWindow)
+	assertFigure(t, "runs", got.Runs.Total, "available")
+	assertSame(t, "runs", got.Runs.Total.Value, 610)
+	assertSame(t, "days", got.Runs.Days, []runsDay{
+		{Day: "2026-03-09", Runs: 2},
+		{Day: metricDay1, Runs: 5},
+		{Day: metricDay2, Runs: 300},
+		{Day: metricDay3, Runs: 301, Failed: new(300)},
+		{Day: "2026-03-13", Runs: 2, Failed: new(0)},
+	})
+	m.runsAgree(t, a, marchWindow)
+}
+
+// stepNamed is a step of 10 ms of the run of the trace, dated on day 1.
+func stepNamed(trace, span int, step, pipeline string) harness.OTLPSpan {
+	return harness.StepSpan(stepOf(trace, span, metricDay1, step, "run-"+strconv.Itoa(trace), pipeline, 0, 10))
+}
+
+// manySteps reads 106 rows: 60 steps of alpha, 45 of beta (the last by name ran twice, so it is its first) and one of a
+// run with no name that ran three times. The 100 listed are by pipeline (null last), most executions, step.
+func (m metricsSuite) manySteps(t *testing.T) {
+	row := func(pipeline, step string, executions int) stepLoad {
+		return stepLoad{
+			Pipeline: new(pipeline), Step: step, Runs: 1, Executions: executions,
+			Latency: latencyOf(executions, executions, 10, 10, 10, 10, 10),
+		}
+	}
+	spans := []harness.OTLPSpan{
+		stepNamed(2, 100, "z-twice", "beta"), stepNamed(2, 101, "z-twice", "beta"),
+		stepNamed(3, 1, "thrice", ""), stepNamed(3, 2, "thrice", ""), stepNamed(3, 3, "thrice", ""),
+	}
+	var want []stepLoad
+	for i := range 60 {
+		step := "step-" + strconv.Itoa(100+i)
+		spans = append(spans, stepNamed(1, i+1, step, "alpha"))
+		want = append(want, row("alpha", step, 1))
+	}
+	want = append(want, row("beta", "z-twice", 2))
+	for i := range 44 {
+		step := "step-" + strconv.Itoa(100+i)
+		spans = append(spans, stepNamed(2, i+1, step, "beta"))
+		if len(want) < 100 {
+			want = append(want, row("beta", step, 1))
+		}
+	}
+	got := m.pipelines(t, m.account(t, "metrics-pipelines-steps", spans), harness.Window)
+	assertFigure(t, "steps", got.Steps, "available")
+	assertSame(t, "steps", got.Steps.Value, want)
+	harness.Equal(t, "moreSteps", got.MoreSteps, 6)
+}
+
 func (m metricsSuite) pipelineFigures(t *testing.T) {
 	a := m.account(t, "metrics-pipelines", knownRuns(metricDay1, metricDay2)...)
 	harness.AlignReceived(t, a.tenant.EnvironmentID)
@@ -368,6 +455,8 @@ func (m metricsSuite) pipelineFigures(t *testing.T) {
 		m.stepFigures(t, a)
 	})
 	t.Run("a run is named by a span received outside the range", m.namedOutside)
+	t.Run("more than 500 failed runs: the days not fully covered have none", m.cutFailedRuns)
+	t.Run("more than 100 steps: the first 100 and how many more", m.manySteps)
 	t.Run("the range selects the steps and the runs", func(t *testing.T) {
 		got := m.pipelines(t, a, day1)
 		assertSame(t, "runs", got.Runs.Total.Value, 3)
