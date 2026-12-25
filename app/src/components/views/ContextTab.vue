@@ -17,7 +17,6 @@ import type {
   AnalyticsHealthBody as Health,
   AnalyticsStaleContextMetricsBody as StaleMetrics,
 } from "@/generated/api/types.gen";
-import { missingSignal } from "@/lib/missing-signal";
 import { outsideNote, type BlockRead } from "@/lib/overview";
 
 const props = defineProps<
@@ -34,10 +33,6 @@ const HEIGHT = 140;
 const { conversations, view } = useDrillDownLinks(props);
 const quality = computed(() => view("usage"));
 
-/** The short "why" of a Health figure, once Health is here: the same as its tile says. */
-const whyOf = (figure: string) =>
-  props.health.data ? missingSignal(props.health.data, figure) : null;
-
 const charts = computed(() => {
   const data = props.context.data;
   const figureOf = (
@@ -49,7 +44,6 @@ const charts = computed(() => {
       title: "Missing retrieval",
       unit: "turns",
       data: figureOf("missingRetrieval"),
-      why: whyOf("missing-retrieval"),
       to: conversations("missing-retrieval"),
     },
     {
@@ -57,7 +51,6 @@ const charts = computed(() => {
       title: "Failed tools",
       unit: "calls",
       data: figureOf("failedTools"),
-      why: whyOf("failed-tools"),
       to: conversations("failed-tool"),
     },
     {
@@ -65,7 +58,6 @@ const charts = computed(() => {
       title: "Failed retrieval calls",
       unit: "calls",
       data: figureOf("failedRetrievals"),
-      why: null,
       to: conversations("failed-retrieval"),
     },
   ];

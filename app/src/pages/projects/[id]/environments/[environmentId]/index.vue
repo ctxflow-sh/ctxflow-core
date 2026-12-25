@@ -2,8 +2,8 @@
 /**
  * The landing view of an environment, with four tabs: Overview (Health and the load of the range), Latency
  * (`?tab=latency`), Context (`?tab=context`) and Pipelines & data (`?tab=pipelines`). The page owns the reads, the
- * range and what the tabs share; each block fills with its own read and a range change applies to all together. At most one alert: a rejected key, else a silent agent
- * outside Development. Before the first data the gate shows the empty or waiting state instead.
+ * range and what the tabs share; each block fills with its own read and a range change applies to all together. At most
+ * one alert: a rejected key, else a silent agent outside Development. Before the first data the gate shows the empty or waiting state instead.
  */
 import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
