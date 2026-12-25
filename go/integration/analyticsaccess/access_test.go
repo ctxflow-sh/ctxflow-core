@@ -109,7 +109,7 @@ func newAccessSuite(t *testing.T) *accessSuite {
 	a.other = harness.ReadIDs{
 		ProjectID: b.ProjectID, Env: b.EnvironmentID, RecordEnv: b.EnvironmentID, ActionEnv: b.EnvironmentID,
 		ConversationRef: "unknown-conversation", TurnRef: "unknown-turn", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "unknown-run", VerificationID: "unknown-verification", QueueID: "unknown-queue",
-		ConnectionID: "unknown-connection", EvaluatorID: "unknown-evaluator", EvalRunID: "unknown-run",
+		ConnectionID: "unknown-connection", EvaluatorID: "unknown-evaluator", EvalRunID: "unknown-run", PromptID: "unknown-prompt",
 	}
 	a.owner = a.w.A.As(harness.RoleOwner)
 	return a
