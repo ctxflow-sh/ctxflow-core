@@ -33,13 +33,22 @@ func newPerson(t *testing.T, secrets ...string) *person {
 	}}
 }
 
-// run runs a command with stdin as its input, and checks the exit status and that no output holds a secret.
-func (p *person) run(t *testing.T, exit int, stdin string, args ...string) harness.CLIResult {
+// invoke runs a command with stdin as its input and checks that no output holds a secret.
+func (p *person) invoke(t *testing.T, stdin string, args ...string) harness.CLIResult {
 	t.Helper()
 	res := harness.RunClientWithInput(t, p.env, stdin, args...)
-	command := strings.Join(args, " ")
 	for _, secret := range p.secrets {
 		assertNoSecret(t, res.Stdout+res.Stderr, secret)
+	}
+	return res
+}
+
+// run is invoke with the exit status the command must end with.
+func (p *person) run(t *testing.T, exit int, stdin string, args ...string) harness.CLIResult {
+	t.Helper()
+	res := p.invoke(t, stdin, args...)
+	command := strings.Join(args, " ")
+	for _, secret := range p.secrets {
 		command = strings.ReplaceAll(command, secret, "<TOKEN>")
 	}
 	if res.ExitCode != exit {
@@ -51,6 +60,16 @@ func (p *person) run(t *testing.T, exit int, stdin string, args ...string) harne
 
 func (p *person) storePath() string {
 	return filepath.Join(p.home, ".config", "ctxflow", "credentials.json")
+}
+
+// stored is the content of the credential file.
+func (p *person) stored(t *testing.T) string {
+	t.Helper()
+	content, err := fs.ReadFile(os.DirFS(p.home), ".config/ctxflow/credentials.json")
+	if err != nil {
+		t.Fatalf("credential file: %v", err)
+	}
+	return string(content)
 }
 
 // assertNotOnDisk checks that no file of the person holds secret.
@@ -92,7 +111,12 @@ type loginSuite struct {
 	s *harness.Server
 	w *harness.World
 	p *person
+	// older is the URL of a second server, which only takes issuedByOlder.
+	older string
 }
+
+// issuedByOlder is the only token that olderServer takes.
+const issuedByOlder = "ctxs_issued_by_the_older_server"
 
 // TestLogin walks the life of a stored token without a system keyring: refused, stored, used, overridden and removed.
 // The steps share the files of one user and run in order.
@@ -102,7 +126,8 @@ func TestLogin(t *testing.T) {
 	// Names that no other output holds by chance.
 	harness.Exec(t, `update "user" set name = 'Login Owner' where id = $1`, w.A.UserIDs[harness.RoleOwner])
 	harness.Exec(t, `update organization set name = 'Login Organization' where id = $1`, w.A.Tenant.TenantID)
-	f := &loginSuite{s: s, w: w, p: newPerson(t, w.A.PersonalToken.Secret, w.B.PersonalToken.Secret, outsider)}
+	f := &loginSuite{s: s, w: w, older: startFake(t, olderServer(issuedByOlder)).url}
+	f.p = newPerson(t, w.A.PersonalToken.Secret, w.B.PersonalToken.Secret, outsider, issuedByOlder)
 	for _, step := range []struct {
 		name string
 		run  func(*testing.T)
@@ -110,9 +135,12 @@ func TestLogin(t *testing.T) {
 		{"a rejected token is exit 3 and nothing is stored", f.rejectsABadToken},
 		{"a good token is stored in a file of mode 600, with a warning", f.storesAGoodToken},
 		{"a command needs no token and no URL", f.worksWithoutAToken},
+		{"a token rejected later does not change the stored credential", f.keepsTheStoredCredential},
 		{"whoami says who, where and from where, as text", f.whoamiText},
 		{"whoami --json", f.whoamiMachine},
 		{"--token wins over the stored credential", f.tokenFlagWins},
+		{"CTXFLOW_TOKEN wins over the stored credential and login warns of it", f.variableWins},
+		{"a second server has its own credential", f.logsInToASecondServer},
 		{"logout removes the credential and says the token is still valid", f.logsOut},
 		{"the next command is exit 3 and says how to sign in", f.needsALoginAgain},
 	} {
@@ -198,6 +226,38 @@ func (f *loginSuite) tokenFlagWins(t *testing.T) {
 	f.p.run(t, 3, "", "projects", "list", "--token", outsider)
 }
 
+// keepsTheStoredCredential: a refused token leaves what was stored as it was.
+func (f *loginSuite) keepsTheStoredCredential(t *testing.T) {
+	before := f.p.stored(t)
+	f.login(t, 3, outsider)
+	if f.p.stored(t) != before {
+		t.Error("the credential file changed after a rejected token")
+	}
+	f.p.run(t, 0, "", "projects", "list")
+}
+
+// variableWins: CTXFLOW_TOKEN is used over the stored credential, and a login that stores one says so.
+func (f *loginSuite) variableWins(t *testing.T) {
+	other := f.w.B.PersonalToken.Secret
+	f.p.env["CTXFLOW_TOKEN"] = other
+	defer delete(f.p.env, "CTXFLOW_TOKEN")
+
+	got := f.p.whoamiJSON(t)
+	harness.Equal(t, "source", got["source"], any("environment"))
+	harness.Equal(t, "server", got["server"], any(f.s.BaseURL))
+	harness.Equal(t, "identity", got["identity"], any(f.apiIdentity(t, other)))
+
+	res := f.login(t, 0, f.token())
+	assertContains(t, res.Stdout+res.Stderr, "CTXFLOW_TOKEN")
+}
+
+// logsInToASecondServer leaves the first server as the one of the last login.
+func (f *loginSuite) logsInToASecondServer(t *testing.T) {
+	f.p.run(t, 0, issuedByOlder+"\n", "login", "--with-token", "--api-url", f.older)
+	f.p.run(t, 0, "", "projects", "list")
+	f.login(t, 0, f.token())
+}
+
 func (f *loginSuite) logsOut(t *testing.T) {
 	res := f.p.run(t, 0, "", "logout")
 	output := res.Stdout + res.Stderr
@@ -208,6 +268,8 @@ func (f *loginSuite) logsOut(t *testing.T) {
 	f.p.assertNotOnDisk(t, f.token())
 	// The token was not revoked: the message is true.
 	f.apiIdentity(t, f.token())
+	// Only the credential of this URL is gone: the other server still gets its own.
+	f.p.run(t, 0, "", "projects", "list", "--api-url", f.older)
 }
 
 func (f *loginSuite) needsALoginAgain(t *testing.T) {
@@ -221,11 +283,10 @@ func (f *loginSuite) needsALoginAgain(t *testing.T) {
 // the current binary, which has the operation: the stub answers the unknown route as such a server does (404 with an
 // error that no operation defines) and GET /projects with 200 to the right token.
 func TestLoginOnAServerWithoutWhoami(t *testing.T) {
-	const issued = "ctxs_issued_by_the_older_server"
-	old := startFake(t, olderServer(issued))
-	p := newPerson(t, issued)
+	old := startFake(t, olderServer(issuedByOlder))
+	p := newPerson(t, issuedByOlder)
 
-	p.run(t, 0, issued+"\n", "login", "--with-token", "--api-url", old.url)
+	p.run(t, 0, issuedByOlder+"\n", "login", "--with-token", "--api-url", old.url)
 
 	got := p.whoamiJSON(t)
 	harness.Equal(t, "server", got["server"], any(old.url))
@@ -233,6 +294,63 @@ func TestLoginOnAServerWithoutWhoami(t *testing.T) {
 	harness.Equal(t, "identity", got["identity"], nil)
 	// The stored token is the one that was checked: the stub refuses any other.
 	p.run(t, 0, "", "projects", "list")
+}
+
+// TestUnusableCredentialFile checks that a file the binary cannot understand is named in the error and left as it is,
+// whatever the command would do with it.
+func TestUnusableCredentialFile(t *testing.T) {
+	old := startFake(t, olderServer(issuedByOlder))
+	for _, c := range []struct {
+		name, content string
+		mode          os.FileMode
+	}{
+		{"not JSON", "not the store {", 0o600},
+		{"of a later version", `{"version":2,"current":"` + old.url + `","servers":{}}`, 0o600},
+		{"without read permission", `{"version":1,"current":"` + old.url + `","servers":{}}`, 0o000},
+	} {
+		t.Run(c.name, func(t *testing.T) { assertFileLeftAlone(t, old.url, c.content, c.mode) })
+	}
+}
+
+func assertFileLeftAlone(t *testing.T, url, content string, mode os.FileMode) {
+	t.Helper()
+	p := newPerson(t, issuedByOlder)
+	writeStore(t, p, content, mode)
+	for _, args := range [][]string{
+		{"projects", "list", "--api-url", url},
+		{"login", "--with-token", "--api-url", url},
+		{"logout", "--api-url", url},
+	} {
+		res := p.invoke(t, issuedByOlder+"\n", args...)
+		if res.ExitCode == 0 {
+			t.Errorf("ctxflow %v: exit 0, want an error", args)
+		}
+		assertContains(t, res.Stderr, p.storePath())
+	}
+
+	info, err := os.Stat(p.storePath())
+	if err != nil {
+		t.Fatalf("credential file: %v", err)
+	}
+	harness.Equal(t, "mode of the credential file", info.Mode().Perm(), mode)
+	if err := os.Chmod(p.storePath(), 0o600); err != nil {
+		t.Fatalf("make the credential file readable: %v", err)
+	}
+	harness.Equal(t, "content of the credential file", p.stored(t), content)
+}
+
+// writeStore puts a credential file in the configuration of p.
+func writeStore(t *testing.T, p *person, content string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p.storePath()), 0o700); err != nil {
+		t.Fatalf("configuration directory: %v", err)
+	}
+	if err := os.WriteFile(p.storePath(), []byte(content), 0o600); err != nil {
+		t.Fatalf("write the credential file: %v", err)
+	}
+	if err := os.Chmod(p.storePath(), mode); err != nil {
+		t.Fatalf("mode of the credential file: %v", err)
+	}
 }
 
 // olderServer answers as a server that has GET /projects and no whoami.
