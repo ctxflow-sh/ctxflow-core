@@ -39,12 +39,7 @@ const router = useRouter();
 const level = computed<NeverRetrievedLevel>({
   get: () => (route.query.level === "chunks" ? "chunks" : "documents"),
   set: (next) =>
-    void router.replace({
-      query: {
-        ...route.query,
-        level: next === "documents" ? undefined : next,
-      },
-    }),
+    void router.replace({ query: { ...route.query, level: next } }),
 });
 const pager = useKeysetPager();
 const { data, error, refresh } = useWindowRead(props.reads, {

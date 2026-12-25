@@ -138,6 +138,8 @@ export function useEnvironmentView(options: { anySpan?: boolean } = {}) {
     })),
   );
   const hasSpan = computed(() => {
+    // A disabled query still gives the cached answer of another view.
+    if (options.anySpan !== true) return false;
     const status = spansQuery.data.value?.total.spans.status;
     return status !== undefined && status !== "unavailable";
   });
@@ -147,10 +149,14 @@ export function useEnvironmentView(options: { anySpan?: boolean } = {}) {
     () =>
       (environments.data.value === null && environments.error.value === null) ||
       (capsQuery.data.value === undefined && capsQuery.error.value === null) ||
-      // Only until the first answer or failure: a later check never brings the skeleton back.
-      (spansWanted.value && !spansQuery.isFetched.value) ||
+      // Until this view's own first answer or failure (a cached failure is not one); a later check
+      // never brings the skeleton back.
+      (spansWanted.value &&
+        spansQuery.data.value === undefined &&
+        !spansQuery.isFetchedAfterMount.value) ||
       // The keys decide `waiting` or `empty`: wait for them (data or error) so the reads start once.
-      !keysQuery.isFetched.value,
+      (keysQuery.data.value === undefined &&
+        !keysQuery.isFetchedAfterMount.value),
   );
   // A missing project or environment is a 404; any other failure is an error the user can retry.
   const error = computed<unknown>(() => {
