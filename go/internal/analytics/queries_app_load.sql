@@ -3,12 +3,13 @@
 
 -- name: AppCallFigures :many
 -- Calls and latency over the whole window, per UTC day and per protocol (`by_day`, `by_protocol`). One call is the
--- latest version of its span. Not counted: the server half of a client/server pair (a server span whose client span
--- was received: one of its trace with the same pair id, or its parent when that is a client call of its protocol); an HTTP span under a model call, a client tool call to a named server
--- or an MCP client call, which is their transport; an MCP protocol message; a call that is itself a tool call. The
--- parents are looked for in [near_from, near_to), wider than the window, so a parent received just outside it still
--- counts. The day is the one the call starts, or with no start the one it was received; a day outside
--- [bucket_from, bucket_last] is empty. `carriers` are the spans an HTTP call below them is the transport of.
+-- latest version of its span. Not counted: an incoming HTTP request (an HTTP server span); the server half of an MCP
+-- client/server pair (a server span whose client span was received: an MCP one of its trace with the same pair id, or
+-- its parent); an HTTP span under a model call, a client tool call to a named server or an MCP client call, which is
+-- their transport; an MCP protocol message; a call that is itself a tool call. The parents are looked for in
+-- [near_from, near_to), wider than the window, so a parent received just outside it still counts. The day is the one the
+-- call starts, or with no start the one it was received; a day outside [bucket_from, bucket_last] is empty. `clients`
+-- are the MCP client calls; `carriers` are the spans an HTTP call below them is the transport of.
 with near as materialized (
   select s.seq, s.trace_id, s.span_id, s.parent_span_id, s.app_protocol, s.app_side, s.app_protocol_call, s.pair_id,
          s.tool_name, s.tool_kind, s.started_at, s.ended_at, s.received_at
@@ -22,7 +23,7 @@ latest as materialized (
   where n.received_at >= @from_at::timestamptz and n.received_at < @to_at::timestamptz
   order by n.trace_id, n.span_id, n.seq desc),
 clients as materialized (
-  select n.trace_id, n.span_id, n.app_protocol, n.pair_id from near n where n.app_side = 'client'),
+  select n.trace_id, n.span_id, n.pair_id from near n where n.app_protocol = 'mcp' and n.app_side = 'client'),
 carriers as materialized (
   select s.trace_id, s.span_id from span s
   where s.tenant_id = @tenant_id and s.project_id = @project_id and s.environment_id = @environment_id
@@ -30,7 +31,7 @@ carriers as materialized (
     and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
     and (s.llm_operation is not null or (s.tool_side = 'client' and s.tool_server is not null))
   union all
-  select c.trace_id, c.span_id from clients c where c.app_protocol = 'mcp'),
+  select c.trace_id, c.span_id from clients c),
 app_calls as (
   select l.app_protocol as protocol,
          case when coalesce(l.started_at, l.received_at) between @bucket_from::timestamptz and @bucket_last::timestamptz
@@ -42,10 +43,11 @@ app_calls as (
     and not ((l.tool_name is not null or l.tool_kind is not null)
       and (coalesce(l.tool_kind, 'tool') = 'tool'
         or (l.tool_kind = 'retrieval' and l.tool_name is not null and l.tool_name <> 'retrieval')))
+    and not (l.app_protocol = 'http' and l.app_side is not distinct from 'server')
     and not exists (select 1 from clients c where c.trace_id = l.trace_id and c.pair_id = l.pair_id
       and l.app_side = 'server')
     and not exists (select 1 from clients c where c.trace_id = l.trace_id and c.span_id = l.parent_span_id
-      and c.app_protocol = l.app_protocol and l.app_side = 'server')
+      and l.app_protocol = 'mcp' and l.app_side = 'server')
     and not exists (select 1 from carriers c where c.trace_id = l.trace_id and c.span_id = l.parent_span_id
       and l.app_protocol = 'http'))
 select (grouping(a.protocol) = 0)::boolean as by_protocol, (grouping(a.day) = 0)::boolean as by_day,

@@ -82,8 +82,8 @@ func registerMetrics(a *api.API, svc *Service) {
 	registerRead(a, environmentsTag, "getAppCallMetrics", "metrics/app-calls", "App calls of an environment",
 		"The HTTP, database and MCP calls, inside and outside agent turns and pipeline steps, and their latency per UTC day of their start, "+
 			"per protocol and over the whole range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive); a call that "+
-			"started on a UTC day outside it counts in the total (`startedOutside`) and in its protocol, on no day. Not counted: the server side of a "+
-			"client and server pair, the HTTP request that carries a model, tool or MCP call, MCP protocol messages and tool calls. Without `from` "+
+			"started on a UTC day outside it counts in the total (`startedOutside`) and in its protocol, on no day. Not counted: an incoming HTTP request, "+
+			"the server side of an MCP client and server pair, the HTTP request that carries a model, tool or MCP call, MCP protocol messages and tool calls. Without `from` "+
 			"and `to` the window is the last 24 hours.", false,
 		loadHandler(svc, svc.AppCallMetrics, appCallMetricsBody))
 	registerRead(a, environmentsTag, "getStaleContextMetrics", "metrics/stale-context", "Stale context of an environment",
