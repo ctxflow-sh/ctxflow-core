@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -41,13 +42,17 @@ type authServer struct {
 	resource string
 }
 
+// oauthLimit is the longest a request of OAuth may take: --timeout only makes it shorter.
+func (s server) oauthLimit() time.Duration {
+	if s.timeout > 0 {
+		return min(s.timeout, oauthWait)
+	}
+	return oauthWait
+}
+
 // oauthRequest sends one request of OAuth, a form when there is one. No redirect is followed.
 func (s server) oauthRequest(ctx context.Context, method, address string, form url.Values) (response, *progress, error) {
-	limit := oauthWait
-	if s.timeout > 0 {
-		limit = min(limit, s.timeout)
-	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, cancel := context.WithTimeout(ctx, s.oauthLimit())
 	defer cancel()
 	reached := &progress{}
 	var body io.Reader = http.NoBody
@@ -120,6 +125,9 @@ func discover(ctx context.Context, to server) (authServer, error) {
 func (s server) document(ctx context.Context, address string, out any) error {
 	res, reached, err := s.oauthRequest(ctx, http.MethodGet, address, nil)
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return &failure{status: exitUnavailable, message: fmt.Sprintf(
+			"no answer from %s in %s, the longest a request of the browser login may take", s.base, s.oauthLimit())}
 	case err != nil:
 		return unanswered(s, call{method: http.MethodGet}, reached, err)
 	case res.status >= 300 && res.status < 400:
