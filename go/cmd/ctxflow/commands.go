@@ -138,6 +138,7 @@ func usage() string {
 		}
 	}
 	line("help", "print this text and the API commands")
+	line("version", "print the version of this binary (also --version)")
 	fmt.Fprintf(&text, "\n  \"ctxflow <command> --help\" has the options of a command (%s).", strings.Join(withHelp, ", "))
 	return text.String()
 }
