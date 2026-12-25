@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -19,8 +18,9 @@ const (
 	sourceEnvironment source = "environment"
 	sourceKeyring     source = "keyring"
 	sourceFile        source = "file"
-	// sourceStdin is the source of a token that login has not stored yet.
-	sourceStdin source = "stdin"
+	// sourceStdin and sourceBrowser are the sources of a token that login has not stored yet.
+	sourceStdin   source = "stdin"
+	sourceBrowser source = "browser"
 )
 
 // credential is the token of a request and where it came from.
@@ -29,6 +29,8 @@ type credential struct {
 	source source
 	// path is the file of the token when the source is the file.
 	path string
+	// session is set for a stored browser login, whose token is renewed.
+	session *session
 }
 
 // from is where the token came from, in words.
@@ -44,12 +46,22 @@ func (c credential) from() string {
 		return c.path
 	case sourceStdin:
 		return "the standard input"
+	case sourceBrowser:
+		return "the browser login"
 	}
 	return string(c.source)
 }
 
-// stored is true for a token that was read from the store.
-func (c credential) stored() bool { return c.source == sourceKeyring || c.source == sourceFile }
+// again is the command that stores another credential in place of this one, empty for one that was not stored.
+func (c credential) again() string {
+	switch {
+	case c.session != nil:
+		return "ctxflow " + cmdLogin
+	case c.source == sourceKeyring || c.source == sourceFile:
+		return "ctxflow " + cmdLogin + " --" + flagWithToken
+	}
+	return ""
+}
 
 // address is the server a command goes to: --api-url, then CTXFLOW_API_URL, then the server of the last login, then
 // the default one, which isDefault reports. The store is not read when the first two name one.
@@ -91,19 +103,18 @@ func (p Program) credential(cmd *cobra.Command, base string) (credential, error)
 		found = credential{token: strings.TrimSpace(p.Getenv(accessVar)), source: sourceEnvironment}
 	}
 	if found.token == "" {
-		if found, err = storedCredential(base); err != nil {
+		if found, err = p.storedCredential(base); err != nil {
 			return credential{}, err
 		}
-		p.secrets.hide(found.token)
 	}
 	return found, checkToken(found.token)
 }
 
 // storedCredential is the credential stored for base, and only for it.
-func storedCredential(base string) (credential, error) {
+func (p Program) storedCredential(base string) (credential, error) {
 	none := &failure{status: exitCredential, message: fmt.Sprintf(
-		"this command needs a token, and there is none stored for %s: run \"ctxflow %s --%s\", pass --%s or set %s",
-		base, cmdLogin, flagWithToken, flagToken, accessVar)}
+		"this command needs a token, and there is none stored for %s: run \"ctxflow %s\" (or \"ctxflow %s --%s\"), "+
+			"pass --%s or set %s", base, cmdLogin, cmdLogin, flagWithToken, flagToken, accessVar)}
 	files, err := openStore()
 	if err != nil {
 		return credential{}, none
@@ -116,34 +127,35 @@ func storedCredential(base string) (credential, error) {
 	if !found {
 		return credential{}, none
 	}
+	if stored.Storage == "" {
+		return credential{}, sessionEnded(base, file.Current)
+	}
 	out := credential{source: sourceFile, path: files.path()}
-	kept := stored.Secret
 	if stored.Storage == inKeyring {
 		out.source = sourceKeyring
-		kept, err = keyringSecret(base)
 	}
-	if err == nil && (kept == nil || kept.Token == "") {
-		err = errors.New("it holds no token")
-	}
+	kept, err := files.read(base, stored)
 	if err != nil {
+		again := cmdLogin
+		if stored.Kind != kindOAuth {
+			again += " --" + flagWithToken
+		}
 		return credential{}, &failure{status: exitCredential, message: fmt.Sprintf(
-			"cannot use the token of %s stored in %s: %v\n  Run \"ctxflow %s --%s\" again.",
-			base, out.from(), err, cmdLogin, flagWithToken)}
+			"cannot use the token of %s stored in %s: %v\n  Run \"ctxflow %s\" again.", base, out.from(), err, again)}
 	}
-	out.token = kept.Token
+	p.hideSecret(kept)
+	out.token = kept.bearer()
+	if stored.Kind == kindOAuth {
+		out.session = &session{program: p, files: files, kept: kept, interrupted: stored.RenewingSince != nil}
+	}
 	return out, nil
 }
 
-func keyringSecret(base string) (*secret, error) {
-	value, err := keyringGet(base)
-	if err != nil {
-		return nil, err
-	}
-	var kept secret
-	if json.Unmarshal([]byte(value), &kept) != nil {
-		return nil, errors.New("the item is not one of ctxflow")
-	}
-	return &kept, nil
+// hideSecret keeps the values of a secret out of the error output.
+func (p Program) hideSecret(kept secret) {
+	p.secrets.hide(kept.Token)
+	p.secrets.hide(kept.Access)
+	p.secrets.hide(kept.Refresh)
 }
 
 // checkToken refuses a token that cannot be sent in a header. The error does not repeat it.

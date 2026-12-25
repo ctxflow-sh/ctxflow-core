@@ -147,8 +147,8 @@ func apiMessage(to server, c call, status int, e envelope) string {
 	if status == http.StatusUnauthorized && to.credential.token != "" {
 		fmt.Fprintf(&text, "\n  %s refused the token from %s: it is wrong, revoked or expired, or it belongs to another server.",
 			to.base, to.credential.from())
-		if to.credential.stored() {
-			fmt.Fprintf(&text, "\n  Run \"ctxflow %s --%s\" to store another one.", cmdLogin, flagWithToken)
+		if again := to.credential.again(); again != "" {
+			fmt.Fprintf(&text, "\n  Run \"%s\" to store another one.", again)
 		}
 		if to.isDefault {
 			fmt.Fprintf(&text, "\n  This is the default server. For your own one, pass --%s or set %s.", flagAPIURL, apiURLVar)

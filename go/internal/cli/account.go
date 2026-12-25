@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -23,6 +24,10 @@ const (
 	// maxCause is the most of an error of the system keyring that a warning repeats.
 	maxCause = 160
 
+	// stillOpen ends the warning about a session that could not be revoked.
+	stillOpen = "could not be ended on the server, where it stays open for up to 30 days: " +
+		"revoke it in Connected apps of the web app."
+
 	// ingestKeyPrefix starts the keys that only send data.
 	ingestKeyPrefix = "ctx_"
 
@@ -35,26 +40,23 @@ const (
 func (p Program) accountCommands(basePath string) []*cobra.Command {
 	var withToken, insecure bool
 	login := &cobra.Command{
-		Use: cmdLogin, Short: "Sign in with a token and store it", Args: onlyStdin,
-		Long: "Read a service key or a personal token from the standard input, check it against the server and store it " +
-			"for that server.\n\nThe token goes to the system keyring, or to a file only you can read when there is no keyring.\n\n" +
-			"  ctxflow login --with-token < token.txt",
+		Use: cmdLogin, Short: "Sign in and store the credential", Args: onlyStdin,
+		Long: "Sign in with your browser, and store the session for that server: it is renewed by itself until you run " +
+			"\"ctxflow logout\".\n\nWith --" + flagWithToken + ", read a service key or a personal token from the standard " +
+			"input instead, check it against the server and store it.\n\nThe credential goes to the system keyring, or to a " +
+			"file only you can read when there is no keyring.\n\n  ctxflow login\n  ctxflow login --with-token < token.txt",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Flags().Changed(flagToken) {
-				return errors.New("login takes no --" + flagToken + ": it reads the token from the standard input, with --" + flagWithToken)
+				return errors.New("login takes no --" + flagToken + ": it reads a token from the standard input, with --" + flagWithToken)
 			}
-			if !withToken {
-				return errors.New("login needs --" + flagWithToken + ": create a personal token on the Credentials page of the " +
-					"web app and run \"ctxflow login --" + flagWithToken + " < token.txt\"")
-			}
-			return p.login(cmd, basePath, insecure)
+			return p.login(cmd, basePath, withToken, insecure)
 		},
 	}
-	login.Flags().BoolVar(&withToken, flagWithToken, false, "read the token from the standard input")
-	login.Flags().BoolVar(&insecure, flagInsecureStorage, false, "store the token in a file, not in the system keyring")
+	login.Flags().BoolVar(&withToken, flagWithToken, false, "read a token from the standard input, with no browser")
+	login.Flags().BoolVar(&insecure, flagInsecureStorage, false, "store the credential in a file, not in the system keyring")
 	logout := &cobra.Command{
 		Use: cmdLogout, Short: "Remove the stored credential of a server", Args: noArguments,
-		RunE: func(cmd *cobra.Command, _ []string) error { return p.logout(cmd) },
+		RunE: func(cmd *cobra.Command, _ []string) error { return p.logout(cmd, basePath) },
 	}
 	whoami := &cobra.Command{
 		Use: cmdWhoami, Short: "Say who you are, on which server and with which credential", Args: noArguments,
@@ -71,54 +73,108 @@ func onlyStdin(_ *cobra.Command, args []string) error {
 	return nil
 }
 
-// login checks the token of the standard input and stores it. Nothing changes when the server does not accept it.
-func (p Program) login(cmd *cobra.Command, basePath string, insecure bool) error {
-	to, err := p.server(cmd, basePath, false)
+// login signs in with the browser, or with the token of the standard input, and stores the credential. Nothing changes
+// when the server does not accept it.
+func (p Program) login(cmd *cobra.Command, basePath string, withToken, insecure bool) error {
+	to, files, err := p.serverAndStore(cmd, basePath, "there is no place to store the credential")
 	if err != nil {
 		return err
 	}
-	files, err := openStore()
-	if err != nil {
-		return &failure{status: exitFailed, message: fmt.Sprintf("there is no place to store the credential: %v", err)}
-	}
-	// A file that cannot be used is reported before the token is asked of the server.
+	// A file that cannot be used is reported before anything is asked of the server.
 	if _, err := files.load(); err != nil {
 		return err
 	}
+	target := loginTarget{to: to, files: files, insecure: insecure, notices: output{notices: cmd.ErrOrStderr()}}
+	if withToken {
+		return p.tokenLogin(cmd, target)
+	}
+	return p.browserLogin(cmd.Context(), target)
+}
+
+// serverAndStore is the server that login and logout act on, and the store of the credentials; missing is what the
+// failure to have one says.
+func (p Program) serverAndStore(cmd *cobra.Command, basePath, missing string) (server, store, error) {
+	to, err := p.server(cmd, basePath, false)
+	if err != nil {
+		return server{}, store{}, err
+	}
+	files, err := openStore()
+	if err != nil {
+		return server{}, store{}, &failure{status: exitFailed, message: fmt.Sprintf("%s: %v", missing, err)}
+	}
+	return to, files, nil
+}
+
+// loginTarget is what a login stores a credential for, and where it says so.
+type loginTarget struct {
+	to       server
+	files    store
+	insecure bool
+	notices  output
+}
+
+// tokenLogin checks the token of the standard input and stores it.
+func (p Program) tokenLogin(cmd *cobra.Command, target loginTarget) error {
 	token, err := p.readToken(cmd.InOrStdin())
 	if err != nil {
 		return err
 	}
+	to := target.to
 	to.credential = credential{token: token, source: sourceStdin}
 	who, err := identify(cmd.Context(), to)
 	if err != nil {
 		return err
 	}
-	placed, err := files.put(cmd.Context(), to.base, token, insecure)
+	placed, err := target.files.put(cmd.Context(), to.base, kindToken, secret{Token: token}, target.insecure,
+		p.retire(cmd.Context(), target))
 	if err != nil {
 		return err
 	}
-	notices := output{notices: cmd.ErrOrStderr()}
-	notices.notice(signedIn(to.base, who))
+	p.signedIn(target, who, placed)
+	return nil
+}
+
+// retire revokes the session of the browser login that a new login replaced.
+func (p Program) retire(ctx context.Context, target loginTarget) func(entry, secret, error) {
+	return func(stored entry, kept secret, unread error) {
+		if unread != nil || !p.revoke(ctx, target.to, stored, kept, nil) {
+			target.notices.notice("Warning: the earlier session of " + target.to.base + " " + stillOpen)
+		}
+	}
+}
+
+// signedIn is what login says once the credential is stored.
+func (p Program) signedIn(target loginTarget, who *identity, placed placement) {
+	base, notices := target.to.base, target.notices
+	notices.notice(greeting(base, who))
 	switch {
 	case placed.storage == inKeyring:
 		notices.notice("Stored in the system keyring.")
 	case placed.refused != nil:
-		notices.notice(fmt.Sprintf("Warning: no system keyring is available. The credential is stored unencrypted in %s "+
-			"(readable only by you).\n  Cause: %s", files.path(), cut(oneLine(placed.refused.Error()), maxCause)))
+		notices.notice(unencrypted(target.files, placed.refused))
 	default:
-		notices.notice(fmt.Sprintf("Stored unencrypted in %s (readable only by you).", files.path()))
+		notices.notice(fmt.Sprintf("Stored unencrypted in %s (readable only by you).", target.files.path()))
 	}
-	if errors.Is(placed.refused, errKeyringSlow) {
-		notices.notice("Warning: " + mayBeHeld(to.base))
-	}
-	if placed.leftover != nil {
-		notices.notice(leftoverWarning(to.base, placed.leftover))
-	}
+	warnLeftovers(notices, base, placed)
 	if strings.TrimSpace(p.Getenv(accessVar)) != "" {
 		notices.notice("Warning: " + accessVar + " is set and wins over the stored credential.")
 	}
-	return nil
+}
+
+// unencrypted is the warning for a secret that the system keyring refused and that went to the file.
+func unencrypted(files store, refused error) string {
+	return fmt.Sprintf("Warning: no system keyring is available. The credential is stored unencrypted in %s "+
+		"(readable only by you).\n  Cause: %s", files.path(), cut(oneLine(refused.Error()), maxCause))
+}
+
+// warnLeftovers says what may still be in the system keyring after a secret went elsewhere.
+func warnLeftovers(notices output, server string, placed placement) {
+	if errors.Is(placed.refused, errKeyringSlow) {
+		notices.notice("Warning: " + mayBeHeld(server))
+	}
+	if placed.leftover != nil {
+		notices.notice(leftoverWarning(server, placed.leftover))
+	}
 }
 
 // readToken reads the token of login, which is hidden from the error output from then on.
@@ -191,8 +247,8 @@ func missingOperation(err error) bool {
 	return ok && f.httpStatus == http.StatusNotFound && f.envelope != nil && readEnvelope(f.envelope).unknownRoute()
 }
 
-// signedIn is what login says after the server accepted the token.
-func signedIn(server string, who *identity) string {
+// greeting says who login signed in.
+func greeting(server string, who *identity) string {
 	if who == nil {
 		return "Signed in to " + server + ". This server is an older version: it does not say who the token belongs to."
 	}
@@ -204,6 +260,9 @@ func signedIn(server string, who *identity) string {
 
 // key is the credential of the identity in words: its type, and its name when it has one.
 func (who identity) key() string {
+	if who.Credential.Type == string(kindOAuth) && who.Credential.Name != nil {
+		return *who.Credential.Name + " (browser login)"
+	}
 	kind := strings.ReplaceAll(who.Credential.Type, "_", " ")
 	if who.Credential.Name == nil {
 		return kind
@@ -211,32 +270,46 @@ func (who identity) key() string {
 	return fmt.Sprintf("%s %q", kind, *who.Credential.Name)
 }
 
-// logout removes the stored credential of the server.
-func (p Program) logout(cmd *cobra.Command) error {
-	if err := refuseEmpty(cmd, flagAPIURL); err != nil {
-		return err
-	}
-	base, _, err := p.address(cmd)
+// logout removes the stored credential of the server, and ends its session when it is one of the browser login.
+func (p Program) logout(cmd *cobra.Command, basePath string) error {
+	to, files, err := p.serverAndStore(cmd, basePath, "find the stored credential")
 	if err != nil {
 		return err
 	}
-	files, err := openStore()
-	if err != nil {
-		return &failure{status: exitFailed, message: fmt.Sprintf("find the stored credential: %v", err)}
-	}
-	removed, err := files.remove(cmd.Context(), base)
+	open := false
+	removed, err := files.remove(cmd.Context(), to.base, func(file saved, stored entry, kept secret, unread error) error {
+		if unread != nil {
+			open = true
+			return nil
+		}
+		var failed error
+		open = !p.revoke(cmd.Context(), to, stored, kept, func() error {
+			// From here the token may not work: should this command be cut off, no other one sends it.
+			spent := time.Unix(0, 0).UTC()
+			stored.RenewingSince = &spent
+			file.Servers[to.base] = stored
+			failed = files.write(file)
+			return failed
+		})
+		return failed
+	})
 	if err != nil {
 		return err
 	}
 	notices := output{notices: cmd.ErrOrStderr()}
 	if !removed.found {
-		notices.notice("Not signed in to " + base + ": there is nothing to remove.")
+		notices.notice("Not signed in to " + to.base + ": there is nothing to remove.")
 		return nil
 	}
-	notices.notice("Signed out of " + base + ".")
-	notices.notice("The token still works on the server: revoke it on the Credentials page of the web app.")
+	notices.notice("Signed out of " + to.base + ".")
+	if removed.kind == kindToken {
+		notices.notice("The token still works on the server: revoke it on the Credentials page of the web app.")
+	}
+	if open {
+		notices.notice("Warning: the session " + stillOpen)
+	}
 	if removed.leftover != nil {
-		notices.notice(leftoverWarning(base, removed.leftover))
+		notices.notice(leftoverWarning(to.base, removed.leftover))
 	}
 	if removed.wasCurrent {
 		notices.notice("Commands without a URL now go to " + defaultAPIURL + ".")
