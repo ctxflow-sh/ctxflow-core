@@ -320,7 +320,7 @@ async function revokeConfirmed(): Promise<void> {
           <DialogHeader>
             <DialogTitle>Copy {{ rotated.name }}</DialogTitle>
             <DialogDescription>
-              Put it in the collector as
+              Put it in the collector, and in the apps that download prompts, as
               <code class="font-mono text-xs">CTXFLOW_API_KEY</code>.
             </DialogDescription>
           </DialogHeader>
