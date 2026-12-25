@@ -61,6 +61,10 @@ type field struct {
 func newField(name string, in place, schema any, help string) field {
 	f := field{name: name, flag: kebab(name), in: in, help: help}
 	s := f.unwrap(schema)
+	// The description beside a union with null is the one of the input: it comes before the one of the other branch.
+	if own, ok := schema.(map[string]any); ok && f.help == "" {
+		f.help, _ = own["description"].(string)
+	}
 	f.kind, f.enum = f.typeOf(s), f.enumOf(s)
 	f.writeOnly = s["writeOnly"] == true
 	if f.kind == kindArray && in != inBody {
@@ -159,9 +163,6 @@ func (f field) usage() string {
 		parts = append(parts, "Takes JSON.")
 	case f.kind == kindArray:
 		parts = append(parts, "Repeat the flag for more values.")
-	}
-	if f.in == inBody && f.nullable && f.kind != kindString {
-		parts = append(parts, "null clears it.")
 	}
 	return strings.Join(parts, " ")
 }

@@ -9,7 +9,7 @@ import (
 
 // InlineRefs returns v (a JSON Schema as decoded JSON) with every reference to a component replaced by the component,
 // which lookup finds by name. A reference to an unknown component, or to one that is already being inlined (a recursive
-// type), becomes an open schema.
+// type), becomes an open schema. What stands beside a `$ref`, such as a description, is kept and wins over the component.
 func InlineRefs(v any, lookup func(name string) (any, bool)) any {
 	return inline(v, lookup, nil)
 }
@@ -18,12 +18,7 @@ func inline(v any, lookup func(name string) (any, bool), active []string) any {
 	switch t := v.(type) {
 	case map[string]any:
 		if ref, ok := t["$ref"].(string); ok {
-			name := strings.TrimPrefix(ref, "#/components/schemas/")
-			target, found := lookup(name)
-			if !found || slices.Contains(active, name) {
-				return map[string]any{}
-			}
-			return inline(target, lookup, append(slices.Clone(active), name))
+			return inlineRef(t, strings.TrimPrefix(ref, "#/components/schemas/"), lookup, active)
 		}
 		out := make(map[string]any, len(t))
 		for k, c := range t {
@@ -38,6 +33,23 @@ func inline(v any, lookup func(name string) (any, bool), active []string) any {
 		return out
 	}
 	return v
+}
+
+// inlineRef is the component called name in place of the schema t that points to it, with what stands beside the
+// reference.
+func inlineRef(t map[string]any, name string, lookup func(name string) (any, bool), active []string) map[string]any {
+	out := map[string]any{}
+	if target, found := lookup(name); found && !slices.Contains(active, name) {
+		if m, ok := inline(target, lookup, append(slices.Clone(active), name)).(map[string]any); ok {
+			out = m
+		}
+	}
+	for k, c := range t {
+		if k != "$ref" {
+			out[k] = inline(c, lookup, active)
+		}
+	}
+	return out
 }
 
 // FlattenObject returns the properties and the required names of an object schema as one flat object. An allOf is merged
