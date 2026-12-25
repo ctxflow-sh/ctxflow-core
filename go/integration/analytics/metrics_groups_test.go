@@ -99,7 +99,9 @@ func (m metricsSuite) agentIDs(t *testing.T, a dataAccount) map[string]string {
 	t.Helper()
 	ids := map[string]string{}
 	for _, agent := range readEnv[[]agentRef](t, m, a, "/agents?"+harness.Window) {
-		ids[harness.Deref(t, agent.Name, "agent name")] = agent.ID
+		if agent.Name != nil {
+			ids[*agent.Name] = agent.ID
+		}
 	}
 	return ids
 }
@@ -308,7 +310,8 @@ func (m metricsSuite) invalidBy(t *testing.T, a dataAccount) {
 
 // agentsOfCalls reads the agent of each call. Trace 1 has two agents, alpha then beta: a call inside each, one between
 // them (alpha, the newest turn started not after it) and one before both (beta, the newest of the trace). Trace 2 is a
-// turn of alpha with the sub-agent gamma: its calls count in alpha. Trace 3 has no agent.
+// turn of alpha with the sub-agent gamma and, below a plain span, the sub-agent delta: their calls count in alpha.
+// Trace 3 has no agent. The agent of trace 4 has an id and no name: its key is the id and its name is null.
 func (m metricsSuite) agentsOfCalls(t *testing.T) {
 	a := m.account(t, "metrics-call-agents", []harness.OTLPSpan{
 		spanAt(1, 1, 0, metricDay1, "POST /chat", 0, 6000),
@@ -323,19 +326,99 @@ func (m metricsSuite) agentsOfCalls(t *testing.T) {
 		agentAt("gamma", 2, 2, 1, metricDay1, 1000, 4000),
 		chatAt(2, 3, 2, metricDay1, 2000, 5),
 		chatAt(2, 4, 1, metricDay1, 4500, 6),
+		spanAt(2, 5, 1, metricDay1, "plan", 4100, 4900),
+		agentAt("delta", 2, 6, 5, metricDay1, 4200, 4800),
+		chatAt(2, 7, 6, metricDay1, 4300, 8),
 
 		spanAt(3, 1, 0, metricDay1, "POST /chat", 0, 1000),
 		chatAt(3, 2, 1, metricDay1, 100, 7),
+
+		spanAt(4, 1, 0, metricDay1, "invoke_agent", 0, 1000, harness.Attribute("gen_ai.operation.name", "invoke_agent"),
+			harness.Attribute("gen_ai.agent.id", "agent-42")),
+		chatAt(4, 2, 1, metricDay1, 100, 9),
+		chatAt(4, 3, 1, metricDay1, 300, 10),
 	})
 	ids := m.agentIDs(t, a)
 	alpha, beta := ids["alpha"], ids["beta"]
 	assertSame(t, "by agent", m.callGroups(t, a, harness.Window, "agent").Groups, []callGroup{
-		callsOf(&alpha, new("alpha"), 4, 15, 0, 0),
+		callsOf(&alpha, new("alpha"), 5, 23, 0, 0),
 		callsOf(&beta, new("beta"), 2, 6, 0, 0),
+		callsOf(new("agent-42"), nil, 2, 19, 0, 0),
 		callsOf(nil, nil, 1, 7, 0, 0),
 	})
+	turns := m.turnGroups(t, a, harness.Window)
+	onlyID := harness.Find(t, turns.Agents, "the turns of agent-42", func(g agentTurns) bool {
+		return g.Agent != nil && g.Agent.ID == "agent-42"
+	})
+	assertSame(t, "agent with only an id", onlyID.Agent, agentRef{ID: "agent-42"})
 	m.turnsAddUp(t, a, harness.Window)
 	m.callsAddUp(t, a, harness.Window)
+}
+
+// agentsReceivedLater reads calls in the range whose agent span is received after it. Trace 1: the only agent, alpha.
+// Trace 2: beta is received in the range and gamma after it; each call counts in its own. The turns of alpha and gamma
+// are not turns of the range.
+func (m metricsSuite) agentsReceivedLater(t *testing.T) {
+	a := m.account(t, "metrics-agent-later", []harness.OTLPSpan{
+		chatAt(1, 2, 1, metricDay1, 100, 1),
+		agentAt("beta", 2, 1, 0, metricDay1, 100, 1000),
+		chatAt(2, 2, 1, metricDay1, 200, 2),
+		chatAt(2, 4, 3, metricDay1, 2100, 3),
+	})
+	cut := receiptCut()
+	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent",
+		agentAt("alpha", 1, 1, 0, metricDay1, 0, 1000), agentAt("gamma", 2, 3, 0, metricDay1, 2000, 5000)))
+	window := "from=1970-01-01T00:00:00Z&to=" + cut
+	ids := m.agentIDs(t, a)
+	alpha, beta, gamma := ids["alpha"], ids["beta"], ids["gamma"]
+	assertSame(t, "by agent", m.callGroups(t, a, window, "agent").Groups, []callGroup{
+		callsOf(&alpha, new("alpha"), 1, 1, 0, 0),
+		callsOf(&beta, new("beta"), 1, 2, 0, 0),
+		callsOf(&gamma, new("gamma"), 1, 3, 0, 0),
+	})
+	turns := m.turnGroups(t, a, window)
+	harness.Equal(t, "turns of the range are the ones of health", turns.Total.Turns, m.health(t, a, window).Turns)
+	for _, g := range turns.Agents {
+		if g.Agent != nil && g.Agent.ID != beta {
+			t.Errorf("turns of the range list the agent %s, received after it", harness.JSON(t, g.Agent))
+		}
+	}
+	m.turnsAddUp(t, a, window)
+}
+
+// serviceSpan is a span sent in its own request, under the service.
+type serviceSpan struct {
+	service string
+	span    harness.OTLPSpan
+}
+
+// serviceWithoutAgent reads the service of turns with no agent span: that of the first root span of the trace, even when
+// a child of another service starts before it, and that of its earliest span when no root was received.
+func (m metricsSuite) serviceWithoutAgent(t *testing.T) {
+	cases := []struct {
+		name, want string
+		spans      []serviceSpan
+	}{
+		{name: "a child starts before the root", want: "root-svc", spans: []serviceSpan{
+			{"child-svc", chatAt(1, 2, 1, metricDay1, 0, 1)},
+			{"root-svc", spanAt(1, 1, 0, metricDay1, "POST /chat", 1000, 3000)},
+		}},
+		{name: "no root was received", want: "early-svc", spans: []serviceSpan{
+			{"late-svc", chatAt(2, 3, 99, metricDay1, 500, 1)},
+			{"early-svc", chatAt(2, 2, 99, metricDay1, 100, 1)},
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := m.account(t, "metrics-service-no-agent")
+			for _, s := range c.spans {
+				harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody(s.service, s.span))
+			}
+			assertSame(t, "services", m.turnGroups(t, a, harness.Window).Services, []serviceTurns{
+				{Service: new(c.want), Turns: 1, Days: onDays(1, 0)},
+			})
+		})
+	}
 }
 
 // manyGroups is 52 agents, each of its own service, with one turn and one call, on two days; the first has one more.
@@ -414,6 +497,8 @@ func TestMetricsGroups(t *testing.T) {
 	})
 	t.Run("an invalid by is a validation error", func(t *testing.T) { m.invalidBy(t, a) })
 	t.Run("the agent of a call", m.agentsOfCalls)
+	t.Run("the agent of a call whose agent span is received after the range", m.agentsReceivedLater)
+	t.Run("the service of a turn with no agent span", m.serviceWithoutAgent)
 	t.Run("groups past the 50 are summed in the other group", m.manyGroups)
 	t.Run("units started outside the days of the range", m.groupsStartedOutside)
 }

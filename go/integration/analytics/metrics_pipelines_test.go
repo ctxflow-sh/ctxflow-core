@@ -338,6 +338,25 @@ func assertNoSteps(t *testing.T, got pipelineMetrics) {
 	harness.Equal(t, "days and more steps", [2]int{len(got.Runs.Days), got.MoreSteps}, [2]int{})
 }
 
+// namedOutside reads the steps of day 2, with no name of their own, of two runs whose naming spans are received outside
+// that day: the one of p1 the day before, the one of p2 the day after.
+func (m metricsSuite) namedOutside(t *testing.T) {
+	a := m.account(t, "metrics-pipelines-named-outside", []harness.OTLPSpan{
+		spanAt(1, 1, 0, metricDay1, "job early", 0, 5000,
+			harness.Attribute("ctxflow.pipeline.id", "p1"), harness.Attribute("ctxflow.pipeline.name", "early")),
+		harness.StepSpan(stepOf(1, 2, metricDay2, "load", "p1", "", 0, 100)),
+		harness.StepSpan(stepOf(2, 1, metricDay2, "load", "p2", "", 0, 100)),
+		harness.StepSpan(stepOf(2, 2, metricDay3, "store", "p2", "late", 0, 100)),
+	})
+	harness.AlignReceived(t, a.tenant.EnvironmentID)
+	got := m.pipelines(t, a, "from="+metricDay2+"T00:00:00Z&to="+metricDay3+"T00:00:00Z")
+	latency := latencyOf(1, 1, 100, 100, 100, 100, 100)
+	assertSame(t, "steps", got.Steps.Value, []stepLoad{
+		{Pipeline: new("early"), Step: "load", Runs: 1, Executions: 1, Latency: latency},
+		{Pipeline: new("late"), Step: "load", Runs: 1, Executions: 1, Latency: latency},
+	})
+}
+
 func (m metricsSuite) pipelineFigures(t *testing.T) {
 	a := m.account(t, "metrics-pipelines", knownRuns(metricDay1, metricDay2)...)
 	harness.AlignReceived(t, a.tenant.EnvironmentID)
@@ -348,6 +367,7 @@ func (m metricsSuite) pipelineFigures(t *testing.T) {
 	t.Run("a row per pipeline and step, with retries, phases and names taken from the run", func(t *testing.T) {
 		m.stepFigures(t, a)
 	})
+	t.Run("a run is named by a span received outside the range", m.namedOutside)
 	t.Run("the range selects the steps and the runs", func(t *testing.T) {
 		got := m.pipelines(t, a, day1)
 		assertSame(t, "runs", got.Runs.Total.Value, 3)
