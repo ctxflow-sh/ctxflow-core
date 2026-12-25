@@ -3718,8 +3718,13 @@ export const zNotInstanceAdminError = z.object({
     status: z.literal(403)
 });
 
+export const zNotificationsActionBody = z.object({
+    href: z.string(),
+    label: z.string()
+});
+
 export const zNotificationsNotificationBody = z.object({
-    actionLabel: z.string(),
+    actions: z.array(zNotificationsActionBody),
     archived: z.boolean(),
     blocking: z.boolean(),
     body: z.string(),
@@ -3728,7 +3733,6 @@ export const zNotificationsNotificationBody = z.object({
     expiresAt: z.iso.datetime().nullable(),
     kind: z.string(),
     lastAt: z.iso.datetime(),
-    link: z.string(),
     occurrences: z.int(),
     organizationId: z.string().nullable(),
     projectId: z.string().nullable(),

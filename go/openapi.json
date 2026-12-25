@@ -16310,10 +16310,28 @@
         ],
         "type": "object"
       },
+      "NotificationsActionBody": {
+        "properties": {
+          "href": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "href"
+        ],
+        "type": "object"
+      },
       "NotificationsNotificationBody": {
         "properties": {
-          "actionLabel": {
-            "type": "string"
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationsActionBody"
+            },
+            "type": "array"
           },
           "archived": {
             "type": "boolean"
@@ -16346,9 +16364,6 @@
           },
           "lastAt": {
             "format": "date-time",
-            "type": "string"
-          },
-          "link": {
             "type": "string"
           },
           "occurrences": {
@@ -16412,8 +16427,7 @@
           "environmentId",
           "title",
           "body",
-          "link",
-          "actionLabel",
+          "actions",
           "occurrences",
           "createdAt",
           "lastAt",

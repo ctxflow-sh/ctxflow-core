@@ -3499,8 +3499,13 @@ export type NotInstanceAdminError = {
     status: 403;
 };
 
+export type NotificationsActionBody = {
+    href: string;
+    label: string;
+};
+
 export type NotificationsNotificationBody = {
-    actionLabel: string;
+    actions: Array<NotificationsActionBody>;
     archived: boolean;
     blocking: boolean;
     body: string;
@@ -3509,7 +3514,6 @@ export type NotificationsNotificationBody = {
     expiresAt: string | null;
     kind: string;
     lastAt: string;
-    link: string;
     occurrences: number;
     organizationId: string | null;
     projectId: string | null;
