@@ -19,6 +19,7 @@ one-shot, before core: bootstrap-roles (core migrates at its start)
 - **Outbound HTTPS** to `hub.ctxflow.sh`, optional: `core` asks for newer list prices of the models once a week while it has traffic, and sends no customer data. `CTXFLOW_PRICE_LIST_REFRESH_DAYS=0` turns it off and the list of the image is used; details in [the configuration reference](https://github.com/ctxflow-sh/ctxflow-core/blob/main/docs/configuration.md#list-prices).
 - **Backup storage**: an S3-compatible bucket and an access key that can read, write and delete in it. Prefer a different provider or region than the server.
 - **External Postgres only**: PostgreSQL 16+ (17 recommended) and an admin user that is a superuser, or (non-superuser, as the admin role of many managed providers) has `CREATEROLE` and `BYPASSRLS`, plus `CREATEDB` to hand the database over to `ctxflow` (see below).
+- **Outbound HTTPS** to `hub.ctxflow.sh`: once a day the server checks whether its version is outdated or has a security advisory. You can turn it off with `CTXFLOW_VERSION_CHECK=off`: see [Version check](https://github.com/ctxflow-sh/ctxflow-core/blob/main/docs/configuration.md#version-check).
 
 ## First deploy
 
@@ -147,6 +148,8 @@ Limits to know in `cloudflare` mode:
 - The Caddy access log shows the Cloudflare address as `remote_ip` and the real client as `client_ip`.
 
 ## Upgrade
+
+For an install without Docker (the release binary), follow "Upgrade" in [binary.md](binary.md#upgrade); the steps below are for the compose kit.
 
 What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build stops the server: core README, "Upgrades". The kit sets `auto`: `ctxflow serve` in `core` applies the pending migrations as the owner role in the same process and then starts the server. In `schema-manual` and `manual` it does not migrate.
 

@@ -33,7 +33,7 @@ var placeholderIDs = harness.ReadIDs{
 var notRead = []string{
 	// instance and public reads
 	"getHealth", "getIngestHealth", "getLegalLinks", "getAuthProviders", "getRebuildStatus", "getDemoAgentStatus",
-	"getEntitlements", "getLicenseStatus", "getPasswordStatus",
+	"getEntitlements", "getLicenseStatus", "getVersionCheck", "getPasswordStatus",
 	// invitations, deletion and purge
 	"getInvitationPreview", "getAccountDeleteImpact", "listDeletedOrganizations", "listDeletedProjects",
 	"getOrganizationDeleteImpact", "getPendingOrganizationImpact", "getProjectPendingImpact", "getProjectDeleteImpact",

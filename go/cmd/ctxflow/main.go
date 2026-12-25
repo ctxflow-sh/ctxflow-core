@@ -63,6 +63,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/versioncheck"
 )
 
 // shutdownGrace is the whole budget of a stop: from the signal, the HTTP server, the jobs, the background work, the
@@ -109,8 +110,11 @@ func closePool(logger *slog.Logger, pool *db.Pool, clock *stopClock) {
 	}
 }
 
+// devVersion is the version of a build that was given none.
+const devVersion = "0.0.0-dev"
+
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
-var version = "0.0.0-dev"
+var version = devVersion
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -185,6 +189,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	versioncheck.LogStart(logger, st.versions, len(st.license.InstanceAdmins) == 0)
 	if err := upgradeSchema(ctx, logger, os.Getenv, os.Stdout); errors.Is(err, errStoppedInUpgrade) {
 		return nil
 	} else if err != nil {
@@ -232,6 +237,7 @@ type settings struct {
 	accounts auth.AccountsConfig
 	mailer   *mail.Mailer
 	oauth    oauth.Config
+	versions versioncheck.Config
 }
 
 // loadSettings parses the configuration of the modules. serve calls it before it opens the database, so a bad
@@ -266,6 +272,11 @@ func loadSettings(cfg config.Serve, logger *slog.Logger) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("invalid configuration:\n%w", err)
 	}
+
+	st.versions, err = versionSettings()
+	if err != nil {
+		return settings{}, fmt.Errorf("invalid configuration:\n%w", err)
+	}
 	return st, nil
 }
 
@@ -274,10 +285,7 @@ func loadSettings(cfg config.Serve, logger *slog.Logger) (settings, error) {
 func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st settings, pool *db.Pool, offline bool) (*assembly, error) {
 	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins, OAuthOff: !st.oauth.Enabled}
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
-	webApp := spa.New(spa.Files(cfg.SPADir))
-	if !offline && !webApp.HasApp() {
-		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
-	}
+	webApp := newWebApp(cfg, logger, offline)
 	oauthID := oauth.NewIdentity(cfg.BaseURL)
 	contract := api.New(api.Config{
 		Auth: authenticator, Logger: logger, Version: version, Fallback: webApp,
@@ -340,6 +348,9 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		return nil, err
 	}
 	authenticator.SetBearerResolver(oauthSvc.ResolveOAuthBearer)
+	if err := registerVersionCheck(contract, pool, runner, st.versions, logger); err != nil {
+		return nil, err
+	}
 	orgs := organizations.NewService(pool, licenses, st.mailer, cfg.BaseURL, logger)
 	organizations.RegisterAuth(contract, orgs, authenticator, logger)
 	organizations.Register(contract, orgs, purger)
@@ -418,6 +429,15 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 	}
 	logger.Info("server stopped")
 	return nil
+}
+
+// newWebApp is the web app the server answers with; a server that has none says so.
+func newWebApp(cfg config.Serve, logger *slog.Logger, offline bool) *spa.Handler {
+	webApp := spa.New(spa.Files(cfg.SPADir))
+	if !offline && !webApp.HasApp() {
+		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
+	}
+	return webApp
 }
 
 // newPriceList loads the list prices the process has; it does not call the hub. The offline build has none.
@@ -606,6 +626,13 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := oauth.NewService(pool, oauthCfg, oauth.Identity{}, "", nil, logger).RegisterJob(runner); err != nil {
 		return err
 	}
+	versions, err := versionSettings()
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	if err := versioncheck.NewService(pool, versions, logger).RegisterJob(runner); err != nil {
+		return err
+	}
 	return sweepNamed(ctx, runner, executions, names)
 }
 
@@ -642,6 +669,22 @@ func registerOAuth(ctx context.Context, contract *api.API, pool *db.Pool, runner
 	}
 	oauth.Register(contract, svc, sessions, logger)
 	return svc, svc.RegisterJob(runner)
+}
+
+// versionSettings is the configuration of the version check of this build.
+func versionSettings() (versioncheck.Config, error) {
+	hub, err := license.HubFromEnv(os.Getenv)
+	if err != nil {
+		return versioncheck.Config{}, err
+	}
+	return versioncheck.ConfigFromEnv(os.Getenv, hub, version, devVersion)
+}
+
+// registerVersionCheck declares the version check operation and, when the check is on, its job.
+func registerVersionCheck(contract *api.API, pool *db.Pool, runner *jobs.Runner, cfg versioncheck.Config, logger *slog.Logger) error {
+	svc := versioncheck.NewService(pool, cfg, logger)
+	versioncheck.Register(contract, svc)
+	return svc.RegisterJob(runner)
 }
 
 // tenancy is what registerTenancy built and other modules use: the purge service (which also runs the sweep), the

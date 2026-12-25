@@ -19083,6 +19083,112 @@
           "message"
         ],
         "type": "object"
+      },
+      "VersioncheckAdvisoryBody": {
+        "properties": {
+          "fixedIn": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "fixedIn",
+          "url"
+        ],
+        "type": "object"
+      },
+      "VersioncheckReleaseBody": {
+        "properties": {
+          "notesUrl": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "publishedAt",
+          "notesUrl"
+        ],
+        "type": "object"
+      },
+      "VersioncheckStatusBody": {
+        "properties": {
+          "advisories": {
+            "description": "Security advisories that affect the running version, most severe first.",
+            "items": {
+              "$ref": "#/components/schemas/VersioncheckAdvisoryBody"
+            },
+            "type": "array"
+          },
+          "checkedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currentVersion": {
+            "type": "string"
+          },
+          "enabled": {
+            "description": "False when the check is off or the build has no version.",
+            "type": "boolean"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VersioncheckReleaseBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outdated": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "supported": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "upgradeUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "currentVersion",
+          "checkedAt",
+          "latest",
+          "outdated",
+          "supported",
+          "advisories",
+          "upgradeUrl"
+        ],
+        "type": "object"
       }
     }
   },
@@ -53578,6 +53684,105 @@
           "UNAUTHORIZED",
           "UNAVAILABLE",
           "VALIDATION"
+        ],
+        "x-guard": "instance-admin",
+        "x-status": "done"
+      }
+    },
+    "/version-check": {
+      "get": {
+        "description": "Instance admins only. The last answer of the daily version check, read from the database: this request never calls the ctxflow hub.",
+        "operationId": "getVersionCheck",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersioncheckStatusBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Whether the running version is outdated, unsupported or has a security advisory",
+        "tags": [
+          "Instance"
+        ],
+        "x-audience": "internal",
+        "x-errors": [
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE"
         ],
         "x-guard": "instance-admin",
         "x-status": "done"

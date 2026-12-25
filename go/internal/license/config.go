@@ -28,6 +28,15 @@ func (c Config) hub() url.URL {
 	return u
 }
 
+// HubFromEnv is the ctxflow hub this instance talks to, without a final slash, read through getenv.
+func HubFromEnv(getenv func(string) string) (url.URL, error) {
+	configured, err := config.ParseHubURL(getenv("CTXFLOW_HUB_URL"))
+	if err != nil {
+		return url.URL{}, err
+	}
+	return Config{HubURL: configured}.hub(), nil
+}
+
 // withoutUserinfo is u without its user name and password, for the browser and the log.
 func withoutUserinfo(u url.URL) string {
 	u.User = nil
