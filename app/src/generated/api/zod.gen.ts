@@ -881,6 +881,18 @@ export const zAnalyticsFigureBodyLatency = z.union([
     zAnalyticsFigureBodyLatencyUnavailable
 ]);
 
+export const zAnalyticsLoadDayBody = z.object({
+    calls: z.int(),
+    day: z.iso.date(),
+    latency: zAnalyticsLatency.nullable()
+});
+
+export const zAnalyticsLoadTotalBody = z.object({
+    calls: zAnalyticsFigureBodyInt,
+    latency: zAnalyticsFigureBodyLatency,
+    startedOutside: z.int()
+});
+
 export const zAnalyticsMetricsRangeBody = z.object({
     from: z.string(),
     to: z.string()
@@ -1117,6 +1129,23 @@ export const zAnalyticsPipelineRunPage = z.object({
     nextCursor: z.string().min(1).nullable()
 });
 
+export const zAnalyticsProtocolLoadBody = z.object({
+    calls: z.int(),
+    latency: zAnalyticsLatency.nullable(),
+    protocol: z.enum([
+        'http',
+        'db',
+        'mcp'
+    ])
+});
+
+export const zAnalyticsAppCallMetricsBody = z.object({
+    days: z.array(zAnalyticsLoadDayBody),
+    protocols: z.array(zAnalyticsProtocolLoadBody),
+    total: zAnalyticsLoadTotalBody,
+    window: zAnalyticsAppliedWindow
+});
+
 export const zAnalyticsProvenanceBounds = z.object({
     depth: z.int(),
     depthReached: z.boolean(),
@@ -1310,6 +1339,18 @@ export const zAnalyticsNeverRetrievedBody = z.object({
     environmentId: z.string(),
     range: zAnalyticsAppliedRange,
     result: zAnalyticsFigureBodyNeverRetrievedContentBody
+});
+
+export const zAnalyticsRatioDayBody = z.object({
+    day: z.iso.date(),
+    denominator: z.int(),
+    numerator: z.int()
+});
+
+export const zAnalyticsContextFigureBody = z.object({
+    days: z.array(zAnalyticsRatioDayBody),
+    startedOutside: z.int(),
+    total: zAnalyticsFigureBodyRatio
 });
 
 export const zAnalyticsReceivedDay = z.object({
@@ -1615,6 +1656,21 @@ export const zAnalyticsSourcesTotalsBody = z.object({
     observed: zAnalyticsFigureBodyInt
 });
 
+export const zAnalyticsStaleContextFigureBody = z.object({
+    days: z.array(zAnalyticsRatioDayBody),
+    evaluatedFrom: z.iso.date().nullable(),
+    startedOutside: z.int(),
+    total: zAnalyticsFigureBodyRatio
+});
+
+export const zAnalyticsContextMetricsBody = z.object({
+    failedRetrievals: zAnalyticsContextFigureBody,
+    failedTools: zAnalyticsContextFigureBody,
+    missingRetrieval: zAnalyticsContextFigureBody,
+    stale: zAnalyticsStaleContextFigureBody,
+    window: zAnalyticsAppliedWindow
+});
+
 export const zAnalyticsStaleContextLevelsBody = z.object({
     contentHashes: z.int(),
     versionsOnly: z.int()
@@ -1856,6 +1912,20 @@ export const zAnalyticsToolCallText = z.object({
 export const zAnalyticsToolDurationBody = z.object({
     medianMs: z.int().nullable(),
     p95Ms: z.int().nullable()
+});
+
+export const zAnalyticsToolLoadBody = z.object({
+    calls: z.int(),
+    latency: zAnalyticsLatency.nullable(),
+    tool: z.string()
+});
+
+export const zAnalyticsToolCallMetricsBody = z.object({
+    days: z.array(zAnalyticsLoadDayBody),
+    moreTools: z.int(),
+    tools: z.array(zAnalyticsToolLoadBody),
+    total: zAnalyticsLoadTotalBody,
+    window: zAnalyticsAppliedWindow
 });
 
 export const zAnalyticsToolTargetBody = z.object({
@@ -5315,6 +5385,28 @@ export const zGetEnvironmentMetricsQuery = z.object({
 
 export const zGetEnvironmentMetricsResponse = zAnalyticsEnvironmentMetricsBody;
 
+export const zGetAppCallMetricsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetAppCallMetricsQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zGetAppCallMetricsResponse = zAnalyticsAppCallMetricsBody;
+
+export const zGetContextMetricsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetContextMetricsQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zGetContextMetricsResponse = zAnalyticsContextMetricsBody;
+
 export const zGetModelCallMetricsPath = z.object({
     environmentId: z.string().min(1)
 });
@@ -5325,6 +5417,17 @@ export const zGetModelCallMetricsQuery = z.object({
 });
 
 export const zGetModelCallMetricsResponse = zAnalyticsModelCallMetricsBody;
+
+export const zGetToolCallMetricsPath = z.object({
+    environmentId: z.string().min(1)
+});
+
+export const zGetToolCallMetricsQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional()
+});
+
+export const zGetToolCallMetricsResponse = zAnalyticsToolCallMetricsBody;
 
 export const zGetTurnMetricsPath = z.object({
     environmentId: z.string().min(1)

@@ -218,13 +218,20 @@ func loadTurnsByDay(ctx context.Context, tx db.TenantTx, env db.Environment, fro
 	return out, nil
 }
 
-// windowFigureRows are the rows of the window statement: counts of turns and calls, the turns without retrieval per
+// loadWindowFigures is the rows of the window statement: counts of turns and calls, the turns without retrieval per
 // agent and the failed tool calls per tool.
 func loadWindowFigures(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]WindowFiguresRow, error) {
+	return queryWindowFigures(ctx, tx, env, from, to, false)
+}
+
+// queryWindowFigures runs the window statement over [from, to); byDay adds the rows of the units per day and per name.
+func queryWindowFigures(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, byDay bool) ([]WindowFiguresRow, error) {
 	var rows []WindowFiguresRow
+	first, end := rangeDays(from, to)
 	err := withoutNestedLoops(ctx, tx, func() (err error) {
 		rows, err = New(db.Q(tx)).WindowFigures(ctx, WindowFiguresParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
+			ByDay: byDay, BucketFrom: first, BucketLast: bucketLast(end),
 		})
 		return err
 	})

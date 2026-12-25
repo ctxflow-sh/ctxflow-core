@@ -458,6 +458,36 @@
         ],
         "type": "object"
       },
+      "AnalyticsAppCallMetricsBody": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsLoadDayBody"
+            },
+            "type": "array"
+          },
+          "protocols": {
+            "description": "Most calls first, then protocol; only protocols with calls.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsProtocolLoadBody"
+            },
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/AnalyticsLoadTotalBody"
+          },
+          "window": {
+            "$ref": "#/components/schemas/AnalyticsAppliedWindow"
+          }
+        },
+        "required": [
+          "window",
+          "total",
+          "days",
+          "protocols"
+        ],
+        "type": "object"
+      },
       "AnalyticsAppCallRow": {
         "properties": {
           "access": {
@@ -1745,6 +1775,30 @@
         ],
         "type": "object"
       },
+      "AnalyticsContextFigureBody": {
+        "properties": {
+          "days": {
+            "description": "A day with a denominator of 0 is not listed.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsRatioDayBody"
+            },
+            "type": "array"
+          },
+          "startedOutside": {
+            "description": "Units of the denominator that no day lists: they started on a UTC day that the range does not touch.",
+            "type": "integer"
+          },
+          "total": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
+          }
+        },
+        "required": [
+          "total",
+          "startedOutside",
+          "days"
+        ],
+        "type": "object"
+      },
       "AnalyticsContextItemBody": {
         "properties": {
           "chunkOrdinal": {
@@ -1816,6 +1870,33 @@
           "sourceTitle",
           "lineage",
           "delivery"
+        ],
+        "type": "object"
+      },
+      "AnalyticsContextMetricsBody": {
+        "properties": {
+          "failedRetrievals": {
+            "$ref": "#/components/schemas/AnalyticsContextFigureBody"
+          },
+          "failedTools": {
+            "$ref": "#/components/schemas/AnalyticsContextFigureBody"
+          },
+          "missingRetrieval": {
+            "$ref": "#/components/schemas/AnalyticsContextFigureBody"
+          },
+          "stale": {
+            "$ref": "#/components/schemas/AnalyticsStaleContextFigureBody"
+          },
+          "window": {
+            "$ref": "#/components/schemas/AnalyticsAppliedWindow"
+          }
+        },
+        "required": [
+          "window",
+          "stale",
+          "missingRetrieval",
+          "failedTools",
+          "failedRetrievals"
         ],
         "type": "object"
       },
@@ -6233,6 +6314,53 @@
         ],
         "type": "object"
       },
+      "AnalyticsLoadDayBody": {
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "type": "string"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsLatency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "day",
+          "calls",
+          "latency"
+        ],
+        "type": "object"
+      },
+      "AnalyticsLoadTotalBody": {
+        "properties": {
+          "calls": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
+          },
+          "latency": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLatency"
+          },
+          "startedOutside": {
+            "description": "Calls of the total that no day lists: they started on a UTC day that the range does not touch.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "startedOutside",
+          "latency"
+        ],
+        "type": "object"
+      },
       "AnalyticsMatchGuardBody": {
         "properties": {
           "complete": {
@@ -7663,6 +7791,37 @@
         ],
         "type": "object"
       },
+      "AnalyticsProtocolLoadBody": {
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsLatency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "protocol": {
+            "enum": [
+              "http",
+              "db",
+              "mcp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "protocol",
+          "calls",
+          "latency"
+        ],
+        "type": "object"
+      },
       "AnalyticsProvenanceBounds": {
         "properties": {
           "depth": {
@@ -7916,6 +8075,26 @@
           "numerator",
           "denominator",
           "ratio"
+        ],
+        "type": "object"
+      },
+      "AnalyticsRatioDayBody": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "type": "string"
+          },
+          "denominator": {
+            "type": "integer"
+          },
+          "numerator": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "numerator",
+          "denominator"
         ],
         "type": "object"
       },
@@ -8944,6 +9123,39 @@
         ],
         "type": "object"
       },
+      "AnalyticsStaleContextFigureBody": {
+        "properties": {
+          "days": {
+            "description": "A day with a denominator of 0 is not listed.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsRatioDayBody"
+            },
+            "type": "array"
+          },
+          "evaluatedFrom": {
+            "description": "The first day that is evaluated in full when the range holds more retrieved items than are evaluated; no earlier day is listed. Null when all are evaluated.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedOutside": {
+            "description": "Items of the denominator that no day lists: their turn started on a UTC day that the range does not touch.",
+            "type": "integer"
+          },
+          "total": {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
+          }
+        },
+        "required": [
+          "total",
+          "startedOutside",
+          "days",
+          "evaluatedFrom"
+        ],
+        "type": "object"
+      },
       "AnalyticsStaleContextLevelsBody": {
         "properties": {
           "contentHashes": {
@@ -9638,6 +9850,41 @@
         ],
         "type": "object"
       },
+      "AnalyticsToolCallMetricsBody": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsLoadDayBody"
+            },
+            "type": "array"
+          },
+          "moreTools": {
+            "description": "Tools past the ones listed; the totals include them.",
+            "type": "integer"
+          },
+          "tools": {
+            "description": "Most calls first, then name; at most 50.",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsToolLoadBody"
+            },
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/AnalyticsLoadTotalBody"
+          },
+          "window": {
+            "$ref": "#/components/schemas/AnalyticsAppliedWindow"
+          }
+        },
+        "required": [
+          "window",
+          "total",
+          "days",
+          "tools",
+          "moreTools"
+        ],
+        "type": "object"
+      },
       "AnalyticsToolCallText": {
         "properties": {
           "error": {
@@ -9686,6 +9933,32 @@
         "required": [
           "medianMs",
           "p95Ms"
+        ],
+        "type": "object"
+      },
+      "AnalyticsToolLoadBody": {
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsLatency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "calls",
+          "latency"
         ],
         "type": "object"
       },
@@ -30350,6 +30623,384 @@
         "x-status": "done"
       }
     },
+    "/environments/{environmentId}/metrics/app-calls": {
+      "get": {
+        "description": "The HTTP, database and MCP calls, inside and outside agent turns and pipeline steps, and their latency per UTC day of their start, per protocol and over the whole range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive); a call that started on a UTC day outside it counts in the total (`startedOutside`) and in its protocol, on no day. Not counted: the server side of a client and server pair, the HTTP request that carries a model, tool or MCP call, MCP protocol messages and tool calls. Without `from` and `to` the window is the last 24 hours.",
+        "operationId": "getAppCallMetrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsAppCallMetricsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "App calls of an environment",
+        "tags": [
+          "Environments"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/metrics/context": {
+      "get": {
+        "description": "Stale context, missing retrieval, failed tool calls and failed retrieval calls, each over the whole range and per UTC day of the start of the unit. The totals are the ones of the metrics and the health of the environment over the same range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive). Without `from` and `to` the window is the last 24 hours.",
+        "operationId": "getContextMetrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsContextMetricsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Context figures of an environment",
+        "tags": [
+          "Environments"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
     "/environments/{environmentId}/metrics/model-calls": {
       "get": {
         "description": "The model calls, their latency and their tokens per UTC day of their start, per provider and model and over the whole range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive); a call that started on a UTC day outside it counts in the total (`startedOutside`) and in its model, on no day. A call that wraps another call that reports tokens is counted once: as its direct parent, or through plain spans when it was still open as the inner one started. Without `from` and `to` the window is the last 24 hours.",
@@ -30515,6 +31166,195 @@
           }
         },
         "summary": "Model calls of an environment",
+        "tags": [
+          "Environments"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "environment": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/environments/{environmentId}/metrics/tool-calls": {
+      "get": {
+        "description": "The tool calls and their latency per UTC day of their start, per tool and over the whole range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive); a call that started on a UTC day outside it counts in the total (`startedOutside`) and in its tool, on no day. The calls are the ones the failed tools of the health of the environment are counted over: a client and server pair counts once, and a plain retrieval is no tool call. Without `from` and `to` the window is the last 24 hours.",
+        "operationId": "getToolCallMetrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environmentId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsToolCallMetricsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Tool calls of an environment",
         "tags": [
           "Environments"
         ],

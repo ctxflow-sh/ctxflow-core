@@ -1118,7 +1118,7 @@ with recursive act as materialized (
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
          s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref,
          s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
-         s.pair_id, s.status, s.tool_status
+         s.pair_id, s.status, s.tool_status, s.received_at
   from span s
   where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3
     and s.received_at >= $4::timestamptz and s.received_at < $5::timestamptz
@@ -1222,37 +1222,69 @@ tstat as (
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
            f.conv, f.has_user),
-g as (select bool_or(c.is_tool) as tool, bool_or(c.status = 'error') as errored
-      from calls c group by c.trace_id, c.turn_span, c.lkey),
+judged as (
+  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.has_retrieval, t.has_action, t.has_client, t.has_unlinked, t.has_failed, t.conv, t.has_conversation, t.has_user, (not t.has_retrieval and not t.has_unlinked
+    and (not t.trace_turn or t.has_client)
+    and (t.agent is null or t.agent in (select r.agent from tstat r where r.has_retrieval and r.agent is not null))
+    and not t.has_action) as unretrieved
+  from tstat t),
+g as (
+  select c.trace_id, c.turn_span, bool_or(c.is_tool) as tool, bool_or(c.status = 'error') as errored,
+         bool_or(c.is_tool and c.status = 'error') as tool_failed,
+         (array_agg(c.name order by (c.name = 'unknown'), c.is_tool desc, (c.side = 'server') desc, c.id))[1] as name,
+         min(c.started_at) as started_at, max(c.ended_at) as ended_at, min(c.id) as first_id
+  from calls c group by c.trace_id, c.turn_span, c.lkey),
 failed as (
-  select c.trace_id, t.ref_span, t.trace_turn, t.started_at,
-         (array_agg(c.name order by (c.name = 'unknown'), c.is_tool desc, (c.side = 'server') desc, c.id))[1] as tool
-  from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
-  group by c.trace_id, c.turn_span, t.ref_span, t.trace_turn, t.started_at, c.lkey
-  having bool_or(c.is_tool and c.status = 'error'))
+  select g.trace_id, t.ref_span, t.trace_turn, t.started_at, g.name as tool
+  from g join tstat t on t.trace_id = g.trace_id and t.turn_span is not distinct from g.turn_span
+  where g.tool_failed),
+units as (
+  select 'unit_turn'::text as unit, coalesce(t.started_at, a.received_at) as at, null::text as name,
+         t.unretrieved as bad, null::float8 as ms
+  from judged t
+  join act a on a.trace_id = t.trace_id and a.span_id = t.ref_span
+  union all
+  select case when g.tool then 'unit_tool' else 'unit_retrieval' end, coalesce(g.started_at, a.received_at), g.name,
+         case when g.tool then g.tool_failed else g.errored end,
+         case when g.ended_at >= g.started_at then extract(epoch from g.ended_at - g.started_at) * 1000 end::float8
+  from g join act a on a.id = g.first_id),
+dated as (
+  select u.unit, u.name, u.bad, u.ms,
+         case when u.at between $7::timestamptz and $8::timestamptz
+              then to_char(u.at at time zone 'UTC', 'YYYY-MM-DD') end as day
+  from units u
+  where $9::boolean)
 select 'turns'::text as k, count(*)::bigint as n, null::text as agent, null::text as agent_name,
-       null::text as tool, null::text as trace_id, null::text as span, null::boolean as trace_turn
+       null::text as tool, null::text as trace_id, null::text as span, null::boolean as trace_turn, false as by_day, false as by_name, ''::text as day, 0::bigint as bad, 0::bigint as measured,
+       0::float8 as min_ms, 0::float8 as avg_ms, 0::float8 as max_ms, 0::float8 as p95_ms, 0::float8 as p99_ms
 from turns
 union all
-select 'tool_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean
+select 'tool_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean, false, false, '', 0, 0, 0, 0, 0, 0, 0
 from g where tool
 union all
-select 'other_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean
+select 'other_calls', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean, false, false, '', 0, 0, 0, 0, 0, 0, 0
 from g where not tool
 union all
-select 'failed_other', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean
+select 'failed_other', count(*), null::text, null::text, null::text, null::text, null::text, null::boolean, false, false, '', 0, 0, 0, 0, 0, 0, 0
 from g where errored and not tool
 union all
-select 'no_retrieval', count(*), t.agent, min(t.agent_name), null::text, null::text, null::text, null::boolean
-from tstat t where (not t.has_retrieval and not t.has_unlinked
-  and (not t.trace_turn or t.has_client)
-  and (t.agent is null or t.agent in (select r.agent from tstat r where r.has_retrieval and r.agent is not null))) and not t.has_action group by t.agent
+select 'no_retrieval', count(*), t.agent, min(t.agent_name), null::text, null::text, null::text, null::boolean, false, false, '', 0, 0, 0, 0, 0, 0, 0
+from judged t where t.unretrieved group by t.agent
 union all
 select 'failed_tool', count(*), null::text, null::text, f.tool,
        (array_agg(f.trace_id order by f.started_at desc nulls last, f.trace_id))[1],
        (array_agg(f.ref_span order by f.started_at desc nulls last, f.trace_id))[1],
-       (array_agg(f.trace_turn order by f.started_at desc nulls last, f.trace_id))[1]
+       (array_agg(f.trace_turn order by f.started_at desc nulls last, f.trace_id))[1], false, false, '', 0, 0, 0, 0, 0, 0, 0
 from failed f group by f.tool
+union all
+select d.unit, count(*), null::text, null::text, d.name, null::text, null::text, null::boolean,
+       (grouping(d.day) = 0)::boolean, (grouping(d.name) = 0)::boolean, coalesce(d.day, '')::text,
+       count(*) filter (where d.bad)::bigint, count(d.ms)::bigint,
+       coalesce(min(d.ms), 0)::float8, coalesce(avg(d.ms), 0)::float8, coalesce(max(d.ms), 0)::float8,
+       coalesce(percentile_cont(0.95) within group (order by d.ms), 0)::float8,
+       coalesce(percentile_cont(0.99) within group (order by d.ms), 0)::float8
+from dated d
+group by grouping sets ((d.unit), (d.unit, d.day), (d.unit, d.name))
 `
 
 type WindowFiguresParams struct {
@@ -1262,6 +1294,9 @@ type WindowFiguresParams struct {
 	FromAt        time.Time
 	ToAt          time.Time
 	FloorAt       time.Time
+	BucketFrom    time.Time
+	BucketLast    time.Time
+	ByDay         bool
 }
 
 type WindowFiguresRow struct {
@@ -1273,11 +1308,26 @@ type WindowFiguresRow struct {
 	TraceID   *string
 	Span      *string
 	TraceTurn *bool
+	ByDay     bool
+	ByName    bool
+	Day       string
+	Bad       int64
+	Measured  int64
+	MinMs     float64
+	AvgMs     float64
+	MaxMs     float64
+	P95Ms     float64
+	P99Ms     float64
 }
 
 // Every figure of Health that reads the turns and calls of the range, in one statement: the turn count, the logical
 // calls (a client and server pair counting once), the turns without retrieval per agent and the failed tool calls per
-// tool with the newest turn.
+// tool with the newest turn. With `by_day` it also returns the turns, the tool calls and the retrieval calls of the
+// range in total, per UTC day of their start and per name (`unit_turn`, `unit_tool`, `unit_retrieval`), with their
+// latency and how many are bad: a turn answered without retrieval, a call that failed. A call lasts from its earliest
+// start to its latest end; with no start it goes to the day it was received; a day outside [bucket_from, bucket_last]
+// is empty. A logical call (`g`) has one name, a known one before `unknown`; `judged` marks the turns answered without
+// retrieval.
 func (q *Queries) WindowFigures(ctx context.Context, arg WindowFiguresParams) ([]WindowFiguresRow, error) {
 	rows, err := q.db.Query(ctx, windowFigures,
 		arg.TenantID,
@@ -1286,6 +1336,9 @@ func (q *Queries) WindowFigures(ctx context.Context, arg WindowFiguresParams) ([
 		arg.FromAt,
 		arg.ToAt,
 		arg.FloorAt,
+		arg.BucketFrom,
+		arg.BucketLast,
+		arg.ByDay,
 	)
 	if err != nil {
 		return nil, err
@@ -1303,6 +1356,16 @@ func (q *Queries) WindowFigures(ctx context.Context, arg WindowFiguresParams) ([
 			&i.TraceID,
 			&i.Span,
 			&i.TraceTurn,
+			&i.ByDay,
+			&i.ByName,
+			&i.Day,
+			&i.Bad,
+			&i.Measured,
+			&i.MinMs,
+			&i.AvgMs,
+			&i.MaxMs,
+			&i.P95Ms,
+			&i.P99Ms,
 		); err != nil {
 			return nil, err
 		}

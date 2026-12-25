@@ -270,9 +270,7 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	noRetrievalWhy := unavailableWhy([]Signal{SignalAgentTurns, SignalTools}, true, present, hasRetrieval)
-	failedWhy := unavailableWhy([]Signal{SignalTools}, false, present, hasRetrieval)
-	retrievalFailedWhy := unavailableWhy([]Signal{SignalAgentTurns}, false, present, hasRetrieval)
+	whys := windowWhysOf(present, hasRetrieval)
 	sourcesKnown := present[SignalSourceReads] && present[SignalIndexWrites]
 
 	// Stale context is read once: the tile and the stale rows come from the same slice.
@@ -322,7 +320,7 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 		return HealthSummary{}, err
 	}
 	return assembleHealth(ctx, tx, env, healthInputs{
-		r: r, present: present, whyNoRetrieval: noRetrievalWhy, whyFailed: failedWhy, whyRetrievalFailed: retrievalFailedWhy,
+		r: r, present: present, whys: whys,
 		staleContext: staleContext, metrics: metrics, never: never, indexLag: indexLag, signals: caps, sources: sources, delivered: delivered,
 		data: data, window: w, turnsByDay: byDay, lastTurn: lastTurn, days: days,
 	})
@@ -330,39 +328,39 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 
 // healthInputs is everything the figures of health are built from.
 type healthInputs struct {
-	r                                             Range
-	present                                       map[Signal]bool
-	whyNoRetrieval, whyFailed, whyRetrievalFailed *unavailability
-	staleContext                                  *StaleContextAggregate
-	metrics                                       []MetricResult
-	never                                         NeverRetrieved
-	indexLag                                      Figure[IndexLag]
-	signals                                       []SignalCapability
-	sources                                       []SourceRow
-	delivered                                     Delivered
-	data                                          HealthData
-	window                                        healthWindow
-	turnsByDay                                    []TurnsDay
-	lastTurn                                      *string
-	days                                          []string
+	r            Range
+	present      map[Signal]bool
+	whys         windowWhys
+	staleContext *StaleContextAggregate
+	metrics      []MetricResult
+	never        NeverRetrieved
+	indexLag     Figure[IndexLag]
+	signals      []SignalCapability
+	sources      []SourceRow
+	delivered    Delivered
+	data         HealthData
+	window       healthWindow
+	turnsByDay   []TurnsDay
+	lastTurn     *string
+	days         []string
 }
 
 // assembleHealth builds the response from the readings.
 func assembleHealth(ctx context.Context, tx db.TenantTx, env db.Environment, in healthInputs) (HealthSummary, error) {
 	w := in.window
 	calls, retrievalCalls, retrievalFailed := 0, 0, 0
-	if in.whyFailed == nil {
+	if in.whys.failedTools == nil {
 		calls = w.toolCalls
 	}
-	if in.whyRetrievalFailed == nil {
+	if in.whys.failedRetrievals == nil {
 		retrievalCalls, retrievalFailed = w.otherCalls, w.failedOtherCalls
 	}
 	var noRetrieval []noRetrievalTurns
-	if in.whyNoRetrieval == nil {
+	if in.whys.noRetrieval == nil {
 		noRetrieval = w.noRetrieval
 	}
 	var failed []failedTool
-	if in.whyFailed == nil {
+	if in.whys.failedTools == nil {
 		failed = w.failedByTool
 	}
 	stale := metricFigure(in.metrics, metricStaleContext)
@@ -375,11 +373,11 @@ func assembleHealth(ctx context.Context, tx db.TenantTx, env db.Environment, in 
 	}
 	tiles := HealthTiles{
 		Stale:            stale,
-		MissingRetrieval: whyOr(in.whyNoRetrieval, func() Figure[Ratio] { return ratioFigure(noRetrievalTurnsTotal, w.turns, noteNoTurnsInRange) }),
+		MissingRetrieval: whyOr(in.whys.noRetrieval, func() Figure[Ratio] { return ratioFigure(noRetrievalTurnsTotal, w.turns, noteNoTurnsInRange) }),
 		NeverRetrieved:   mapFigure(in.never.Result, func(v NeverRetrievedContent) Ratio { return v.Total }),
-		FailedTools:      whyOr(in.whyFailed, func() Figure[Ratio] { return ratioFigure(failedCalls, calls, noteNoToolCalls) }),
+		FailedTools:      whyOr(in.whys.failedTools, func() Figure[Ratio] { return ratioFigure(failedCalls, calls, noteNoToolCalls) }),
 	}
-	failedRetrievals := whyOr(in.whyRetrievalFailed, func() Figure[Ratio] { return ratioFigure(retrievalFailed, retrievalCalls, noteNoRetrievalCalls) })
+	failedRetrievals := whyOr(in.whys.failedRetrievals, func() Figure[Ratio] { return ratioFigure(retrievalFailed, retrievalCalls, noteNoRetrievalCalls) })
 	contextDelivered := contextDeliveredFigure(in.delivered.Result)
 
 	var staleDocs []StaleSource

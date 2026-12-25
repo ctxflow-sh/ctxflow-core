@@ -94,6 +94,13 @@ export type AnalyticsAppCallGroup = {
     writes: number | null;
 };
 
+export type AnalyticsAppCallMetricsBody = {
+    days: Array<AnalyticsLoadDayBody>;
+    protocols: Array<AnalyticsProtocolLoadBody>;
+    total: AnalyticsLoadTotalBody;
+    window: AnalyticsAppliedWindow;
+};
+
 export type AnalyticsAppCallRow = {
     access: 'read' | 'write' | 'unknown';
     accessBasis: 'declared' | 'graphql' | 'method' | 'none';
@@ -358,6 +365,12 @@ export type AnalyticsChunkWrites = {
     written: number;
 };
 
+export type AnalyticsContextFigureBody = {
+    days: Array<AnalyticsRatioDayBody>;
+    startedOutside: number;
+    total: AnalyticsFigureBodyRatio;
+};
+
 export type AnalyticsContextItemBody = {
     chunkOrdinal: number | null;
     declaredSource: {
@@ -372,6 +385,14 @@ export type AnalyticsContextItemBody = {
     score: number | null;
     sourceTitle: string | null;
     version: AnalyticsVersionFacts | null;
+};
+
+export type AnalyticsContextMetricsBody = {
+    failedRetrievals: AnalyticsContextFigureBody;
+    failedTools: AnalyticsContextFigureBody;
+    missingRetrieval: AnalyticsContextFigureBody;
+    stale: AnalyticsStaleContextFigureBody;
+    window: AnalyticsAppliedWindow;
 };
 
 export type AnalyticsConversationAnswer = {
@@ -1326,6 +1347,18 @@ export type AnalyticsLatestSourceBody = {
     versionFacts: AnalyticsVersionFacts | null;
 };
 
+export type AnalyticsLoadDayBody = {
+    calls: number;
+    day: string;
+    latency: AnalyticsLatency | null;
+};
+
+export type AnalyticsLoadTotalBody = {
+    calls: AnalyticsFigureBodyInt;
+    latency: AnalyticsFigureBodyLatency;
+    startedOutside: number;
+};
+
 export type AnalyticsMatchGuardBody = {
     complete: boolean;
     matchRate: AnalyticsRatio | null;
@@ -1622,6 +1655,12 @@ export type AnalyticsProtocolCallsBody = {
     operations: Array<AnalyticsOperationView>;
 };
 
+export type AnalyticsProtocolLoadBody = {
+    calls: number;
+    latency: AnalyticsLatency | null;
+    protocol: 'http' | 'db' | 'mcp';
+};
+
 export type AnalyticsProvenanceBounds = {
     depth: number;
     depthReached: boolean;
@@ -1665,6 +1704,12 @@ export type AnalyticsRatio = {
     denominator: number;
     numerator: number;
     ratio: number;
+};
+
+export type AnalyticsRatioDayBody = {
+    day: string;
+    denominator: number;
+    numerator: number;
 };
 
 export type AnalyticsReceivedDay = {
@@ -1895,6 +1940,13 @@ export type AnalyticsStaleContextCoverageBody = {
     unknown: Array<AnalyticsStaleContextUnknownBody>;
 };
 
+export type AnalyticsStaleContextFigureBody = {
+    days: Array<AnalyticsRatioDayBody>;
+    evaluatedFrom: string | null;
+    startedOutside: number;
+    total: AnalyticsFigureBodyRatio;
+};
+
 export type AnalyticsStaleContextLevelsBody = {
     contentHashes: number;
     versionsOnly: number;
@@ -2040,6 +2092,14 @@ export type AnalyticsToolCallBody = {
     toolName: string;
 };
 
+export type AnalyticsToolCallMetricsBody = {
+    days: Array<AnalyticsLoadDayBody>;
+    moreTools: number;
+    tools: Array<AnalyticsToolLoadBody>;
+    total: AnalyticsLoadTotalBody;
+    window: AnalyticsAppliedWindow;
+};
+
 export type AnalyticsToolCallText = {
     error: AnalyticsTextValue;
     input: AnalyticsTextValue;
@@ -2051,6 +2111,12 @@ export type AnalyticsToolCallText = {
 export type AnalyticsToolDurationBody = {
     medianMs: number | null;
     p95Ms: number | null;
+};
+
+export type AnalyticsToolLoadBody = {
+    calls: number;
+    latency: AnalyticsLatency | null;
+    tool: string;
 };
 
 export type AnalyticsToolStatBody = {
@@ -6185,6 +6251,66 @@ export type GetEnvironmentMetricsResponses = {
 
 export type GetEnvironmentMetricsResponse = GetEnvironmentMetricsResponses[keyof GetEnvironmentMetricsResponses];
 
+export type GetAppCallMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/app-calls';
+};
+
+export type GetAppCallMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetAppCallMetricsError = GetAppCallMetricsErrors[keyof GetAppCallMetricsErrors];
+
+export type GetAppCallMetricsResponses = {
+    200: AnalyticsAppCallMetricsBody;
+};
+
+export type GetAppCallMetricsResponse = GetAppCallMetricsResponses[keyof GetAppCallMetricsResponses];
+
+export type GetContextMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/context';
+};
+
+export type GetContextMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetContextMetricsError = GetContextMetricsErrors[keyof GetContextMetricsErrors];
+
+export type GetContextMetricsResponses = {
+    200: AnalyticsContextMetricsBody;
+};
+
+export type GetContextMetricsResponse = GetContextMetricsResponses[keyof GetContextMetricsResponses];
+
 export type GetModelCallMetricsData = {
     body?: never;
     path: {
@@ -6214,6 +6340,36 @@ export type GetModelCallMetricsResponses = {
 };
 
 export type GetModelCallMetricsResponse = GetModelCallMetricsResponses[keyof GetModelCallMetricsResponses];
+
+export type GetToolCallMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/tool-calls';
+};
+
+export type GetToolCallMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetToolCallMetricsError = GetToolCallMetricsErrors[keyof GetToolCallMetricsErrors];
+
+export type GetToolCallMetricsResponses = {
+    200: AnalyticsToolCallMetricsBody;
+};
+
+export type GetToolCallMetricsResponse = GetToolCallMetricsResponses[keyof GetToolCallMetricsResponses];
 
 export type GetTurnMetricsData = {
     body?: never;

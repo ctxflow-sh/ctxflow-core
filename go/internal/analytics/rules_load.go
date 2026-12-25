@@ -49,6 +49,11 @@ type latencyReading struct {
 	min, avg, max, p95, p99 float64
 }
 
+// latencyReadingOf is the duration aggregate as a statement returns it.
+func latencyReadingOf(measured int64, minMs, avgMs, maxMs, p95Ms, p99Ms float64) latencyReading {
+	return latencyReading{measured: int(measured), min: minMs, avg: avgMs, max: maxMs, p95: p95Ms, p99: p99Ms}
+}
+
 // tokensReading is the token aggregate of a group of calls: how many report usage, and each side with how many report it.
 type tokensReading struct {
 	measured, withIn, in, withOut, out int

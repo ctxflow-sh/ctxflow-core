@@ -46,7 +46,7 @@ func loadTurnReadings(ctx context.Context, tx db.TenantTx, env db.Environment, q
 	for i, r := range rows {
 		out[i] = turnReading{
 			isTotal: r.IsTotal, day: r.Day, turns: int(r.Turns),
-			latency: latencyReading{measured: int(r.Measured), min: r.MinMs, avg: r.AvgMs, max: r.MaxMs, p95: r.P95Ms, p99: r.P99Ms},
+			latency: latencyReadingOf(r.Measured, r.MinMs, r.AvgMs, r.MaxMs, r.P95Ms, r.P99Ms),
 		}
 	}
 	return out, nil
@@ -71,7 +71,7 @@ func loadCallReadings(ctx context.Context, tx db.TenantTx, env db.Environment, f
 	for i, r := range rows {
 		out[i] = callReading{
 			byModel: r.ByModel, byDay: r.ByDay, day: r.Day, provider: r.Provider, model: r.Model, calls: int(r.Calls),
-			latency: latencyReading{measured: int(r.Measured), min: r.MinMs, avg: r.AvgMs, max: r.MaxMs, p95: r.P95Ms, p99: r.P99Ms},
+			latency: latencyReadingOf(r.Measured, r.MinMs, r.AvgMs, r.MaxMs, r.P95Ms, r.P99Ms),
 			tokens: tokensReading{
 				measured: int(r.WithTokens), withIn: int(r.WithTokensIn), in: int(r.TokensIn),
 				withOut: int(r.WithTokensOut), out: int(r.TokensOut),

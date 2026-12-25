@@ -54,4 +54,22 @@ func registerMetrics(a *api.API, svc *Service) {
 			"selects by the time received, from `from` (inclusive) to `to` (exclusive); a call that started on a UTC day outside it counts in the total "+
 			"(`startedOutside`) and in its model, on no day. A call that wraps another call that reports tokens is counted once: as its direct parent, or through plain spans when it was still open as the inner one started. Without `from` and `to` the window is the last 24 hours.", false,
 		loadHandler(svc, svc.ModelCallMetrics, modelCallMetricsBody))
+	registerRead(a, environmentsTag, "getToolCallMetrics", "metrics/tool-calls", "Tool calls of an environment",
+		"The tool calls and their latency per UTC day of their start, per tool and over the whole range. The range selects by the time "+
+			"received, from `from` (inclusive) to `to` (exclusive); a call that started on a UTC day outside it counts in the total "+
+			"(`startedOutside`) and in its tool, on no day. The calls are the ones the failed tools of the health of the environment are counted "+
+			"over: a client and server pair counts once, and a plain retrieval is no tool call. Without `from` and `to` the window is the last 24 hours.", false,
+		loadHandler(svc, svc.ToolCallMetrics, toolCallMetricsBody))
+	registerRead(a, environmentsTag, "getAppCallMetrics", "metrics/app-calls", "App calls of an environment",
+		"The HTTP, database and MCP calls, inside and outside agent turns and pipeline steps, and their latency per UTC day of their start, "+
+			"per protocol and over the whole range. The range selects by the time received, from `from` (inclusive) to `to` (exclusive); a call that "+
+			"started on a UTC day outside it counts in the total (`startedOutside`) and in its protocol, on no day. Not counted: the server side of a "+
+			"client and server pair, the HTTP request that carries a model, tool or MCP call, MCP protocol messages and tool calls. Without `from` "+
+			"and `to` the window is the last 24 hours.", false,
+		loadHandler(svc, svc.AppCallMetrics, appCallMetricsBody))
+	registerRead(a, environmentsTag, "getContextMetrics", "metrics/context", "Context figures of an environment",
+		"Stale context, missing retrieval, failed tool calls and failed retrieval calls, each over the whole range and per UTC day of the start "+
+			"of the unit. The totals are the ones of the metrics and the health of the environment over the same range. The range selects by the "+
+			"time received, from `from` (inclusive) to `to` (exclusive). Without `from` and `to` the window is the last 24 hours.", false,
+		loadHandler(svc, svc.ContextMetrics, contextMetricsBody))
 }
