@@ -21,6 +21,7 @@ type StaleContextOptions struct {
 	// StaleSources is the most stale sources to list; nil when not asked for.
 	StaleSources *int
 	TurnCounts   bool
+	ItemDays     bool
 	StaleTurns   bool
 }
 
@@ -55,6 +56,12 @@ type StaleContextTurnDay struct {
 	Known, Stale int
 }
 
+// StaleContextItemDay is the items of one UTC day with a known state, and the stale ones.
+type StaleContextItemDay struct {
+	Day          string
+	Known, Stale int
+}
+
 // StaleContextAggregate is the stale context of a slice.
 type StaleContextAggregate struct {
 	Stale, Current int
@@ -66,6 +73,11 @@ type StaleContextAggregate struct {
 	TurnsKnown, TurnsStale int
 	TurnDays               []StaleContextTurnDay
 	HasTurnCounts          bool
+	// ItemDays is the items per day their retrieval call started, oldest first; nil when not asked for.
+	ItemDays []StaleContextItemDay
+	// UnevaluatedUntil is, when the coverage is truncated, the latest time of what was not evaluated: every later day is
+	// evaluated in full. Nil when not truncated or when no time tells.
+	UnevaluatedUntil *time.Time
 	// StaleTurns is the trace ids with a stale item; nil when not asked for.
 	StaleTurns []string
 }

@@ -32,6 +32,7 @@ import {
 import { hasSignals, missingSignals } from "@/lib/signals";
 import {
   getEnvironmentCapabilitiesOptions,
+  getIngestMetricsOptions,
   listApiKeysOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
 import type { AnalyticsEnvironmentCapabilitiesBody as EnvironmentCapabilities } from "@/generated/api/types.gen";
@@ -41,6 +42,15 @@ const floorToMinute = (ms: number): number => ms - (ms % 60_000);
 
 /** How often an environment without data looks for its first spans. */
 const POLL_MS = 5000;
+
+/**
+ * A range with no time in it: the ingest read says whether the environment received any span at all, whatever
+ * the range, so this asks only that and computes over no span.
+ */
+const NO_RANGE = {
+  from: "1970-01-01T00:00:00.000Z",
+  to: "1970-01-01T00:00:00.001Z",
+};
 
 const RANGE_COOKIE = "ctxflow-range";
 const RANGE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
@@ -77,8 +87,11 @@ export type EnvironmentView = ReturnType<typeof useEnvironmentView>;
  * the empty / waiting state and the range (`?range=`, or `?from=&to=`). While the environment
  * loads, `pending` is true; an environment that is not in the caller's project (or any failed
  * load) is `error`, which a page shows through `QueryState`.
+ *
+ * `anySpan`: any span received makes the environment `ready`, also one that carries no signal (for
+ * a view that has something to say about such spans).
  */
-export function useEnvironmentView() {
+export function useEnvironmentView(options: { anySpan?: boolean } = {}) {
   const route = useRoute();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -105,16 +118,54 @@ export function useEnvironmentView() {
   const row = computed(() =>
     environments.data.value?.find((e) => e.id === environmentId),
   );
+  const hasSignal = computed(
+    () => capsQuery.data.value?.signals.some((s) => s.present) === true,
+  );
+  // Only asked when no signal answers for it.
+  const spansWanted = computed(
+    () =>
+      options.anySpan === true &&
+      capsQuery.data.value !== undefined &&
+      !hasSignal.value,
+  );
+  const spansQuery = useQuery(
+    computed(() => ({
+      ...getIngestMetricsOptions({
+        path: { environmentId },
+        query: NO_RANGE,
+      }),
+      enabled: spansWanted.value,
+    })),
+  );
+  const hasSpan = computed(() => {
+    // A disabled query still gives the cached answer of another view.
+    if (options.anySpan !== true) return false;
+    const status = spansQuery.data.value?.total.spans.status;
+    return status !== undefined && status !== "unavailable";
+  });
+  /** The page is `ready` only because of spans: none of them gave a signal yet. */
+  const spansOnly = computed(() => !hasSignal.value && hasSpan.value);
   const pending = computed(
     () =>
       (environments.data.value === null && environments.error.value === null) ||
       (capsQuery.data.value === undefined && capsQuery.error.value === null) ||
+      // Until this view's own first answer or failure (a cached failure is not one); a later check
+      // never brings the skeleton back.
+      (spansWanted.value &&
+        spansQuery.data.value === undefined &&
+        !spansQuery.isFetchedAfterMount.value) ||
       // The keys decide `waiting` or `empty`: wait for them (data or error) so the reads start once.
-      (keysQuery.data.value === undefined && keysQuery.error.value === null),
+      (keysQuery.data.value === undefined &&
+        !keysQuery.isFetchedAfterMount.value),
   );
   // A missing project or environment is a 404; any other failure is an error the user can retry.
   const error = computed<unknown>(() => {
-    const failure = environments.error.value ?? capsQuery.error.value;
+    // With `anySpan` the signals are also polled under a view on screen: a failed poll keeps it.
+    const capsFailure =
+      options.anySpan === true && capsQuery.data.value !== undefined
+        ? null
+        : capsQuery.error.value;
+    const failure = environments.error.value ?? capsFailure;
     if (failure !== null) {
       return isNotFound(failure)
         ? new ApiError("NOT_FOUND", {
@@ -157,13 +208,17 @@ export function useEnvironmentView() {
       },
   );
   const state = computed<EnvironmentState>(() => {
-    if (capabilities.value.signals.some((s) => s.present)) return "ready";
+    if (hasSignal.value || hasSpan.value) return "ready";
     return keys.value.some((k) => k.revokedAt === null) ? "waiting" : "empty";
   });
 
   /** Reloads the signals and the keys: the "check again" action. The status line has its own poller (the shell). */
   async function recheck(): Promise<void> {
-    await Promise.all([capsQuery.refetch(), keysQuery.refetch()]);
+    await Promise.all([
+      capsQuery.refetch(),
+      keysQuery.refetch(),
+      ...(spansWanted.value && !hasSpan.value ? [spansQuery.refetch()] : []),
+    ]);
   }
   /** Reads the environment again after a failed load. */
   async function reload(): Promise<void> {
@@ -174,14 +229,21 @@ export function useEnvironmentView() {
    * Runs `run` when the first data arrives while the page watches the loaded environment: the
    * previous state was observed with the environment ready and not yet "ready". A cold load of an
    * environment that already has data (state moves on when its signals arrive) is not that.
+   * It also runs, with `notice` false, when the first signal reaches a page that was "ready" only
+   * because of spans.
    */
-  function onFirstData(run: () => void): void {
-    watch([ready, state], ([isReady, now], [wasReady, before]) => {
-      if (isReady && now === "ready" && wasReady && before !== "ready") run();
-    });
+  function onFirstData(run: (notice: boolean) => void): void {
+    watch(
+      [ready, state, hasSignal],
+      ([isReady, now, signal], [wasReady, before, hadSignal]) => {
+        if (!isReady || !wasReady || now !== "ready") return;
+        if (before !== "ready") run(true);
+        else if (signal && !hadSignal) run(false);
+      },
+    );
   }
 
-  // Until the first span lands the page asks again by itself, and says so when data arrives.
+  // Until the first signal lands the page asks again by itself, and says so when data arrives.
   // Registered in the scope of the page, so leaving it stops the polling and the toast.
   const scope = getCurrentScope();
   scope?.run(() => {
@@ -189,11 +251,11 @@ export function useEnvironmentView() {
       immediate: false,
     });
     const visibility = useDocumentVisibility();
-    /** Polls only while there is no data and the tab is visible. */
+    /** Polls only while there is no data, or no signal yet, and the tab is visible. */
     const sync = (): void => {
       if (
         ready.value &&
-        state.value !== "ready" &&
+        (state.value !== "ready" || !hasSignal.value) &&
         visibility.value === "visible"
       )
         poll.resume();
@@ -201,8 +263,8 @@ export function useEnvironmentView() {
     };
     sync();
     watch([visibility, ready], sync);
-    watch(state, sync);
-    onFirstData(() => {
+    watch([state, hasSignal], sync);
+    onFirstData((notice) => {
       // What was read before the first data is stale; the views read again.
       void queryClient.invalidateQueries({
         predicate: (query) => isEnvironmentRead(query.queryKey, environmentId),
@@ -210,7 +272,7 @@ export function useEnvironmentView() {
       });
       // The status line moves on with the data without waiting for its own poll.
       void refreshStatus();
-      toast.success("The first data has arrived.");
+      if (notice) toast.success("The first data has arrived.");
     });
   });
 
@@ -392,6 +454,7 @@ export function useEnvironmentView() {
     reloadEnvironments: environments.reload,
     caps: capabilities,
     state,
+    spansOnly,
     /** API keys of the environment (empty without `apiKey:read`): the gate reads their last 401. */
     keys,
     range,
