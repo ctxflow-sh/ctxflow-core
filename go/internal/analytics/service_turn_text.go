@@ -388,7 +388,7 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 	}
 	for i, w := range wants {
 		out[i].prompt = chooseSide(out[i].prompt, ownRole(prompts[w.view.Ref], semconv.TextInput))
-		out[i].answer = chooseSide(out[i].answer, ownAnswer(w, answers[w.view.Ref]))
+		out[i].answer = chooseSide(out[i].answer, ownAnswer(w, answers[w.view.Ref], out[i].answer))
 		for _, r := range thinking[w.view.Ref] {
 			out[i].thinking = append(out[i].thinking, &r)
 		}
@@ -404,10 +404,10 @@ func (f *turnFound) asStep(view TurnView, own turnSpans) {
 }
 
 // ownAnswer is the output of the turn's own span among its rows (see stepAnswer).
-func ownAnswer(w turnWant, rows []textRow) found {
+func ownAnswer(w turnWant, rows []textRow, root found) found {
 	out := ownRole(rows, semconv.TextOutput)
 	if isStep(w.view, ownSpansOf(w)) {
-		return stepAnswer(out)
+		return stepAnswer(out, root)
 	}
 	return out
 }

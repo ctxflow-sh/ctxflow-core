@@ -26125,7 +26125,7 @@
     },
     "/environments/{environmentId}/turns/{turnRef}/text": {
       "get": {
-        "description": "Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why. A question the input does not tell has state `not_found` and a `reason`.",
+        "description": "Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why. A question the input does not tell, or an answer of a step whose model call only called tools, has state `not_found` and a `reason`.",
         "operationId": "getTurnText",
         "parameters": [
           {

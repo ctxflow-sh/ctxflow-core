@@ -420,6 +420,9 @@ func (s shownTexts) shown(f found, role semconv.TextRole, rule func(side) readin
 	}
 	r := rule(s.side(f, role))
 	if r.onlyCalls && f.ofStepCall {
+		if f.otherwise != nil {
+			return s.shown(*f.otherwise, role, rule)
+		}
 		r.reason = reasonToolCallsOnly
 	}
 	if r.reason != "" {

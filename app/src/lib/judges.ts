@@ -83,7 +83,7 @@ const REASONS: Record<string, string> = {
   text_not_stored: "The text of the turn was not stored",
   text_cut: "Part of the text of this turn was cut",
   no_text: "The question or the answer of this turn has no text",
-  no_question: "The question of this turn is not known",
+  no_question: "The question or the answer of this turn is not known",
   no_context: "No context reached the model, and the prompt needs it",
   turn_not_found: "The turn is no longer there",
   erasure_pending: "The end user of the turn asked to be erased",

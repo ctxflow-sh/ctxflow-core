@@ -9,7 +9,8 @@ import (
 // Text is one text, ready to be stored: inline in Value, or split in Contents. A row for texts left out has neither.
 type Text struct {
 	Location string
-	// Position is the index of the event or link; 0 for the span and the status.
+	// Position is the index of the event or link; 0 for the span and the status. On the row for texts left out it is one
+	// more than the highest event index among the input messages of events left out, and 0 when there is none.
 	Position int
 	Key      string
 	Value    *string

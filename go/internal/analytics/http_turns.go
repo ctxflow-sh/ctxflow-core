@@ -137,7 +137,7 @@ func registerTurns(a *api.API, svc *Service) {
 		})
 	registerRead(a, turnsTag, "getTurnText", "turns/{turnRef}/text", "The text of one turn",
 		"Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why. A question the "+
-			"input does not tell has state `not_found` and a `reason`.", true, func(ctx context.Context, t guard.Tenant, in *turnTextInput) (*turnTextOutput, error) {
+			"input does not tell, or an answer of a step whose model call only called tools, has state `not_found` and a `reason`.", true, func(ctx context.Context, t guard.Tenant, in *turnTextInput) (*turnTextOutput, error) {
 			out, err := svc.ReadTurnText(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef, in.Original)
 			return &turnTextOutput{Body: out}, err
 		})

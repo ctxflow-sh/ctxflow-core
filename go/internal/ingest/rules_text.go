@@ -136,7 +136,7 @@ const (
 
 // rankedText is a text of a span with its place in the order the caps keep texts in.
 type rankedText struct {
-	// at is the place of the text in the span, whole the order of the fields of one indexed message.
+	// at is the place of the text in the span, and field the order of the fields of one indexed message.
 	at, priority, group, age, field int
 }
 
@@ -275,8 +275,8 @@ func draftOf(r rawText) spantext.Text {
 	return spantext.Text{Location: r.location, Position: r.position, Key: r.attribute.Key, Value: &value, Bytes: len(value)}
 }
 
-// omittedRow stands for the texts left out. Its position is that of the first event after the input messages of events
-// among them, so that a reader places them before the ones kept; 0 when none is left out.
+// omittedRow stands for the texts left out. Its position is one more than the highest event index among the input
+// messages kept as events that are left out, so that a reader places them before the ones kept; 0 when there is none.
 func omittedRow(rest []rawText) spantext.Text {
 	keys := []string{}
 	total, position := 0, 0

@@ -177,11 +177,15 @@ func isInputItem(o map[string]any) bool {
 	return roled || partKind(o) != "" || isCut(o)
 }
 
-var bareRoles = []string{"system", "developer", "user", "assistant", "tool", "function"}
+var (
+	bareRoles = []string{"system", "developer", "user", "assistant", "tool", "function"}
+	roleless  = []string{"function_call", "function_call_output", "reasoning"}
+)
 
-// readBareList is the messages of a list of OpenAI chat, Anthropic or OTel GenAI messages with no request around it; ok
-// is false for any other list, such as the dumps of a framework, which say a type, their own members or other roles, and
-// for one with nothing that can be read. The last message of a cut one may have lost what says so.
+// readBareList is the messages of a list of OpenAI chat, Anthropic or OTel GenAI messages, or of responses items, with
+// no request around it; ok is false for any other list, such as the dumps of a framework, which say a type, their own
+// members or other roles, and for one with nothing that can be read. The last message of a cut one may have lost what
+// says so.
 func readBareList(list []any) ([]message, bool) {
 	whole := 0
 	ok := everyObject(list, func(m map[string]any) bool {
@@ -200,9 +204,19 @@ func readBareList(list []any) ([]message, bool) {
 
 func isBareMessage(m map[string]any) bool {
 	role, _ := m["role"].(string)
-	foreign := slices.ContainsFunc([]string{"type", "lc", "kwargs", "additional_kwargs", "response_metadata", "blocks"},
+	foreign := slices.ContainsFunc([]string{"lc", "kwargs", "additional_kwargs", "response_metadata", "blocks"},
 		func(key string) bool { return m[key] != nil })
-	if foreign || !slices.Contains(bareRoles, role) {
+	// Of the items of the responses API, a message says its `type` beside its role, and a tool call, its result and a
+	// thought have a type and no role.
+	switch kind := m["type"]; {
+	case foreign:
+		return false
+	case role == "" && slices.Contains(roleless, partKind(m)):
+		return true
+	case kind != nil && kind != "message":
+		return false
+	}
+	if !slices.Contains(bareRoles, role) {
 		return false
 	}
 	// A GenAI message says what it holds in typed parts.

@@ -97,6 +97,8 @@ type found struct {
 	// ofStepCall is true for the output of a model call of a turn whose span is not one: an answer that only calls
 	// tools is then not found.
 	ofStepCall bool
+	// otherwise is, on such an output, the raw value of the turn span: it is the answer when the call only called tools.
+	otherwise *found
 	// next is the text that comes after this one in the order of the turn, for one that does not settle the question.
 	next *found
 }
@@ -127,10 +129,13 @@ func (f found) empty() bool { return f.row == nil && len(f.parts) == 0 }
 
 // rows is every row the text needs a value of.
 func (f found) rows() []*textRow {
-	if len(f.parts) == 0 {
-		return []*textRow{f.row}
-	}
 	var out []*textRow
+	if f.otherwise != nil {
+		out = f.otherwise.rows()
+	}
+	if len(f.parts) == 0 {
+		return append([]*textRow{f.row}, out...)
+	}
 	for _, p := range f.parts {
 		out = append(out, p.speakerRow)
 		if p.read() {
@@ -588,17 +593,28 @@ func (f found) onlyCalls() bool {
 		!slices.ContainsFunc(f.parts, func(p textPart) bool { return p.content() && p.row.Bytes > 0 })
 }
 
-// stepAnswer is the output of the last model call of a step turn. Indexed messages that only call tools are what that
-// call said, and come before its raw value.
-func stepAnswer(own found) found {
+// stepAnswer is the output of the last model call of a step turn, root being the texts of the turn span. Indexed
+// messages that only call tools are what that call said, and come before its raw value.
+func stepAnswer(own, root found) found {
 	for t := own; !t.empty() && t.rank != rankDocumented; t = t.after() {
 		if t.rank == rankWeak && t.onlyCalls() {
 			own, own.rank, own.next = t, rankDocumented, nil
 			break
 		}
 	}
-	own.ofStepCall = true
+	own.ofStepCall, own.otherwise = true, rawValue(root)
 	return own
+}
+
+// rawValue is the first raw value among texts, or nil.
+func rawValue(f found) *found {
+	for t := f; !t.empty(); t = t.after() {
+		if t.rank == rankRawText || t.rank == rankRawStructured {
+			t.next = nil
+			return &t
+		}
+	}
+	return nil
 }
 
 // chooseSide is the texts of a turn, from those of its turn span and of one of its own LLM spans, in the order of the
