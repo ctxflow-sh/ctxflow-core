@@ -145,7 +145,11 @@ func (f *dialectSuite) bareLists(t *testing.T) {
 		},
 		{
 			"OpenAI Responses items (QA-02)",
-			`[{"type":"message","role":"user","content":[{"type":"input_text","text":"What is X?"}]}]`,
+			// calls, call results and reasoning are items with no message text
+			`[{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"},` +
+				`{"type":"function_call_output","call_id":"c1","output":"CALLRESULT"},` +
+				`{"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"REASONING"}]},` +
+				`{"type":"message","role":"user","content":[{"type":"input_text","text":"What is X?"}]}]`,
 			`[{"role":"assistant","content":"X is a letter."}]`,
 		},
 		{
@@ -337,16 +341,25 @@ func (f *dialectSuite) spanOverTheRowCapKeepsTheNewest(t *testing.T) {
 // structuredOutputByToolCall is QA-01 with the owner decision on structured output: when the last own model call only
 // called a tool and the turn span has its own output.value, that value is the answer, and the judge evaluates the turn.
 func (f *dialectSuite) structuredOutputByToolCall(t *testing.T) {
-	const result = `{"letter":"X","position":24}`
-	r := f.llmTurn(t, "CHAIN", []harness.KeyValue{harness.Attribute("output.value", result)}, []harness.KeyValue{
+	call := []harness.KeyValue{
 		harness.Attribute("gen_ai.input.messages", `[{"role":"user","parts":[{"type":"text","content":"`+personQ+`"}]}]`),
 		harness.Attribute("gen_ai.output.messages",
 			`[{"role":"assistant","parts":[{"type":"tool_call","id":"t1","name":"final_result","arguments":{}}],"finish_reason":"tool_call"}]`),
-	})
-	got := r.mcpText(t).Answer
-	harness.Equal(t, "QA-01 reason and text of the answer in MCP getTurnText",
-		[2]string{deref(got.Reason), deref(got.Text)}, [2]string{"<absent>", result})
-	r.assertTurnText(t, personQ, result)
+	}
+	// none of these is a message dump, though they share a key name with one
+	for _, tc := range []struct{ name, result string }{
+		{"a plain object", `{"letter":"X","position":24}`},
+		{"an object with type and data", `{"type":"invoice","data":{"total":12}}`},
+		{"an object with text and blocks", `{"text":"Done","blocks":[{"type":"section"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := f.llmTurn(t, "CHAIN", []harness.KeyValue{harness.Attribute("output.value", tc.result)}, call)
+			got := r.mcpText(t).Answer
+			harness.Equal(t, "QA-01 reason and text of the answer in MCP getTurnText",
+				[2]string{deref(got.Reason), deref(got.Text)}, [2]string{"<absent>", tc.result})
+			r.assertTurnText(t, personQ, tc.result)
+		})
+	}
 }
 
 // answerWithOnlyToolCalls is QA-01: a step whose own model call only called tools, with no output of its own that reads
