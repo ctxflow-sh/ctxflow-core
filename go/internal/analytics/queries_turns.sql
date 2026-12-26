@@ -322,7 +322,7 @@ JOIN LATERAL (
             WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_id = @environment_id
               AND p.trace_id = w.trace_id AND p.span_id = ANY(w.span_ids) AND p.received_at >= @floor
               AND ((p.location = 'span' AND (lower(p.key) = ANY(@keys::text[]) OR (lower(p.key) ~ ANY(@key_patterns::text[])
-                      AND lower(p.key) !~ '[.](role|type|arguments|function_call_arguments_json)$')))
+                      AND lower(p.key) !~ '([.](role|type|arguments|function_call_arguments_json)|[.]tool_calls[.][0-9]+[.]name)$')))
                    OR (p.location = 'event' AND lower(p.key) = ANY(@event_keys::text[]))
                    OR (p.location IN ('span', 'status') AND p.key = @omitted_key::text AND EXISTS (
                          SELECT 1 FROM unnest(p.omitted_keys) AS o(name)

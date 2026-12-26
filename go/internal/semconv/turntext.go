@@ -60,6 +60,8 @@ const (
 	VocabularyPrompt
 	// VocabularyDump is a raw request or response: read only when it is one of the OpenAI or Anthropic documents.
 	VocabularyDump
+	// VocabularyBareList is the raw value of a framework: read only when it is a bare list of OpenAI or Anthropic messages.
+	VocabularyBareList
 	// VocabularyText is plain text written by a fixed speaker.
 	VocabularyText
 )
@@ -84,6 +86,8 @@ var keySources = map[string]Source{
 	"ai.prompt":                {Vocabulary: VocabularyPrompt},
 	"input.value":              {Vocabulary: VocabularyDump},
 	"output.value":             {Vocabulary: VocabularyDump},
+	"mlflow.spaninputs":        {Vocabulary: VocabularyBareList},
+	"mlflow.spanoutputs":       {Vocabulary: VocabularyBareList},
 	"lk.pii.user_input":        {Vocabulary: VocabularyText, Speaker: "user"},
 	"lk.pii.response.text":     {Vocabulary: VocabularyText, Speaker: "assistant"},
 	"ai.response.text":         {Vocabulary: VocabularyText, Speaker: "assistant"},
@@ -201,18 +205,25 @@ func ParseIndexedMessageKey(key string) (MessageKey, bool) {
 	return out, true
 }
 
-// The rows that only say that a message calls a tool: the arguments of an indexed call, and the calls of an event.
+// The rows that only say that a message calls a tool: the arguments of an indexed call (OpenInference), the arguments
+// and name of a legacy one (OpenLLMetry), and the calls of an event.
 var (
-	indexedCallRe = regexp.MustCompile(indexedCallPattern(`(input|output)`))
+	indexedCallRe = regexp.MustCompile(indexedCallPattern(`(input|output)`, `(prompt|completion)`))
 	callEventKeys = map[TextRole][]string{TextInput: {"gen_ai.assistant.message.tool_calls"}}
 )
 
-func indexedCallPattern(list string) string {
-	return `^llm\.` + list + `_messages\.([0-9]+)\.message\.(?:tool_calls\.[0-9]+\.tool_call\.function\.arguments|function_call_arguments_json)$`
+func indexedCallPattern(list, legacy string) string {
+	return `^(?:llm\.` + list + `_messages\.([0-9]+)\.message\.(?:tool_calls\.[0-9]+\.tool_call\.function\.arguments|` +
+		`function_call_arguments_json)|gen_ai\.` + legacy + `\.([0-9]+)\.tool_calls\.[0-9]+\.(?:arguments|name))$`
 }
 
 // IndexedCallKeyPattern is the POSIX regular expression of the keys that say an indexed message of a role calls a tool.
-func IndexedCallKeyPattern(role TextRole) string { return indexedCallPattern(string(role)) }
+func IndexedCallKeyPattern(role TextRole) string {
+	if role == TextInput {
+		return indexedCallPattern("input", "prompt")
+	}
+	return indexedCallPattern("output", "completion")
+}
 
 // CallEventKeys is the stored keys of the events that say a message of a role calls a tool.
 func CallEventKeys(role TextRole) []string { return callEventKeys[role] }
@@ -223,8 +234,17 @@ func ParseCallKey(key string) (MessageKey, bool) {
 	if m == nil {
 		return MessageKey{}, false
 	}
-	index, err := strconv.Atoi(m[2])
-	return MessageKey{Role: TextRole(m[1]), Index: index, Part: -1}, err == nil
+	list, number := m[1], m[2]
+	if list == "" {
+		list, number = m[3], m[4]
+	}
+	out := MessageKey{Role: TextOutput, Part: -1}
+	if list == "input" || list == "prompt" {
+		out.Role = TextInput
+	}
+	var err error
+	out.Index, err = strconv.Atoi(number)
+	return out, err == nil
 }
 
 // IsCallEventKey reports whether key is the stored key of the tool calls of an event of the role.

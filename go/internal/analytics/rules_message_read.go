@@ -117,6 +117,44 @@ func readRequest(v any, cut bool) (out []message, ok bool) {
 	return append(out, readList(list)...), true
 }
 
+var bareRoles = []string{"system", "developer", "user", "assistant", "tool", "function"}
+
+// readBareList is the messages of a list of OpenAI chat or Anthropic messages with no request around it; ok is false for
+// any other list, such as the dumps of a framework, which say a type, their own members or other roles. The last message
+// of a cut one may have lost what says so.
+func readBareList(list []any) ([]message, bool) {
+	whole := 0
+	ok := everyObject(list, func(m map[string]any) bool {
+		if isCut(m) {
+			return true
+		}
+		whole++
+		return isBareMessage(m)
+	})
+	if !ok || whole == 0 {
+		return nil, false
+	}
+	return readList(list), true
+}
+
+func isBareMessage(m map[string]any) bool {
+	role, _ := m["role"].(string)
+	foreign := slices.ContainsFunc([]string{"type", "lc", "kwargs", "additional_kwargs", "response_metadata", "blocks", "parts"},
+		func(key string) bool { return m[key] != nil })
+	if foreign || !slices.Contains(bareRoles, role) {
+		return false
+	}
+	switch content := m["content"].(type) {
+	case string:
+		return true
+	case []any:
+		return everyObject(content, func(block map[string]any) bool { _, typed := block["type"].(string); return typed || isCut(block) })
+	case nil:
+		return m["tool_calls"] != nil || m["function_call"] != nil || m["refusal"] != nil
+	}
+	return false
+}
+
 // readResponse is the messages of a response of OpenAI (`chat.completion`, or the responses API) or Anthropic (a
 // `message`), the choices of one in index order; ok is false for any other value.
 func readResponse(v any) ([]message, bool) {
@@ -232,20 +270,26 @@ func readValue(key, value string, truncated bool, role semconv.TextRole) (out []
 		return []message{m}, false, true
 	case semconv.VocabularyRaw:
 		return nil, false, false
-	case semconv.VocabularyMessages, semconv.VocabularyPrompt, semconv.VocabularyDump:
+	case semconv.VocabularyMessages, semconv.VocabularyPrompt, semconv.VocabularyDump, semconv.VocabularyBareList:
 	}
-	v, complete, decoded := decodeJSON(value, truncated || source.Vocabulary != semconv.VocabularyDump)
+	v, complete, decoded := decodeJSON(value, truncated || (source.Vocabulary != semconv.VocabularyDump && source.Vocabulary != semconv.VocabularyBareList))
 	if !decoded {
 		// A value of messages that starts as JSON and cannot be read holds none.
 		return nil, false, source.ByDefinition && looksJSON(value)
 	}
 	var isList bool
+	list, bare := v.([]any)
 	switch {
 	case source.Vocabulary == semconv.VocabularyPrompt:
 		out, isList, ok = readPromptValue(v)
 	case source.Vocabulary == semconv.VocabularyMessages:
 		out, isList = readMessages(v)
 		ok = source.ByDefinition || saySomething(out)
+	case bare:
+		out, ok = readBareList(list)
+		isList = true
+	case source.Vocabulary == semconv.VocabularyBareList:
+		return nil, false, false
 	case role == semconv.TextInput:
 		out, ok = readRequest(v, truncated)
 		isList = true

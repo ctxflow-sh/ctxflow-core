@@ -84,6 +84,31 @@ type found struct {
 	// silent is a row that shows there was an output with no text: the text is empty.
 	silent bool
 	rank   sourceRank
+	// ofOwn is true for a text of one of the turn's own spans.
+	ofOwn bool
+	// next is the text that comes after this one in the order of the turn, for one that does not settle the question.
+	next *found
+}
+
+// chain links texts in their order.
+func chain(texts []found) found {
+	var out found
+	for i, f := range slices.Backward(texts) {
+		if i+1 < len(texts) {
+			next := out
+			f.next = &next
+		}
+		out = f
+	}
+	return out
+}
+
+// after is the texts that follow one.
+func (f found) after() found {
+	if f.next == nil {
+		return found{}
+	}
+	return *f.next
 }
 
 // empty is a text with nothing to show: no row, no part, and nothing left unread.
@@ -420,11 +445,23 @@ func (sr *spanRows) textsOf(role semconv.TextRole) []found {
 	return slices.Concat(out, sr.keyedOf(role, true), weak)
 }
 
+// candidateRows is the rows of a text and of those that come after it, up to a plain raw value, which settles all.
+func candidateRows(f found) []*textRow {
+	var out []*textRow
+	for c := &f; c != nil; c = c.next {
+		out = append(out, c.rows()...)
+		if c.rank == rankRawText {
+			break
+		}
+	}
+	return out
+}
+
 // pickRole is the input or the output of a span: the first of its texts (see textsOf), else the omitted marker when it
 // stands for one of them, else what says there was an output with no text.
 func pickRole(sr *spanRows, role semconv.TextRole) found {
 	if texts := sr.textsOf(role); len(texts) > 0 {
-		return texts[0]
+		return chain(texts)
 	}
 	if sr == nil {
 		return found{}
@@ -464,14 +501,21 @@ var (
 	ownOrder  = map[sourceRank]int{rankDocumented: 3, rankRawText: 5, rankRawStructured: 5, rankWeak: 7, rankNone: 8}
 )
 
-// chooseSide is the text of a turn between that of its turn span and that of one of its own LLM spans: a documented one
-// of the turn span, its raw plain text, a documented one of the own span, the raw data of the turn span, that of the own
-// span, and last what has nothing to show.
-func chooseSide(root, own found) (f found, fromRoot bool) {
-	if ownOrder[own.rank] < rootOrder[root.rank] {
-		return own, false
+// chooseSide is the texts of a turn, from those of its turn span and of one of its own LLM spans, in the order of the
+// turn: a documented one of the turn span, its raw plain text, a documented one of the own span, the raw data of the
+// turn span, that of the own span, and last what has nothing to show.
+func chooseSide(root, own found) found {
+	f, rootLeft, ownLeft := root, root.after(), own
+	if root.empty() || ownOrder[own.rank] < rootOrder[root.rank] {
+		f, rootLeft, ownLeft = own, root, own.after()
+		f.ofOwn = true
 	}
-	return root, true
+	f.next = nil
+	if !rootLeft.empty() || !ownLeft.empty() {
+		next := chooseSide(rootLeft, ownLeft)
+		f.next = &next
+	}
+	return f
 }
 
 // ownLlmSpans is the LLM calls of the turn: descendants of root (not itself) that are LLM spans, outside every tool call.

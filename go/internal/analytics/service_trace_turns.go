@@ -69,8 +69,7 @@ func (s textScope) addQuestions(ctx context.Context, tx db.TenantTx, turns []Tur
 	var rows []*textRow
 	ids, limits := map[int64]bool{}, map[int64]int{}
 	for _, q := range questions {
-		f, _ := q.chosen()
-		for _, r := range liveRows(f.rows()) {
+		for _, r := range liveRows(candidateRows(q.inputs())) {
 			// Negative: a value that can be messages in JSON comes whole.
 			rows, ids[r.ID], limits[r.ID] = append(rows, r), true, -questionReadChars
 		}
@@ -109,7 +108,7 @@ func (s textScope) listedQuestions(ctx context.Context, tx db.TenantTx, turns []
 	for i, t := range turns {
 		rows := rootRows[t.Ref]
 		out[i] = listedQuestion{turn: t.Ref, root: ownRole(rows, semconv.TextInput), rootMore: moreRows(rows)}
-		if own := ownSpansOf(wantOf(t, nil)); len(own.SpanIDs) > 0 && needsOwn(out[i].root) {
+		if own := ownSpansOf(wantOf(t, nil)); len(own.SpanIDs) > 0 && out[i].root.rank != rankRawText {
 			owns = append(owns, own)
 		}
 	}

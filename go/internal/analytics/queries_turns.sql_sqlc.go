@@ -1852,7 +1852,7 @@ JOIN LATERAL (
             WHERE p.tenant_id = $5 AND p.project_id = $6 AND p.environment_id = $7
               AND p.trace_id = w.trace_id AND p.span_id = ANY(w.span_ids) AND p.received_at >= $8
               AND ((p.location = 'span' AND (lower(p.key) = ANY($9::text[]) OR (lower(p.key) ~ ANY($10::text[])
-                      AND lower(p.key) !~ '[.](role|type|arguments|function_call_arguments_json)$')))
+                      AND lower(p.key) !~ '([.](role|type|arguments|function_call_arguments_json)|[.]tool_calls[.][0-9]+[.]name)$')))
                    OR (p.location = 'event' AND lower(p.key) = ANY($11::text[]))
                    OR (p.location IN ('span', 'status') AND p.key = $12::text AND EXISTS (
                          SELECT 1 FROM unnest(p.omitted_keys) AS o(name)

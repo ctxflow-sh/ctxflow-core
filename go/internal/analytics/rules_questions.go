@@ -29,13 +29,14 @@ type listedQuestion struct {
 // moreRows is whether a read of the rows of one span left out earlier messages.
 func moreRows(rows []textRow) bool { return len(rows) > 0 && rows[0].More }
 
-// chosen is the input the question of the turn comes from, and the values to read of it.
-func (q listedQuestion) chosen() (f found, fromRoot bool) { return chooseSide(q.root, q.own) }
+// inputs is the texts that can be the input of the turn, in order.
+func (q listedQuestion) inputs() found { return chooseSide(q.root, q.own) }
 
 // settled is the question of a turn, or ok false when more of its input has to be read: the message of the person is
 // not among the messages read, or what was left out can change which text is the input.
 func (q listedQuestion) settled(s shownTexts) (question string, found, ok bool) {
-	f, fromRoot := q.chosen()
+	f := s.asked(q.inputs())
+	fromRoot := !f.ofOwn
 	more := q.rootMore || q.ownMore
 	if f.empty() {
 		return "", false, !more

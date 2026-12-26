@@ -368,6 +368,26 @@ func marked(f found) bool {
 	return f.unread || f.silent || f.empty() || (f.row != nil && isMarker(f.row))
 }
 
+// settles is whether a text decides the question. One read as messages does not when none of them is of the person and
+// nothing was cut away that could be one.
+func (s shownTexts) settles(f found) bool {
+	if marked(f) || !s.hasValue(f) {
+		return true
+	}
+	sd := s.side(f, semconv.TextInput)
+	return sd.kind == sideRaw || sd.lastPerson() >= 0 || sd.open || sd.lostUnnamed(0)
+}
+
+// asked is the text the question comes from: the first that settles it, else the first of all.
+func (s shownTexts) asked(f found) found {
+	for c := &f; c != nil; c = c.next {
+		if s.settles(*c) {
+			return *c
+		}
+	}
+	return f
+}
+
 // question is the question of a text, and answer the answer of one.
 func (s shownTexts) question(f found) TextValue { return s.shown(f, semconv.TextInput, side.question) }
 

@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -214,7 +215,35 @@ func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWa
 		root := bySpan(rows[i].root)[w.view.SpanID]
 		out[i].prompt, out[i].answer = pickRole(root, semconv.TextInput), pickRole(root, semconv.TextOutput)
 	}
-	return out, s.fillFromOwnSpans(ctx, tx, wants, out)
+	if err := s.fillFromOwnSpans(ctx, tx, wants, out); err != nil {
+		return nil, err
+	}
+	return out, s.settlePrompts(ctx, tx, out)
+}
+
+// settlePrompts keeps, of the texts that can be the input of each turn, the one the question comes from. It reads the
+// values only of the turns that have more than one.
+func (s textScope) settlePrompts(ctx context.Context, tx db.TenantTx, out []turnFound) error {
+	var rows []*textRow
+	fetched := map[int64]bool{}
+	for _, f := range out {
+		if f.prompt.next != nil {
+			live := liveRows(candidateRows(f.prompt))
+			rows = append(rows, live...)
+			maps.Copy(fetched, withinBudget(live))
+		}
+	}
+	values, _, err := s.values(ctx, tx, rows, fetched, nil, false)
+	if err != nil {
+		return err
+	}
+	show := shownTexts{values: values, fetched: fetched}
+	for i := range out {
+		if out[i].prompt.next != nil {
+			out[i].prompt = show.asked(out[i].prompt)
+		}
+	}
+	return nil
 }
 
 // fillFromOwnSpans chooses, for each turn whose span does not settle a role, between its text and that of its own spans
@@ -223,7 +252,8 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 	var firsts, lasts, all []turnSpans
 	for i, w := range wants {
 		spans := ownSpansOf(w)
-		if len(spans.SpanIDs) > 0 && needsOwn(out[i].prompt) {
+		// Only a plain raw value settles the question without being read.
+		if len(spans.SpanIDs) > 0 && out[i].prompt.rank != rankRawText {
 			firsts = append(firsts, spans)
 		}
 		if len(spans.SpanIDs) > 0 && needsOwn(out[i].answer) {
@@ -245,8 +275,8 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 		return err
 	}
 	for i, w := range wants {
-		out[i].prompt, _ = chooseSide(out[i].prompt, ownRole(prompts[w.view.Ref], semconv.TextInput))
-		out[i].answer, _ = chooseSide(out[i].answer, ownRole(answers[w.view.Ref], semconv.TextOutput))
+		out[i].prompt = chooseSide(out[i].prompt, ownRole(prompts[w.view.Ref], semconv.TextInput))
+		out[i].answer = chooseSide(out[i].answer, ownRole(answers[w.view.Ref], semconv.TextOutput))
 		for _, r := range thinking[w.view.Ref] {
 			out[i].thinking = append(out[i].thinking, &r)
 		}
