@@ -47,7 +47,7 @@ func leftOutRequest() map[string]any {
 
 func (f *ingestSuite) leftOut(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "ignored")
-	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, leftOutRequest()), harness.WireJSON)
+	harness.AssertLeftOut(t, harness.PostTraces(t, f.s, tenant.Secret, leftOutRequest()), "4 attributes left out: unknown or reserved key; 1 attribute left out: a user id is not accepted on a resource; 1 attribute left out: key longer than 256 characters; 2 attributes left out: over the limit of 128 attributes per list")
 
 	rows := harness.Events(t, tenant)
 	requireKinds(t, rows, "resource", "scope", "span", "span")
@@ -101,7 +101,7 @@ func (f *ingestSuite) leftOutRefused(t *testing.T) {
 	harness.Equal(t, "status", refused.Status, http.StatusBadRequest)
 	harness.AssertUnchanged(t, tenant.TenantID, before)
 
-	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, ingRequest("ffffffffffffff03", str("ctxflow.counted", "x"))), harness.WireJSON)
+	harness.AssertLeftOut(t, harness.PostTraces(t, f.s, tenant.Secret, ingRequest("ffffffffffffff03", str("ctxflow.counted", "x"))), "1 attribute left out: unknown or reserved key")
 	summary := f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total == 1 })
 	// the counted key is there, the refused request's key is not
 	harness.Equal(t, "byReason", summary.ByReason, map[string]int{"unknown_key": 1, "over_limit": 0, "unusable_evaluation": 0})

@@ -31,12 +31,16 @@ func isUnknownKey(key string) bool {
 func trimKeys(list []KeyValue, tally *Tally, dropKeys map[string]struct{}) trimmed {
 	kept := make([]KeyValue, 0, len(list))
 	for _, a := range list {
-		if _, drop := dropKeys[a.Key]; drop || isUnknownKey(a.Key) {
-			tally.Add(ReasonUnknownKey, a.Key, 1)
+		if _, drop := dropKeys[a.Key]; drop {
+			tally.leave(causeResourceUser, a.Key, 1)
+			continue
+		}
+		if isUnknownKey(a.Key) {
+			tally.leave(causeUnknownKey, a.Key, 1)
 			continue
 		}
 		if wire.UTF16Len(a.Key) > keyChars {
-			tally.Add(ReasonOverLimit, a.Key, 1)
+			tally.leave(causeLongKey, a.Key, 1)
 			continue
 		}
 		kept = append(kept, a)
@@ -78,7 +82,7 @@ func capCount(list []KeyValue, tally *Tally) trimmed {
 			room = &members
 		}
 		if *room == 0 {
-			tally.Add(ReasonOverLimit, a.Key, 1)
+			tally.leave(causeAttributeCount, a.Key, 1)
 			continue
 		}
 		*room--
@@ -131,7 +135,7 @@ func trimValues(list []KeyValue, tally *Tally) trimmed {
 			kept = append(kept, a)
 			continue
 		}
-		tally.Add(ReasonOverLimit, a.Key, 1)
+		tally.leave(causeValueSize, a.Key, 1)
 	}
 	return trimmed{kept: kept, dropped: len(list) - len(kept)}
 }

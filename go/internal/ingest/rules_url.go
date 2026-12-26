@@ -128,7 +128,7 @@ func redactURLAttribute(a KeyValue, tally *Tally) (KeyValue, bool) {
 		return a, true
 	}
 	if a.Value == nil || a.Value.String == nil {
-		tally.Add(ReasonOverLimit, a.Key, 1)
+		tally.leave(causeURLNotString, a.Key, 1)
 		return KeyValue{}, false
 	}
 	safe := operationaccess.SafeTarget(*a.Value.String)

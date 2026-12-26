@@ -126,7 +126,7 @@ func (f *ingestSuite) evaluationUnusable(t *testing.T) {
 		scored("old_field", 0.5),
 	}
 	request := evaluatedRequest(3, append(unusable, scored("usable", 0.5))...)
-	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, request), harness.WireJSON)
+	harness.AssertLeftOut(t, harness.PostTraces(t, f.s, tenant.Secret, request), "3 evaluation results left out: no usable name or score; 2 evaluation results left out: the score could not be stored")
 
 	harness.Equal(t, "spans stored", countRows(t, "span", tenant), 1)
 	harness.Equal(t, "spans listed", len(f.spans(t, cookie, tenant)), 1)

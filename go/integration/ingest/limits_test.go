@@ -55,7 +55,7 @@ func (f *ingestSuite) emptyCountsLeftOut(t *testing.T) {
 		"resource":   map[string]any{"attributes": []harness.KeyValue{str("user.id", "someone")}},
 		"scopeSpans": []any{},
 	}}}
-	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
+	harness.AssertLeftOut(t, harness.PostTraces(t, f.s, tenant.Secret, body), "1 attribute left out: a user id is not accepted on a resource")
 	harness.Equal(t, "ledger rows", len(harness.Events(t, tenant)), 0)
 	f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total == 1 })
 }

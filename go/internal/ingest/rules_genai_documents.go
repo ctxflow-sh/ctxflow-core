@@ -53,7 +53,7 @@ func derivedGenAIDocuments(content []KeyValue, tally *Tally) (out []KeyValue, dr
 		break
 	}
 	if dropped > 0 {
-		tally.Add(ReasonOverLimit, genAIDocumentsKey, int64(dropped))
+		tally.leave(causeDocuments, genAIDocumentsKey, int64(dropped))
 	}
 	return out, dropped
 }

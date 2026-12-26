@@ -140,8 +140,8 @@ func textPriority(r rawText) int {
 // maxTextBytesPerSpan is spent, later values are not kept (their row keeps the key and size). The roles of the indexed
 // messages spend it first, so that each of them has its value. At most maxTextRowsPerSpan rows, and no more than *rows
 // (what is left of the request's rows): the rest is folded into one OmittedTextKey row with their total size and the
-// keys among them that a turn shows.
-func draftTexts(raw []rawText, rows *int) []spantext.Text {
+// keys among them that a turn shows. What the caps cut or leave out is counted in tally.
+func draftTexts(raw []rawText, rows *int, tally *Tally) []spantext.Text {
 	limit := max(0, min(maxTextRowsPerSpan, *rows))
 	var ordered []rawText
 	for p := range 3 {
@@ -155,13 +155,14 @@ func draftTexts(raw []rawText, rows *int) []spantext.Text {
 	if len(raw) > limit {
 		keep = max(0, limit-1)
 	}
+	countOverRows(len(raw)-keep, *rows, tally)
 	*rows -= keep
 	room := maxTextBytesPerSpan
 	drafts := make([]spantext.Text, keep, keep+1)
 	for _, roles := range []bool{true, false} {
 		for i, r := range ordered[:keep] {
 			if isRole(r) == roles {
-				drafts[i] = draftOf(r, &room)
+				drafts[i] = draftOf(r, &room, tally)
 			}
 		}
 	}
@@ -171,12 +172,25 @@ func draftTexts(raw []rawText, rows *int) []spantext.Text {
 	return drafts
 }
 
+// countOverRows counts the texts of a span over the row caps, with rows what is left of the request's: under the cap of
+// a span, it is the cap of the request that left them out.
+func countOverRows(left, rows int, tally *Tally) {
+	if left == 0 {
+		return
+	}
+	c := causeTextsPerSpan
+	if rows < maxTextRowsPerSpan {
+		c = causeTextsPerRequest
+	}
+	tally.leave(c, "", int64(left))
+}
+
 // isRole is whether a text is the role of an indexed message.
 func isRole(r rawText) bool {
 	return r.location == LocationSpan && semconv.IsTextCopyKey(r.attribute.Key)
 }
 
-func draftOf(r rawText, room *int) spantext.Text {
+func draftOf(r rawText, room *int, tally *Tally) spantext.Text {
 	full := valueText(r.attribute.Value)
 	size := len(full)
 	capBytes := min(maxTextBytesPerAttribute, *room)
@@ -194,6 +208,13 @@ func draftOf(r rawText, room *int) spantext.Text {
 		kept = len(*value)
 	}
 	*room -= kept
+	if kept < size {
+		c := causeTextBytes
+		if capBytes < maxTextBytesPerAttribute {
+			c = causeSpanTextBytes
+		}
+		tally.leave(c, "", 1)
+	}
 	return spantext.Text{Location: r.location, Position: r.position, Key: r.attribute.Key, Value: value, Bytes: size, Truncated: kept < size}
 }
 

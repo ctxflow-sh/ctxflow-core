@@ -81,7 +81,7 @@ func (b *batchBuilder) evaluations(span Span) {
 		}
 		entry, problem := evaluation(traceID, spanID, event, b.storeText)
 		if problem != "" {
-			b.tally.Add(ReasonUnusableEvaluation, problem, 1)
+			b.tally.leave(causeEvaluationUnusable, problem, 1)
 			continue
 		}
 		key := evaluationKey{traceID, spanID, entry.Field}
@@ -90,7 +90,7 @@ func (b *batchBuilder) evaluations(span Span) {
 			continue
 		}
 		if len(b.out.Evaluations) >= b.limits.MaxScores {
-			b.tally.Add(ReasonUnusableEvaluation, overScoresReason, 1)
+			b.tally.leave(causeEvaluationScores, overScoresReason, 1)
 			continue
 		}
 		b.scored[key] = len(b.out.Evaluations)

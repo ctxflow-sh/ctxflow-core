@@ -78,9 +78,14 @@ func resourceSpansOfProto(body []byte) ([]*trace.ResourceSpans, error) {
 	return out, nil
 }
 
-// EncodeTraceResponse is the protobuf ExportTraceServiceResponse with an empty partial_success: every span accepted.
-func EncodeTraceResponse() []byte {
-	return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), nil)
+// EncodeTraceResponse is the protobuf ExportTraceServiceResponse of an accepted request: every span accepted, and in
+// partial_success the error_message (field 2) that says what was left out, empty for nothing.
+func EncodeTraceResponse(message string) []byte {
+	var partial []byte
+	if message != "" {
+		partial = protowire.AppendString(protowire.AppendTag(partial, 2, protowire.BytesType), message)
+	}
+	return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), partial)
 }
 
 // EncodeRPCStatus is the protobuf google.rpc.Status, the body of an OTLP error response.

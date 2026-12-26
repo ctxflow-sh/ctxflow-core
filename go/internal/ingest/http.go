@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -70,6 +71,19 @@ func wireFormat(r *http.Request) (WireFormat, bool) {
 	return "", false
 }
 
+// succeed writes the OTLP response of an accepted export, with what was left out of it.
+func succeed(w http.ResponseWriter, format WireFormat, leftOut string) {
+	// The message is fixed text and counts. Escaping does not change it, and keeps the raw protobuf body free of
+	// markup whatever a later clause says.
+	leftOut = html.EscapeString(leftOut)
+	if format == FormatProtobuf {
+		w.Header().Set("Content-Type", "application/x-protobuf")
+		_, _ = w.Write(EncodeTraceResponse(leftOut))
+		return
+	}
+	writeJSON(w, http.StatusOK, traceResponse{PartialSuccess: partialSuccess{ErrorMessage: leftOut}})
+}
+
 // fail writes an OTLP error response: google.rpc.Status as protobuf or JSON, matching the request.
 func fail(w http.ResponseWriter, format WireFormat, status int, code uint32, message string) {
 	if format == FormatProtobuf {
@@ -110,6 +124,16 @@ func (h *Handler) traces(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// traceResponse is the JSON ExportTraceServiceResponse. No span is ever rejected on its own, so rejectedSpans stays at
+// its default, 0, which the JSON mapping leaves out.
+type traceResponse struct {
+	PartialSuccess partialSuccess `json:"partialSuccess"`
+}
+
+type partialSuccess struct {
+	ErrorMessage string `json:"errorMessage,omitempty"`
+}
+
 // ingest answers the request; a returned error is an unexpected failure, answered 503 by the caller.
 func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireFormat, known bool) error {
 	ctx := r.Context()
@@ -131,17 +155,12 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireForm
 	if !ok {
 		return nil
 	}
-	if done, err := h.accept(w, r, format, chainOf(*key), gzipped); done || err != nil {
+	leftOut, done, err := h.accept(w, r, format, chainOf(*key), gzipped)
+	if done || err != nil {
 		return err
 	}
 	h.touch(ctx, "/v1/traces", *key)
-	if format == FormatProtobuf {
-		w.Header().Set("Content-Type", "application/x-protobuf")
-		_, _ = w.Write(EncodeTraceResponse())
-		return nil
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{"partialSuccess":{}}`))
+	succeed(w, format, leftOut.message(h.limits))
 	return nil
 }
 
@@ -197,8 +216,9 @@ func (h *Handler) touch(ctx context.Context, route string, key apikeys.Key) {
 	}
 }
 
-// accept reads, decodes and ingests the body. It returns true when it already answered with a client error.
-func (h *Handler) accept(w http.ResponseWriter, r *http.Request, format WireFormat, chain ledger.Context, gzipped bool) (bool, error) {
+// accept reads, decodes and ingests the body. It returns what was left out of the request, and done true when it
+// already answered with a client error.
+func (h *Handler) accept(w http.ResponseWriter, r *http.Request, format WireFormat, chain ledger.Context, gzipped bool) (leftOut LeftOut, done bool, err error) {
 	ctx := r.Context()
 	// Read while the body arrives; used once the request is decoded. The channel is buffered: nobody has to receive.
 	type stored struct {
@@ -211,25 +231,25 @@ func (h *Handler) accept(w http.ResponseWriter, r *http.Request, format WireForm
 		storesText <- stored{on, err}
 	}()
 	body, err := h.readBody(w, r, gzipped)
-	if err != nil {
-		return h.clientError(w, format, err)
-	}
-	if body == nil {
+	if err == nil && body == nil {
 		fail(w, format, http.StatusRequestEntityTooLarge, wire.RPCInvalidArgument, "request body too large")
-		return true, nil
+		return leftOut, true, nil
 	}
-	request, err := DecodeTraceRequest(body, format, h.limits)
+	var request *TraceRequest
+	if err == nil {
+		request, err = DecodeTraceRequest(body, format, h.limits)
+	}
+	if err == nil {
+		st := <-storesText
+		if st.err != nil {
+			return leftOut, false, st.err
+		}
+		leftOut, err = h.svc.Ingest(ctx, chain, request, st.on, h.limits)
+	}
 	if err != nil {
-		return h.clientError(w, format, err)
+		done, err = h.clientError(w, format, err)
 	}
-	st := <-storesText
-	if st.err != nil {
-		return false, st.err
-	}
-	if err := h.svc.Ingest(ctx, chain, request, st.on, h.limits); err != nil {
-		return h.clientError(w, format, err)
-	}
-	return false, nil
+	return leftOut, done, err
 }
 
 // clientError answers a client mistake and reports whether it did; any other error is returned.

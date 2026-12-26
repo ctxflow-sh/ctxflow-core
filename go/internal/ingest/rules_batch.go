@@ -327,8 +327,8 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 }
 
 // storableDrafts is the texts of a span under the caps; a text the database cannot store rejects the request.
-func storableDrafts(content []rawText, rows *int) ([]spantext.Text, error) {
-	drafts := draftTexts(content, rows)
+func storableDrafts(content []rawText, rows *int, tally *Tally) ([]spantext.Text, error) {
+	drafts := draftTexts(content, rows, tally)
 	for _, d := range drafts {
 		if err := storableText(d); err != nil {
 			return nil, err
@@ -451,7 +451,7 @@ func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 	b.out.Batch.Spans = append(b.out.Batch.Spans, ledger.BatchSpan{Resource: resourceRef, Scope: scopeRef, Span: body})
 	b.evaluations(span)
 	if b.storeText && len(content) > 0 {
-		drafts, err := storableDrafts(content, &b.rows)
+		drafts, err := storableDrafts(content, &b.rows, b.tally)
 		if err != nil {
 			return err
 		}
