@@ -273,6 +273,10 @@ func (s shownTexts) groupMessages(group []textPart, out *side) []message {
 func (s shownTexts) readPart(p textPart, speaker string, out *side, m *message) []message {
 	value, ok := s.values[p.row.ID]
 	switch {
+	case ok && semconv.IsCallEventKey(semconv.TextOutput, p.row.Key):
+		read := []message{callMessage(speaker, value)}
+		stamp(read, p.row)
+		return read
 	case p.kind == partCall:
 		m.calls = true
 	case p.kind == partBare:
@@ -297,6 +301,13 @@ func (s shownTexts) readPart(p textPart, speaker string, out *side, m *message) 
 
 // partMessages reads the value of one part: the list of an attribute of messages that an event carries, or the content of
 // one message.
+// callMessage is a reply that only asks for the tools of a chat `tool_calls` list.
+func callMessage(speaker, value string) message {
+	v, _ := decodeStructured(value)
+	list, _ := v.([]any)
+	return message{role: speaker, calls: true, callLines: chatCallLines(list)}
+}
+
 func (s shownTexts) partMessages(p textPart, value, speaker string, out *side) []message {
 	event := p.row.Location == ingest.LocationEvent
 	if event && speaker == "" && semconv.SourceOf(p.row.Key).Vocabulary == semconv.VocabularyMessages {
@@ -435,14 +446,16 @@ func (s shownTexts) noQuestion(v TextValue, f found, reason string) TextValue {
 	if v.State == "expired" || v.State == "not_shown" || (s.original && v.Text == nil) {
 		return v
 	}
+	// Both views of a value that was cut say the same size kept of it, whatever the rule finds in it.
+	v.KeptBytes = cmp.Or(keptSize(f), v.KeptBytes)
 	empty := ""
 	if reason == reasonNoPerson || reason == reasonNoRole {
 		if !s.original {
-			v.State, v.Text, v.cleaned, v.KeptBytes = stateNoText, &empty, true, nil
+			v.State, v.Text, v.cleaned = stateNoText, &empty, true
 		}
 		return v
 	}
-	v.State, v.KeptBytes = stateTruncated, cmp.Or(keptSize(f), v.KeptBytes, v.Bytes)
+	v.State, v.KeptBytes = stateTruncated, cmp.Or(v.KeptBytes, v.Bytes)
 	if !s.original {
 		v.Text, v.cleaned = &empty, true
 	}
