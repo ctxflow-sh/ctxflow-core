@@ -17,10 +17,13 @@ import (
 const (
 	listKey   = "gen_ai.input.messages"
 	answerKey = "gen_ai.output.messages"
-	// historyLength is the number of messages of the long chat: one value with more parts than one page of the export.
+	// historyLength is the number of messages of the long chat: one value with many more parts than a page holds values.
 	historyLength = 2500
-	// shortChats is the number of spans with a list of three messages: page boundaries fall inside some of them.
-	shortChats = 400
+	// textPage is the most text values one page of the export holds.
+	textPage = 1000
+	// shortChats is the number of spans with a split list of three messages: with them one environment has more values
+	// than a page holds, so the export reads at least two pages of text and split values lie on both sides of a boundary.
+	shortChats = 1200
 	// sharedLength is how many messages of the long chat other spans send again.
 	sharedLength = 20
 	// oldCap is how many bytes of one value the old size limit kept.
@@ -129,7 +132,11 @@ func (f *splitSuite) seedSplit(t *testing.T) {
 	f.ingestSpans(t, f.a1, spans...)
 	f.ingestSpans(t, f.a2, f.span(f.a2, 1, map[string]string{listKey: shared}, f.new))
 
-	// The values really are split, or the cases below prove nothing.
+	// The values really are split and fill more than one page, or the cases below prove nothing.
+	if n := harness.One[int](t, `select count(*)::int from (select distinct span_id, location, position, key
+		from span_text where environment_id = $1 and part is not null) v`, f.a1.EnvironmentID); n <= textPage {
+		t.Fatalf("%d split values in the environment, want more than a page of %d", n, textPage)
+	}
 	harness.Equal(t, "parts of the long chat", harness.One[int](t, `select count(*)::int from span_text
 		where environment_id = $1 and span_id = $2 and key = $3 and value is null and part is not null`,
 		f.a1.EnvironmentID, harness.SpanOf(1), listKey), historyLength)
