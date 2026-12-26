@@ -20,8 +20,9 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// jobName is the job that runs the check.
-const jobName = "version:check"
+// JobName is the job that runs the check.
+// JobName is the name of the job of the check.
+const JobName = "version:check"
 
 // Service holds the use cases of the version check.
 type Service struct {
@@ -42,7 +43,7 @@ func (s *Service) RegisterJob(runner *jobs.Runner) error {
 	if !s.cfg.Enabled() {
 		return nil
 	}
-	return runner.Register(jobs.Job{Name: jobName, Interval: time.Hour, Run: s.check})
+	return runner.Register(jobs.Job{Name: JobName, Interval: time.Hour, Run: s.check})
 }
 
 // finishTimeout bounds what follows the turn: the request and the write of its outcome. It is well inside the time a

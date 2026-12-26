@@ -146,6 +146,11 @@ func run(args []string) int {
 	if !ok {
 		return runClient(args)
 	}
+	// Before the logger, the configuration and the database: help needs none of them.
+	if cmd.wantsHelp(args[1:]) {
+		say(os.Stdout, "%s\n", cmd.help)
+		return 0
+	}
 	logOut := os.Stdout
 	if cmd.logsToStderr {
 		logOut = os.Stderr

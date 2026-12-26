@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
@@ -20,6 +21,8 @@ type command struct {
 	arguments, summary string
 	// ownHelp is set when the command prints its options with --help.
 	ownHelp bool
+	// help is what --help prints for a command that does not do it itself; nothing of the command runs then.
+	help string
 	// noArguments is set when the command takes none; the others check theirs.
 	noArguments bool
 	// logsToStderr is set when the standard output carries a document.
@@ -34,25 +37,25 @@ type command struct {
 // the API commands cannot take come from it. Any other argument list is for the client of the API.
 var serverCommands = []command{
 	{
-		name: "serve", summary: "start the server", requestLimits: true, noArguments: true,
+		name: "serve", summary: "start the server", help: serveHelp, requestLimits: true, noArguments: true,
 		run: func(ctx context.Context, logger *slog.Logger, _ []string) (int, error) {
 			return 0, serve(ctx, logger)
 		},
 	},
 	{
-		name: "openapi", arguments: "[--public]", summary: "print the OpenAPI document", logsToStderr: true,
+		name: "openapi", arguments: "[--public]", summary: "print the OpenAPI document", logsToStderr: true, help: openAPIHelp,
 		run: func(ctx context.Context, logger *slog.Logger, args []string) (int, error) {
 			return 0, writeOpenAPI(ctx, logger, args, os.Stdout)
 		},
 	},
 	{
-		name: "migrate", arguments: "[up|status]", summary: "apply or show the migrations",
+		name: "migrate", arguments: "[up|status]", summary: "apply or show the migrations", help: migrateHelp,
 		run: func(ctx context.Context, _ *slog.Logger, args []string) (int, error) {
 			return 0, migrate.Run(ctx, args, os.Getenv, os.Stdout)
 		},
 	},
 	{
-		name: "sweep", arguments: "[job...|runs]", summary: "run the background jobs once",
+		name: "sweep", arguments: "[job...|runs]", summary: "run the background jobs once", help: sweepHelp,
 		run: func(ctx context.Context, logger *slog.Logger, args []string) (int, error) {
 			return 0, sweep(ctx, logger, args)
 		},
@@ -98,6 +101,11 @@ func (c command) parse(args []string) ([]string, bool) {
 	return args, !c.noArguments || len(args) == 0
 }
 
+// wantsHelp is true when the command is to print its help and nothing else.
+func (c command) wantsHelp(args []string) bool {
+	return c.help != "" && slices.ContainsFunc(args, func(a string) bool { return a == "--help" || a == "-h" })
+}
+
 // operator adapts a command that prints its own errors and returns its exit status.
 func operator(run func(ctx context.Context, args []string, getenv func(string) string, out, errOut io.Writer) int) func(context.Context, *slog.Logger, []string) (int, error) {
 	return func(ctx context.Context, _ *slog.Logger, args []string) (int, error) {
@@ -133,7 +141,7 @@ func usage() string {
 	var withHelp []string
 	for _, c := range serverCommands {
 		line(strings.TrimSpace(c.title()+" "+c.arguments), c.summary)
-		if c.ownHelp {
+		if c.ownHelp || c.help != "" {
 			withHelp = append(withHelp, c.title())
 		}
 	}
