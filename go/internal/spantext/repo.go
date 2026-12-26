@@ -36,23 +36,27 @@ func readStoresTextLocked(ctx context.Context, tx db.TenantTx, c ledger.Context)
 }
 
 // insertContents stores the contents the rows of this request point to: those already there are marked as seen, the
-// others are inserted.
+// others are inserted. contents are in hash order. All are touched before any is inserted: with a touch and an insert
+// per batch, two appends that share contents could each wait for the other across a batch boundary.
 func insertContents(ctx context.Context, tx db.TenantTx, c ledger.Context, contents []Content) error {
+	q := New(db.Q(tx))
 	for batch := range slices.Chunk(contents, ledger.InsertBatch) {
 		hashes := make([][]byte, len(batch))
 		for i, content := range batch {
 			hashes[i] = content.Hash
 		}
-		if err := New(db.Q(tx)).TouchSpanTextContents(ctx, TouchSpanTextContentsParams{
+		if err := q.TouchSpanTextContents(ctx, TouchSpanTextContentsParams{
 			TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Hashes: hashes,
 		}); err != nil {
 			return fmt.Errorf("touch text contents: %w", err)
 		}
+	}
+	for batch := range slices.Chunk(contents, ledger.InsertBatch) {
 		text, err := json.Marshal(batch)
 		if err != nil {
 			return fmt.Errorf("encode text contents: %w", err)
 		}
-		if err := New(db.Q(tx)).InsertSpanTextContents(ctx, InsertSpanTextContentsParams{
+		if err := q.InsertSpanTextContents(ctx, InsertSpanTextContentsParams{
 			TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Rows: text,
 		}); err != nil {
 			return fmt.Errorf("insert text contents: %w", err)
