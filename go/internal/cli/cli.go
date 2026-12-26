@@ -30,6 +30,8 @@ const (
 	accessVar     = "CTXFLOW_TOKEN"
 	apiURLVar     = "CTXFLOW_API_URL"
 	defaultAPIURL = "https://app.ctxflow.sh"
+	// ciVar is how CI services say that a program runs in them.
+	ciVar = "CI"
 
 	cmdHelp       = "help"
 	cmdCompletion = "completion"

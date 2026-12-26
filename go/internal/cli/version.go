@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 )
 
@@ -24,11 +22,7 @@ func (p Program) printVersion(cmd *cobra.Command) error {
 	if !asJSON {
 		return out.write([]byte("ctxflow " + p.Version + "\n"))
 	}
-	body, err := encodeAnswer(object{{"version", p.Version}})
-	if err != nil {
-		return &failure{status: exitFailed, message: fmt.Sprintf("write the answer: %v", err)}
-	}
-	return out.writeJSON(body)
+	return out.writeObject(object{{"version", p.Version}})
 }
 
 // rootCommand is what the program does when no command is named: --version, or say that a command is missing.

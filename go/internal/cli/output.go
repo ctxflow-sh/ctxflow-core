@@ -60,6 +60,15 @@ func (o output) writeJSON(body []byte) error {
 	return o.write(append(escapeJSON(bytes.TrimSpace(body)), '\n'))
 }
 
+// writeObject writes fields as a JSON object.
+func (o output) writeObject(fields object) error {
+	body, err := encodeAnswer(fields)
+	if err != nil {
+		return &failure{status: exitFailed, message: fmt.Sprintf("write the answer: %v", err)}
+	}
+	return o.writeJSON(body)
+}
+
 // text prints the answer for a person, and says when there is more of it.
 func (o output) text(c call, answer any, all bool) error {
 	r := render(answer, paged(c.takes), c.text)
