@@ -349,20 +349,44 @@ func (f *dialectSuite) structuredOutputByToolCall(t *testing.T) {
 	r.assertTurnText(t, personQ, result)
 }
 
-// answerWithOnlyToolCalls is QA-01: a step whose own model call only called tools has no answer, and every surface says
-// why with the reason tool_calls_only; the judge skips it with no_question.
+// answerWithOnlyToolCalls is QA-01: a step whose own model call only called tools, with no output of its own that reads
+// as an answer, has no answer, and every surface says why with the reason tool_calls_only; the judge skips it with
+// no_question. A message dump that the reader does not read is no such output.
 func (f *dialectSuite) answerWithOnlyToolCalls(t *testing.T) {
-	r := f.llmTurn(t, "CHAIN", nil, []harness.KeyValue{
+	const dump = `{"messages":[{"type":"ai","data":{"content":"","type":"ai",` +
+		`"tool_calls":[{"name":"get_weather","args":{},"id":"t1","type":"tool_call"}]}}]}`
+	genai := []harness.KeyValue{
 		harness.Attribute("gen_ai.input.messages", `[{"role":"user","parts":[{"type":"text","content":"`+personQ+`"}]}]`),
 		harness.Attribute("gen_ai.output.messages",
 			`[{"role":"assistant","parts":[{"type":"tool_call","id":"t1","name":"get_weather","arguments":{}}],"finish_reason":"tool_call"}]`),
-	})
+	}
+	indexed := append(indexedForm("", openInferenceKeys, [2]string{"user", personQ}).attrs,
+		harness.Attribute("llm.output_messages.0.message.role", "assistant"),
+		harness.Attribute("llm.output_messages.0.message.tool_calls.0.tool_call.id", "t1"),
+		harness.Attribute("llm.output_messages.0.message.tool_calls.0.tool_call.function.name", "get_weather"),
+		harness.Attribute("llm.output_messages.0.message.tool_calls.0.tool_call.function.arguments", "{}"))
+	for _, tc := range []struct {
+		name       string
+		root, call []harness.KeyValue
+	}{
+		{"nothing else on the turn span", nil, genai},
+		{"a LangChain message dump in the turn span output", []harness.KeyValue{harness.Attribute("output.value", dump)}, genai},
+		{"indexed OpenInference output with only a tool call", nil, indexed},
+	} {
+		t.Run(tc.name, func(t *testing.T) { f.llmTurn(t, "CHAIN", tc.root, tc.call).assertToolCallsOnly(t, personQ) })
+	}
+}
+
+// assertToolCallsOnly checks the question of the turn and an answer that is not_found with tool_calls_only in Detail, the
+// chat and MCP, and a judge that skips the turn with no_question.
+func (r ruleTurn) assertToolCallsOnly(t *testing.T, question string) {
+	t.Helper()
 	chat := read[struct {
 		Turns []struct{ Question, Answer foundValue }
 	}](t, r, "/chat?traceId="+r.traceID).Turns
 	turn := harness.Only(t, chat, "chat turn")
-	harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), personQ)
-	harness.Equal(t, "question in the chat", deref(turn.Question.Text), personQ)
+	harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), question)
+	harness.Equal(t, "question in the chat", deref(turn.Question.Text), question)
 	for where, got := range map[string]foundValue{
 		"Detail":          read[struct{ Answer foundValue }](t, r, "/turns/"+r.ref+"/text").Answer,
 		"the chat":        turn.Answer,
