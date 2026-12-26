@@ -162,25 +162,48 @@ func startMarkers(t *testing.T, export fxExport) fxExport {
 	return out
 }
 
+// n8nTurn is what a user sees of a turn, without the refs that differ between tenants. Its tool calls are
+// "name: kind side status", sorted.
+type n8nTurn struct {
+	agent               string
+	tokensIn, tokensOut int
+	toolCalls           []string
+}
+
 // n8nOutcome is what a user sees of the agent execution, without the refs that differ between tenants.
 type n8nOutcome struct {
 	status            string
 	stepCount, failed int
 	steps             []string
-	turns             int
+	turns             []n8nTurn
+}
+
+func turnOutcome(t *testing.T, turn fxTurn) n8nTurn {
+	t.Helper()
+	agent := harness.Deref(t, turn.Agent, "agent of the turn")
+	tools := harness.Pluck(turn.ToolCalls, func(c harness.ToolCall) string {
+		return c.ToolName + ": " + c.Kind + " " + c.Side + " " + c.Status
+	})
+	slices.Sort(tools)
+	return n8nTurn{
+		agent:    harness.Deref(t, agent.Name, "agent name"),
+		tokensIn: harness.Deref(t, turn.TokensIn, "tokensIn"), tokensOut: harness.Deref(t, turn.TokensOut, "tokensOut"),
+		toolCalls: tools,
+	}
 }
 
 func (f *n8nSuite) outcome(t *testing.T, ingested fxRun) n8nOutcome {
 	t.Helper()
 	run := f.onlyRun(t, ingested, "wfchat:19", "Support chat")
 	return n8nOutcome{
-		status: run.Status, stepCount: run.StepCount, failed: run.FailedSteps,
-		steps: stepStatuses(run), turns: len(f.turns(t, ingested)),
+		status: run.Status, stepCount: run.StepCount, failed: run.FailedSteps, steps: stepStatuses(run),
+		turns: harness.Pluck(f.turns(t, ingested), func(turn fxTurn) n8nTurn { return turnOutcome(t, turn) }),
 	}
 }
 
 // executionWithStartMarkers is the spec clause "start markers change nothing": the same execution with and without them
-// gives the same run (steps, step count, status) and the same number of turns. The markers arrive first, as they end first.
+// gives the same run (steps, step count, status) and the same turns (agent, tokens, tool calls). The markers arrive first,
+// as they end first.
 func (f *n8nSuite) executionWithStartMarkers(t *testing.T) {
 	without := f.ingest(t, "workflow-agent-tools")
 	with := loadFixture(t, fixtureCase{file: "n8n__n8n-2.50.20__workflow-agent-tools"})
