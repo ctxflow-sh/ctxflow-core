@@ -23,13 +23,14 @@ CREATE POLICY tenant_project_isolation ON public.span_text_content USING (((tena
 GRANT SELECT, INSERT, DELETE, UPDATE ON TABLE public.span_text_content TO ctxflow_app;
 GRANT SELECT, DELETE ON TABLE public.span_text_content TO ctxflow_purger;
 
--- A row of a split value: no value of its own, the content of its part and the bytes of the value around it.
+-- A row of a split value: no value of its own, the content of its part and the bytes of the value around it. The checks
+-- are added NOT VALID, so that no scan runs under the exclusive lock of this change; 00022 validates them.
 ALTER TABLE public.span_text
     ADD COLUMN part integer,
     ADD COLUMN content_hash bytea,
     ADD COLUMN part_lead text,
     ADD COLUMN part_tail text,
     DROP CONSTRAINT span_text_state_ck,
-    ADD CONSTRAINT span_text_state_ck CHECK (((value IS NOT NULL) OR (expired_at IS NOT NULL) OR truncated OR (content_hash IS NOT NULL))),
-    ADD CONSTRAINT span_text_part_ck CHECK (((part IS NULL) = (content_hash IS NULL))),
-    ADD CONSTRAINT span_text_part_place_ck CHECK ((part >= 0));
+    ADD CONSTRAINT span_text_state_ck CHECK (((value IS NOT NULL) OR (expired_at IS NOT NULL) OR truncated OR (content_hash IS NOT NULL))) NOT VALID,
+    ADD CONSTRAINT span_text_part_ck CHECK (((part IS NULL) = (content_hash IS NULL))) NOT VALID,
+    ADD CONSTRAINT span_text_part_place_ck CHECK ((part >= 0)) NOT VALID;

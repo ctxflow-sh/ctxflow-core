@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
@@ -50,9 +53,10 @@ func newPart(lead, element string) spantext.Part {
 }
 
 // canonicalText is the form of a text its hash is made of: a JSON value with the keys of every object sorted, no blanks,
-// numbers as written and no HTML escaping; any other text is its own bytes.
+// numbers as written and no HTML escaping; any other text, and a JSON value the form cannot keep apart from another
+// one, is its own bytes.
 func canonicalText(text string) []byte {
-	if !json.Valid([]byte(text)) {
+	if !json.Valid([]byte(text)) || hasLoneSurrogate(text) || hasDuplicateKey(json.NewDecoder(strings.NewReader(text))) {
 		return []byte(text)
 	}
 	decoder := json.NewDecoder(strings.NewReader(text))
@@ -137,5 +141,65 @@ func seekMember(decoder *json.Decoder, member string) bool {
 			return false
 		}
 	}
+	return false
+}
+
+// hasLoneSurrogate is whether a valid JSON text escapes a UTF-16 surrogate that is not half of a pair: decoding it
+// gives U+FFFD, whichever surrogate it was.
+func hasLoneSurrogate(text string) bool {
+	for i := 0; i < len(text); i++ {
+		if text[i] != '\\' {
+			continue
+		}
+		unit := escapedUnit(text[i:])
+		switch {
+		case !utf16.IsSurrogate(unit):
+			// Past the escaped character, which may be a backslash.
+			i++
+		case utf16.DecodeRune(unit, escapedUnit(text[i+6:])) == utf8.RuneError:
+			return true
+		default:
+			i += 11
+		}
+	}
+	return false
+}
+
+// escapedUnit is the UTF-16 unit of the \u escape at the start of text, or 0 when there is none.
+func escapedUnit(text string) rune {
+	if len(text) < 6 || text[0] != '\\' || text[1] != 'u' {
+		return 0
+	}
+	unit, err := strconv.ParseUint(text[2:6], 16, 16)
+	if err != nil {
+		return 0
+	}
+	return rune(unit)
+}
+
+// hasDuplicateKey reads the next value of a valid JSON text: whether an object in it names a key twice.
+func hasDuplicateKey(decoder *json.Decoder) bool {
+	// A number stays as written: one too large for a float would end the walk.
+	decoder.UseNumber()
+	opening, err := decoder.Token()
+	if err != nil || (opening != json.Delim('{') && opening != json.Delim('[')) {
+		return false
+	}
+	seen := map[any]bool{}
+	for decoder.More() {
+		if opening == json.Delim('{') {
+			// The text is valid: there is a name.
+			name, _ := decoder.Token()
+			if seen[name] {
+				return true
+			}
+			seen[name] = true
+		}
+		if hasDuplicateKey(decoder) {
+			return true
+		}
+	}
+	// The closing delimiter: the text is valid, so there is one.
+	_, _ = decoder.Token()
 	return false
 }

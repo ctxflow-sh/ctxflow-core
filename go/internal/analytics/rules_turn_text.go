@@ -93,7 +93,9 @@ type TurnText struct {
 type textRow struct {
 	ID int64
 	// PartIDs are the rows that hold the value: its own, or those of its parts.
-	PartIDs     []int64
+	PartIDs []int64
+	// Stored is the bytes of the value as stored, which can be less than Bytes, its size as received.
+	Stored      int32
 	Seq         int64
 	TraceID     string
 	SpanID      string
@@ -470,7 +472,7 @@ func withinBudget(rows []*textRow) map[int64]bool {
 		if ids[r.ID] {
 			continue
 		}
-		size := int64(r.Bytes)
+		size := int64(r.Stored)
 		if size > budget {
 			continue
 		}

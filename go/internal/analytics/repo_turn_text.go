@@ -39,7 +39,7 @@ func (s textScope) rowsBySpan(ctx context.Context, tx db.TenantTx, traceIDs, spa
 	if err != nil {
 		return nil, fmt.Errorf("text rows: %w", err)
 	}
-	return textRowsOf(rows), nil
+	return joinRows(storedOf(rows)), nil
 }
 
 func (s textScope) rowsByPair(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, pairs []string, limit int) ([]textRow, error) {
@@ -50,7 +50,7 @@ func (s textScope) rowsByPair(ctx context.Context, tx db.TenantTx, traceIDs []st
 	if err != nil {
 		return nil, fmt.Errorf("item text rows: %w", err)
 	}
-	return textRowsOf(rows), nil
+	return joinRows(storedOf(rows)), nil
 }
 
 func (s textScope) markers(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, key string) ([]textRow, error) {
@@ -61,26 +61,17 @@ func (s textScope) markers(ctx context.Context, tx db.TenantTx, traceIDs []strin
 	if err != nil {
 		return nil, fmt.Errorf("text markers: %w", err)
 	}
-	return textRowsOf(rows), nil
-}
-
-// textRowsOf is the values of the rows of a text read.
-func textRowsOf[R TextRowsBySpanRow | TextRowsByPairRow | TextOmittedMarkersRow](rows []R) []textRow {
-	stored := make([]storedRow, len(rows))
-	for i, r := range rows {
-		stored[i] = storedRow(r)
-	}
-	return joinRows(stored)
+	return joinRows(storedOf(rows)), nil
 }
 
 // turnRows is the rows of a read made for many turns at once, by turn ref.
 type turnRows map[string][]textRow
 
-// turnRowsOf is the values of the rows read for many turns, by turn ref; turnOf is the turn of each row.
-func turnRowsOf(rows []storedRow, turnOf []string) turnRows {
+// turnRowsOf is the values of the rows read for many turns, by turn ref.
+func turnRowsOf(rows []storedRow) turnRows {
 	perTurn := map[string][]storedRow{}
-	for i, r := range rows {
-		perTurn[turnOf[i]] = append(perTurn[turnOf[i]], r)
+	for _, r := range rows {
+		perTurn[r.Turn] = append(perTurn[r.Turn], r)
 	}
 	out := turnRows{}
 	for turn, stored := range perTurn {
@@ -99,7 +90,7 @@ func wantedJSON(wanted any) ([]byte, error) {
 }
 
 // readTurnRows reads rows for the turns wanted with one of the queries that take them as a JSON list, by turn ref.
-func readTurnRows(wanted []turnSpans, read func(spans []byte) ([]storedRow, []string, error)) (turnRows, error) {
+func readTurnRows(wanted []turnSpans, read func(spans []byte) ([]storedRow, error)) (turnRows, error) {
 	if len(wanted) == 0 {
 		return turnRows{}, nil
 	}
@@ -107,51 +98,34 @@ func readTurnRows(wanted []turnSpans, read func(spans []byte) ([]storedRow, []st
 	if err != nil {
 		return nil, err
 	}
-	rows, turnOf, err := read(spans)
+	rows, err := read(spans)
 	if err != nil {
 		return nil, fmt.Errorf("turn text rows: %w", err)
 	}
-	return turnRowsOf(rows, turnOf), nil
-}
-
-// storedOf is the rows of a read of the turns wanted, with the turn of each.
-func storedOf[R TextFallbackRowsRow | ThinkingRowsRow](rows []R) (stored []storedRow, turnOf []string) {
-	stored, turnOf = make([]storedRow, len(rows)), make([]string, len(rows))
-	for i, row := range rows {
-		r := TextFallbackRowsRow(row)
-		turnOf[i] = r.Turn
-		stored[i] = storedRow{
-			ID: r.ID, Seq: r.Seq, TraceID: r.TraceID, SpanID: r.SpanID, Location: r.Location, Position: r.Position, Key: r.Key,
-			Bytes: r.Bytes, Truncated: r.Truncated, ReceivedAt: r.ReceivedAt, OmittedKeys: r.OmittedKeys, Live: r.Live,
-			Expired: r.Expired, Part: r.Part,
-		}
-	}
-	return stored, turnOf
+	return turnRowsOf(rows), nil
 }
 
 // fallback reads, for each turn wanted, the rows of one role of its own spans, by turn ref: those of the latest copy of
 // the span that starts first (or last) among the ones that have a text of the role.
 func (s textScope) fallback(ctx context.Context, tx db.TenantTx, wanted []turnSpans, role semconv.TextRole, first bool) (turnRows, error) {
-	return readTurnRows(wanted, func(spans []byte) ([]storedRow, []string, error) {
+	return readTurnRows(wanted, func(spans []byte) ([]storedRow, error) {
 		rows, err := New(db.Q(tx)).TextFallbackRows(ctx, TextFallbackRowsParams{
 			Wanted: spans, Floor: s.env.ReceivedFrom(), LiveFrom: s.liveFrom,
 			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: fallbackKeys(role), KeyPattern: semconv.IndexedMessageKeyPattern(role),
 			EventKeys: semconv.EventTextKeys(role), First: first, RowLimit: fallbackRows,
 		})
-		stored, turnOf := storedOf(rows)
-		return stored, turnOf, err
+		return storedOf(rows), err
 	})
 }
 
 // thinkingRows reads, for each turn wanted, the rows of keys of its spans whose live value is or names reasoning.
 func (s textScope) thinkingRows(ctx context.Context, tx db.TenantTx, wanted []turnSpans, keys []string) (turnRows, error) {
-	return readTurnRows(wanted, func(spans []byte) ([]storedRow, []string, error) {
+	return readTurnRows(wanted, func(spans []byte) ([]storedRow, error) {
 		rows, err := New(db.Q(tx)).ThinkingRows(ctx, ThinkingRowsParams{
 			Wanted: spans, Floor: s.env.ReceivedFrom(), LiveFrom: s.liveFrom,
 			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: keys, RowLimit: thinkingRowLimit,
 		})
-		stored, turnOf := storedOf(rows)
-		return stored, turnOf, err
+		return storedOf(rows), err
 	})
 }
 
