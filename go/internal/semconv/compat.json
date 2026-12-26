@@ -1177,6 +1177,44 @@
   ]
  },
  {
+  "name": "n8n",
+  "rows": [
+   {
+    "source": "n8n.workflow.id",
+    "target": "ctxflow.pipeline.id",
+    "transform": {
+     "kind": "join",
+     "with": "n8n.execution.id",
+     "separator": ":"
+    }
+   },
+   {
+    "source": "n8n.workflow.name",
+    "target": "ctxflow.pipeline.name"
+   },
+   {
+    "source": "n8n.node.name",
+    "when": [
+     {
+      "key": "gen_ai.operation.name",
+      "absent": true
+     }
+    ],
+    "target": "ctxflow.step.name"
+   },
+   {
+    "source": "n8n.node.name",
+    "when": [
+     {
+      "key": "gen_ai.operation.name",
+      "equals": "invoke_agent"
+     }
+    ],
+    "target": "ctxflow.step.name"
+   }
+  ]
+ },
+ {
   "name": "otel-core",
   "rows": [
    {
