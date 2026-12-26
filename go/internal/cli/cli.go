@@ -235,14 +235,19 @@ func (p Program) command(basePath string, e endpoint) *cobra.Command {
 				return err
 			}
 		}
-		asJSON, err := cmd.Flags().GetBool(flagJSON)
+		out, err := commandOutput(cmd)
 		if err != nil {
 			return err
 		}
-		out := output{out: cmd.OutOrStdout(), notices: cmd.ErrOrStderr(), json: asJSON}
 		return out.run(cmd.Context(), to, request, flags.all)
 	}
 	return cmd
+}
+
+// commandOutput is where a command writes, in the form that --json asks for.
+func commandOutput(cmd *cobra.Command) (output, error) {
+	asJSON, err := cmd.Flags().GetBool(flagJSON)
+	return output{out: cmd.OutOrStdout(), notices: cmd.ErrOrStderr(), json: asJSON}, err
 }
 
 // refuseEmpty fails for a flag given with no value: most likely a variable of a script that is not set, and another

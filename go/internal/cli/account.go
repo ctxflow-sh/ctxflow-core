@@ -94,11 +94,10 @@ func (p Program) login(cmd *cobra.Command, basePath string, withToken, insecure 
 	if _, err := files.load(); err != nil {
 		return err
 	}
-	asJSON, err := cmd.Flags().GetBool(flagJSON)
+	out, err := commandOutput(cmd)
 	if err != nil {
 		return err
 	}
-	out := output{out: cmd.OutOrStdout(), notices: cmd.ErrOrStderr(), json: asJSON}
 	target := loginTarget{to: to, files: files, insecure: insecure, out: out}
 	if withToken {
 		return p.tokenLogin(cmd, target)
@@ -324,11 +323,10 @@ func (p Program) logout(cmd *cobra.Command, basePath string) error {
 	if err != nil {
 		return err
 	}
-	asJSON, err := cmd.Flags().GetBool(flagJSON)
+	out, err := commandOutput(cmd)
 	if err != nil {
 		return err
 	}
-	out := output{out: cmd.OutOrStdout(), notices: cmd.ErrOrStderr(), json: asJSON}
 	p.signedOut(out, to.base, removed, open)
 	if !out.json {
 		return nil
@@ -368,7 +366,7 @@ func (p Program) whoami(cmd *cobra.Command, basePath string) error {
 	if err != nil {
 		return err
 	}
-	asJSON, err := cmd.Flags().GetBool(flagJSON)
+	out, err := commandOutput(cmd)
 	if err != nil {
 		return err
 	}
@@ -376,8 +374,7 @@ func (p Program) whoami(cmd *cobra.Command, basePath string) error {
 	if err != nil {
 		return err
 	}
-	out := output{out: cmd.OutOrStdout(), notices: cmd.ErrOrStderr()}
-	if asJSON {
+	if out.json {
 		return out.writeIdentity(to, who)
 	}
 	if who == nil {
