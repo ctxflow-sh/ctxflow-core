@@ -22,8 +22,8 @@ const (
 // evaluationKey is what one request gives one score per: a span and the name of the evaluation.
 type evaluationKey struct{ traceID, spanID, name string }
 
-// evaluation is the score of an event, or why the event is not one.
-func evaluation(traceID, spanID string, event Event, storeText bool) (evals.Entry, string) {
+// evaluation is the score of an event, or why the event is not one; cut is true when its comment lost its end.
+func evaluation(traceID, spanID string, event Event, storeText bool) (entry evals.Entry, cut bool, problem string) {
 	attributes := make(map[string]*AnyValue, len(event.Attributes))
 	for _, a := range event.Attributes {
 		attributes[a.Key] = a.Value
@@ -33,18 +33,19 @@ func evaluation(traceID, spanID string, event Event, storeText bool) (evals.Entr
 		name = strings.TrimSpace(*v.String)
 	}
 	if name == "" {
-		return evals.Entry{}, evaluationNameKey + ": missing or not a string"
+		return evals.Entry{}, false, evaluationNameKey + ": missing or not a string"
 	}
 	number, problem := evaluationNumber(attributes)
 	if problem != "" {
-		return evals.Entry{}, problem
+		return evals.Entry{}, false, problem
 	}
-	entry := evals.Entry{Source: evals.SourceAPI}
+	entry = evals.Entry{Source: evals.SourceAPI}
 	entry.TraceID, entry.SpanID, entry.Field, entry.Number = traceID, spanID, name, &number
 	if v := attributes[evaluationExplanationKey]; storeText && v != nil && v.String != nil && assertString(*v.String) == nil {
 		entry.Comment = cutUTF8(*v.String, maxTextBytesPerAttribute)
+		cut = len(entry.Comment) < len(*v.String)
 	}
-	return entry, ""
+	return entry, cut, ""
 }
 
 // evaluationNumber is the score of an evaluation, or why it has none.
@@ -79,21 +80,30 @@ func (b *batchBuilder) evaluations(span Span) {
 		if event.Name != evaluationEventName {
 			continue
 		}
-		entry, problem := evaluation(traceID, spanID, event, b.storeText)
+		entry, cut, problem := evaluation(traceID, spanID, event, b.storeText)
 		if problem != "" {
 			b.tally.leave(causeEvaluationUnusable, problem, 1)
 			continue
 		}
 		key := evaluationKey{traceID, spanID, entry.Field}
 		if at, seen := b.scored[key]; seen {
-			b.out.Evaluations[at] = entry
+			b.out.Evaluations[at], b.cutComments[at] = entry, cut
 			continue
 		}
 		if len(b.out.Evaluations) >= b.limits.MaxScores {
 			b.tally.leave(causeEvaluationScores, overScoresReason, 1)
 			continue
 		}
-		b.scored[key] = len(b.out.Evaluations)
+		b.scored[key], b.cutComments[len(b.out.Evaluations)] = len(b.out.Evaluations), cut
 		b.out.Evaluations = append(b.out.Evaluations, entry)
+	}
+}
+
+// countCutComments counts the scores of the request whose comment was cut.
+func (b *batchBuilder) countCutComments() {
+	for _, cut := range b.cutComments {
+		if cut {
+			b.tally.leave(causeCommentBytes, "", 1)
+		}
 	}
 }

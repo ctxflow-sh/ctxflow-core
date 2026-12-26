@@ -356,6 +356,8 @@ type batchBuilder struct {
 	out       Result
 	// scored is the position in out.Evaluations of each span and evaluation name.
 	scored map[evaluationKey]int
+	// cutComments says, per position in out.Evaluations, whether its comment was cut.
+	cutComments map[int]bool
 }
 
 // ToLedgerBatch checks the whole request and returns what to append, or a RejectionError (400) or TooLargeError (413). The
@@ -369,7 +371,7 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 	if err := assertCounts(request, limits); err != nil {
 		return Result{}, err
 	}
-	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), rows: maxTextRowsPerRequest, scored: map[evaluationKey]int{}}
+	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), rows: maxTextRowsPerRequest, scored: map[evaluationKey]int{}, cutComments: map[int]bool{}}
 	b.out.Ignored = b.tally
 	for _, resource := range request.ResourceSpans {
 		if err := b.resource(resource); err != nil {
@@ -383,6 +385,7 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 			}
 		}
 	}
+	b.countCutComments()
 	return b.out, nil
 }
 

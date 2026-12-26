@@ -16,6 +16,7 @@ const (
 	causeTextsPerRequest
 	causeTextBytes
 	causeSpanTextBytes
+	causeCommentBytes
 	causeUnknownKey
 	causeResourceUser
 	causeLongKey
@@ -33,7 +34,7 @@ const (
 // of attributes) does not hold: their rows say it.
 func (c cause) reason() string {
 	switch c {
-	case causeTextsPerSpan, causeTextsPerRequest, causeTextBytes, causeSpanTextBytes, causes:
+	case causeTextsPerSpan, causeTextsPerRequest, causeTextBytes, causeSpanTextBytes, causeCommentBytes, causes:
 		return ""
 	case causeUnknownKey, causeResourceUser:
 		return ReasonUnknownKey
@@ -45,7 +46,7 @@ func (c cause) reason() string {
 	return ""
 }
 
-// describe is what a cause leaves out (singular and plural) and why.
+// describe is what a cause leaves out (singular and plural) and why. No text of it may hold < > & ' " (see succeed).
 func (c cause) describe(limits Limits) (one, many, why string) {
 	number := strconv.Itoa
 	switch c {
@@ -57,6 +58,8 @@ func (c cause) describe(limits Limits) (one, many, why string) {
 		return "text cut", "texts cut", "over the limit of " + number(maxTextBytesPerAttribute) + " bytes per text"
 	case causeSpanTextBytes:
 		return "text cut or left out", "texts cut or left out", "over the limit of " + number(maxTextBytesPerSpan) + " bytes of text per span"
+	case causeCommentBytes:
+		return "evaluation comment cut", "evaluation comments cut", "over the limit of " + number(maxTextBytesPerAttribute) + " bytes per comment"
 	case causeUnknownKey:
 		return "attribute left out", "attributes left out", "unknown or reserved key"
 	case causeResourceUser:

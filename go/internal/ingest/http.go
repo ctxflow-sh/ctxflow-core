@@ -73,8 +73,8 @@ func wireFormat(r *http.Request) (WireFormat, bool) {
 
 // succeed writes the OTLP response of an accepted export, with what was left out of it.
 func succeed(w http.ResponseWriter, format WireFormat, leftOut string) {
-	// The message is fixed text and counts. Escaping does not change it, and keeps the raw protobuf body free of
-	// markup whatever a later clause says.
+	// The escape is there for gosec G705, which follows the request into this raw body. The message is fixed text and
+	// counts and it must stay without HTML special characters (< > & ' "): the escape would turn them into entities.
 	leftOut = html.EscapeString(leftOut)
 	if format == FormatProtobuf {
 		w.Header().Set("Content-Type", "application/x-protobuf")

@@ -155,7 +155,7 @@ func draftTexts(raw []rawText, rows *int, tally *Tally) []spantext.Text {
 	if len(raw) > limit {
 		keep = max(0, limit-1)
 	}
-	countOverRows(len(raw)-keep, *rows, tally)
+	countOverRows(ordered[keep:], *rows, tally)
 	*rows -= keep
 	room := maxTextBytesPerSpan
 	drafts := make([]spantext.Text, keep, keep+1)
@@ -172,17 +172,25 @@ func draftTexts(raw []rawText, rows *int, tally *Tally) []spantext.Text {
 	return drafts
 }
 
-// countOverRows counts the texts of a span over the row caps, with rows what is left of the request's: under the cap of
-// a span, it is the cap of the request that left them out.
-func countOverRows(left, rows int, tally *Tally) {
-	if left == 0 {
-		return
-	}
+// countOverRows counts the texts of a span that the row caps left out, with rows what is left of the request's: under
+// the cap of a span, it is the cap of the request that left them out. A copy is not counted: its value stays on the span.
+func countOverRows(rest []rawText, rows int, tally *Tally) {
 	c := causeTextsPerSpan
 	if rows < maxTextRowsPerSpan {
 		c = causeTextsPerRequest
 	}
-	tally.leave(c, "", int64(left))
+	for _, r := range rest {
+		if !isCopy(r) {
+			tally.leave(c, "", 1)
+		}
+	}
+}
+
+// isCopy is whether a text copies an attribute that stays where it was: the role of an indexed message (roleCopies) or
+// the type of a reasoning part (reasoningMarks).
+func isCopy(r rawText) bool {
+	k, ok := semconv.ParseIndexedMessageKey(r.attribute.Key)
+	return ok && (k.Field == semconv.MessageRole || k.Field == semconv.MessagePartType)
 }
 
 // isRole is whether a text is the role of an indexed message.
@@ -208,7 +216,7 @@ func draftOf(r rawText, room *int, tally *Tally) spantext.Text {
 		kept = len(*value)
 	}
 	*room -= kept
-	if kept < size {
+	if kept < size && !isCopy(r) {
 		c := causeTextBytes
 		if capBytes < maxTextBytesPerAttribute {
 			c = causeSpanTextBytes
