@@ -142,8 +142,8 @@ already hidden from every read.
   | Job                   | Module          | Interval  | Does                                                                                                                                              |
   | --------------------- | --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
   | `purge:sweep`         | `purge`         | 1 hour    | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
-  | `text:sweep`          | `retention`     | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
-  | `ledger:sweep`        | `retention`     | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
+  | `text:sweep`          | `retention`     | 1 hour    | Expires the text past its project's retention (the row stays, `value` null) and deletes unused contents.                                          |
+  | `ledger:sweep`        | `retention`     | 1 hour    | Deletes `span_text`, its unused contents, `span` and ledger rows below each environment's retention cut.                                          |
   | `auth:sweep`          | `oauth`         | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
   | `version:check`       | `versioncheck`  | 1 hour    | Asks the ctxflow hub about the running version, at most once a day. Not registered when the check is off.                                         |
   | `span:rebuild`        | `projection`    | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
@@ -314,6 +314,8 @@ stores its turns).
 - A change of one item locks only that item: it takes nothing that comes before it in the order.
 - The requests, cancellations and closings of the end-user erasures of one project take an advisory lock of the project
   before any row lock, so they go one after the other. It blocks neither the ingest nor the writers of scores.
+- The text contents (`span_text_content`) are locked in hash order by whoever deletes or touches them. A delete of the
+  contents that deleted rows leave unused locks them before it looks for other rows.
 
 ## Account flows (`internal/auth`, `/api/v1/auth/*` and `/api/auth/*`)
 

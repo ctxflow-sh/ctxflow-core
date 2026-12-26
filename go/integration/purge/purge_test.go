@@ -45,6 +45,13 @@ func (f *suite) ingestText(t *testing.T, tenant harness.Tenant, spanID string) {
 	harness.IngestOK(t, f.s, tenant.Secret, harness.InputTextRequest("purge-it", harness.InputText{SpanID: spanID, Text: "text of " + spanID}))
 }
 
+// ingestMessage posts one span with a one-message input list, which is stored as a content.
+func (f *suite) ingestMessage(t *testing.T, tenant harness.Tenant, message string) {
+	t.Helper()
+	harness.IngestOK(t, f.s, tenant.Secret,
+		harness.RecentSpan("purge-message", harness.Attribute("gen_ai.input.messages", harness.MessageList(message))))
+}
+
 // catalogTotals is what the project-wide catalog counts (with environment empty): the retrievals of its documents and of
 // the chunks of the most retrieved source. A deleted environment must not add to either.
 type catalogTotals struct{ Documents, Chunks int }
@@ -130,10 +137,14 @@ func (f *suite) purgeAfterGrace(t *testing.T) {
 	harness.IngestFixtureInto(t, f.s, e2, "ctxobs", harness.IngestOptions{})
 	f.ingestText(t, e1, "00f067aa0ba902b7")
 	f.ingestText(t, e2, "00f067aa0ba902b8")
+	// Both environments also hold the same split message, so each has its own stored content.
+	message := harness.ChatMessage(t, "user", "a message both environments sent")
+	f.ingestMessage(t, e1, message)
+	f.ingestMessage(t, e2, message)
 	cookie := harness.SeedSession(t, e1)
 
 	e1Before, e2Before := rowsOf(t, e1.EnvironmentID), rowsOf(t, e2.EnvironmentID)
-	for _, table := range []string{"evidence_event", "evidence_chain_head", "api_key", "span", "span_document", "span_text"} {
+	for _, table := range []string{"evidence_event", "evidence_chain_head", "api_key", "span", "span_document", "span_text", "span_text_content"} {
 		if e1Before[table] <= 0 {
 			t.Errorf("%s has no rows for the environment before the delete", table)
 		}
@@ -183,7 +194,11 @@ func (f *suite) purgeAfterGrace(t *testing.T) {
 	}
 	harness.Equal(t, "month usage after the purge", f.monthSpans(t, cookie), usageBefore)
 	harness.Equal(t, "rows of E2", rowsOf(t, e2.EnvironmentID), e2Before)
-	f.assertPurgeAudit(t, e1, e1Before["evidence_event"])
+	// AC 3: no content of the purged environment is left, and E2 keeps its own, still referenced.
+	harness.Equal(t, "contents of E1", harness.StoredContents(t, e1.EnvironmentID), []string{})
+	harness.Equal(t, "contents of E2", harness.StoredContents(t, e2.EnvironmentID), []string{message})
+	harness.Equal(t, "contents of E2 that no row uses", harness.UnreferencedContents(t, e2.EnvironmentID), 0)
+	f.assertPurgeAudit(t, e1, e1Before["evidence_event"], e1Before["span_text_content"])
 
 	// The app role still cannot delete from the ledger.
 	err := harness.AppExec(t, e2.TenantID, e2.ProjectID, `delete from evidence_event where environment_id = $1`, e2.EnvironmentID)
@@ -192,8 +207,9 @@ func (f *suite) purgeAfterGrace(t *testing.T) {
 }
 
 // assertPurgeAudit checks the audit of a purged environment: the request, the purge steps, who asked and the ledger rows
-// that the steps counted.
-func (f *suite) assertPurgeAudit(t *testing.T, e harness.Tenant, ledgerRows int) {
+// and text contents that the steps counted. The contents would also go by cascade with the environment row: the count
+// shows that the purge deleted them itself, in its batches.
+func (f *suite) assertPurgeAudit(t *testing.T, e harness.Tenant, ledgerRows, contents int) {
 	t.Helper()
 	audit := harness.PurgeAuditRows(t, harness.AuditFilter{TenantID: e.TenantID, EnvironmentID: e.EnvironmentID})
 	harness.Find(t, audit, "the requested audit row", func(a harness.AuditRow) bool { return a.Event == "requested" })
@@ -202,14 +218,16 @@ func (f *suite) assertPurgeAudit(t *testing.T, e harness.Tenant, ledgerRows int)
 	if last := purged[len(purged)-1]; !last.Complete {
 		t.Errorf("the last purged audit row is not complete: %+v", last)
 	}
-	counted := 0
+	counted, countedContents := 0, 0
 	for _, a := range purged {
 		if a.RequestedBy == nil {
 			t.Errorf("a purged audit row has no requested_by: %+v", a)
 		}
 		counted += a.RowCounts["evidence_event"]
+		countedContents += a.RowCounts["span_text_content"]
 	}
 	harness.Equal(t, "ledger rows counted by the purge", counted, ledgerRows)
+	harness.Equal(t, "text contents counted by the purge", countedContents, contents)
 }
 
 func (f *suite) noGraceBypass(t *testing.T) {
