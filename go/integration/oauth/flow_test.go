@@ -40,6 +40,64 @@ func (o *oauthSuite) codeFlow(t *testing.T) {
 	t.Run("refuses a consent that asks for a scope the authorize request did not carry", func(t *testing.T) { o.consentScopeRefused(t, clientID) })
 	t.Run("token request is refused and issues no token", func(t *testing.T) { o.tokenRefusals(t, clientID) })
 	t.Run("a code used twice is refused as invalid_grant and everything the first use issued is revoked", func(t *testing.T) { o.codeReplay(t, clientID) })
+	t.Run("approving a new app several times at the same time: every approval gives its own code and one consent remains", o.concurrentApprovals)
+}
+
+// concurrentApprovals approves a new client three times at once, as three tabs or three CLI logins of one user do. A
+// race may not show in one attempt, so it repeats with several new clients.
+func (o *oauthSuite) concurrentApprovals(t *testing.T) {
+	for range 10 {
+		o.approveAtOnce(t)
+	}
+}
+
+func (o *oauthSuite) approveAtOnce(t *testing.T) {
+	org := o.w.A
+	userID, cookie := org.UserIDs[harness.RoleViewer], org.Cookies[harness.RoleViewer]
+	name := newName("at-once")
+	clientID := o.registerClient(t, name)
+
+	verifiers := make([]string, 3)
+	approvals := make([]any, len(verifiers))
+	for i := range approvals {
+		p := newPKCE()
+		location := o.authorizeLocation(t, authorizeParams{clientID: clientID, challenge: p.challenge}, cookie)
+		harness.Equal(t, "authorize goes to", location.Path, "/oauth/consent")
+		verifiers[i] = p.verifier
+		approvals[i] = map[string]any{"accept": true, "oauth_query": location.RawQuery}
+	}
+	answers := harness.APIConcurrently(t, o.s, harness.Credential{Cookie: cookie}, http.MethodPost, "/api/auth/oauth2/consent", approvals)
+
+	// Every approval answers 200 and sends the browser back with a code of its own.
+	codes := make([]string, len(answers))
+	for i, answer := range answers {
+		redirect := o.redirectOf(t, answer.RequireStatus(t, http.StatusOK))
+		harness.Equal(t, "redirect", redirect.Scheme+"://"+redirect.Host+redirect.Path, redirectURI)
+		codes[i] = redirect.Query().Get("code")
+		if codes[i] == "" {
+			t.Fatalf("no code in %s", redirect)
+		}
+	}
+	harness.Equal(t, "distinct codes", len(slices.Compact(slices.Sorted(slices.Values(codes)))), len(codes))
+
+	// Exactly one consent remains, with the approved scopes and resources.
+	rows := consentRows(t, userID, clientID)
+	harness.Equal(t, "consents", len(rows), 1)
+	consent := harness.First(t, rows, "consent")
+	harness.Equal(t, "reference_id", consent.ReferenceID, &org.Tenant.TenantID)
+	harness.Equal(t, "resources", consent.Resources, []string{o.mcpResource()})
+	harness.Equal(t, "scopes", slices.Sorted(slices.Values(consent.Scopes)), []string{"mcp", "offline_access"})
+
+	// Every code is good for tokens, and the app is connected once.
+	for i, code := range codes {
+		g := granted{clientID: clientID, code: code, verifier: verifiers[i], redirectURI: redirectURI}
+		tokens := harness.Decode[tokenSet](t, o.exchange(t, g, nil).RequireStatus(t, http.StatusOK))
+		if tokens.AccessToken == "" || tokens.RefreshToken == "" {
+			t.Errorf("code %d gives no tokens", i)
+		}
+	}
+	apps := appsOf(o.listConnectedApps(t, cookie), name)
+	harness.Equal(t, "connected apps of the client", appIDs(apps), []string{consent.ID})
 }
 
 func (o *oauthSuite) flowLifecycle(t *testing.T, clientID string) {

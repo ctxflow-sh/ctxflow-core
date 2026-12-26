@@ -500,7 +500,8 @@ func (s *Service) Consent(ctx context.Context, in ConsentRequest) (string, error
 	return s.Authorize(ctx, again)
 }
 
-// saveConsent records the approval of a client for an organization, or widens the one that exists.
+// saveConsent records the approval of a client for an organization, or replaces the scopes and resources of the one that
+// exists.
 func (s *Service) saveConsent(ctx context.Context, userID, clientID, ref string, resources, scopes []string) error {
 	now := s.now()
 	id, err := randx.String(32, randx.Alphanumeric)
@@ -508,17 +509,10 @@ func (s *Service) saveConsent(ctx context.Context, userID, clientID, ref string,
 		return err
 	}
 	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		existing, err := consentOfTx(ctx, tx, userID, clientID, &ref)
-		if errors.Is(err, errGone) {
-			return insertConsentTx(ctx, tx, InsertConsentParams{
-				ID: id, ClientID: clientID, UserID: &userID, ReferenceID: &ref,
-				Resources: resources, Scopes: scopes, Now: now,
-			})
-		}
-		if err != nil {
-			return err
-		}
-		return updateConsentTx(ctx, tx, UpdateConsentParams{ID: existing.ID, Resources: resources, Scopes: scopes, Now: now})
+		return upsertConsentTx(ctx, tx, UpsertConsentParams{
+			ID: id, ClientID: clientID, UserID: &userID, ReferenceID: &ref,
+			Resources: resources, Scopes: scopes, Now: now,
+		})
 	})
 }
 
