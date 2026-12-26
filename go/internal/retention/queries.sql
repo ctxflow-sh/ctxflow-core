@@ -14,11 +14,14 @@ SELECT (EXISTS (
     SELECT 1 FROM span_text t
     WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.value IS NOT NULL
       AND t.received_at < now() - make_interval(days => @days::int)
-) OR EXISTS (
-    SELECT 1 FROM span_text t
+) OR coalesce((
+    -- The oldest live part, read from the start of span_text_live_part_idx: with a filter on the age instead, the planner
+    -- expects many matches among the expired rows and scans the table, also when nothing is due.
+    SELECT t.received_at FROM span_text t
     WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.content_hash IS NOT NULL AND t.expired_at IS NULL
-      AND t.received_at < now() - make_interval(days => @days::int)
-) OR EXISTS (
+    ORDER BY t.received_at
+    LIMIT 1
+) < now() - make_interval(days => @days::int), false) OR EXISTS (
     -- A content this old has no live row once the rows due are expired (its last_seen_at is at most a day behind its
     -- newest row), so it is due by itself.
     SELECT 1 FROM span_text_content c
@@ -42,6 +45,7 @@ WITH inline_rows AS (
     SELECT p.id FROM span_text p
     WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.content_hash IS NOT NULL AND p.expired_at IS NULL
       AND p.received_at < now() - make_interval(days => @days::int)
+    ORDER BY p.received_at
     LIMIT @batch::int
 ), picked AS (
     SELECT i.id FROM inline_rows i
