@@ -2,7 +2,6 @@ package analytics
 
 import (
 	"context"
-	"maps"
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -79,6 +78,11 @@ type turnFound struct {
 	thinking       []*textRow
 	calls          []callFound
 	items          []contextFound
+	// need is the rows the question needs of an input that is more than a budget holds, asked the bytes of the question,
+	// and stored the input as it is.
+	need   []*textRow
+	asked  int
+	stored found
 }
 
 // rows is every row the turn can show.
@@ -131,13 +135,16 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	}
 	scope := textScope{env: env, liveFrom: liveFrom}
 	want := wantOf(view, items)
-	all, err := scope.findTexts(ctx, tx, []turnWant{want})
+	all, err := scope.findTexts(ctx, tx, []turnWant{want}, maxResponseTextBytes)
 	if err != nil {
 		return TurnText{}, false, err
 	}
 	f := all[0]
-	live := liveRows(f.rows())
-	fetched := withinBudget(live)
+	// The original view shows the stored input, so nothing of it is read ahead.
+	if original && f.need != nil {
+		f.prompt, f.need = f.stored, nil
+	}
+	live, fetched := f.fetched()
 	values, _, err := scope.values(ctx, tx, live, fetched, nil, false)
 	if err != nil {
 		return TurnText{}, false, err
@@ -187,24 +194,13 @@ func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []call
 	return out
 }
 
-// liveRows is the rows that hold a value still, in order.
-func liveRows(rows []*textRow) []*textRow {
-	var live []*textRow
-	for _, r := range rows {
-		if r != nil && r.Live {
-			live = append(live, r)
-		}
-	}
-	return live
-}
-
 type itemFound struct {
 	rank int
 	f    found
 }
 
 // findTexts finds the texts of these turns, in the same number of reads however many they are.
-func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWant) ([]turnFound, error) {
+func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWant, budget int64) ([]turnFound, error) {
 	rows, err := s.readRows(ctx, tx, wants)
 	if err != nil {
 		return nil, err
@@ -218,32 +214,93 @@ func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWa
 	if err := s.fillFromOwnSpans(ctx, tx, wants, out); err != nil {
 		return nil, err
 	}
-	return out, s.settlePrompts(ctx, tx, out)
+	return out, s.settlePrompts(ctx, tx, out, budget)
 }
 
-// settlePrompts keeps, of the texts that can be the input of each turn, the one the question comes from. It reads the
-// values only of the turns that have more than one.
-func (s textScope) settlePrompts(ctx context.Context, tx db.TenantTx, out []turnFound) error {
-	var rows []*textRow
-	fetched := map[int64]bool{}
-	for _, f := range out {
-		if f.prompt.next != nil {
-			live := liveRows(candidateRows(f.prompt))
-			rows = append(rows, live...)
-			maps.Copy(fetched, withinBudget(live))
+// settlePrompts keeps, of the texts that can be the input of each turn, the one the question comes from, and says what
+// to read of one that is more than a budget holds. It reads values only for turns with more than one text or with such
+// an input.
+func (s textScope) settlePrompts(ctx context.Context, tx db.TenantTx, out []turnFound, budget int64) error {
+	searches := map[int]*search{}
+	for i, f := range out {
+		if f.prompt.next != nil || overBudget(f.prompt, budget) {
+			q := newSearch(f.prompt, budget)
+			searches[i] = &q
 		}
 	}
-	values, _, err := s.values(ctx, tx, rows, fetched, nil, false)
-	if err != nil {
-		return err
-	}
-	show := shownTexts{values: values, fetched: fetched}
-	for i := range out {
-		if out[i].prompt.next != nil {
-			out[i].prompt = show.asked(out[i].prompt)
+	for len(searches) > 0 {
+		show, err := s.readSearches(ctx, tx, searches)
+		if err != nil {
+			return err
+		}
+		for i, q := range searches {
+			if q.done(show, budget) {
+				out[i].ask(show, *q, budget)
+				delete(searches, i)
+			}
 		}
 	}
 	return nil
+}
+
+// readSearches reads the values each search looks at, all at once.
+func (s textScope) readSearches(ctx context.Context, tx db.TenantTx, searches map[int]*search) (shownTexts, error) {
+	var rows []*textRow
+	ids := map[int64]bool{}
+	for _, q := range searches {
+		read, _ := tailOf(q.at, q.tail)
+		for _, r := range liveRows(read.rows()) {
+			rows, ids[r.ID] = append(rows, r), true
+		}
+	}
+	values, _, err := s.values(ctx, tx, rows, ids, nil, false)
+	return shownTexts{values: values, fetched: ids}, err
+}
+
+// ask keeps the text a search chose as the input of the turn. Of one that is more than a budget holds, the message of
+// the person and what follows it are read before anything else, when the question itself fits.
+func (f *turnFound) ask(s shownTexts, q search, budget int64) {
+	chosen := q.at
+	chosen.next = nil
+	f.prompt, f.stored = chosen, chosen
+	read, _ := tailOf(chosen, q.tail)
+	if !overBudget(chosen, budget) || marked(read) || !s.hasValue(read) {
+		return
+	}
+	question := s.side(read, semconv.TextInput).question()
+	if question.lost != nil || int64(len(question.text)) > budget {
+		return
+	}
+	// A list stored as parts is one row, so the row itself is cut to what was read.
+	if len(read.parts) == 0 {
+		f.prompt = read
+	}
+	f.need, f.asked = liveRows(read.rows()), len(question.text)
+}
+
+// promptRows is the rows read for the question.
+func (f turnFound) promptRows() []*textRow {
+	if f.need != nil {
+		return f.need
+	}
+	return f.prompt.rows()
+}
+
+// fetched is the rows of a turn whose values a response reads, and their ids: those that fit its budget. Where the input
+// alone does not, only what the question needs of it is read, and it takes what the question itself takes.
+func (f turnFound) fetched() (rows []*textRow, ids map[int64]bool) {
+	if f.need == nil {
+		rows = liveRows(f.rows())
+		return rows, withinBudget(rows, maxResponseTextBytes)
+	}
+	rest := f
+	rest.prompt = found{}
+	rows = liveRows(rest.rows())
+	ids = withinBudget(rows, int64(maxResponseTextBytes-f.asked))
+	for _, r := range f.need {
+		ids[r.ID] = true
+	}
+	return append(rows, f.need...), ids
 }
 
 // fillFromOwnSpans chooses, for each turn whose span does not settle a role, between its text and that of its own spans

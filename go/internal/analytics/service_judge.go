@@ -175,16 +175,16 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 		wants[i].context = deliveries[i].contextOf(judgedItems(deliveries[i], retrievals), contextLimits{maxItemRows, maxItemRows})
 	}
 	scope := textScope{env: env, liveFrom: liveFrom}
-	texts, err := scope.findTexts(ctx, tx, wants)
+	texts, err := scope.findTexts(ctx, tx, wants, maxResponseTextBytes)
 	if err != nil {
 		return nil, err
 	}
 	fetched := map[int64]bool{}
 	var rows []*textRow
 	for _, f := range texts {
-		live := liveRows(f.rows())
+		live, ids := f.fetched()
 		rows = append(rows, live...)
-		maps.Copy(fetched, withinBudget(live))
+		maps.Copy(fetched, ids)
 	}
 	values, _, err := scope.values(ctx, tx, rows, fetched, nil, false)
 	if err != nil {

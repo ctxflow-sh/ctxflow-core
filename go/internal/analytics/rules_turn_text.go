@@ -176,9 +176,8 @@ func fallbackKeys(role semconv.TextRole) []string {
 }
 
 // withinBudget is the ids of the rows whose values fit in the text of one response, in order (each value counted once).
-func withinBudget(rows []*textRow) map[int64]bool {
+func withinBudget(rows []*textRow, budget int64) map[int64]bool {
 	ids := map[int64]bool{}
-	budget := int64(maxResponseTextBytes)
 	for _, r := range rows {
 		if ids[r.ID] {
 			continue
