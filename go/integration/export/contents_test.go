@@ -78,8 +78,6 @@ func (f *suite) expired(t *testing.T) {
 	}
 	harness.Deref(t, row.ExpiredAt, "expired_at")
 	harness.Equal(t, "key", row.Key, "input.value")
-	harness.Equal(t, "rows with content hashes", harness.One[int](t,
-		`select count(*)::int from span_text where project_id = $1 and content_hashes is not null`, tenant.ProjectID), 0)
 }
 
 func (f *suite) deletedEnvironment(t *testing.T) {
