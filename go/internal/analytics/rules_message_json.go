@@ -12,6 +12,9 @@ import (
 // the cut left with no value, or "".
 const cutKey = "\x00cut"
 
+// headKey holds, in such an object, what is left of the string of the member named by cutKey.
+const headKey = "\x00head"
+
 // looksJSON is whether a text starts as a JSON object or list.
 func looksJSON(text string) bool {
 	trimmed := strings.TrimSpace(text)
@@ -78,6 +81,7 @@ func (r *jsonReader) object() (map[string]any, bool) {
 			out[name] = v
 		} else {
 			lost = name
+			r.keepHead(out, start)
 		}
 		if !complete {
 			break
@@ -88,6 +92,26 @@ func (r *jsonReader) object() (map[string]any, bool) {
 		return out, false
 	}
 	return out, true
+}
+
+// keepHead keeps in an object what is left of the string that begins after offset start, when the text ends inside it.
+func (r *jsonReader) keepHead(out map[string]any, start int) {
+	if head := cutHead(r.text[start:]); head != "" {
+		out[headKey] = head
+	}
+}
+
+// cutHead is what is left of a string a text ends inside, "" when what is left of the text is no such string.
+func cutHead(rest string) string {
+	body, isString := strings.CutPrefix(strings.TrimLeft(rest, " \t\r\n:"), `"`)
+	// The cut can fall inside an escape, of which `\uXXXX` is the longest.
+	for drop := 0; isString && drop < len(`\uXXXX`) && drop <= len(body); drop++ {
+		var head string
+		if json.Unmarshal([]byte(`"`+body[:len(body)-drop]+`"`), &head) == nil {
+			return head
+		}
+	}
+	return ""
 }
 
 // stored is the value that begins after offset start as storedJSON; a null, a text and a value that cannot be compacted

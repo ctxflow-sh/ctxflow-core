@@ -155,6 +155,7 @@ func startsBlock(o map[string]any) bool {
 func (m *message) addPart(part map[string]any) {
 	if isCut(part) {
 		m.calls = m.calls || startsCall(part)
+		m.addCutThinking(part)
 		return
 	}
 	switch kind := partKind(part); {
@@ -180,11 +181,22 @@ func (m *message) addPart(part map[string]any) {
 	}
 }
 
+// addCutThinking adds what is left of the reasoning of a part the value was cut in, when the part is seen to hold
+// reasoning: the start of a thought is still one.
+func (m *message) addCutThinking(part map[string]any) {
+	switch kind := partKind(part); {
+	case kind == "reasoning" || kind == "thinking":
+		m.addThinking(part)
+	case kind == "" && part["reasoningContent"] != nil:
+		m.addContentBlock(part)
+	}
+}
+
 // addContentBlock adds a part that names no type, as a Bedrock ContentBlock.
 func (m *message) addContentBlock(part map[string]any) {
 	if reasoning, ok := part["reasoningContent"].(map[string]any); ok {
 		text, _ := reasoning["reasoningText"].(map[string]any)
-		m.think(stringOf(text, "text"))
+		m.think(thoughtOf(text, "text"))
 		return
 	}
 	for member, mark := range converseMedia {
@@ -212,14 +224,14 @@ func (m *message) addThinking(part map[string]any) {
 		before := len(m.thinking)
 		for _, b := range blocks {
 			if block, ok := b.(map[string]any); ok {
-				m.think(stringOf(block, "text"))
+				m.think(thoughtOf(block, "text"))
 			}
 		}
 		if len(m.thinking) > before {
 			return
 		}
 	}
-	m.think(stringOf(part, "thinking", "content", "text", "reasoning"))
+	m.think(thoughtOf(part, "thinking", "content", "text", "reasoning"))
 }
 
 // addContent adds the content of a message: nothing, a text or a list of parts.
@@ -239,6 +251,17 @@ func (m *message) addContent(v any) {
 	default:
 		m.other = true
 	}
+}
+
+// thoughtOf is the first of the keys that holds reasoning, else what is left of the one the value was cut in.
+func thoughtOf(o map[string]any, keys ...string) string {
+	if text := stringOf(o, keys...); text != "" {
+		return text
+	}
+	if slices.ContainsFunc(keys, func(key string) bool { return o[cutKey] == key }) {
+		return stringOf(o, headKey)
+	}
+	return ""
 }
 
 // stringOf is the first of the keys that holds a text.
