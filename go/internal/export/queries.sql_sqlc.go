@@ -416,7 +416,7 @@ SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."posi
        now()::timestamptz AS read_at
 FROM span_text t
 WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
-  AND t.id > $4 AND t.seq <= $5 AND t.received_at >= $6 AND coalesce(t.part, 0) = 0
+  AND t.id > $4 AND t.seq <= $5 AND t.received_at >= $6 AND (t.part IS NULL OR t.part = 0)
 ORDER BY t.id
 LIMIT $7
 `
@@ -455,6 +455,8 @@ type TextAfterRow struct {
 // cuts a value. expiring marks a value past the text retention of its project (the sweep's rule, by the database clock):
 // the caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
 // the coalesce keeps the row and the scan from breaking.
+// The first rows are picked with "part IS NULL OR part = 0": with coalesce(part, 0) the planner estimates far too few
+// rows, and reads and sorts the whole environment instead of walking span_text_export_idx.
 func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAfterRow, error) {
 	rows, err := q.db.Query(ctx, textAfter,
 		arg.TenantID,

@@ -36,6 +36,8 @@ LIMIT @row_limit;
 -- cuts a value. expiring marks a value past the text retention of its project (the sweep's rule, by the database clock):
 -- the caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
 -- the coalesce keeps the row and the scan from breaking.
+-- The first rows are picked with "part IS NULL OR part = 0": with coalesce(part, 0) the planner estimates far too few
+-- rows, and reads and sorts the whole environment instead of walking span_text_export_idx.
 WITH retention AS (
   SELECT p.text_retention_days FROM project p WHERE p.tenant_id = @tenant_id AND p.id = @project_id
 )
@@ -46,7 +48,7 @@ SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."posi
        now()::timestamptz AS read_at
 FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
-  AND t.id > @after AND t.seq <= @cut AND t.received_at >= @received_from AND coalesce(t.part, 0) = 0
+  AND t.id > @after AND t.seq <= @cut AND t.received_at >= @received_from AND (t.part IS NULL OR t.part = 0)
 ORDER BY t.id
 LIMIT @row_limit;
 
