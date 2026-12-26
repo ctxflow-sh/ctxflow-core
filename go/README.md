@@ -29,7 +29,7 @@ Health answers 503 when the database ping does not finish in 5 s.
 
 ## Commands
 
-`ctxflow <command>`; `ctxflow <command> --help` (or `-h`) prints the usage of a command and does nothing else. The image entrypoint maps only these first arguments: `serve`, `migrate`, `rebuild` (is `span rebuild`), `setup`, `reset-password`, `bootstrap-roles`, `version` (or `--version`) and `help`; any other first argument is run as a program. Run the other commands (`openapi`, `sweep`, `oauth-client`, the API client) as `ctxflow <command>` inside the container, for example `docker compose exec core ctxflow sweep`.
+`ctxflow <command>`; `ctxflow <command> --help` prints the usage of a command and does nothing else. The image entrypoint maps only these first arguments: `serve`, `migrate`, `rebuild` (is `span rebuild`), `setup`, `reset-password`, `bootstrap-roles`, `version` (or `--version`) and `help`; any other first argument is run as a program. Run the other commands (`openapi`, `sweep`, `oauth-client`, the API client) as `ctxflow <command>` inside the container, for example `docker compose exec core ctxflow sweep`.
 
 | Command                                   | What it does                                                                                                                                                             |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
