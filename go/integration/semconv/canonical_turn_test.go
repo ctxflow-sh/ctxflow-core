@@ -373,6 +373,10 @@ func (f *dialectSuite) answerWithOnlyToolCalls(t *testing.T) {
 		harness.Attribute("gen_ai.output.messages",
 			`[{"role":"assistant","parts":[{"type":"tool_call","id":"t1","name":"get_weather","arguments":{}}],"finish_reason":"tool_call"}]`),
 	}
+	// one message object alone, with no list around it
+	const lcMessage = `{"lc":1,"type":"constructor","id":["langchain","schema","messages","AIMessage"],` +
+		`"kwargs":{"content":"","tool_calls":[]}}`
+	const dataMessage = `{"type":"ai","data":{"content":""}}`
 	indexed := append(indexedForm("", openInferenceKeys, [2]string{"user", personQ}).attrs,
 		harness.Attribute("llm.output_messages.0.message.role", "assistant"),
 		harness.Attribute("llm.output_messages.0.message.tool_calls.0.tool_call.id", "t1"),
@@ -384,6 +388,8 @@ func (f *dialectSuite) answerWithOnlyToolCalls(t *testing.T) {
 	}{
 		{"nothing else on the turn span", nil, genai},
 		{"a LangChain message dump in the turn span output", []harness.KeyValue{harness.Attribute("output.value", dump)}, genai},
+		{"a lone LangChain constructor message", []harness.KeyValue{harness.Attribute("output.value", lcMessage)}, genai},
+		{"a lone message with a LangChain type and data", []harness.KeyValue{harness.Attribute("output.value", dataMessage)}, genai},
 		{"indexed OpenInference output with only a tool call", nil, indexed},
 	} {
 		t.Run(tc.name, func(t *testing.T) { f.llmTurn(t, "CHAIN", tc.root, tc.call).assertToolCallsOnly(t, personQ) })
