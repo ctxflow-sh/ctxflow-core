@@ -51,12 +51,12 @@ WHERE client_discovery_id IS NULL
 SELECT id, scopes, resources FROM oauth_consent
 WHERE user_id = @user_id AND client_id = @client_id AND reference_id IS NOT DISTINCT FROM @reference_id;
 
--- name: InsertConsent :exec
+-- name: UpsertConsent :exec
+-- One statement, so that simultaneous approvals cannot both insert. An existing consent keeps its id and creation time.
 INSERT INTO oauth_consent (id, client_id, user_id, reference_id, resources, scopes, created_at, updated_at)
-VALUES (@id, @client_id, @user_id, @reference_id, @resources, @scopes, @now, @now);
-
--- name: UpdateConsent :exec
-UPDATE oauth_consent SET resources = @resources, scopes = @scopes, updated_at = @now WHERE id = @id;
+VALUES (@id, @client_id, @user_id, @reference_id, @resources, @scopes, @now, @now)
+ON CONFLICT (user_id, client_id, reference_id)
+DO UPDATE SET resources = EXCLUDED.resources, scopes = EXCLUDED.scopes, updated_at = EXCLUDED.updated_at;
 
 -- name: FindLiveConsent :one
 -- A consent whose client is not disabled.

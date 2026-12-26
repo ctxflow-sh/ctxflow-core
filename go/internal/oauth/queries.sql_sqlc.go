@@ -507,34 +507,6 @@ func (q *Queries) InsertClient(ctx context.Context, arg InsertClientParams) erro
 	return err
 }
 
-const insertConsent = `-- name: InsertConsent :exec
-INSERT INTO oauth_consent (id, client_id, user_id, reference_id, resources, scopes, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
-`
-
-type InsertConsentParams struct {
-	ID          string
-	ClientID    string
-	UserID      *string
-	ReferenceID *string
-	Resources   []string
-	Scopes      []string
-	Now         time.Time
-}
-
-func (q *Queries) InsertConsent(ctx context.Context, arg InsertConsentParams) error {
-	_, err := q.db.Exec(ctx, insertConsent,
-		arg.ID,
-		arg.ClientID,
-		arg.UserID,
-		arg.ReferenceID,
-		arg.Resources,
-		arg.Scopes,
-		arg.Now,
-	)
-	return err
-}
-
 const insertKey = `-- name: InsertKey :exec
 INSERT INTO jwks (id, public_key, private_key, created_at, alg, crv) VALUES ($1, $2, $3, now(), 'EdDSA', 'Ed25519')
 `
@@ -1073,27 +1045,6 @@ func (q *Queries) UpdateClientFromDocument(ctx context.Context, arg UpdateClient
 	return err
 }
 
-const updateConsent = `-- name: UpdateConsent :exec
-UPDATE oauth_consent SET resources = $1, scopes = $2, updated_at = $3 WHERE id = $4
-`
-
-type UpdateConsentParams struct {
-	Resources []string
-	Scopes    []string
-	Now       time.Time
-	ID        string
-}
-
-func (q *Queries) UpdateConsent(ctx context.Context, arg UpdateConsentParams) error {
-	_, err := q.db.Exec(ctx, updateConsent,
-		arg.Resources,
-		arg.Scopes,
-		arg.Now,
-		arg.ID,
-	)
-	return err
-}
-
 const upsertBuiltinClient = `-- name: UpsertBuiltinClient :exec
 INSERT INTO oauth_client (
   id, client_id, disabled, name, redirect_uris, grant_types, response_types, token_endpoint_auth_method,
@@ -1134,6 +1085,37 @@ func (q *Queries) UpsertBuiltinClient(ctx context.Context, arg UpsertBuiltinClie
 		arg.TokenEndpointAuthMethod,
 		arg.ApplicationType,
 		arg.Scopes,
+	)
+	return err
+}
+
+const upsertConsent = `-- name: UpsertConsent :exec
+INSERT INTO oauth_consent (id, client_id, user_id, reference_id, resources, scopes, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+ON CONFLICT (user_id, client_id, reference_id)
+DO UPDATE SET resources = EXCLUDED.resources, scopes = EXCLUDED.scopes, updated_at = EXCLUDED.updated_at
+`
+
+type UpsertConsentParams struct {
+	ID          string
+	ClientID    string
+	UserID      *string
+	ReferenceID *string
+	Resources   []string
+	Scopes      []string
+	Now         time.Time
+}
+
+// One statement, so that simultaneous approvals cannot both insert. An existing consent keeps its id and creation time.
+func (q *Queries) UpsertConsent(ctx context.Context, arg UpsertConsentParams) error {
+	_, err := q.db.Exec(ctx, upsertConsent,
+		arg.ID,
+		arg.ClientID,
+		arg.UserID,
+		arg.ReferenceID,
+		arg.Resources,
+		arg.Scopes,
+		arg.Now,
 	)
 	return err
 }

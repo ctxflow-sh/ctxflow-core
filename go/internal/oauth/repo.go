@@ -51,12 +51,8 @@ func consentOfTx(ctx context.Context, tx db.Unscoped, userID, clientID string, r
 	return lookup.Or(row, err, "find consent", errGone)
 }
 
-func insertConsentTx(ctx context.Context, tx db.Unscoped, p InsertConsentParams) error {
-	return db.Wrap(queries(tx).InsertConsent(ctx, p), "insert consent")
-}
-
-func updateConsentTx(ctx context.Context, tx db.Unscoped, p UpdateConsentParams) error {
-	return db.Wrap(queries(tx).UpdateConsent(ctx, p), "update consent")
+func upsertConsentTx(ctx context.Context, tx db.Unscoped, p UpsertConsentParams) error {
+	return db.Wrap(queries(tx).UpsertConsent(ctx, p), "save consent")
 }
 
 // liveConsent is a consent that still stands, with what it covers.
