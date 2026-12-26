@@ -17,7 +17,7 @@ import (
 const (
 	listKey   = "gen_ai.input.messages"
 	answerKey = "gen_ai.output.messages"
-	// historyLength is the number of messages of the long chat: one value with many more parts than a page holds values.
+	// historyLength is the number of messages of the long chat: one value with many more messages than a page holds values.
 	historyLength = 2500
 	// textPage is the most text values one page of the export holds.
 	textPage = 1000
@@ -51,7 +51,7 @@ type splitSuite struct {
 	old, new map[textID]textValue
 }
 
-// TestProjectExportSplitText is "export and old rows": values stored in parts and values stored inline by an earlier
+// TestProjectExportSplitText is "export and old rows": values stored as contents and values stored inline by an earlier
 // version export in one format, each whole and once.
 func TestProjectExportSplitText(t *testing.T) {
 	f := &splitSuite{s: harness.StartServer(t), old: map[textID]textValue{}, new: map[textID]textValue{}}
@@ -112,7 +112,8 @@ func (f *splitSuite) seedSplit(t *testing.T) {
 	for i := range history {
 		history[i] = harness.ChatMessage(t, "user", fmt.Sprintf("message %04d of the long chat", i))
 	}
-	// Blanks around the elements: the value must come back with the bytes it was sent with.
+	// Blanks between the elements: the one thing the storage does not keep. The value comes back without them, with
+	// the size received.
 	shared := "[ " + strings.Join(history[:sharedLength], ", ") + " ]"
 	spans := []harness.OTLPSpan{
 		f.span(f.a1, 1, map[string]string{
@@ -131,17 +132,20 @@ func (f *splitSuite) seedSplit(t *testing.T) {
 	}
 	f.ingestSpans(t, f.a1, spans...)
 	f.ingestSpans(t, f.a2, f.span(f.a2, 1, map[string]string{listKey: shared}, f.new))
+	rebuilt := textValue{value: harness.MessageList(history[:sharedLength]...), bytes: len(shared)}
+	f.new[textID{f.a1.EnvironmentID, harness.SpanOf(2), listKey}] = rebuilt
+	f.new[textID{f.a2.EnvironmentID, harness.SpanOf(1), listKey}] = rebuilt
 
 	// The values really are split and fill more than one page, or the cases below prove nothing.
 	if n := harness.One[int](t, `select count(*)::int from (select distinct span_id, location, position, key
-		from span_text where environment_id = $1 and part is not null) v`, f.a1.EnvironmentID); n <= textPage {
+		from span_text where environment_id = $1 and content_hashes is not null) v`, f.a1.EnvironmentID); n <= textPage {
 		t.Fatalf("%d split values in the environment, want more than a page of %d", n, textPage)
 	}
-	harness.Equal(t, "parts of the long chat", harness.One[int](t, `select count(*)::int from span_text
-		where environment_id = $1 and span_id = $2 and key = $3 and value is null and part is not null`,
+	harness.Equal(t, "hashes of the long chat", harness.One[int](t, `select cardinality(content_hashes) from span_text
+		where environment_id = $1 and span_id = $2 and key = $3 and value is null`,
 		f.a1.EnvironmentID, harness.SpanOf(1), listKey), historyLength)
 	harness.Equal(t, "long text is stored apart", harness.One[int](t, `select count(*)::int from span_text
-		where environment_id = $1 and span_id = $2 and key = 'output.value' and value is null and content_hash is not null`,
+		where environment_id = $1 and span_id = $2 and key = 'output.value' and value is null and cardinality(content_hashes) = 1`,
 		f.a1.EnvironmentID, harness.SpanOf(1)), 1)
 }
 
@@ -210,7 +214,7 @@ func (f *splitSuite) ndjsonSplit(t *testing.T) {
 			t.Fatalf("AC 1: fields of a text line %v, want %v", slices.Sorted(maps.Keys(got)), fields)
 		}
 	}
-	// No value besides the ones sent, and the end line counts values, not parts.
+	// No value besides the ones sent, and the end line counts values, not messages.
 	texts := harness.Select(lines, func(l harness.ExportLine) bool { return l.Type == "text" })
 	harness.Equal(t, "AC 1 text lines", len(texts), len(f.new)+len(f.old))
 	harness.Equal(t, "AC 1 end count of text", lines[len(lines)-1].Counts.Text, len(f.new)+len(f.old))
