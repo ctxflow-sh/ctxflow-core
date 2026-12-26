@@ -47,7 +47,10 @@ func (p Program) accountCommands(basePath string) []*cobra.Command {
 		Long: "Sign in with your browser, and store the session for that server: it is renewed by itself until you run " +
 			"\"ctxflow logout\".\n\nWith --" + flagWithToken + ", read a service key or a personal token from the standard " +
 			"input instead, check it against the server and store it.\n\nThe credential goes to the system keyring, or to a " +
-			"file only you can read when there is no keyring.\n\n  ctxflow login\n  ctxflow login --with-token < token.txt",
+			"file only you can read when there is no keyring.\n\nIn CI with no terminal there is nobody to approve in a browser: " +
+			"use --" + flagWithToken + ", or set " + accessVar + " and do not log in.\n\nWith --" + flagJSON + ", print the server, " +
+			"where the credential is stored and who it belongs to, as \"ctxflow " + cmdWhoami + " --" + flagJSON + "\" does.\n\n" +
+			"  ctxflow login\n  ctxflow login --with-token < token.txt",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Flags().Changed(flagToken) {
 				return errors.New("login takes no --" + flagToken + ": it reads a token from the standard input, with --" + flagWithToken)
@@ -77,8 +80,11 @@ func onlyStdin(_ *cobra.Command, args []string) error {
 }
 
 // login signs in with the browser, or with the token of the standard input, and stores the credential. Nothing changes
-// when the server does not accept it.
+// when the server does not accept it, or in CI without a terminal, where nobody would use the browser.
 func (p Program) login(cmd *cobra.Command, basePath string, withToken, insecure bool) error {
+	if !withToken && !p.interactive && p.inCI() {
+		return p.noBrowserInCI(cmd, basePath)
+	}
 	to, files, err := p.serverAndStore(cmd, basePath, "there is no place to store the credential")
 	if err != nil {
 		return err
@@ -87,11 +93,33 @@ func (p Program) login(cmd *cobra.Command, basePath string, withToken, insecure 
 	if _, err := files.load(); err != nil {
 		return err
 	}
-	target := loginTarget{to: to, files: files, insecure: insecure, notices: output{notices: cmd.ErrOrStderr()}}
+	out, err := commandOutput(cmd)
+	if err != nil {
+		return err
+	}
+	target := loginTarget{to: to, files: files, insecure: insecure, out: out}
 	if withToken {
 		return p.tokenLogin(cmd, target)
 	}
 	return p.browserLogin(cmd.Context(), target)
+}
+
+// inCI is true when the environment says that the program runs in CI.
+func (p Program) inCI() bool {
+	value := p.Getenv(ciVar)
+	return value != "" && value != "false" && value != "0"
+}
+
+// noBrowserInCI is the usage error of a browser login in CI. Nothing is stored, so a place to store is not needed, and
+// a credentials file that cannot be read does not stop the server from being named.
+func (p Program) noBrowserInCI(cmd *cobra.Command, basePath string) error {
+	p.storeOptional = true
+	to, err := p.server(cmd, basePath, false)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("login waits for an approval in a browser, and there is no terminal in CI: use \"%s\" or set %s",
+		to.login("--"+flagWithToken), accessVar)
 }
 
 // serverAndStore is the server that login and logout act on, and the store of the credentials; missing is what the
@@ -113,7 +141,8 @@ type loginTarget struct {
 	to       server
 	files    store
 	insecure bool
-	notices  output
+	// out gets the notices, and the answer when it is asked for as JSON.
+	out output
 }
 
 // tokenLogin checks the token of the standard input and stores it.
@@ -133,22 +162,21 @@ func (p Program) tokenLogin(cmd *cobra.Command, target loginTarget) error {
 	if err != nil {
 		return err
 	}
-	p.signedIn(target, who, placed)
-	return nil
+	return p.signedIn(target, who, placed)
 }
 
 // retire revokes the session of the browser login that a new login replaced.
 func (p Program) retire(ctx context.Context, target loginTarget) func(entry, secret, error) {
 	return func(stored entry, kept secret, unread error) {
 		if unread != nil || !p.revoke(ctx, target.to, stored, kept, nil) {
-			target.notices.notice("Warning: the earlier session of " + target.to.base + " " + stillOpen)
+			target.out.notice("Warning: the earlier session of " + target.to.base + " " + stillOpen)
 		}
 	}
 }
 
 // signedIn is what login says once the credential is stored.
-func (p Program) signedIn(target loginTarget, who *identity, placed placement) {
-	base, notices := target.to.base, target.notices
+func (p Program) signedIn(target loginTarget, who *identity, placed placement) error {
+	base, notices := target.to.base, target.out
 	notices.notice(greeting(base, who))
 	switch {
 	case placed.storage == inKeyring:
@@ -162,6 +190,12 @@ func (p Program) signedIn(target loginTarget, who *identity, placed placement) {
 	if strings.TrimSpace(p.Getenv(accessVar)) != "" {
 		notices.notice("Warning: " + accessVar + " is set and wins over the stored credential.")
 	}
+	if !target.out.json {
+		return nil
+	}
+	to := target.to
+	to.credential.source = source(placed.storage)
+	return target.out.writeIdentity(to, who)
 }
 
 // unencrypted is the warning for a secret that the system keyring refused and that went to the file.
@@ -279,14 +313,14 @@ func (p Program) logout(cmd *cobra.Command, basePath string) error {
 	if err != nil {
 		return err
 	}
-	open := false
+	open, revoked := false, false
 	removed, err := files.remove(cmd.Context(), to.base, func(file saved, stored entry, kept secret, unread error) error {
 		if unread != nil {
 			open = true
 			return nil
 		}
 		var failed error
-		open = !p.revoke(cmd.Context(), to, stored, kept, func() error {
+		revoked = p.revoke(cmd.Context(), to, stored, kept, func() error {
 			// From here the token may not work: should this command be cut off, no other one sends it.
 			spent := time.Unix(0, 0).UTC()
 			stored.RenewingSince = &spent
@@ -294,17 +328,30 @@ func (p Program) logout(cmd *cobra.Command, basePath string) error {
 			failed = files.write(file)
 			return failed
 		})
+		open = !revoked
 		return failed
 	})
 	if err != nil {
 		return err
 	}
-	notices := output{notices: cmd.ErrOrStderr()}
-	if !removed.found {
-		notices.notice("Not signed in to " + to.base + ": there is nothing to remove.")
+	out, err := commandOutput(cmd)
+	if err != nil {
+		return err
+	}
+	p.signedOut(out, to.base, removed, open)
+	if !out.json {
 		return nil
 	}
-	notices.notice("Signed out of " + to.base + ".")
+	return out.writeObject(object{{"server", to.base}, {"removed", removed.found && removed.leftover == nil}, {"revoked", revoked}})
+}
+
+// signedOut is what logout says. open is set when the session of the browser login could not be ended.
+func (p Program) signedOut(notices output, base string, removed removal, open bool) {
+	if !removed.found {
+		notices.notice("Not signed in to " + base + ": there is nothing to remove.")
+		return
+	}
+	notices.notice("Signed out of " + base + ".")
 	if removed.kind == kindToken {
 		notices.notice("The token still works on the server: revoke it on the Credentials page of the web app.")
 	}
@@ -312,12 +359,16 @@ func (p Program) logout(cmd *cobra.Command, basePath string) error {
 		notices.notice("Warning: the session " + stillOpen)
 	}
 	if removed.leftover != nil {
-		notices.notice(leftoverWarning(to.base, removed.leftover))
+		notices.notice(leftoverWarning(base, removed.leftover))
 	}
-	if removed.wasCurrent {
-		notices.notice("Commands without a URL now go to " + defaultAPIURL + ".")
+	// With CTXFLOW_API_URL set, the server of the commands without a URL has not changed.
+	if !removed.wasCurrent || p.Getenv(apiURLVar) != "" {
+		return
 	}
-	return nil
+	notices.notice("Commands without a URL now go to " + defaultAPIURL + ".")
+	if len(removed.others) > 0 {
+		notices.notice("Still signed in to " + strings.Join(removed.others, ", ") + ": use --" + flagAPIURL + ".")
+	}
 }
 
 // whoami says who the credential of the next command belongs to, on which server and where it came from.
@@ -326,7 +377,7 @@ func (p Program) whoami(cmd *cobra.Command, basePath string) error {
 	if err != nil {
 		return err
 	}
-	asJSON, err := cmd.Flags().GetBool(flagJSON)
+	out, err := commandOutput(cmd)
 	if err != nil {
 		return err
 	}
@@ -334,8 +385,7 @@ func (p Program) whoami(cmd *cobra.Command, basePath string) error {
 	if err != nil {
 		return err
 	}
-	out := output{out: cmd.OutOrStdout(), notices: cmd.ErrOrStderr()}
-	if asJSON {
+	if out.json {
 		return out.writeIdentity(to, who)
 	}
 	if who == nil {
@@ -351,14 +401,10 @@ func (o output) writeIdentity(to server, who *identity) error {
 	if who != nil {
 		answer, err = decodeAnswer(who.raw)
 	}
-	var body []byte
-	if err == nil {
-		body, err = encodeAnswer(object{{"server", to.base}, {"source", string(to.credential.source)}, {"identity", answer}})
-	}
 	if err != nil {
 		return &failure{status: exitFailed, message: fmt.Sprintf("write the answer: %v", err)}
 	}
-	return o.writeJSON(body)
+	return o.writeObject(object{{"server", to.base}, {"source", string(to.credential.source)}, {"identity", answer}})
 }
 
 // describe is the text of whoami, a line per fact.

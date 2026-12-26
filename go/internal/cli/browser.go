@@ -44,7 +44,7 @@ func (p Program) browserLogin(ctx context.Context, target loginTarget) error {
 	}
 	address := config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier),
 		oauth2.SetAuthURLParam("resource", as.resource))
-	notices := target.notices
+	notices := target.out
 	notices.notice("Opening your browser to sign in to " + target.to.base)
 	notices.notice("If it does not open, visit this address on this computer:\n  " + address)
 	notices.notice("A browser on another computer cannot come back here: use \"" +
@@ -66,8 +66,7 @@ func (p Program) browserLogin(ctx context.Context, target loginTarget) error {
 	}
 	// The page comes after the credential is stored, so what it says is true.
 	v.page <- signedInPage(who)
-	p.signedIn(target, who, placed)
-	return nil
+	return p.signedIn(target, who, placed)
 }
 
 // complete checks what the browser came back with, exchanges the code for tokens and stores them.
@@ -135,7 +134,7 @@ func (p Program) identifySession(ctx context.Context, target loginTarget, token 
 	if f, ok := errors.AsType[*failure](err); ok && (f.status == exitCredential || f.status == exitForbidden) {
 		return nil, err
 	}
-	target.notices.notice(fmt.Sprintf("Warning: could not read who you are: %v", err))
+	target.out.notice(fmt.Sprintf("Warning: could not read who you are: %v", err))
 	return nil, nil
 }
 

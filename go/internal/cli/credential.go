@@ -88,7 +88,7 @@ func (p Program) address(cmd *cobra.Command) (base string, isDefault bool, err e
 	}
 	named := cmp.Or(flag, p.Getenv(apiURLVar))
 	if named == "" {
-		if named, err = lastLogin(); err != nil {
+		if named, err = lastLogin(); err != nil && !p.storeOptional {
 			return "", false, err
 		}
 	}

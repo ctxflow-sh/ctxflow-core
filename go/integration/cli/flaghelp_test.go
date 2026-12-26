@@ -182,3 +182,21 @@ func flagHelp(lines []string) map[string]string {
 func plainText(text string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(text, "`", "")), " ")
 }
+
+// TestServerCommandsHelp checks that the commands of the operator of a server give their help with no variable at all:
+// no configuration and no database, wherever the help flag is among the arguments.
+func TestServerCommandsHelp(t *testing.T) {
+	for _, command := range []string{"serve", "migrate", "sweep", "openapi"} {
+		for _, args := range [][]string{{"--help"}, {"-h"}, {"extra", "--help"}, {"extra", "-h"}} {
+			args = append([]string{command}, args...)
+			t.Run(strings.Join(args, " "), func(t *testing.T) {
+				res := harness.RunClient(t, map[string]string{}, args...)
+				harness.Equal(t, "exit status", res.ExitCode, 0)
+				harness.Equal(t, "stderr", res.Stderr, "")
+				if !strings.HasPrefix(res.Stdout, "usage: ctxflow "+command) {
+					t.Errorf("stdout is not the usage of %s:\n%s", command, res.Stdout)
+				}
+			})
+		}
+	}
+}

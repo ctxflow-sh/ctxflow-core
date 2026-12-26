@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,14 +42,17 @@ func newBrowserUser(t *testing.T) browserUser {
 
 // grant is what the credential file holds for a browser login.
 type grant struct {
-	Kind          string     `json:"kind"`
-	Storage       string     `json:"storage"`
-	RenewingSince *time.Time `json:"renewingSince"`
-	Secret        struct {
-		Access  string    `json:"access"`
-		Refresh string    `json:"refresh"`
-		Expiry  time.Time `json:"expiry"`
-	} `json:"secret"`
+	Kind          string      `json:"kind"`
+	Storage       string      `json:"storage"`
+	RenewingSince *time.Time  `json:"renewingSince"`
+	Secret        grantSecret `json:"secret"`
+}
+
+// grantSecret is the tokens of a browser login.
+type grantSecret struct {
+	Access  string    `json:"access"`
+	Refresh string    `json:"refresh"`
+	Expiry  time.Time `json:"expiry"`
 }
 
 func (p *person) grant(t *testing.T, server string) grant {
@@ -302,9 +306,10 @@ func (f *browserSuite) logsOut(t *testing.T, p *person, u browserUser, g grant) 
 	t.Helper()
 	current := harness.Find(t, tokenRows(t, u), "the current refresh token", func(r tokenRow) bool { return r.Revoked == nil })
 
-	res := p.do(t, 0, "logout")
+	res := p.do(t, 0, "logout", "--json")
 
-	assertContains(t, res.Stdout+res.Stderr, f.s.BaseURL)
+	assertContains(t, res.Stderr, f.s.BaseURL)
+	assertObject(t, "logout --json", res.Stdout, map[string]any{"server": f.s.BaseURL, "removed": true, "revoked": true})
 	rows := tokenRows(t, u)
 	harness.Equal(t, "live refresh tokens after logout", liveTokens(rows), 0)
 	// Revoked as it is, not spent by one more renewal.
@@ -313,6 +318,46 @@ func (f *browserSuite) logsOut(t *testing.T, p *person, u browserUser, g grant) 
 	p.assertNotOnDisk(t, g.Secret.Access)
 	p.assertNotOnDisk(t, g.Secret.Refresh)
 	p.do(t, 3, "projects", "list", "--api-url", f.s.BaseURL)
+}
+
+// TestLoginWithoutATerminalInCI checks that the browser login is refused in CI before any request, with the two ways
+// that work there. The harness gives the command no terminal. The job of the default server also has no HOME, so no
+// place to store, and its suggested command names no server.
+func TestLoginWithoutATerminalInCI(t *testing.T) {
+	fake := startFake(t, envelope(http.StatusNotFound, `{}`))
+	for _, c := range []struct {
+		name, suggested string
+		args            []string
+		defaultServer   bool
+	}{
+		{"a server of one's own", "login --with-token --api-url " + fake.url, []string{"login", "--api-url", fake.url}, false},
+		{"the default server", "login --with-token", []string{"login"}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := newPerson(t)
+			p.env["CI"] = "true"
+			if c.defaultServer {
+				delete(p.env, "HOME")
+				delete(p.env, "XDG_CONFIG_HOME")
+			}
+
+			res := p.do(t, 2, c.args...)
+
+			harness.Equal(t, "stdout", res.Stdout, "")
+			assertContains(t, res.Stderr, c.suggested)
+			assertContains(t, res.Stderr, "CTXFLOW_TOKEN")
+			if c.defaultServer && strings.Contains(res.Stderr, "--api-url") {
+				t.Errorf("the suggested command names the default server:\n%s", res.Stderr)
+			}
+			if authorizeLine.MatchString(res.Stderr) {
+				t.Errorf("an address to visit is given:\n%s", res.Stderr)
+			}
+			if _, err := os.Stat(p.storePath()); !os.IsNotExist(err) {
+				t.Errorf("a credential file exists (stat: %v)", err)
+			}
+		})
+	}
+	harness.Equal(t, "requests to the server", fake.hits.Load(), int64(0))
 }
 
 // assertNothingStored checks that a login that did not complete left no credential and no session.

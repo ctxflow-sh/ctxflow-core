@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
+	"runtime"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -14,13 +16,31 @@ const (
 	// keyringWait is the longest a call of the system keyring may take: it can wait for the user to unlock it, on a
 	// screen that nobody sees.
 	keyringWait = 30 * time.Second
+	// sessionBusVar is the address of the D-Bus session bus, which the system keyring of Linux and the BSDs is on.
+	sessionBusVar = "DBUS_SESSION_BUS_ADDRESS"
 )
 
-var errKeyringSlow = fmt.Errorf("the system keyring did not answer in %s", keyringWait)
+var (
+	errKeyringSlow  = fmt.Errorf("the system keyring did not answer in %s", keyringWait)
+	errNoSessionBus = errors.New(sessionBusVar + " is set and empty: there is no session bus")
+)
 
-// bounded runs a call of the system keyring, which has no time limit of its own. A call that runs out of time is left
-// behind: the program ends soon after.
+// noSessionBus is true when the user says that there is no session bus, and so no system keyring: the library takes an
+// empty address for one that is not set and finds the bus by itself. macOS and Windows have no use for the bus.
+func noSessionBus() bool {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		return false
+	}
+	address, set := os.LookupEnv(sessionBusVar)
+	return set && address == ""
+}
+
+// bounded runs a call of the system keyring, or fails at once when there is none. The call has no time limit of its
+// own: one that runs out of time is left behind, and the program ends soon after.
 func bounded(call func() (string, error)) (string, error) {
+	if noSessionBus() {
+		return "", errNoSessionBus
+	}
 	type answer struct {
 		value string
 		err   error
