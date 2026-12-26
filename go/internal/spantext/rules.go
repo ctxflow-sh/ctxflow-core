@@ -6,30 +6,20 @@ import (
 	"slices"
 )
 
-// Text is one text, ready to be stored: inline in Value, or split in Parts. A row for texts left out has neither.
+// Text is one text, ready to be stored: inline in Value, or split in Contents. A row for texts left out has neither.
 type Text struct {
 	Location string
 	// Position is the index of the event or link; 0 for the span and the status.
 	Position int
 	Key      string
 	Value    *string
-	// Parts is the value split: each part's content is stored once per environment.
-	Parts []Part
+	// Contents is the value split, in order (see LayoutOf): each content is stored once per environment.
+	Contents []Content
 	// Bytes is the size of the whole value as received, in UTF-8 bytes.
 	Bytes     int
 	Truncated bool
 	// OmittedKeys is, on the row that stands for the texts left out by the caps, the omitted keys a turn would show.
 	OmittedKeys []string
-}
-
-// Part is one part of a split text.
-type Part struct {
-	// Lead is the bytes of the value before this part's content, and Tail, on the last part only, those after it.
-	Lead string
-	Tail *string
-	// Value is the content and Hash the sha256 of its canonical form, which tells it apart in its environment.
-	Value string
-	Hash  []byte
 }
 
 // SpanTexts is the texts of one span of a batch (Span is its index in the batch).
@@ -58,14 +48,12 @@ type Row struct {
 	Bytes       int      `json:"bytes"`
 	Truncated   bool     `json:"truncated"`
 	OmittedKeys []string `json:"omitted_keys"`
-	// Part is the place of a part of a split value, with the hash of its content; both are nil for an inline value.
-	Part        *int    `json:"part"`
-	ContentHash []byte  `json:"content_hash"`
-	PartLead    *string `json:"part_lead"`
-	PartTail    *string `json:"part_tail"`
+	// ContentHashes are the hashes of the contents of a split value, in order; nil for an inline value.
+	ContentHashes [][]byte `json:"content_hashes"`
 }
 
-// Content is a row of span_text_content as the insert reads it.
+// Content is a content of a split value: a row of span_text_content as the insert reads it. Hash is the sha256 of the
+// canonical form of the text, which tells it apart in its environment.
 type Content struct {
 	Hash  []byte `json:"hash"`
 	Value string `json:"value"`
@@ -87,14 +75,11 @@ func Rows(texts []SpanTexts, spanSeqs []int64) ([]Row, []Content, error) {
 				Location: t.Location, Position: t.Position, Key: t.Key, Value: t.Value, Bytes: t.Bytes,
 				Truncated: t.Truncated, OmittedKeys: t.OmittedKeys,
 			}
-			if len(t.Parts) == 0 {
-				rows = append(rows, row)
-				continue
+			for _, content := range t.Contents {
+				row.ContentHashes = append(row.ContentHashes, content.Hash)
+				contents.add(content)
 			}
-			for i, part := range t.Parts {
-				rows = append(rows, partRow(row, i, part))
-				contents.add(part)
-			}
+			rows = append(rows, row)
 		}
 	}
 	return rows, contents.inHashOrder(), nil
@@ -103,10 +88,10 @@ func Rows(texts []SpanTexts, spanSeqs []int64) ([]Row, []Content, error) {
 // contentSet is the contents of a batch by their hash.
 type contentSet map[string]Content
 
-// add keeps the content of a part unless its hash is already there.
-func (c contentSet) add(part Part) {
-	if _, seen := c[string(part.Hash)]; !seen {
-		c[string(part.Hash)] = Content{Hash: part.Hash, Value: part.Value, Bytes: len(part.Value)}
+// add keeps a content unless its hash is already there.
+func (c contentSet) add(content Content) {
+	if _, seen := c[string(content.Hash)]; !seen {
+		c[string(content.Hash)] = content
 	}
 }
 
@@ -116,15 +101,4 @@ func (c contentSet) inHashOrder() []Content {
 		out = append(out, c[hash])
 	}
 	return out
-}
-
-// partRow is the row of one part of the value row stands for: no value of its own, and the size of the bytes of the
-// value it covers.
-func partRow(row Row, index int, part Part) Row {
-	lead, size := part.Lead, len(part.Lead)+len(part.Value)
-	if part.Tail != nil {
-		size += len(*part.Tail)
-	}
-	row.Value, row.Bytes, row.Part, row.ContentHash, row.PartLead, row.PartTail = nil, size, &index, part.Hash, &lead, part.Tail
-	return row
 }

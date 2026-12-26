@@ -17,11 +17,11 @@ const FormatVersion = 1
 const PageSize = 1000
 
 // PageBytes is the text of one page of stored values: it ends with the value that reaches it, so that values rebuilt
-// from their parts cannot make a page of any size.
+// from their contents cannot make a page of any size.
 const PageBytes = 8 << 20
 
-// partsBatch is the values of a page whose parts are read at a time.
-const partsBatch = 100
+// sizesBatch is the values of a page whose sizes are read at a time.
+const sizesBatch = 100
 
 // TombstonePayload is the payload of a ledger row that was erased, or that is shown as erased.
 const TombstonePayload = `{"redacted":true}`
@@ -66,7 +66,7 @@ type EventLine struct {
 	RedactedAt    *string         `json:"redacted_at"`
 }
 
-// TextLine is one stored value: a row of span_text or, for a split value, its parts put back together. Value is null
+// TextLine is one stored value: a row of span_text or, for a split value, its contents put back together. Value is null
 // once the text expired or was not kept.
 type TextLine struct {
 	Type          string  `json:"type"`

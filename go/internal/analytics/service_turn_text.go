@@ -325,7 +325,7 @@ func (f *turnFound) ask(s shownTexts, q search, budget int64) {
 	if question.lost != nil || int64(len(question.text)) > budget {
 		return
 	}
-	// A list stored as parts is one row, so the row itself is cut to what was read.
+	// A list kept on one row: the row itself is cut to what was read.
 	if len(read.parts) == 0 {
 		f.prompt = read
 	}

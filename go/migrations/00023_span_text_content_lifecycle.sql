@@ -1,9 +1,12 @@
 -- +goose Up
 -- +goose StatementBegin
 -- The contents of the stored texts go when no row uses them. The three functions keep their previous text, plus:
--- ctxflow_erasure_step deletes, with the span_text rows of a step, the contents that no row points to any more (the
+-- ctxflow_erasure_step deletes, with the span_text rows of a step, the contents that no live row uses any more (the
 -- generic loop over span_text and span becomes one statement each); ctxflow_purge_step has span_text_content in its
 -- list of tables; ctxflow_erasure_finish records how many contents went. No table, column, index or data.
+-- ctxflow_release_contents, new, deletes the contents of some hashes that no live row uses. It runs as the purger: under
+-- row level security the GIN index of content_hashes cannot be searched (arraycontains is not leakproof). The ledger
+-- trim of the application reaches it through ctxflow_trim_release_contents, which checks the project of the transaction.
 
 -- The erasure locks the contents before it deletes them: SELECT ... FOR UPDATE needs UPDATE on one column at least.
 GRANT UPDATE (last_seen_at) ON TABLE public.span_text_content TO ctxflow_purger;
@@ -11,6 +14,48 @@ GRANT UPDATE (last_seen_at) ON TABLE public.span_text_content TO ctxflow_purger;
 -- Needed to replace each function as its owner; revoked at the end.
 GRANT CREATE ON SCHEMA public TO ctxflow_purger;
 SET LOCAL ROLE ctxflow_purger;
+
+CREATE FUNCTION public.ctxflow_release_contents(p_tenant text, p_project text, p_env text, p_hashes bytea[]) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $fn$
+DECLARE
+  v_n bigint;
+BEGIN
+  -- Locked first, in hash order: of two deletes of the rows of one content, the second waits here and its DELETE, a
+  -- later statement, sees what the first committed.
+  PERFORM 1 FROM public.span_text_content c
+    WHERE c.tenant_id = p_tenant AND c.project_id = p_project AND c.environment_id = p_env AND c.hash = ANY(p_hashes)
+    ORDER BY c.hash
+    FOR UPDATE;
+  DELETE FROM public.span_text_content c
+    WHERE c.tenant_id = p_tenant AND c.project_id = p_project AND c.environment_id = p_env AND c.hash = ANY(p_hashes)
+      AND NOT EXISTS (SELECT 1 FROM public.span_text s
+                       WHERE s.content_hashes @> ARRAY[c.hash] AND s.expired_at IS NULL
+                         AND s.tenant_id = c.tenant_id AND s.project_id = c.project_id
+                         AND s.environment_id = c.environment_id);
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION public.ctxflow_release_contents(text, text, text, bytea[]) FROM PUBLIC;
+
+CREATE FUNCTION public.ctxflow_trim_release_contents(p_tenant text, p_project text, p_env text, p_hashes bytea[]) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $fn$
+BEGIN
+  IF p_tenant IS DISTINCT FROM nullif(current_setting('app.tenant_id', true), '')
+     OR p_project IS DISTINCT FROM nullif(current_setting('app.project_id', true), '') THEN
+    RAISE EXCEPTION 'ctxflow_trim_release_contents: the project is not the one of the transaction';
+  END IF;
+  RETURN public.ctxflow_release_contents(p_tenant, p_project, p_env, p_hashes);
+END
+$fn$;
+
+REVOKE ALL ON FUNCTION public.ctxflow_trim_release_contents(text, text, text, bytea[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.ctxflow_trim_release_contents(text, text, text, bytea[]) TO ctxflow_app;
 
 CREATE OR REPLACE FUNCTION public.ctxflow_erasure_step(p_id text, p_batch integer, p_keys text[]) RETURNS TABLE(rows_done bigint, complete boolean, environment_ids text[])
     LANGUAGE plpgsql SECURITY DEFINER
@@ -30,6 +75,7 @@ DECLARE
   v_left bigint;
   v_envs text[];
   v_hashes bytea[];
+  v_env text;
 BEGIN
   IF p_keys IS NULL OR cardinality(p_keys) = 0 THEN
     RAISE EXCEPTION '%: no end-user keys', 'ctxflow_erasure_step' USING ERRCODE = 'invalid_parameter_value';
@@ -75,30 +121,19 @@ BEGIN
       WHERE t.erasure_id = p_id
       LIMIT v_left
     ), done AS (
-      DELETE FROM public.span_text s WHERE s.id IN (SELECT id FROM picked) RETURNING s.environment_id, s.content_hash)
-    SELECT count(*),
-           array_agg(d.environment_id) FILTER (WHERE d.content_hash IS NOT NULL),
-           array_agg(d.content_hash) FILTER (WHERE d.content_hash IS NOT NULL)
-      INTO v_text, v_envs, v_hashes FROM done d;
+      DELETE FROM public.span_text s WHERE s.id IN (SELECT id FROM picked) RETURNING s.environment_id, s.content_hashes
+    ), used AS (
+      SELECT DISTINCT d.environment_id, u.hash FROM done d CROSS JOIN LATERAL unnest(d.content_hashes) AS u(hash)
+    )
+    SELECT (SELECT count(*) FROM done), array_agg(k.environment_id), array_agg(k.hash)
+      INTO v_text, v_envs, v_hashes FROM used k;
     v_left := v_left - v_text;
-    -- The contents of the deleted parts that no other row points to, in the same step as the rows. They do not count
-    -- against v_left: there is at most one per deleted row, so a step deletes at most twice the batch.
-    -- They are locked first, in hash order: of two deletes of the rows of one content, the second waits here and its
-    -- DELETE, a later statement, sees what the first committed.
-    PERFORM 1 FROM public.span_text_content c
-      JOIN (SELECT DISTINCT u.environment_id, u.hash FROM unnest(v_envs, v_hashes) AS u(environment_id, hash)) k
-        ON c.environment_id = k.environment_id AND c.hash = k.hash
-      WHERE c.tenant_id = v_x.tenant_id AND c.project_id = v_x.project_id
-      ORDER BY c.environment_id, c.hash
-      FOR UPDATE OF c;
-    DELETE FROM public.span_text_content c
-      USING (SELECT DISTINCT u.environment_id, u.hash FROM unnest(v_envs, v_hashes) AS u(environment_id, hash)) k
-      WHERE c.tenant_id = v_x.tenant_id AND c.project_id = v_x.project_id
-        AND c.environment_id = k.environment_id AND c.hash = k.hash
-        AND NOT EXISTS (SELECT 1 FROM public.span_text s
-                         WHERE s.tenant_id = c.tenant_id AND s.project_id = c.project_id
-                           AND s.environment_id = c.environment_id AND s.content_hash = c.hash);
-    GET DIAGNOSTICS v_contents = ROW_COUNT;
+    -- The contents of the deleted rows that no live row uses, in the same step as the rows. They do not count against
+    -- v_left: they are bounded by the hashes of the deleted rows.
+    FOR v_env IN SELECT DISTINCT u.environment_id FROM unnest(v_envs) AS u(environment_id) ORDER BY 1 LOOP
+      v_contents := v_contents + public.ctxflow_release_contents(v_x.tenant_id, v_x.project_id, v_env,
+        ARRAY(SELECT u.hash FROM unnest(v_envs, v_hashes) AS u(environment_id, hash) WHERE u.environment_id = v_env));
+    END LOOP;
   END IF;
   IF v_left > 0 THEN
     WITH picked AS (

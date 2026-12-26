@@ -216,7 +216,7 @@ func (s shownTexts) side(f found, role semconv.TextRole) side {
 	return out
 }
 
-// wholeSide reads the value of one row. A list read from one of its parts on is closed again.
+// wholeSide reads the value of one row.
 func (s shownTexts) wholeSide(r *textRow, role semconv.TextRole, out *side) {
 	value, ok := s.values[r.ID]
 	if !ok {
@@ -224,9 +224,6 @@ func (s shownTexts) wholeSide(r *textRow, role semconv.TextRole, out *side) {
 		lost.lose(r)
 		out.msgs = []message{lost}
 		return
-	}
-	if r.Partial {
-		value = "[" + strings.TrimLeft(value, " \t\r\n,")
 	}
 	msgs, open, read := readValue(r.Key, value, r.Truncated, role)
 	out.truncated = r.Truncated
@@ -321,9 +318,6 @@ func callMessage(speaker, value string) message {
 func (s shownTexts) partMessages(p textPart, value, speaker string, out *side) []message {
 	event := p.row.Location == ingest.LocationEvent
 	if event && speaker == "" && semconv.SourceOf(p.row.Key).Vocabulary == semconv.VocabularyMessages {
-		if p.row.Partial {
-			value = "[" + strings.TrimLeft(value, " \t\r\n,")
-		}
 		msgs, open, _ := readValue(p.row.Key, value, p.row.Truncated, semconv.TextInput)
 		out.open = out.open || open
 		return msgs

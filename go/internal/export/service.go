@@ -126,7 +126,7 @@ func (s *Service) Texts(ctx context.Context, c tenant.Context, projectID, enviro
 		if err != nil {
 			return err
 		}
-		values, read, err := pageValues(ctx, tx, sc, environmentID, rows, hidden, env.ReceivedFrom())
+		values, read, err := pageValues(ctx, tx, sc, environmentID, rows, hidden)
 		if err != nil {
 			return err
 		}
@@ -141,12 +141,12 @@ func (s *Service) Texts(ctx context.Context, c tenant.Context, projectID, enviro
 }
 
 // pageValues are the values of the page among rows, the hidden traces left out, and how many rows it took: it ends at
-// PageBytes of text. The parts are read for a few values at a time, so that little is read past the end.
-func pageValues(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, rows []TextAfterRow, hidden map[string]time.Time, from time.Time) ([]storedValue, int, error) {
+// PageBytes of text. The sizes are read for a few values at a time, so that little is read past the end.
+func pageValues(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, rows []TextAfterRow, hidden map[string]time.Time) ([]storedValue, int, error) {
 	var out []storedValue
 	read, size := 0, 0
-	for batch := range slices.Chunk(rows, partsBatch) {
-		values, err := readValues(ctx, tx, sc, environmentID, batch, from)
+	for batch := range slices.Chunk(rows, sizesBatch) {
+		values, err := readValues(ctx, tx, sc, environmentID, batch)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -168,15 +168,17 @@ func pageValues(ctx context.Context, tx db.TenantTx, sc scope, environmentID str
 func textLines(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, values []storedValue) ([]TextLine, error) {
 	var ids []int64
 	for _, v := range values {
-		ids = append(ids, v.pieceIDs()...)
+		if v.wantsContents() {
+			ids = append(ids, v.head.ID)
+		}
 	}
-	pieces, err := readPieces(ctx, tx, sc, environmentID, ids)
+	contents, err := readContents(ctx, tx, sc, environmentID, ids)
 	if err != nil {
 		return nil, err
 	}
 	lines := make([]TextLine, len(values))
 	for i, v := range values {
-		lines[i] = v.line(pieces)
+		lines[i] = v.line(contents)
 	}
 	return lines, nil
 }

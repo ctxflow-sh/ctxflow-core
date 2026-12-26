@@ -89,8 +89,10 @@ type TurnText struct {
 // textRow is a text row without its value.
 type textRow struct {
 	ID int64
-	// PartIDs are the rows that hold the value: its own, or those of its parts.
-	PartIDs []int64
+	// Contents is the contents of a split value, 0 for an inline one; Object is whether the first one starts as a JSON
+	// object, and Last, above 0, the messages of a list read from its end.
+	Contents, Last int
+	Object         bool
 	// Stored is the bytes of the value as stored, which can be less than Bytes, its size as received.
 	Stored      int32
 	Seq         int64
@@ -107,9 +109,8 @@ type textRow struct {
 	Expired     bool
 	// Structured is true for a value that is a JSON object or list.
 	Structured bool
-	// Partial is true for a split value read from one of its later parts on, and More for a read that left out earlier
-	// messages of the span.
-	Partial, More bool
+	// More is true for a read that left out earlier messages of the span.
+	More bool
 }
 
 // bySeqKey is the rows by ledger seq, then key.

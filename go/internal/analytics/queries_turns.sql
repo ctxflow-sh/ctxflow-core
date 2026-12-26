@@ -228,18 +228,24 @@ WHERE p.tenant_id = @tenant_id AND p.id = @project_id;
 -- The own text rows of some spans of some traces: span and status rows by key or by indexed-message key pattern, and event
 -- rows by key, with their omitted markers. A row is live when it holds a value received inside the text retention
 -- (live_from); a row past it, or already swept, is expired.
-SELECT ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND (coalesce(c.value, t.value) = 'null' OR (left(coalesce(c.value, t.value), 64) ~ '^\s*[\[{]'
-        AND (t.truncated OR t.part IS NOT NULL OR right(coalesce(c.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured,
+SELECT ((t.location = 'span' AND (coalesce(f.value, t.value) = 'null' OR (left(coalesce(f.value, t.value), 64) ~ '^\s*[\[{]'
+        AND (t.truncated OR t.content_hashes IS NOT NULL OR right(coalesce(f.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured,
        false::bool AS more,
        ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
-       (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
-       (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
-        OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
-       t.part, (t.part_tail IS NOT NULL)::bool AS closes,
-       coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored, ''::text AS value
+       ((t.value IS NOT NULL OR (t.content_hashes IS NOT NULL AND p.found = p.n)) AND t.received_at >= @live_from)::bool AS live,
+       (t.expired_at IS NOT NULL OR p.found < p.n
+        OR ((t.value IS NOT NULL OR t.content_hashes IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
+       coalesce(cardinality(t.content_hashes), 0)::int AS contents, coalesce(left(f.value, 1) = '{', false)::bool AS object,
+       (coalesce(octet_length(t.value), 0) + p.size)::int AS stored, ''::text AS value
 FROM span_text t
-LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
-  AND c.hash = t.content_hash
+LEFT JOIN LATERAL (
+  SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size
+  FROM unnest(t.content_hashes) AS h(hash)
+  LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+    AND c.hash = h.hash
+) AS p ON true
+LEFT JOIN span_text_content f ON f.tenant_id = @tenant_id AND f.project_id = @project_id AND f.environment_id = @environment_id
+  AND f.hash = t.content_hashes[1]
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
   AND t.trace_id = ANY(@trace_ids::text[]) AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
   AND ((t.location IN ('span', 'status') AND (lower(t.key) = ANY(@keys::text[]) OR lower(t.key) ~ ANY(@key_patterns::text[])))
@@ -249,14 +255,20 @@ ORDER BY t.seq, t.id;
 -- name: TextRowsByPair :many
 -- The text rows of the items shown, by (span version seq, key); one more row than the cap tells the cap cut.
 SELECT ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
-       (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
-       (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
-        OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
-       t.part, (t.part_tail IS NOT NULL)::bool AS closes,
-       coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored, ''::text AS value
+       ((t.value IS NOT NULL OR (t.content_hashes IS NOT NULL AND p.found = p.n)) AND t.received_at >= @live_from)::bool AS live,
+       (t.expired_at IS NOT NULL OR p.found < p.n
+        OR ((t.value IS NOT NULL OR t.content_hashes IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
+       coalesce(cardinality(t.content_hashes), 0)::int AS contents, coalesce(left(f.value, 1) = '{', false)::bool AS object,
+       (coalesce(octet_length(t.value), 0) + p.size)::int AS stored, ''::text AS value
 FROM span_text t
-LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
-  AND c.hash = t.content_hash
+LEFT JOIN LATERAL (
+  SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size
+  FROM unnest(t.content_hashes) AS h(hash)
+  LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+    AND c.hash = h.hash
+) AS p ON true
+LEFT JOIN span_text_content f ON f.tenant_id = @tenant_id AND f.project_id = @project_id AND f.environment_id = @environment_id
+  AND f.hash = t.content_hashes[1]
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
   AND t.trace_id = ANY(@trace_ids::text[]) AND t.location = 'span' AND t.received_at >= @floor
   AND t.seq = ANY(@seqs::bigint[]) AND (t.seq::text || '|' || t.key) = ANY(@pairs::text[])
@@ -264,16 +276,11 @@ ORDER BY t.seq, t.id
 LIMIT @row_limit;
 
 -- name: TextOmittedMarkers :many
--- The omitted-texts marker of each span version that returned items.
+-- The omitted-texts marker of each span version that returned items. A marker has no value.
 SELECT ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
-       (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
-       (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
-        OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
-       t.part, (t.part_tail IS NOT NULL)::bool AS closes,
-       coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored, ''::text AS value
+       false::bool AS live, (t.expired_at IS NOT NULL)::bool AS expired, 0::int AS contents, false::bool AS object,
+       0::int AS stored, ''::text AS value
 FROM span_text t
-LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
-  AND c.hash = t.content_hash
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
   AND t.trace_id = ANY(@trace_ids::text[]) AND t.seq = ANY(@seqs::bigint[]) AND t.key = @omitted_key::text AND t.received_at >= @floor
   AND t.location IN ('span', 'status');
@@ -282,36 +289,39 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
 -- For each of some turns, the text rows of one role of one of the spans wanted (the turn span, or the turn's own LLM
 -- spans): those of the latest copy of the span that starts first (or last) among the ones that have a text of the role,
 -- or an omitted marker that stands for one. A role row is a whole-text key, an indexed message or an event text; an
--- indexed role, part type or tool call does not make a span have one. A list of messages comes as its parts, the indexed
--- messages by their index and the events by their position: only the last `tail` of each are read, and more is true when
--- some were left out. At most row_limit values. wanted is [{"turn", "trace_id", "span_ids"}].
+-- indexed role, part type or tool call does not make a span have one. The indexed messages come by their index and the events
+-- by their position: only the last `tail` of each are read, and of a list of messages kept on one row only its last `tail`
+-- messages (contents from `lo` on; a wrapped list keeps the one after them). more is true when some were left out. At most row_limit values. wanted is [{"turn", "trace_id", "span_ids"}].
 SELECT r.structured, r.more, w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated,
-       r.received_at, r.omitted_keys, r.live, r.expired, r.part, r.closes, r.stored, ''::text AS value
+       r.received_at, r.omitted_keys, r.live, r.expired, r.contents, r.object, r.stored, ''::text AS value
 FROM jsonb_to_recordset(@wanted::jsonb) AS w(turn text, trace_id text, span_ids text[])
 JOIN LATERAL (
-  SELECT t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.part, (t.part_tail IS NOT NULL)::bool AS closes, t.bytes, t.truncated, t.received_at, t.omitted_keys, k.more,
-         (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
-         (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
-          OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
-         coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored,
-         ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND (coalesce(c.value, t.value) = 'null' OR (left(coalesce(c.value, t.value), 64) ~ '^\s*[\[{]'
-        AND (t.truncated OR t.part IS NOT NULL OR right(coalesce(c.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured,
-         -- The value a row is of: the parts of a split value follow their first one.
-         count(*) FILTER (WHERE coalesce(t.part, 0) = 0) OVER (ORDER BY t.seq, t.id) AS value_no
+  SELECT t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys, k.more,
+         ((t.value IS NOT NULL OR (t.content_hashes IS NOT NULL AND p.found = p.n)) AND t.received_at >= @live_from)::bool AS live,
+         (t.expired_at IS NOT NULL OR p.found < p.n
+          OR ((t.value IS NOT NULL OR t.content_hashes IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
+         coalesce(cardinality(t.content_hashes), 0)::int AS contents, coalesce(left(f.value, 1) = '{', false)::bool AS object,
+         (coalesce(octet_length(t.value), 0) + p.size)::int AS stored,
+         ((t.location = 'span' AND (coalesce(f.value, t.value) = 'null' OR (left(coalesce(f.value, t.value), 64) ~ '^\s*[\[{]'
+        AND (t.truncated OR t.content_hashes IS NOT NULL OR right(coalesce(f.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured,
+         row_number() OVER (ORDER BY t.seq, t.id) AS value_no
   FROM (
-    SELECT m.id, m.back, bool_or(m.back > @tail::bigint) OVER () AS more
+    SELECT m.id, m.back, bool_or(m.back > @tail::bigint OR coalesce(m.elements, 0) > @tail::bigint) OVER () AS more
     FROM (
-      SELECT g.id, dense_rank() OVER (
+      SELECT g.id, g.wrapper AS wrapper, g.elements AS elements, dense_rank() OVER (
                PARTITION BY CASE WHEN g.message_index IS NOT NULL THEN regexp_replace(lower(g.key), '[.][0-9].*$', '')
-                                 WHEN g.part IS NOT NULL AND lower(g.key) = ANY(@list_keys::text[]) THEN concat_ws(' ', g.seq, g.position, g.key)
+                                 WHEN g.split AND lower(g.key) = ANY(@list_keys::text[]) THEN concat_ws(' ', g.seq, g.position, g.key)
                                  WHEN g.location = 'event' THEN 'event'
                                  ELSE concat_ws(' ', g.location, g.key) END
                ORDER BY CASE WHEN g.message_index IS NOT NULL THEN g.message_index
-                             WHEN g.part IS NOT NULL AND lower(g.key) = ANY(@list_keys::text[]) THEN g.part
                              WHEN g.location = 'event' THEN g.position
                              ELSE 0 END DESC) AS back
       FROM (
-        SELECT s.id, s.seq, s.location, s.position, s.key, s.part,
+        SELECT s.id, s.seq, s.location, s.position, s.key, s.content_hashes IS NOT NULL AS split,
+               (lower(s.key) = ANY(@wrapped_keys::text[]) AND cardinality(s.content_hashes) > 2)::int AS wrapper,
+               (CASE WHEN lower(s.key) = ANY(@list_keys::text[])
+                     THEN cardinality(s.content_hashes) - 2 * (lower(s.key) = ANY(@wrapped_keys::text[]) AND cardinality(s.content_hashes) > 2)::int
+                     END)::int AS elements,
                substring(lower(s.key) FROM '^(?:llm[.](?:input|output)_messages|gen_ai[.](?:prompt|completion))[.]([0-9]{1,9})[.]')::int AS message_index
         FROM span_text s
         WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
@@ -340,15 +350,27 @@ JOIN LATERAL (
                OR (s.location = 'event' AND lower(s.key) = ANY(@event_keys::text[])))
       ) AS g) AS m) AS k
   JOIN span_text t ON t.id = k.id AND t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
-  LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
-    AND c.hash = t.content_hash
+  LEFT JOIN LATERAL (
+    SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size
+    FROM unnest(t.content_hashes) WITH ORDINALITY AS h(hash, ord)
+    LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+      AND c.hash = h.hash
+    -- Of a list of messages longer than tail, from the first content of its last tail messages on.
+    WHERE h.ord >= CASE
+      WHEN lower(t.key) = ANY(@list_keys::text[])
+           AND cardinality(t.content_hashes) - 2 * (lower(t.key) = ANY(@wrapped_keys::text[]) AND cardinality(t.content_hashes) > 2)::int > @tail::bigint
+      THEN cardinality(t.content_hashes) - (lower(t.key) = ANY(@wrapped_keys::text[]) AND cardinality(t.content_hashes) > 2)::int + 1 - @tail::bigint
+      ELSE 1 END
+  ) AS p ON true
+  LEFT JOIN span_text_content f ON f.tenant_id = @tenant_id AND f.project_id = @project_id AND f.environment_id = @environment_id
+    AND f.hash = t.content_hashes[1]
   WHERE k.back <= @tail::bigint
   ) AS r ON r.value_no <= @row_limit::bigint
 ORDER BY turn, r.seq, r.id;
 
 -- name: ThinkingRows :many
 -- For each of some turns, the text rows of the outputs of its spans that hold reasoning or name it (a live value of
--- theirs, rebuilt from its parts, is or names reasoning), first start first. The rows of one message (the parts of a split value, the rows of an
+-- theirs is or names reasoning, a content of a split value too), first start first. The rows of one message (the rows of an
 -- indexed message) all come when one of them names it, and row_limit counts values. Each row is matched once. wanted is
 -- [{"turn", "trace_id", "span_ids"}].
 WITH found AS (
@@ -356,58 +378,68 @@ WITH found AS (
   FROM jsonb_to_recordset(@wanted::jsonb) AS w(turn text, trace_id text, span_ids text[])
   JOIN LATERAL (
     SELECT x.id, x.seq, x.trace_id, x.span_id, x.location, x.position, x.key, x.bytes, x.truncated, x.received_at, x.omitted_keys, x.started_at,
-           (coalesce(x.value, c.value) IS NOT NULL AND x.received_at >= @live_from)::bool AS live,
-           (x.expired_at IS NOT NULL OR (x.content_hash IS NOT NULL AND c.hash IS NULL)
-            OR ((x.value IS NOT NULL OR x.content_hash IS NOT NULL) AND x.received_at < @live_from))::bool AS expired,
-           x.part, (x.part_tail IS NOT NULL)::bool AS closes,
-           coalesce(octet_length(coalesce(x.part_lead, '')) + octet_length(coalesce(c.value, x.value)) + octet_length(coalesce(x.part_tail, '')), 0)::int AS stored,
-           bool_or(lower(x.key) = 'ai.response.reasoning'
-             OR (coalesce(x.part_lead, '') || coalesce(c.value, x.value) || coalesce(x.part_tail, ''))
-                ILIKE ANY (ARRAY['%reasoning%', '%thinking%', '%thought%']))
+           ((x.value IS NOT NULL OR (x.content_hashes IS NOT NULL AND p.found = p.n)) AND x.received_at >= @live_from)::bool AS live,
+           (x.expired_at IS NOT NULL OR p.found < p.n
+            OR ((x.value IS NOT NULL OR x.content_hashes IS NOT NULL) AND x.received_at < @live_from))::bool AS expired,
+           coalesce(cardinality(x.content_hashes), 0)::int AS contents, p.object::bool AS object,
+           (coalesce(octet_length(x.value), 0) + p.size)::int AS stored,
+           bool_or(lower(x.key) = 'ai.response.reasoning' OR x.value ILIKE ANY (ARRAY['%reasoning%', '%thinking%', '%thought%'])
+             OR p.names)
              OVER (PARTITION BY x.seq, x.location, x.position, regexp_replace(lower(x.key), '^((llm[.]output_messages|gen_ai[.]completion)[.][0-9]+)[.].*$', '\1')) AS named
     FROM span_text x
-    LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
-      AND c.hash = x.content_hash
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size,
+             bool_or(c.value ILIKE ANY (ARRAY['%reasoning%', '%thinking%', '%thought%'])) AS names,
+             coalesce(bool_or(h.ord = 1 AND left(c.value, 1) = '{'), false) AS object
+      FROM unnest(x.content_hashes) WITH ORDINALITY AS h(hash, ord)
+      LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+        AND c.hash = h.hash
+    ) AS p ON true
     WHERE x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.environment_id = @environment_id
       AND x.trace_id = w.trace_id AND x.span_id = ANY(w.span_ids) AND x.received_at >= @floor AND x.received_at >= @live_from
       AND ((x.location = 'span' AND (lower(x.key) = ANY(@keys::text[]) OR lower(x.key) ~ @key_pattern::text))
            OR (x.location = 'event' AND lower(x.key) = ANY(@event_keys::text[])))
   ) AS r ON r.named
 ), numbered AS (
-  SELECT f.*, count(*) FILTER (WHERE coalesce(f.part, 0) = 0)
-                OVER (PARTITION BY f.turn ORDER BY f.started_at ASC NULLS LAST, f.seq ASC, f.id) AS value_no
+  SELECT f.*, row_number() OVER (PARTITION BY f.turn ORDER BY f.started_at ASC NULLS LAST, f.seq ASC, f.id) AS value_no
   FROM found f
 )
 SELECT n.turn, n.id, n.seq, n.trace_id, n.span_id, n.location, n.position, n.key, n.bytes, n.truncated,
-       n.received_at, n.omitted_keys, n.live, n.expired, n.part, n.closes, n.stored, ''::text AS value
+       n.received_at, n.omitted_keys, n.live, n.expired, n.contents, n.object, n.stored, ''::text AS value
 FROM numbered n
 WHERE n.value_no <= @row_limit::bigint
 ORDER BY n.turn, n.started_at ASC NULLS LAST, n.seq ASC, n.id;
 
 -- name: TextValues :many
--- The values of live text rows, one row per wanted value and part, each piece cut to what its reader sends. wanted is
--- [{"id", "parts", "chars"}]: id names the value, parts are the rows that hold it (its own, or those of its parts) and
--- chars the characters sent of the whole value, or null for all; a value that can be messages in JSON comes whole when
--- chars is negative. size is the bytes of the start a reader sends, counted in the database; with sizes_only no value is
--- read out.
+-- The values of live text rows, one row per wanted value and content, each piece cut to what its reader sends. wanted is
+-- [{"id", "chars", "from_ord", "comma_from", "comma_to", "opening", "closing"}]: id is the row and chars the characters
+-- sent of the whole value, or null for all; a value that can be messages in JSON comes whole when chars is negative. The
+-- rest says how the contents of a split value make it (spantext.LayoutOf). size is the bytes of the start a reader sends,
+-- counted in the database; with sizes_only no value is read out.
 SELECT w.id::bigint AS id,
        (CASE WHEN @sizes_only::bool THEN ''
              WHEN w.chars IS NULL THEN p.piece
-             WHEN w.chars < 0 AND (p.part > 0 OR p.piece ~ '^\s*[\[{"]') THEN p.piece
+             WHEN w.chars < 0 AND (p.ord > w.from_ord OR p.piece ~ '^\s*[\[{"]') THEN p.piece
              ELSE left(p.piece, greatest(abs(w.chars) - p.before, 0)::int) END)::text AS value,
        coalesce(octet_length(left(p.piece, greatest(abs(w.chars) - p.before, 0)::int)), 0)::int AS size
-FROM jsonb_to_recordset(@wanted::jsonb) AS w(id bigint, parts bigint[], chars int)
+FROM jsonb_to_recordset(@wanted::jsonb) AS w(id bigint, chars int, from_ord int, comma_from int, comma_to int, opening text, closing text)
 CROSS JOIN LATERAL (
-  SELECT q.part_id, q.part, q.piece, (sum(char_length(q.piece)) OVER (ORDER BY q.part, q.part_id) - char_length(q.piece))::bigint AS before
+  SELECT q.ord, q.piece, (sum(char_length(q.piece)) OVER (ORDER BY q.ord) - char_length(q.piece))::bigint AS before
   FROM (
-    SELECT t.id AS part_id, t.part, coalesce(t.part_lead, '') || coalesce(c.value, t.value) || coalesce(t.part_tail, '') AS piece
+    SELECT coalesce(h.ord, 1) AS ord,
+           (CASE WHEN coalesce(h.ord, 1) = w.from_ord THEN w.opening ELSE '' END
+            || CASE WHEN h.ord BETWEEN w.comma_from AND w.comma_to THEN ',' ELSE '' END
+            || coalesce(c.value, t.value)
+            || CASE WHEN coalesce(h.ord, 1) = coalesce(cardinality(t.content_hashes), 1) THEN w.closing ELSE '' END) AS piece
     FROM span_text t
+    LEFT JOIN LATERAL unnest(t.content_hashes) WITH ORDINALITY AS h(hash, ord) ON true
     LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
-      AND c.hash = t.content_hash
+      AND c.hash = h.hash
     WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
-      AND t.id = ANY(w.parts) AND coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from AND t.received_at >= @floor
+      AND t.id = w.id AND coalesce(h.ord, 1) >= w.from_ord AND coalesce(t.value, c.value) IS NOT NULL
+      AND t.received_at >= @live_from AND t.received_at >= @floor
   ) AS q) AS p
-ORDER BY w.id, p.part, p.part_id;
+ORDER BY w.id, p.ord;
 
 -- name: IssueCountConversations :one
 -- How many conversations the filters match (a conversation list with no page and no kind). The agent filter asks for the

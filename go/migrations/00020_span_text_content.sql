@@ -23,14 +23,12 @@ CREATE POLICY tenant_project_isolation ON public.span_text_content USING (((tena
 GRANT SELECT, INSERT, DELETE, UPDATE ON TABLE public.span_text_content TO ctxflow_app;
 GRANT SELECT, DELETE ON TABLE public.span_text_content TO ctxflow_purger;
 
--- A row of a split value: no value of its own, the content of its part and the bytes of the value around it. The checks
--- are added NOT VALID, so that no scan runs under the exclusive lock of this change; 00022 validates them.
+-- A split value has no value of its own: the hashes of its contents, in order. A list of messages has one per message;
+-- the object that wraps such a list adds one for the bytes before the first message and one for those after the last;
+-- any other long text has one, the whole of it. The checks are added NOT VALID, so that no scan runs under the exclusive
+-- lock of this change; 00022 validates them.
 ALTER TABLE public.span_text
-    ADD COLUMN part integer,
-    ADD COLUMN content_hash bytea,
-    ADD COLUMN part_lead text,
-    ADD COLUMN part_tail text,
+    ADD COLUMN content_hashes bytea[],
     DROP CONSTRAINT span_text_state_ck,
-    ADD CONSTRAINT span_text_state_ck CHECK (((value IS NOT NULL) OR (expired_at IS NOT NULL) OR truncated OR (content_hash IS NOT NULL))) NOT VALID,
-    ADD CONSTRAINT span_text_part_ck CHECK (((part IS NULL) = (content_hash IS NULL))) NOT VALID,
-    ADD CONSTRAINT span_text_part_place_ck CHECK ((part >= 0)) NOT VALID;
+    ADD CONSTRAINT span_text_state_ck CHECK (((value IS NOT NULL) OR (expired_at IS NOT NULL) OR truncated OR (content_hashes IS NOT NULL))) NOT VALID,
+    ADD CONSTRAINT span_text_content_hashes_ck CHECK (((content_hashes IS NULL) OR ((value IS NULL) AND (cardinality(content_hashes) > 0)))) NOT VALID;

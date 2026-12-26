@@ -8,17 +8,17 @@ SELECT id, text_retention_days FROM project WHERE tenant_id = @tenant_id ORDER B
 
 -- name: HasDueText :one
 -- Whether the project has something past its text retention: span text (inline values, one probe of the partial index
--- span_text_live_idx, or parts of split values), a content of a split value past it, or the text or comment of a score.
+-- span_text_live_idx, or split values), a content of a split value past it, or the text or comment of a score.
 -- The transaction has app.project_id set.
 SELECT (EXISTS (
     SELECT 1 FROM span_text t
     WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.value IS NOT NULL
       AND t.received_at < now() - make_interval(days => @days::int)
 ) OR coalesce((
-    -- The oldest live part, read from the start of span_text_live_part_idx: with a filter on the age instead, the planner
-    -- expects many matches among the expired rows and scans the table, also when nothing is due.
+    -- The oldest live split value, read from the start of span_text_live_split_idx: with a filter on the age instead, the
+    -- planner expects many matches among the expired rows and scans the table, also when nothing is due.
     SELECT t.received_at FROM span_text t
-    WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.content_hash IS NOT NULL AND t.expired_at IS NULL
+    WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.content_hashes IS NOT NULL AND t.expired_at IS NULL
     ORDER BY t.received_at
     LIMIT 1
 ) < now() - make_interval(days => @days::int), false) OR EXISTS (
@@ -35,22 +35,22 @@ SELECT (EXISTS (
 
 -- name: ExpireText :one
 -- Expires one batch of the project's text past its retention: the row stays with its key and size, the value goes (a
--- part of a split value has none of its own: it only gets expired_at). Returns how many rows.
+-- split value has none of its own: it only gets expired_at). Returns how many rows.
 WITH inline_rows AS (
     SELECT p.id FROM span_text p
     WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.value IS NOT NULL
       AND p.received_at < now() - make_interval(days => @days::int)
     LIMIT @batch::int
-), part_rows AS (
+), split_rows AS (
     SELECT p.id FROM span_text p
-    WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.content_hash IS NOT NULL AND p.expired_at IS NULL
+    WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.content_hashes IS NOT NULL AND p.expired_at IS NULL
       AND p.received_at < now() - make_interval(days => @days::int)
     ORDER BY p.received_at
     LIMIT @batch::int
 ), picked AS (
     SELECT i.id FROM inline_rows i
     UNION ALL
-    SELECT r.id FROM part_rows r
+    SELECT r.id FROM split_rows r
     LIMIT @batch::int
 ), expired AS (
     UPDATE span_text t SET value = NULL, expired_at = now()
@@ -60,16 +60,13 @@ WITH inline_rows AS (
 SELECT count(*)::bigint AS expired FROM expired;
 
 -- name: DeleteExpiredContents :one
--- Deletes one batch of the project's contents that were last seen a day or more before the retention cutoff and that
--- no live row uses. A content that an append touches meanwhile stays: the delete reads last_seen_at again. Returns how
--- many.
+-- Deletes one batch of the project's contents that were last seen a day or more before the retention cutoff: no live row
+-- uses one of them, as a row touches its contents when it arrives, at most a day after the last touch. A content that an
+-- append touches meanwhile stays: the delete reads last_seen_at again. Returns how many.
 WITH old AS (
     SELECT c.environment_id, c.hash FROM span_text_content c
     WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id
       AND c.last_seen_at < now() - make_interval(days => @days::int) - interval '1 day'
-      AND NOT EXISTS (SELECT 1 FROM span_text t
-                       WHERE t.tenant_id = c.tenant_id AND t.project_id = c.project_id
-                         AND t.environment_id = c.environment_id AND t.content_hash = c.hash AND t.expired_at IS NULL)
     LIMIT @batch::int
 ), sorted AS (
     SELECT o.environment_id, o.hash FROM old o ORDER BY o.environment_id, o.hash
@@ -144,36 +141,23 @@ FROM cut;
 
 -- name: DeleteSpanTextBatch :one
 -- Deletes one batch of the span_text rows of the ledger events at or below the cut. Returns how many, and the content
--- hashes of the parts among them.
+-- hashes of the split values among them.
 WITH deleted AS (
     DELETE FROM span_text d WHERE d.id IN (
         SELECT t.id FROM span_text t
         WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id AND t.seq <= @up_to::bigint
         LIMIT @batch::int)
-    RETURNING d.content_hash
+    RETURNING d.content_hashes
+), used AS (
+    SELECT DISTINCT u.hash FROM deleted d CROSS JOIN LATERAL unnest(d.content_hashes) AS u(hash)
 )
-SELECT count(*)::bigint AS deleted,
-       coalesce(array_agg(DISTINCT content_hash) FILTER (WHERE content_hash IS NOT NULL), '{}')::bytea[] AS hashes
-FROM deleted;
+SELECT (SELECT count(*) FROM deleted)::bigint AS deleted,
+       coalesce((SELECT array_agg(k.hash) FROM used k), '{}')::bytea[] AS hashes;
 
--- name: LockContents :exec
--- Locks the contents of these hashes, in hash order, until the transaction ends. It runs before DeleteUnusedContents: of
--- two deletes of the rows of one content, the second waits here and then sees what the first committed.
-SELECT c.hash FROM span_text_content c
-WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
-  AND c.hash = ANY(@hashes::bytea[])
-ORDER BY c.hash
-FOR UPDATE;
-
--- name: DeleteUnusedContents :exec
--- Of the contents of these hashes, deletes the ones that no row points to. It runs after the delete of the rows, in its
+-- name: ReleaseContents :exec
+-- Deletes, of the contents of these hashes, the ones that no live row uses. It runs after the delete of the rows, in its
 -- transaction.
-DELETE FROM span_text_content c
-WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
-  AND c.hash = ANY(@hashes::bytea[])
-  AND NOT EXISTS (SELECT 1 FROM span_text t
-                   WHERE t.tenant_id = c.tenant_id AND t.project_id = c.project_id
-                     AND t.environment_id = c.environment_id AND t.content_hash = c.hash);
+SELECT ctxflow_trim_release_contents(@tenant_id::text, @project_id::text, @environment_id::text, @hashes::bytea[]);
 
 -- name: DeleteSpanBatch :one
 -- Deletes one batch of the span rows of the ledger events at or below the cut (the child tables go with their span).

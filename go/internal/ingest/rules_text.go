@@ -11,10 +11,10 @@ import (
 
 // The text of a span as it is stored apart from the ledger: the content attributes that splitContent took off the
 // span, its events and links, and the status message, each as one text with its size, under the row caps below. A
-// message list or a long text is split in parts (see splitText). Pure.
+// message list or a long text is split (see splitDraft). Pure.
 
 const (
-	// maxTextRowsPerSpan is the most texts per span (a text split in parts counts once): past it, the remaining texts become one row with
+	// maxTextRowsPerSpan is the most texts per span (a split text counts once): past it, the remaining texts become one row with
 	// OmittedTextKey (their total size, no value).
 	maxTextRowsPerSpan = 256
 	// maxTextRowsPerRequest is the most texts per request (all spans, markers apart): past it, every further span

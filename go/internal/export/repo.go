@@ -93,21 +93,25 @@ func readTexts(ctx context.Context, tx db.TenantTx, sc scope, environmentID stri
 	return rows, nil
 }
 
-// readValues are the values of these heads with the parts of the split ones, in the same order.
-func readValues(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, heads []TextAfterRow, from time.Time) ([]storedValue, error) {
-	params := TextPartsParams{TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID, ReceivedFrom: from}
+// readValues are the values of these heads with what their contents say of the split ones, in the same order.
+func readValues(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, heads []TextAfterRow) ([]storedValue, error) {
+	var ids []int64
 	for _, h := range heads {
-		if h.Part != nil {
-			params.TraceIds, params.SpanIds, params.Seqs = append(params.TraceIds, h.TraceID), append(params.SpanIds, h.SpanID), append(params.Seqs, h.Seq)
+		if h.Contents > 0 {
+			ids = append(ids, h.ID)
 		}
 	}
-	var split map[int64]splitValue
-	if len(params.Seqs) > 0 {
-		parts, err := New(db.Q(tx)).TextParts(ctx, params)
+	split := map[int64]splitValue{}
+	if len(ids) > 0 {
+		rows, err := New(db.Q(tx)).TextSizes(ctx, TextSizesParams{
+			TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID, Ids: ids,
+		})
 		if err != nil {
-			return nil, fmt.Errorf("read text parts: %w", err)
+			return nil, fmt.Errorf("read text sizes: %w", err)
 		}
-		split = splitValues(parts)
+		for _, r := range rows {
+			split[r.ID] = splitValue{size: r.Size, whole: r.Whole, object: r.Object}
+		}
 	}
 	out := make([]storedValue, len(heads))
 	for i, h := range heads {
@@ -116,20 +120,20 @@ func readValues(ctx context.Context, tx db.TenantTx, sc scope, environmentID str
 	return out, nil
 }
 
-// readPieces is the bytes of each of these parts by row id.
-func readPieces(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, ids []int64) (map[int64]string, error) {
+// readContents is the contents of each of these split values by row id, in order.
+func readContents(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, ids []int64) (map[int64][]string, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := New(db.Q(tx)).TextPieces(ctx, TextPiecesParams{
+	rows, err := New(db.Q(tx)).TextContents(ctx, TextContentsParams{
 		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID, Ids: ids,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read text pieces: %w", err)
+		return nil, fmt.Errorf("read text contents: %w", err)
 	}
-	out := make(map[int64]string, len(rows))
+	out := make(map[int64][]string, len(ids))
 	for _, r := range rows {
-		out[r.ID] = r.Piece
+		out[r.ID] = append(out[r.ID], r.Value)
 	}
 	return out, nil
 }

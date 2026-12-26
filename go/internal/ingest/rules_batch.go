@@ -354,15 +354,15 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 	return kept, content, nil
 }
 
-// storableDrafts is the texts of a span under the caps, split in parts; a text the database cannot store rejects the
-// request. *rows and *parts are the texts and the part rows the request has left.
-func storableDrafts(content []rawText, rows, parts *int) ([]spantext.Text, error) {
+// storableDrafts is the texts of a span under the caps, split in contents; a text the database cannot store rejects the
+// request. *rows and *hashes are the texts and the content hashes the request has left.
+func storableDrafts(content []rawText, rows, hashes *int) ([]spantext.Text, error) {
 	drafts := draftTexts(content, rows)
 	for i := range drafts {
 		if err := storableText(drafts[i]); err != nil {
 			return nil, err
 		}
-		splitDraft(&drafts[i], parts)
+		splitDraft(&drafts[i], hashes)
 	}
 	return drafts, nil
 }
@@ -383,7 +383,7 @@ type batchBuilder struct {
 	counter   attributeCounter
 	tally     *Tally
 	rows      int
-	parts     int
+	hashes    int
 	out       Result
 	// scored is the position in out.Evaluations of each span and evaluation name.
 	scored map[evaluationKey]int
@@ -400,7 +400,7 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 	if err := assertCounts(request, limits); err != nil {
 		return Result{}, err
 	}
-	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), rows: maxTextRowsPerRequest, parts: maxPartRowsPerRequest, scored: map[evaluationKey]int{}}
+	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), rows: maxTextRowsPerRequest, hashes: maxHashesPerRequest, scored: map[evaluationKey]int{}}
 	b.out.Ignored = b.tally
 	for _, resource := range request.ResourceSpans {
 		if err := b.resource(resource); err != nil {
@@ -482,7 +482,7 @@ func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 	b.out.Batch.Spans = append(b.out.Batch.Spans, ledger.BatchSpan{Resource: resourceRef, Scope: scopeRef, Span: body})
 	b.evaluations(span)
 	if b.storeText && len(content) > 0 {
-		drafts, err := storableDrafts(content, &b.rows, &b.parts)
+		drafts, err := storableDrafts(content, &b.rows, &b.hashes)
 		if err != nil {
 			return err
 		}

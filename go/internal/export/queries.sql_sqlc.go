@@ -410,13 +410,13 @@ WITH retention AS (
   SELECT p.text_retention_days FROM project p WHERE p.tenant_id = $1 AND p.id = $2
 )
 SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."position", t.key, t.value, t.bytes,
-       t.truncated, t.received_at, t.expired_at, t.part,
-       coalesce((t.value IS NOT NULL OR (t.content_hash IS NOT NULL AND t.expired_at IS NULL))
+       t.truncated, t.received_at, t.expired_at, coalesce(cardinality(t.content_hashes), 0)::int AS contents,
+       coalesce((t.value IS NOT NULL OR (t.content_hashes IS NOT NULL AND t.expired_at IS NULL))
                 AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
        now()::timestamptz AS read_at
 FROM span_text t
 WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
-  AND t.id > $4 AND t.seq <= $5 AND t.received_at >= $6 AND (t.part IS NULL OR t.part = 0)
+  AND t.id > $4 AND t.seq <= $5 AND t.received_at >= $6
 ORDER BY t.id
 LIMIT $7
 `
@@ -445,18 +445,16 @@ type TextAfterRow struct {
 	Truncated     bool
 	ReceivedAt    time.Time
 	ExpiredAt     *time.Time
-	Part          *int32
+	Contents      int32
 	Expiring      bool
 	ReadAt        pgtype.Timestamptz
 }
 
 // The next stored values of an environment after a row id, up to the ledger cut, received at or after the retention
-// floor: one row per value, which is its own row or, for a split value (value NULL), its first part, so that no page
-// cuts a value. expiring marks a value past the text retention of its project (the sweep's rule, by the database clock):
-// the caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
-// the coalesce keeps the row and the scan from breaking.
-// The first rows are picked with "part IS NULL OR part = 0": with coalesce(part, 0) the planner estimates far too few
-// rows, and reads and sorts the whole environment instead of walking span_text_export_idx.
+// floor. contents is how many contents hold a split value (value NULL), 0 for an inline one. expiring marks a value past
+// the text retention of its project (the sweep's rule, by the database clock): the caller shows it as expired at
+// read_at, before the sweep has run. A project with no retention (NULL) never expires: the coalesce keeps the row and the
+// scan from breaking.
 func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAfterRow, error) {
 	rows, err := q.db.Query(ctx, textAfter,
 		arg.TenantID,
@@ -488,7 +486,7 @@ func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAft
 			&i.Truncated,
 			&i.ReceivedAt,
 			&i.ExpiredAt,
-			&i.Part,
+			&i.Contents,
 			&i.Expiring,
 			&i.ReadAt,
 		); err != nil {
@@ -502,72 +500,45 @@ func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAft
 	return items, nil
 }
 
-const textParts = `-- name: TextParts :many
-SELECT p.id, p.seq, p.location, p."position", p.key, p.part, p.bytes, p.expired_at, (p.part_tail IS NOT NULL)::bool AS closes,
-       (c.hash IS NULL)::bool AS gone
-FROM span_text p
-LEFT JOIN span_text_content c ON c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
-  AND c.hash = p.content_hash
-WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
-  AND p.trace_id = ANY ($4::text[]) AND p.span_id = ANY ($5::text[]) AND p.seq = ANY ($6::bigint[])
-  AND p.part IS NOT NULL AND p.received_at >= $7
-ORDER BY p.id
+const textContents = `-- name: TextContents :many
+SELECT t.id, c.value
+FROM span_text t
+CROSS JOIN LATERAL unnest(t.content_hashes) WITH ORDINALITY AS h(hash, ord)
+JOIN span_text_content c ON c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
+  AND c.hash = h.hash
+WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
+  AND t.id = ANY ($4::bigint[])
+ORDER BY t.id, h.ord
 `
 
-type TextPartsParams struct {
+type TextContentsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	TraceIds      []string
-	SpanIds       []string
-	Seqs          []int64
-	ReceivedFrom  time.Time
+	Ids           []int64
 }
 
-type TextPartsRow struct {
-	ID        int64
-	Seq       int64
-	Location  string
-	Position  int32
-	Key       string
-	Part      *int32
-	Bytes     int32
-	ExpiredAt *time.Time
-	Closes    bool
-	Gone      bool
+type TextContentsRow struct {
+	ID    int64
+	Value string
 }
 
-// The parts of the split values of some spans, without their content: what tells which rows each value is made of and
-// its size. closes marks the part that closes its value, and gone one whose content is not there.
-func (q *Queries) TextParts(ctx context.Context, arg TextPartsParams) ([]TextPartsRow, error) {
-	rows, err := q.db.Query(ctx, textParts,
+// The contents of each of these split values, in order.
+func (q *Queries) TextContents(ctx context.Context, arg TextContentsParams) ([]TextContentsRow, error) {
+	rows, err := q.db.Query(ctx, textContents,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.TraceIds,
-		arg.SpanIds,
-		arg.Seqs,
-		arg.ReceivedFrom,
+		arg.Ids,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []TextPartsRow
+	var items []TextContentsRow
 	for rows.Next() {
-		var i TextPartsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Seq,
-			&i.Location,
-			&i.Position,
-			&i.Key,
-			&i.Part,
-			&i.Bytes,
-			&i.ExpiredAt,
-			&i.Closes,
-			&i.Gone,
-		); err != nil {
+		var i TextContentsRow
+		if err := rows.Scan(&i.ID, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -578,31 +549,37 @@ func (q *Queries) TextParts(ctx context.Context, arg TextPartsParams) ([]TextPar
 	return items, nil
 }
 
-const textPieces = `-- name: TextPieces :many
-SELECT p.id, (coalesce(p.part_lead, '') || coalesce(c.value, '') || coalesce(p.part_tail, ''))::text AS piece
-FROM span_text p
-LEFT JOIN span_text_content c ON c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
-  AND c.hash = p.content_hash
-WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
-  AND p.id = ANY ($4::bigint[])
+const textSizes = `-- name: TextSizes :many
+SELECT t.id, p.size::bigint AS size, (p.n = p.found)::bool AS whole, p.object::bool AS object
+FROM span_text t
+CROSS JOIN LATERAL (
+  SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size,
+         coalesce(bool_or(h.ord = 1 AND left(c.value, 1) = '{'), false) AS object
+  FROM unnest(t.content_hashes) WITH ORDINALITY AS h(hash, ord)
+  LEFT JOIN span_text_content c ON c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
+    AND c.hash = h.hash
+) AS p
+WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
+  AND t.id = ANY ($4::bigint[])
 `
 
-type TextPiecesParams struct {
+type TextSizesParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
 	Ids           []int64
 }
 
-type TextPiecesRow struct {
-	ID    int64
-	Piece string
+type TextSizesRow struct {
+	ID     int64
+	Size   int64
+	Whole  bool
+	Object bool
 }
 
-// The bytes of the value each of these parts covers: those before its content, the content and, on the last one, those
-// after it.
-func (q *Queries) TextPieces(ctx context.Context, arg TextPiecesParams) ([]TextPiecesRow, error) {
-	rows, err := q.db.Query(ctx, textPieces,
+// The bytes of the contents of each of these split values, and whether all of them are there.
+func (q *Queries) TextSizes(ctx context.Context, arg TextSizesParams) ([]TextSizesRow, error) {
+	rows, err := q.db.Query(ctx, textSizes,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -612,10 +589,15 @@ func (q *Queries) TextPieces(ctx context.Context, arg TextPiecesParams) ([]TextP
 		return nil, err
 	}
 	defer rows.Close()
-	var items []TextPiecesRow
+	var items []TextSizesRow
 	for rows.Next() {
-		var i TextPiecesRow
-		if err := rows.Scan(&i.ID, &i.Piece); err != nil {
+		var i TextSizesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Size,
+			&i.Whole,
+			&i.Object,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

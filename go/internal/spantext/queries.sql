@@ -31,11 +31,11 @@ ON CONFLICT (tenant_id, project_id, environment_id, hash) DO NOTHING;
 
 -- name: InsertSpanTexts :exec
 -- Inserts the text rows of an append, in the order of rows: a JSON array of {seq, trace_id, span_id, started_ms,
--- location, position, key, value, bytes, truncated, omitted_keys, part, content_hash (base64), part_lead, part_tail}.
--- A started_ms of 0 stands for no start time and a null value for no text of its own; omitted_keys is an array on the
--- row that stands for the texts left out by the caps; the last four are set on a part of a split value.
+-- location, position, key, value, bytes, truncated, omitted_keys, content_hashes (base64)}. A started_ms of 0 stands
+-- for no start time and a null value for no text of its own; omitted_keys is an array on the row that stands for the
+-- texts left out by the caps; content_hashes is set on a split value.
 INSERT INTO span_text (tenant_id, project_id, environment_id, seq, trace_id, span_id, started_at, location, position,
-                       key, value, bytes, truncated, omitted_keys, part, content_hash, part_lead, part_tail)
+                       key, value, bytes, truncated, omitted_keys, content_hashes)
 SELECT @tenant_id, @project_id, @environment_id, (e.value->>'seq')::bigint, e.value->>'trace_id', e.value->>'span_id',
        CASE WHEN (e.value->>'started_ms')::bigint > 0
             THEN timestamptz 'epoch' + (e.value->>'started_ms')::bigint * interval '1 millisecond' END,
@@ -43,6 +43,9 @@ SELECT @tenant_id, @project_id, @environment_id, (e.value->>'seq')::bigint, e.va
        (e.value->>'bytes')::int, (e.value->>'truncated')::boolean,
        CASE WHEN jsonb_typeof(e.value->'omitted_keys') = 'array'
             THEN ARRAY(SELECT jsonb_array_elements_text(e.value->'omitted_keys')) END,
-       (e.value->>'part')::int, decode(e.value->>'content_hash', 'base64'), e.value->>'part_lead', e.value->>'part_tail'
+       CASE WHEN jsonb_typeof(e.value->'content_hashes') = 'array'
+            THEN ARRAY(SELECT decode(h.hash, 'base64')
+                       FROM jsonb_array_elements_text(e.value->'content_hashes') WITH ORDINALITY AS h(hash, ord)
+                       ORDER BY h.ord) END
 FROM jsonb_array_elements(@rows::jsonb) WITH ORDINALITY AS e(value, ord)
 ORDER BY e.ord;

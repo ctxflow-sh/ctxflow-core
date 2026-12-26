@@ -31,13 +31,13 @@ func tailOf(f found, n int) (found, bool) {
 	return f, true
 }
 
-// tailRow is a list of messages stored as parts, cut to its last n, and whether that is all of it.
+// tailRow is a list of messages kept on one row, cut to its last n, and whether that is all of it.
 func tailRow(r *textRow, n int) (*textRow, bool) {
-	if _, list := semconv.MessageList(r.Key); !list || len(r.PartIDs) <= n {
+	if r.layout().Elements <= n {
 		return r, true
 	}
 	tail := *r
-	tail.PartIDs, tail.Partial = r.PartIDs[len(r.PartIDs)-n:], true
+	tail.Last = n
 	return &tail, false
 }
 

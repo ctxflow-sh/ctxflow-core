@@ -288,7 +288,7 @@ physical clean-up later.
     (`ledger_retention_days` of `environment`, the same `date_trunc('day', now() at time zone 'UTC' - make_interval(...))`)
     and put one range per environment.
   - Already applied: the signals of the environment status (`ReadSignals` in `internal/environments`).
-- **Text retention.** `span_text` text is live when it has its value (inline, or the `span_text_content` row of its part) and
+- **Text retention.** `span_text` text is live when it has its value (inline, or a `span_text_content` row for every hash of `content_hashes`) and
   `received_at >= now() - make_interval(days => project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
   `expired_at` set) even before `text:sweep` runs: take the retention from the same `project` row the reader already
   reads. The export of text hides it the same way (`TextAfter` marks the row `expiring`; the line shows no value and `expired_at` as of the read).
@@ -315,7 +315,9 @@ stores its turns).
 - The requests, cancellations and closings of the end-user erasures of one project take an advisory lock of the project
   before any row lock, so they go one after the other. It blocks neither the ingest nor the writers of scores.
 - The text contents (`span_text_content`) are locked in hash order by whoever deletes or touches them. A delete of the
-  contents that deleted rows leave unused locks them before it looks for other rows.
+  contents that deleted rows leave unused locks them before it looks for other rows. That look runs in a `SECURITY DEFINER`
+  function (`ctxflow_release_contents`, `ctxflow_trim_release_contents` for the ledger trim): under RLS the array operator is
+  not leakproof, so the app role cannot use the GIN index of `content_hashes`.
 
 ## Account flows (`internal/auth`, `/api/v1/auth/*` and `/api/auth/*`)
 

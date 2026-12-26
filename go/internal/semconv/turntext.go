@@ -114,6 +114,11 @@ func MessageList(key string) (member string, ok bool) {
 // MessageListKeys is the keys that hold a list of messages, in normalized form.
 func MessageListKeys() []string { return slices.Sorted(maps.Keys(messageListKeys)) }
 
+// WrappedListKeys is the keys among MessageListKeys whose value is an object that holds the list in a member.
+func WrappedListKeys() []string {
+	return slices.DeleteFunc(MessageListKeys(), func(k string) bool { return messageListKeys[k] == "" })
+}
+
 var normalizedKeys = sync.OnceValue(func() map[TextRole][]string {
 	out := map[TextRole][]string{}
 	for role, list := range map[TextRole][]string{TextInput: inputTextKeys, TextOutput: outputTextKeys} {
