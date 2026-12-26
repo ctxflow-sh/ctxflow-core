@@ -20,6 +20,11 @@ func readList(list []any) []message {
 		m.addContent(list)
 		return []message{m}
 	}
+	return readItems(list)
+}
+
+// readItems is the messages of the items of a list, one per item that is a message.
+func readItems(list []any) []message {
 	var out []message
 	for _, item := range list {
 		o, _ := item.(map[string]any)
@@ -180,25 +185,15 @@ func readResponse(v any) ([]message, bool) {
 		}
 		choices = slices.Clone(choices)
 		slices.SortStableFunc(choices, func(a, b any) int { return cmp.Compare(index(a), index(b)) })
-		var out []message
-		for _, item := range choices {
+		replies := make([]any, len(choices))
+		for i, item := range choices {
 			c, _ := item.(map[string]any)
-			inner, _ := c["message"].(map[string]any)
-			if m, ok := readMessage(inner); ok {
-				out = append(out, m)
-			}
+			replies[i] = c["message"]
 		}
-		return out, choices != nil
+		return readItems(replies), choices != nil
 	case o["object"] == "response":
 		list, ok := o["output"].([]any)
-		var out []message
-		for _, item := range list {
-			inner, _ := item.(map[string]any)
-			if m, ok := readMessage(inner); ok {
-				out = append(out, m)
-			}
-		}
-		return out, ok
+		return readItems(list), ok
 	case o["type"] == "message" && o["role"] != nil:
 		m, _ := readMessage(o)
 		return []message{m}, isList(o["content"])

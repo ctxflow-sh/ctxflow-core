@@ -120,7 +120,7 @@ export function textReason(
     case "expired":
       return `Text expired: the project keeps text ${plural(retentionDays, "day")}.`;
     case "over_cap":
-      return `Not stored: this step sent more text than the size cap (${formatBytes(v.bytes ?? 0)} here).`;
+      return `Not stored: this step or its request sent more texts than are stored (${formatBytes(v.bytes ?? 0)} here).`;
     case "not_shown":
       return "Not shown: the turn has more text than one page holds, or its format could not be read.";
     case "no_text":
@@ -133,7 +133,7 @@ export function textReason(
   return null;
 }
 
-/** The note for a text cut at the per-attribute cap; null when nothing of the stored value was left out. */
+/** The note for a text cut when it was stored (by earlier versions only); null when nothing of the stored value was left out. */
 export function truncatedNote(v: TextValue): string | null {
   if (v.state !== "truncated" && v.state !== "not_found") return null;
   // With no kept size, nothing of a stored value was cut.

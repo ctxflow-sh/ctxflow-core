@@ -337,10 +337,8 @@ func keptSize(f found) *int32 {
 	rows := []*textRow{f.row}
 	if len(f.parts) > 0 {
 		rows = nil
-		for _, p := range f.parts {
-			if p.content() {
-				rows = append(rows, p.row)
-			}
+		for _, p := range contentParts(f.parts) {
+			rows = append(rows, p.row)
 		}
 	}
 	var size int
@@ -362,7 +360,7 @@ func (f found) base() TextValue {
 		at := wire.ISO(f.row.ReceivedAt)
 		return TextValue{Key: &f.row.Key, Bytes: &f.row.Bytes, ReceivedAt: &at}
 	}
-	return assembledBase(f.label, f.parts, slices.DeleteFunc(slices.Clone(f.parts), func(p textPart) bool { return !p.content() }))
+	return assembledBase(f.label, f.parts, contentParts(f.parts))
 }
 
 // hasValue is whether some value of the text was read.

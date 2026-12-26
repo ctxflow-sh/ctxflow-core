@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// The JSON of a stored text, whole or cut at the end by the size cap of a text. Pure.
+// The JSON of a stored text, whole or cut at the end (data stored by earlier versions only). Pure.
 
 // cutKey marks, in a decoded object, that the value was cut before the object ended. It holds the name of the member
 // the cut left with no value, or "".

@@ -203,7 +203,8 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 	for _, f := range page.found {
 		ids, _ := turnBudget(f, page.sizes)
 		maps.Copy(fetched, ids)
-		read = append(read, sentRows(f)...)
+		texts, _ := textsOfTurn(f)
+		read = append(read, sentRows(texts)...)
 	}
 	values, _, err := scope.values(ctx, tx, read, fetched, page.limits, false)
 	if err != nil {
@@ -340,9 +341,8 @@ func textsOfTurn(f turnFound) (texts []sentText, shown int) {
 	return texts, shown + len(f.items)
 }
 
-// sentRows is the rows of one turn whose values the chat reads.
-func sentRows(f turnFound) []*textRow {
-	texts, _ := textsOfTurn(f)
+// sentRows is the row of each of these texts.
+func sentRows(texts []sentText) []*textRow {
 	rows := make([]*textRow, len(texts))
 	for i, t := range texts {
 		rows[i] = t.row
@@ -357,7 +357,7 @@ func (s textScope) turnSizes(ctx context.Context, tx db.TenantTx, page *chatPage
 	var read []*textRow
 	for _, f := range page.found {
 		texts, _ := textsOfTurn(f)
-		read = append(read, sentRows(f)...)
+		read = append(read, sentRows(texts)...)
 		for _, t := range texts {
 			// The first use of a row decides how far it is read.
 			if !ids[t.row.ID] {

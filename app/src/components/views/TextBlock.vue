@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * One stored text of a turn: a label and the text, scrollable. A missing text is one
- * plain line that says why (expired, over the size cap, not sent, Store text off), never an empty
+ * plain line that says why (expired, past the text limits, not sent, Store text off), never an empty
  * box. `value` undefined means the texts are still loading; null means they could not be loaded.
  */
 

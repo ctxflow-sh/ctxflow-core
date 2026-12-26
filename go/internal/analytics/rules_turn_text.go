@@ -259,7 +259,7 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 // assembledView is a text of many parts: one block per part (`speaker: content`), blocks separated by a blank line. It is
 // shown only when every content is there; else it has the state of the first part that is not.
 func assembledView(f found, values map[int64]string, fetched map[int64]bool) TextValue {
-	texts := slices.DeleteFunc(slices.Clone(f.parts), func(p textPart) bool { return !p.content() })
+	texts := contentParts(f.parts)
 	truncated := slices.ContainsFunc(texts, func(p textPart) bool { return p.row.Truncated })
 	base := assembledBase(f.label, f.parts, texts)
 	// Messages with no content still expire, as their role rows do.
@@ -278,6 +278,11 @@ func assembledView(f found, values map[int64]string, fetched map[int64]bool) Tex
 		base.State, base.KeptBytes = stateTruncated, storedBytes(texts, values)
 	}
 	return base
+}
+
+// contentParts is the parts whose value is shown.
+func contentParts(parts []textPart) []textPart {
+	return slices.DeleteFunc(slices.Clone(parts), func(p textPart) bool { return !p.content() })
 }
 
 // assembledBlocks is one block per message with content, its parts a line each; missing is the first content row with
