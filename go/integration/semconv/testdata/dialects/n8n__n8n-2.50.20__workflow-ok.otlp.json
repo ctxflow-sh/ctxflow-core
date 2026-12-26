@@ -1,0 +1,314 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "n8n"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "2.50.20"
+            }
+          },
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "nodejs"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "2.12.1"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "n8n-workflow"
+          },
+          "spans": [
+            {
+              "traceId": "4df958141c99752bc0ba9b23127df59c",
+              "spanId": "eabba470d438a259",
+              "parentSpanId": "830ec07ec4d9db8c",
+              "name": "node.execute",
+              "kind": 1,
+              "startTimeUnixNano": "1798321787246000000",
+              "endTimeUnixNano": "1798321787246277764",
+              "attributes": [
+                {
+                  "key": "n8n.node.id",
+                  "value": {
+                    "stringValue": "webhook"
+                  }
+                },
+                {
+                  "key": "n8n.node.name",
+                  "value": {
+                    "stringValue": "Webhook"
+                  }
+                },
+                {
+                  "key": "n8n.node.type",
+                  "value": {
+                    "stringValue": "n8n-nodes-base.webhook"
+                  }
+                },
+                {
+                  "key": "n8n.node.type_version",
+                  "value": {
+                    "intValue": "2"
+                  }
+                },
+                {
+                  "key": "n8n.execution.id",
+                  "value": {
+                    "stringValue": "18"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.id",
+                  "value": {
+                    "stringValue": "wfing"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.name",
+                  "value": {
+                    "stringValue": "Ingest"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.input",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.output",
+                  "value": {
+                    "intValue": "1"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "4df958141c99752bc0ba9b23127df59c",
+              "spanId": "d94fd2358befd16c",
+              "parentSpanId": "830ec07ec4d9db8c",
+              "name": "node.execute",
+              "kind": 1,
+              "startTimeUnixNano": "1798321787293000000",
+              "endTimeUnixNano": "1798321787294148621",
+              "attributes": [
+                {
+                  "key": "n8n.node.id",
+                  "value": {
+                    "stringValue": "loader"
+                  }
+                },
+                {
+                  "key": "n8n.node.name",
+                  "value": {
+                    "stringValue": "Loader"
+                  }
+                },
+                {
+                  "key": "n8n.node.type",
+                  "value": {
+                    "stringValue": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader"
+                  }
+                },
+                {
+                  "key": "n8n.node.type_version",
+                  "value": {
+                    "doubleValue": 1.1
+                  }
+                },
+                {
+                  "key": "n8n.execution.id",
+                  "value": {
+                    "stringValue": "18"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.id",
+                  "value": {
+                    "stringValue": "wfing"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.name",
+                  "value": {
+                    "stringValue": "Ingest"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.input",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.output",
+                  "value": {
+                    "intValue": "0"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "4df958141c99752bc0ba9b23127df59c",
+              "spanId": "27723633e4b9ba2f",
+              "parentSpanId": "830ec07ec4d9db8c",
+              "name": "node.execute",
+              "kind": 1,
+              "startTimeUnixNano": "1798321787247000000",
+              "endTimeUnixNano": "1798321787329917730",
+              "attributes": [
+                {
+                  "key": "n8n.node.id",
+                  "value": {
+                    "stringValue": "store"
+                  }
+                },
+                {
+                  "key": "n8n.node.name",
+                  "value": {
+                    "stringValue": "Store"
+                  }
+                },
+                {
+                  "key": "n8n.node.type",
+                  "value": {
+                    "stringValue": "@n8n/n8n-nodes-langchain.vectorStoreInMemory"
+                  }
+                },
+                {
+                  "key": "n8n.node.type_version",
+                  "value": {
+                    "doubleValue": 1.3
+                  }
+                },
+                {
+                  "key": "n8n.execution.id",
+                  "value": {
+                    "stringValue": "18"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.id",
+                  "value": {
+                    "stringValue": "wfing"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.name",
+                  "value": {
+                    "stringValue": "Ingest"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.input",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.output",
+                  "value": {
+                    "intValue": "1"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "4df958141c99752bc0ba9b23127df59c",
+              "spanId": "830ec07ec4d9db8c",
+              "name": "workflow.execute",
+              "kind": 1,
+              "startTimeUnixNano": "1798321787241000000",
+              "endTimeUnixNano": "1798321787371672757",
+              "attributes": [
+                {
+                  "key": "n8n.workflow.name",
+                  "value": {
+                    "stringValue": "Ingest"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.version_id",
+                  "value": {
+                    "stringValue": "115cd2b1-ebac-497b-90aa-4f34b0435245"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.node_count",
+                  "value": {
+                    "intValue": "4"
+                  }
+                },
+                {
+                  "key": "n8n.execution.id",
+                  "value": {
+                    "stringValue": "18"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.id",
+                  "value": {
+                    "stringValue": "wfing"
+                  }
+                },
+                {
+                  "key": "n8n.execution.mode",
+                  "value": {
+                    "stringValue": "webhook"
+                  }
+                },
+                {
+                  "key": "n8n.execution.status",
+                  "value": {
+                    "stringValue": "success"
+                  }
+                },
+                {
+                  "key": "n8n.execution.is_retry",
+                  "value": {
+                    "boolValue": false
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
