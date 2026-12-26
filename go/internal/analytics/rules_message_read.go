@@ -239,8 +239,8 @@ func hasForeignMember(m map[string]any) bool {
 		func(key string) bool { return m[key] != nil })
 }
 
-// isMessageDump is whether a value holds messages as a framework dumps them, such as LangChain and LangGraph do: a list
-// of messages, or an object with them in `messages`, where every one is a message of the framework. Such a value is
+// isMessageDump is whether a value holds messages as a framework dumps them, such as LangChain and LangGraph do: one
+// message of LangChain, a list of messages of a framework, or an object with such a list in `messages`. Such a value is
 // never read as messages; any other is the data of the application.
 func isMessageDump(value string, cut bool) bool {
 	v, _, decoded := decodeJSON(value, cut)
@@ -248,6 +248,10 @@ func isMessageDump(value string, cut bool) bool {
 		return false
 	}
 	if o, ok := v.(map[string]any); ok {
+		if o["messages"] == nil {
+			// With no list around it, only what LangChain itself serializes is taken for a message.
+			return o["lc"] != nil || isTypedData(o)
+		}
 		v = o["messages"]
 	}
 	list, _ := v.([]any)
@@ -257,17 +261,18 @@ func isMessageDump(value string, cut bool) bool {
 			return true
 		}
 		whole++
-		return isDumpedMessage(m)
+		return hasForeignMember(m) || isTypedData(m)
 	}) && whole > 0
 }
 
 // langChainTypes are the types of the messages of LangChain, which it dumps beside their `data`.
 var langChainTypes = []string{"human", "ai", "system", "tool", "function", "chat"}
 
-func isDumpedMessage(m map[string]any) bool {
+// isTypedData is whether an object is a message as LangChain dumps it: its type beside its `data`.
+func isTypedData(m map[string]any) bool {
 	kind, _ := m["type"].(string)
 	_, data := m["data"].(map[string]any)
-	return hasForeignMember(m) || (data && slices.Contains(langChainTypes, kind))
+	return data && slices.Contains(langChainTypes, kind)
 }
 
 // allTyped is whether every block of a list says its type, but for one the value was cut in.

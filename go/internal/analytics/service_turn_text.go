@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -217,38 +218,63 @@ func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWa
 	if err := s.fillFromOwnSpans(ctx, tx, wants, out); err != nil {
 		return nil, err
 	}
-	if err := s.settleAnswers(ctx, tx, out); err != nil {
+	if err := s.settlePrompts(ctx, tx, out, budget); err != nil {
 		return nil, err
 	}
-	return out, s.settlePrompts(ctx, tx, out, budget)
+	// After the prompts, which set what was read of each turn.
+	return out, s.settleAnswers(ctx, tx, out)
 }
+
+// dumpPrefixChars is how much of the value of a turn span is read to tell whether it is a message dump.
+const dumpPrefixChars = 64 * 1024
 
 // settleAnswers gives each step turn whose model call only called tools the raw value of its turn span as its answer,
 // unless that value is a framework message dump. It reads the value outside the budget of the response, so that it takes
-// of it only when it is the answer, and is told from a dump however big it is.
+// of it only when it is the answer. A dump is told from the start of the value; only one whose start does not tell is
+// read whole.
 func (s textScope) settleAnswers(ctx context.Context, tx db.TenantTx, out []turnFound) error {
 	calls, err := s.toolOnlySteps(ctx, tx, out)
 	if err != nil {
 		return err
 	}
-	var rows []*textRow
-	ids := map[int64]bool{}
-	for _, i := range calls {
-		for _, r := range liveRows(out[i].answer.otherwise.rows()) {
-			rows, ids[r.ID] = append(rows, r), true
-		}
-	}
-	values, _, err := s.values(ctx, tx, rows, ids, nil, false)
+	undecided, err := s.answerFromTurnSpan(ctx, tx, out, calls, dumpPrefixChars)
 	if err != nil {
 		return err
 	}
-	for _, i := range calls {
+	_, err = s.answerFromTurnSpan(ctx, tx, out, undecided, 0)
+	return err
+}
+
+// answerFromTurnSpan gives these turns the raw value of their turn span as their answer, unless it is a message dump.
+// Of each value it reads the first chars characters, all with 0, and returns the turns that need more of theirs.
+func (s textScope) answerFromTurnSpan(ctx context.Context, tx db.TenantTx, out []turnFound, turns []int, chars int) (undecided []int, err error) {
+	var rows []*textRow
+	ids, limits := map[int64]bool{}, map[int64]int{}
+	for _, i := range turns {
+		for _, r := range liveRows(out[i].answer.otherwise.rows()) {
+			rows, ids[r.ID] = append(rows, r), true
+			if chars > 0 {
+				limits[r.ID] = chars
+			}
+		}
+	}
+	values, _, err := s.values(ctx, tx, rows, ids, limits, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, i := range turns {
 		other := *out[i].answer.otherwise
-		if value, ok := values[other.row.ID]; !ok || !isMessageDump(value, other.row.Truncated) {
+		value, ok := values[other.row.ID]
+		cut := chars > 0 && utf8.RuneCountInString(value) >= chars
+		switch {
+		case ok && isMessageDump(value, cut || other.row.Truncated):
+		case cut:
+			undecided = append(undecided, i)
+		default:
 			out[i].answer = other
 		}
 	}
-	return nil
+	return undecided, nil
 }
 
 // toolOnlySteps is the step turns that have a raw value of their turn span and whose own model call only called tools.
@@ -266,6 +292,13 @@ func (s textScope) toolOnlySteps(ctx context.Context, tx db.TenantTx, out []turn
 	values, _, err := s.values(ctx, tx, rows, ids, nil, false)
 	if err != nil {
 		return nil, err
+	}
+	// What was read of the calls is not read again for the response.
+	for _, i := range steps {
+		if out[i].read == nil {
+			out[i].read = map[int64]string{}
+		}
+		maps.Copy(out[i].read, ownValues(values, out[i].answer.rows()))
 	}
 	show := shownTexts{values: values, fetched: ids}
 	return slices.DeleteFunc(steps, func(i int) bool { return !show.onlyCalls(out[i].answer) }), nil
