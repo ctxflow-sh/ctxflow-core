@@ -134,12 +134,18 @@ func (f *dialectSuite) sdkDumps(t *testing.T) {
 	}
 }
 
-// bareLists is decisions 11 (OpenAI and Anthropic lists) and 12 (OTel GenAI lists) in generic keys.
+// bareLists is decisions 11 (OpenAI and Anthropic lists), 12 (OTel GenAI lists) and QA-02 (OpenAI Responses items) in
+// generic keys.
 func (f *dialectSuite) bareLists(t *testing.T) {
 	for _, tc := range []struct{ name, input, output string }{
 		{
 			"OpenAI (decision 11)",
 			`[{"role":"system","content":"Be brief."},{"role":"user","content":"What is X?"},{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c1","content":"x"}]`,
+			`[{"role":"assistant","content":"X is a letter."}]`,
+		},
+		{
+			"OpenAI Responses items (QA-02)",
+			`[{"type":"message","role":"user","content":[{"type":"input_text","text":"What is X?"}]}]`,
 			`[{"role":"assistant","content":"X is a letter."}]`,
 		},
 		{
@@ -328,6 +334,21 @@ func (f *dialectSuite) spanOverTheRowCapKeepsTheNewest(t *testing.T) {
 	r.assertTurnText(t, newest, modelA, "RAWQUESTION")
 }
 
+// structuredOutputByToolCall is QA-01 with the owner decision on structured output: when the last own model call only
+// called a tool and the turn span has its own output.value, that value is the answer, and the judge evaluates the turn.
+func (f *dialectSuite) structuredOutputByToolCall(t *testing.T) {
+	const result = `{"letter":"X","position":24}`
+	r := f.llmTurn(t, "CHAIN", []harness.KeyValue{harness.Attribute("output.value", result)}, []harness.KeyValue{
+		harness.Attribute("gen_ai.input.messages", `[{"role":"user","parts":[{"type":"text","content":"`+personQ+`"}]}]`),
+		harness.Attribute("gen_ai.output.messages",
+			`[{"role":"assistant","parts":[{"type":"tool_call","id":"t1","name":"final_result","arguments":{}}],"finish_reason":"tool_call"}]`),
+	})
+	got := r.mcpText(t).Answer
+	harness.Equal(t, "QA-01 reason and text of the answer in MCP getTurnText",
+		[2]string{deref(got.Reason), deref(got.Text)}, [2]string{"<absent>", result})
+	r.assertTurnText(t, personQ, result)
+}
+
 // answerWithOnlyToolCalls is QA-01: a step whose own model call only called tools has no answer, and every surface says
 // why with the reason tool_calls_only; the judge skips it with no_question.
 func (f *dialectSuite) answerWithOnlyToolCalls(t *testing.T) {
@@ -497,12 +518,13 @@ func (f *dialectSuite) canonicalRules(t *testing.T) {
 	t.Run("canonical AC-4 answered and prefill (decisions 4, 9)", f.answeredAndPrefill)
 	t.Run("canonical AC-5 assistant events are history (decisions 5, 10)", f.assistantEventIsHistory)
 	t.Run("canonical QA-01 a model call that only called tools", f.answerWithOnlyToolCalls)
+	t.Run("canonical QA-01 the turn span output answers when the model only called a tool", f.structuredOutputByToolCall)
 	t.Run("canonical AC-6 choices are joined (decision 6)", f.choicesAreJoined)
 	t.Run("canonical AC-7 OpenInference 0.7 shows raw (decision 7)", f.openInference07)
 	t.Run("canonical AC-8 thinking of every model call (decision 8)", f.thinkingOfEveryCall)
 	t.Run("canonical AC-8 thinking of the root too (decision 8)", f.thinkingOfTheRootToo)
 	t.Run("canonical rule 13 undocumented reasoning fields are not read", f.undocumentedReasoningIsNotRead)
-	t.Run("canonical AC-7 omitted roles are not 0.7 data (decision 7)", f.spanOverTheRowCapKeepsTheNewest)
+	t.Run("canonical AC-7 the row cap keeps the newest messages (QA-03)", f.spanOverTheRowCapKeepsTheNewest)
 	t.Run("canonical rule 17 the choice order moves no other event", f.choiceOrderMovesNoOtherEvent)
 	t.Run("canonical AC-9 QA-R3 a pending tool call keeps the question", f.pendingToolCall)
 	t.Run("canonical AC-9 Bedrock ContentBlock read whole", f.bedrockBlockIsReadWhole)
