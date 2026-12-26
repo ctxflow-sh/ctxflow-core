@@ -10,18 +10,14 @@ import (
 )
 
 // The text of a span as it is stored apart from the ledger: the content attributes that splitContent took off the
-// span, its events and links, and the status message, each as one text with its size, under the caps below. Pure.
+// span, its events and links, and the status message, each as one text with its size, under the row caps below. A
+// message list or a long text is split in parts (see splitText). Pure.
 
 const (
-	// maxTextBytesPerAttribute is the most UTF-8 bytes kept of one attribute value; the rest is cut (truncated).
-	maxTextBytesPerAttribute = 64 * 1024
-	// maxTextBytesPerSpan is the most UTF-8 bytes kept per span (all its texts). Past it, a text is not kept: its row
-	// says so (truncated, no value).
-	maxTextBytesPerSpan = 512 * 1024
-	// maxTextRowsPerSpan is the most text rows per span: past it, the remaining texts become one row with
+	// maxTextRowsPerSpan is the most texts per span (a text split in parts counts once): past it, the remaining texts become one row with
 	// OmittedTextKey (their total size, no value).
 	maxTextRowsPerSpan = 256
-	// maxTextRowsPerRequest is the most text rows per request (all spans, markers apart): past it, every further span
+	// maxTextRowsPerRequest is the most texts per request (all spans, markers apart): past it, every further span
 	// with text gets only the OmittedTextKey row.
 	maxTextRowsPerRequest = 10_000
 
@@ -108,19 +104,6 @@ func kvListText(entries []KeyValue) string {
 	return "{" + strings.Join(parts, ",") + "}"
 }
 
-// cutUTF8 is the first limit UTF-8 bytes of text, cut at a code point boundary.
-func cutUTF8(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	end := limit
-	// Back off continuation bytes (10xxxxxx) so the cut never splits a code point.
-	for end > 0 && text[end]&0xc0 == 0x80 {
-		end--
-	}
-	return text[:end]
-}
-
 // textPriority orders what a turn shows first: inputs, outputs and the status message, then item texts, then the rest.
 func textPriority(r rawText) int {
 	switch {
@@ -136,11 +119,9 @@ func textPriority(r rawText) int {
 	return 2
 }
 
-// draftTexts applies the caps to the texts of one span, in order: each value is cut to maxTextBytesPerAttribute; once
-// maxTextBytesPerSpan is spent, later values are not kept (their row keeps the key and size). The roles of the indexed
-// messages spend it first, so that each of them has its value. At most maxTextRowsPerSpan rows, and no more than *rows
-// (what is left of the request's rows): the rest is folded into one OmittedTextKey row with their total size and the
-// keys among them that a turn shows.
+// draftTexts applies the row caps to the texts of one span: at most maxTextRowsPerSpan texts, and no more than *rows
+// (what is left of the request's rows). The texts a turn shows come first; the rest is folded into one OmittedTextKey
+// row with their total size and the keys among them that a turn shows. Every text that is kept is kept whole.
 func draftTexts(raw []rawText, rows *int) []spantext.Text {
 	limit := max(0, min(maxTextRowsPerSpan, *rows))
 	var ordered []rawText
@@ -156,14 +137,9 @@ func draftTexts(raw []rawText, rows *int) []spantext.Text {
 		keep = max(0, limit-1)
 	}
 	*rows -= keep
-	room := maxTextBytesPerSpan
 	drafts := make([]spantext.Text, keep, keep+1)
-	for _, roles := range []bool{true, false} {
-		for i, r := range ordered[:keep] {
-			if isRole(r) == roles {
-				drafts[i] = draftOf(r, &room)
-			}
-		}
+	for i, r := range ordered[:keep] {
+		drafts[i] = draftOf(r)
 	}
 	if keep < len(raw) {
 		drafts = append(drafts, omittedRow(ordered[keep:]))
@@ -171,30 +147,9 @@ func draftTexts(raw []rawText, rows *int) []spantext.Text {
 	return drafts
 }
 
-// isRole is whether a text is the role of an indexed message.
-func isRole(r rawText) bool {
-	return r.location == LocationSpan && semconv.IsTextCopyKey(r.attribute.Key)
-}
-
-func draftOf(r rawText, room *int) spantext.Text {
-	full := valueText(r.attribute.Value)
-	size := len(full)
-	capBytes := min(maxTextBytesPerAttribute, *room)
-	var value *string
-	switch {
-	case size == 0:
-		empty := ""
-		value = &empty
-	case capBytes > 0:
-		cut := cutUTF8(full, capBytes)
-		value = &cut
-	}
-	kept := 0
-	if value != nil {
-		kept = len(*value)
-	}
-	*room -= kept
-	return spantext.Text{Location: r.location, Position: r.position, Key: r.attribute.Key, Value: value, Bytes: size, Truncated: kept < size}
+func draftOf(r rawText) spantext.Text {
+	value := valueText(r.attribute.Value)
+	return spantext.Text{Location: r.location, Position: r.position, Key: r.attribute.Key, Value: &value, Bytes: len(value)}
 }
 
 func omittedRow(rest []rawText) spantext.Text {

@@ -329,10 +329,11 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 // storableDrafts is the texts of a span under the caps; a text the database cannot store rejects the request.
 func storableDrafts(content []rawText, rows *int) ([]spantext.Text, error) {
 	drafts := draftTexts(content, rows)
-	for _, d := range drafts {
-		if err := storableText(d); err != nil {
+	for i := range drafts {
+		if err := storableText(drafts[i]); err != nil {
 			return nil, err
 		}
+		splitDraft(&drafts[i])
 	}
 	return drafts, nil
 }

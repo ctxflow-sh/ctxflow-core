@@ -25,15 +25,13 @@ const (
 	maxTextCalls = 100
 	// maxItemRows is the item text rows read for each turn of a read; items past them are not shown.
 	maxItemRows = maxTextCalls * maxItemsPerCall
-	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans: the rows of one
-	// copy of a span, which holds at most 256 rows.
+	// fallbackRows is the values read to find the first input and the last output of the turn's own spans: the values of
+	// one copy of a span, which holds at most 256 of them.
 	fallbackRows = 257
-	// thinkingRowLimit is the rows read to find the reasoning of a turn.
+	// thinkingRowLimit is the values read to find the reasoning of a turn.
 	thinkingRowLimit = 50
 	// maxResponseTextBytes is the text a response holds; values past it are not shown.
 	maxResponseTextBytes = 2 * 1024 * 1024
-	// maxValueBytes is the largest value one row holds (the per-attribute cap of ingestion).
-	maxValueBytes = 64 * 1024
 	// reasoningKey is the attribute that holds the reasoning alone, as plain text.
 	reasoningKey = "ai.response.reasoning"
 	// openInferencePrefix starts the keys of the OpenInference indexed messages (see rawKey).
@@ -93,7 +91,9 @@ type TurnText struct {
 
 // textRow is a text row without its value.
 type textRow struct {
-	ID          int64
+	ID int64
+	// PartIDs are the rows that hold the value: its own, or those of its parts.
+	PartIDs     []int64
 	Seq         int64
 	TraceID     string
 	SpanID      string
@@ -470,7 +470,7 @@ func withinBudget(rows []*textRow) map[int64]bool {
 		if ids[r.ID] {
 			continue
 		}
-		size := int64(min(r.Bytes, maxValueBytes))
+		size := int64(r.Bytes)
 		if size > budget {
 			continue
 		}

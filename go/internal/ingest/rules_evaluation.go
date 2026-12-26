@@ -42,7 +42,7 @@ func evaluation(traceID, spanID string, event Event, storeText bool) (evals.Entr
 	entry := evals.Entry{Source: evals.SourceAPI}
 	entry.TraceID, entry.SpanID, entry.Field, entry.Number = traceID, spanID, name, &number
 	if v := attributes[evaluationExplanationKey]; storeText && v != nil && v.String != nil && assertString(*v.String) == nil {
-		entry.Comment = cutUTF8(*v.String, maxTextBytesPerAttribute)
+		entry.Comment = cutUTF8(*v.String, maxEvaluationCommentBytes)
 	}
 	return entry, ""
 }
@@ -96,4 +96,20 @@ func (b *batchBuilder) evaluations(span Span) {
 		b.scored[key] = len(b.out.Evaluations)
 		b.out.Evaluations = append(b.out.Evaluations, entry)
 	}
+}
+
+// maxEvaluationCommentBytes is the most UTF-8 bytes kept of the explanation of an evaluation: the size of a score comment.
+const maxEvaluationCommentBytes = 64 * 1024
+
+// cutUTF8 is the first limit UTF-8 bytes of text, cut at a code point boundary.
+func cutUTF8(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	end := limit
+	// Back off continuation bytes (10xxxxxx) so the cut never splits a code point.
+	for end > 0 && text[end]&0xc0 == 0x80 {
+		end--
+	}
+	return text[:end]
 }

@@ -2,7 +2,6 @@ package analytics
 
 import (
 	"context"
-	"maps"
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -136,8 +135,9 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 		return TurnText{}, false, err
 	}
 	f := all[0]
-	fetched := withinBudget(liveRows(f.rows()))
-	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), nil, false)
+	live := liveRows(f.rows())
+	fetched := withinBudget(live)
+	values, _, err := scope.values(ctx, tx, live, fetched, nil, false)
 	if err != nil {
 		return TurnText{}, false, err
 	}

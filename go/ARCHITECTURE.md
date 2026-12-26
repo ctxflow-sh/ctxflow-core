@@ -288,8 +288,8 @@ physical clean-up later.
     (`ledger_retention_days` of `environment`, the same `date_trunc('day', now() at time zone 'UTC' - make_interval(...))`)
     and put one range per environment.
   - Already applied: the signals of the environment status (`ReadSignals` in `internal/environments`).
-- **Text retention.** `span_text` text is live when `value IS NOT NULL` and `received_at >= now() - make_interval(days =>
-project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
+- **Text retention.** `span_text` text is live when it has its value (inline, or the `span_text_content` row of its part) and
+  `received_at >= now() - make_interval(days => project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
   `expired_at` set) even before `text:sweep` runs: take the retention from the same `project` row the reader already
   reads. The export of text hides it the same way (`TextAfter` marks the row `expiring`; the line shows no value and `expired_at` as of the read).
 - **Erasure.** A request deletes the `span` rows of the traces in its own transaction and the projection skips the

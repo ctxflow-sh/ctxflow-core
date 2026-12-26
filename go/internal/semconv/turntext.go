@@ -50,6 +50,20 @@ var (
 // model.
 var runTextKeys = []string{"pydantic_ai.all_messages"}
 
+// The keys among those that hold a list of messages, each with the member of the object value that holds the list; empty
+// when the value itself is the list. The text store keeps each message of the list apart.
+var messageListKeys = map[string]string{
+	"gen_ai.input.messages": "", "gen_ai.output.messages": "", "ai.prompt.messages": "", "pydantic_ai.all_messages": "",
+	"ai.prompt": "messages", "lk.pii.chat_ctx": "messages",
+}
+
+// MessageList reports whether the value of key holds a list of messages: member is the member of the object value that
+// holds the list, or empty when the value is the list.
+func MessageList(key string) (member string, ok bool) {
+	member, ok = messageListKeys[NormalizeKey(key)]
+	return member, ok
+}
+
 // IsRunTextKey reports whether key holds all the messages of a run.
 func IsRunTextKey(key string) bool { return slices.Contains(runTextKeys, NormalizeKey(key)) }
 
