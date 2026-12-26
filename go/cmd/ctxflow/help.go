@@ -48,7 +48,7 @@ const (
   ` + retention.TextSweepJob + `     remove the text past its retention
   ` + retention.LedgerSweepJob + `   remove the ledger events, spans and text past the ledger retention
   ` + oauth.SweepJob + `     remove expired sign-in and OAuth data
-  ` + versioncheck.JobName + `  look for a newer version (there is no such job when the check is off)
+  ` + versioncheck.JobName + `  look for a newer version (no such job when the check is off or the build has no version)
   ` + runsSweepName + `           work the due background executions
 
   It needs ` + databaseURLVar + ` (the ctxflow_app role). The evaluator runs advance only with
