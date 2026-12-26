@@ -3,6 +3,7 @@
 package semconv
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -99,10 +100,102 @@ func (f *n8nSuite) agentExecution(t *testing.T) {
 	harness.Equal(t, "steps with a turn", withTurn, []string{"AI Agent: " + turn.Ref})
 }
 
+// executionWithoutNodeSpans keeps only the span of the whole execution of a failed recording (what n8n sends without node
+// spans): spec "a workflow.execute span in error is a failed run with zero steps and zero failed steps, listed with
+// status=failed and not with status=ok".
+func (f *n8nSuite) executionWithoutNodeSpans(t *testing.T) {
+	const executionSpan = "a9ef3efa573b2983"
+	ingested := loadFixture(t, fixtureCase{file: "n8n__n8n-2.50.20__workflow-node-error"})
+	f.send(t, &ingested, ingested.export.only(t, func(id string) bool { return id == executionSpan }))
+
+	run := f.onlyRun(t, ingested, "wfsync:17", "Customer sync")
+	harness.Equal(t, "status of the run", run.Status, "failed")
+	harness.Equal(t, "failed steps", run.FailedSteps, 0)
+	harness.Equal(t, "step count", run.StepCount, 0)
+	harness.Equal(t, "steps", len(run.Steps), 0)
+	refs := func(query string) []string {
+		items := harness.PipelineRuns(t, f.s, ingested.cred(), ingested.tenant, query).Items
+		return harness.Pluck(items, func(r harness.PipelineRun) string { return r.Ref })
+	}
+	harness.Equal(t, "runs with status=failed", refs("status=failed"), []string{"wfsync:17"})
+	harness.Equal(t, "number of runs with status=ok", len(refs("status=ok")), 0)
+}
+
+// startMarker is the zero-length "<name>.started" child that n8n sends for a span: it repeats the ids and names of that
+// span and has no status, items, GenAI attributes, execution status or termination reason.
+func startMarker(t *testing.T, raw json.RawMessage) json.RawMessage {
+	t.Helper()
+	var span struct {
+		TraceID, SpanID, Name, StartTimeUnixNano string
+		Attributes                               []harness.KeyValue
+	}
+	if err := json.Unmarshal(raw, &span); err != nil {
+		t.Fatalf("decode span: %v", err)
+	}
+	idsAndNames := []any{"n8n.workflow.id", "n8n.workflow.name", "n8n.execution.id", "n8n.node.id", "n8n.node.name"}
+	marker, err := json.Marshal(harness.WireSpan(harness.WireSpanOptions{
+		TraceID: span.TraceID, SpanID: "f" + span.SpanID[1:], ParentSpanID: span.SpanID, Name: span.Name + ".started",
+		Start: span.StartTimeUnixNano, End: span.StartTimeUnixNano,
+		Attributes: harness.Select(span.Attributes, func(a harness.KeyValue) bool { return slices.Contains(idsAndNames, a["key"]) }),
+	}))
+	if err != nil {
+		t.Fatalf("encode start marker: %v", err)
+	}
+	return marker
+}
+
+// startMarkers is the export of one start marker for each span of the export.
+func startMarkers(t *testing.T, export fxExport) fxExport {
+	t.Helper()
+	var out fxExport
+	for _, r := range export.ResourceSpans {
+		resource := fxResource{Resource: r.Resource}
+		for _, sc := range r.ScopeSpans {
+			scope := fxScope{Scope: sc.Scope}
+			for _, raw := range sc.Spans {
+				scope.Spans = append(scope.Spans, startMarker(t, raw))
+			}
+			resource.ScopeSpans = append(resource.ScopeSpans, scope)
+		}
+		out.ResourceSpans = append(out.ResourceSpans, resource)
+	}
+	return out
+}
+
+// n8nOutcome is what a user sees of the agent execution, without the refs that differ between tenants.
+type n8nOutcome struct {
+	status            string
+	stepCount, failed int
+	steps             []string
+	turns             int
+}
+
+func (f *n8nSuite) outcome(t *testing.T, ingested fxRun) n8nOutcome {
+	t.Helper()
+	run := f.onlyRun(t, ingested, "wfchat:19", "Support chat")
+	return n8nOutcome{
+		status: run.Status, stepCount: run.StepCount, failed: run.FailedSteps,
+		steps: stepStatuses(run), turns: len(f.turns(t, ingested)),
+	}
+}
+
+// executionWithStartMarkers is the spec clause "start markers change nothing": the same execution with and without them
+// gives the same run (steps, step count, status) and the same number of turns. The markers arrive first, as they end first.
+func (f *n8nSuite) executionWithStartMarkers(t *testing.T) {
+	without := f.ingest(t, "workflow-agent-tools")
+	with := loadFixture(t, fixtureCase{file: "n8n__n8n-2.50.20__workflow-agent-tools"})
+	f.send(t, &with, startMarkers(t, with.export))
+	f.send(t, &with, with.export)
+
+	harness.Equal(t, "execution with start markers", f.outcome(t, with), f.outcome(t, without))
+}
+
 func TestN8nWorkflows(t *testing.T) {
 	f := &n8nSuite{dialectSuite{s: harness.StartServer(t)}}
 	for _, c := range n8nExecutions() {
 		t.Run(c.name, func(t *testing.T) { f.execution(t, c) })
 	}
 	t.Run("an execution with an agent: the agent node is the only step with a turn, and the turn is one", f.agentExecution)
+	t.Run("a failed execution without node spans: is a failed run with no steps, found by the status filter", f.executionWithoutNodeSpans)
+	t.Run("an execution sent with start markers: gives the same run and turns as without them", f.executionWithStartMarkers)
 }
