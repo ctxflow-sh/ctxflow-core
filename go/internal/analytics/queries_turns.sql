@@ -223,7 +223,8 @@ FROM project p
 WHERE p.tenant_id = @tenant_id AND p.id = @project_id;
 
 -- name: TextRowsBySpan :many
--- Every read of text rows returns one row shape; turn and value are empty where a read has none.
+-- Every read of text rows returns one row shape; turn and value are empty where a read has none. stored is the bytes of the
+-- value as stored, what it takes of a read budget.
 -- The own text rows of some spans of some traces: span and status rows by key or by indexed-message key pattern, and event
 -- rows by key, with their omitted markers. A row is live when it holds a value received inside the text retention
 -- (live_from); a row past it, or already swept, is expired.
@@ -232,7 +233,6 @@ SELECT ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.posit
        (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
         OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
        t.part,
-       -- The bytes of the value as stored: what it takes of a read budget.
        coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored, ''::text AS value
 FROM span_text t
 LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
@@ -284,11 +284,10 @@ SELECT w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.p
        r.received_at, r.omitted_keys, r.live, r.expired, r.part, r.stored, ''::text AS value
 FROM jsonb_to_recordset(@wanted::jsonb) AS w(turn text, trace_id text, span_ids text[])
 JOIN LATERAL (
-  SELECT t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+  SELECT t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.part, t.bytes, t.truncated, t.received_at, t.omitted_keys,
          (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
          (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
           OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
-         t.part,
          coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored,
          -- The value a row is of: the parts of a split value follow their first one.
          count(*) FILTER (WHERE coalesce(t.part, 0) = 0) OVER (ORDER BY t.seq, t.id) AS value_no
