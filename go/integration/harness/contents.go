@@ -38,3 +38,21 @@ func UnreferencedContents(t testing.TB, environmentID string) int {
 		select 1 from span_text s where s.tenant_id = c.tenant_id and s.project_id = c.project_id
 		and s.environment_id = c.environment_id and s.content_hash = c.hash)`, environmentID)
 }
+
+// StoreAsOld rewrites the text rows of the key in an environment as the old ingest left them: per value one row with the
+// first keep bytes of the value sent inline (no value when keep is 0), no part and no content, the size received and the
+// truncated mark when not all of it is kept. It returns the key of each row written. The API cannot create those rows.
+func StoreAsOld(t testing.TB, environmentID, key, sent string, keep int) []string {
+	t.Helper()
+	var value *string
+	if keep > 0 {
+		// the cut never splits a character
+		value = new(strings.ToValidUTF8(sent[:keep], ""))
+	}
+	return Rows[string](t, `with old as (delete from span_text where environment_id = $1 and key = $2 returning *)
+		insert into span_text (tenant_id, project_id, environment_id, seq, trace_id, span_id, started_at, location, position,
+			key, value, bytes, truncated, received_at)
+		select distinct on (trace_id, span_id, location, position) tenant_id, project_id, environment_id, seq, trace_id,
+			span_id, started_at, location, position, key, $3::text, $4::int, $5::boolean, received_at from old
+		returning key`, environmentID, key, value, len(sent), keep < len(sent))
+}

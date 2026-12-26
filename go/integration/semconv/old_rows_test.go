@@ -26,17 +26,7 @@ const (
 // the value sent (no value when keep is 0), the size received and the truncated mark when not all of it is kept.
 func (r ruleTurn) storeAsOld(t *testing.T, key, sent string, keep int) {
 	t.Helper()
-	var value *string
-	if keep > 0 {
-		// the cut never splits a character
-		value = new(strings.ToValidUTF8(sent[:keep], ""))
-	}
-	rewritten := harness.Rows[string](t, `with old as (delete from span_text where environment_id = $1 and key = $2 returning *)
-		insert into span_text (tenant_id, project_id, environment_id, seq, trace_id, span_id, started_at, location, position,
-			key, value, bytes, truncated, received_at)
-		select distinct on (location, position) tenant_id, project_id, environment_id, seq, trace_id, span_id, started_at,
-			location, position, key, $3::text, $4::int, $5::boolean, received_at from old
-		returning key`, r.tenant.EnvironmentID, key, value, len(sent), keep < len(sent))
+	rewritten := harness.StoreAsOld(t, r.tenant.EnvironmentID, key, sent, keep)
 	harness.Equal(t, "rows written as old data of "+key, rewritten, []string{key})
 }
 
