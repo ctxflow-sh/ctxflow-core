@@ -1,4 +1,6 @@
 -- +goose Up
+-- For the index of the content hashes (00021). A trusted extension: CREATE on the database is enough.
+CREATE EXTENSION IF NOT EXISTS btree_gin;
 -- The content of the stored texts, once per environment: a message of a list and a long text are kept here, and the rows
 -- of span_text point to them by the sha256 of their canonical form. The value is the bytes of the first one received.
 CREATE TABLE public.span_text_content (

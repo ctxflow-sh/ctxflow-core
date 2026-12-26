@@ -317,7 +317,7 @@ WITH inline_rows AS (
     SELECT r.id FROM split_rows r
     LIMIT $4::int
 ), expired AS (
-    UPDATE span_text t SET value = NULL, expired_at = now()
+    UPDATE span_text t SET value = NULL, content_hashes = NULL, expired_at = now()
     WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.id IN (SELECT k.id FROM picked k)
     RETURNING 1
 )
@@ -331,8 +331,8 @@ type ExpireTextParams struct {
 	Batch     int32
 }
 
-// Expires one batch of the project's text past its retention: the row stays with its key and size, the value goes (a
-// split value has none of its own: it only gets expired_at). Returns how many rows.
+// Expires one batch of the project's text past its retention: the row stays with its key and size, the value and the
+// hashes of a split value go, so the row leaves the index of the reference check. Returns how many rows.
 func (q *Queries) ExpireText(ctx context.Context, arg ExpireTextParams) (int64, error) {
 	row := q.db.QueryRow(ctx, expireText,
 		arg.TenantID,

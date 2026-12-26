@@ -34,8 +34,8 @@ SELECT (EXISTS (
 ))::boolean AS due;
 
 -- name: ExpireText :one
--- Expires one batch of the project's text past its retention: the row stays with its key and size, the value goes (a
--- split value has none of its own: it only gets expired_at). Returns how many rows.
+-- Expires one batch of the project's text past its retention: the row stays with its key and size, the value and the
+-- hashes of a split value go, so the row leaves the index of the reference check. Returns how many rows.
 WITH inline_rows AS (
     SELECT p.id FROM span_text p
     WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.value IS NOT NULL
@@ -53,7 +53,7 @@ WITH inline_rows AS (
     SELECT r.id FROM split_rows r
     LIMIT @batch::int
 ), expired AS (
-    UPDATE span_text t SET value = NULL, expired_at = now()
+    UPDATE span_text t SET value = NULL, content_hashes = NULL, expired_at = now()
     WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.id IN (SELECT k.id FROM picked k)
     RETURNING 1
 )
