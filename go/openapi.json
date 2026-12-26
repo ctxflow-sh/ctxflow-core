@@ -37637,7 +37637,7 @@
     },
     "/environments/{environmentId}/turns/{turnRef}/text": {
       "get": {
-        "description": "Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why. A question the input does not tell, or an answer of a step whose model call only called tools, has state `not_found` and a `reason`.",
+        "description": "Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why. A question the input does not tell has state `not_found` and a `reason`. So does the answer of a step whose model call only called tools, unless the turn span has an output of its own that is not a message dump of a framework: that output is the answer.",
         "operationId": "getTurnText",
         "parameters": [
           {

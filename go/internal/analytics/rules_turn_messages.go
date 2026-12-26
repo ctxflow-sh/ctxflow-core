@@ -420,9 +420,6 @@ func (s shownTexts) shown(f found, role semconv.TextRole, rule func(side) readin
 	}
 	r := rule(s.side(f, role))
 	if r.onlyCalls && f.ofStepCall {
-		if other := s.answerBeside(f); other != nil {
-			return s.shown(*other, role, rule)
-		}
 		r.reason = reasonToolCallsOnly
 	}
 	if r.reason != "" {
@@ -452,16 +449,9 @@ func (s shownTexts) shown(f found, role semconv.TextRole, rule func(side) readin
 	return out
 }
 
-// answerBeside is the answer of a step whose model call only called tools: the raw value of its turn span, or nil when
-// there is none or it is the message dump of a framework.
-func (s shownTexts) answerBeside(f found) *found {
-	if f.otherwise == nil {
-		return nil
-	}
-	if value, ok := s.values[f.otherwise.row.ID]; ok && isMessageDump(value, f.otherwise.row.Truncated) {
-		return nil
-	}
-	return f.otherwise
+// onlyCalls is whether the output of a turn, read, is one of a model that only called tools.
+func (s shownTexts) onlyCalls(f found) bool {
+	return !marked(f) && s.hasValue(f) && s.side(f, semconv.TextOutput).answer().onlyCalls
 }
 
 // notFoundText is a question or an answer that is not found, with the reason: the text is empty, and in the original view the stored

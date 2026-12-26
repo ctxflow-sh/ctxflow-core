@@ -98,7 +98,7 @@ type found struct {
 	// tools is then not found.
 	ofStepCall bool
 	// otherwise is, on such an output, the raw value of the turn span: it is the answer when the call only called tools,
-	// unless it is a message dump of a framework.
+	// unless it is a message dump of a framework (see settleAnswers).
 	otherwise *found
 	// next is the text that comes after this one in the order of the turn, for one that does not settle the question.
 	next *found
@@ -130,13 +130,10 @@ func (f found) empty() bool { return f.row == nil && len(f.parts) == 0 }
 
 // rows is every row the text needs a value of.
 func (f found) rows() []*textRow {
-	var out []*textRow
-	if f.otherwise != nil {
-		out = f.otherwise.rows()
-	}
 	if len(f.parts) == 0 {
-		return append([]*textRow{f.row}, out...)
+		return []*textRow{f.row}
 	}
+	var out []*textRow
 	for _, p := range f.parts {
 		out = append(out, p.speakerRow)
 		if p.read() {

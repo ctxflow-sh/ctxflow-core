@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -216,7 +217,58 @@ func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWa
 	if err := s.fillFromOwnSpans(ctx, tx, wants, out); err != nil {
 		return nil, err
 	}
+	if err := s.settleAnswers(ctx, tx, out); err != nil {
+		return nil, err
+	}
 	return out, s.settlePrompts(ctx, tx, out, budget)
+}
+
+// settleAnswers gives each step turn whose model call only called tools the raw value of its turn span as its answer,
+// unless that value is a framework message dump. It reads the value outside the budget of the response, so that it takes
+// of it only when it is the answer, and is told from a dump however big it is.
+func (s textScope) settleAnswers(ctx context.Context, tx db.TenantTx, out []turnFound) error {
+	calls, err := s.toolOnlySteps(ctx, tx, out)
+	if err != nil {
+		return err
+	}
+	var rows []*textRow
+	ids := map[int64]bool{}
+	for _, i := range calls {
+		for _, r := range liveRows(out[i].answer.otherwise.rows()) {
+			rows, ids[r.ID] = append(rows, r), true
+		}
+	}
+	values, _, err := s.values(ctx, tx, rows, ids, nil, false)
+	if err != nil {
+		return err
+	}
+	for _, i := range calls {
+		other := *out[i].answer.otherwise
+		if value, ok := values[other.row.ID]; !ok || !isMessageDump(value, other.row.Truncated) {
+			out[i].answer = other
+		}
+	}
+	return nil
+}
+
+// toolOnlySteps is the step turns that have a raw value of their turn span and whose own model call only called tools.
+func (s textScope) toolOnlySteps(ctx context.Context, tx db.TenantTx, out []turnFound) ([]int, error) {
+	var steps []int
+	var rows []*textRow
+	ids := map[int64]bool{}
+	for i, f := range out {
+		if f.answer.otherwise != nil {
+			own := liveRows(f.answer.rows())
+			steps, rows = append(steps, i), append(rows, own...)
+			maps.Copy(ids, withinBudget(own, maxResponseTextBytes))
+		}
+	}
+	values, _, err := s.values(ctx, tx, rows, ids, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	show := shownTexts{values: values, fetched: ids}
+	return slices.DeleteFunc(steps, func(i int) bool { return !show.onlyCalls(out[i].answer) }), nil
 }
 
 // settlePrompts keeps, of the texts that can be the input of each turn, the one the question comes from, and says what
