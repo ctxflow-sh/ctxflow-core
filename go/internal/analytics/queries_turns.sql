@@ -228,8 +228,8 @@ WHERE p.tenant_id = @tenant_id AND p.id = @project_id;
 -- The own text rows of some spans of some traces: span and status rows by key or by indexed-message key pattern, and event
 -- rows by key, with their omitted markers. A row is live when it holds a value received inside the text retention
 -- (live_from); a row past it, or already swept, is expired.
-SELECT ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND left(coalesce(c.value, t.value), 64) ~ '^\s*[\[{]'
-        AND (t.truncated OR t.part IS NOT NULL OR right(coalesce(c.value, t.value), 64) ~ '[\]}]\s*$')) IS TRUE)::bool AS structured,
+SELECT ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND (coalesce(c.value, t.value) = 'null' OR (left(coalesce(c.value, t.value), 64) ~ '^\s*[\[{]'
+        AND (t.truncated OR t.part IS NOT NULL OR right(coalesce(c.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured,
        false::bool AS more,
        ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
        (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
@@ -294,8 +294,8 @@ JOIN LATERAL (
          (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
           OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
          coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored,
-         ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND left(coalesce(c.value, t.value), 64) ~ '^\s*[\[{]'
-        AND (t.truncated OR t.part IS NOT NULL OR right(coalesce(c.value, t.value), 64) ~ '[\]}]\s*$')) IS TRUE)::bool AS structured,
+         ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND (coalesce(c.value, t.value) = 'null' OR (left(coalesce(c.value, t.value), 64) ~ '^\s*[\[{]'
+        AND (t.truncated OR t.part IS NOT NULL OR right(coalesce(c.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured,
          -- The value a row is of: the parts of a split value follow their first one.
          count(*) FILTER (WHERE coalesce(t.part, 0) = 0) OVER (ORDER BY t.seq, t.id) AS value_no
   FROM (

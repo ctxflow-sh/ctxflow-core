@@ -400,26 +400,30 @@ func (s shownTexts) shown(f found, role semconv.TextRole, rule func(side) readin
 		return stored
 	}
 	r := rule(s.side(f, role))
-	switch {
-	case r.reason != "":
+	if r.reason != "" {
 		return s.noQuestion(stored, f, r.reason)
-	case s.original:
-		return stored
 	}
 	out := f.base()
 	if r.lost != nil {
+		if s.original {
+			return stored
+		}
 		out.State = textView(found{row: r.lost}, s.values, s.fetched).State
 		return out
 	}
 	out.State, out.Text = r.state, &r.text
 	out.cleaned = stored.Text == nil || *stored.Text != r.text
-	if out.State == stateTruncated && (out.cleaned || len(f.parts) > 0) {
-		out.KeptBytes = keptSize(f)
-		if len(f.parts) == 0 && out.KeptBytes == nil {
-			kept := wire.Int32(int(f.row.Stored))
-			out.KeptBytes = &kept
-		}
+	// Both views of a value say the same size kept of it.
+	kept := cmp.Or(keptSize(f), stored.KeptBytes)
+	if kept == nil && len(f.parts) == 0 && out.State == stateTruncated {
+		size := wire.Int32(int(f.row.Stored))
+		kept = &size
 	}
+	if s.original {
+		stored.KeptBytes = kept
+		return stored
+	}
+	out.KeptBytes = kept
 	return out
 }
 
@@ -438,14 +442,9 @@ func (s shownTexts) noQuestion(v TextValue, f found, reason string) TextValue {
 		}
 		return v
 	}
-	v.State = stateTruncated
-	kept := keptSize(f)
-	if s.original {
-		if v.KeptBytes == nil {
-			v.KeptBytes = cmp.Or(kept, v.Bytes)
-		}
-		return v
+	v.State, v.KeptBytes = stateTruncated, cmp.Or(keptSize(f), v.KeptBytes, v.Bytes)
+	if !s.original {
+		v.Text, v.cleaned = &empty, true
 	}
-	v.Text, v.cleaned, v.KeptBytes = &empty, true, kept
 	return v
 }

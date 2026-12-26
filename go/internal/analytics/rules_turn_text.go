@@ -240,7 +240,8 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 		base.Text = &text
 		base.State = stateStored
 		if r.Truncated {
-			base.State = stateTruncated
+			kept := wire.Int32(int(r.Stored))
+			base.State, base.KeptBytes = stateTruncated, &kept
 		}
 		return base
 	}

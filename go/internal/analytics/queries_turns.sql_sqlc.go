@@ -1704,8 +1704,8 @@ func (q *Queries) TextRowsByPair(ctx context.Context, arg TextRowsByPairParams) 
 }
 
 const textRowsBySpan = `-- name: TextRowsBySpan :many
-SELECT ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND left(coalesce(c.value, t.value), 64) ~ '^\s*[\[{]'
-        AND (t.truncated OR t.part IS NOT NULL OR right(coalesce(c.value, t.value), 64) ~ '[\]}]\s*$')) IS TRUE)::bool AS structured,
+SELECT ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND (coalesce(c.value, t.value) = 'null' OR (left(coalesce(c.value, t.value), 64) ~ '^\s*[\[{]'
+        AND (t.truncated OR t.part IS NOT NULL OR right(coalesce(c.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured,
        false::bool AS more,
        ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
        (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= $1)::bool AS live,
@@ -1824,8 +1824,8 @@ JOIN LATERAL (
          (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
           OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < $2))::bool AS expired,
          coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored,
-         ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND left(coalesce(c.value, t.value), 64) ~ '^\s*[\[{]'
-        AND (t.truncated OR t.part IS NOT NULL OR right(coalesce(c.value, t.value), 64) ~ '[\]}]\s*$')) IS TRUE)::bool AS structured,
+         ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND (coalesce(c.value, t.value) = 'null' OR (left(coalesce(c.value, t.value), 64) ~ '^\s*[\[{]'
+        AND (t.truncated OR t.part IS NOT NULL OR right(coalesce(c.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured,
          -- The value a row is of: the parts of a split value follow their first one.
          count(*) FILTER (WHERE coalesce(t.part, 0) = 0) OVER (ORDER BY t.seq, t.id) AS value_no
   FROM (

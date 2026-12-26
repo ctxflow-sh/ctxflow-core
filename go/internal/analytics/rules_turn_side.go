@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"sort"
@@ -354,7 +355,7 @@ func (sr *spanRows) eventTexts(role semconv.TextRole) found {
 		}
 	}
 	mine = latestCopy(mine)
-	sort.SliceStable(mine, func(i, j int) bool { return mine[i].Position < mine[j].Position })
+	sortEvents(mine)
 	f := found{}
 	for i, r := range mine {
 		part := textPart{speaker: speakers[semconv.NormalizeKey(r.Key)], row: r, continues: i > 0 && mine[i-1].Position == r.Position}
@@ -372,6 +373,23 @@ func (sr *spanRows) eventTexts(role semconv.TextRole) found {
 	}
 	sr.omittedEvents(role, speakers, &f)
 	return f
+}
+
+// sortEvents puts the texts of events in the order of the events, and those of the choices of a reply in the order they
+// were stored, which is that of their `index`.
+func sortEvents(rows []*textRow) {
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Position < rows[j].Position })
+	var places []int
+	var choices []*textRow
+	for i, r := range rows {
+		if strings.HasPrefix(semconv.NormalizeKey(r.Key), "gen_ai.choice.") {
+			places, choices = append(places, i), append(choices, r)
+		}
+	}
+	slices.SortStableFunc(choices, func(a, b *textRow) int { return cmp.Compare(a.ID, b.ID) })
+	for n, at := range places {
+		rows[at] = choices[n]
+	}
 }
 
 // omittedEvents adds to the event texts those the omitted marker names.
