@@ -342,7 +342,7 @@ func (p Program) logout(cmd *cobra.Command, basePath string) error {
 	if !out.json {
 		return nil
 	}
-	return out.writeObject(object{{"server", to.base}, {"removed", removed.found}, {"revoked", revoked}})
+	return out.writeObject(object{{"server", to.base}, {"removed", removed.found && removed.leftover == nil}, {"revoked", revoked}})
 }
 
 // signedOut is what logout says. open is set when the session of the browser login could not be ended.
