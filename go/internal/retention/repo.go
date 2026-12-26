@@ -53,16 +53,21 @@ func readDueProjects(ctx context.Context, tx db.TenantTx, tenantID string) ([]pr
 	return out, nil
 }
 
-// expired is the rows of each kind that lost their text.
-type expired struct{ texts, scores int64 }
+// expired is the rows of each kind that lost their text, and the contents deleted.
+type expired struct{ texts, contents, scores int64 }
 
-// expireBatch expires one batch of the project's span text and one of its score texts past their retention; the
-// transaction is in the project.
+// expireBatch expires one batch of the project's span text and one of its score texts past their retention, and deletes
+// one batch of the contents that are left unused; the transaction is in the project.
 func expireBatch(ctx context.Context, tx db.TenantTx, tenantID string, p project, limit int32) (out expired, err error) {
 	q := New(db.Q(tx))
 	out.texts, err = q.ExpireText(ctx, ExpireTextParams{TenantID: tenantID, ProjectID: p.id, Days: p.days, Batch: limit})
 	if err != nil {
 		return expired{}, fmt.Errorf("expire text: %w", err)
+	}
+	// After the rows, so that a content whose last live row just expired goes now when it is old enough.
+	out.contents, err = q.DeleteExpiredContents(ctx, DeleteExpiredContentsParams{TenantID: tenantID, ProjectID: p.id, Days: p.days, Batch: limit})
+	if err != nil {
+		return expired{}, fmt.Errorf("delete expired contents: %w", err)
 	}
 	out.scores, err = q.ExpireScoreText(ctx, ExpireScoreTextParams{TenantID: tenantID, ProjectID: p.id, Days: p.days, Batch: limit})
 	if err != nil {
@@ -158,13 +163,8 @@ const (
 func deleteSeqBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut, t seqTable, limit int32) (rows, scores int64, err error) {
 	q := New(db.Q(tx))
 	if t == tableSpanText {
-		n, err := q.DeleteSpanTextBatch(ctx, DeleteSpanTextBatchParams{
-			TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
-		})
-		if err != nil {
-			return 0, 0, fmt.Errorf("delete span text: %w", err)
-		}
-		return n, 0, nil
+		n, err := deleteSpanTexts(ctx, q, tenantID, c, limit)
+		return n, 0, err
 	}
 	spans, err := q.DeleteSpanBatch(ctx, DeleteSpanBatchParams{
 		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
@@ -183,6 +183,33 @@ func deleteSeqBatch(ctx context.Context, tx db.TenantTx, tenantID string, c cut,
 		return 0, 0, fmt.Errorf("delete the scores of trimmed conversations: %w", err)
 	}
 	return spans.Deleted, scores, nil
+}
+
+// deleteSpanTexts deletes one batch of the span_text rows of the cut, then the contents that those rows leave unused,
+// and returns how many rows.
+func deleteSpanTexts(ctx context.Context, q *Queries, tenantID string, c cut, limit int32) (int64, error) {
+	texts, err := q.DeleteSpanTextBatch(ctx, DeleteSpanTextBatchParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, UpTo: c.upTo, Batch: limit,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete span text: %w", err)
+	}
+	if len(texts.Hashes) == 0 {
+		return texts.Deleted, nil
+	}
+	err = q.LockContents(ctx, LockContentsParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, Hashes: texts.Hashes,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("lock unused contents: %w", err)
+	}
+	err = q.DeleteUnusedContents(ctx, DeleteUnusedContentsParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, Hashes: texts.Hashes,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete unused contents: %w", err)
+	}
+	return texts.Deleted, nil
 }
 
 // deleteTrimmed deletes what hangs from the traces that the next ledger batch leaves with no event, the queue items

@@ -42,6 +42,58 @@ func (q *Queries) DeleteEndedConversationScores(ctx context.Context, arg DeleteE
 	return result.RowsAffected(), nil
 }
 
+const deleteExpiredContents = `-- name: DeleteExpiredContents :one
+WITH old AS (
+    SELECT c.environment_id, c.hash FROM span_text_content c
+    WHERE c.tenant_id = $1 AND c.project_id = $2
+      AND c.last_seen_at < now() - make_interval(days => $3::int) - interval '1 day'
+      AND NOT EXISTS (SELECT 1 FROM span_text t
+                       WHERE t.tenant_id = c.tenant_id AND t.project_id = c.project_id
+                         AND t.environment_id = c.environment_id AND t.content_hash = c.hash AND t.expired_at IS NULL)
+    LIMIT $4::int
+), sorted AS (
+    SELECT o.environment_id, o.hash FROM old o ORDER BY o.environment_id, o.hash
+), picked AS (
+    -- Locked in hash order, as every delete and touch of contents. LATERAL, so that each one is read by its key.
+    SELECT l.environment_id, l.hash FROM sorted s
+    CROSS JOIN LATERAL (
+        SELECT c.environment_id, c.hash FROM span_text_content c
+        WHERE c.tenant_id = $1 AND c.project_id = $2
+          AND c.environment_id = s.environment_id AND c.hash = s.hash
+        FOR UPDATE
+    ) l
+), deleted AS (
+    DELETE FROM span_text_content d USING picked k
+    WHERE d.tenant_id = $1 AND d.project_id = $2
+      AND d.environment_id = k.environment_id AND d.hash = k.hash
+      AND d.last_seen_at < now() - make_interval(days => $3::int) - interval '1 day'
+    RETURNING 1
+)
+SELECT count(*)::bigint AS deleted FROM deleted
+`
+
+type DeleteExpiredContentsParams struct {
+	TenantID  string
+	ProjectID string
+	Days      int32
+	Batch     int32
+}
+
+// Deletes one batch of the project's contents that were last seen a day or more before the retention cutoff and that
+// no live row uses. A content that an append touches meanwhile stays: the delete reads last_seen_at again. Returns how
+// many.
+func (q *Queries) DeleteExpiredContents(ctx context.Context, arg DeleteExpiredContentsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, deleteExpiredContents,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.Days,
+		arg.Batch,
+	)
+	var deleted int64
+	err := row.Scan(&deleted)
+	return deleted, err
+}
+
 const deleteOrphanScores = `-- name: DeleteOrphanScores :execrows
 DELETE FROM score d
 WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
@@ -128,9 +180,11 @@ WITH deleted AS (
         SELECT t.id FROM span_text t
         WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3 AND t.seq <= $4::bigint
         LIMIT $5::int)
-    RETURNING 1
+    RETURNING d.content_hash
 )
-SELECT count(*)::bigint AS deleted FROM deleted
+SELECT count(*)::bigint AS deleted,
+       coalesce(array_agg(DISTINCT content_hash) FILTER (WHERE content_hash IS NOT NULL), '{}')::bytea[] AS hashes
+FROM deleted
 `
 
 type DeleteSpanTextBatchParams struct {
@@ -141,8 +195,14 @@ type DeleteSpanTextBatchParams struct {
 	Batch         int32
 }
 
-// Deletes one batch of the span_text rows of the ledger events at or below the cut. Returns how many.
-func (q *Queries) DeleteSpanTextBatch(ctx context.Context, arg DeleteSpanTextBatchParams) (int64, error) {
+type DeleteSpanTextBatchRow struct {
+	Deleted int64
+	Hashes  [][]byte
+}
+
+// Deletes one batch of the span_text rows of the ledger events at or below the cut. Returns how many, and the content
+// hashes of the parts among them.
+func (q *Queries) DeleteSpanTextBatch(ctx context.Context, arg DeleteSpanTextBatchParams) (DeleteSpanTextBatchRow, error) {
 	row := q.db.QueryRow(ctx, deleteSpanTextBatch,
 		arg.TenantID,
 		arg.ProjectID,
@@ -150,9 +210,9 @@ func (q *Queries) DeleteSpanTextBatch(ctx context.Context, arg DeleteSpanTextBat
 		arg.UpTo,
 		arg.Batch,
 	)
-	var deleted int64
-	err := row.Scan(&deleted)
-	return deleted, err
+	var i DeleteSpanTextBatchRow
+	err := row.Scan(&i.Deleted, &i.Hashes)
+	return i, err
 }
 
 const deleteTrimmedQueueItems = `-- name: DeleteTrimmedQueueItems :exec
@@ -206,6 +266,34 @@ func (q *Queries) DeleteTrimmedScores(ctx context.Context, arg DeleteTrimmedScor
 	return result.RowsAffected(), nil
 }
 
+const deleteUnusedContents = `-- name: DeleteUnusedContents :exec
+DELETE FROM span_text_content c
+WHERE c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
+  AND c.hash = ANY($4::bytea[])
+  AND NOT EXISTS (SELECT 1 FROM span_text t
+                   WHERE t.tenant_id = c.tenant_id AND t.project_id = c.project_id
+                     AND t.environment_id = c.environment_id AND t.content_hash = c.hash)
+`
+
+type DeleteUnusedContentsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Hashes        [][]byte
+}
+
+// Of the contents of these hashes, deletes the ones that no row points to. It runs after the delete of the rows, in its
+// transaction.
+func (q *Queries) DeleteUnusedContents(ctx context.Context, arg DeleteUnusedContentsParams) error {
+	_, err := q.db.Exec(ctx, deleteUnusedContents,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Hashes,
+	)
+	return err
+}
+
 const expireScoreText = `-- name: ExpireScoreText :one
 WITH picked AS (
     SELECT p.id FROM score p
@@ -242,10 +330,21 @@ func (q *Queries) ExpireScoreText(ctx context.Context, arg ExpireScoreTextParams
 }
 
 const expireText = `-- name: ExpireText :one
-WITH picked AS (
+WITH inline_rows AS (
     SELECT p.id FROM span_text p
     WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.value IS NOT NULL
       AND p.received_at < now() - make_interval(days => $3::int)
+    LIMIT $4::int
+), part_rows AS (
+    SELECT p.id FROM span_text p
+    WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.content_hash IS NOT NULL AND p.expired_at IS NULL
+      AND p.received_at < now() - make_interval(days => $3::int)
+    ORDER BY p.received_at
+    LIMIT $4::int
+), picked AS (
+    SELECT i.id FROM inline_rows i
+    UNION ALL
+    SELECT r.id FROM part_rows r
     LIMIT $4::int
 ), expired AS (
     UPDATE span_text t SET value = NULL, expired_at = now()
@@ -262,8 +361,8 @@ type ExpireTextParams struct {
 	Batch     int32
 }
 
-// Expires one batch of the project's text past its retention: the row stays with its key and size, the value goes.
-// Returns how many rows.
+// Expires one batch of the project's text past its retention: the row stays with its key and size, the value goes (a
+// part of a split value has none of its own: it only gets expired_at). Returns how many rows.
 func (q *Queries) ExpireText(ctx context.Context, arg ExpireTextParams) (int64, error) {
 	row := q.db.QueryRow(ctx, expireText,
 		arg.TenantID,
@@ -281,6 +380,19 @@ SELECT (EXISTS (
     SELECT 1 FROM span_text t
     WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.value IS NOT NULL
       AND t.received_at < now() - make_interval(days => $3::int)
+) OR coalesce((
+    -- The oldest live part, read from the start of span_text_live_part_idx: with a filter on the age instead, the planner
+    -- expects many matches among the expired rows and scans the table, also when nothing is due.
+    SELECT t.received_at FROM span_text t
+    WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.content_hash IS NOT NULL AND t.expired_at IS NULL
+    ORDER BY t.received_at
+    LIMIT 1
+) < now() - make_interval(days => $3::int), false) OR EXISTS (
+    -- A content this old has no live row once the rows due are expired (its last_seen_at is at most a day behind its
+    -- newest row), so it is due by itself.
+    SELECT 1 FROM span_text_content c
+    WHERE c.tenant_id = $1 AND c.project_id = $2
+      AND c.last_seen_at < now() - make_interval(days => $3::int) - interval '1 day'
 ) OR EXISTS (
     SELECT 1 FROM score s
     WHERE s.tenant_id = $1 AND s.project_id = $2 AND (s.comment IS NOT NULL OR s.value_text IS NOT NULL)
@@ -294,8 +406,9 @@ type HasDueTextParams struct {
 	Days      int32
 }
 
-// Whether the project has live text past its retention: span text (one probe of the partial index span_text_live_idx)
-// or the text or comment of a score. The transaction has app.project_id set.
+// Whether the project has something past its text retention: span text (inline values, one probe of the partial index
+// span_text_live_idx, or parts of split values), a content of a split value past it, or the text or comment of a score.
+// The transaction has app.project_id set.
 func (q *Queries) HasDueText(ctx context.Context, arg HasDueTextParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasDueText, arg.TenantID, arg.ProjectID, arg.Days)
 	var due bool
@@ -543,6 +656,33 @@ func (q *Queries) ListTrimmedTraces(ctx context.Context, arg ListTrimmedTracesPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockContents = `-- name: LockContents :exec
+SELECT c.hash FROM span_text_content c
+WHERE c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
+  AND c.hash = ANY($4::bytea[])
+ORDER BY c.hash
+FOR UPDATE
+`
+
+type LockContentsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Hashes        [][]byte
+}
+
+// Locks the contents of these hashes, in hash order, until the transaction ends. It runs before DeleteUnusedContents: of
+// two deletes of the rows of one content, the second waits here and then sees what the first committed.
+func (q *Queries) LockContents(ctx context.Context, arg LockContentsParams) error {
+	_, err := q.db.Exec(ctx, lockContents,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Hashes,
+	)
+	return err
 }
 
 const lockEnvironmentQueues = `-- name: LockEnvironmentQueues :exec

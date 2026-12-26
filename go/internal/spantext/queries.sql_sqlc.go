@@ -12,8 +12,8 @@ import (
 const insertSpanTextContents = `-- name: InsertSpanTextContents :exec
 INSERT INTO span_text_content (tenant_id, project_id, environment_id, hash, value, bytes)
 SELECT $1, $2, $3, decode(e.value->>'hash', 'base64'), e.value->>'value', (e.value->>'bytes')::int
-FROM jsonb_array_elements($4::jsonb) WITH ORDINALITY AS e(value, ord)
-ORDER BY e.ord
+FROM jsonb_array_elements($4::jsonb) AS e(value)
+ORDER BY decode(e.value->>'hash', 'base64')
 ON CONFLICT (tenant_id, project_id, environment_id, hash) DO NOTHING
 `
 
@@ -25,7 +25,7 @@ type InsertSpanTextContentsParams struct {
 }
 
 // Stores the contents that the environment does not have yet, from a JSON array of {hash (base64), value, bytes}: the
-// first value received of a hash stays.
+// first value received of a hash stays. They go in hash order, so that two appends of the same contents cannot deadlock.
 func (q *Queries) InsertSpanTextContents(ctx context.Context, arg InsertSpanTextContentsParams) error {
 	_, err := q.db.Exec(ctx, insertSpanTextContents,
 		arg.TenantID,
@@ -108,9 +108,15 @@ func (q *Queries) StoresText(ctx context.Context, arg StoresTextParams) (bool, e
 }
 
 const touchSpanTextContents = `-- name: TouchSpanTextContents :exec
-UPDATE span_text_content SET last_seen_at = now()
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
-  AND hash = ANY($4::bytea[]) AND last_seen_at < now() - interval '1 day'
+WITH due AS (
+    SELECT c.hash FROM span_text_content c
+    WHERE c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
+      AND c.hash = ANY($4::bytea[]) AND c.last_seen_at < now() - interval '1 day'
+    ORDER BY c.hash
+    FOR NO KEY UPDATE
+)
+UPDATE span_text_content t SET last_seen_at = now() FROM due
+WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3 AND t.hash = due.hash
 `
 
 type TouchSpanTextContentsParams struct {
@@ -120,7 +126,8 @@ type TouchSpanTextContentsParams struct {
 	Hashes        [][]byte
 }
 
-// Marks the contents of these hashes as seen now, at most once a day each.
+// Marks the contents of these hashes as seen now, at most once a day each. The rows are locked in hash order, the order
+// of the deletes of contents, so that they cannot deadlock.
 func (q *Queries) TouchSpanTextContents(ctx context.Context, arg TouchSpanTextContentsParams) error {
 	_, err := q.db.Exec(ctx, touchSpanTextContents,
 		arg.TenantID,
