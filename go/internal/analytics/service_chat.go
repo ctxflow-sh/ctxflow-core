@@ -190,7 +190,7 @@ func (s textScope) readPage(ctx context.Context, tx db.TenantTx, views []TurnVie
 		_, retrievals := chatCalls(page.wants[i].calls, deliveries[i])
 		page.wants[i].context = deliveries[i].contextOf(deliveries[i].received(retrievals), contextLimits{chatChunksPerCall, chatChunksPerTurn})
 	}
-	page.found, err = s.findTexts(ctx, tx, page.wants)
+	page.found, err = s.findTexts(ctx, tx, page.wants, chatPageBytes)
 	return page, err
 }
 
@@ -313,7 +313,7 @@ func textsOfTurn(f turnFound) (texts []sentText, shown int) {
 	// One character more than is shown tells that a text was cut.
 	message, thinking, tool, chunk := -(chatMessageRunes + 1), -(chatThinkingRunes + 1), -(chatToolRunes + 1), chatChunkRunes+1
 	failure := chatToolRunes + 1
-	for _, r := range f.prompt.rows() {
+	for _, r := range f.promptRows() {
 		take(r, message)
 	}
 	for _, r := range f.answer.rows() {
@@ -381,6 +381,13 @@ func (s textScope) turnSizes(ctx context.Context, tx db.TenantTx, page *chatPage
 func turnBudget(f turnFound, sizes map[int64]int) (fetched map[int64]bool, size int) {
 	texts, shown := textsOfTurn(f)
 	fetched = map[int64]bool{}
+	// The rows the question needs are read whatever they weigh: only the question is sent.
+	if f.need != nil {
+		size = f.asked
+		for _, r := range f.need {
+			fetched[r.ID] = true
+		}
+	}
 	for _, t := range texts {
 		if sent := sizes[t.row.ID]; !fetched[t.row.ID] && size+sent <= chatPageBytes {
 			size += sent
