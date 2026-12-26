@@ -41,12 +41,12 @@ func (c contentRetention) sweep(t *testing.T) {
 }
 
 // rowState is what the rows of a trace say about expiry.
-type rowState struct{ Rows, Expired, Values int }
+type rowState struct{ Rows, Expired, Values, Hashes int }
 
 func rowsOf(t *testing.T, traceID string) rowState {
 	t.Helper()
 	return harness.One[rowState](t, `select count(*)::int as rows, count(expired_at)::int as expired,
-		count(value)::int as "values" from span_text where trace_id = $1`, traceID)
+		count(value)::int as "values", count(content_hashes)::int as hashes from span_text where trace_id = $1`, traceID)
 }
 
 // ageText dates the text rows of the traces 10 days back. SQL on purpose: received_at is the server clock.
@@ -79,10 +79,17 @@ func (f *textSuite) sharedContents(t *testing.T) {
 	expired, margin, kept := textTraceID(1, c.tag), textTraceID(2, c.tag), textTraceID(3, c.tag)
 	c.ingestMessages(t, expired, shared, oldOnly)
 	c.ingestMessages(t, margin, touched)
+
+	// The shared content is 10 days unused when a new turn sends it again: that ingest records the new use.
+	ageContent(t, env, shared, "10 days")
 	c.ingestMessages(t, kept, shared, live)
+	harness.Equal(t, "the reused content keeps its first arrival and has a new last use", harness.One[bool](t,
+		`select first_received_at < now() - interval '9 days' and last_seen_at > now() - interval '1 day'
+		from span_text_content where environment_id = $1 and value = $2`, env, shared), true)
 	keptBefore := c.original(t, kept)
 
-	// Two turns are 10 days old. The contents of the live turn, the shared one too, keep the last use that its ingest set:
+	// The two other turns are 10 days old. The contents of the live turn, the shared one too, keep the last use that its
+	// ingest set:
 	// a content is never older than a live row that uses it. Only the contents of expired turns alone are aged: `oldOnly`
 	// for long, `touched` half a day before the cutoff, within the margin of 1 day.
 	ageText(t, expired, margin)
@@ -93,7 +100,7 @@ func (f *textSuite) sharedContents(t *testing.T) {
 
 	harness.Equal(t, "AC 2 rows of the expired turn", rowsOf(t, expired), rowState{Rows: 1, Expired: 1})
 	harness.Equal(t, "AC 2 rows of the margin turn", rowsOf(t, margin), rowState{Rows: 1, Expired: 1})
-	harness.Equal(t, "rows of the live turn", rowsOf(t, kept), rowState{Rows: 1})
+	harness.Equal(t, "rows of the live turn", rowsOf(t, kept), rowState{Rows: 1, Hashes: 1})
 	harness.Equal(t, "AC 2 contents: the one of expired turns only goes; the live and the recently used stay",
 		harness.StoredContents(t, env), harness.Sorted(shared, live, touched))
 	read := c.original(t, expired)
