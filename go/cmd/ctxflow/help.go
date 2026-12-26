@@ -43,11 +43,11 @@ const (
   Runs the named background jobs once, or all of them when none is named, for an external scheduler. A job that
   another process is running is skipped. The jobs:
 
-  ` + projection.JobName + `    project the chains that are behind into span
-  ` + purge.SweepJob + `   remove what was deleted and is past its grace period, end-user erasures included
-  ` + retention.TextSweepJob + `    remove the text past its retention
-  ` + retention.LedgerSweepJob + `  remove the ledger events, spans and text past the ledger retention
-  ` + oauth.SweepJob + `    remove expired sign-in and OAuth data
+  ` + projection.JobName + `   project the chains that are behind into span
+  ` + purge.SweepJob + `    remove what was deleted and is past its grace period, end-user erasures included
+  ` + retention.TextSweepJob + `     remove the text past its retention
+  ` + retention.LedgerSweepJob + `   remove the ledger events, spans and text past the ledger retention
+  ` + oauth.SweepJob + `     remove expired sign-in and OAuth data
   ` + versioncheck.JobName + `  look for a newer version (there is no such job when the check is off)
   ` + runsSweepName + `           work the due background executions
 
