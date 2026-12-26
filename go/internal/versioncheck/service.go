@@ -21,7 +21,6 @@ import (
 )
 
 // JobName is the job that runs the check.
-// JobName is the name of the job of the check.
 const JobName = "version:check"
 
 // Service holds the use cases of the version check.

@@ -35,8 +35,8 @@ func noSessionBus() bool {
 	return set && address == ""
 }
 
-// bounded runs a call of the system keyring, unless there is none. The call has no time limit of its own. A call that runs out of time is left
-// behind: the program ends soon after.
+// bounded runs a call of the system keyring, or fails at once when there is none. The call has no time limit of its
+// own: one that runs out of time is left behind, and the program ends soon after.
 func bounded(call func() (string, error)) (string, error) {
 	if noSessionBus() {
 		return "", errNoSessionBus
