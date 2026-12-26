@@ -66,7 +66,8 @@ func partOf(v TextValue) evals.Part {
 	switch {
 	case (v.State == "stored" || v.State == stateNoText) && v.Text != nil:
 		return evals.Part{Text: *v.Text}
-	case v.State == stateNotFound:
+	// Old data cut at the cap stays a cut text for the judge.
+	case v.State == stateNotFound && v.Reason != reasonCutAfter && v.Reason != reasonCutBefore:
 		return evals.Part{Missing: evals.SkipNoQuestion}
 	case v.State == "expired":
 		return evals.Part{Missing: evals.SkipTextExpired}

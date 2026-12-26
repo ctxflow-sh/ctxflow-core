@@ -133,23 +133,6 @@ export function textReason(
   return null;
 }
 
-/** A question the input does not tell, or one of which the kept part holds no text. */
-function unknownQuestion(v: TextValue): boolean {
-  return v.state === "not_found" || (v.state === "truncated" && v.text === "");
-}
-
-/** The line that stands for a question with no text to show; null when there is one. */
-export function questionReason(
-  v: TextValue | null | undefined,
-  storeText: boolean,
-  retentionDays: number,
-): string | null {
-  if (v?.state === "truncated" && v.text === "") {
-    return "No question: the kept part of it holds no text.";
-  }
-  return textReason(v, storeText, retentionDays);
-}
-
 /** The note for a text cut at the per-attribute cap; null when nothing of the stored value was left out. */
 export function truncatedNote(v: TextValue): string | null {
   if (v.state !== "truncated" && v.state !== "not_found") return null;
@@ -167,7 +150,7 @@ export function truncatedNote(v: TextValue): string | null {
 export function questionName(v: TextValue): string {
   if (v.text) return v.text;
   if (v.text === null) return "a question with no stored text";
-  return unknownQuestion(v)
+  return v.state === "not_found"
     ? "a question that is not known"
     : "a question with no text";
 }

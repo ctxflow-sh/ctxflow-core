@@ -50,6 +50,8 @@ type side struct {
 	open      bool
 	text      string
 	truncated bool
+	// copied is true for indexed messages that name no role at all: a 0.7 copy of a request, not a list of messages.
+	copied bool
 }
 
 // reading is what a rule reads out of a side: a text with its state, a reason it is not found, or the row that says why
@@ -97,6 +99,7 @@ func (sd side) question() reading {
 		return sd.noPerson()
 	}
 	asked := sd.msgs[at]
+	text := strings.TrimSpace(strings.Join(asked.written(), "\n"))
 	switch {
 	case asked.state == msgLost:
 		return reading{lost: asked.lostRow, decided: true}
@@ -104,8 +107,11 @@ func (sd side) question() reading {
 		return reading{reason: reasonAnswered, decided: true}
 	case sd.open || sd.lostUnnamed(at+1):
 		return reading{reason: reasonCutAfter, decided: true}
+	// A message that was cut before anything the person wrote: what they asked is in what was lost.
+	case asked.state == msgCut && text == "":
+		return reading{reason: reasonCutAfter, decided: true}
 	}
-	return textReading(strings.TrimSpace(strings.Join(asked.written(), "\n")), asked.state == msgCut)
+	return textReading(text, asked.state == msgCut)
 }
 
 // noPerson is the question of a side with no message of the person.
@@ -113,7 +119,7 @@ func (sd side) noPerson() reading {
 	switch {
 	case sd.open || sd.lostUnnamed(0):
 		return notFound(reasonCutBefore)
-	case len(sd.msgs) == 0:
+	case len(sd.msgs) == 0 || sd.copied:
 		return textReading("", false)
 	case slices.ContainsFunc(sd.msgs, func(m message) bool { return m.role == "" }):
 		return notFound(reasonNoRole)
@@ -188,7 +194,7 @@ func byMessage(parts []textPart) [][]textPart {
 
 // side reads the messages of a text of a role.
 func (s shownTexts) side(f found, role semconv.TextRole) side {
-	out := side{kind: sideInput}
+	out := side{kind: sideInput, copied: f.copied}
 	if role == semconv.TextOutput {
 		out.kind = sideOutput
 	}

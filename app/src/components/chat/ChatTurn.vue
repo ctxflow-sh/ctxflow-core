@@ -9,7 +9,7 @@ import OriginalLink from "@/components/chat/OriginalLink.vue";
 import CostAmount from "@/components/views/CostAmount.vue";
 import { Button } from "@/components/ui/button";
 import { useWholeText } from "@/composables/useWholeText";
-import { questionReason, textReason, truncatedNote } from "@/lib/turn-text";
+import { textReason, truncatedNote } from "@/lib/turn-text";
 import { formatAmount, spokenMinimum } from "@/lib/usd";
 import type {
   AnalyticsChatText,
@@ -103,7 +103,7 @@ const kept = (name: "question" | "answer" | "thinking"): string | null =>
 
 /** The line in the place of a question with no text; null when there is one. */
 const unasked = computed(() =>
-  questionReason(texts.value.question, props.storeText, props.retentionDays),
+  textReason(texts.value.question, props.storeText, props.retentionDays),
 );
 
 /** The button that selects an answer to annotate; in a sheet it also opens the panel. */
