@@ -1,0 +1,424 @@
+//go:build integration
+
+package ingest
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
+)
+
+// The cases of this file check that each message and long text is stored once per environment (span_text_content), that
+// no byte limit cuts it, and that every read rebuilds what was sent, whatever the order of arrival.
+
+const (
+	chatSystem = "You answer questions about the product."
+	// chatDisplayLimit is the number of characters the chat shows of a message.
+	chatDisplayLimit = 16_000
+)
+
+type messagesSuite struct{ s *harness.Server }
+
+func TestMessageTexts(t *testing.T) {
+	t.Parallel()
+	m := &messagesSuite{s: harness.StartServer(t, harness.PrivateModels())}
+	t.Run("a 20-turn chat stores each distinct message once per environment", m.longChatStoresEachMessageOnce)
+	t.Run("arrival out of order stores and reads the same as in order", m.arrivalOrderChangesNothing)
+	t.Run("a 200 KB message list is stored and shown whole", m.bigMessageListIsWhole)
+	t.Run("a 200 KB plain text is stored and shown whole", m.bigPlainTextIsWhole)
+	t.Run("a list of 300 messages keeps all of them", m.threeHundredMessagesAreKept)
+}
+
+// message is one GenAI message in canonical form: sorted keys and no blanks.
+func message(t *testing.T, role, text string) string {
+	t.Helper()
+	return harness.JSON(t, map[string]any{"role": role, "parts": []any{map[string]any{"type": "text", "content": text}}})
+}
+
+func messages(elements ...string) string { return "[" + strings.Join(elements, ",") + "]" }
+
+func chatQuestionOf(n int) string { return fmt.Sprintf("Question number %d about the product?", n) }
+
+// chatAnswerOf is an answer of about 5 KB.
+func chatAnswerOf(n int) string {
+	return fmt.Sprintf("Answer number %d. ", n) + strings.Repeat("A detail line. ", 350) + "End."
+}
+
+// history are the messages the model call of the turn n receives: the system prompt, every earlier question and answer,
+// and the question of the turn.
+func history(t *testing.T, n int) []string {
+	t.Helper()
+	out := []string{message(t, "system", chatSystem)}
+	for i := 1; i < n; i++ {
+		out = append(out, message(t, "user", chatQuestionOf(i)), message(t, "assistant", chatAnswerOf(i)))
+	}
+	return append(out, message(t, "user", chatQuestionOf(n)))
+}
+
+// chatTurnSpans are the root span of the turn n and the model call under it. rootText is added to the root.
+func chatTurnSpans(t *testing.T, start time.Time, n int, rootText ...harness.KeyValue) (root, llm harness.OTLPSpan) {
+	t.Helper()
+	at := start.Add(time.Duration(n) * time.Second).Format(time.RFC3339)
+	common := []harness.KeyValue{str("session.id", "long-chat"), str("user.id", "reader")}
+	root = harness.WireSpan(harness.WireSpanOptions{
+		TraceID: harness.TraceOf(n), SpanID: harness.SpanOf(n), Name: "agent", Start: harness.Nano(at, 0), End: harness.Nano(at, 500),
+		Attributes: append(append([]harness.KeyValue{str("openinference.span.kind", "AGENT")}, common...), rootText...),
+	})
+	llm = harness.WireSpan(harness.WireSpanOptions{
+		TraceID: harness.TraceOf(n), SpanID: harness.SpanOf(100 + n), ParentSpanID: harness.SpanOf(n), Name: "chat",
+		Start: harness.Nano(at, 100), End: harness.Nano(at, 400),
+		Attributes: append([]harness.KeyValue{
+			str("openinference.span.kind", "LLM"),
+			str("gen_ai.input.messages", messages(history(t, n)...)),
+			str("gen_ai.output.messages", messages(message(t, "assistant", chatAnswerOf(n)))),
+		}, common...),
+	})
+	return root, llm
+}
+
+func exportOf(spans ...harness.OTLPSpan) map[string]any {
+	return harness.ExportRequest(harness.ExportOptions{Spans: spans})
+}
+
+// contentRow is a row of span_text_content without its times.
+type contentRow struct {
+	Hash  string `db:"hash"`
+	Value string `db:"value"`
+	Bytes int    `db:"bytes"`
+}
+
+// contentOf is the row the data model asks for a value sent in canonical form: SHA-256 of its bytes.
+func contentOf(value string) contentRow {
+	sum := sha256.Sum256([]byte(value))
+	return contentRow{Hash: hex.EncodeToString(sum[:]), Value: value, Bytes: len(value)}
+}
+
+func contents(t *testing.T, tenant harness.Tenant) []contentRow {
+	t.Helper()
+	return harness.Rows[contentRow](t, `select encode(hash, 'hex') as hash, value, bytes from span_text_content
+		where environment_id = $1 order by 1`, tenant.EnvironmentID)
+}
+
+// expectedContents are the rows of the distinct values, ordered by hash.
+func expectedContents(values ...string) []contentRow {
+	rows := make([]contentRow, len(values))
+	for i, value := range values {
+		rows[i] = contentOf(value)
+	}
+	slices.SortFunc(rows, func(a, b contentRow) int { return strings.Compare(a.Hash, b.Hash) })
+	return slices.Compact(rows)
+}
+
+// splitValue is the value of one attribute of a span rebuilt from its parts, as the data model defines it.
+type splitValue struct {
+	SpanID    string `db:"span_id"`
+	Key       string `db:"key"`
+	Parts     int    `db:"parts"`
+	Bytes     int    `db:"bytes"`
+	Truncated bool   `db:"truncated"`
+	Inline    bool   `db:"inline"`
+	Value     string `db:"value"`
+}
+
+func splitValues(t *testing.T, tenant harness.Tenant) []splitValue {
+	t.Helper()
+	return harness.Rows[splitValue](t, `select s.span_id, s.key, count(*)::int as parts, sum(s.bytes)::int as bytes,
+		bool_or(s.truncated) as truncated, bool_or(s.value is not null) as inline,
+		string_agg(coalesce(s.part_lead, '') || c.value || coalesce(s.part_tail, ''), '' order by s.part) as value
+		from span_text s join span_text_content c on c.tenant_id = s.tenant_id and c.project_id = s.project_id
+		and c.environment_id = s.environment_id and c.hash = s.content_hash
+		where s.environment_id = $1 and s.part is not null group by s.span_id, s.key order by s.span_id, s.key`, tenant.EnvironmentID)
+}
+
+// wholeValue is the split value of a span attribute that was sent as value in parts parts.
+func wholeValue(spanID, key, value string, parts int) splitValue {
+	return splitValue{SpanID: spanID, Key: key, Parts: parts, Bytes: len(value), Value: value}
+}
+
+// longChatStoresEachMessageOnce is AC 1: every turn re-sends the whole history and each distinct message is one content
+// row of the environment.
+func (m *messagesSuite) longChatStoresEachMessageOnce(t *testing.T) {
+	const turns = 20
+	tenant := harness.SeedTenant(t, "long-chat")
+	other := harness.SeedEnvironment(t, tenant, "long-chat-other")
+	start := time.Now().UTC().Add(-time.Hour)
+	var want []splitValue
+	var distinct []string
+	for n := 1; n <= turns; n++ {
+		root, llm := chatTurnSpans(t, start, n)
+		harness.IngestOK(t, m.s, tenant.Secret, exportOf(root, llm))
+		output := messages(message(t, "assistant", chatAnswerOf(n)))
+		want = append(want,
+			wholeValue(harness.SpanOf(100+n), "gen_ai.input.messages", messages(history(t, n)...), 2*n),
+			wholeValue(harness.SpanOf(100+n), "gen_ai.output.messages", output, 1))
+		distinct = append(distinct, message(t, "user", chatQuestionOf(n)), message(t, "assistant", chatAnswerOf(n)))
+	}
+	distinct = append(distinct, message(t, "system", chatSystem))
+
+	stored := contents(t, tenant)
+	harness.Equal(t, "AC 1 distinct messages of the chat", len(stored), 2*turns+1)
+	harness.Equal(t, "AC 1 content rows", stored, expectedContents(distinct...))
+	slices.SortFunc(want, func(a, b splitValue) int { return strings.Compare(a.SpanID+a.Key, b.SpanID+b.Key) })
+	harness.Equal(t, "AC 1 one part row per message, and the parts give the value received", splitValues(t, tenant), want)
+
+	// per environment: another environment of the project gets its own rows, and this one does not change
+	root, llm := chatTurnSpans(t, start, 2)
+	harness.IngestOK(t, m.s, other.Secret, exportOf(root, llm))
+	harness.Equal(t, "AC 1 content rows of the other environment", contents(t, other),
+		expectedContents(append(history(t, 2), message(t, "assistant", chatAnswerOf(2)))...))
+	harness.Equal(t, "AC 1 content rows after the other environment", contents(t, tenant), stored)
+}
+
+// partRow is a row of span_text without the ids of the environment and the times.
+type partRow struct {
+	SpanID    string  `db:"span_id"`
+	Key       string  `db:"key"`
+	Part      *int    `db:"part"`
+	Hash      *string `db:"hash"`
+	Lead      *string `db:"part_lead"`
+	Tail      *string `db:"part_tail"`
+	Value     *string `db:"value"`
+	Bytes     int     `db:"bytes"`
+	Truncated bool    `db:"truncated"`
+}
+
+func partRows(t *testing.T, tenant harness.Tenant) []partRow {
+	t.Helper()
+	return harness.Rows[partRow](t, `select span_id, key, part, encode(content_hash, 'hex') as hash, part_lead, part_tail,
+		value, bytes, truncated from span_text where environment_id = $1 order by span_id, location, key, part`, tenant.EnvironmentID)
+}
+
+// shownText is a text of a read, without the times.
+type shownText struct {
+	State string
+	Text  *string
+}
+
+// shownTurn is what every read shows of one turn: Detail, the chat, the questions list and the judge input. The questions
+// list of a turn is that of its conversation (the contract of chat/scores), so it holds every question.
+type shownTurn struct {
+	DetailPrompt, DetailAnswer, ChatQuestion, ChatAnswer shownText
+	Listed                                               []string
+	JudgeQuestion, JudgeAnswer                           string
+}
+
+var (
+	judgeQuestionMark = regexp.MustCompile(`(?s)<question-\w+>\n(.*?)\n</question-\w+>`)
+	judgeAnswerMark   = regexp.MustCompile(`(?s)<answer-\w+>\n(.*?)\n</answer-\w+>`)
+)
+
+// marked is the text of the judge prompt between the marks.
+func marked(t *testing.T, mark *regexp.Regexp, prompt string) string {
+	t.Helper()
+	found := mark.FindStringSubmatch(prompt)
+	if found == nil {
+		t.Fatalf("the judge prompt has no %s: %.300s", mark, prompt)
+	}
+	return found[1]
+}
+
+// shown reads the turns of the chat of the tenant through every read.
+func (m *messagesSuite) shown(t *testing.T, tenant harness.Tenant, cred harness.Credential, turns int) []shownTurn {
+	t.Helper()
+	ref := harness.ConversationRefOf(t, m.s, cred, tenant, "long-chat", turns)
+	judge := harness.NewJudge(t, m.s, cred, tenant, harness.NewFakeModel(t, nil))
+	chat := harness.OK[struct {
+		Turns []struct{ Question, Answer shownText }
+	}](t, harness.Get(t, m.s, cred, tenant.API()+"/chat?limit=50&conversationRef="+ref))
+	harness.Equal(t, "turns of the chat", len(chat.Turns), turns)
+	out := make([]shownTurn, turns)
+	for i := range out {
+		turn := harness.Only(t, harness.TraceTurns[harness.TurnDetail](t, m.s, cred, tenant, harness.TraceOf(i+1)), "turn")
+		detail := harness.OK[struct{ Prompt, Answer shownText }](t,
+			harness.Get(t, m.s, cred, tenant.API()+"/turns/"+turn.Ref+"/text"))
+		listed := harness.OK[struct{ Items []struct{ Question string } }](t,
+			harness.Get(t, m.s, cred, tenant.API()+"/chat/scores?turnRef="+turn.Ref))
+		preview := harness.OK[struct {
+			Prompt, SkipReason *string
+		}](t, harness.API(t, m.s, cred, http.MethodPost,
+			harness.ProjectsPath+"/"+tenant.ProjectID+"/environments/"+tenant.EnvironmentID+"/evaluator-runs/preview",
+			map[string]any{"evaluatorId": judge.EvaluatorID, "turnRef": turn.Ref}))
+		harness.Equal(t, "skip reason of the judge", preview.SkipReason, nil)
+		prompt := harness.Deref(t, preview.Prompt, "judge prompt")
+		out[i] = shownTurn{
+			DetailPrompt: detail.Prompt, DetailAnswer: detail.Answer,
+			ChatQuestion: chat.Turns[i].Question, ChatAnswer: chat.Turns[i].Answer,
+			Listed:        harness.Pluck(listed.Items, func(i struct{ Question string }) string { return i.Question }),
+			JudgeQuestion: marked(t, judgeQuestionMark, prompt), JudgeAnswer: marked(t, judgeAnswerMark, prompt),
+		}
+	}
+	return out
+}
+
+// arrivalOrderChangesNothing is AC 3: the model call of a turn before its root, in separate requests, and the turn N of a
+// chat before the turn N-1, each with the shared history, give the rows and the reads of arrival in order.
+func (m *messagesSuite) arrivalOrderChangesNothing(t *testing.T) {
+	const turns = 4
+	ordered, orderedCookie := harness.SeedOwnedTenant(t, "arrival-ordered")
+	shuffled, shuffledCookie := harness.SeedOwnedTenant(t, "arrival-shuffled")
+	start := time.Now().UTC().Add(-time.Hour)
+	var inOrder, reversed []map[string]any
+	var distinct []string
+	for n := 1; n <= turns; n++ {
+		root, llm := chatTurnSpans(t, start, n, str("output.value", chatAnswerOf(n)))
+		inOrder = append(inOrder, exportOf(root), exportOf(llm))
+		reversed = append([]map[string]any{exportOf(llm), exportOf(root)}, reversed...)
+		distinct = append(distinct, message(t, "user", chatQuestionOf(n)), message(t, "assistant", chatAnswerOf(n)), chatAnswerOf(n))
+	}
+	harness.IngestAll(t, m.s, ordered.Secret, inOrder...)
+	harness.IngestAll(t, m.s, shuffled.Secret, reversed...)
+	distinct = append(distinct, message(t, "system", chatSystem))
+
+	harness.Equal(t, "AC 3 content rows in order", contents(t, ordered), expectedContents(distinct...))
+	harness.Equal(t, "AC 3 content rows out of order", contents(t, shuffled), contents(t, ordered))
+	harness.Equal(t, "AC 3 span_text rows out of order", partRows(t, shuffled), partRows(t, ordered))
+
+	want := m.shown(t, ordered, harness.Credential{Cookie: orderedCookie}, turns)
+	got := m.shown(t, shuffled, harness.Credential{Cookie: shuffledCookie}, turns)
+	for i := range turns {
+		assertShows(t, want[i], chatQuestionOf(i+1), chatAnswerOf(i+1))
+		harness.Equal(t, "questions list", want[i].Listed, []string{chatQuestionOf(1), chatQuestionOf(2), chatQuestionOf(3), chatQuestionOf(4)})
+		harness.Equal(t, fmt.Sprintf("AC 3 reads of the turn %d out of order", i+1), got[i], want[i])
+	}
+}
+
+// assertShows checks that every read of a turn shows the question and the answer.
+func assertShows(t *testing.T, turn shownTurn, question, answer string) {
+	t.Helper()
+	stored := func(text string) shownText { return shownText{State: "stored", Text: &text} }
+	harness.Equal(t, "question and answer of Detail", [2]shownText{turn.DetailPrompt, turn.DetailAnswer}, [2]shownText{stored(question), stored(answer)})
+	harness.Equal(t, "question and answer of the chat", [2]shownText{turn.ChatQuestion, turn.ChatAnswer}, [2]shownText{stored(question), stored(answer)})
+	harness.Equal(t, "question and answer of the judge", [2]string{turn.JudgeQuestion, turn.JudgeAnswer}, [2]string{question, answer})
+}
+
+// bigText is a text of about 200 KB in which every line is different, so a lost or repeated piece shows.
+func bigText(label string) string {
+	var b strings.Builder
+	for i := 0; b.Len() < 200<<10; i++ {
+		fmt.Fprintf(&b, "%s line %07d. ", label, i)
+	}
+	b.WriteString("Last words of " + label + ".")
+	return b.String()
+}
+
+// oneTurn ingests one agent span with the attributes and returns the reads of its turn.
+func (m *messagesSuite) oneTurn(t *testing.T, attrs ...harness.KeyValue) (tenant harness.Tenant, cred harness.Credential, textURL string) {
+	t.Helper()
+	tenant, cookie := harness.SeedOwnedTenant(t, "one-turn")
+	cred = harness.Credential{Cookie: cookie}
+	at := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	harness.IngestOK(t, m.s, tenant.Secret, exportOf(harness.WireSpan(harness.WireSpanOptions{
+		SpanID: harness.SpanOf(1), TraceID: harness.TraceOf(1), Name: "agent", Start: harness.Nano(at, 0), End: harness.Nano(at, 500),
+		Attributes: append([]harness.KeyValue{str("openinference.span.kind", "AGENT")}, attrs...),
+	})))
+	turn := harness.Only(t, harness.TraceTurns[harness.TurnDetail](t, m.s, cred, tenant, harness.TraceOf(1)), "turn")
+	return tenant, cred, tenant.API() + "/turns/" + turn.Ref + "/text"
+}
+
+type turnTexts struct{ Prompt, Answer shownText }
+
+// assertWholeInReads checks a 200 KB question and answer: whole in Detail, the stored values whole with original=true,
+// and cut to the display limit in the chat.
+func (m *messagesSuite) assertWholeInReads(t *testing.T, cred harness.Credential, tenant harness.Tenant, textURL string, question, answer, storedInput, storedOutput string) {
+	t.Helper()
+	detail := harness.OK[turnTexts](t, harness.Get(t, m.s, cred, textURL))
+	assertWholeText(t, "question of Detail", detail.Prompt, question)
+	assertWholeText(t, "answer of Detail", detail.Answer, answer)
+	original := harness.OK[turnTexts](t, harness.Get(t, m.s, cred, textURL+"?original=true"))
+	assertWholeText(t, "question of Show original", original.Prompt, storedInput)
+	assertWholeText(t, "answer of Show original", original.Answer, storedOutput)
+
+	type cutText struct {
+		Text *string
+		Cut  bool
+	}
+	page := harness.OK[struct {
+		Turns []struct{ Question, Answer cutText }
+	}](t, harness.Get(t, m.s, cred, tenant.API()+"/chat?traceId="+harness.TraceOf(1)))
+	turn := harness.Only(t, page.Turns, "chat turn")
+	for what, c := range map[string]struct {
+		got  cutText
+		sent string
+	}{"question": {turn.Question, question}, "answer": {turn.Answer, answer}} {
+		text := strings.TrimSuffix(harness.Deref(t, c.got.Text, what+" of the chat"), "\u2026")
+		length := utf8.RuneCountInString(text)
+		if !c.got.Cut || length > chatDisplayLimit || length < chatDisplayLimit-100 || !strings.HasPrefix(c.sent, text) {
+			t.Errorf("AC 2 %s of the chat: cut %t, %d characters, want the first %d of the message", what, c.got.Cut, length, chatDisplayLimit)
+		}
+	}
+}
+
+// assertWholeText checks a stored text without printing it.
+func assertWholeText(t *testing.T, what string, got shownText, want string) {
+	t.Helper()
+	text := harness.Deref(t, got.Text, what)
+	if got.State != "stored" || text != want {
+		t.Errorf("AC 2 %s: state %q, %d bytes, want stored and the %d bytes sent", what, got.State, len(text), len(want))
+	}
+}
+
+// bigMessageListIsWhole is AC 2 for a message of a list.
+func (m *messagesSuite) bigMessageListIsWhole(t *testing.T) {
+	question, answer := bigText("question"), bigText("answer")
+	input := messages(message(t, "system", chatSystem), message(t, "user", question))
+	output := messages(message(t, "assistant", answer))
+	tenant, cred, textURL := m.oneTurn(t, str("gen_ai.input.messages", input), str("gen_ai.output.messages", output))
+
+	harness.Equal(t, "AC 2 content rows", len(contents(t, tenant)), 3)
+	if !slices.Equal(contents(t, tenant), expectedContents(message(t, "system", chatSystem), message(t, "user", question), message(t, "assistant", answer))) {
+		t.Error("AC 2 the content rows are not the three messages, whole")
+	}
+	want := []splitValue{wholeValue(harness.SpanOf(1), "gen_ai.input.messages", input, 2), wholeValue(harness.SpanOf(1), "gen_ai.output.messages", output, 1)}
+	if !slices.Equal(splitValues(t, tenant), want) {
+		t.Error("AC 2 the parts do not give the values received, or a row is cut")
+	}
+	m.assertWholeInReads(t, cred, tenant, textURL, question, answer, input, output)
+}
+
+// bigPlainTextIsWhole is AC 2 for a message that is a plain text value.
+func (m *messagesSuite) bigPlainTextIsWhole(t *testing.T) {
+	question, answer := bigText("question"), bigText("answer")
+	tenant, cred, textURL := m.oneTurn(t, str("input.value", question), str("output.value", answer))
+
+	if !slices.Equal(contents(t, tenant), expectedContents(question, answer)) {
+		t.Error("AC 2 the content rows are not the two texts, whole")
+	}
+	want := []splitValue{wholeValue(harness.SpanOf(1), "input.value", question, 1), wholeValue(harness.SpanOf(1), "output.value", answer, 1)}
+	if !slices.Equal(splitValues(t, tenant), want) {
+		t.Error("AC 2 the parts do not give the values received, or a row is cut")
+	}
+	m.assertWholeInReads(t, cred, tenant, textURL, question, answer, question, answer)
+}
+
+// threeHundredMessagesAreKept is AC 5: the row limit of a span counts values, not parts.
+func (m *messagesSuite) threeHundredMessagesAreKept(t *testing.T) {
+	const size = 300
+	list := make([]string, size)
+	for i := range list {
+		role := "user"
+		if i%2 == 0 && i != size-1 {
+			role = "assistant"
+		}
+		list[i] = message(t, role, fmt.Sprintf("Message %d of the list", i))
+	}
+	input := messages(list...)
+	tenant, cred, textURL := m.oneTurn(t, str("gen_ai.input.messages", input), str("output.value", "An answer."))
+
+	harness.Equal(t, "AC 5 content rows", len(contents(t, tenant)), size)
+	harness.Equal(t, "AC 5 parts of the list", splitValues(t, tenant), []splitValue{wholeValue(harness.SpanOf(1), "gen_ai.input.messages", input, size)})
+	harness.Equal(t, "AC 5 marker of omitted values", harness.One[int](t,
+		`select count(*)::int from span_text where environment_id = $1 and key = 'ctxflow.text.omitted'`, tenant.EnvironmentID), 0)
+	original := harness.OK[turnTexts](t, harness.Get(t, m.s, cred, textURL+"?original=true"))
+	harness.Equal(t, "AC 5 the list in Show original", harness.Deref(t, original.Prompt.Text, "question"), input)
+	detail := harness.OK[turnTexts](t, harness.Get(t, m.s, cred, textURL))
+	harness.Equal(t, "AC 5 the last message is the question", harness.Deref(t, detail.Prompt.Text, "question"), "Message 299 of the list")
+}

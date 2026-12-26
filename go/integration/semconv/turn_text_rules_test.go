@@ -305,13 +305,13 @@ func (f *dialectSuite) reasoningNeverShowsWithText(t *testing.T) {
 	harness.AssertNoSubstring(t, "E-8 request to the judge", &sent.raw, thought)
 }
 
-// cutInsideToolCall is E-4: an output cut by the size limit inside a tool_call part gives no answer text and keeps the
+// cutInsideToolCall is E-4: an old output cut by the size limit inside a tool_call part gives no answer text and keeps the
 // reasoning in Thinking; the stored JSON is never the answer.
 func (f *dialectSuite) cutInsideToolCall(t *testing.T) {
-	// the reasoning is short and the arguments are over one MiB: the store cuts the value inside the tool_call part
+	// the reasoning is short and the arguments are over one MiB: the old limit cut the value inside the tool_call part
 	stored := `[{"role":"assistant","parts":[{"type":"reasoning","content":"Plan the call."},{"type":"tool_call","name":"get_weather","arguments":{"note":"` +
 		strings.Repeat("x", 1<<20) + `"}}],"finish_reason":"tool_calls"}]`
-	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute("gen_ai.output.messages", stored)}, nil)
+	r := f.oldTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute("gen_ai.output.messages", stored)}, nil)
 	detail, chat := r.detail(t, false), r.chat(t)
 	if detail.Answer.State != "truncated" {
 		t.Fatalf("E-4 the stored value must be cut by the size limit, the state is %q: the case proves nothing", detail.Answer.State)
@@ -666,7 +666,7 @@ func (f *dialectSuite) answeredTurn(t *testing.T, form inputForm) ruleTurn {
 	return f.recentTurn(t, append([]harness.KeyValue{harness.Attribute("output.value", replied)}, form.attrs...), form.events)
 }
 
-// cutHistoryKeepsItsRule: a messages value cut by the size limit inside its last message gives, as an event and as an
+// cutHistoryKeepsItsRule: an old messages value cut by the size limit inside its last message gives, as an event and as an
 // indexed value, the same as the span attribute: no question, state truncated, and never the old question of the history.
 func (f *dialectSuite) cutHistoryKeepsItsRule(t *testing.T) {
 	const old = "How do I reset my password?"
@@ -675,7 +675,7 @@ func (f *dialectSuite) cutHistoryKeepsItsRule(t *testing.T) {
 		`{"role":"user","parts":[{"type":"text","content":"And how do I delete my acc` + strings.Repeat("o", 70_000) + `"}]}]`
 	for _, tc := range inputForms(history) {
 		t.Run(tc.name, func(t *testing.T) {
-			r := f.answeredTurn(t, tc)
+			r := f.oldTurn(t, append([]harness.KeyValue{harness.Attribute("output.value", replied)}, tc.attrs...), tc.events)
 			harness.Equal(t, "state of the question in Detail", r.detail(t, false).Prompt.State, "truncated")
 			harness.Equal(t, "state of the question in the chat", r.chat(t).Question.State, "truncated")
 			r.assertQuestion(t, "", old)
@@ -751,7 +751,7 @@ func (f *dialectSuite) genericReasoningIsNoAnswer(t *testing.T) {
 	}
 }
 
-// cutOutputEventDecides is C-1: an output event cut by the size limit where a tool call of a form the reader knows is
+// cutOutputEventDecides is C-1: an old output event cut by the size limit where a tool call of a form the reader knows is
 // seen to start decides the answer, which is empty and truncated, the same as that value as a span attribute; the earlier event
 // "OLD" is never the answer.
 func (f *dialectSuite) cutOutputEventDecides(t *testing.T) {
@@ -774,13 +774,13 @@ func (f *dialectSuite) cutOutputEventDecides(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name+" as an event", func(t *testing.T) {
-			f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
+			f.oldTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
 				eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
 				eventAt(tc.event, 2, harness.Attribute(tc.attribute, tc.value)),
 			}).assertCutAnswer(t)
 		})
 		t.Run(tc.name+" as a span attribute", func(t *testing.T) {
-			f.recentTurn(t, []harness.KeyValue{
+			f.oldTurn(t, []harness.KeyValue{
 				harness.Attribute("input.value", asked), harness.Attribute("gen_ai.output.messages", tc.value),
 			}, nil).assertCutAnswer(t)
 		})
@@ -867,9 +867,9 @@ func (r ruleTurn) assertSkipped(t *testing.T, reason string) {
 // indexedOutputBeatsRawResponse is R9-3: with output.value and llm.output_messages on a span, the answer comes from
 // llm.output_messages, also when both are cut.
 func (f *dialectSuite) indexedOutputBeatsRawResponse(t *testing.T) {
-	turn := func(t *testing.T, output, content string) ruleTurn {
+	turn := func(t *testing.T, ingest func(*testing.T, []harness.KeyValue, []any) ruleTurn, output, content string) ruleTurn {
 		t.Helper()
-		return f.recentTurn(t, []harness.KeyValue{
+		return ingest(t, []harness.KeyValue{
 			harness.Attribute("input.value", asked), harness.Attribute("output.value", output),
 			harness.Attribute("llm.output_messages.0.message.role", "assistant"),
 			harness.Attribute("llm.output_messages.0.message.content", content),
@@ -877,7 +877,7 @@ func (f *dialectSuite) indexedOutputBeatsRawResponse(t *testing.T) {
 	}
 	t.Run("both cut", func(t *testing.T) {
 		long := "LONGMARK start " + strings.Repeat("y", 70_000)
-		r := turn(t, `{"id":"chatcmpl-1","choices":[{"finish_reason":"stop","index":0,"message":{"content":"`+long+`","role":"assistant"}}]}`, long)
+		r := turn(t, f.oldTurn, `{"id":"chatcmpl-1","choices":[{"finish_reason":"stop","index":0,"message":{"content":"`+long+`","role":"assistant"}}]}`, long)
 		detail, chat := r.detail(t, false).Answer, r.chat(t).Answer
 		t.Logf("Detail answer %s %.120q; chat answer %s %.120q", detail.State, textOf(detail), chat.State, chat.text())
 		for where, got := range map[string][2]string{"Detail": {detail.State, textOf(detail)}, "the chat": {chat.State, chat.text()}} {
@@ -888,17 +888,17 @@ func (f *dialectSuite) indexedOutputBeatsRawResponse(t *testing.T) {
 		r.assertSkipped(t, "text_cut")
 	})
 	t.Run("output.value is an empty list", func(t *testing.T) {
-		r := turn(t, "[]", "Real answer")
+		r := turn(t, f.recentTurn, "[]", "Real answer")
 		harness.Equal(t, "R9-3 answer in Detail", textOf(r.detail(t, false).Answer), "Real answer")
 		harness.Equal(t, "R9-3 answer in the chat", r.chat(t).Answer.text(), "Real answer")
 		harness.Equal(t, "R9-3 answer of the judge", r.judged(t).answers, []string{"Real answer"})
 	})
 }
 
-// cutOutputEventWithNoMessageDecides is R9-4: a cut output event decides the answer even when it gives no readable message.
+// cutOutputEventWithNoMessageDecides is R9-4: an old cut output event decides the answer even when it gives no readable message.
 func (f *dialectSuite) cutOutputEventWithNoMessageDecides(t *testing.T) {
 	value := `[{"reasoning_content":"SECRET thinking` + strings.Repeat(" and more", 10_000) + `","finish_reason":"stop"}]`
-	f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
+	f.oldTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
 		eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
 		eventAt("gen_ai.output.messages", 2, harness.Attribute("gen_ai.output.messages", value)),
 	}).assertCutAnswer(t)
@@ -1235,7 +1235,7 @@ func messageList(message, last string) string {
 	return strings.Join(list, ",")
 }
 
-// cutMessageListGivesNoQuestion is AC-1d: a message list in one value over the limit of a stored value lost its end, so
+// cutMessageListGivesNoQuestion is AC-1d: an old message list in one value over the old limit of a value lost its end, so
 // no question shows, never an earlier one.
 func (f *dialectSuite) cutMessageListGivesNoQuestion(t *testing.T) {
 	const parts, chat = `{"role":%q,"parts":[{"type":"text","content":%q}]}`, `{"role":%q,"content":%q}`
@@ -1246,7 +1246,7 @@ func (f *dialectSuite) cutMessageListGivesNoQuestion(t *testing.T) {
 				detailsEvent("GenAI event", messageList(parts, tc.last)),
 			}
 			forms = append(forms, vercelForms("Vercel", messageList(chat, tc.last))...)
-			f.eachForm(t, forms, func(t *testing.T, r ruleTurn) {
+			f.eachOldForm(t, forms, func(t *testing.T, r ruleTurn) {
 				r.assertNoQuestion(t, "truncated", "text_cut")
 				r.assertPromptSize(t, true)
 			})
@@ -1279,10 +1279,10 @@ func cutToolResultForms() []inputForm {
 	}
 }
 
-// cutToolResultMessageGivesNoQuestion is AC-1d: a person message cut inside its tool result may hold a later question, so
+// cutToolResultMessageGivesNoQuestion is AC-1d: an old person message cut inside its tool result may hold a later question, so
 // no question shows, never the earlier one.
 func (f *dialectSuite) cutToolResultMessageGivesNoQuestion(t *testing.T) {
-	f.eachForm(t, cutToolResultForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
+	f.eachOldForm(t, cutToolResultForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
 }
 
 // mediaFormat is one format of a user message: form sends its content (a list of parts), text is its text part with the
@@ -1376,8 +1376,9 @@ func (f *dialectSuite) vercelReasoningOnlyIsNoText(t *testing.T) {
 	r.assertSkipped(t, "no_text")
 }
 
-// manyToolMessagesKeepTheQuestion is AC-4: tool messages over the per-span size limit after the question do not hide it.
-// The answer attributes are the last of the span, so the limit leaves the answer without a value and the judge skips.
+// manyToolMessagesKeepTheQuestion is AC-4: in old data, tool messages over the per-span size limit after the question do
+// not hide it. The answer attributes are the last of the span, so that limit left the answer without a value and the judge
+// skips.
 func (f *dialectSuite) manyToolMessagesKeepTheQuestion(t *testing.T) {
 	const question = "Q before the tools"
 	result := strings.Repeat("TOOLRESULT ", (45<<10)/11)
@@ -1399,6 +1400,13 @@ func (f *dialectSuite) manyToolMessagesKeepTheQuestion(t *testing.T) {
 		harness.Attribute("llm.output_messages.0.message.role", "assistant"),
 		harness.Attribute("llm.output_messages.0.message.content", replied),
 		harness.Attribute("output.value", replied)), nil)
+	// as the old limits left the span: the request cut, the last tool contents and the answer without a value
+	r.storeAsOld(t, "input.value", string(body), oldValueCap)
+	for i := 12; i <= 16; i++ {
+		r.storeAsOld(t, fmt.Sprintf(openInferenceKeys, i, "content"), result, 0)
+	}
+	r.storeAsOld(t, "llm.output_messages.0.message.content", replied, 0)
+	r.storeAsOld(t, "output.value", replied, 0)
 	r.assertQuestionState(t, "stored")
 	detail, chat := r.detail(t, false), r.chat(t)
 	harness.Equal(t, "AC-4 question in Detail", textOf(detail.Prompt), question)
