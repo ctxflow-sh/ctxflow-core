@@ -41,6 +41,8 @@ const (
 	partBare
 	// partCall says that its message calls a tool: its value is not read.
 	partCall
+	// partCallList is the list of the tool calls of a reply: read for its call lines, and no text of its own.
+	partCallList
 	// partOmitted stands for a content the row caps left out: row is the marker.
 	partOmitted
 )
@@ -55,6 +57,9 @@ type textPart struct {
 	// continues is true for a further part of the message of the part before it.
 	continues bool
 }
+
+// read is whether the value of the part is needed.
+func (p textPart) read() bool { return p.content() || p.kind == partBare || p.kind == partCallList }
 
 // content is whether the value of the part is shown.
 func (p textPart) content() bool { return p.kind == partContent || p.kind == partReasoning }
@@ -123,7 +128,7 @@ func (f found) rows() []*textRow {
 	var out []*textRow
 	for _, p := range f.parts {
 		out = append(out, p.speakerRow)
-		if p.content() || p.kind == partBare {
+		if p.read() {
 			out = append(out, p.row)
 		}
 	}
@@ -361,18 +366,39 @@ func (sr *spanRows) eventTexts(role semconv.TextRole) found {
 		part := textPart{speaker: speakers[semconv.NormalizeKey(r.Key)], row: r, continues: i > 0 && mine[i-1].Position == r.Position}
 		switch {
 		case semconv.IsCallEventKey(role, r.Key):
-			part.speaker, part.kind = "assistant", partCall
+			part.speaker, part.kind = "assistant", callPart(role)
 		case f.label == "":
 			f.label = r.Key
 		}
 		f.parts = append(f.parts, part)
 	}
-	// Calls with no text beside them are not a text.
+	f.callsOnly()
+	// Calls of the input with no text beside them are not a text.
 	if f.label == "" {
 		return found{}
 	}
 	sr.omittedEvents(role, speakers, &f)
 	return f
+}
+
+// callPart is the kind of the tool calls of an event: those of a reply are read, to show their lines.
+func callPart(role semconv.TextRole) partKindName {
+	if role == semconv.TextOutput {
+		return partCallList
+	}
+	return partCall
+}
+
+// callsOnly makes the calls of a reply with no text beside them its text.
+func (f *found) callsOnly() {
+	if f.label != "" {
+		return
+	}
+	for i, p := range f.parts {
+		if p.kind == partCallList {
+			f.parts[i].kind, f.label = partContent, p.row.Key
+		}
+	}
 }
 
 // sortEvents puts the texts of events in the order of the events, and those of the choices of a reply in the order they
@@ -461,18 +487,6 @@ func (sr *spanRows) textsOf(role semconv.TextRole) []found {
 		out = append(out, events)
 	}
 	return slices.Concat(out, sr.keyedOf(role, true), weak)
-}
-
-// candidateRows is the rows of a text and of those that come after it, up to a plain raw value, which settles all.
-func candidateRows(f found) []*textRow {
-	var out []*textRow
-	for c := &f; c != nil; c = c.next {
-		out = append(out, c.rows()...)
-		if c.rank == rankRawText {
-			break
-		}
-	}
-	return out
 }
 
 // pickRole is the input or the output of a span: the first of its texts (see textsOf), else the omitted marker when it

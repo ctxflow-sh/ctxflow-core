@@ -179,14 +179,15 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	if err != nil {
 		return nil, err
 	}
-	fetched := map[int64]bool{}
+	fetched, read := map[int64]bool{}, map[int64]string{}
 	var rows []*textRow
 	for _, f := range texts {
 		live, ids := f.fetched()
+		maps.Copy(read, f.read)
 		rows = append(rows, live...)
 		maps.Copy(fetched, ids)
 	}
-	values, _, err := scope.values(ctx, tx, rows, fetched, nil, false)
+	values, err := scope.valuesBeyond(ctx, tx, rows, fetched, read)
 	if err != nil {
 		return nil, err
 	}

@@ -390,6 +390,8 @@ func (s shownTexts) thinking(rows []*textRow) TextValue {
 		return out.value
 	}
 	text := strings.Join(out.parts, "\n\n")
+	// Both views say the size of the reasoning itself.
+	size := wire.Int32(len(text))
 	if s.original {
 		text = joinStored(out.sources)
 	}
@@ -397,7 +399,6 @@ func (s shownTexts) thinking(rows []*textRow) TextValue {
 	out.value.Text = &text
 	// A truncated thinking keeps the size that was sent, and says how much of its value was kept.
 	if out.value.State != stateTruncated {
-		size := wire.Int32(len(text))
 		out.value.Bytes = &size
 	}
 	return out.value

@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"maps"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
@@ -66,19 +67,10 @@ func (s textScope) addQuestions(ctx context.Context, tx db.TenantTx, turns []Tur
 	if err != nil {
 		return nil, err
 	}
-	var rows []*textRow
-	ids, limits := map[int64]bool{}, map[int64]int{}
-	for _, q := range questions {
-		for _, r := range liveRows(candidateRows(q.inputs())) {
-			// Negative: a value that can be messages in JSON comes whole.
-			rows, ids[r.ID], limits[r.ID] = append(rows, r), true, -questionReadChars
-		}
-	}
-	values, _, err := s.values(ctx, tx, rows, ids, limits, false)
+	show, err := s.readCandidates(ctx, tx, questions)
 	if err != nil {
 		return nil, err
 	}
-	show := shownTexts{values: values, fetched: ids}
 	var left []TurnView
 	for i, q := range questions {
 		question, found, ok := q.settled(show)
@@ -90,6 +82,40 @@ func (s textScope) addQuestions(ctx context.Context, tx db.TenantTx, turns []Tur
 		}
 	}
 	return left, nil
+}
+
+// readCandidates reads, for all the turns at once, the values of the text that can be each input: the first, and the
+// next one only for the turns it does not settle.
+func (s textScope) readCandidates(ctx context.Context, tx db.TenantTx, questions []listedQuestion) (shownTexts, error) {
+	show := shownTexts{values: map[int64]string{}, fetched: map[int64]bool{}}
+	pending := make([]found, len(questions))
+	for i, q := range questions {
+		pending[i] = q.inputs()
+	}
+	for len(pending) > 0 {
+		var rows []*textRow
+		ids, limits := map[int64]bool{}, map[int64]int{}
+		for _, f := range pending {
+			for _, r := range liveRows(f.rows()) {
+				// Negative: a value that can be messages in JSON comes whole.
+				rows, ids[r.ID], limits[r.ID] = append(rows, r), true, -questionReadChars
+			}
+		}
+		values, _, err := s.values(ctx, tx, rows, ids, limits, false)
+		if err != nil {
+			return shownTexts{}, err
+		}
+		maps.Copy(show.values, values)
+		maps.Copy(show.fetched, ids)
+		var next []found
+		for _, f := range pending {
+			if f.next != nil && !show.settles(f) {
+				next = append(next, *f.next)
+			}
+		}
+		pending = next
+	}
+	return show, nil
 }
 
 // listedQuestions reads the rows of the input of each turn: of its turn span, and of its own spans when that one does

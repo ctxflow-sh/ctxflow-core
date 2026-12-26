@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -83,6 +84,8 @@ type turnFound struct {
 	need   []*textRow
 	asked  int
 	stored found
+	// read is the values of the input already read, by row id.
+	read map[int64]string
 }
 
 // rows is every row the turn can show.
@@ -142,10 +145,10 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	f := all[0]
 	// The original view shows the stored input, so nothing of it is read ahead.
 	if original && f.need != nil {
-		f.prompt, f.need = f.stored, nil
+		f.prompt, f.need, f.read = f.stored, nil, nil
 	}
 	live, fetched := f.fetched()
-	values, _, err := scope.values(ctx, tx, live, fetched, nil, false)
+	values, err := scope.valuesBeyond(ctx, tx, live, fetched, f.read)
 	if err != nil {
 		return TurnText{}, false, err
 	}
@@ -257,6 +260,25 @@ func (s textScope) readSearches(ctx context.Context, tx db.TenantTx, searches ma
 	return shownTexts{values: values, fetched: ids}, err
 }
 
+// valuesBeyond is the values of the rows whose id is in ids, whole: those in have are taken from it, the others read.
+func (s textScope) valuesBeyond(ctx context.Context, tx db.TenantTx, rows []*textRow, ids map[int64]bool, have map[int64]string) (map[int64]string, error) {
+	missing := maps.Clone(ids)
+	maps.DeleteFunc(missing, func(id int64, _ bool) bool {
+		_, ok := have[id]
+		return ok
+	})
+	values, _, err := s.values(ctx, tx, rows, missing, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	for id := range ids {
+		if value, ok := have[id]; ok {
+			values[id] = value
+		}
+	}
+	return values, nil
+}
+
 // ask keeps the text a search chose as the input of the turn. Of one that is more than a budget holds, the message of
 // the person and what follows it are read before anything else, when the question itself fits.
 func (f *turnFound) ask(s shownTexts, q search, budget int64) {
@@ -264,7 +286,11 @@ func (f *turnFound) ask(s shownTexts, q search, budget int64) {
 	chosen.next = nil
 	f.prompt, f.stored = chosen, chosen
 	read, _ := tailOf(chosen, q.tail)
-	if !overBudget(chosen, budget) || marked(read) || !s.hasValue(read) {
+	if !overBudget(chosen, budget) {
+		f.read = s.values
+		return
+	}
+	if marked(read) || !s.hasValue(read) {
 		return
 	}
 	question := s.side(read, semconv.TextInput).question()
@@ -275,7 +301,7 @@ func (f *turnFound) ask(s shownTexts, q search, budget int64) {
 	if len(read.parts) == 0 {
 		f.prompt = read
 	}
-	f.need, f.asked = liveRows(read.rows()), len(question.text)
+	f.need, f.asked, f.read = liveRows(read.rows()), len(question.text), s.values
 }
 
 // promptRows is the rows read for the question.

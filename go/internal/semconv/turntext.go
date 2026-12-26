@@ -209,7 +209,9 @@ func ParseIndexedMessageKey(key string) (MessageKey, bool) {
 // and name of a legacy one (OpenLLMetry), and the calls of an event.
 var (
 	indexedCallRe = regexp.MustCompile(indexedCallPattern(`(input|output)`, `(prompt|completion)`))
-	callEventKeys = map[TextRole][]string{TextInput: {"gen_ai.assistant.message.tool_calls"}}
+	callEventKeys = map[TextRole][]string{
+		TextInput: {"gen_ai.assistant.message.tool_calls"}, TextOutput: {"gen_ai.choice.tool_calls"},
+	}
 )
 
 func indexedCallPattern(list, legacy string) string {
