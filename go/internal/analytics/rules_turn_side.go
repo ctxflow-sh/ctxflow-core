@@ -28,6 +28,8 @@ const (
 	rankRawStructured
 	// rankWeak is indexed messages with no content to show.
 	rankWeak
+	// rankStepList is a list of messages of a turn span that is not a model call, in a turn with its own LLM spans.
+	rankStepList
 )
 
 // partKindName is what a part of an assembled text is.
@@ -92,6 +94,9 @@ type found struct {
 	rank   sourceRank
 	// ofOwn is true for a text of one of the turn's own spans.
 	ofOwn bool
+	// ofStepCall is true for the output of a model call of a turn whose span is not one: an answer that only calls
+	// tools is then not found.
+	ofStepCall bool
 	// next is the text that comes after this one in the order of the turn, for one that does not settle the question.
 	next *found
 }
@@ -418,18 +423,27 @@ func sortEvents(rows []*textRow) {
 	}
 }
 
-// omittedEvents adds to the event texts those the omitted marker names.
+// omittedEvents adds to the event texts those the omitted marker names: before the events from the position of the
+// marker on, which are later messages (a marker with no position, after all).
 func (sr *spanRows) omittedEvents(role semconv.TextRole, speakers map[string]string, f *found) {
 	marker := sr.keyed[ingest.OmittedTextKey]
 	if marker == nil {
 		return
 	}
+	at := len(f.parts)
+	if role == semconv.TextInput && marker.Position > 0 {
+		if later := slices.IndexFunc(f.parts, func(p textPart) bool { return p.row.Position >= marker.Position }); later >= 0 {
+			at = later
+		}
+	}
+	var omitted []textPart
 	for _, key := range marker.OmittedKeys {
 		if speaker, ok := speakers[semconv.NormalizeKey(key)]; ok && semconv.IsEventTextKey(role, key) {
-			f.parts = append(f.parts, textPart{speaker: speaker, row: marker, kind: partOmitted})
+			omitted = append(omitted, textPart{speaker: speaker, row: marker, kind: partOmitted})
 			f.incomplete = true
 		}
 	}
+	f.parts = slices.Insert(f.parts, at, omitted...)
 }
 
 // rawVocabulary is whether the value of a whole-text key is not of a message format by itself.
@@ -529,9 +543,63 @@ func needsOwn(root found) bool { return root.rank != rankDocumented && root.rank
 
 // The precedence of a text by the span it is of, best first.
 var (
-	rootOrder = map[sourceRank]int{rankDocumented: 1, rankRawText: 2, rankRawStructured: 4, rankWeak: 6, rankNone: 8}
-	ownOrder  = map[sourceRank]int{rankDocumented: 3, rankRawText: 5, rankRawStructured: 5, rankWeak: 7, rankNone: 8}
+	rootOrder = map[sourceRank]int{rankDocumented: 1, rankRawText: 2, rankStepList: 4, rankRawStructured: 5, rankWeak: 7, rankNone: 9}
+	ownOrder  = map[sourceRank]int{rankDocumented: 3, rankRawText: 6, rankRawStructured: 6, rankWeak: 8, rankNone: 9}
 )
+
+// isStep is whether a turn is one whose span is not a model call and that has its own LLM spans.
+func isStep(view TurnView, own turnSpans) bool {
+	s := view.Trace.ByID[view.SpanID]
+	return len(own.SpanIDs) > 0 && (s == nil || s.LlmOperation == nil)
+}
+
+// isList is whether a text of a known format is a list of messages, or what stands for one: not a plain text, nor the
+// value of a framework.
+func (f found) isList() bool {
+	if f.row == nil {
+		return true
+	}
+	v := semconv.SourceOf(f.row.Key).Vocabulary
+	return v != semconv.VocabularyText && v != semconv.VocabularyBareList
+}
+
+// stepTexts is the texts of the turn span of a step turn: its lists of messages do not decide over those of its model
+// calls, and come after its plain texts.
+func stepTexts(f found) found {
+	var texts []found
+	for t := f; !t.empty(); t = t.after() {
+		text := t
+		text.next = nil
+		if text.rank == rankDocumented && text.isList() {
+			text.rank = rankStepList
+		}
+		texts = append(texts, text)
+	}
+	if len(texts) == 0 {
+		return f
+	}
+	slices.SortStableFunc(texts, func(a, b found) int { return cmp.Compare(rootOrder[a.rank], rootOrder[b.rank]) })
+	return chain(texts)
+}
+
+// onlyCalls is whether the parts of a text say that tools are called and have no content.
+func (f found) onlyCalls() bool {
+	return slices.ContainsFunc(f.parts, func(p textPart) bool { return p.kind == partCall }) &&
+		!slices.ContainsFunc(f.parts, func(p textPart) bool { return p.content() && p.row.Bytes > 0 })
+}
+
+// stepAnswer is the output of the last model call of a step turn. Indexed messages that only call tools are what that
+// call said, and come before its raw value.
+func stepAnswer(own found) found {
+	for t := own; !t.empty() && t.rank != rankDocumented; t = t.after() {
+		if t.rank == rankWeak && t.onlyCalls() {
+			own, own.rank, own.next = t, rankDocumented, nil
+			break
+		}
+	}
+	own.ofStepCall = true
+	return own
+}
 
 // chooseSide is the texts of a turn, from those of its turn span and of one of its own LLM spans, in the order of the
 // turn: a documented one of the turn span, its raw plain text, a documented one of the own span, the raw data of the

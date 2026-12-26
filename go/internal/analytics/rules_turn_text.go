@@ -56,8 +56,8 @@ type TextValue struct {
 	cleaned bool
 	// cut is true when Text ends before its stored value does.
 	cut bool
-	// Reason is why the input does not tell the question; present only with state not_found.
-	Reason string `json:"reason,omitempty" enum:"answered,no_person,no_role,cut_after,cut_before" doc:"Why a question is not found; only with state not_found."`
+	// Reason is why a question or an answer is not found; present only with state not_found.
+	Reason string `json:"reason,omitempty" enum:"answered,no_person,no_role,cut_after,cut_before,tool_calls_only" doc:"Why a question or an answer is not found; only with state not_found."`
 }
 
 // ItemText is the text of a retrieved item, by rank.

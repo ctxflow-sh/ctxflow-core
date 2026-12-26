@@ -212,7 +212,8 @@ export const zAnalyticsChatText = z.object({
         'no_person',
         'no_role',
         'cut_after',
-        'cut_before'
+        'cut_before',
+        'tool_calls_only'
     ]).optional(),
     receivedAt: z.iso.datetime().nullable(),
     state: z.enum([
@@ -2005,7 +2006,8 @@ export const zAnalyticsTextValue = z.object({
         'no_person',
         'no_role',
         'cut_after',
-        'cut_before'
+        'cut_before',
+        'tool_calls_only'
     ]).optional(),
     receivedAt: z.iso.datetime().nullable(),
     state: z.enum([

@@ -1663,13 +1663,14 @@
             ]
           },
           "reason": {
-            "description": "Why a question is not found; only with state not_found.",
+            "description": "Why a question or an answer is not found; only with state not_found.",
             "enum": [
               "answered",
               "no_person",
               "no_role",
               "cut_after",
-              "cut_before"
+              "cut_before",
+              "tool_calls_only"
             ],
             "type": "string"
           },
@@ -10537,13 +10538,14 @@
             ]
           },
           "reason": {
-            "description": "Why a question is not found; only with state not_found.",
+            "description": "Why a question or an answer is not found; only with state not_found.",
             "enum": [
               "answered",
               "no_person",
               "no_role",
               "cut_after",
-              "cut_before"
+              "cut_before",
+              "tool_calls_only"
             ],
             "type": "string"
           },

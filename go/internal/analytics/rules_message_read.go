@@ -102,13 +102,23 @@ func readPrompt(o map[string]any) []message {
 	return out
 }
 
-// readRequest is the messages of a request of OpenAI (`model` and `messages`) or Anthropic (`system` and `messages`);
-// ok is false for any other value. A cut one may have lost the members that come after its messages.
+// readRequest is the messages of a request of OpenAI (`messages`, or the responses API) or Anthropic (`system` and
+// `messages`); ok is false for any other value. One that names no `model` and no `system` is read only when its list is
+// one of chat messages (see readBareList). A cut one may have lost the members that come after its messages.
 func readRequest(v any, cut bool) (out []message, ok bool) {
 	o, _ := v.(map[string]any)
+	if o["messages"] == nil {
+		return readResponsesRequest(o, cut)
+	}
 	list, _ := o["messages"].([]any)
+	if o["model"] == nil && o["system"] == nil && !cut {
+		if o["object"] != nil {
+			return nil, false
+		}
+		return readBareList(list)
+	}
 	roled := func(o map[string]any) bool { _, has := o["role"].(string); return has }
-	if o["object"] != nil || (o["model"] == nil && o["system"] == nil && !cut) || !slices.ContainsFunc(list, func(item any) bool {
+	if o["object"] != nil || !slices.ContainsFunc(list, func(item any) bool {
 		m, _ := item.(map[string]any)
 		return roled(m)
 	}) || !everyObject(list, func(m map[string]any) bool { return roled(m) || isCut(m) }) {
@@ -120,6 +130,51 @@ func readRequest(v any, cut bool) (out []message, ok bool) {
 		out = append(out, m)
 	}
 	return append(out, readList(list)...), true
+}
+
+// readSingle is the message an object is when it is all of a value: an OpenAI message (`role` and `content`), with no
+// request and no response around it.
+func readSingle(o map[string]any) ([]message, bool) {
+	if o["role"] == nil || o["messages"] != nil || o["input"] != nil || o["model"] != nil || o["object"] != nil {
+		return nil, false
+	}
+	return readBareList([]any{o})
+}
+
+// readResponsesRequest is the messages of a request of the OpenAI responses API: `model` and an `input` that is the
+// text of the person or a list of input items (messages, and typed items such as a function call), with `instructions`
+// as the system message.
+func readResponsesRequest(o map[string]any, cut bool) (out []message, ok bool) {
+	if o["object"] != nil || (o["model"] == nil && !cut) {
+		return nil, false
+	}
+	fixed := func(role, key string) {
+		if text, isText := o[key].(string); isText {
+			m := message{role: role}
+			m.addText(text)
+			out = append(out, m)
+		}
+	}
+	fixed("system", "instructions")
+	switch input := o["input"].(type) {
+	case string:
+		fixed("user", "input")
+	case []any:
+		items := readItems(input)
+		if len(items) == 0 || !everyObject(input, isInputItem) {
+			return nil, false
+		}
+		out = append(out, items...)
+	default:
+		return nil, false
+	}
+	return out, true
+}
+
+// isInputItem is whether an object is an input item of the responses API: it says a role or a type.
+func isInputItem(o map[string]any) bool {
+	_, roled := o["role"].(string)
+	return roled || partKind(o) != "" || isCut(o)
 }
 
 var bareRoles = []string{"system", "developer", "user", "assistant", "tool", "function"}
@@ -296,14 +351,25 @@ func readValue(key, value string, truncated bool, role semconv.TextRole) (out []
 		isList = true
 	case source.Vocabulary == semconv.VocabularyBareList:
 		return nil, false, false
-	case role == semconv.TextInput:
-		out, ok = readRequest(v, truncated)
-		isList = true
 	default:
-		out, ok = readResponse(v)
+		out, ok = readDocument(v, truncated, role)
 		isList = true
 	}
 	return out, ok && truncated && !complete && isList, ok
+}
+
+// readDocument is the messages of an object in a generic key: one message, else a request in an input and a response
+// in an output; ok is false for any other value.
+func readDocument(v any, cut bool, role semconv.TextRole) ([]message, bool) {
+	if o, ok := v.(map[string]any); ok {
+		if out, ok := readSingle(o); ok {
+			return out, true
+		}
+	}
+	if role == semconv.TextInput {
+		return readRequest(v, cut)
+	}
+	return readResponse(v)
 }
 
 // readPromptValue reads the value of the prompt attribute: the prompt object, or its list of messages (what is left of it

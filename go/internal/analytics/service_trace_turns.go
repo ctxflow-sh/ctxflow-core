@@ -135,7 +135,11 @@ func (s textScope) listedQuestions(ctx context.Context, tx db.TenantTx, turns []
 	for i, t := range turns {
 		rows := rootRows[t.Ref]
 		out[i] = listedQuestion{turn: t.Ref, root: ownRole(rows, semconv.TextInput), rootMore: moreRows(rows)}
-		if own := ownSpansOf(wantOf(t, nil)); len(own.SpanIDs) > 0 && out[i].root.rank != rankRawText {
+		own := ownSpansOf(wantOf(t, nil))
+		if isStep(t, own) {
+			out[i].root = stepTexts(out[i].root)
+		}
+		if len(own.SpanIDs) > 0 && out[i].root.rank != rankRawText {
 			owns = append(owns, own)
 		}
 	}

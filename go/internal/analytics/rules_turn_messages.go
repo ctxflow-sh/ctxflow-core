@@ -19,7 +19,7 @@ const (
 	stateNotFound                                              = "not_found"
 )
 
-// The reasons a question is not found.
+// The reasons a text is not found.
 const (
 	// reasonAnswered: a final reply follows the last message of the person.
 	reasonAnswered = "answered"
@@ -29,6 +29,8 @@ const (
 	// reasonCutAfter and reasonCutBefore: later messages, or the question itself, are lost with the end of the list.
 	reasonCutAfter  = "cut_after"
 	reasonCutBefore = "cut_before"
+	// reasonToolCallsOnly: the model call of a step only asked for tools, so it wrote no answer.
+	reasonToolCallsOnly = "tool_calls_only"
 )
 
 type sideKind int
@@ -58,6 +60,8 @@ type reading struct {
 	text, state, reason string
 	lost                *textRow
 	decided             bool
+	// onlyCalls is true for an answer of a model that asked for tools and wrote nothing.
+	onlyCalls bool
 }
 
 func textReading(text string, truncated bool) reading {
@@ -154,8 +158,9 @@ func (sd side) answer() reading {
 	}
 	var texts, lines []string
 	var lost *textRow
-	cut := sd.open
+	cut, calls := sd.open, false
 	for _, m := range sd.replies() {
+		calls = calls || m.calls
 		texts, lines = append(texts, m.text...), append(lines, m.callLines...)
 		cut = cut || m.state != msgWhole
 		if m.state == msgLost && lost == nil {
@@ -163,13 +168,16 @@ func (sd side) answer() reading {
 		}
 	}
 	text := strings.TrimSpace(strings.Join(texts, "\n"))
+	onlyCalls := text == "" && calls && lost == nil && !cut
 	if text == "" {
 		text = strings.Join(lines, "\n")
 	}
 	if text == "" && lost != nil {
 		return reading{lost: lost}
 	}
-	return textReading(text, cut)
+	out := textReading(text, cut)
+	out.onlyCalls = onlyCalls
+	return out
 }
 
 // speakerRole is the speaker of a part as a role.
@@ -411,8 +419,11 @@ func (s shownTexts) shown(f found, role semconv.TextRole, rule func(side) readin
 		return stored
 	}
 	r := rule(s.side(f, role))
+	if r.onlyCalls && f.ofStepCall {
+		r.reason = reasonToolCallsOnly
+	}
 	if r.reason != "" {
-		return s.noQuestion(stored, f, r.reason)
+		return s.notFoundText(stored, f, r.reason)
 	}
 	out := f.base()
 	if r.lost != nil {
@@ -438,9 +449,9 @@ func (s shownTexts) shown(f found, role semconv.TextRole, rule func(side) readin
 	return out
 }
 
-// noQuestion is a question that is not found, with the reason: the text is empty, and in the original view the stored
+// notFoundText is a question or an answer that is not found, with the reason: the text is empty, and in the original view the stored
 // text stays. A text that expired or was left out keeps that state.
-func (s shownTexts) noQuestion(v TextValue, f found, reason string) TextValue {
+func (s shownTexts) notFoundText(v TextValue, f found, reason string) TextValue {
 	if v.State == "expired" || v.State == "not_shown" || (s.original && v.Text == nil) {
 		return v
 	}

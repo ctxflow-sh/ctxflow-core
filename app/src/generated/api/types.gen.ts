@@ -338,7 +338,7 @@ export type AnalyticsChatText = {
     cut: boolean;
     keptBytes?: number;
     key: string | null;
-    reason?: 'answered' | 'no_person' | 'no_role' | 'cut_after' | 'cut_before';
+    reason?: 'answered' | 'no_person' | 'no_role' | 'cut_after' | 'cut_before' | 'tool_calls_only';
     receivedAt: string | null;
     state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text' | 'not_found';
     text: string | null;
@@ -2227,7 +2227,7 @@ export type AnalyticsTextValue = {
     bytes: number | null;
     keptBytes?: number;
     key: string | null;
-    reason?: 'answered' | 'no_person' | 'no_role' | 'cut_after' | 'cut_before';
+    reason?: 'answered' | 'no_person' | 'no_role' | 'cut_after' | 'cut_before' | 'tool_calls_only';
     receivedAt: string | null;
     state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text' | 'not_found';
     text: string | null;

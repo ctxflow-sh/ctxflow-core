@@ -89,13 +89,17 @@ export function callTexts(
   );
 }
 
-/** Why the input of a turn does not tell its question. */
+/** Why a turn does not tell its question, or its answer. */
 const NOT_FOUND_REASONS: Record<NonNullable<TextValue["reason"]>, string> = {
-  answered: "the model already answered the person's last message.",
-  no_person: "the input holds no message of the person.",
-  no_role: "the messages of the input name no role.",
-  cut_after: "the input was cut in or after the person's last message.",
-  cut_before: "the person's message is lost with the cut part of the input.",
+  answered:
+    "No question: the model already answered the person's last message.",
+  no_person: "No question: the input holds no message of the person.",
+  no_role: "No question: the messages of the input name no role.",
+  cut_after:
+    "No question: the input was cut in or after the person's last message.",
+  cut_before:
+    "No question: the person's message is lost with the cut part of the input.",
+  tool_calls_only: "No answer: the model only called tools.",
 };
 
 /**
@@ -116,7 +120,7 @@ export function textReason(
     case "not_found":
       return v.reason === undefined
         ? "No question found."
-        : `No question: ${NOT_FOUND_REASONS[v.reason]}`;
+        : NOT_FOUND_REASONS[v.reason];
     case "expired":
       return `Text expired: the project keeps text ${plural(retentionDays, "day")}.`;
     case "over_cap":

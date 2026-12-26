@@ -363,6 +363,7 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 	var firsts, lasts, all []turnSpans
 	for i, w := range wants {
 		spans := ownSpansOf(w)
+		out[i].asStep(w.view, spans)
 		// Only a plain raw value settles the question without being read.
 		if len(spans.SpanIDs) > 0 && out[i].prompt.rank != rankRawText {
 			firsts = append(firsts, spans)
@@ -387,12 +388,28 @@ func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants [
 	}
 	for i, w := range wants {
 		out[i].prompt = chooseSide(out[i].prompt, ownRole(prompts[w.view.Ref], semconv.TextInput))
-		out[i].answer = chooseSide(out[i].answer, ownRole(answers[w.view.Ref], semconv.TextOutput))
+		out[i].answer = chooseSide(out[i].answer, ownAnswer(w, answers[w.view.Ref]))
 		for _, r := range thinking[w.view.Ref] {
 			out[i].thinking = append(out[i].thinking, &r)
 		}
 	}
 	return nil
+}
+
+// asStep puts the texts of the turn span in the order they have in a step turn, when the turn is one (see isStep).
+func (f *turnFound) asStep(view TurnView, own turnSpans) {
+	if isStep(view, own) {
+		f.prompt, f.answer = stepTexts(f.prompt), stepTexts(f.answer)
+	}
+}
+
+// ownAnswer is the output of the turn's own span among its rows (see stepAnswer).
+func ownAnswer(w turnWant, rows []textRow) found {
+	out := ownRole(rows, semconv.TextOutput)
+	if isStep(w.view, ownSpansOf(w)) {
+		return stepAnswer(out)
+	}
+	return out
 }
 
 // ownSpansOf is the LLM calls of a turn outside its tool calls.
