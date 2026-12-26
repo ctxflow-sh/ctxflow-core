@@ -295,7 +295,7 @@ func abandoned(cause error, server string, undo func() error, refused error) (ma
 type removal struct {
 	found, wasCurrent bool
 	kind              credentialKind
-	// others are the other servers that still have a stored secret, sorted.
+	// others are the other servers that still have a stored secret and need --api-url, sorted.
 	others []string
 	// leftover is why the secret is still in the system keyring, nil when it is not.
 	leftover error
@@ -345,7 +345,7 @@ func (s store) drop(file saved, server string, revoke func(saved, entry, secret,
 	}
 	delete(file.Servers, server)
 	for other, kept := range file.Servers {
-		if kept.Storage != "" {
+		if kept.Storage != "" && other != defaultAPIURL {
 			removed.others = append(removed.others, other)
 		}
 	}
