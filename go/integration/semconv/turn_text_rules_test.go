@@ -489,26 +489,28 @@ const secret = "SECRET"
 
 // unreadableOutputNeverShowsStored is E-3 (unreadable output event): an output that holds only reasoning (and maybe tool
 // calls without text) never shows its stored value: the answer is empty (no_text) or the tool-call lines, Thinking holds the
-// reasoning, and the same value gives the same answer as a span attribute and as an event.
+// reasoning, and the same value gives the same answer as a span attribute and as an event. Rule 13: reasoning_content inside
+// a documented GenAI value is an undocumented field and is not read, so Thinking is empty there.
 func (f *dialectSuite) unreadableOutputNeverShowsStored(t *testing.T) {
 	const strands = `[{"reasoningContent":{"reasoningText":{"text":"SECRET"}}},{"toolUse":{"toolUseId":"t1","name":"get_weather","input":{"city":"Paris"}}}]`
 	const loose = `[{"reasoning_content":"SECRET","finish_reason":"stop"}]`
-	for _, tc := range []struct{ name, event, attribute, value string }{
-		{"gen_ai.choice with reasoningContent and toolUse", "gen_ai.choice", "message", strands},
-		{"gen_ai.output.messages with reasoning_content", "gen_ai.output.messages", "gen_ai.output.messages", loose},
+	for _, tc := range []struct{ name, event, attribute, value, thinking string }{
+		{"gen_ai.choice with reasoningContent and toolUse", "gen_ai.choice", "message", strands, secret},
+		{"gen_ai.output.messages with reasoning_content is not read (rule 13)", "gen_ai.output.messages", "gen_ai.output.messages", loose, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			asEvent := f.reasoningOnlyAnswer(t, []harness.KeyValue{harness.Attribute("input.value", asked)},
-				[]any{eventAt(tc.event, 1, harness.Attribute(tc.attribute, tc.value))})
+				[]any{eventAt(tc.event, 1, harness.Attribute(tc.attribute, tc.value))}, tc.thinking)
 			asAttribute := f.reasoningOnlyAnswer(t,
-				[]harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute("gen_ai.output.messages", tc.value)}, nil)
+				[]harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute("gen_ai.output.messages", tc.value)}, nil, tc.thinking)
 			harness.Equal(t, "E-3 the same answer as a span attribute and as an event", asAttribute, asEvent)
 		})
 	}
 }
 
-// reasoningOnlyAnswer checks a turn whose output holds only the reasoning "SECRET" and returns its answer in Detail.
-func (f *dialectSuite) reasoningOnlyAnswer(t *testing.T, attrs []harness.KeyValue, events []any) string {
+// reasoningOnlyAnswer checks a turn whose output holds only the reasoning "SECRET", with the Thinking wanted, and returns
+// its answer in Detail.
+func (f *dialectSuite) reasoningOnlyAnswer(t *testing.T, attrs []harness.KeyValue, events []any, thinking string) string {
 	t.Helper()
 	r := f.recentTurn(t, attrs, events)
 	detail, chat := r.detail(t, false), r.chat(t)
@@ -520,8 +522,8 @@ func (f *dialectSuite) reasoningOnlyAnswer(t *testing.T, attrs []harness.KeyValu
 	if answer == "" {
 		harness.Equal(t, "E-3 state of the empty answer in Detail", detail.Answer.State, "no_text")
 	}
-	harness.Equal(t, "E-3 thinking in Detail", textOf(detail.Thinking), secret)
-	harness.Equal(t, "E-3 thinking in the chat", chat.Thinking.text(), secret)
+	harness.Equal(t, "E-3 thinking in Detail", textOf(detail.Thinking), thinking)
+	harness.Equal(t, "E-3 thinking in the chat", chat.Thinking.text(), thinking)
 	for _, judged := range r.judged(t).answers {
 		if strings.Contains(judged, secret) {
 			t.Errorf("E-3 the answer of the judge holds the reasoning: %q", judged)
@@ -733,22 +735,26 @@ func (f *dialectSuite) quotedStringsAreDecoded(t *testing.T) {
 }
 
 // genericReasoningIsNoAnswer: a generic key that holds only reasoning gives an empty answer, the reasoning in Thinking,
-// and nothing of it in the answer of the judge.
+// and nothing of it in the answer of the judge. Rule 13: ai.response.text is plain text, so a JSON-looking value under it is
+// the answer as text, with no Thinking.
 func (f *dialectSuite) genericReasoningIsNoAnswer(t *testing.T) {
 	const thought = "just thinking"
 	const stored = `[{"role":"assistant","parts":[{"type":"reasoning","content":"` + thought + `"}]}]`
-	for _, key := range []string{"output.value", "ai.response.text"} {
-		t.Run(key, func(t *testing.T) {
-			r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute(key, stored)}, nil)
+	for _, tc := range []struct{ key, answer, thinking string }{
+		{"output.value", "", thought},
+		{"ai.response.text", stored, ""},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked), harness.Attribute(tc.key, stored)}, nil)
 			detail, chat := r.detail(t, false), r.chat(t)
 			t.Logf("Detail answer %s %q, thinking %q; chat answer %s %q, thinking %q", detail.Answer.State, textOf(detail.Answer),
 				textOf(detail.Thinking), chat.Answer.State, chat.Answer.text(), chat.Thinking.text())
-			harness.Equal(t, "answer in Detail", textOf(detail.Answer), "")
-			harness.Equal(t, "answer in the chat", chat.Answer.text(), "")
-			harness.Equal(t, "thinking in Detail", textOf(detail.Thinking), thought)
-			harness.Equal(t, "thinking in the chat", chat.Thinking.text(), thought)
+			harness.Equal(t, "answer in Detail", textOf(detail.Answer), tc.answer)
+			harness.Equal(t, "answer in the chat", chat.Answer.text(), tc.answer)
+			harness.Equal(t, "thinking in Detail", textOf(detail.Thinking), tc.thinking)
+			harness.Equal(t, "thinking in the chat", chat.Thinking.text(), tc.thinking)
 			for _, answer := range r.judged(t).answers {
-				harness.Equal(t, "answer of the judge", answer, "")
+				harness.Equal(t, "answer of the judge", answer, tc.answer)
 			}
 		})
 	}
@@ -1478,7 +1484,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("AC-1 a message with no role changes nothing", f.keepsTheQuestion(noRoleForms))
 	t.Run("AC-1b an answered question is not shown", f.answeredQuestionIsNotShown)
 	t.Run("AC-1b a reply that calls a tool does not answer the question", f.keepsTheQuestion(toolCallForms))
-	t.Run("AC-1b a tool result after a text reply keeps the question", f.keepsTheQuestion(textThenToolResultForms))
+	t.Run("AC-1b a tool result after a text reply keeps the question (rule 14: the reply made a call)", f.keepsTheQuestion(textThenToolResultForms))
 	t.Run("AC-1c with no message of the person there is no text", f.noPersonMessageGivesNoText)
 	t.Run("AC-1d a cut message list gives no question", f.cutMessageListGivesNoQuestion)
 	t.Run("AC-1d a long indexed chat keeps the question", f.longIndexedChatKeepsTheQuestion)

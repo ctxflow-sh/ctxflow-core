@@ -74,6 +74,9 @@ func (f *dialectSuite) rootRule(t *testing.T) {
 	}{
 		{"LangGraph-like object root yields to the model call", ioAttrs(`{"args":[{"messages":[]}],"kwargs":{}}`, `{"state":{"done":true}}`), call, personQ, modelA},
 		{"a list root yields to the model call", ioAttrs(`["a","b"]`, `["c"]`), call, personQ, modelA},
+		{"a JSON null root yields to the model call (rule 15)", ioAttrs(`null`, `null`), call, personQ, modelA},
+		{"a number root is plain text and wins (rule 15)", ioAttrs(`42`, `43`), templated, "42", "43"},
+		{"a boolean root is plain text and wins (rule 15)", ioAttrs(`true`, `false`), templated, "true", "false"},
 		{"a plain-text RAG root wins over the template of the model call", ioAttrs(personQ, modelA), templated, personQ, modelA},
 		{"a JSON string literal root wins", ioAttrs(`"`+personQ+`"`, `"`+modelA+`"`), templated, personQ, modelA},
 		{"a documented side of the root comes first", []harness.KeyValue{
@@ -126,11 +129,7 @@ func (f *dialectSuite) sdkDumps(t *testing.T) {
 			} else {
 				answer = tc.stored
 			}
-			r := f.recentTurn(t, ioAttrs(question, answer), nil)
-			harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), question)
-			harness.Equal(t, "question in the chat", r.chat(t).Question.text(), question)
-			harness.Equal(t, "answer in Detail", textOf(r.detail(t, false).Answer), answer)
-			harness.Equal(t, "answer in the chat", r.chat(t).Answer.text(), answer)
+			f.recentTurn(t, ioAttrs(question, answer), nil).assertTurnText(t, question, answer)
 		})
 	}
 }
@@ -200,7 +199,7 @@ func (f *dialectSuite) assistantEventIsHistory(t *testing.T) {
 	})
 }
 
-// choicesAreJoined is AC 6 and decision 6: several choices show joined, in index order.
+// choicesAreJoined is AC 6, decision 6 and rule 17: several choices show joined, in index order whatever the order of arrival.
 func (f *dialectSuite) choicesAreJoined(t *testing.T) {
 	const want = "Choice zero\nChoice one"
 	choice := func(ms, index int, text string) any {
@@ -288,7 +287,8 @@ func (f *dialectSuite) bedrockBlockIsWholeOrNothing(t *testing.T) {
 	})
 }
 
-// sizesComeFromOnePlace is AC 11 (QA-S1, QA-S2): the sizes of the question are the same with and without "Show original".
+// sizesComeFromOnePlace is AC 11 and rule 16 (QA-S1, QA-S2): the received and kept sizes of the question are the same with
+// and without "Show original", and the normal view of a cut value says its kept size.
 func (f *dialectSuite) sizesComeFromOnePlace(t *testing.T) {
 	long := longText("LONG", 70_000)
 	sizes := func(t *testing.T, r ruleTurn, original bool) string {

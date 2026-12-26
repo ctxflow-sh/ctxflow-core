@@ -106,10 +106,9 @@ func fixtureCases() []fixtureCase {
 			llm: 2, cache: new(8), turns: 1, tool: "get_capital", text: true,
 			contentKeys: append([]string{"traceloop.entity.input", "traceloop.entity.output"}, genaiContent...),
 
-			// Decision 1: the root input {"args": [], "kwargs": {}} is a JSON object, so it yields to the documented
-			// messages of the model calls. R3: the root output null still shows as stored.
-			question: question, toolResult: "Paris",
-			answerFrom: attrRef{"23782aef91511dfe", "traceloop.entity.output"},
+			// Decision 1 and rule 15: the root input {"args": [], "kwargs": {}} is a JSON object and its output is null,
+			// so both yield to the documented messages of the model calls.
+			question: question, toolResult: "Paris", answer: answer,
 		},
 		{
 			name: "F5 Vercel AI SDK 6 experimental telemetry", file: "vercel-ai-sdk__ai-6.0.352__generate-text-tool-experimental-telemetry",
