@@ -87,8 +87,6 @@ type found struct {
 	unread bool
 	// incomplete is an assembled text that lacks parts the row caps left out.
 	incomplete bool
-	// copied is indexed messages that name no role (see indexedOf).
-	copied bool
 	// silent is a row that shows there was an output with no text: the text is empty.
 	silent bool
 	rank   sourceRank
@@ -251,7 +249,7 @@ func (sr *spanRows) indexedOf(role semconv.TextRole, family string) (indexedText
 	out := sr.indexedParts(role, family, messages)
 	// Messages with no role at all are a copy of the raw value: they are read only where there is none.
 	if strings.HasPrefix(family, "llm.") && !sr.namesRoles(family, messages) {
-		out.content, out.f.copied = false, true
+		out.content = false
 	}
 	return out, true
 }

@@ -184,16 +184,9 @@ func (f *dialectSuite) notFoundReasons(t *testing.T) {
 	}
 }
 
-// assertLostInCut checks a question that no kept message gives, because part of the input was cut or its role rows
-// were omitted.
-func (r ruleTurn) assertLostInCut(t *testing.T) {
-	t.Helper()
-	r.assertNotFound(t, reasonCutBefore, reasonCutAfter)
-}
-
-// assertCutNoQuestion checks a question that old cut data lost: not_found, and never an earlier question. The kept part
-// of such a value can end inside an earlier answer, so the reason is answered or one of the cut ones.
+// assertCutNoQuestion checks a question that old cut data lost after the last person message kept: not_found with
+// cut_after, so never an earlier question and never a skip as no_question.
 func (r ruleTurn) assertCutNoQuestion(t *testing.T) {
 	t.Helper()
-	r.assertNotFound(t, reasonCutAfter, reasonCutBefore, reasonAnswered)
+	r.assertNotFound(t, reasonCutAfter)
 }

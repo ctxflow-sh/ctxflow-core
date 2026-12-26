@@ -1195,19 +1195,10 @@ func noPersonForms() []inputForm {
 	}
 }
 
-// noPersonMessageGivesNoText is AC-1c: with no message of the person there is no question. Messages with no role give
-// not_found (no_role); indexed OpenInference rows with no role row are not read (decision 7), so that form stays no_text.
-func (f *dialectSuite) noPersonMessageGivesNoText(t *testing.T) {
-	for _, form := range noPersonForms() {
-		t.Run(form.name, func(t *testing.T) {
-			r := f.answeredTurn(t, form)
-			if strings.HasPrefix(form.name, "OpenInference") {
-				r.assertNoText(t)
-				return
-			}
-			r.assertNotFound(t, reasonNoRole)
-		})
-	}
+// noPersonMessageGivesNoRole is AC-1c: with no message of the person there is no question. Every form holds a message
+// with no role, indexed OpenInference rows too, so the reason is no_role.
+func (f *dialectSuite) noPersonMessageGivesNoRole(t *testing.T) {
+	f.eachForm(t, noPersonForms(), func(t *testing.T, r ruleTurn) { r.assertNotFound(t, reasonNoRole) })
 }
 
 // noRoleForms are inputs with a message with no role before or after the question, which no reply answered.
@@ -1493,7 +1484,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("AC-1b an answered question is not shown", f.answeredQuestionIsNotShown)
 	t.Run("AC-1b a reply that calls a tool does not answer the question", f.keepsTheQuestion(toolCallForms))
 	t.Run("AC-1b a tool result after a text reply keeps the question (rule 14: the reply made a call)", f.keepsTheQuestion(textThenToolResultForms))
-	t.Run("AC-1c with no message of the person there is no text", f.noPersonMessageGivesNoText)
+	t.Run("AC-1c with no message of the person there is no question", f.noPersonMessageGivesNoRole)
 	t.Run("AC-1d a cut message list gives no question", f.cutMessageListGivesNoQuestion)
 	t.Run("AC-1d a long indexed chat keeps the question", f.longIndexedChatKeepsTheQuestion)
 	t.Run("AC-1d a person message cut in its tool result gives no question", f.cutToolResultMessageGivesNoQuestion)
