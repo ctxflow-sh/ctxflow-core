@@ -82,12 +82,11 @@ func (f *textSuite) sharedContents(t *testing.T) {
 	c.ingestMessages(t, kept, shared, live)
 	keptBefore := c.original(t, kept)
 
-	// Two turns are 10 days old. Every content looks unused for long, but for `touched`, last used half a day before
-	// the cutoff: within the margin of 1 day. The shared content stays only because a live row references it.
+	// Two turns are 10 days old. The contents of the live turn, the shared one too, keep the last use that its ingest set:
+	// a content is never older than a live row that uses it. Only the contents of expired turns alone are aged: `oldOnly`
+	// for long, `touched` half a day before the cutoff, within the margin of 1 day.
 	ageText(t, expired, margin)
-	for _, value := range []string{shared, oldOnly, live} {
-		ageContent(t, env, value, "10 days")
-	}
+	ageContent(t, env, oldOnly, "10 days")
 	ageContent(t, env, touched, "5 days 12 hours")
 
 	c.sweep(t)
@@ -108,8 +107,11 @@ func (f *textSuite) sharedContents(t *testing.T) {
 	c.sweep(t)
 	harness.Equal(t, "AC 2 contents after the margin", harness.StoredContents(t, env), harness.Sorted(shared, live))
 
-	// The last turn that uses them expires: nothing is left.
+	// The last turn that uses them expires, and with it the last use of its contents: nothing is left.
 	ageText(t, kept)
+	for _, value := range []string{shared, live} {
+		ageContent(t, env, value, "10 days")
+	}
 	c.sweep(t)
 	harness.Equal(t, "AC 2 rows of the last turn", rowsOf(t, kept), rowState{Rows: 1, Expired: 1})
 	harness.Equal(t, "AC 2 contents after the last turn expired", harness.StoredContents(t, env), []string{})
