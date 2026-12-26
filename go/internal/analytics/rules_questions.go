@@ -18,6 +18,11 @@ const (
 	questionTail, questionTailGrowth = 4, 8
 )
 
+// listedText is the question of a turn as a list shows it: its start, or the reason it is not found.
+type listedText struct {
+	text, reason string
+}
+
 // listedQuestion is the question of one turn as far as its input was read.
 type listedQuestion struct {
 	turn      string
@@ -34,23 +39,23 @@ func (q listedQuestion) inputs() found { return chooseSide(q.root, q.own) }
 
 // settled is the question of a turn, or ok false when more of its input has to be read: the message of the person is
 // not among the messages read, or what was left out can change which text is the input.
-func (q listedQuestion) settled(s shownTexts) (question string, found, ok bool) {
+func (q listedQuestion) settled(s shownTexts) (question listedText, found, ok bool) {
 	f := s.asked(q.inputs())
 	fromRoot := !f.ofOwn
 	more := q.rootMore || q.ownMore
 	if f.empty() {
-		return "", false, !more
+		return listedText{}, false, !more
 	}
 	text := s.question(f)
 	decided := f.rank == rankDocumented && !marked(f) && s.hasValue(f) && s.side(f, semconv.TextInput).question().decided
 	if more && (!decided || (!fromRoot && q.rootMore)) {
-		return "", false, false
+		return listedText{}, false, false
 	}
 	switch {
 	case f.row != nil && isMarker(f.row), text.Text == nil:
-		return "", true, true
+		return listedText{reason: text.Reason}, true, true
 	}
-	return *text.Text, true, true
+	return listedText{text: *text.Text, reason: text.Reason}, true, true
 }
 
 // shortQuestion is text on one line, at most maxQuestionRunes long, with an ellipsis when it was cut.

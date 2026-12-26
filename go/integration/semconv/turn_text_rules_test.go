@@ -681,9 +681,7 @@ func (f *dialectSuite) cutHistoryKeepsItsRule(t *testing.T) {
 	for _, tc := range inputForms(history) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := f.oldTurn(t, append([]harness.KeyValue{harness.Attribute("output.value", replied)}, tc.attrs...), tc.events)
-			harness.Equal(t, "state of the question in Detail", r.detail(t, false).Prompt.State, "truncated")
-			harness.Equal(t, "state of the question in the chat", r.chat(t).Question.State, "truncated")
-			r.assertQuestion(t, "", old)
+			r.assertCutNoQuestion(t)
 		})
 	}
 }
@@ -834,7 +832,7 @@ func (f *dialectSuite) answeredHistory(t *testing.T, third ...harness.KeyValue) 
 func (f *dialectSuite) indexedImageMessageLeavesNoQuestion(t *testing.T) {
 	r := f.answeredHistory(t, harness.Attribute("llm.input_messages.3.message.contents.0.message_content.image.image.url",
 		"https://example.com/cat.png"))
-	r.assertNoQuestion(t, "no_text", "no_text")
+	r.assertNoText(t)
 }
 
 // replyBeforeNoRoleMessageAnswersTheQuestion is R9-2 with AC-1 and AC-1b: a last indexed input message with no role value
@@ -859,7 +857,7 @@ func (f *dialectSuite) replyBeforeNoRoleMessageAnswersTheQuestion(t *testing.T) 
 			// SQL on purpose, only to report it: no read of the API says whether the role has a row
 			t.Logf("stored rows of the role: %q", harness.Rows[string](t,
 				`select coalesce(value::text, '<null>') from span_text where environment_id = $1 and key = $2`, r.tenant.EnvironmentID, role))
-			r.assertNoQuestion(t, "truncated", "text_cut")
+			r.assertNotFound(t, reasonAnswered)
 		})
 	}
 }
@@ -930,15 +928,15 @@ func (r ruleTurn) assertQuestionState(t *testing.T, state string) {
 	harness.Equal(t, "state of the question in the chat", r.chat(t).Question.State, state)
 }
 
-// assertNoQuestion checks an empty question with the state on every surface, and that the judge makes no model call and
-// skips the turn with the reason: no earlier question reaches anything.
-func (r ruleTurn) assertNoQuestion(t *testing.T, state, reason string) {
+// assertNoText checks an empty question of the state no_text on every surface, and that the judge makes no model call and
+// skips the turn with the reason no_text: no earlier question reaches anything.
+func (r ruleTurn) assertNoText(t *testing.T) {
 	t.Helper()
-	r.assertQuestionState(t, state)
+	r.assertQuestionState(t, "no_text")
 	harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), "")
 	harness.Equal(t, "question in the chat", r.chat(t).Question.text(), "")
 	harness.Equal(t, "question in the questions list", r.listedQuestion(t), "")
-	r.assertSkipped(t, reason)
+	r.assertSkipped(t, "no_text")
 }
 
 // assertStoredQuestion checks a stored question on every surface, scored by the judge, and never the earlier one. It
@@ -1056,7 +1054,7 @@ func emptyMessageForms() []inputForm {
 
 // emptyMessageLeavesNoQuestion is AC-1: a last message of the person with no text leaves the question empty (no_text).
 func (f *dialectSuite) emptyMessageLeavesNoQuestion(t *testing.T) {
-	f.eachForm(t, emptyMessageForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "no_text", "no_text") })
+	f.eachForm(t, emptyMessageForms(), func(t *testing.T, r ruleTurn) { r.assertNoText(t) })
 }
 
 // toolResultMessageIsSkipped is AC-1: a message of the person that only carries tool results is not the question.
@@ -1130,7 +1128,7 @@ func (r ruleTurn) assertPromptSize(t *testing.T, cut bool) {
 // answeredQuestionIsNotShown is AC-1b: an earlier question the model already answered is never the question.
 func (f *dialectSuite) answeredQuestionIsNotShown(t *testing.T) {
 	f.eachForm(t, answeredForms(), func(t *testing.T, r ruleTurn) {
-		r.assertNoQuestion(t, "truncated", "text_cut")
+		r.assertNotFound(t, reasonAnswered)
 		r.assertPromptSize(t, false)
 	})
 }
@@ -1197,9 +1195,19 @@ func noPersonForms() []inputForm {
 	}
 }
 
-// noPersonMessageGivesNoText is AC-1c: with no message of the person the question is empty (no_text).
+// noPersonMessageGivesNoText is AC-1c: with no message of the person there is no question. Messages with no role give
+// not_found (no_role); indexed OpenInference rows with no role row are not read (decision 7), so that form stays no_text.
 func (f *dialectSuite) noPersonMessageGivesNoText(t *testing.T) {
-	f.eachForm(t, noPersonForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "no_text", "no_text") })
+	for _, form := range noPersonForms() {
+		t.Run(form.name, func(t *testing.T) {
+			r := f.answeredTurn(t, form)
+			if strings.HasPrefix(form.name, "OpenInference") {
+				r.assertNoText(t)
+				return
+			}
+			r.assertNotFound(t, reasonNoRole)
+		})
+	}
 }
 
 // noRoleForms are inputs with a message with no role before or after the question, which no reply answered.
@@ -1256,7 +1264,7 @@ func (f *dialectSuite) cutMessageListGivesNoQuestion(t *testing.T) {
 			}
 			forms = append(forms, vercelForms("Vercel", messageList(chat, tc.last))...)
 			f.eachOldForm(t, forms, func(t *testing.T, r ruleTurn) {
-				r.assertNoQuestion(t, "truncated", "text_cut")
+				r.assertCutNoQuestion(t)
 				r.assertPromptSize(t, true)
 			})
 		})
@@ -1291,7 +1299,7 @@ func cutToolResultForms() []inputForm {
 // cutToolResultMessageGivesNoQuestion is AC-1d: an old person message cut inside its tool result may hold a later question, so
 // no question shows, never the earlier one.
 func (f *dialectSuite) cutToolResultMessageGivesNoQuestion(t *testing.T) {
-	f.eachOldForm(t, cutToolResultForms(), func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
+	f.eachOldForm(t, cutToolResultForms(), func(t *testing.T, r ruleTurn) { r.assertNotFound(t, reasonCutAfter) })
 }
 
 // mediaFormat is one format of a user message: form sends its content (a list of parts), text is its text part with the
@@ -1350,7 +1358,7 @@ func (f *dialectSuite) mediaIsNeverTheQuestion(t *testing.T) {
 		for kind, part := range format.media {
 			name := format.name + " " + kind
 			f.eachForm(t, format.form(name+" only", "["+part+"]"), func(t *testing.T, r ruleTurn) {
-				r.assertNoQuestion(t, "no_text", "no_text")
+				r.assertNoText(t)
 			})
 			f.eachForm(t, format.form(name+" with text", "["+format.text+","+part+"]"), func(t *testing.T, r ruleTurn) {
 				r.assertStoredQuestion(t, mediaQuestion)
@@ -1493,5 +1501,6 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("AC-3 a Vercel answer of reasoning only has no text", f.vercelReasoningOnlyIsNoText)
 	t.Run("AC-4 many tool messages keep the question", f.manyToolMessagesKeepTheQuestion)
 	t.Run("an OpenInference output reasoning part is Thinking", f.outputReasoningPartIsThinking)
+	t.Run("not_found and its reason on every surface", f.notFoundReasons)
 	f.canonicalRules(t)
 }

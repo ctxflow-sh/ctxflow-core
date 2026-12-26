@@ -174,7 +174,7 @@ func (f *dialectSuite) answeredAndPrefill(t *testing.T) {
 			`{"model":"claude","max_tokens":64,"messages":[`+asks+`,{"role":"assistant","content":"{"}]}`),
 		indexedForm("decision 9 prefill in indexed messages", openInferenceKeys, [2]string{"user", earlierQuestion}, [2]string{"assistant", "{"}),
 	}
-	f.eachForm(t, forms, func(t *testing.T, r ruleTurn) { r.assertNoQuestion(t, "truncated", "text_cut") })
+	f.eachForm(t, forms, func(t *testing.T, r ruleTurn) { r.assertNotFound(t, reasonAnswered) })
 }
 
 // assistantEventIsHistory is AC 5 and decisions 5 and 10.
@@ -184,7 +184,7 @@ func (f *dialectSuite) assistantEventIsHistory(t *testing.T) {
 			eventAt("gen_ai.user.message", 1, harness.Attribute("content", earlierQuestion)),
 			eventAt("gen_ai.assistant.message", 2, harness.Attribute("content", "OLDA")),
 			eventAt("gen_ai.choice", 3, harness.Attribute("message", modelA)),
-		}).assertNoQuestion(t, "truncated", "text_cut")
+		}).assertNotFound(t, reasonAnswered)
 	})
 	t.Run("decision 10 assistant events only: the raw input has the question", func(t *testing.T) {
 		f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", personQ)}, []any{
@@ -323,11 +323,8 @@ func (f *dialectSuite) omittedRolesAreNotOldData(t *testing.T) {
 		count(*) filter (where key like 'llm.input_messages.%.message.role'),
 		count(*) filter (where array_to_string(omitted_keys, ',') like '%.message.role%')]::int[]
 		from span_text where environment_id = $1`, r.tenant.EnvironmentID), []int{0, 1})
-	harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), "")
-	harness.Equal(t, "question in the chat", r.chat(t).Question.text(), "")
-	harness.Equal(t, "question in the questions list", r.listedQuestion(t), "")
-	sent := r.judged(t)
-	harness.AssertNoSubstring(t, "request to the judge", &sent.raw, "RAWQUESTION")
+	// rule 18: the side is cut, so it decides and the raw value is not the question; the judge calls no model
+	r.assertLostInCut(t)
 }
 
 // choiceOrderMovesNoOtherEvent is rule 17 with decision 5: ordering the choices leaves an assistant event between them as
@@ -346,7 +343,7 @@ func (f *dialectSuite) choiceOrderMovesNoOtherEvent(t *testing.T) {
 		r := f.recentTurn(t, nil, append([]any{eventAt("gen_ai.user.message", 1, harness.Attribute("content", earlierQuestion))}, events...))
 		harness.Equal(t, "answer in Detail", textOf(r.detail(t, false).Answer), want)
 		harness.Equal(t, "answer in the chat", r.chat(t).Answer.text(), want)
-		r.assertNoQuestion(t, "truncated", "text_cut")
+		r.assertNotFound(t, reasonAnswered)
 	})
 }
 
@@ -425,7 +422,7 @@ func (f *dialectSuite) sizesComeFromOnePlace(t *testing.T) {
 	t.Run("a cut value with no person message", func(t *testing.T) {
 		list := `[{"role":"system","parts":[{"type":"text","content":"Be brief."}]},{"role":"assistant","parts":[{"type":"text","content":"` + long + `"}]}]`
 		r := f.oldTurn(t, []harness.KeyValue{harness.Attribute("gen_ai.input.messages", list), harness.Attribute("output.value", replied)}, nil)
-		harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), "")
+		r.assertLostInCut(t)
 		assertCutSizes(t, r, "prompt")
 	})
 	t.Run("cut thinking", func(t *testing.T) {

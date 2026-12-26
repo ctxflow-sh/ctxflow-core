@@ -101,10 +101,13 @@ func (s *Service) answersAt(ctx context.Context, tx db.TenantTx, env db.Environm
 		return nil, err
 	}
 	for i, v := range views {
-		list := scores[v.TraceID]
+		list, question := scores[v.TraceID], questions[v.Ref]
 		out[i] = ConversationAnswer{
-			TurnRef: v.Ref, TraceID: v.TraceID, Seq: places[i] + 1, Question: questions[v.Ref],
+			TurnRef: v.Ref, TraceID: v.TraceID, Seq: places[i] + 1, Question: question.text, Reason: question.reason,
 			Scores: list.Items, ScoresTruncated: list.Truncated,
+		}
+		if question.reason != "" {
+			out[i].QuestionState = stateNotFound
 		}
 	}
 	return out, nil
