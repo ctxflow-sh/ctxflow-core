@@ -79,10 +79,10 @@ func (f *dialectSuite) rootRule(t *testing.T) {
 		{"a boolean root is plain text and wins (rule 15)", ioAttrs(`true`, `false`), templated, "true", "false"},
 		{"a plain-text RAG root wins over the template of the model call", ioAttrs(personQ, modelA), templated, personQ, modelA},
 		{"a JSON string literal root wins", ioAttrs(`"`+personQ+`"`, `"`+modelA+`"`), templated, personQ, modelA},
-		{"a documented side of the root comes first", []harness.KeyValue{
-			harness.Attribute("gen_ai.input.messages", `[{"role":"user","parts":[{"type":"text","content":"`+personQ+`"}]}]`),
-			harness.Attribute("gen_ai.output.messages", `[{"role":"assistant","parts":[{"type":"text","content":"`+modelA+`"}]}]`),
-		}, templated, personQ, modelA},
+		{"a documented side of a root that is no model call yields to the model call (QA-01)", []harness.KeyValue{
+			harness.Attribute("gen_ai.input.messages", `[{"role":"user","parts":[{"type":"text","content":"ROOTQUESTION"}]}]`),
+			harness.Attribute("gen_ai.output.messages", `[{"role":"assistant","parts":[{"type":"text","content":"ROOTANSWER"}]}]`),
+		}, call, personQ, modelA},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f.llmTurn(t, "CHAIN", tc.root, tc.calls).assertTurnText(t, tc.question, tc.answer)
@@ -304,12 +304,13 @@ func (f *dialectSuite) undocumentedReasoningIsNotRead(t *testing.T) {
 	}
 }
 
-// omittedRolesAreNotOldData is AC 7 and decision 7: indexed rows with no role row, but with an omitted marker that names a
-// role, are not OpenInference 0.7 data, so the raw input.value is not the question. No role is known, so nobody is the
-// person (decision 3).
-func (f *dialectSuite) omittedRolesAreNotOldData(t *testing.T) {
-	// with input.value and output.value these fill the rows of a span, so every role sent after them is left out
+// spanOverTheRowCapKeepsTheNewest is AC 7, decision 7 and QA-03: a span with more texts than the row cap keeps its output
+// and its newest input messages with their roles, and the oldest go. The question is the newest person message kept,
+// never the raw input.value.
+func (f *dialectSuite) spanOverTheRowCapKeepsTheNewest(t *testing.T) {
+	// one content and one role row each, plus input.value and output.value, are about twice the rows of a span
 	const count = 253
+	const newest = "Indexed 252"
 	var attrs []harness.KeyValue
 	for i := range count {
 		attrs = append(attrs, harness.Attribute(fmt.Sprintf(openInferenceKeys, i, "content"), fmt.Sprintf("Indexed %d", i)))
@@ -319,12 +320,37 @@ func (f *dialectSuite) omittedRolesAreNotOldData(t *testing.T) {
 	}
 	r := f.recentTurn(t, append(attrs, ioAttrs("RAWQUESTION", modelA)...), nil)
 	// SQL on purpose, to prove the premise: no read of the API says which rows a span has
-	harness.Equal(t, "role rows, and role keys named by the marker", harness.One[[]int](t, `select array[
-		count(*) filter (where key like 'llm.input_messages.%.message.role'),
-		count(*) filter (where array_to_string(omitted_keys, ',') like '%.message.role%')]::int[]
-		from span_text where environment_id = $1`, r.tenant.EnvironmentID), []int{0, 1})
-	// rule 18: the side is cut, so it decides and the raw value is not the question; the judge calls no model
-	r.assertNotFound(t, reasonCutBefore)
+	harness.Equal(t, "role rows of the newest and of the oldest message", harness.One[[]int](t, `select array[
+		count(*) filter (where key = 'llm.input_messages.252.message.role'),
+		count(*) filter (where key = 'llm.input_messages.0.message.role')]::int[]
+		from span_text where environment_id = $1`, r.tenant.EnvironmentID), []int{1, 0})
+	r.assertQuestionState(t, "stored")
+	r.assertTurnText(t, newest, modelA, "RAWQUESTION")
+}
+
+// answerWithOnlyToolCalls is QA-01: a step whose own model call only called tools has no answer, and every surface says
+// why with the reason tool_calls_only; the judge skips it with no_question.
+func (f *dialectSuite) answerWithOnlyToolCalls(t *testing.T) {
+	r := f.llmTurn(t, "CHAIN", nil, []harness.KeyValue{
+		harness.Attribute("gen_ai.input.messages", `[{"role":"user","parts":[{"type":"text","content":"`+personQ+`"}]}]`),
+		harness.Attribute("gen_ai.output.messages",
+			`[{"role":"assistant","parts":[{"type":"tool_call","id":"t1","name":"get_weather","arguments":{}}],"finish_reason":"tool_call"}]`),
+	})
+	chat := read[struct {
+		Turns []struct{ Question, Answer foundValue }
+	}](t, r, "/chat?traceId="+r.traceID).Turns
+	turn := harness.Only(t, chat, "chat turn")
+	harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), personQ)
+	harness.Equal(t, "question in the chat", deref(turn.Question.Text), personQ)
+	for where, got := range map[string]foundValue{
+		"Detail":          read[struct{ Answer foundValue }](t, r, "/turns/"+r.ref+"/text").Answer,
+		"the chat":        turn.Answer,
+		"MCP getTurnText": r.mcpText(t).Answer,
+	} {
+		harness.Equal(t, "QA-01 state, reason and text of the answer in "+where,
+			[3]string{got.State, deref(got.Reason), deref(got.Text)}, [3]string{stateNotFound, reasonToolCallsOnly, ""})
+	}
+	r.assertJudgeSkips(t, "no_question")
 }
 
 // choiceOrderMovesNoOtherEvent is rule 17 with decision 5: ordering the choices leaves an assistant event between them as
@@ -470,12 +496,13 @@ func (f *dialectSuite) canonicalRules(t *testing.T) {
 	t.Run("canonical bare message lists (decisions 11, 12)", f.bareLists)
 	t.Run("canonical AC-4 answered and prefill (decisions 4, 9)", f.answeredAndPrefill)
 	t.Run("canonical AC-5 assistant events are history (decisions 5, 10)", f.assistantEventIsHistory)
+	t.Run("canonical QA-01 a model call that only called tools", f.answerWithOnlyToolCalls)
 	t.Run("canonical AC-6 choices are joined (decision 6)", f.choicesAreJoined)
 	t.Run("canonical AC-7 OpenInference 0.7 shows raw (decision 7)", f.openInference07)
 	t.Run("canonical AC-8 thinking of every model call (decision 8)", f.thinkingOfEveryCall)
 	t.Run("canonical AC-8 thinking of the root too (decision 8)", f.thinkingOfTheRootToo)
 	t.Run("canonical rule 13 undocumented reasoning fields are not read", f.undocumentedReasoningIsNotRead)
-	t.Run("canonical AC-7 omitted roles are not 0.7 data (decision 7)", f.omittedRolesAreNotOldData)
+	t.Run("canonical AC-7 omitted roles are not 0.7 data (decision 7)", f.spanOverTheRowCapKeepsTheNewest)
 	t.Run("canonical rule 17 the choice order moves no other event", f.choiceOrderMovesNoOtherEvent)
 	t.Run("canonical AC-9 QA-R3 a pending tool call keeps the question", f.pendingToolCall)
 	t.Run("canonical AC-9 Bedrock ContentBlock read whole", f.bedrockBlockIsReadWhole)

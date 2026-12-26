@@ -123,22 +123,27 @@ func (f *dialectSuite) sameQuestionInDetailChatAndQuestionsList(t *testing.T) {
 var longQuestion = strings.TrimSpace(strings.Repeat("Please answer carefully. ", 20))
 
 // longQuestionsShowTheSameText is AC-2 for long questions, in the questions list as in Detail (and the chat): a normal
-// question that starts with a quote and is not a JSON string shows in full, and a long Pydantic AI message list that also
-// holds the final answer gives the question of the user.
+// question that starts with a quote and is not a JSON string shows in full, and in a Pydantic AI run the question comes
+// from the model calls, not from the message list of the agent span (QA-01).
 func (f *dialectSuite) longQuestionsShowTheSameText(t *testing.T) {
 	t.Run("a question that starts with a quote and is no JSON string", func(t *testing.T) {
 		question := `"Why" is my bill so high? ` + longQuestion
 		tenant, cred, session := f.textTurn(t, []harness.KeyValue{harness.Attribute("input.value", question), harness.Attribute("output.value", replied)}, nil)
 		f.assertSameQuestion(t, tenant, cred, harness.TraceOf(1), session, question)
 	})
-	t.Run("Pydantic AI all_messages of 400 runes or more with the final answer", func(t *testing.T) {
+	t.Run("Pydantic AI all_messages: a question of 400 runes or more of the model calls", func(t *testing.T) {
 		question := asked + " " + longQuestion
-		const messages = `[{"role":"system","parts":[{"type":"text","content":"Be brief."}]},{"role":"user","parts":[{"type":"text","content":"` + asked + `"}]},` +
+		const system = `{"role":"system","parts":[{"type":"text","content":"Be brief."}]},`
+		const user = `{"role":"user","parts":[{"type":"text","content":"` + asked + `"}]}`
+		const first = "[" + system + user + "]"
+		const second = "[" + system + user + "," +
 			`{"role":"assistant","parts":[{"type":"tool_call","id":"call_fake_1","name":"get_capital","arguments":"{\"country\": \"Paris\"}"}],"finish_reason":"tool_call"},` +
-			`{"role":"user","parts":[{"type":"tool_call_response","id":"call_fake_1","name":"get_capital","result":"Paris"}]},` +
-			`{"role":"assistant","parts":[{"type":"text","content":"` + replied + `"}],"finish_reason":"stop"}]`
-		run, _ := f.editedRun(t, "pydantic-ai__pydantic-ai-default__agent-tool",
-			attrEdit{"pydantic_ai.all_messages", messages, strings.Replace(messages, `"content":"`+asked+`"`, `"content":"`+question+`"`, 1)})
+			`{"role":"user","parts":[{"type":"tool_call_response","id":"call_fake_1","name":"get_capital","result":"Paris"}]}]`
+		long := func(messages string) attrEdit {
+			return attrEdit{"gen_ai.input.messages", messages, strings.Replace(messages, `"content":"`+asked+`"`, `"content":"`+question+`"`, 1)}
+		}
+		// pydantic_ai.all_messages of the agent span keeps the short question, so it cannot be where the long one comes from
+		run, _ := f.editedRun(t, "pydantic-ai__pydantic-ai-default__agent-tool", long(first), long(second))
 		f.assertSameQuestion(t, run.tenant, run.cred(), run.traceID, "01a2a2ca-3bcd-75e2-bf86-fb51717cc795", question)
 	})
 }

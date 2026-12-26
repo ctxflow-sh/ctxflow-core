@@ -24,6 +24,8 @@ const (
 	reasonNoRole    = "no_role"
 	reasonCutAfter  = "cut_after"
 	reasonCutBefore = "cut_before"
+	// reasonToolCallsOnly is the reason of an answer, not of a question: the model only called tools.
+	reasonToolCallsOnly = "tool_calls_only"
 )
 
 // cutSkip is the skip reason of the judge for a question not found because old data was cut (cut_after, cut_before);
@@ -74,14 +76,14 @@ func (r ruleTurn) listed(t *testing.T) listedState {
 	return harness.Only(t, items, "question of the questions list")
 }
 
-// mcpPrompt is the question of the turn as the MCP tool getTurnText gives it to a viewer service key of the organization.
-func (r ruleTurn) mcpPrompt(t *testing.T) foundValue {
+// mcpText is the turn text as the MCP tool getTurnText gives it to a viewer service key of the organization.
+func (r ruleTurn) mcpText(t *testing.T) (text struct{ Prompt, Answer foundValue }) {
 	t.Helper()
 	key := harness.OK[harness.MintedSecret](t, harness.API(t, r.f.s, r.cred, http.MethodPost, "/api/v1/organization/service-keys",
 		map[string]any{"name": "mcp-" + harness.RandomToken(8), "role": harness.RoleViewer}))
 	result := harness.CallTool(t, r.f.s, key.Secret, "getTurnText",
 		map[string]string{"environmentId": r.tenant.EnvironmentID, "turnRef": r.ref})
-	return harness.ToolJSON[struct{ Prompt foundValue }](t, result).Prompt
+	return harness.ToolJSON[struct{ Prompt, Answer foundValue }](t, result)
 }
 
 // deref is the string of p, "<absent>" when there is none.
@@ -103,7 +105,7 @@ func (r ruleTurn) assertNotFound(t *testing.T, reasons ...string) {
 		t.Errorf("AC 1 reason of the question in Detail: %q (state %q, %.80q), want one of %q", reason, detail.State, deref(detail.Text), reasons)
 		reason = reasons[0]
 	}
-	for where, got := range map[string]foundValue{"Detail": detail, "the chat": r.chatPrompt(t), "MCP getTurnText": r.mcpPrompt(t)} {
+	for where, got := range map[string]foundValue{"Detail": detail, "the chat": r.chatPrompt(t), "MCP getTurnText": r.mcpText(t).Prompt} {
 		harness.Equal(t, "AC 1 state, reason and text of the question in "+where,
 			[3]string{got.State, deref(got.Reason), deref(got.Text)}, [3]string{stateNotFound, reason, ""})
 	}
