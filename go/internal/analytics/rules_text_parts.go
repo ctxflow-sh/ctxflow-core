@@ -7,7 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 )
 
-// The text rows of a read as values: spantext.ValueRows says which rows are of each value, and the queries give each
+// The text rows of a read as values: spantext.Values says which rows are of each value and whether they are whole, and the queries give each
 // part's piece (the bytes before it, its content and the bytes after it). Pure.
 
 // storedRow is a text row: the columns every read returns, and what only some reads say of it.
@@ -20,6 +20,12 @@ type storedRow struct {
 func (r storedRow) ValueKey() (spantext.ValueKey, *int32) {
 	return spantext.ValueKey{Seq: r.Seq, Location: r.Location, Key: r.Key, Position: r.Position}, r.Part
 }
+
+// ClosesValue is whether the row is the last part of its value.
+func (r storedRow) ClosesValue() bool { return r.Closes }
+
+// EarlierLeftOut is whether the read of the row left earlier messages out.
+func (r storedRow) EarlierLeftOut() bool { return r.More }
 
 // storedOf is the rows of a text read, as stored rows.
 func storedOf[R TextRowsByPairRow | TextOmittedMarkersRow | ThinkingRowsRow](rows []R) []storedRow {
@@ -39,22 +45,24 @@ func shapedOf[R TextRowsBySpanRow | TextSideRowsRow](rows []R) []storedRow {
 			Structured: s.Structured, More: s.More,
 			Turn: s.Turn, ID: s.ID, Seq: s.Seq, TraceID: s.TraceID, SpanID: s.SpanID, Location: s.Location,
 			Position: s.Position, Key: s.Key, Bytes: s.Bytes, Truncated: s.Truncated, ReceivedAt: s.ReceivedAt,
-			OmittedKeys: s.OmittedKeys, Live: s.Live, Expired: s.Expired, Part: s.Part, Stored: s.Stored, Value: s.Value,
+			OmittedKeys: s.OmittedKeys, Live: s.Live, Expired: s.Expired, Part: s.Part, Closes: s.Closes, Stored: s.Stored, Value: s.Value,
 		}
 	}
 	return out
 }
 
 // joinValue is the text row of a value from its rows in part order: the id of the first, the size of all of them, live
-// when all of them are, and expired when one of them is.
-func joinValue(rows []storedRow) textRow {
+// when all of them are, and expired when one of them is. A value that is not whole is expired: its size is that of the
+// parts left.
+func joinValue(rows []storedRow, whole bool) textRow {
 	r := rows[0]
 	value := textRow{
 		ID: r.ID, Seq: r.Seq, TraceID: r.TraceID, SpanID: r.SpanID, Location: r.Location, Position: r.Position, Key: r.Key,
 	}
 	// What the first part says of the whole value; it is live until a part is not.
-	value.Truncated, value.ReceivedAt, value.OmittedKeys, value.Live = r.Truncated, r.ReceivedAt, r.OmittedKeys, true
+	value.Truncated, value.ReceivedAt, value.OmittedKeys, value.Live = r.Truncated, r.ReceivedAt, r.OmittedKeys, whole
 	value.Structured, value.More, value.Partial = r.Structured, r.More, r.Part != nil && *r.Part > 0
+	value.Expired = !whole
 	for _, part := range rows {
 		value.PartIDs = append(value.PartIDs, part.ID)
 		value.Bytes += part.Bytes
@@ -66,14 +74,14 @@ func joinValue(rows []storedRow) textRow {
 
 // joinParts is one text row per value, and the places of its rows among rows.
 func joinParts(rows []storedRow) (values []textRow, places [][]int) {
-	places = spantext.ValueRows(rows)
-	values = make([]textRow, len(places))
-	for i, mine := range places {
-		parts := make([]storedRow, len(mine))
-		for n, at := range mine {
+	stored := spantext.Values(rows)
+	values, places = make([]textRow, len(stored)), make([][]int, len(stored))
+	for i, value := range stored {
+		parts := make([]storedRow, len(value.Rows))
+		for n, at := range value.Rows {
 			parts[n] = rows[at]
 		}
-		values[i] = joinValue(parts)
+		values[i], places[i] = joinValue(parts, value.Whole), value.Rows
 	}
 	return values, places
 }

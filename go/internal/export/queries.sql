@@ -52,9 +52,12 @@ LIMIT @row_limit;
 
 -- name: TextParts :many
 -- The parts of the split values of some spans, without their content: what tells which rows each value is made of and
--- its size. last marks the part that closes its value.
-SELECT p.id, p.seq, p.location, p."position", p.key, p.part, p.bytes, p.expired_at, (p.part_tail IS NOT NULL)::bool AS last
+-- its size. closes marks the part that closes its value, and gone one whose content is not there.
+SELECT p.id, p.seq, p.location, p."position", p.key, p.part, p.bytes, p.expired_at, (p.part_tail IS NOT NULL)::bool AS closes,
+       (c.hash IS NULL)::bool AS gone
 FROM span_text p
+LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+  AND c.hash = p.content_hash
 WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_id = @environment_id
   AND p.trace_id = ANY (@trace_ids::text[]) AND p.span_id = ANY (@span_ids::text[]) AND p.seq = ANY (@seqs::bigint[])
   AND p.part IS NOT NULL AND p.received_at >= @received_from
@@ -62,9 +65,8 @@ ORDER BY p.id;
 
 -- name: TextPieces :many
 -- The bytes of the value each of these parts covers: those before its content, the content and, on the last one, those
--- after it. found is false when the content is gone.
-SELECT p.id, (c.hash IS NOT NULL)::bool AS found,
-       (coalesce(p.part_lead, '') || coalesce(c.value, '') || coalesce(p.part_tail, ''))::text AS piece
+-- after it.
+SELECT p.id, (coalesce(p.part_lead, '') || coalesce(c.value, '') || coalesce(p.part_tail, ''))::text AS piece
 FROM span_text p
 LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
   AND c.hash = p.content_hash

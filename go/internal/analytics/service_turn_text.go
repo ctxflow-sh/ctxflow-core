@@ -457,7 +457,7 @@ func (s textScope) readItemRows(ctx context.Context, tx db.TenantTx, traceIDs []
 		return out, nil
 	}
 	seqs, pairs := itemKeyPairs(shown)
-	rows, err := s.rowsByPair(ctx, tx, traceIDs, seqs, pairs, limit+1)
+	rows, cut, err := s.rowsByPair(ctx, tx, traceIDs, seqs, pairs, limit)
 	if err != nil {
 		return out, err
 	}
@@ -465,7 +465,7 @@ func (s textScope) readItemRows(ctx context.Context, tx db.TenantTx, traceIDs []
 	if err != nil {
 		return out, err
 	}
-	out.cut = len(rows) > limit
-	out.bySeq = bySeqKey(slices.Concat(rows[:min(len(rows), limit)], markers))
+	out.cut = cut
+	out.bySeq = bySeqKey(slices.Concat(rows, markers))
 	return out, nil
 }

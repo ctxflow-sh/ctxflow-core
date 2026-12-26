@@ -235,7 +235,7 @@ SELECT ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND (coalesce(c.value, 
        (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
         OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
-       t.part,
+       t.part, (t.part_tail IS NOT NULL)::bool AS closes,
        coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored, ''::text AS value
 FROM span_text t
 LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
@@ -252,7 +252,7 @@ SELECT ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.posit
        (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
         OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
-       t.part,
+       t.part, (t.part_tail IS NOT NULL)::bool AS closes,
        coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored, ''::text AS value
 FROM span_text t
 LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
@@ -269,7 +269,7 @@ SELECT ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.posit
        (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
         OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
-       t.part,
+       t.part, (t.part_tail IS NOT NULL)::bool AS closes,
        coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored, ''::text AS value
 FROM span_text t
 LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
@@ -286,10 +286,10 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
 -- messages by their index and the events by their position: only the last `tail` of each are read, and more is true when
 -- some were left out. At most row_limit values. wanted is [{"turn", "trace_id", "span_ids"}].
 SELECT r.structured, r.more, w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated,
-       r.received_at, r.omitted_keys, r.live, r.expired, r.part, r.stored, ''::text AS value
+       r.received_at, r.omitted_keys, r.live, r.expired, r.part, r.closes, r.stored, ''::text AS value
 FROM jsonb_to_recordset(@wanted::jsonb) AS w(turn text, trace_id text, span_ids text[])
 JOIN LATERAL (
-  SELECT t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.part, t.bytes, t.truncated, t.received_at, t.omitted_keys, k.more,
+  SELECT t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.part, (t.part_tail IS NOT NULL)::bool AS closes, t.bytes, t.truncated, t.received_at, t.omitted_keys, k.more,
          (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
          (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
           OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < @live_from))::bool AS expired,
@@ -359,7 +359,7 @@ WITH found AS (
            (coalesce(x.value, c.value) IS NOT NULL AND x.received_at >= @live_from)::bool AS live,
            (x.expired_at IS NOT NULL OR (x.content_hash IS NOT NULL AND c.hash IS NULL)
             OR ((x.value IS NOT NULL OR x.content_hash IS NOT NULL) AND x.received_at < @live_from))::bool AS expired,
-           x.part,
+           x.part, (x.part_tail IS NOT NULL)::bool AS closes,
            coalesce(octet_length(coalesce(x.part_lead, '')) + octet_length(coalesce(c.value, x.value)) + octet_length(coalesce(x.part_tail, '')), 0)::int AS stored,
            bool_or(lower(x.key) = 'ai.response.reasoning'
              OR (coalesce(x.part_lead, '') || coalesce(c.value, x.value) || coalesce(x.part_tail, ''))
@@ -379,7 +379,7 @@ WITH found AS (
   FROM found f
 )
 SELECT n.turn, n.id, n.seq, n.trace_id, n.span_id, n.location, n.position, n.key, n.bytes, n.truncated,
-       n.received_at, n.omitted_keys, n.live, n.expired, n.part, n.stored, ''::text AS value
+       n.received_at, n.omitted_keys, n.live, n.expired, n.part, n.closes, n.stored, ''::text AS value
 FROM numbered n
 WHERE n.value_no <= @row_limit::bigint
 ORDER BY n.turn, n.started_at ASC NULLS LAST, n.seq ASC, n.id;

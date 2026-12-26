@@ -44,15 +44,21 @@ func (s textScope) rowsBySpan(ctx context.Context, tx db.TenantTx, traceIDs, spa
 	return joinRows(shapedOf(rows)), nil
 }
 
-func (s textScope) rowsByPair(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, pairs []string, limit int) ([]textRow, error) {
+// rowsByPair reads at most limit rows of the items; cut is true when there were more, and then the last value, which the
+// cap may have cut in two, is left out.
+func (s textScope) rowsByPair(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, pairs []string, limit int) (values []textRow, cut bool, err error) {
 	rows, err := New(db.Q(tx)).TextRowsByPair(ctx, TextRowsByPairParams{
 		LiveFrom: s.liveFrom, TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, TraceIds: traceIDs,
-		Floor: s.env.ReceivedFrom(), Seqs: seqs, Pairs: pairs, RowLimit: wire.Int32(limit),
+		Floor: s.env.ReceivedFrom(), Seqs: seqs, Pairs: pairs, RowLimit: wire.Int32(limit + 1),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("item text rows: %w", err)
+		return nil, false, fmt.Errorf("item text rows: %w", err)
 	}
-	return joinRows(storedOf(rows)), nil
+	values = joinRows(storedOf(rows))
+	if len(rows) > limit {
+		return values[:len(values)-1], true, nil
+	}
+	return values, false, nil
 }
 
 func (s textScope) markers(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, key string) ([]textRow, error) {

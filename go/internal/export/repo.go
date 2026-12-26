@@ -116,7 +116,7 @@ func readValues(ctx context.Context, tx db.TenantTx, sc scope, environmentID str
 	return out, nil
 }
 
-// readPieces is the bytes of each of these parts by row id; a part whose content is gone is not in it.
+// readPieces is the bytes of each of these parts by row id.
 func readPieces(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, ids []int64) (map[int64]string, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -129,9 +129,7 @@ func readPieces(ctx context.Context, tx db.TenantTx, sc scope, environmentID str
 	}
 	out := make(map[int64]string, len(rows))
 	for _, r := range rows {
-		if r.Found {
-			out[r.ID] = r.Piece
-		}
+		out[r.ID] = r.Piece
 	}
 	return out, nil
 }

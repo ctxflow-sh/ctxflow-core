@@ -501,8 +501,11 @@ func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAft
 }
 
 const textParts = `-- name: TextParts :many
-SELECT p.id, p.seq, p.location, p."position", p.key, p.part, p.bytes, p.expired_at, (p.part_tail IS NOT NULL)::bool AS last
+SELECT p.id, p.seq, p.location, p."position", p.key, p.part, p.bytes, p.expired_at, (p.part_tail IS NOT NULL)::bool AS closes,
+       (c.hash IS NULL)::bool AS gone
 FROM span_text p
+LEFT JOIN span_text_content c ON c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
+  AND c.hash = p.content_hash
 WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
   AND p.trace_id = ANY ($4::text[]) AND p.span_id = ANY ($5::text[]) AND p.seq = ANY ($6::bigint[])
   AND p.part IS NOT NULL AND p.received_at >= $7
@@ -528,11 +531,12 @@ type TextPartsRow struct {
 	Part      *int32
 	Bytes     int32
 	ExpiredAt *time.Time
-	Last      bool
+	Closes    bool
+	Gone      bool
 }
 
 // The parts of the split values of some spans, without their content: what tells which rows each value is made of and
-// its size. last marks the part that closes its value.
+// its size. closes marks the part that closes its value, and gone one whose content is not there.
 func (q *Queries) TextParts(ctx context.Context, arg TextPartsParams) ([]TextPartsRow, error) {
 	rows, err := q.db.Query(ctx, textParts,
 		arg.TenantID,
@@ -559,7 +563,8 @@ func (q *Queries) TextParts(ctx context.Context, arg TextPartsParams) ([]TextPar
 			&i.Part,
 			&i.Bytes,
 			&i.ExpiredAt,
-			&i.Last,
+			&i.Closes,
+			&i.Gone,
 		); err != nil {
 			return nil, err
 		}
@@ -572,8 +577,7 @@ func (q *Queries) TextParts(ctx context.Context, arg TextPartsParams) ([]TextPar
 }
 
 const textPieces = `-- name: TextPieces :many
-SELECT p.id, (c.hash IS NOT NULL)::bool AS found,
-       (coalesce(p.part_lead, '') || coalesce(c.value, '') || coalesce(p.part_tail, ''))::text AS piece
+SELECT p.id, (coalesce(p.part_lead, '') || coalesce(c.value, '') || coalesce(p.part_tail, ''))::text AS piece
 FROM span_text p
 LEFT JOIN span_text_content c ON c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
   AND c.hash = p.content_hash
@@ -590,12 +594,11 @@ type TextPiecesParams struct {
 
 type TextPiecesRow struct {
 	ID    int64
-	Found bool
 	Piece string
 }
 
 // The bytes of the value each of these parts covers: those before its content, the content and, on the last one, those
-// after it. found is false when the content is gone.
+// after it.
 func (q *Queries) TextPieces(ctx context.Context, arg TextPiecesParams) ([]TextPiecesRow, error) {
 	rows, err := q.db.Query(ctx, textPieces,
 		arg.TenantID,
@@ -610,7 +613,7 @@ func (q *Queries) TextPieces(ctx context.Context, arg TextPiecesParams) ([]TextP
 	var items []TextPiecesRow
 	for rows.Next() {
 		var i TextPiecesRow
-		if err := rows.Scan(&i.ID, &i.Found, &i.Piece); err != nil {
+		if err := rows.Scan(&i.ID, &i.Piece); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -8,8 +8,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 )
 
-// splitValue is what the parts of a split value say of it: the rows that hold it, in part order, its size, when a part
-// of it expired (nil when none did) and whether all its parts are there.
+// splitValue is what the parts of a split value say of it: the rows that hold it, in part order, the size of those
+// rows, when a part of it expired (nil when none did) and whether it can be rebuilt: all its parts and contents are there.
 type splitValue struct {
 	ids       []int64
 	bytes     int32
@@ -22,17 +22,23 @@ func (p TextPartsRow) ValueKey() (spantext.ValueKey, *int32) {
 	return spantext.ValueKey{Seq: p.Seq, Location: p.Location, Key: p.Key, Position: p.Position}, p.Part
 }
 
+// ClosesValue is whether the part is the last of its value.
+func (p TextPartsRow) ClosesValue() bool { return p.Closes }
+
+// EarlierLeftOut is false: the export reads every part.
+func (p TextPartsRow) EarlierLeftOut() bool { return false }
+
 // splitValues is the split values among the parts read, by the id of their first part.
 func splitValues(parts []TextPartsRow) map[int64]splitValue {
-	places := spantext.ValueRows(parts)
-	out := make(map[int64]splitValue, len(places))
-	for _, mine := range places {
-		value := splitValue{whole: parts[mine[len(mine)-1]].Last}
-		for n, at := range mine {
+	stored := spantext.Values(parts)
+	out := make(map[int64]splitValue, len(stored))
+	for _, mine := range stored {
+		value := splitValue{whole: mine.Whole}
+		for _, at := range mine.Rows {
 			p := parts[at]
 			value.ids = append(value.ids, p.ID)
 			value.bytes += p.Bytes
-			value.whole = value.whole && p.Part != nil && int(*p.Part) == n
+			value.whole = value.whole && !p.Gone
 			if value.expiredAt == nil {
 				value.expiredAt = p.ExpiredAt
 			}
@@ -82,8 +88,8 @@ func textLine(r TextAfterRow) TextLine {
 }
 
 // line maps the value to its line; pieces is the bytes of each part by row id. A value past the text retention reads as
-// expired as of the read, before the sweep removes it, and so does a split value with a part or a content gone: never a
-// value with a hole.
+// expired as of the read, before the sweep removes it, and so does a split value that cannot be rebuilt. The size of a
+// split value is that of the rows it has: the size received is kept nowhere else, so it is short when rows are gone.
 func (v storedValue) line(pieces map[int64]string) TextLine {
 	r := v.head
 	line := textLine(r)
@@ -95,20 +101,14 @@ func (v storedValue) line(pieces map[int64]string) TextLine {
 		return line
 	}
 	line.ExpiredAt = wire.ISOPtr(v.split.expiredAt)
-	var value strings.Builder
-	for _, id := range v.pieceIDs() {
-		piece, found := pieces[id]
-		if !found {
-			value.Reset()
-			break
+	if ids := v.pieceIDs(); ids != nil {
+		var value strings.Builder
+		for _, id := range ids {
+			value.WriteString(pieces[id])
 		}
-		value.WriteString(piece)
-	}
-	switch {
-	case value.Len() > 0:
 		text := value.String()
 		line.Value = &text
-	case line.ExpiredAt == nil:
+	} else if line.ExpiredAt == nil {
 		line.ExpiredAt = wire.ISOPtr(&r.ReadAt.Time)
 	}
 	return line

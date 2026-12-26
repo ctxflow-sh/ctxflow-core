@@ -1516,7 +1516,7 @@ SELECT ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.posit
        (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= $1)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
         OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < $1))::bool AS expired,
-       t.part,
+       t.part, (t.part_tail IS NOT NULL)::bool AS closes,
        coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored, ''::text AS value
 FROM span_text t
 LEFT JOIN span_text_content c ON c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
@@ -1553,6 +1553,7 @@ type TextOmittedMarkersRow struct {
 	Live        bool
 	Expired     bool
 	Part        *int32
+	Closes      bool
 	Stored      int32
 	Value       string
 }
@@ -1592,6 +1593,7 @@ func (q *Queries) TextOmittedMarkers(ctx context.Context, arg TextOmittedMarkers
 			&i.Live,
 			&i.Expired,
 			&i.Part,
+			&i.Closes,
 			&i.Stored,
 			&i.Value,
 		); err != nil {
@@ -1610,7 +1612,7 @@ SELECT ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.posit
        (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= $1)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
         OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < $1))::bool AS expired,
-       t.part,
+       t.part, (t.part_tail IS NOT NULL)::bool AS closes,
        coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored, ''::text AS value
 FROM span_text t
 LEFT JOIN span_text_content c ON c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
@@ -1650,6 +1652,7 @@ type TextRowsByPairRow struct {
 	Live        bool
 	Expired     bool
 	Part        *int32
+	Closes      bool
 	Stored      int32
 	Value       string
 }
@@ -1690,6 +1693,7 @@ func (q *Queries) TextRowsByPair(ctx context.Context, arg TextRowsByPairParams) 
 			&i.Live,
 			&i.Expired,
 			&i.Part,
+			&i.Closes,
 			&i.Stored,
 			&i.Value,
 		); err != nil {
@@ -1711,7 +1715,7 @@ SELECT ((t.location = 'span' AND coalesce(t.part, 0) = 0 AND (coalesce(c.value, 
        (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= $1)::bool AS live,
        (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
         OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < $1))::bool AS expired,
-       t.part,
+       t.part, (t.part_tail IS NOT NULL)::bool AS closes,
        coalesce(octet_length(coalesce(t.part_lead, '')) + octet_length(coalesce(c.value, t.value)) + octet_length(coalesce(t.part_tail, '')), 0)::int AS stored, ''::text AS value
 FROM span_text t
 LEFT JOIN span_text_content c ON c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
@@ -1754,6 +1758,7 @@ type TextRowsBySpanRow struct {
 	Live        bool
 	Expired     bool
 	Part        *int32
+	Closes      bool
 	Stored      int32
 	Value       string
 }
@@ -1801,6 +1806,7 @@ func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) 
 			&i.Live,
 			&i.Expired,
 			&i.Part,
+			&i.Closes,
 			&i.Stored,
 			&i.Value,
 		); err != nil {
@@ -1816,10 +1822,10 @@ func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) 
 
 const textSideRows = `-- name: TextSideRows :many
 SELECT r.structured, r.more, w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated,
-       r.received_at, r.omitted_keys, r.live, r.expired, r.part, r.stored, ''::text AS value
+       r.received_at, r.omitted_keys, r.live, r.expired, r.part, r.closes, r.stored, ''::text AS value
 FROM jsonb_to_recordset($1::jsonb) AS w(turn text, trace_id text, span_ids text[])
 JOIN LATERAL (
-  SELECT t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.part, t.bytes, t.truncated, t.received_at, t.omitted_keys, k.more,
+  SELECT t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.part, (t.part_tail IS NOT NULL)::bool AS closes, t.bytes, t.truncated, t.received_at, t.omitted_keys, k.more,
          (coalesce(t.value, c.value) IS NOT NULL AND t.received_at >= $2)::bool AS live,
          (t.expired_at IS NOT NULL OR (t.content_hash IS NOT NULL AND c.hash IS NULL)
           OR ((t.value IS NOT NULL OR t.content_hash IS NOT NULL) AND t.received_at < $2))::bool AS expired,
@@ -1912,6 +1918,7 @@ type TextSideRowsRow struct {
 	Live        bool
 	Expired     bool
 	Part        *int32
+	Closes      bool
 	Stored      int32
 	Value       string
 }
@@ -1964,6 +1971,7 @@ func (q *Queries) TextSideRows(ctx context.Context, arg TextSideRowsParams) ([]T
 			&i.Live,
 			&i.Expired,
 			&i.Part,
+			&i.Closes,
 			&i.Stored,
 			&i.Value,
 		); err != nil {
@@ -2049,14 +2057,14 @@ func (q *Queries) TextValues(ctx context.Context, arg TextValuesParams) ([]TextV
 
 const thinkingRows = `-- name: ThinkingRows :many
 WITH found AS (
-  SELECT w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated, r.received_at, r.omitted_keys, r.started_at, r.live, r.expired, r.part, r.stored, r.named
+  SELECT w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated, r.received_at, r.omitted_keys, r.started_at, r.live, r.expired, r.part, r.closes, r.stored, r.named
   FROM jsonb_to_recordset($2::jsonb) AS w(turn text, trace_id text, span_ids text[])
   JOIN LATERAL (
     SELECT x.id, x.seq, x.trace_id, x.span_id, x.location, x.position, x.key, x.bytes, x.truncated, x.received_at, x.omitted_keys, x.started_at,
            (coalesce(x.value, c.value) IS NOT NULL AND x.received_at >= $3)::bool AS live,
            (x.expired_at IS NOT NULL OR (x.content_hash IS NOT NULL AND c.hash IS NULL)
             OR ((x.value IS NOT NULL OR x.content_hash IS NOT NULL) AND x.received_at < $3))::bool AS expired,
-           x.part,
+           x.part, (x.part_tail IS NOT NULL)::bool AS closes,
            coalesce(octet_length(coalesce(x.part_lead, '')) + octet_length(coalesce(c.value, x.value)) + octet_length(coalesce(x.part_tail, '')), 0)::int AS stored,
            bool_or(lower(x.key) = 'ai.response.reasoning'
              OR (coalesce(x.part_lead, '') || coalesce(c.value, x.value) || coalesce(x.part_tail, ''))
@@ -2071,12 +2079,12 @@ WITH found AS (
            OR (x.location = 'event' AND lower(x.key) = ANY($10::text[])))
   ) AS r ON r.named
 ), numbered AS (
-  SELECT f.turn, f.id, f.seq, f.trace_id, f.span_id, f.location, f.position, f.key, f.bytes, f.truncated, f.received_at, f.omitted_keys, f.started_at, f.live, f.expired, f.part, f.stored, f.named, count(*) FILTER (WHERE coalesce(f.part, 0) = 0)
+  SELECT f.turn, f.id, f.seq, f.trace_id, f.span_id, f.location, f.position, f.key, f.bytes, f.truncated, f.received_at, f.omitted_keys, f.started_at, f.live, f.expired, f.part, f.closes, f.stored, f.named, count(*) FILTER (WHERE coalesce(f.part, 0) = 0)
                 OVER (PARTITION BY f.turn ORDER BY f.started_at ASC NULLS LAST, f.seq ASC, f.id) AS value_no
   FROM found f
 )
 SELECT n.turn, n.id, n.seq, n.trace_id, n.span_id, n.location, n.position, n.key, n.bytes, n.truncated,
-       n.received_at, n.omitted_keys, n.live, n.expired, n.part, n.stored, ''::text AS value
+       n.received_at, n.omitted_keys, n.live, n.expired, n.part, n.closes, n.stored, ''::text AS value
 FROM numbered n
 WHERE n.value_no <= $1::bigint
 ORDER BY n.turn, n.started_at ASC NULLS LAST, n.seq ASC, n.id
@@ -2111,6 +2119,7 @@ type ThinkingRowsRow struct {
 	Live        bool
 	Expired     bool
 	Part        *int32
+	Closes      bool
 	Stored      int32
 	Value       string
 }
@@ -2155,6 +2164,7 @@ func (q *Queries) ThinkingRows(ctx context.Context, arg ThinkingRowsParams) ([]T
 			&i.Live,
 			&i.Expired,
 			&i.Part,
+			&i.Closes,
 			&i.Stored,
 			&i.Value,
 		); err != nil {
