@@ -541,36 +541,45 @@ func assertEmptyOrToolLine(t *testing.T, where, answer string) {
 	}
 }
 
-// eventWithNoMessagePasses is E-2 (readable): an output event that gives no message passes to the one before.
+// eventWithNoMessagePasses is E-2 retargeted by decision 5: gen_ai.assistant.message is input history, so a choice event
+// that gives no message has nothing to pass to: the answer is empty and the history text "OLD" is never the answer.
 func (f *dialectSuite) eventWithNoMessagePasses(t *testing.T) {
-	f.choiceAfterHistory(t, "[]", "OLD")
+	r := f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", asked)}, []any{
+		eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", "OLD")),
+		eventAt("gen_ai.choice", 2, harness.Attribute("message", "[]")),
+	})
+	harness.Equal(t, "E-2 answer in Detail", textOf(r.detail(t, false).Answer), "")
+	harness.Equal(t, "E-2 answer in the chat", r.chat(t).Answer.text(), "")
+	for _, answer := range r.judged(t).answers {
+		harness.Equal(t, "E-2 answer of the judge", answer, "")
+	}
 }
 
-// thinkingOfEveryForm is Thinking (E-2 clarified, completed): indexed output messages of a span and an assistant event that
-// hold reasoning give that reasoning in Thinking.
+// thinkingOfEveryForm is Thinking (E-2 clarified, completed): indexed output messages of a span that hold reasoning give
+// that reasoning in Thinking. Decisions 5 and 8: an assistant event is input history, so its reasoning is not Thinking.
 func (f *dialectSuite) thinkingOfEveryForm(t *testing.T) {
 	const thought = "Weigh the capitals."
 	const withText = `[{"type":"thinking","thinking":"` + thought + `"},{"type":"text","text":"A"}]`
 	const onlyThought = `[{"role":"assistant","parts":[{"type":"reasoning","content":"` + thought + `"}]}]`
 	for _, tc := range []struct {
-		name   string
-		attrs  []harness.KeyValue
-		events []any
-		answer string
+		name            string
+		attrs           []harness.KeyValue
+		events          []any
+		answer, thought string
 	}{
 		{"indexed gen_ai.completion", []harness.KeyValue{
 			harness.Attribute("gen_ai.completion.0.role", "assistant"), harness.Attribute("gen_ai.completion.0.content", withText),
-		}, nil, "A"},
+		}, nil, "A", thought},
 		{"indexed llm.output_messages", []harness.KeyValue{
 			harness.Attribute("llm.output_messages.0.message.role", "assistant"), harness.Attribute("llm.output_messages.0.message.content", withText),
-		}, nil, "A"},
-		{"gen_ai.assistant.message with only reasoning", nil, []any{eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", onlyThought))}, ""},
+		}, nil, "A", thought},
+		{"gen_ai.assistant.message with only reasoning is history (decision 5)", nil, []any{eventAt("gen_ai.assistant.message", 1, harness.Attribute("content", onlyThought))}, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := f.recentTurn(t, append([]harness.KeyValue{harness.Attribute("input.value", asked)}, tc.attrs...), tc.events)
 			detail, chat := r.detail(t, false), r.chat(t)
-			harness.Equal(t, "Thinking in Detail", textOf(detail.Thinking), thought)
-			harness.Equal(t, "Thinking in the chat", chat.Thinking.text(), thought)
+			harness.Equal(t, "Thinking in Detail", textOf(detail.Thinking), tc.thought)
+			harness.Equal(t, "Thinking in the chat", chat.Thinking.text(), tc.thought)
 			harness.Equal(t, "answer in Detail", textOf(detail.Answer), tc.answer)
 			harness.Equal(t, "answer in the chat", chat.Answer.text(), tc.answer)
 			for _, answer := range r.judged(t).answers {
@@ -1449,7 +1458,7 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("old cut rows spend the read budgets by their stored size", f.oldCutRowsSpendTheirStoredSize)
 	t.Run("old whole rows over 1 KiB read the same", f.oldWholeRowsReadTheSame)
 	t.Run("E-3 an unreadable output event never shows its stored value", f.unreadableOutputNeverShowsStored)
-	t.Run("E-2 an event with no message passes to the one before", f.eventWithNoMessagePasses)
+	t.Run("E-2 an event with no message gives no answer, the assistant event is history (decision 5)", f.eventWithNoMessagePasses)
 	t.Run("E-2 thinking of indexed messages and of an assistant event", f.thinkingOfEveryForm)
 	t.Run("indexed input messages give the question, not the raw request", f.indexedInputBeatsRawRequest)
 	t.Run("a cut history keeps its rule in an event and in an indexed value", f.cutHistoryKeepsItsRule)
@@ -1478,4 +1487,5 @@ func TestTurnTextRules(t *testing.T) {
 	t.Run("AC-3 a Vercel answer of reasoning only has no text", f.vercelReasoningOnlyIsNoText)
 	t.Run("AC-4 many tool messages keep the question", f.manyToolMessagesKeepTheQuestion)
 	t.Run("an OpenInference output reasoning part is Thinking", f.outputReasoningPartIsThinking)
+	f.canonicalRules(t)
 }

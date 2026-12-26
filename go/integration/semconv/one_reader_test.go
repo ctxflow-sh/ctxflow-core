@@ -9,15 +9,14 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-// langChainToolCallsRead is R-a: the RR-01 strictness applies only to the envelope-less documented forms. Inside a
-// framework dump (group B) the reading stays as it was: a LangChain LLMResult whose generation message has tool_calls of
-// type "tool_call" gives the text of the message, while the bare constructor object of the same message, under a
-// generic key such as mlflow.spanOutputs, is shown as stored.
+// langChainToolCallsRead is R-a retargeted by decision 2: a LangChain dump is not read under a generic key such as
+// mlflow.spanOutputs, neither as an LLMResult nor as a bare constructor object: both show as stored.
 func (f *dialectSuite) langChainToolCallsRead(t *testing.T) {
 	const message = `{"lc":1,"type":"constructor","id":["langchain","schema","messages","AIMessage"],` +
 		`"kwargs":{"content":"` + replied + `","tool_calls":[{"name":"get_weather","args":{"city":"Paris"},"id":"call_1","type":"tool_call"}],"type":"ai"}}`
-	t.Run("LLMResult dump: the text of the message", func(t *testing.T) {
-		f.assertStoredAnswer(t, `{"generations":[[{"text":"`+replied+`","generation_info":{},"type":"ChatGeneration","message":`+message+`}]],"llm_output":{},"run":null,"type":"LLMResult"}`, replied)
+	t.Run("LLMResult dump: shown as stored (decision 2)", func(t *testing.T) {
+		stored := `{"generations":[[{"text":"` + replied + `","generation_info":{},"type":"ChatGeneration","message":` + message + `}]],"llm_output":{},"run":null,"type":"LLMResult"}`
+		f.assertStoredAnswer(t, stored, stored)
 	})
 	t.Run("bare constructor object: shown as stored", func(t *testing.T) {
 		f.assertStoredAnswer(t, message, message)
