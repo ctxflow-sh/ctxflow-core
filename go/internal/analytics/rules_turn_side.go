@@ -97,7 +97,8 @@ type found struct {
 	// ofStepCall is true for the output of a model call of a turn whose span is not one: an answer that only calls
 	// tools is then not found.
 	ofStepCall bool
-	// otherwise is, on such an output, the raw value of the turn span: it is the answer when the call only called tools.
+	// otherwise is, on such an output, the raw value of the turn span: it is the answer when the call only called tools,
+	// unless it is a message dump of a framework.
 	otherwise *found
 	// next is the text that comes after this one in the order of the turn, for one that does not settle the question.
 	next *found

@@ -204,12 +204,10 @@ func readBareList(list []any) ([]message, bool) {
 
 func isBareMessage(m map[string]any) bool {
 	role, _ := m["role"].(string)
-	foreign := slices.ContainsFunc([]string{"lc", "kwargs", "additional_kwargs", "response_metadata", "blocks"},
-		func(key string) bool { return m[key] != nil })
 	// Of the items of the responses API, a message says its `type` beside its role, and a tool call, its result and a
 	// thought have a type and no role.
 	switch kind := m["type"]; {
-	case foreign:
+	case hasForeignMember(m):
 		return false
 	case role == "" && slices.Contains(roleless, partKind(m)):
 		return true
@@ -231,6 +229,38 @@ func isBareMessage(m map[string]any) bool {
 		return allTyped(content)
 	case nil:
 		return m["tool_calls"] != nil || m["function_call"] != nil || m["refusal"] != nil
+	}
+	return false
+}
+
+// hasForeignMember is whether an object has a member that only the message dumps of a framework have.
+func hasForeignMember(m map[string]any) bool {
+	return slices.ContainsFunc([]string{"lc", "kwargs", "additional_kwargs", "response_metadata", "blocks"},
+		func(key string) bool { return m[key] != nil })
+}
+
+// isMessageDump is whether a value holds messages as a framework dumps them, such as LangChain and LangGraph do: a
+// message, a list of them or an object with them in `messages`, where one has a member of the framework, or its `type`
+// with its `data`. Such a value is never read as messages.
+func isMessageDump(value string, cut bool) bool {
+	v, _, decoded := decodeJSON(value, cut)
+	if !decoded {
+		return false
+	}
+	if o, ok := v.(map[string]any); ok && o["messages"] != nil {
+		v = o["messages"]
+	}
+	return holdsDumpedMessage(v)
+}
+
+func holdsDumpedMessage(v any) bool {
+	switch v := v.(type) {
+	case []any:
+		return slices.ContainsFunc(v, holdsDumpedMessage)
+	case map[string]any:
+		_, typed := v["type"].(string)
+		_, data := v["data"].(map[string]any)
+		return hasForeignMember(v) || (typed && data)
 	}
 	return false
 }

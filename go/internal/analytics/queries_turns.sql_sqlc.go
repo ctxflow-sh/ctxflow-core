@@ -1866,22 +1866,23 @@ JOIN LATERAL (
             WHERE p.tenant_id = $6 AND p.project_id = $7 AND p.environment_id = $8
               AND p.trace_id = w.trace_id AND p.span_id = ANY(w.span_ids) AND p.received_at >= $9
               AND ((p.location = 'span' AND (lower(p.key) = ANY($10::text[]) OR (lower(p.key) ~ ANY($11::text[])
-                      AND lower(p.key) !~ '([.](role|type|arguments|function_call_arguments_json)|[.]tool_calls[.][0-9]+[.]name)$')))
-                   OR (p.location = 'event' AND lower(p.key) = ANY($12::text[]))
-                   OR (p.location IN ('span', 'status') AND p.key = $13::text AND EXISTS (
+                      AND lower(p.key) !~ '([.](role|type|arguments|function_call_arguments_json)|[.]tool_calls[.][0-9]+[.]name)$')
+                  OR lower(p.key) ~ ANY($12::text[])))
+                   OR (p.location = 'event' AND lower(p.key) = ANY($13::text[]))
+                   OR (p.location IN ('span', 'status') AND p.key = $14::text AND EXISTS (
                          SELECT 1 FROM unnest(p.omitted_keys) AS o(name)
-                         WHERE lower(o.name) = ANY($10::text[]) OR lower(o.name) = ANY($12::text[])
+                         WHERE lower(o.name) = ANY($10::text[]) OR lower(o.name) = ANY($13::text[])
                             OR lower(o.name) ~ ANY($11::text[]))))
             GROUP BY p.span_id
-            ORDER BY CASE WHEN $14::bool THEN min(p.started_at) END ASC NULLS LAST,
-                     CASE WHEN NOT $14::bool THEN max(p.started_at) END DESC NULLS LAST,
-                     CASE WHEN $14::bool THEN min(p.seq) END ASC,
-                     CASE WHEN NOT $14::bool THEN max(p.seq) END DESC,
+            ORDER BY CASE WHEN $15::bool THEN min(p.started_at) END ASC NULLS LAST,
+                     CASE WHEN NOT $15::bool THEN max(p.started_at) END DESC NULLS LAST,
+                     CASE WHEN $15::bool THEN min(p.seq) END ASC,
+                     CASE WHEN NOT $15::bool THEN max(p.seq) END DESC,
                      p.span_id
             LIMIT 1)
           AND ((s.location = 'span' AND (lower(s.key) = ANY($10::text[]) OR lower(s.key) ~ ANY($11::text[])))
-               OR (s.location IN ('span', 'status') AND s.key = $13::text)
-               OR (s.location = 'event' AND lower(s.key) = ANY($12::text[])))
+               OR (s.location IN ('span', 'status') AND s.key = $14::text)
+               OR (s.location = 'event' AND lower(s.key) = ANY($13::text[])))
       ) AS g) AS m) AS k
   JOIN span_text t ON t.id = k.id AND t.tenant_id = $6 AND t.project_id = $7 AND t.environment_id = $8
   LEFT JOIN LATERAL (
@@ -1899,7 +1900,7 @@ JOIN LATERAL (
   LEFT JOIN span_text_content f ON f.tenant_id = $6 AND f.project_id = $7 AND f.environment_id = $8
     AND f.hash = t.content_hashes[1]
   WHERE k.back <= $3::bigint
-  ) AS r ON r.value_no <= $15::bigint
+  ) AS r ON r.value_no <= $16::bigint
 ORDER BY turn, r.seq, r.id
 `
 
@@ -1915,6 +1916,7 @@ type TextSideRowsParams struct {
 	Floor         time.Time
 	Keys          []string
 	KeyPatterns   []string
+	CallPatterns  []string
 	EventKeys     []string
 	OmittedKey    string
 	First         bool
@@ -1947,7 +1949,7 @@ type TextSideRowsRow struct {
 // For each of some turns, the text rows of one role of one of the spans wanted (the turn span, or the turn's own LLM
 // spans): those of the latest copy of the span that starts first (or last) among the ones that have a text of the role,
 // or an omitted marker that stands for one. A role row is a whole-text key, an indexed message or an event text; an
-// indexed role, part type or tool call does not make a span have one. The indexed messages come by their index and the events
+// indexed role or part type does not make a span have one, and an indexed tool call only when its key is in call_patterns. The indexed messages come by their index and the events
 // by their position: only the last `tail` of each are read, and of a list of messages kept on one row only its last `tail`
 // messages (contents from `lo` on; a wrapped list keeps the one after them). more is true when some were left out. At most row_limit values. wanted is [{"turn", "trace_id", "span_ids"}].
 func (q *Queries) TextSideRows(ctx context.Context, arg TextSideRowsParams) ([]TextSideRowsRow, error) {
@@ -1963,6 +1965,7 @@ func (q *Queries) TextSideRows(ctx context.Context, arg TextSideRowsParams) ([]T
 		arg.Floor,
 		arg.Keys,
 		arg.KeyPatterns,
+		arg.CallPatterns,
 		arg.EventKeys,
 		arg.OmittedKey,
 		arg.First,

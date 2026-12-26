@@ -120,13 +120,15 @@ const allMessages = math.MaxInt32
 // stands for one. Of its messages, only the last tail of each list.
 func (s textScope) sideRows(ctx context.Context, tx db.TenantTx, wanted []turnSpans, role semconv.TextRole, first bool, tail int64) (turnRows, error) {
 	keys, patterns, eventKeys := roleKeys(role)
+	// A model call that only called tools has an output, though it wrote no text.
+	calls := []string{}
 	if role == semconv.TextOutput {
-		keys = fallbackKeys(role)
+		keys, calls = fallbackKeys(role), []string{semconv.IndexedCallKeyPattern(role)}
 	}
 	return readTurnRows(wanted, tail, func(spans []byte) ([]storedRow, error) {
 		rows, err := New(db.Q(tx)).TextSideRows(ctx, TextSideRowsParams{
 			Wanted: spans, Floor: s.env.ReceivedFrom(), LiveFrom: s.liveFrom,
-			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: keys, KeyPatterns: patterns,
+			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: keys, KeyPatterns: patterns, CallPatterns: calls,
 			EventKeys: eventKeys, OmittedKey: ingest.OmittedTextKey, ListKeys: semconv.MessageListKeys(), WrappedKeys: semconv.WrappedListKeys(), Tail: tail, First: first,
 			RowLimit: fallbackRows,
 		})

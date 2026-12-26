@@ -289,7 +289,7 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
 -- For each of some turns, the text rows of one role of one of the spans wanted (the turn span, or the turn's own LLM
 -- spans): those of the latest copy of the span that starts first (or last) among the ones that have a text of the role,
 -- or an omitted marker that stands for one. A role row is a whole-text key, an indexed message or an event text; an
--- indexed role, part type or tool call does not make a span have one. The indexed messages come by their index and the events
+-- indexed role or part type does not make a span have one, and an indexed tool call only when its key is in call_patterns. The indexed messages come by their index and the events
 -- by their position: only the last `tail` of each are read, and of a list of messages kept on one row only its last `tail`
 -- messages (contents from `lo` on; a wrapped list keeps the one after them). more is true when some were left out. At most row_limit values. wanted is [{"turn", "trace_id", "span_ids"}].
 SELECT r.structured, r.more, w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated,
@@ -332,7 +332,8 @@ JOIN LATERAL (
             WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_id = @environment_id
               AND p.trace_id = w.trace_id AND p.span_id = ANY(w.span_ids) AND p.received_at >= @floor
               AND ((p.location = 'span' AND (lower(p.key) = ANY(@keys::text[]) OR (lower(p.key) ~ ANY(@key_patterns::text[])
-                      AND lower(p.key) !~ '([.](role|type|arguments|function_call_arguments_json)|[.]tool_calls[.][0-9]+[.]name)$')))
+                      AND lower(p.key) !~ '([.](role|type|arguments|function_call_arguments_json)|[.]tool_calls[.][0-9]+[.]name)$')
+                  OR lower(p.key) ~ ANY(@call_patterns::text[])))
                    OR (p.location = 'event' AND lower(p.key) = ANY(@event_keys::text[]))
                    OR (p.location IN ('span', 'status') AND p.key = @omitted_key::text AND EXISTS (
                          SELECT 1 FROM unnest(p.omitted_keys) AS o(name)
