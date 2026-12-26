@@ -94,7 +94,7 @@ const NOT_FOUND_REASONS: Record<NonNullable<TextValue["reason"]>, string> = {
   answered: "the model already answered the person's last message.",
   no_person: "the input holds no message of the person.",
   no_role: "the messages of the input name no role.",
-  cut_after: "the end of the input was cut, so later messages are lost.",
+  cut_after: "the input was cut in or after the person's last message.",
   cut_before: "the person's message is lost with the cut part of the input.",
 };
 
