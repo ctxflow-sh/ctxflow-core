@@ -1,0 +1,330 @@
+package analytics
+
+import (
+	"cmp"
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
+)
+
+// One tolerant reader for each documented vocabulary of the source tables (see semconv.SourceOf): a list of messages,
+// the prompt object of the Vercel AI SDK, the requests and responses of OpenAI and Anthropic, and the content of one
+// message. No shape of another framework is guessed. Pure.
+
+// readList is the messages of a list: one message when all of it is content blocks, else one per item.
+func readList(list []any) []message {
+	if len(list) > 0 && everyObject(list, isBlock) {
+		var m message
+		m.addContent(list)
+		return []message{m}
+	}
+	var out []message
+	for _, item := range list {
+		o, _ := item.(map[string]any)
+		if m, ok := readMessage(o); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// readMessages is the messages of the value of a key that holds them: a list, an object with that list in `messages`, or
+// one message. isList is true when the value holds a list, which can lack its last ones when it was cut.
+func readMessages(v any) (out []message, isList bool) {
+	switch v := v.(type) {
+	case []any:
+		return readList(v), true
+	case map[string]any:
+		if list, ok := v["messages"].([]any); ok {
+			return readList(list), true
+		}
+		if m, ok := readMessage(v); ok {
+			return []message{m}, false
+		}
+		return nil, isCut(v)
+	}
+	return nil, false
+}
+
+// readMessage is the message an object is, in a chat format or as an item of the responses API; ok is false when it is
+// none. One with no role keeps none.
+func readMessage(o map[string]any) (message, bool) {
+	role, _ := o["role"].(string)
+	m := message{role: strings.ToLower(role)}
+	if m.role == "" {
+		switch partKind(o) {
+		case "reasoning":
+			m.role = "assistant"
+			m.addThinking(o)
+			return m, true
+		case "function_call":
+			m.role, m.calls = "assistant", true
+			return m, true
+		case "function_call_output":
+			m.role, m.calls, m.results = "tool", true, true
+			return m, true
+		}
+		if !slices.ContainsFunc([]string{"content", "parts", "tool_calls", "function_call", "refusal"}, func(key string) bool { return o[key] != nil }) {
+			m.role, m.calls = "assistant", true
+			return m, startsCall(o)
+		}
+	}
+	m.addText(stringOf(o, "refusal"))
+	m.addContent(o["parts"])
+	m.addContent(o["content"])
+	calls, _ := o["tool_calls"].([]any)
+	m.calls = m.calls || len(calls) > 0 || o["function_call"] != nil || startsCall(o)
+	m.callLines = callLinesOf(o)
+	return m, true
+}
+
+// readPrompt reads the prompt object of the Vercel AI SDK: a `system` text, `messages` and a `prompt` text.
+func readPrompt(o map[string]any) []message {
+	var out []message
+	fixed := func(role, key string) {
+		if text, ok := o[key].(string); ok {
+			m := message{role: role}
+			m.addText(text)
+			out = append(out, m)
+		}
+	}
+	fixed("system", "system")
+	list, _ := o["messages"].([]any)
+	out = append(out, readList(list)...)
+	fixed("user", "prompt")
+	return out
+}
+
+// readRequest is the messages of a request of OpenAI (`model` and `messages`) or Anthropic (`system` and `messages`);
+// ok is false for any other value. A cut one may have lost the members that come after its messages.
+func readRequest(v any, cut bool) (out []message, ok bool) {
+	o, _ := v.(map[string]any)
+	list, _ := o["messages"].([]any)
+	roled := func(o map[string]any) bool { _, has := o["role"].(string); return has }
+	if o["object"] != nil || (o["model"] == nil && o["system"] == nil && !cut) || !slices.ContainsFunc(list, func(item any) bool {
+		m, _ := item.(map[string]any)
+		return roled(m)
+	}) || !everyObject(list, func(m map[string]any) bool { return roled(m) || isCut(m) }) {
+		return nil, false
+	}
+	if system := o["system"]; system != nil {
+		m := message{role: "system"}
+		m.addContent(system)
+		out = append(out, m)
+	}
+	return append(out, readList(list)...), true
+}
+
+// readResponse is the messages of a response of OpenAI (`chat.completion`, or the responses API) or Anthropic (a
+// `message`), the choices of one in index order; ok is false for any other value.
+func readResponse(v any) ([]message, bool) {
+	o, _ := v.(map[string]any)
+	switch {
+	case o["object"] == "chat.completion":
+		choices, _ := o["choices"].([]any)
+		index := func(item any) float64 {
+			c, _ := item.(map[string]any)
+			at, _ := c["index"].(float64)
+			return at
+		}
+		choices = slices.Clone(choices)
+		slices.SortStableFunc(choices, func(a, b any) int { return cmp.Compare(index(a), index(b)) })
+		var out []message
+		for _, item := range choices {
+			c, _ := item.(map[string]any)
+			inner, _ := c["message"].(map[string]any)
+			if m, ok := readMessage(inner); ok {
+				out = append(out, m)
+			}
+		}
+		return out, choices != nil
+	case o["object"] == "response":
+		list, ok := o["output"].([]any)
+		var out []message
+		for _, item := range list {
+			inner, _ := item.(map[string]any)
+			if m, ok := readMessage(inner); ok {
+				out = append(out, m)
+			}
+		}
+		return out, ok
+	case o["type"] == "message" && o["role"] != nil:
+		m, _ := readMessage(o)
+		return []message{m}, isList(o["content"])
+	}
+	return nil, false
+}
+
+// content is the content of one message, read.
+type content struct {
+	msgs []message
+	// open is true for a list of messages cut before its end, and plain for a value taken as one text.
+	open, plain bool
+}
+
+// readContent is the content of one message stored as a text: a text (also one encoded as a JSON string), content
+// blocks, chat messages, or, in the body of an event, a message with no role. Anything else is a text as it is stored.
+func readContent(value string, cut, event bool) content {
+	text := func(s string) content {
+		var m message
+		m.addText(s)
+		return content{msgs: []message{m}, plain: true}
+	}
+	if quoted, ok := quotedString(value, cut); ok {
+		return text(quoted)
+	}
+	v, complete, ok := decodeJSON(value, cut)
+	if !ok {
+		return text(value)
+	}
+	switch v := v.(type) {
+	case []any:
+		switch {
+		case len(v) == 0:
+			return content{}
+		case everyObject(v, func(o map[string]any) bool { return isBlock(o) || startsBlock(o) }):
+			return content{msgs: readList(v)}
+		case isChat(v):
+			return content{msgs: readList(v), open: !complete}
+		}
+	case map[string]any:
+		if len(v) == 0 {
+			return content{}
+		}
+		if m, ok := readMessage(v); ok && (isChatMessage(v) || (event && hasPayload(v))) {
+			return content{msgs: []message{m}}
+		}
+	}
+	return text(value)
+}
+
+var chatRoles = []string{"user", "human", "assistant", "model", "ai", "system", "developer", "tool", "function"}
+
+// isChatMessage is whether an object is a chat message for certain: a role of the formats and something said.
+func isChatMessage(o map[string]any) bool {
+	role, _ := o["role"].(string)
+	return slices.Contains(chatRoles, strings.ToLower(role)) && hasPayload(o)
+}
+
+func hasPayload(o map[string]any) bool {
+	return slices.ContainsFunc([]string{"content", "parts", "tool_calls"}, func(key string) bool { return o[key] != nil })
+}
+
+// isChat is whether a list is one of chat messages, the last of which may be cut before it says so.
+func isChat(list []any) bool {
+	return everyObject(list, func(o map[string]any) bool { return isChatMessage(o) || isCut(o) }) &&
+		slices.ContainsFunc(list, func(item any) bool {
+			o, _ := item.(map[string]any)
+			return isChatMessage(o)
+		})
+}
+
+// readValue is the value of a whole-text key as messages, by the vocabulary of the key; ok is false when the value is
+// one to show as it is stored. open is true for a list of messages cut before its end.
+func readValue(key, value string, truncated bool, role semconv.TextRole) (out []message, open, ok bool) {
+	source := semconv.SourceOf(key)
+	switch source.Vocabulary {
+	case semconv.VocabularyText:
+		m := message{role: source.Speaker}
+		m.addText(unquoted(value, truncated))
+		return []message{m}, false, true
+	case semconv.VocabularyRaw:
+		return nil, false, false
+	case semconv.VocabularyMessages, semconv.VocabularyPrompt, semconv.VocabularyDump:
+	}
+	v, complete, decoded := decodeJSON(value, truncated || source.Vocabulary != semconv.VocabularyDump)
+	if !decoded {
+		// A value of messages that starts as JSON and cannot be read holds none.
+		return nil, false, source.ByDefinition && looksJSON(value)
+	}
+	var isList bool
+	switch {
+	case source.Vocabulary == semconv.VocabularyPrompt:
+		out, isList, ok = readPromptValue(v)
+	case source.Vocabulary == semconv.VocabularyMessages:
+		out, isList = readMessages(v)
+		ok = source.ByDefinition || saySomething(out)
+	case role == semconv.TextInput:
+		out, ok = readRequest(v, truncated)
+		isList = true
+	default:
+		out, ok = readResponse(v)
+		isList = true
+	}
+	return out, ok && truncated && !complete && isList, ok
+}
+
+// readPromptValue reads the value of the prompt attribute: the prompt object, or its list of messages (what is left of it
+// when only its end was read). Any other value is none.
+func readPromptValue(v any) (out []message, isList, ok bool) {
+	switch v := v.(type) {
+	case []any:
+		out = readList(v)
+	case map[string]any:
+		out = readPrompt(v)
+	}
+	return out, true, saySomething(out)
+}
+
+// saySomething is whether a message holds a text, a thought, or a tool call or result.
+func saySomething(messages []message) bool {
+	return slices.ContainsFunc(messages, func(m message) bool {
+		return len(m.text) > 0 || len(m.thinking) > 0 || m.calls || m.results
+	})
+}
+
+// unquoted is the string a value is when all of it is a JSON-encoded string, else the value.
+func unquoted(value string, cut bool) string {
+	if text, ok := quotedString(value, cut); ok {
+		return text
+	}
+	return value
+}
+
+// quotedString is the string a value is when all of it is a JSON-encoded string. A value cut before its end is read as far
+// as it goes.
+func quotedString(value string, cut bool) (string, bool) {
+	trimmed := strings.TrimSpace(value)
+	if !strings.HasPrefix(trimmed, `"`) {
+		return "", false
+	}
+	var text string
+	if err := json.Unmarshal([]byte(trimmed), &text); err == nil {
+		return text, true
+	}
+	if !cut {
+		return "", false
+	}
+	// A string that was cut has no closing quote: it runs to the end of the value.
+	body := trimmed[1:]
+	for i := 0; i < len(body); i++ {
+		switch body[i] {
+		case '\\':
+			i++
+		case '"':
+			return "", false
+		}
+	}
+	if strings.HasSuffix(body, `\`) && !strings.HasSuffix(body, `\\`) {
+		body = body[:len(body)-1]
+	}
+	if err := json.Unmarshal([]byte(`"`+body+`"`), &text); err != nil {
+		return "", false
+	}
+	return text, true
+}
+
+// everyObject is whether the list has items and each is an object that matches.
+func everyObject(list []any, matches func(map[string]any) bool) bool {
+	return len(list) > 0 && !slices.ContainsFunc(list, func(item any) bool {
+		o, ok := item.(map[string]any)
+		return !ok || !matches(o)
+	})
+}
+
+func isList(v any) bool {
+	_, ok := v.([]any)
+	return ok
+}

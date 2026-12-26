@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
@@ -39,7 +41,7 @@ func (s textScope) rowsBySpan(ctx context.Context, tx db.TenantTx, traceIDs, spa
 	if err != nil {
 		return nil, fmt.Errorf("text rows: %w", err)
 	}
-	return joinRows(storedOf(rows)), nil
+	return joinRows(shapedOf(rows)), nil
 }
 
 func (s textScope) rowsByPair(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, pairs []string, limit int) ([]textRow, error) {
@@ -105,25 +107,36 @@ func readTurnRows(wanted []turnSpans, read func(spans []byte) ([]storedRow, erro
 	return turnRowsOf(rows), nil
 }
 
-// fallback reads, for each turn wanted, the rows of one role of its own spans, by turn ref: those of the latest copy of
-// the span that starts first (or last) among the ones that have a text of the role.
-func (s textScope) fallback(ctx context.Context, tx db.TenantTx, wanted []turnSpans, role semconv.TextRole, first bool) (turnRows, error) {
+// allMessages is the tail of a side read that leaves no message out.
+const allMessages = math.MaxInt32
+
+// sideRows reads, for each turn wanted, the rows of one role of one of the spans wanted, by turn ref: those of the latest
+// copy of the span that starts first (or last) among the ones that have a text of the role, or an omitted marker that
+// stands for one. Of its messages, only the last tail of each list.
+func (s textScope) sideRows(ctx context.Context, tx db.TenantTx, wanted []turnSpans, role semconv.TextRole, first bool, tail int64) (turnRows, error) {
+	keys, patterns, eventKeys := roleKeys(role)
+	if role == semconv.TextOutput {
+		keys = fallbackKeys(role)
+	}
 	return readTurnRows(wanted, func(spans []byte) ([]storedRow, error) {
-		rows, err := New(db.Q(tx)).TextFallbackRows(ctx, TextFallbackRowsParams{
+		rows, err := New(db.Q(tx)).TextSideRows(ctx, TextSideRowsParams{
 			Wanted: spans, Floor: s.env.ReceivedFrom(), LiveFrom: s.liveFrom,
-			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: fallbackKeys(role), KeyPattern: semconv.IndexedMessageKeyPattern(role),
-			EventKeys: semconv.EventTextKeys(role), First: first, RowLimit: fallbackRows,
+			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: keys, KeyPatterns: patterns,
+			EventKeys: eventKeys, OmittedKey: ingest.OmittedTextKey, ListKeys: semconv.MessageListKeys(), Tail: tail, First: first,
+			RowLimit: fallbackRows,
 		})
-		return storedOf(rows), err
+		return shapedOf(rows), err
 	})
 }
 
-// thinkingRows reads, for each turn wanted, the rows of keys of its spans whose live value is or names reasoning.
-func (s textScope) thinkingRows(ctx context.Context, tx db.TenantTx, wanted []turnSpans, keys []string) (turnRows, error) {
+// thinkingRows reads, for each turn wanted, the rows of the outputs of its spans whose live value is or names reasoning.
+func (s textScope) thinkingRows(ctx context.Context, tx db.TenantTx, wanted []turnSpans) (turnRows, error) {
+	_, _, eventKeys := roleKeys(semconv.TextOutput)
 	return readTurnRows(wanted, func(spans []byte) ([]storedRow, error) {
 		rows, err := New(db.Q(tx)).ThinkingRows(ctx, ThinkingRowsParams{
 			Wanted: spans, Floor: s.env.ReceivedFrom(), LiveFrom: s.liveFrom,
-			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: keys, RowLimit: thinkingRowLimit,
+			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: fallbackKeys(semconv.TextOutput),
+			KeyPattern: semconv.IndexedMessageKeyPattern(semconv.TextOutput), EventKeys: eventKeys, RowLimit: thinkingRowLimit,
 		})
 		return storedOf(rows), err
 	})

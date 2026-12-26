@@ -144,7 +144,7 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	show := shownTexts{values: values, fetched: fetched, original: original}
 	out := TurnText{
 		StoreText: store, RetentionDays: days, Prompt: show.question(f.prompt), Answer: show.answer(f.answer),
-		Thinking: show.thinking(f.thinking, f.answer), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,
+		Thinking: show.thinking(f.thinking), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,
 	}
 	for i, c := range f.calls {
 		out.ToolCalls[i] = show.call(c)
@@ -178,7 +178,7 @@ func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []call
 	out := make([]callFound, len(calls))
 	for i, c := range calls {
 		t := callTexts[c.SpanID]
-		out[i] = callFound{id: c.SpanID, in: pickRole(t, semconv.TextInput), out: pickRole(t, semconv.TextOutput), items: perCall[c.SpanID]}
+		out[i] = callFound{id: c.SpanID, in: pickTool(t, semconv.TextInput), out: pickTool(t, semconv.TextOutput), items: perCall[c.SpanID]}
 		if t != nil {
 			out[i].errText = found{row: pickText(t.keyed, []string{ingest.StatusMessageKey})}
 		}
@@ -217,41 +217,39 @@ func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWa
 	return out, s.fillFromOwnSpans(ctx, tx, wants, out)
 }
 
-// fillFromOwnSpans gives each turn the roles its root lacks, from its own spans, and the rows that can hold its
-// reasoning, from all of them.
+// fillFromOwnSpans chooses, for each turn whose span does not settle a role, between its text and that of its own spans
+// (see chooseSide), and gives each turn the rows that can hold its reasoning.
 func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants []turnWant, out []turnFound) error {
 	var firsts, lasts, all []turnSpans
 	for i, w := range wants {
 		spans := ownSpansOf(w)
-		if len(spans.SpanIDs) > 0 && out[i].prompt.empty() {
+		if len(spans.SpanIDs) > 0 && needsOwn(out[i].prompt) {
 			firsts = append(firsts, spans)
 		}
-		if len(spans.SpanIDs) > 0 && out[i].answer.empty() {
+		if len(spans.SpanIDs) > 0 && needsOwn(out[i].answer) {
 			lasts = append(lasts, spans)
 		}
 		spans.SpanIDs = append([]string{w.view.SpanID}, spans.SpanIDs...)
 		all = append(all, spans)
 	}
-	prompts, err := s.fallback(ctx, tx, firsts, semconv.TextInput, true)
+	prompts, err := s.sideRows(ctx, tx, firsts, semconv.TextInput, true, allMessages)
 	if err != nil {
 		return err
 	}
-	answers, err := s.fallback(ctx, tx, lasts, semconv.TextOutput, false)
+	answers, err := s.sideRows(ctx, tx, lasts, semconv.TextOutput, false, allMessages)
 	if err != nil {
 		return err
 	}
-	thinking, err := s.thinkingRows(ctx, tx, all, fallbackKeys(semconv.TextOutput))
+	thinking, err := s.thinkingRows(ctx, tx, all)
 	if err != nil {
 		return err
 	}
 	for i, w := range wants {
-		if r := prompts[w.view.Ref]; len(r) > 0 {
-			out[i].prompt = ownRole(r, semconv.TextInput)
+		out[i].prompt, _ = chooseSide(out[i].prompt, ownRole(prompts[w.view.Ref], semconv.TextInput))
+		out[i].answer, _ = chooseSide(out[i].answer, ownRole(answers[w.view.Ref], semconv.TextOutput))
+		for _, r := range thinking[w.view.Ref] {
+			out[i].thinking = append(out[i].thinking, &r)
 		}
-		if r := answers[w.view.Ref]; len(r) > 0 {
-			out[i].answer = ownRole(r, semconv.TextOutput)
-		}
-		out[i].thinking = latestRows(thinking[w.view.Ref])
 	}
 	return nil
 }
@@ -265,30 +263,12 @@ func ownSpansOf(w turnWant) turnSpans {
 	return turnSpans{Turn: w.view.Ref, TraceID: w.view.TraceID, SpanIDs: ownLlmSpans(w.view.Trace, w.view.SpanID, calls)}
 }
 
-// ownRole is the text of a role among the rows of the own spans: that of the span of the first row.
+// ownRole is the text of a role among the rows of one span.
 func ownRole(rows []textRow, role semconv.TextRole) found {
-	span := rows[0].SpanID
-	var mine []textRow
-	for _, r := range rows {
-		if r.SpanID == span {
-			mine = append(mine, r)
-		}
+	if len(rows) == 0 {
+		return found{}
 	}
-	return pickRole(bySpan(mine)[span], role)
-}
-
-// latestRows keeps the latest copy of each (span, key), in the order each first appears.
-func latestRows(rows []textRow) []*textRow {
-	latest := bySpan(rows)
-	seen := map[*textRow]bool{}
-	var out []*textRow
-	for _, r := range rows {
-		if l := latest[r.SpanID].keyed[semconv.NormalizeKey(r.Key)]; l != nil && !seen[l] {
-			seen[l] = true
-			out = append(out, l)
-		}
-	}
-	return out
+	return pickRole(bySpan(rows)[rows[0].SpanID], role)
 }
 
 // readRows reads the rows these turns show, turn by turn: the root's inputs and outputs, those of the calls shown, the

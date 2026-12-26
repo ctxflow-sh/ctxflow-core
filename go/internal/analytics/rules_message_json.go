@@ -30,19 +30,19 @@ type jsonReader struct {
 }
 
 // decodeJSON is the value a text holds. With cut, a text that ends early gives what it holds complete: every member and
-// item read to its end, and the containers that were still open, their objects marked with cutKey. ok is false when the
-// text is no JSON.
-func decodeJSON(text string, cut bool) (v any, ok bool) {
+// item read to its end, and the containers that were still open, their objects marked with cutKey; complete is false
+// then. ok is false when the text is no JSON.
+func decodeJSON(text string, cut bool) (v any, complete, ok bool) {
 	if !looksJSON(text) {
-		return nil, false
+		return nil, false, false
 	}
 	trimmed := strings.TrimSpace(text)
 	if !cut && !json.Valid([]byte(trimmed)) {
-		return nil, false
+		return nil, false, false
 	}
 	r := jsonReader{text: trimmed, decoder: json.NewDecoder(strings.NewReader(trimmed))}
-	v, _ = r.value()
-	return v, v != nil
+	v, complete = r.value()
+	return v, complete, v != nil
 }
 
 // value is the next value of the decoder; complete is false when the text ends inside it.

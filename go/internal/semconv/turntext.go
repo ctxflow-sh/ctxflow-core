@@ -1,6 +1,7 @@
 package semconv
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -46,9 +47,51 @@ var (
 	}
 )
 
-// The keys among those that hold all the messages of a run, the reply of this turn too, not only what was sent to the
-// model.
-var runTextKeys = []string{"pydantic_ai.all_messages"}
+// Vocabulary is the documented format of the value of a key: it says how a reader turns the value into messages.
+type Vocabulary int
+
+// The vocabularies. A key that is in no table is raw: its value is shown as it was stored.
+const (
+	VocabularyRaw Vocabulary = iota
+	// VocabularyMessages is a list of chat messages (GenAI parts, OpenAI chat, ModelMessage, Converse blocks), or an object
+	// whose `messages` member is that list.
+	VocabularyMessages
+	// VocabularyPrompt is the prompt object of the Vercel AI SDK: `system`, `messages` and `prompt`.
+	VocabularyPrompt
+	// VocabularyDump is a raw request or response: read only when it is one of the OpenAI or Anthropic documents.
+	VocabularyDump
+	// VocabularyText is plain text written by a fixed speaker.
+	VocabularyText
+)
+
+// Source is how the value of a key is read.
+type Source struct {
+	Vocabulary Vocabulary
+	// Speaker is who wrote a plain text.
+	Speaker string
+	// Transcript is true for a key that holds all the messages of a run, its replies too.
+	Transcript bool
+	// ByDefinition is true for a key whose value is never shown as stored when it starts as JSON.
+	ByDefinition bool
+}
+
+var keySources = map[string]Source{
+	"gen_ai.input.messages":    {Vocabulary: VocabularyMessages, ByDefinition: true},
+	"gen_ai.output.messages":   {Vocabulary: VocabularyMessages, ByDefinition: true},
+	"ai.prompt.messages":       {Vocabulary: VocabularyMessages},
+	"lk.pii.chat_ctx":          {Vocabulary: VocabularyMessages},
+	"pydantic_ai.all_messages": {Vocabulary: VocabularyMessages, Transcript: true},
+	"ai.prompt":                {Vocabulary: VocabularyPrompt},
+	"input.value":              {Vocabulary: VocabularyDump},
+	"output.value":             {Vocabulary: VocabularyDump},
+	"lk.pii.user_input":        {Vocabulary: VocabularyText, Speaker: "user"},
+	"lk.pii.response.text":     {Vocabulary: VocabularyText, Speaker: "assistant"},
+	"ai.response.text":         {Vocabulary: VocabularyText, Speaker: "assistant"},
+	"final_result":             {Vocabulary: VocabularyText, Speaker: "assistant"},
+}
+
+// SourceOf is how the value of a key of a span is read.
+func SourceOf(key string) Source { return keySources[NormalizeKey(key)] }
 
 // The keys among those that hold a list of messages, each with the member of the object value that holds the list; empty
 // when the value itself is the list. The text store keeps each message of the list apart.
@@ -64,8 +107,8 @@ func MessageList(key string) (member string, ok bool) {
 	return member, ok
 }
 
-// IsRunTextKey reports whether key holds all the messages of a run.
-func IsRunTextKey(key string) bool { return slices.Contains(runTextKeys, NormalizeKey(key)) }
+// MessageListKeys is the keys that hold a list of messages, in normalized form.
+func MessageListKeys() []string { return slices.Sorted(maps.Keys(messageListKeys)) }
 
 var normalizedKeys = sync.OnceValue(func() map[TextRole][]string {
 	out := map[TextRole][]string{}
@@ -158,6 +201,37 @@ func ParseIndexedMessageKey(key string) (MessageKey, bool) {
 	return out, true
 }
 
+// The rows that only say that a message calls a tool: the arguments of an indexed call, and the calls of an event.
+var (
+	indexedCallRe = regexp.MustCompile(indexedCallPattern(`(input|output)`))
+	callEventKeys = map[TextRole][]string{TextInput: {"gen_ai.assistant.message.tool_calls"}}
+)
+
+func indexedCallPattern(list string) string {
+	return `^llm\.` + list + `_messages\.([0-9]+)\.message\.(?:tool_calls\.[0-9]+\.tool_call\.function\.arguments|function_call_arguments_json)$`
+}
+
+// IndexedCallKeyPattern is the POSIX regular expression of the keys that say an indexed message of a role calls a tool.
+func IndexedCallKeyPattern(role TextRole) string { return indexedCallPattern(string(role)) }
+
+// CallEventKeys is the stored keys of the events that say a message of a role calls a tool.
+func CallEventKeys(role TextRole) []string { return callEventKeys[role] }
+
+// ParseCallKey reads the key of an indexed tool call: the list it is in and the message that makes it.
+func ParseCallKey(key string) (MessageKey, bool) {
+	m := indexedCallRe.FindStringSubmatch(NormalizeKey(key))
+	if m == nil {
+		return MessageKey{}, false
+	}
+	index, err := strconv.Atoi(m[2])
+	return MessageKey{Role: TextRole(m[1]), Index: index, Part: -1}, err == nil
+}
+
+// IsCallEventKey reports whether key is the stored key of the tool calls of an event of the role.
+func IsCallEventKey(role TextRole, key string) bool {
+	return slices.Contains(callEventKeys[role], NormalizeKey(key))
+}
+
 // IsTextCopyKey reports whether an attribute that stays on the span is also stored as a text: the role of an
 // indexed message, which a reader needs to label its content.
 func IsTextCopyKey(key string) bool {
@@ -185,7 +259,8 @@ var eventTexts = []EventText{
 	{"gen_ai.client.inference.operation.details", "gen_ai.input.messages", "gen_ai.input.messages", TextInput, ""},
 	{"gen_ai.content.completion", "gen_ai.completion", "gen_ai.completion", TextOutput, ""},
 	{"gen_ai.choice", "message", "gen_ai.choice.message", TextOutput, ""},
-	{"gen_ai.assistant.message", "content", "gen_ai.assistant.message.content", TextOutput, "assistant"},
+	// A reply that is sent to the model again: history of the input. The reply of the turn is a choice.
+	{"gen_ai.assistant.message", "content", "gen_ai.assistant.message.content", TextInput, "assistant"},
 	// Tool calls of a message carry function arguments: gated like a content, shown as no role.
 	{"gen_ai.assistant.message", "tool_calls", "gen_ai.assistant.message.tool_calls", "", ""},
 	{"gen_ai.choice", "tool_calls", "gen_ai.choice.tool_calls", "", ""},

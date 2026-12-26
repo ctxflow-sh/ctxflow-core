@@ -6,6 +6,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // TraceTurns is the first turn of each of these traces and the start of its question, in the transaction of the caller.
@@ -38,51 +39,87 @@ func (s *Service) TraceTurns(ctx context.Context, tx db.TenantTx, env db.Environ
 	return out, err
 }
 
-// addOwnQuestions adds the question of each turn that has it only in its own spans; spans[i] are those of turns[i].
-func (s textScope) addOwnQuestions(ctx context.Context, tx db.TenantTx, turns []TurnView, spans []ownQuestionSpans, out map[string]string) error {
-	if len(spans) == 0 {
-		return nil
-	}
-	rows, err := s.ownQuestionRows(ctx, tx, spans)
-	if err != nil {
-		return err
-	}
-	for i, view := range turns {
-		if question, found := pickQuestion(rowsOfSpans(rows[view.TraceID], spans[i].SpanIDs)); found {
-			out[view.Ref] = question
-		}
-	}
-	return nil
-}
-
 // readQuestions is the question of each of these turns that has a live text for it, by turn ref: two turns can share a
-// trace. The turn spans are read first, and the turn's own spans only for the turns with no input there.
+// trace. Only the end of each input is read, and further back only for the turns whose question is not there.
 func readQuestions(ctx context.Context, tx db.TenantTx, env db.Environment, turns []TurnView) (map[string]string, error) {
 	_, _, liveFrom, ok, err := loadTextSettings(ctx, tx, env)
 	if err != nil || !ok {
 		return nil, err
 	}
 	scope := textScope{env: env, liveFrom: liveFrom}
-	roots, err := scope.turnQuestionRows(ctx, tx, turns)
-	if err != nil {
-		return nil, err
-	}
 	out := map[string]string{}
-	var missing []ownQuestionSpans
-	var lacking []TurnView
-	for _, view := range turns {
-		question, found := pickQuestion(rowsOfSpans(roots[view.TraceID], []string{view.SpanID}))
-		if found {
-			out[view.Ref] = question
-		} else if own := ownQuestionSpansOf(view); len(own.SpanIDs) > 0 {
-			missing, lacking = append(missing, own), append(lacking, view)
+	for tail := int64(questionTail); len(turns) > 0; tail = min(tail*questionTailGrowth, allMessages) {
+		if turns, err = scope.addQuestions(ctx, tx, turns, tail, out); err != nil {
+			return nil, err
 		}
-	}
-	if err := scope.addOwnQuestions(ctx, tx, lacking, missing, out); err != nil {
-		return nil, err
 	}
 	for id, question := range out {
 		out[id] = shortQuestion(question)
+	}
+	return out, nil
+}
+
+// addQuestions adds the question of each turn that the last tail messages of its input settle, and returns the others.
+// The turn spans are read first, and the turn's own spans only for the turns they do not settle.
+func (s textScope) addQuestions(ctx context.Context, tx db.TenantTx, turns []TurnView, tail int64, out map[string]string) ([]TurnView, error) {
+	questions, err := s.listedQuestions(ctx, tx, turns, tail)
+	if err != nil {
+		return nil, err
+	}
+	var rows []*textRow
+	ids, limits := map[int64]bool{}, map[int64]int{}
+	for _, q := range questions {
+		f, _ := q.chosen()
+		for _, r := range liveRows(f.rows()) {
+			// Negative: a value that can be messages in JSON comes whole.
+			rows, ids[r.ID], limits[r.ID] = append(rows, r), true, -questionReadChars
+		}
+	}
+	values, _, err := s.values(ctx, tx, rows, ids, limits, false)
+	if err != nil {
+		return nil, err
+	}
+	show := shownTexts{values: values, fetched: ids}
+	var left []TurnView
+	for i, q := range questions {
+		question, found, ok := q.settled(show)
+		switch {
+		case !ok && tail < allMessages:
+			left = append(left, turns[i])
+		case found:
+			out[q.turn] = question
+		}
+	}
+	return left, nil
+}
+
+// listedQuestions reads the rows of the input of each turn: of its turn span, and of its own spans when that one does
+// not settle it.
+func (s textScope) listedQuestions(ctx context.Context, tx db.TenantTx, turns []TurnView, tail int64) ([]listedQuestion, error) {
+	roots := make([]turnSpans, len(turns))
+	for i, t := range turns {
+		roots[i] = turnSpans{Turn: t.Ref, TraceID: t.TraceID, SpanIDs: []string{t.SpanID}}
+	}
+	rootRows, err := s.sideRows(ctx, tx, roots, semconv.TextInput, true, tail)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]listedQuestion, len(turns))
+	var owns []turnSpans
+	for i, t := range turns {
+		rows := rootRows[t.Ref]
+		out[i] = listedQuestion{turn: t.Ref, root: ownRole(rows, semconv.TextInput), rootMore: moreRows(rows)}
+		if own := ownSpansOf(wantOf(t, nil)); len(own.SpanIDs) > 0 && needsOwn(out[i].root) {
+			owns = append(owns, own)
+		}
+	}
+	ownRows, err := s.sideRows(ctx, tx, owns, semconv.TextInput, true, tail)
+	if err != nil {
+		return nil, err
+	}
+	for i, t := range turns {
+		rows := ownRows[t.Ref]
+		out[i].own, out[i].ownMore = ownRole(rows, semconv.TextInput), moreRows(rows)
 	}
 	return out, nil
 }

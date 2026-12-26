@@ -9,14 +9,32 @@ import (
 // The one place a split value is put back together. A value is stored either on one row or as one row per part (part 0,
 // 1, …), whose content is kept apart; a read gives the rows of a value one after the other, in part order. Pure.
 
-// storedRow is a text row as every read returns it.
-type storedRow = TextFallbackRowsRow
+// storedRow is a text row: the columns every read returns, and what only some reads say of it.
+type storedRow struct {
+	TextRowsByPairRow
+	Structured, More bool
+}
 
 // storedOf is the rows of a text read, as stored rows.
-func storedOf[R TextRowsBySpanRow | TextRowsByPairRow | TextOmittedMarkersRow | TextFallbackRowsRow | ThinkingRowsRow | QuestionRowsRow](rows []R) []storedRow {
+func storedOf[R TextRowsByPairRow | TextOmittedMarkersRow | ThinkingRowsRow](rows []R) []storedRow {
 	out := make([]storedRow, len(rows))
 	for i, r := range rows {
-		out[i] = storedRow(r)
+		out[i] = storedRow{TextRowsByPairRow: TextRowsByPairRow(r)}
+	}
+	return out
+}
+
+// shapedOf is storedOf for the reads that also say the shape of a value.
+func shapedOf[R TextRowsBySpanRow | TextSideRowsRow](rows []R) []storedRow {
+	out := make([]storedRow, len(rows))
+	for i, r := range rows {
+		s := TextSideRowsRow(r)
+		out[i] = storedRow{
+			Structured: s.Structured, More: s.More,
+			Turn: s.Turn, ID: s.ID, Seq: s.Seq, TraceID: s.TraceID, SpanID: s.SpanID, Location: s.Location,
+			Position: s.Position, Key: s.Key, Bytes: s.Bytes, Truncated: s.Truncated, ReceivedAt: s.ReceivedAt,
+			OmittedKeys: s.OmittedKeys, Live: s.Live, Expired: s.Expired, Part: s.Part, Stored: s.Stored, Value: s.Value,
+		}
 	}
 	return out
 }
@@ -69,6 +87,7 @@ func joinValue(rows []storedRow) textRow {
 	}
 	// What the first part says of the whole value; it is live until a part is not.
 	value.Truncated, value.ReceivedAt, value.OmittedKeys, value.Live = r.Truncated, r.ReceivedAt, r.OmittedKeys, true
+	value.Structured, value.More, value.Partial = r.Structured, r.More, r.Part != nil && *r.Part > 0
 	for _, part := range rows {
 		value.PartIDs = append(value.PartIDs, part.ID)
 		value.Bytes += part.Bytes
@@ -99,24 +118,6 @@ func joinParts(rows []storedRow) (values []textRow, places [][]int) {
 func joinRows(rows []storedRow) []textRow {
 	values, _ := joinParts(rows)
 	return values
-}
-
-// joinQuestionRows is one question row per value, with its value: none when one of its parts is not live.
-func joinQuestionRows(rows []QuestionRowsRow) []questionRow {
-	values, places := joinParts(storedOf(rows))
-	out := make([]questionRow, len(values))
-	for i, value := range values {
-		out[i] = questionRow{textRow: value}
-		if !value.Live {
-			continue
-		}
-		var text strings.Builder
-		for _, at := range places[i] {
-			text.WriteString(rows[at].Value)
-		}
-		out[i].Value = text.String()
-	}
-	return out
 }
 
 // wantedValue is a value to read: the rows that hold it, and the characters sent of it (nil for all).
