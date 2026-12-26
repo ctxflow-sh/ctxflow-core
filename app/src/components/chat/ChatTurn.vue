@@ -136,7 +136,14 @@ function clicked(event: MouseEvent): void {
     >
       <span class="sr-only">Person, turn {{ turn.seq }}: </span>
       <template v-if="unasked === null">{{ texts.question.text }}</template>
-      <span v-else class="text-muted-foreground italic">{{ unasked }}</span>
+      <span
+        v-else
+        class="text-muted-foreground italic"
+        :data-testid="
+          texts.question.state === 'not_found' ? 'turn-text-reason' : undefined
+        "
+        >{{ unasked }}</span
+      >
       <p v-if="kept('question')" class="text-xs text-muted-foreground">
         {{ kept("question") }}
       </p>

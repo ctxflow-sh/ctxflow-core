@@ -34,7 +34,7 @@ func (s *Service) TraceTurns(ctx context.Context, tx db.TenantTx, env db.Environ
 	questions, err := readQuestions(ctx, tx, env, firsts)
 	for _, view := range firsts {
 		turn := out[view.TraceID]
-		turn.Question = questions[view.Ref]
+		turn.Question = questions[view.Ref].text
 		out[view.TraceID] = turn
 	}
 	return out, err
@@ -42,27 +42,28 @@ func (s *Service) TraceTurns(ctx context.Context, tx db.TenantTx, env db.Environ
 
 // readQuestions is the question of each of these turns that has a live text for it, by turn ref: two turns can share a
 // trace. Only the end of each input is read, and further back only for the turns whose question is not there.
-func readQuestions(ctx context.Context, tx db.TenantTx, env db.Environment, turns []TurnView) (map[string]string, error) {
+func readQuestions(ctx context.Context, tx db.TenantTx, env db.Environment, turns []TurnView) (map[string]listedText, error) {
 	_, _, liveFrom, ok, err := loadTextSettings(ctx, tx, env)
 	if err != nil || !ok {
 		return nil, err
 	}
 	scope := textScope{env: env, liveFrom: liveFrom}
-	out := map[string]string{}
+	out := map[string]listedText{}
 	for tail := int64(questionTail); len(turns) > 0; tail = min(tail*questionTailGrowth, allMessages) {
 		if turns, err = scope.addQuestions(ctx, tx, turns, tail, out); err != nil {
 			return nil, err
 		}
 	}
 	for id, question := range out {
-		out[id] = shortQuestion(question)
+		question.text = shortQuestion(question.text)
+		out[id] = question
 	}
 	return out, nil
 }
 
 // addQuestions adds the question of each turn that the last tail messages of its input settle, and returns the others.
 // The turn spans are read first, and the turn's own spans only for the turns they do not settle.
-func (s textScope) addQuestions(ctx context.Context, tx db.TenantTx, turns []TurnView, tail int64, out map[string]string) ([]TurnView, error) {
+func (s textScope) addQuestions(ctx context.Context, tx db.TenantTx, turns []TurnView, tail int64, out map[string]listedText) ([]TurnView, error) {
 	questions, err := s.listedQuestions(ctx, tx, turns, tail)
 	if err != nil {
 		return nil, err

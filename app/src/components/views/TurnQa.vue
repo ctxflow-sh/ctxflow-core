@@ -117,7 +117,14 @@ watch(
         p.label
       }}</span>
       <div v-if="p.reason !== null" class="min-w-0 text-muted-foreground">
-        <p class="italic">{{ p.reason }}</p>
+        <p
+          class="italic"
+          :data-testid="
+            p.value?.state === 'not_found' ? 'turn-text-reason' : undefined
+          "
+        >
+          {{ p.reason }}
+        </p>
         <span
           v-if="p.note !== null"
           class="text-xs tabular-nums"

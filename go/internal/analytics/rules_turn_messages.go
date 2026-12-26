@@ -14,7 +14,10 @@ import (
 // the person wrote in the last message of theirs: it is never an earlier one, so when the input does not tell it, it is
 // not found, with the reason. Pure.
 
-const stateNoText, stateTruncated, stateNotReceived, stateStored = "no_text", "truncated", "not_received", "stored"
+const (
+	stateNoText, stateTruncated, stateNotReceived, stateStored = "no_text", "truncated", "not_received", "stored"
+	stateNotFound                                              = "not_found"
+)
 
 // The reasons a question is not found.
 const (
@@ -439,25 +442,16 @@ func (s shownTexts) shown(f found, role semconv.TextRole, rule func(side) readin
 	return out
 }
 
-// noQuestion is a question that is not found: the text is empty. With no message of the person there is no text; else
-// the input counts as not complete, and in the original view the stored text stays, with the whole of what was received
-// kept when nothing was cut.
+// noQuestion is a question that is not found, with the reason: the text is empty, and in the original view the stored
+// text stays. A text that expired or was left out keeps that state.
 func (s shownTexts) noQuestion(v TextValue, f found, reason string) TextValue {
-	v.notFound = reason
 	if v.State == "expired" || v.State == "not_shown" || (s.original && v.Text == nil) {
 		return v
 	}
 	// Both views of a value that was cut say the same size kept of it, whatever the rule finds in it.
-	v.KeptBytes = cmp.Or(keptSize(f), v.KeptBytes)
-	empty := ""
-	if reason == reasonNoPerson || reason == reasonNoRole {
-		if !s.original {
-			v.State, v.Text, v.cleaned = stateNoText, &empty, true
-		}
-		return v
-	}
-	v.State, v.KeptBytes = stateTruncated, cmp.Or(v.KeptBytes, v.Bytes)
+	v.State, v.Reason, v.KeptBytes = stateNotFound, reason, cmp.Or(keptSize(f), v.KeptBytes)
 	if !s.original {
+		empty := ""
 		v.Text, v.cleaned = &empty, true
 	}
 	return v

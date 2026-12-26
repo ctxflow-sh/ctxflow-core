@@ -66,6 +66,8 @@ func partOf(v TextValue) evals.Part {
 	switch {
 	case (v.State == "stored" || v.State == stateNoText) && v.Text != nil:
 		return evals.Part{Text: *v.Text}
+	case v.State == stateNotFound:
+		return evals.Part{Missing: evals.SkipNoQuestion}
 	case v.State == "expired":
 		return evals.Part{Missing: evals.SkipTextExpired}
 	case v.State == stateNotReceived:

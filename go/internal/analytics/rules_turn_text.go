@@ -44,21 +44,20 @@ func itemContentKeys(rank int) []string {
 
 // TextValue is one text of a turn with its state.
 type TextValue struct {
-	State      string  `json:"state" enum:"stored,truncated,expired,over_cap,not_received,not_shown,no_text"`
+	State      string  `json:"state" enum:"stored,truncated,expired,over_cap,not_received,not_shown,no_text,not_found"`
 	Text       *string `json:"text" nullable:"true"`
 	Key        *string `json:"key" nullable:"true"`
 	Bytes      *int32  `json:"bytes" nullable:"true"`
 	ReceivedAt *string `json:"receivedAt" nullable:"true" format:"date-time"`
-	// KeptBytes is the size of the stored value of a truncated text that Text was taken out of; for a text of many parts
-	// it is the sum of their stored values. In the original view of a question that is not known, with nothing cut, it
-	// equals Bytes.
+	// KeptBytes is the size of the stored value of a cut text that Text was taken out of; for a text of many parts it is
+	// the sum of their stored values.
 	KeptBytes *int32 `json:"keptBytes,omitempty"`
 	// cleaned is true when Text was taken out of a longer stored value.
 	cleaned bool
 	// cut is true when Text ends before its stored value does.
 	cut bool
-	// notFound is why a question is not found (see side.question), or empty.
-	notFound string
+	// Reason is why the input does not tell the question; present only with state not_found.
+	Reason string `json:"reason,omitempty" enum:"answered,no_person,no_role,cut_after,cut_before" doc:"Why a question is not found; only with state not_found."`
 }
 
 // ItemText is the text of a retrieved item, by rank.

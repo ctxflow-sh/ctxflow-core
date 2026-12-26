@@ -89,6 +89,15 @@ export function callTexts(
   );
 }
 
+/** Why the input of a turn does not tell its question. */
+const NOT_FOUND_REASONS: Record<NonNullable<TextValue["reason"]>, string> = {
+  answered: "the model already answered the person's last message.",
+  no_person: "the input holds no message of the person.",
+  no_role: "the messages of the input name no role.",
+  cut_after: "the end of the input was cut, so later messages are lost.",
+  cut_before: "the person's message is lost with the cut part of the input.",
+};
+
 /**
  * Why a text is missing, in one line; null when there is text. `undefined` means the texts are
  * loading, null that they could not be loaded.
@@ -104,6 +113,10 @@ export function textReason(
     case "stored":
     case "truncated":
       return null;
+    case "not_found":
+      return v.reason === undefined
+        ? "No question found."
+        : `No question: ${NOT_FOUND_REASONS[v.reason]}`;
     case "expired":
       return `Text expired: the project keeps text ${plural(retentionDays, "day")}.`;
     case "over_cap":
@@ -120,9 +133,9 @@ export function textReason(
   return null;
 }
 
-/** A truncated question with no text is one that is not known. */
+/** A question the input does not tell, or one of which the kept part holds no text. */
 function unknownQuestion(v: TextValue): boolean {
-  return v.state === "truncated" && v.text === "";
+  return v.state === "not_found" || (v.state === "truncated" && v.text === "");
 }
 
 /** The line that stands for a question with no text to show; null when there is one. */
@@ -131,17 +144,19 @@ export function questionReason(
   storeText: boolean,
   retentionDays: number,
 ): string | null {
-  if (v && unknownQuestion(v)) {
-    return "The question is not known: the input was cut, or the person's last message is not in it.";
+  if (v?.state === "truncated" && v.text === "") {
+    return "No question: the kept part of it holds no text.";
   }
   return textReason(v, storeText, retentionDays);
 }
 
 /** The note for a text cut at the per-attribute cap; null when nothing of the stored value was left out. */
 export function truncatedNote(v: TextValue): string | null {
-  if (v.state !== "truncated") return null;
-  // With no text and no kept size, nothing of a stored value was cut.
-  if (v.keptBytes === undefined && !v.text) return null;
+  if (v.state !== "truncated" && v.state !== "not_found") return null;
+  // With no kept size, nothing of a stored value was cut.
+  if (v.keptBytes === undefined && (v.state === "not_found" || !v.text)) {
+    return null;
+  }
   const kept = v.keptBytes ?? utf8Bytes(v.text ?? "");
   const received = v.bytes ?? 0;
   if (kept >= received) return null;
