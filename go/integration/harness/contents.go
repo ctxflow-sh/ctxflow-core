@@ -31,12 +31,13 @@ func Sorted(values ...string) []string {
 	return values
 }
 
-// UnreferencedContents counts the contents of an environment that no span_text row of the environment references.
+// UnreferencedContents counts the contents of an environment that no live (not expired) span_text row of the
+// environment references.
 func UnreferencedContents(t testing.TB, environmentID string) int {
 	t.Helper()
 	return One[int](t, `select count(*)::int from span_text_content c where c.environment_id = $1 and not exists (
 		select 1 from span_text s where s.tenant_id = c.tenant_id and s.project_id = c.project_id
-		and s.environment_id = c.environment_id and s.content_hashes @> array[c.hash])`, environmentID)
+		and s.environment_id = c.environment_id and s.expired_at is null and s.content_hashes @> array[c.hash])`, environmentID)
 }
 
 // StoreAsOld rewrites the text rows of the key in an environment as the old ingest left them: per value one row with the
