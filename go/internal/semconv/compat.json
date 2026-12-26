@@ -1234,8 +1234,25 @@
     "source": "n8n.execution.status",
     "target": "ctxflow.ingest.operation",
     "transform": {
-     "kind": "const",
-     "value": "run"
+     "kind": "enum",
+     "values": [
+      [
+       "success",
+       "run"
+      ],
+      [
+       "error",
+       "run"
+      ],
+      [
+       "crashed",
+       "run"
+      ],
+      [
+       "canceled",
+       "run"
+      ]
+     ]
     }
    }
   ]
