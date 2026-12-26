@@ -10,19 +10,28 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 )
 
-// How a stored text is split in parts, so that each message and each long text is stored once: a list of messages gives
-// one part per message, any other text over maxInlineTextBytes is one part, and the rest stays inline. The bytes around
+// How a stored text is split in parts, so that each message and each long text is stored once: a list of messages (every
+// element a JSON object) gives one part per message, any other text over maxInlineTextBytes is one part, and the rest
+// stays inline. The bytes around
 // the parts are kept with them: put back in order, the parts give the value as received. Pure.
 
 // maxInlineTextBytes is the longest text, in UTF-8 bytes, that stays on its row.
 const maxInlineTextBytes = 1024
 
-// splitDraft splits the value of a text in parts; a text that stays inline is left as it is.
-func splitDraft(t *spantext.Text) {
+// maxPartRowsPerRequest is the most part rows a request is split in: once a list of messages does not fit in what is
+// left, the remaining values of the request are not split in messages.
+const maxPartRowsPerRequest = 10_000
+
+// splitDraft splits the value of a text in parts; a text that stays inline is left as it is. *left is the part rows the
+// request has left: it is spent by every part, and a list longer than it takes all of it and is not split.
+func splitDraft(t *spantext.Text, left *int) {
 	if t.Value == nil {
 		return
 	}
-	parts := messageParts(t.Key, *t.Value)
+	parts, over := messageParts(t.Key, *t.Value, *left)
+	if over {
+		*left = 0
+	}
 	if parts == nil {
 		if len(*t.Value) <= maxInlineTextBytes {
 			return
@@ -30,6 +39,7 @@ func splitDraft(t *spantext.Text) {
 		parts = []spantext.Part{newPart("", *t.Value)}
 		parts[0].Tail = new(string)
 	}
+	*left = max(0, *left-len(parts))
 	t.Value, t.Parts = nil, parts
 }
 
@@ -61,36 +71,52 @@ func canonicalText(text string) []byte {
 }
 
 // messageParts is one part per message of the list the value of key holds; nil when key holds no messages, or the value
-// is not such a list with at least one message.
-func messageParts(key, text string) []spantext.Part {
-	member, ok := semconv.MessageList(key)
-	if !ok || !json.Valid([]byte(text)) {
-		return nil
+// is not such a list with at least one element and every element an object. over is true when it is such a list, or
+// starts like one, with more than limit messages: nil then too.
+func messageParts(key, text string, limit int) (parts []spantext.Part, over bool) {
+	decoder, ok := messageList(key, text)
+	if !ok {
+		return nil, false
 	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	if member != "" && !seekMember(decoder, member) {
-		return nil
-	}
-	if opening, err := decoder.Token(); err != nil || opening != json.Delim('[') {
-		return nil
-	}
-	var parts []spantext.Part
-	end := 0
+	// The elements are bounded before any is hashed.
+	var elements []json.RawMessage
+	var ends []int
 	for decoder.More() {
 		var element json.RawMessage
-		if err := decoder.Decode(&element); err != nil {
-			return nil
+		if err := decoder.Decode(&element); err != nil || element[0] != '{' {
+			return nil, false
 		}
-		after := int(decoder.InputOffset())
-		start := after - len(element)
-		parts = append(parts, newPart(text[end:start], text[start:after]))
-		end = after
+		if len(elements) == limit {
+			return nil, true
+		}
+		elements = append(elements, element)
+		ends = append(ends, int(decoder.InputOffset()))
+	}
+	end := 0
+	for i, element := range elements {
+		start := ends[i] - len(element)
+		parts = append(parts, newPart(text[end:start], text[start:ends[i]]))
+		end = ends[i]
 	}
 	if len(parts) > 0 {
 		tail := text[end:]
 		parts[len(parts)-1].Tail = &tail
 	}
-	return parts
+	return parts, false
+}
+
+// messageList is a decoder of text placed inside the list of messages of the value of key; false when it has none.
+func messageList(key, text string) (*json.Decoder, bool) {
+	member, ok := semconv.MessageList(key)
+	if !ok || !json.Valid([]byte(text)) {
+		return nil, false
+	}
+	decoder := json.NewDecoder(strings.NewReader(text))
+	if member != "" && !seekMember(decoder, member) {
+		return nil, false
+	}
+	opening, err := decoder.Token()
+	return decoder, err == nil && opening == json.Delim('[')
 }
 
 // seekMember reads an object up to the value of its member; false when the value is no object or has no such member.
