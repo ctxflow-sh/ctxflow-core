@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,25 +321,34 @@ func (f *browserSuite) logsOut(t *testing.T, p *person, u browserUser, g grant) 
 }
 
 // TestLoginWithoutATerminalInCI checks that the browser login is refused in CI before any request, with the two ways
-// that work there. The harness gives the command no terminal.
+// that work there. The harness gives the command no terminal. The job of the default server also has no HOME, so no
+// place to store, and its suggested command names no server.
 func TestLoginWithoutATerminalInCI(t *testing.T) {
 	fake := startFake(t, envelope(http.StatusNotFound, `{}`))
 	for _, c := range []struct {
 		name, suggested string
 		args            []string
+		defaultServer   bool
 	}{
-		{"a server of one's own", "login --with-token --api-url " + fake.url, []string{"login", "--api-url", fake.url}},
-		{"the default server", "login --with-token", []string{"login"}},
+		{"a server of one's own", "login --with-token --api-url " + fake.url, []string{"login", "--api-url", fake.url}, false},
+		{"the default server", "login --with-token", []string{"login"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := newPerson(t)
 			p.env["CI"] = "true"
+			if c.defaultServer {
+				delete(p.env, "HOME")
+				delete(p.env, "XDG_CONFIG_HOME")
+			}
 
 			res := p.do(t, 2, c.args...)
 
 			harness.Equal(t, "stdout", res.Stdout, "")
 			assertContains(t, res.Stderr, c.suggested)
 			assertContains(t, res.Stderr, "CTXFLOW_TOKEN")
+			if c.defaultServer && strings.Contains(res.Stderr, "--api-url") {
+				t.Errorf("the suggested command names the default server:\n%s", res.Stderr)
+			}
 			if authorizeLine.MatchString(res.Stderr) {
 				t.Errorf("an address to visit is given:\n%s", res.Stderr)
 			}
