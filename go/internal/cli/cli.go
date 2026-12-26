@@ -23,6 +23,7 @@ const (
 	flagNoRetry = "no-retry"
 	flagAll     = "all"
 	flagYes     = "yes"
+	flagVersion = "version"
 
 	// accessVar and apiURLVar are the variables of the client. The ingest key of the SDKs and the base URL of the server
 	// have their own and are never read here.
@@ -32,6 +33,7 @@ const (
 
 	cmdHelp       = "help"
 	cmdCompletion = "completion"
+	cmdVersion    = "version"
 )
 
 // Program is what the command line runs in.
@@ -50,14 +52,14 @@ type Program struct {
 	interactive bool
 }
 
-// Run runs args, the arguments of the program, as an API command (or help or completion) and returns the exit status
-// (see exitHelp).
+// Run runs args, the arguments of the program, as an API command (or one of the client: an account command, help,
+// completion or version) and returns the exit status (see exitHelp).
 func Run(ctx context.Context, p Program, args []string) int {
 	p.interactive = isTerminal(p.Stdin) && isTerminal(p.Stderr)
 	// Every message of the error output is cleaned before the tokens are looked for in it.
 	p.secrets = redact(p.Stderr, args, p.Getenv(accessVar))
 	p.Stderr = cleaning{p.secrets}
-	own := []string{cmdHelp, cmdCompletion, cmdLogin, cmdLogout, cmdWhoami}
+	own := []string{cmdHelp, cmdCompletion, cmdVersion, cmdLogin, cmdLogout, cmdWhoami}
 	basePath, endpoints, err := load(publicDocument, append(own, p.Reserved...))
 	if err != nil {
 		err = &failure{status: exitFailed, message: "the API commands cannot be built: " + err.Error()}
@@ -116,15 +118,17 @@ func wantsJSON(args []string) bool {
 	return on
 }
 
-// root builds the command tree: a command per group, one per endpoint under it, those of the account, help and
-// completion.
+// root builds the command tree: a command per group, one per endpoint under it, those of the account, help,
+// completion and version.
 func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 	root := &cobra.Command{
 		Use: "ctxflow", SilenceErrors: true, SilenceUsage: true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 		Args:              cobra.ArbitraryArgs,
-		RunE:              missingCommand,
+		RunE:              p.rootCommand,
 	}
+	// Of the program only, so that a flag of an API command can have the same name.
+	root.Flags().Bool(flagVersion, false, "print the version")
 	root.SetIn(p.Stdin)
 	root.SetOut(p.Stdout)
 	root.SetErr(p.Stderr)
@@ -149,7 +153,7 @@ func (p Program) root(basePath string, endpoints []endpoint) *cobra.Command {
 		group.AddCommand(p.command(basePath, e))
 	}
 	root.AddCommand(p.accountCommands(basePath)...)
-	root.AddCommand(completionCommand(root))
+	root.AddCommand(completionCommand(root), p.versionCommand())
 	root.SetHelpCommand(helpCommand(root))
 	// Added now and not when cobra runs, so that it is already a command when a mistyped one is looked for.
 	root.InitDefaultHelpCmd()

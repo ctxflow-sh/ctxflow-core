@@ -11592,7 +11592,7 @@
             "type": ["integer", "null"]
           },
           "metered": {
-            "description": "True when the organization is on a metered plan: usage over the quota is billed, ingest is never refused for volume and hardCap and warnAt are null.",
+            "description": "True when the usage of the organization is metered: ingest is never refused for volume, and hardCap and warnAt are null.",
             "type": "boolean"
           },
           "month": {
@@ -41168,7 +41168,7 @@
     },
     "/usage": {
       "get": {
-        "description": "Counted against its effective limits (license first, then configuration). Any member may read it. `metered` is true on a metered plan: usage over the quota is billed, ingest is never refused for volume, and `hardCap` and `warnAt` are null. Otherwise `hardCap` is the spans at which ingest answers 429 (null for no cap) and `warnAt` is the spans at which the early warning of the quota starts (null for no warning).",
+        "description": "Counted against its effective limits (license first, then configuration). Any member may read it. When `metered` is true, ingest is never refused for volume, and `hardCap` and `warnAt` are null. Otherwise `hardCap` is the spans at which ingest answers 429 (null for no cap) and `warnAt` is the spans at which the early warning of the quota starts (null for no warning).",
         "operationId": "getUsage",
         "responses": {
           "200": {

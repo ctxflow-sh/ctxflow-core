@@ -29,7 +29,7 @@ Health answers 503 when the database ping does not finish in 5 s.
 
 ## Commands
 
-`ctxflow <command>`; `ctxflow <command> --help` lists the options of a command. The image entrypoint maps only these first arguments: `serve`, `migrate`, `rebuild` (is `span rebuild`), `setup`, `reset-password`, `bootstrap-roles` and `help`; any other first argument is run as a program. Run the other commands (`openapi`, `sweep`, `oauth-client`, the API client) as `ctxflow <command>` inside the container, for example `docker compose exec core ctxflow sweep`.
+`ctxflow <command>`; `ctxflow <command> --help` lists the options of a command. The image entrypoint maps only these first arguments: `serve`, `migrate`, `rebuild` (is `span rebuild`), `setup`, `reset-password`, `bootstrap-roles`, `version` (or `--version`) and `help`; any other first argument is run as a program. Run the other commands (`openapi`, `sweep`, `oauth-client`, the API client) as `ctxflow <command>` inside the container, for example `docker compose exec core ctxflow sweep`.
 
 | Command                                   | What it does                                                                                                                                                             |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -43,6 +43,7 @@ Health answers 503 when the database ping does not finish in 5 s.
 | `reset-password --email <email>`          | Print a single-use password reset link for a user (30 minutes, no mail, no sign-in). Needs `CTXFLOW_DATABASE_URL` and `CTXFLOW_BASE_URL`; the user must have a password. |
 | `bootstrap-roles`                         | Create the database roles (admin connection, once per database).                                                                                                         |
 | `help`                                    | Print the usage text.                                                                                                                                                    |
+| `version`, `--version`                    | Print the version of the binary; `--json` gives `{"version": …}`. Needs no server and no configuration.                                                                  |
 
 ## API client
 

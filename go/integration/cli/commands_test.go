@@ -26,7 +26,7 @@ type operation struct {
 // reservedCommands are the top-level commands of the binary that are not API groups: no group may take their name.
 var reservedCommands = []string{
 	"serve", "openapi", "migrate", "sweep", "span", "oauth-client", "setup", "reset-password", "bootstrap-roles",
-	"help", "completion",
+	"help", "completion", "version",
 }
 
 // examples pins names by hand, so that a mistake of the rule in this test cannot agree with the same mistake of the
