@@ -252,6 +252,104 @@ func (f *dialectSuite) thinkingOfEveryCall(t *testing.T) {
 	}
 }
 
+// thinkingOfTheRootToo is AC 8 and decision 8: the reasoning of the root joins that of the model calls, in start order (the
+// root starts first), each once.
+func (f *dialectSuite) thinkingOfTheRootToo(t *testing.T) {
+	const rootThought, callThought = "Root thought.", "Call thought."
+	reasoned := func(thought, text string) harness.KeyValue {
+		return harness.Attribute("gen_ai.output.messages", fmt.Sprintf(
+			`[{"role":"assistant","parts":[{"type":"reasoning","content":%q},{"type":"text","content":%q}]}]`, thought, text))
+	}
+	call := []harness.KeyValue{
+		harness.Attribute("gen_ai.input.messages", `[{"role":"user","parts":[{"type":"text","content":"`+personQ+`"}]}]`),
+		reasoned(callThought, modelA),
+	}
+	for _, tc := range []struct {
+		name string
+		root []harness.KeyValue
+	}{
+		{"ai.response.reasoning on the root", append(ioAttrs(personQ, modelA), harness.Attribute("ai.response.reasoning", rootThought))},
+		{"a root output with reasoning", []harness.KeyValue{harness.Attribute("input.value", personQ), reasoned(rootThought, modelA)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := f.llmTurn(t, "AGENT", tc.root, call)
+			detail, chat := r.detail(t, false), r.chat(t)
+			harness.Equal(t, "answer in Detail", textOf(detail.Answer), modelA)
+			for where, got := range map[string]string{"Detail": textOf(detail.Thinking), "the chat": chat.Thinking.text()} {
+				first, second := strings.Index(got, rootThought), strings.Index(got, callThought)
+				if strings.Count(got, rootThought) != 1 || strings.Count(got, callThought) != 1 || first > second {
+					t.Errorf("AC 8 thinking in %s must hold the root and then the model call, each once: %q", where, got)
+				}
+			}
+		})
+	}
+}
+
+// undocumentedReasoningIsNotRead is rule 13: reasoning_details and additional_kwargs inside a GenAI value are not read.
+func (f *dialectSuite) undocumentedReasoningIsNotRead(t *testing.T) {
+	const hidden = "HIDDENTHOUGHT"
+	for _, tc := range []struct{ name, field string }{
+		{"reasoning_details", `"reasoning_details":[{"type":"reasoning.text","text":"` + hidden + `"}]`},
+		{"additional_kwargs", `"additional_kwargs":{"reasoning_content":"` + hidden + `","reasoning":"` + hidden + `"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := f.recentTurn(t, []harness.KeyValue{
+				harness.Attribute("input.value", personQ),
+				harness.Attribute("gen_ai.output.messages", `[{"role":"assistant",`+tc.field+`,"parts":[{"type":"text","content":"`+modelA+`"}]}]`),
+			}, nil)
+			harness.Equal(t, "thinking in Detail", textOf(r.detail(t, false).Thinking), "")
+			harness.Equal(t, "thinking in the chat", r.chat(t).Thinking.text(), "")
+			r.assertTurnText(t, personQ, modelA, hidden)
+		})
+	}
+}
+
+// omittedRolesAreNotOldData is AC 7 and decision 7: indexed rows with no role row, but with an omitted marker that names a
+// role, are not OpenInference 0.7 data, so the raw input.value is not the question. No role is known, so nobody is the
+// person (decision 3).
+func (f *dialectSuite) omittedRolesAreNotOldData(t *testing.T) {
+	// with input.value and output.value these fill the rows of a span, so every role sent after them is left out
+	const count = 253
+	var attrs []harness.KeyValue
+	for i := range count {
+		attrs = append(attrs, harness.Attribute(fmt.Sprintf(openInferenceKeys, i, "content"), fmt.Sprintf("Indexed %d", i)))
+	}
+	for i := range count {
+		attrs = append(attrs, harness.Attribute(fmt.Sprintf(openInferenceKeys, i, "role"), "user"))
+	}
+	r := f.recentTurn(t, append(attrs, ioAttrs("RAWQUESTION", modelA)...), nil)
+	// SQL on purpose, to prove the premise: no read of the API says which rows a span has
+	harness.Equal(t, "role rows, and role keys named by the marker", harness.One[[]int](t, `select array[
+		count(*) filter (where key like 'llm.input_messages.%.message.role'),
+		count(*) filter (where array_to_string(omitted_keys, ',') like '%.message.role%')]::int[]
+		from span_text where environment_id = $1`, r.tenant.EnvironmentID), []int{0, 1})
+	harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), "")
+	harness.Equal(t, "question in the chat", r.chat(t).Question.text(), "")
+	harness.Equal(t, "question in the questions list", r.listedQuestion(t), "")
+	sent := r.judged(t)
+	harness.AssertNoSubstring(t, "request to the judge", &sent.raw, "RAWQUESTION")
+}
+
+// choiceOrderMovesNoOtherEvent is rule 17 with decision 5: ordering the choices leaves an assistant event between them as
+// history: it is never part of the answer.
+func (f *dialectSuite) choiceOrderMovesNoOtherEvent(t *testing.T) {
+	const want, middle = "Choice zero\nChoice one", "MIDDLEHISTORY"
+	events := []any{
+		eventAt("gen_ai.choice", 2, harness.Attribute("index", 1), harness.Attribute("message", "Choice one")),
+		eventAt("gen_ai.assistant.message", 3, harness.Attribute("content", middle)),
+		eventAt("gen_ai.choice", 4, harness.Attribute("index", 0), harness.Attribute("message", "Choice zero")),
+	}
+	t.Run("the raw input has the question", func(t *testing.T) {
+		f.recentTurn(t, []harness.KeyValue{harness.Attribute("input.value", personQ)}, events).assertTurnText(t, personQ, want, middle)
+	})
+	t.Run("the input events end in the assistant message: answered", func(t *testing.T) {
+		r := f.recentTurn(t, nil, append([]any{eventAt("gen_ai.user.message", 1, harness.Attribute("content", earlierQuestion))}, events...))
+		harness.Equal(t, "answer in Detail", textOf(r.detail(t, false).Answer), want)
+		harness.Equal(t, "answer in the chat", r.chat(t).Answer.text(), want)
+		r.assertNoQuestion(t, "truncated", "text_cut")
+	})
+}
+
 // pendingToolCall is AC 9 (QA-R3): an input ending with one model message with text and a call, with no result yet, keeps
 // the question in every indexed and documented format.
 func (f *dialectSuite) pendingToolCall(t *testing.T) {
@@ -270,67 +368,100 @@ func (f *dialectSuite) pendingToolCall(t *testing.T) {
 	f.eachForm(t, []inputForm{openInference, openLLMetry, genai}, func(t *testing.T, r ruleTurn) { r.assertStoredQuestion(t, question) })
 }
 
-// bedrockBlockIsWholeOrNothing is AC 9: a Bedrock ContentBlock list in indexed content reads as a message, or as stored;
-// never a part of it, and never the earlier question.
-func (f *dialectSuite) bedrockBlockIsWholeOrNothing(t *testing.T) {
+// bedrockBlockIsReadWhole is AC 9: a Bedrock ContentBlock list in indexed content reads as a message, the whole block, so
+// its text is the question on every surface, never the earlier one.
+func (f *dialectSuite) bedrockBlockIsReadWhole(t *testing.T) {
 	const content = `[{"text":"QBEDROCK"},{"toolResult":{"toolUseId":"t1","status":"success","content":[{"text":"TOOLRESULT"}]}}]`
 	messages := [][2]string{{"user", earlierQuestion}, {"assistant", `[{"toolUse":{"toolUseId":"t1","name":"f","input":{}}}]`}, {"user", content}}
 	f.eachForm(t, []inputForm{
 		indexedForm("gen_ai.prompt", openLLMetryKeys, messages...),
 		indexedForm("OpenInference indexed", openInferenceKeys, messages...),
-	}, func(t *testing.T, r ruleTurn) {
-		for where, got := range map[string]string{"Detail": textOf(r.detail(t, false).Prompt), "the chat": r.chat(t).Question.text()} {
-			if got != "QBEDROCK" && got != content {
-				t.Errorf("AC 9 the question in %s must be the text of the message or the stored value: %q", where, got)
-			}
+	}, func(t *testing.T, r ruleTurn) { r.assertStoredQuestion(t, "QBEDROCK") })
+}
+
+// valueSizes is the received and kept sizes of a value ("prompt" or "thinking") of the turn text.
+func valueSizes(t *testing.T, r ruleTurn, value string, original bool) string {
+	t.Helper()
+	url := r.tenant.API() + "/turns/" + r.ref + "/text"
+	if original {
+		url += "?original=true"
+	}
+	got := harness.OK[struct {
+		Prompt, Thinking struct{ Bytes, KeptBytes *int }
+	}](t, harness.Get(t, r.f.s, r.cred, url))
+	sizes := got.Prompt
+	if value == "thinking" {
+		sizes = got.Thinking
+	}
+	show := func(n *int) string {
+		if n == nil {
+			return "none"
 		}
-	})
+		return fmt.Sprint(*n)
+	}
+	return "received " + show(sizes.Bytes) + ", kept " + show(sizes.KeptBytes)
+}
+
+// assertCutSizes checks that the normal view of a cut value says both sizes, the same as "Show original".
+func assertCutSizes(t *testing.T, r ruleTurn, value string) {
+	t.Helper()
+	shown := valueSizes(t, r, value, false)
+	if strings.Contains(shown, "none") {
+		t.Errorf("rule 16 the cut %s must say its received and kept sizes: %s", value, shown)
+	}
+	harness.Equal(t, "rule 16 sizes of "+value+", shown and original", shown, valueSizes(t, r, value, true))
 }
 
 // sizesComeFromOnePlace is AC 11 and rule 16 (QA-S1, QA-S2): the received and kept sizes of the question are the same with
 // and without "Show original", and the normal view of a cut value says its kept size.
 func (f *dialectSuite) sizesComeFromOnePlace(t *testing.T) {
 	long := longText("LONG", 70_000)
-	sizes := func(t *testing.T, r ruleTurn, original bool) string {
-		t.Helper()
-		url := r.tenant.API() + "/turns/" + r.ref + "/text"
-		if original {
-			url += "?original=true"
-		}
-		got := harness.OK[struct {
-			Prompt struct{ Bytes, KeptBytes *int }
-		}](t, harness.Get(t, r.f.s, r.cred, url)).Prompt
-		show := func(n *int) string {
-			if n == nil {
-				return "none"
-			}
-			return fmt.Sprint(*n)
-		}
-		return "received " + show(got.Bytes) + ", kept " + show(got.KeptBytes)
-	}
 	t.Run("QA-S1 question not known because of a real cut", func(t *testing.T) {
 		list := `[{"role":"user","parts":[{"type":"text","content":"OLDQ"}]},{"role":"user","parts":[{"type":"text","content":"` + long + `"}]}]`
 		r := f.oldTurn(t, append(ioAttrs("x", replied), harness.Attribute("gen_ai.input.messages", list)), nil)
 		r.assertPromptSize(t, true)
-		harness.Equal(t, "AC 11 sizes, shown and original", sizes(t, r, false), sizes(t, r, true))
+		harness.Equal(t, "AC 11 sizes, shown and original", valueSizes(t, r, "prompt", false), valueSizes(t, r, "prompt", true))
+	})
+	t.Run("a cut value with no person message", func(t *testing.T) {
+		list := `[{"role":"system","parts":[{"type":"text","content":"Be brief."}]},{"role":"assistant","parts":[{"type":"text","content":"` + long + `"}]}]`
+		r := f.oldTurn(t, []harness.KeyValue{harness.Attribute("gen_ai.input.messages", list), harness.Attribute("output.value", replied)}, nil)
+		harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), "")
+		assertCutSizes(t, r, "prompt")
+	})
+	t.Run("cut thinking", func(t *testing.T) {
+		output := `[{"role":"assistant","parts":[{"type":"reasoning","content":"` + long + `"},{"type":"text","content":"A"}]}]`
+		r := f.oldTurn(t, []harness.KeyValue{harness.Attribute("input.value", personQ), harness.Attribute("gen_ai.output.messages", output)}, nil)
+		assertCutSizes(t, r, "thinking")
+		// AC 12 and design A step 5: the head of a string that was cut is kept
+		if got := r.detail(t, false).Thinking; !strings.HasPrefix(textOf(got), "LONG") {
+			t.Errorf("AC 12 the thinking must be the start of the cut reasoning: state %q, %.60q", got.State, textOf(got))
+		}
 	})
 	t.Run("QA-S2 question whole, another long message cut", func(t *testing.T) {
 		form := indexedForm("", openInferenceKeys, [2]string{"system", long}, [2]string{"user", personQ})
 		r := f.oldTurn(t, append(form.attrs, harness.Attribute("output.value", replied)), nil)
 		r.assertQuestionState(t, "stored")
 		harness.Equal(t, "question in Detail", textOf(r.detail(t, false).Prompt), personQ)
-		harness.Equal(t, "AC 11 sizes, shown and original", sizes(t, r, false), sizes(t, r, true))
+		harness.Equal(t, "AC 11 sizes, shown and original", valueSizes(t, r, "prompt", false), valueSizes(t, r, "prompt", true))
 	})
 }
 
 // langGraphWithOpenInference is AC 14: LangChain traced with OpenInference shows the clean indexed texts, never the JSON.
 func (f *dialectSuite) langGraphWithOpenInference(t *testing.T) {
+	t.Run("small dump", func(t *testing.T) { f.langGraphTurn(t, "Be brief.") })
+	// the LangChain dump of the model call is about 1 MiB: the questions list still shows the last user message
+	t.Run("1 MiB dump in input.value", func(t *testing.T) { f.langGraphTurn(t, strings.Repeat("Long system prompt. ", 1<<20/20)) })
+}
+
+// langGraphTurn is the turn of AC 14 with the system prompt given inside the LangChain dump of the model call.
+func (f *dialectSuite) langGraphTurn(t *testing.T, system string) {
+	t.Helper()
 	const question, answer = "And what is Y?", "Y is the next letter."
 	root := ioAttrs(`{"messages":[{"role":"user","content":"`+question+`"}]}`,
 		`{"messages":[{"type":"human","content":"`+question+`"},{"type":"ai","content":"`+answer+`"}]}`)
 	call := append(indexedCall(answer, [2]string{"system", "Be brief."}, [2]string{"user", earlierQuestion},
 		[2]string{"assistant", "OLDA"}, [2]string{"user", question}),
-		ioAttrs(`{"messages":[[{"lc":1,"type":"constructor","id":["langchain","schema","messages","HumanMessage"],"kwargs":{"content":"`+question+`","type":"human"}}]]}`,
+		ioAttrs(`{"messages":[[{"lc":1,"type":"constructor","id":["langchain","schema","messages","SystemMessage"],"kwargs":{"content":"`+system+`","type":"system"}},{"lc":1,"type":"constructor","id":["langchain","schema","messages","HumanMessage"],"kwargs":{"content":"`+question+`","type":"human"}}]]}`,
 			`{"generations":[[{"text":"`+answer+`"}]]}`)...)
 	f.llmTurn(t, "CHAIN", root, call).assertTurnText(t, question, answer, "OLDA", `"lc"`, `"generations"`)
 }
@@ -345,8 +476,12 @@ func (f *dialectSuite) canonicalRules(t *testing.T) {
 	t.Run("canonical AC-6 choices are joined (decision 6)", f.choicesAreJoined)
 	t.Run("canonical AC-7 OpenInference 0.7 shows raw (decision 7)", f.openInference07)
 	t.Run("canonical AC-8 thinking of every model call (decision 8)", f.thinkingOfEveryCall)
+	t.Run("canonical AC-8 thinking of the root too (decision 8)", f.thinkingOfTheRootToo)
+	t.Run("canonical rule 13 undocumented reasoning fields are not read", f.undocumentedReasoningIsNotRead)
+	t.Run("canonical AC-7 omitted roles are not 0.7 data (decision 7)", f.omittedRolesAreNotOldData)
+	t.Run("canonical rule 17 the choice order moves no other event", f.choiceOrderMovesNoOtherEvent)
 	t.Run("canonical AC-9 QA-R3 a pending tool call keeps the question", f.pendingToolCall)
-	t.Run("canonical AC-9 Bedrock ContentBlock whole or nothing", f.bedrockBlockIsWholeOrNothing)
+	t.Run("canonical AC-9 Bedrock ContentBlock read whole", f.bedrockBlockIsReadWhole)
 	t.Run("canonical AC-11 sizes from one place", f.sizesComeFromOnePlace)
 	t.Run("canonical AC-14 LangGraph with OpenInference", f.langGraphWithOpenInference)
 }
