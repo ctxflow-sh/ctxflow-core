@@ -324,7 +324,7 @@ func (f *dialectSuite) omittedRolesAreNotOldData(t *testing.T) {
 		count(*) filter (where array_to_string(omitted_keys, ',') like '%.message.role%')]::int[]
 		from span_text where environment_id = $1`, r.tenant.EnvironmentID), []int{0, 1})
 	// rule 18: the side is cut, so it decides and the raw value is not the question; the judge calls no model
-	r.assertLostInCut(t)
+	r.assertNotFound(t, reasonCutBefore)
 }
 
 // choiceOrderMovesNoOtherEvent is rule 17 with decision 5: ordering the choices leaves an assistant event between them as
@@ -422,7 +422,7 @@ func (f *dialectSuite) sizesComeFromOnePlace(t *testing.T) {
 	t.Run("a cut value with no person message", func(t *testing.T) {
 		list := `[{"role":"system","parts":[{"type":"text","content":"Be brief."}]},{"role":"assistant","parts":[{"type":"text","content":"` + long + `"}]}]`
 		r := f.oldTurn(t, []harness.KeyValue{harness.Attribute("gen_ai.input.messages", list), harness.Attribute("output.value", replied)}, nil)
-		r.assertLostInCut(t)
+		r.assertNotFound(t, reasonCutBefore)
 		assertCutSizes(t, r, "prompt")
 	})
 	t.Run("cut thinking", func(t *testing.T) {
