@@ -119,9 +119,9 @@ func readRequest(v any, cut bool) (out []message, ok bool) {
 
 var bareRoles = []string{"system", "developer", "user", "assistant", "tool", "function"}
 
-// readBareList is the messages of a list of OpenAI chat or Anthropic messages with no request around it; ok is false for
-// any other list, such as the dumps of a framework, which say a type, their own members or other roles. The last message
-// of a cut one may have lost what says so.
+// readBareList is the messages of a list of OpenAI chat, Anthropic or OTel GenAI messages with no request around it; ok
+// is false for any other list, such as the dumps of a framework, which say a type, their own members or other roles, and
+// for one with nothing that can be read. The last message of a cut one may have lost what says so.
 func readBareList(list []any) ([]message, bool) {
 	whole := 0
 	ok := everyObject(list, func(m map[string]any) bool {
@@ -134,25 +134,36 @@ func readBareList(list []any) ([]message, bool) {
 	if !ok || whole == 0 {
 		return nil, false
 	}
-	return readList(list), true
+	out := readList(list)
+	return out, saySomething(out)
 }
 
 func isBareMessage(m map[string]any) bool {
 	role, _ := m["role"].(string)
-	foreign := slices.ContainsFunc([]string{"type", "lc", "kwargs", "additional_kwargs", "response_metadata", "blocks", "parts"},
+	foreign := slices.ContainsFunc([]string{"type", "lc", "kwargs", "additional_kwargs", "response_metadata", "blocks"},
 		func(key string) bool { return m[key] != nil })
 	if foreign || !slices.Contains(bareRoles, role) {
 		return false
+	}
+	// A GenAI message says what it holds in typed parts.
+	if m["parts"] != nil {
+		parts, ok := m["parts"].([]any)
+		return ok && allTyped(parts)
 	}
 	switch content := m["content"].(type) {
 	case string:
 		return true
 	case []any:
-		return everyObject(content, func(block map[string]any) bool { _, typed := block["type"].(string); return typed || isCut(block) })
+		return allTyped(content)
 	case nil:
 		return m["tool_calls"] != nil || m["function_call"] != nil || m["refusal"] != nil
 	}
 	return false
+}
+
+// allTyped is whether every block of a list says its type, but for one the value was cut in.
+func allTyped(blocks []any) bool {
+	return len(blocks) == 0 || everyObject(blocks, func(block map[string]any) bool { _, typed := block["type"].(string); return typed || isCut(block) })
 }
 
 // readResponse is the messages of a response of OpenAI (`chat.completion`, or the responses API) or Anthropic (a
