@@ -354,17 +354,16 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 	return kept, content, nil
 }
 
-// storableDrafts is the texts of a span under the caps, split in contents; a text the database cannot store rejects the
-// request. *rows and *hashes are the texts and the content hashes the request has left.
-func storableDrafts(content []rawText, rows, hashes *int, tally *Tally) ([]spantext.Text, error) {
-	drafts := draftTexts(content, rows, tally)
+// storableDrafts splits the texts of a span in contents; a text the database cannot store rejects the request.
+// *hashes is the content hashes the request has left.
+func storableDrafts(drafts []spantext.Text, hashes *int) error {
 	for i := range drafts {
 		if err := storableText(drafts[i]); err != nil {
-			return nil, err
+			return err
 		}
 		splitDraft(&drafts[i], hashes)
 	}
-	return drafts, nil
+	return nil
 }
 
 // startMillis is the start of a span from its startTimeUnixNano in milliseconds; 0 when it did not say.
@@ -382,9 +381,10 @@ type batchBuilder struct {
 	storeText bool
 	counter   attributeCounter
 	tally     *Tally
-	rows      int
 	hashes    int
-	out       Result
+	// content is the texts of each span of out.Texts before the row caps, which are those of the request.
+	content [][]rawText
+	out     Result
 	// scored is the position in out.Evaluations of each span and evaluation name.
 	scored map[evaluationKey]int
 	// cutComments says, per position in out.Evaluations, whether its comment was cut.
@@ -402,7 +402,7 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 	if err := assertCounts(request, limits); err != nil {
 		return Result{}, err
 	}
-	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), rows: maxTextRowsPerRequest, hashes: maxHashesPerRequest, scored: map[evaluationKey]int{}, cutComments: map[int]bool{}}
+	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), hashes: maxHashesPerRequest, scored: map[evaluationKey]int{}, cutComments: map[int]bool{}}
 	b.out.Ignored = b.tally
 	for _, resource := range request.ResourceSpans {
 		if err := b.resource(resource); err != nil {
@@ -416,8 +416,22 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 			}
 		}
 	}
+	if err := b.texts(); err != nil {
+		return Result{}, err
+	}
 	b.countCutComments()
 	return b.out, nil
+}
+
+// texts puts the texts of every span under the row caps.
+func (b *batchBuilder) texts() error {
+	for i, drafts := range capTexts(b.content, b.tally) {
+		if err := storableDrafts(drafts, &b.hashes); err != nil {
+			return err
+		}
+		b.out.Texts[i].Texts = drafts
+	}
+	return nil
 }
 
 func (b *batchBuilder) resource(resource ResourceSpans) error {
@@ -485,13 +499,10 @@ func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 	b.out.Batch.Spans = append(b.out.Batch.Spans, ledger.BatchSpan{Resource: resourceRef, Scope: scopeRef, Span: body})
 	b.evaluations(span)
 	if b.storeText && len(content) > 0 {
-		drafts, err := storableDrafts(content, &b.rows, &b.hashes, b.tally)
-		if err != nil {
-			return err
-		}
+		b.content = append(b.content, content)
 		b.out.Texts = append(b.out.Texts, spantext.SpanTexts{
 			Span: len(b.out.Batch.Spans) - 1, TraceID: strings.ToLower(span.TraceID), SpanID: strings.ToLower(span.SpanID),
-			StartedMS: startMillis(span), Texts: drafts,
+			StartedMS: startMillis(span),
 		})
 	}
 	return nil

@@ -1,7 +1,9 @@
 package ingest
 
 import (
+	"cmp"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,8 +19,8 @@ const (
 	// maxTextRowsPerSpan is the most texts per span (a split text counts once): past it, the remaining texts become one row with
 	// OmittedTextKey (their total size, no value).
 	maxTextRowsPerSpan = 256
-	// maxTextRowsPerRequest is the most texts per request (all spans, markers apart): past it, every further span
-	// with text gets only the OmittedTextKey row.
+	// maxTextRowsPerRequest is the most texts per request (all spans, markers apart): past it, the texts left, those a
+	// turn shows last of all, are left out.
 	maxTextRowsPerRequest = 10_000
 
 	// OmittedTextKey is the key of the row that stands for the texts of a span left out by the row caps.
@@ -104,62 +106,160 @@ func kvListText(entries []KeyValue) string {
 	return "{" + strings.Join(parts, ",") + "}"
 }
 
-// textPriority orders what a turn shows first: inputs, outputs and the status message, then item texts, then the rest.
+// The classes of texts under the row caps, the first kept first: what a turn shows, then item texts, then the rest.
+const (
+	priorityTurn = iota
+	priorityItem
+	priorityRest
+	priorities // the number of classes
+)
+
 func textPriority(r rawText) int {
 	switch {
 	case r.location == LocationStatus:
-		return 0
+		return priorityTurn
 	case (r.location == LocationSpan || r.location == LocationEvent) && semconv.IsTurnTextKey(r.location == LocationEvent, r.attribute.Key):
-		return 0
-	case r.location != LocationSpan:
-		return 2
-	case isItemTextKey(r.attribute.Key):
-		return 1
+		return priorityTurn
+	case r.location == LocationSpan && isItemTextKey(r.attribute.Key):
+		return priorityItem
 	}
-	return 2
+	return priorityRest
 }
 
-// draftTexts applies the row caps to the texts of one span: at most maxTextRowsPerSpan texts, and no more than *rows
-// (what is left of the request's rows). The texts a turn shows come first; the rest is folded into one OmittedTextKey
-// row with their total size and the keys among them that a turn shows. Every text that is kept is kept whole.
-// What the caps leave out is counted in tally.
-func draftTexts(raw []rawText, rows *int, tally *Tally) []spantext.Text {
-	limit := max(0, min(maxTextRowsPerSpan, *rows))
-	var ordered []rawText
-	for p := range 3 {
-		for _, r := range raw {
-			if textPriority(r) == p {
-				ordered = append(ordered, r)
+// The order of the texts a turn shows within one span: the status message and the outputs, then whole inputs, then the
+// input messages, the newest first.
+const (
+	groupOutput = iota
+	groupInput
+	groupInputMessage
+)
+
+// rankedText is a text of a span with its place in the order the caps keep texts in.
+type rankedText struct {
+	// at is the place of the text in the span, whole the order of the fields of one indexed message.
+	at, priority, group, age, field int
+}
+
+func rankText(at int, r rawText) rankedText {
+	out := rankedText{at: at, priority: textPriority(r), group: groupOutput}
+	if out.priority != priorityTurn || r.location == LocationStatus {
+		return out
+	}
+	key := r.attribute.Key
+	if k, ok := semconv.ParseIndexedMessageKey(key); ok {
+		if k.Role == semconv.TextInput {
+			out.group, out.age = groupInputMessage, -k.Index
+			// A message cut by a cap keeps who wrote it, and a part of reasoning is never kept without its mark.
+			switch k.Field {
+			case semconv.MessagePartType:
+			case semconv.MessageRole:
+				out.field = 1
+			default:
+				out.field = 2
+			}
+		}
+		return out
+	}
+	event := r.location == LocationEvent
+	switch {
+	case event && semconv.IsEventTextKey(semconv.TextOutput, key):
+	case !event && slices.Contains(semconv.TextKeys(semconv.TextOutput), semconv.NormalizeKey(key)):
+	case event && !semconv.IsTextKey(key):
+		// The event of one message: a later event is a newer message.
+		out.group, out.age = groupInputMessage, -r.position
+	default:
+		out.group = groupInput
+	}
+	return out
+}
+
+// spanCap is the texts of one span under the row caps: all of them in the order the caps keep them, and how many are.
+type spanCap struct {
+	texts  []rawText
+	ranked []rankedText
+	kept   int
+	// most is what the cap of a span lets it keep: one row less than the cap when some are left out, for the marker.
+	most int
+}
+
+func newSpanCap(texts []rawText) spanCap {
+	out := spanCap{texts: texts, ranked: make([]rankedText, len(texts)), most: len(texts)}
+	for i, r := range texts {
+		out.ranked[i] = rankText(i, r)
+	}
+	slices.SortStableFunc(out.ranked, func(a, b rankedText) int {
+		return cmp.Or(cmp.Compare(a.priority, b.priority), cmp.Compare(a.group, b.group), cmp.Compare(a.age, b.age),
+			cmp.Compare(a.field, b.field))
+	})
+	if len(texts) > maxTextRowsPerSpan {
+		out.most = maxTextRowsPerSpan - 1
+	}
+	return out
+}
+
+// capTexts applies the row caps to the texts of the spans of one request: at most maxTextRowsPerSpan texts per span and
+// maxTextRowsPerRequest per request. The request's rows go first to the texts a turn shows of every span, then to the
+// item texts, then to the rest. The texts of a span that are left out are folded into one OmittedTextKey row with their
+// total size and the keys among them that a turn shows. Every text that is kept is kept whole. What the caps leave out
+// is counted in tally.
+func capTexts(spans [][]rawText, tally *Tally) [][]spantext.Text {
+	caps := make([]spanCap, len(spans))
+	for i, texts := range spans {
+		caps[i] = newSpanCap(texts)
+	}
+	rows := maxTextRowsPerRequest
+	for priority := range priorities {
+		for i := range caps {
+			c := &caps[i]
+			for c.kept < c.most && rows > 0 && c.ranked[c.kept].priority == priority {
+				c.kept++
+				rows--
 			}
 		}
 	}
-	keep := len(raw)
-	if len(raw) > limit {
-		keep = max(0, limit-1)
+	out := make([][]spantext.Text, len(caps))
+	for i, c := range caps {
+		out[i] = c.drafts(tally)
 	}
-	countOverRows(ordered[keep:], *rows, tally)
-	*rows -= keep
-	drafts := make([]spantext.Text, keep, keep+1)
-	for i, r := range ordered[:keep] {
-		drafts[i] = draftOf(r)
+	return out
+}
+
+// drafts is the texts of a span that are kept, by class and in the order of the span, and the row of those left out.
+func (c spanCap) drafts(tally *Tally) []spantext.Text {
+	kept := make([]bool, len(c.texts))
+	for i, r := range c.ranked {
+		switch {
+		case i < c.kept:
+			kept[r.at] = true
+		case i < c.most:
+			countLeftOut(c.texts[r.at], causeTextsPerRequest, tally)
+		default:
+			countLeftOut(c.texts[r.at], causeTextsPerSpan, tally)
+		}
 	}
-	if keep < len(raw) {
-		drafts = append(drafts, omittedRow(ordered[keep:]))
+	drafts := make([]spantext.Text, 0, c.kept+1)
+	var rest []rawText
+	for priority := range priorities {
+		for i, r := range c.texts {
+			switch {
+			case textPriority(r) != priority:
+			case kept[i]:
+				drafts = append(drafts, draftOf(r))
+			default:
+				rest = append(rest, r)
+			}
+		}
+	}
+	if len(rest) > 0 {
+		drafts = append(drafts, omittedRow(rest))
 	}
 	return drafts
 }
 
-// countOverRows counts the texts of a span that the row caps left out, with rows what is left of the request's: under
-// the cap of a span, it is the cap of the request that left them out. A copy is not counted: its value stays on the span.
-func countOverRows(rest []rawText, rows int, tally *Tally) {
-	c := causeTextsPerSpan
-	if rows < maxTextRowsPerSpan {
-		c = causeTextsPerRequest
-	}
-	for _, r := range rest {
-		if !isCopy(r) {
-			tally.leave(c, "", 1)
-		}
+// countLeftOut counts a text that a row cap left out. A copy is not counted: its value stays on the span.
+func countLeftOut(r rawText, c cause, tally *Tally) {
+	if !isCopy(r) {
+		tally.leave(c, "", 1)
 	}
 }
 
@@ -175,16 +275,21 @@ func draftOf(r rawText) spantext.Text {
 	return spantext.Text{Location: r.location, Position: r.position, Key: r.attribute.Key, Value: &value, Bytes: len(value)}
 }
 
+// omittedRow stands for the texts left out. Its position is that of the first event after the input messages of events
+// among them, so that a reader places them before the ones kept; 0 when none is left out.
 func omittedRow(rest []rawText) spantext.Text {
 	keys := []string{}
-	total := 0
+	total, position := 0, 0
 	for _, r := range rest {
-		if textPriority(r) < 2 {
+		if r.location == LocationEvent && rankText(0, r).group == groupInputMessage {
+			position = max(position, r.position+1)
+		}
+		if textPriority(r) != priorityRest {
 			keys = append(keys, r.attribute.Key)
 		}
 		total += len(valueText(r.attribute.Value))
 	}
-	return spantext.Text{Location: LocationSpan, Key: OmittedTextKey, Bytes: total, Truncated: true, OmittedKeys: keys}
+	return spantext.Text{Location: LocationSpan, Position: position, Key: OmittedTextKey, Bytes: total, Truncated: true, OmittedKeys: keys}
 }
 
 // storableText refuses a text the database cannot store: a string with U+0000 or a lone surrogate.
