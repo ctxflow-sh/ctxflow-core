@@ -97,19 +97,18 @@ func fixtureCases() []fixtureCase {
 			items:       []string{"3eacaa4e-6773-4711-b28b-fdd5970befa3", "05512aee-e5da-427c-ab6e-a4ba38d5405b"},
 			contentKeys: []string{"input.value", "output.value", "llm.input_messages.0.message.content"},
 
-			// R1: the root input is {messages: [{role, content}]}, a documented format. R3: its output is LangChain's
-			// serialized messages ({type, data}), which are not read: it shows as stored.
-			question: question, toolResult: "Paris", answerFrom: attrRef{"4e1585b9565d3efc", "output.value"},
+			// Decision 1 (it replaces R3 for this case): the root stores JSON objects, so it yields to the documented
+			// messages of the model calls, and the LangChain dump of its output is not shown.
+			question: question, toolResult: "Paris", answer: answer,
 		},
 		{
 			name: "F4 OpenLLMetry chat with a tool: the workflow is no agent turn", file: "openllmetry__traceloop-sdk-0.64.2__chat-tool",
 			llm: 2, cache: new(8), turns: 1, tool: "get_capital", text: true,
 			contentKeys: append([]string{"traceloop.entity.input", "traceloop.entity.output"}, genaiContent...),
 
-			// R3 and R4: the root stores {"args": [], "kwargs": {}} and null. That is stored text, so there is no
-			// fallback to the model calls and the values show as stored.
-			toolResult:   "Paris",
-			questionFrom: attrRef{"23782aef91511dfe", "traceloop.entity.input"}, answerFrom: attrRef{"23782aef91511dfe", "traceloop.entity.output"},
+			// Decision 1 and rule 15: the root input {"args": [], "kwargs": {}} is a JSON object and its output is null,
+			// so both yield to the documented messages of the model calls.
+			question: question, toolResult: "Paris", answer: answer,
 		},
 		{
 			name: "F5 Vercel AI SDK 6 experimental telemetry", file: "vercel-ai-sdk__ai-6.0.352__generate-text-tool-experimental-telemetry",
@@ -890,25 +889,27 @@ var notReadShapes = []struct{ name, stored string }{
 
 // nowReadShapes are the values of groups B and C that the one turn-text reader reads (AC-3): the question is the text of
 // the last user message, the answer the text of the last assistant message. A question input ends with that user message:
-// after a reply with no tool call the latest question would not be in the input.
+// after a reply with no tool call the latest question would not be in the input. Decisions 2 and 11: under a generic key
+// (the answer, mlflow.spanOutputs) the roles human, ai and model are no OpenAI or Anthropic list, and a request object in
+// an output key is not read: those answers show as stored.
 var nowReadShapes = []struct{ name, input, output, question, answer string }{
 	{
 		"group B LangChain human and ai roles",
 		`[{"role":"human","content":"older"},{"role":"ai","content":"reply"},{"role":"human","content":"hi"}]`,
 		`[{"role":"human","content":"hi"},{"role":"ai","content":"yo"}]`,
-		"hi", "yo",
+		"hi", `[{"role":"human","content":"hi"},{"role":"ai","content":"yo"}]`,
 	},
 	{
 		"R-g human and model roles in one chat list",
 		`[{"role":"human","content":"older"},{"role":"model","content":"reply"},{"role":"human","content":"hi"}]`,
 		`[{"role":"human","content":"hi"},{"role":"model","content":"yo"}]`,
-		"hi", "yo",
+		"hi", `[{"role":"human","content":"hi"},{"role":"model","content":"yo"}]`,
 	},
 	{
 		"group C request object with extra keys",
 		`{"model":"m","messages":[{"role":"user","content":"older"},{"role":"assistant","content":"reply"},{"role":"user","content":"hi"}],"tools":[]}`,
 		`{"model":"m","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}],"tools":[]}`,
-		"hi", "yo",
+		"hi", `{"model":"m","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}],"tools":[]}`,
 	},
 }
 
@@ -1124,8 +1125,8 @@ func TestDialectFixtures(t *testing.T) {
 	t.Run("C7 a question object that is no known shape: shown unchanged", f.unknownShapeQuestionStaysUnchanged)
 	t.Run("R3 named-input and input-output objects: shown as stored", f.namedObjectsStayUnchanged)
 	t.Run("R1-R3 values that no documented format reads: shown as stored", f.notReadShapesStayUnchanged)
-	t.Run("AC-3 groups B and C that the one reader now reads: plain text", f.nowReadShapesShowPlainText)
-	t.Run("R-a a LangChain AIMessage with typed tool_calls: its text", f.langChainToolCallsRead)
+	t.Run("AC-3 groups B and C: questions in plain text, answers under a generic key as stored (decisions 2, 11)", f.nowReadShapesShowPlainText)
+	t.Run("R-a a LangChain dump with typed tool_calls: shown as stored (decision 2)", f.langChainToolCallsRead)
 	t.Run("R-b Detail, the chat and the questions list show the same question: indexed messages and event text", f.sameQuestionInDetailChatAndQuestionsList)
 	t.Run("R-d a Vercel prompt object under a generic key: shown as stored", f.vercelObjectUnderGenericKeyStaysUnchanged)
 	t.Run("AC-2 a long question: the same text in Detail, the chat and the questions list", f.longQuestionsShowTheSameText)

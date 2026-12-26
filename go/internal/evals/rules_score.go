@@ -29,7 +29,7 @@ const (
 )
 
 const (
-	// maxTextBytes is the largest text value or comment, in UTF-8 bytes: the size of a stored text.
+	// maxTextBytes is the largest text value or comment, in UTF-8 bytes.
 	maxTextBytes = 64 * 1024
 	// maxRefLength is the longest trace id, span id, item ref and author, in UTF-16 code units: the bound of the keys
 	// of the span tables. They are part of an index key, so they cannot be unbounded.

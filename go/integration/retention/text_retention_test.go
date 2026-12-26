@@ -23,6 +23,7 @@ func TestTextRetention(t *testing.T) {
 	t.Run("text retention: the text:sweep deletes expired text and leaves metrics and lineage intact", f.sweepKeepsMetrics)
 	t.Run("text settings, store-text and the text sweep (T1, T2, T3, T4)", f.textSettings)
 	t.Run("project settings: roles, other organization and invalid input (T1)", f.projectSettings)
+	t.Run("a shared text content goes only when no turn inside the retention uses it", f.sharedContents)
 }
 
 // textValue is a text of a turn as the text read shows it (AnalyticsTextValue).
@@ -99,19 +100,20 @@ type dbTextRow struct {
 	Seq        string     `db:"seq"`
 	ExpiredAt  *time.Time `db:"expired_at"`
 	ReceivedAt time.Time  `db:"received_at"`
+	Hashes     [][]byte   `db:"content_hashes"`
 }
 
 // dbText reads the text rows of a trace, by key.
 func dbText(t *testing.T, traceID string) []dbTextRow {
 	t.Helper()
-	return harness.Rows[dbTextRow](t, `select key, value, bytes, seq::text as seq, expired_at, received_at
+	return harness.Rows[dbTextRow](t, `select key, value, bytes, seq::text as seq, expired_at, received_at, content_hashes
 		from span_text where trace_id = $1 order by key`, traceID)
 }
 
-// allValuesNull reports whether every row has lost its text.
+// allValuesNull reports whether every row has lost its text: the value and the hashes of its contents.
 func allValuesNull(rows []dbTextRow) bool {
 	for _, r := range rows {
-		if r.Value != nil {
+		if r.Value != nil || r.Hashes != nil {
 			return false
 		}
 	}

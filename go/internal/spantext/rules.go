@@ -1,14 +1,20 @@
 package spantext
 
-import "errors"
+import (
+	"errors"
+	"maps"
+	"slices"
+)
 
-// Text is one text, ready to be stored. Value is nil when the span cap left no room for it.
+// Text is one text, ready to be stored: inline in Value, or split in Contents. A row for texts left out has neither.
 type Text struct {
 	Location string
 	// Position is the index of the event or link; 0 for the span and the status.
 	Position int
 	Key      string
 	Value    *string
+	// Contents is the value split, in order (see LayoutOf): each content is stored once per environment.
+	Contents []Content
 	// Bytes is the size of the whole value as received, in UTF-8 bytes.
 	Bytes     int
 	Truncated bool
@@ -42,22 +48,57 @@ type Row struct {
 	Bytes       int      `json:"bytes"`
 	Truncated   bool     `json:"truncated"`
 	OmittedKeys []string `json:"omitted_keys"`
+	// ContentHashes are the hashes of the contents of a split value, in order; nil for an inline value.
+	ContentHashes [][]byte `json:"content_hashes"`
 }
 
-// Rows are the rows of the texts of a batch, each with the seq its span got in the append.
-func Rows(texts []SpanTexts, spanSeqs []int64) ([]Row, error) {
+// Content is a content of a split value: a row of span_text_content as the insert reads it. Hash is the sha256 of the
+// canonical form of the text, which tells it apart in its environment.
+type Content struct {
+	Hash  []byte `json:"hash"`
+	Value string `json:"value"`
+	Bytes int    `json:"bytes"`
+}
+
+// Rows are the rows of the texts of a batch, each with the seq its span got in the append, and the contents of the
+// split values, each once (the first that came) and in hash order.
+func Rows(texts []SpanTexts, spanSeqs []int64) ([]Row, []Content, error) {
 	var rows []Row
+	contents := contentSet{}
 	for _, span := range texts {
 		if span.Span >= len(spanSeqs) {
-			return nil, ErrNoSeq
+			return nil, nil, ErrNoSeq
 		}
 		for _, t := range span.Texts {
-			rows = append(rows, Row{
+			row := Row{
 				Seq: spanSeqs[span.Span], TraceID: span.TraceID, SpanID: span.SpanID, StartedMS: span.StartedMS,
 				Location: t.Location, Position: t.Position, Key: t.Key, Value: t.Value, Bytes: t.Bytes,
 				Truncated: t.Truncated, OmittedKeys: t.OmittedKeys,
-			})
+			}
+			for _, content := range t.Contents {
+				row.ContentHashes = append(row.ContentHashes, content.Hash)
+				contents.add(content)
+			}
+			rows = append(rows, row)
 		}
 	}
-	return rows, nil
+	return rows, contents.inHashOrder(), nil
+}
+
+// contentSet is the contents of a batch by their hash.
+type contentSet map[string]Content
+
+// add keeps a content unless its hash is already there.
+func (c contentSet) add(content Content) {
+	if _, seen := c[string(content.Hash)]; !seen {
+		c[string(content.Hash)] = content
+	}
+}
+
+func (c contentSet) inHashOrder() []Content {
+	out := make([]Content, 0, len(c))
+	for _, hash := range slices.Sorted(maps.Keys(c)) {
+		out = append(out, c[hash])
+	}
+	return out
 }

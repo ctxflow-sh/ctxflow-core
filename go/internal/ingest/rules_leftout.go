@@ -14,8 +14,6 @@ type cause int
 const (
 	causeTextsPerSpan cause = iota
 	causeTextsPerRequest
-	causeTextBytes
-	causeSpanTextBytes
 	causeCommentBytes
 	causeUnknownKey
 	causeResourceUser
@@ -34,7 +32,7 @@ const (
 // of attributes) does not hold: their rows say it.
 func (c cause) reason() string {
 	switch c {
-	case causeTextsPerSpan, causeTextsPerRequest, causeTextBytes, causeSpanTextBytes, causeCommentBytes, causes:
+	case causeTextsPerSpan, causeTextsPerRequest, causeCommentBytes, causes:
 		return ""
 	case causeUnknownKey, causeResourceUser:
 		return ReasonUnknownKey
@@ -54,12 +52,8 @@ func (c cause) describe(limits Limits) (one, many, why string) {
 		return "text left out", "texts left out", "over the limit of " + number(maxTextRowsPerSpan) + " texts per span"
 	case causeTextsPerRequest:
 		return "text left out", "texts left out", "over the limit of " + number(maxTextRowsPerRequest) + " texts per request"
-	case causeTextBytes:
-		return "text cut", "texts cut", "over the limit of " + number(maxTextBytesPerAttribute) + " bytes per text"
-	case causeSpanTextBytes:
-		return "text cut or left out", "texts cut or left out", "over the limit of " + number(maxTextBytesPerSpan) + " bytes of text per span"
 	case causeCommentBytes:
-		return "evaluation comment cut", "evaluation comments cut", "over the limit of " + number(maxTextBytesPerAttribute) + " bytes per comment"
+		return "evaluation comment cut", "evaluation comments cut", "over the limit of " + number(maxEvaluationCommentBytes) + " bytes per comment"
 	case causeUnknownKey:
 		return "attribute left out", "attributes left out", "unknown or reserved key"
 	case causeResourceUser:

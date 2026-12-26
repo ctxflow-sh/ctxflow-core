@@ -12,6 +12,9 @@ import (
 // the cut left with no value, or "".
 const cutKey = "\x00cut"
 
+// headKey holds, in such an object, what is left of the string of the member named by cutKey.
+const headKey = "\x00head"
+
 // looksJSON is whether a text starts as a JSON object or list.
 func looksJSON(text string) bool {
 	trimmed := strings.TrimSpace(text)
@@ -30,19 +33,19 @@ type jsonReader struct {
 }
 
 // decodeJSON is the value a text holds. With cut, a text that ends early gives what it holds complete: every member and
-// item read to its end, and the containers that were still open, their objects marked with cutKey. ok is false when the
-// text is no JSON.
-func decodeJSON(text string, cut bool) (v any, ok bool) {
+// item read to its end, and the containers that were still open, their objects marked with cutKey; complete is false
+// then. ok is false when the text is no JSON.
+func decodeJSON(text string, cut bool) (v any, complete, ok bool) {
 	if !looksJSON(text) {
-		return nil, false
+		return nil, false, false
 	}
 	trimmed := strings.TrimSpace(text)
 	if !cut && !json.Valid([]byte(trimmed)) {
-		return nil, false
+		return nil, false, false
 	}
 	r := jsonReader{text: trimmed, decoder: json.NewDecoder(strings.NewReader(trimmed))}
-	v, _ = r.value()
-	return v, v != nil
+	v, complete = r.value()
+	return v, complete, v != nil
 }
 
 // value is the next value of the decoder; complete is false when the text ends inside it.
@@ -78,6 +81,7 @@ func (r *jsonReader) object() (map[string]any, bool) {
 			out[name] = v
 		} else {
 			lost = name
+			r.keepHead(out, start)
 		}
 		if !complete {
 			break
@@ -88,6 +92,26 @@ func (r *jsonReader) object() (map[string]any, bool) {
 		return out, false
 	}
 	return out, true
+}
+
+// keepHead keeps in an object what is left of the string that begins after offset start, when the text ends inside it.
+func (r *jsonReader) keepHead(out map[string]any, start int) {
+	if head := cutHead(r.text[start:]); head != "" {
+		out[headKey] = head
+	}
+}
+
+// cutHead is what is left of a string a text ends inside, "" when what is left of the text is no such string.
+func cutHead(rest string) string {
+	body, isString := strings.CutPrefix(strings.TrimLeft(rest, " \t\r\n:"), `"`)
+	// The cut can fall inside an escape, of which `\uXXXX` is the longest.
+	for drop := 0; isString && drop < len(`\uXXXX`) && drop <= len(body); drop++ {
+		var head string
+		if json.Unmarshal([]byte(`"`+body[:len(body)-drop]+`"`), &head) == nil {
+			return head
+		}
+	}
+	return ""
 }
 
 // stored is the value that begins after offset start as storedJSON; a null, a text and a value that cannot be compacted

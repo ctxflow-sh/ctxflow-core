@@ -56,7 +56,10 @@ type ConversationAnswer struct {
 	// Seq is the place of the answer in the conversation, from 1.
 	Seq int `json:"seq"`
 	// Question is the start of the question: untrusted text. Empty when there is no text to show.
-	Question        string              `json:"question"`
+	Question string `json:"question"`
+	// QuestionState is not_found when the input does not tell the question, with Reason why; else both are absent.
+	QuestionState   string              `json:"questionState,omitempty" enum:"not_found" doc:"not_found when the input does not tell the question."`
+	Reason          string              `json:"reason,omitempty" enum:"answered,no_person,no_role,cut_after,cut_before" doc:"Why the question is not found; only with questionState not_found."`
 	Scores          []scoring.ScoreBody `json:"scores" nullable:"false"`
 	ScoresTruncated bool                `json:"scoresTruncated"`
 }

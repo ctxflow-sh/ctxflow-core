@@ -31,22 +31,49 @@ ORDER BY seq
 LIMIT @row_limit;
 
 -- name: TextAfter :many
--- The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the retention floor.
--- expiring marks a value past the text retention of its project (the sweep's rule, by the database clock): the
--- caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
--- the coalesce keeps the row and the scan from breaking.
+-- The next stored values of an environment after a row id, up to the ledger cut, received at or after the retention
+-- floor. contents is how many contents hold a split value (value NULL), 0 for an inline one. expiring marks a value past
+-- the text retention of its project (the sweep's rule, by the database clock): the caller shows it as expired at
+-- read_at, before the sweep has run. A project with no retention (NULL) never expires: the coalesce keeps the row and the
+-- scan from breaking.
 WITH retention AS (
   SELECT p.text_retention_days FROM project p WHERE p.tenant_id = @tenant_id AND p.id = @project_id
 )
 SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."position", t.key, t.value, t.bytes,
-       t.truncated, t.received_at, t.expired_at,
-       coalesce(t.value IS NOT NULL AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
+       t.truncated, t.received_at, t.expired_at, coalesce(cardinality(t.content_hashes), 0)::int AS contents,
+       coalesce((t.value IS NOT NULL OR (t.content_hashes IS NOT NULL AND t.expired_at IS NULL))
+                AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
        now()::timestamptz AS read_at
 FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
   AND t.id > @after AND t.seq <= @cut AND t.received_at >= @received_from
 ORDER BY t.id
 LIMIT @row_limit;
+
+-- name: TextSizes :many
+-- The bytes of the contents of each of these split values, and whether all of them are there.
+SELECT t.id, p.size::bigint AS size, (p.n = p.found)::bool AS whole, p.object::bool AS object
+FROM span_text t
+CROSS JOIN LATERAL (
+  SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size,
+         coalesce(bool_or(h.ord = 1 AND left(c.value, 1) = '{'), false) AS object
+  FROM unnest(t.content_hashes) WITH ORDINALITY AS h(hash, ord)
+  LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+    AND c.hash = h.hash
+) AS p
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+  AND t.id = ANY (@ids::bigint[]);
+
+-- name: TextContents :many
+-- The contents of each of these split values, in order.
+SELECT t.id, c.value
+FROM span_text t
+CROSS JOIN LATERAL unnest(t.content_hashes) WITH ORDINALITY AS h(hash, ord)
+JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+  AND c.hash = h.hash
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+  AND t.id = ANY (@ids::bigint[])
+ORDER BY t.id, h.ord;
 
 -- name: DatabaseNow :one
 -- The clock of the database: the cut of the scores of the export.

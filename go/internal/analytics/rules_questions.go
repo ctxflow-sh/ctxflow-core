@@ -1,78 +1,61 @@
 package analytics
 
 import (
-	"slices"
 	"strings"
-	"unicode/utf8"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
-// The question of a turn in a list: the prompt the turn page shows (the turn span's input, else the first input of the
-// turn's own LLM spans), on one line and cut short. Pure.
+// The question of a turn in a list: the prompt the turn page shows (see chooseSide), on one line and cut short. Pure.
 
 const (
 	// maxQuestionRunes is the length of a question in a list.
 	maxQuestionRunes = 200
 	// questionReadChars is the start of a plain value read for it: more than shown, as runs of spaces collapse.
 	questionReadChars = 2 * maxQuestionRunes
+	// questionTail is the messages read first from the end of an input, and questionTailGrowth how many times more are
+	// read each time the message of the person is not among them.
+	questionTail, questionTailGrowth = 4, 8
 )
 
-// ownQuestionSpans is the turn's own LLM spans of one trace, where the question is looked for when the turn span has
-// none.
-type ownQuestionSpans struct {
-	TraceID string   `json:"trace_id"`
-	SpanIDs []string `json:"span_ids"`
+// listedText is the question of a turn as a list shows it: its start, or the reason it is not found.
+type listedText struct {
+	text, reason string
 }
 
-func ownQuestionSpansOf(view TurnView) ownQuestionSpans {
-	calls := map[string]bool{}
-	for _, c := range callsOfTurn(view.Trace, view.SpanID) {
-		calls[c.SpanID] = true
+// listedQuestion is the question of one turn as far as its input was read.
+type listedQuestion struct {
+	turn      string
+	root, own found
+	// rootMore and ownMore are true when earlier messages were left out of the read of that span.
+	rootMore, ownMore bool
+}
+
+// moreRows is whether a read of the rows of one span left out earlier messages.
+func moreRows(rows []textRow) bool { return len(rows) > 0 && rows[0].More }
+
+// inputs is the texts that can be the input of the turn, in order.
+func (q listedQuestion) inputs() found { return chooseSide(q.root, q.own) }
+
+// settled is the question of a turn, or ok false when more of its input has to be read: the message of the person is
+// not among the messages read, or what was left out can change which text is the input.
+func (q listedQuestion) settled(s shownTexts) (question listedText, found, ok bool) {
+	f := s.asked(q.inputs())
+	fromRoot := !f.ofOwn
+	more := q.rootMore || q.ownMore
+	if f.empty() {
+		return listedText{}, false, !more
 	}
-	return ownQuestionSpans{TraceID: view.TraceID, SpanIDs: ownLlmSpans(view.Trace, view.SpanID, calls)}
-}
-
-// questionRow is an input row a question comes from, with the start of its value: empty when the value is not live (past
-// the text retention, or never stored).
-type questionRow struct {
-	textRow
-	Value string
-}
-
-// rowsOfSpans is the rows of these spans among the rows of a trace.
-func rowsOfSpans(rows []questionRow, spanIDs []string) []questionRow {
-	return slices.DeleteFunc(slices.Clone(rows), func(r questionRow) bool { return !slices.Contains(spanIDs, r.SpanID) })
-}
-
-// pickQuestion is the question of the input rows read for a turn: the first span's, read as the question of the turn
-// text is. found is false when they hold none; the question is empty when its value is not to show.
-func pickQuestion(rows []questionRow) (question string, found bool) {
-	if len(rows) == 0 {
-		return "", false
+	text := s.question(f)
+	decided := f.rank == rankDocumented && !marked(f) && s.hasValue(f) && s.side(f, semconv.TextInput).question().decided
+	if more && (!decided || (!fromRoot && q.rootMore)) {
+		return listedText{}, false, false
 	}
-	texts := make([]textRow, len(rows))
-	shown := shownTexts{values: map[int64]string{}, fetched: map[int64]bool{}}
-	for i, r := range rows {
-		texts[i] = r.textRow
-		// A value that is not JSON and reaches the limit read for it was cut by it (JSON comes whole).
-		texts[i].Truncated = r.Truncated || (!looksJSON(r.Value) && utf8.RuneCountInString(r.Value) >= questionReadChars)
-		if r.Live {
-			shown.values[r.ID], shown.fetched[r.ID] = r.Value, true
-		}
-	}
-	picked := pickRole(bySpan(texts)[rows[0].SpanID], semconv.TextInput)
 	switch {
-	case picked.empty():
-		return "", false
-	case picked.row != nil && semconv.NormalizeKey(picked.row.Key) == ingest.OmittedTextKey:
-		return "", true
+	case f.row != nil && isMarker(f.row), text.Text == nil:
+		return listedText{reason: text.Reason}, true, true
 	}
-	if text := shown.question(picked).Text; text != nil {
-		return *text, true
-	}
-	return "", true
+	return listedText{text: *text.Text, reason: text.Reason}, true, true
 }
 
 // shortQuestion is text on one line, at most maxQuestionRunes long, with an ellipsis when it was cut.

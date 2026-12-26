@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"cmp"
 	"math/big"
 	"regexp"
 	"slices"
@@ -168,6 +169,32 @@ func eventAttributes(e Event) []KeyValue {
 	return out
 }
 
+// eventOrder is the order the texts of the events of a span are taken in: that of the events, but for the choices of a
+// reply, which take the places of the choice events in the order of their `index`. A reader joins the choices in the
+// order their texts were stored.
+func eventOrder(events []Event) []int {
+	order := make([]int, len(events))
+	index := map[int]int64{}
+	var places []int
+	for i, e := range events {
+		order[i] = i
+		if e.Name != "gen_ai.choice" {
+			continue
+		}
+		at := slices.IndexFunc(e.Attributes, func(a KeyValue) bool { return a.Key == "index" })
+		if at >= 0 && e.Attributes[at].Value.Int != nil {
+			index[i] = e.Attributes[at].Value.Int.Int64()
+			places = append(places, i)
+		}
+	}
+	ordered := slices.Clone(places)
+	slices.SortStableFunc(ordered, func(a, b int) int { return cmp.Compare(index[a], index[b]) })
+	for n, place := range places {
+		order[place] = ordered[n]
+	}
+	return order
+}
+
 // keptLists are the attribute lists of a span as the ledger keeps them (content taken off), with the attributes left
 // out of each one (added to its droppedAttributesCount).
 type keptLists struct {
@@ -295,12 +322,13 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 	if kept.span, err = keptAttributes(where, span.Attributes, counter, tally, &content, LocationSpan, 0); err != nil {
 		return kept, nil, err
 	}
-	for i, e := range span.Events {
-		t, err := keptAttributes(where+" event "+itoa(i), eventAttributes(e), counter, tally, &content, LocationEvent, i)
+	kept.events = make([]trimmed, len(span.Events))
+	for _, i := range eventOrder(span.Events) {
+		t, err := keptAttributes(where+" event "+itoa(i), eventAttributes(span.Events[i]), counter, tally, &content, LocationEvent, i)
 		if err != nil {
 			return kept, nil, err
 		}
-		kept.events = append(kept.events, t)
+		kept.events[i] = t
 	}
 	for i, l := range span.Links {
 		t, err := keptAttributes(where+" link "+itoa(i), l.Attributes, counter, tally, &content, LocationLink, i)
@@ -326,13 +354,15 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 	return kept, content, nil
 }
 
-// storableDrafts is the texts of a span under the caps; a text the database cannot store rejects the request.
-func storableDrafts(content []rawText, rows *int, tally *Tally) ([]spantext.Text, error) {
+// storableDrafts is the texts of a span under the caps, split in contents; a text the database cannot store rejects the
+// request. *rows and *hashes are the texts and the content hashes the request has left.
+func storableDrafts(content []rawText, rows, hashes *int, tally *Tally) ([]spantext.Text, error) {
 	drafts := draftTexts(content, rows, tally)
-	for _, d := range drafts {
-		if err := storableText(d); err != nil {
+	for i := range drafts {
+		if err := storableText(drafts[i]); err != nil {
 			return nil, err
 		}
+		splitDraft(&drafts[i], hashes)
 	}
 	return drafts, nil
 }
@@ -353,6 +383,7 @@ type batchBuilder struct {
 	counter   attributeCounter
 	tally     *Tally
 	rows      int
+	hashes    int
 	out       Result
 	// scored is the position in out.Evaluations of each span and evaluation name.
 	scored map[evaluationKey]int
@@ -371,7 +402,7 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 	if err := assertCounts(request, limits); err != nil {
 		return Result{}, err
 	}
-	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), rows: maxTextRowsPerRequest, scored: map[evaluationKey]int{}, cutComments: map[int]bool{}}
+	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), rows: maxTextRowsPerRequest, hashes: maxHashesPerRequest, scored: map[evaluationKey]int{}, cutComments: map[int]bool{}}
 	b.out.Ignored = b.tally
 	for _, resource := range request.ResourceSpans {
 		if err := b.resource(resource); err != nil {
@@ -454,7 +485,7 @@ func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 	b.out.Batch.Spans = append(b.out.Batch.Spans, ledger.BatchSpan{Resource: resourceRef, Scope: scopeRef, Span: body})
 	b.evaluations(span)
 	if b.storeText && len(content) > 0 {
-		drafts, err := storableDrafts(content, &b.rows, b.tally)
+		drafts, err := storableDrafts(content, &b.rows, &b.hashes, b.tally)
 		if err != nil {
 			return err
 		}

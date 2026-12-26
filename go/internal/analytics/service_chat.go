@@ -190,7 +190,7 @@ func (s textScope) readPage(ctx context.Context, tx db.TenantTx, views []TurnVie
 		_, retrievals := chatCalls(page.wants[i].calls, deliveries[i])
 		page.wants[i].context = deliveries[i].contextOf(deliveries[i].received(retrievals), contextLimits{chatChunksPerCall, chatChunksPerTurn})
 	}
-	page.found, err = s.findTexts(ctx, tx, page.wants)
+	page.found, err = s.findTexts(ctx, tx, page.wants, chatPageBytes)
 	return page, err
 }
 
@@ -199,11 +199,13 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 	byPerson *string,
 ) ([]ChatTurnRow, error) {
 	fetched := map[int64]bool{}
+	var read []*textRow
 	for _, f := range page.found {
-		rows, _ := turnBudget(f, page.sizes)
-		maps.Copy(fetched, rows)
+		ids, _ := turnBudget(f, page.sizes)
+		maps.Copy(fetched, ids)
+		read = append(read, sentRows(f)...)
 	}
-	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), page.limits, false)
+	values, _, err := scope.values(ctx, tx, read, fetched, page.limits, false)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +257,7 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items []shownItem
 		TurnRef: v.Ref, TraceID: v.TraceID, TraceRef: wire.StableRef(environmentID, v.TraceID),
 		StartedAt: isoPtr(v.Turn.StartedAt), EndedAt: isoPtr(v.Turn.EndedAt), Status: shownStatus(&v.Turn.Status, v.Turn.EndedAt),
 		Model: v.Turn.Model, Question: chatText(show.question(f.prompt), chatMessageRunes),
-		Answer: chatText(show.answer(f.answer), chatMessageRunes), Thinking: chatText(show.thinking(f.thinking, f.answer), chatThinkingRunes),
+		Answer: chatText(show.answer(f.answer), chatMessageRunes), Thinking: chatText(show.thinking(f.thinking), chatThinkingRunes),
 		ToolCalls: []ChatToolCall{}, ToolCallsTruncated: len(w.every) > maxTextCalls, Chunks: make([]ChatChunk, len(items)), ChunksTruncated: w.context.cut,
 	}
 	texts := map[string]callFound{}
@@ -311,7 +313,7 @@ func textsOfTurn(f turnFound) (texts []sentText, shown int) {
 	// One character more than is shown tells that a text was cut.
 	message, thinking, tool, chunk := -(chatMessageRunes + 1), -(chatThinkingRunes + 1), -(chatToolRunes + 1), chatChunkRunes+1
 	failure := chatToolRunes + 1
-	for _, r := range f.prompt.rows() {
+	for _, r := range f.promptRows() {
 		take(r, message)
 	}
 	for _, r := range f.answer.rows() {
@@ -338,12 +340,24 @@ func textsOfTurn(f turnFound) (texts []sentText, shown int) {
 	return texts, shown + len(f.items)
 }
 
+// sentRows is the rows of one turn whose values the chat reads.
+func sentRows(f turnFound) []*textRow {
+	texts, _ := textsOfTurn(f)
+	rows := make([]*textRow, len(texts))
+	for i, t := range texts {
+		rows[i] = t.row
+	}
+	return rows
+}
+
 // turnSizes counts in the database what each turn of the page sends, and keeps on the page how far each row is read.
 func (s textScope) turnSizes(ctx context.Context, tx db.TenantTx, page *chatPage) ([]int, error) {
 	page.limits = map[int64]int{}
 	ids := map[int64]bool{}
+	var read []*textRow
 	for _, f := range page.found {
 		texts, _ := textsOfTurn(f)
+		read = append(read, sentRows(f)...)
 		for _, t := range texts {
 			// The first use of a row decides how far it is read.
 			if !ids[t.row.ID] {
@@ -352,7 +366,7 @@ func (s textScope) turnSizes(ctx context.Context, tx db.TenantTx, page *chatPage
 		}
 	}
 	var err error
-	if _, page.sizes, err = s.values(ctx, tx, slices.Sorted(maps.Keys(ids)), page.limits, true); err != nil {
+	if _, page.sizes, err = s.values(ctx, tx, read, ids, page.limits, true); err != nil {
 		return nil, err
 	}
 	out := make([]int, len(page.found))
@@ -367,6 +381,13 @@ func (s textScope) turnSizes(ctx context.Context, tx db.TenantTx, page *chatPage
 func turnBudget(f turnFound, sizes map[int64]int) (fetched map[int64]bool, size int) {
 	texts, shown := textsOfTurn(f)
 	fetched = map[int64]bool{}
+	// The rows the question needs are read whatever they weigh: only the question is sent.
+	if f.need != nil {
+		size = f.asked
+		for _, r := range f.need {
+			fetched[r.ID] = true
+		}
+	}
 	for _, t := range texts {
 		if sent := sizes[t.row.ID]; !fetched[t.row.ID] && size+sent <= chatPageBytes {
 			size += sent
