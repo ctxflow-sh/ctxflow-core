@@ -105,7 +105,12 @@ type judgePreview struct {
 
 func (r ruleTurn) preview(t *testing.T) judgePreview {
 	t.Helper()
-	judge := harness.NewJudge(t, r.f.s, r.cred, r.tenant, harness.NewFakeModel(t, nil))
+	return r.previewBy(t, harness.NewJudge(t, r.f.s, r.cred, r.tenant, harness.NewFakeModel(t, nil)))
+}
+
+// previewBy is preview with the evaluator of a judge the tenant already has.
+func (r ruleTurn) previewBy(t *testing.T, judge *harness.Judge) judgePreview {
+	t.Helper()
 	return harness.OK[judgePreview](t, harness.API(t, r.f.s, r.cred, http.MethodPost,
 		harness.ProjectsPath+"/"+r.tenant.ProjectID+"/environments/"+r.tenant.EnvironmentID+"/evaluator-runs/preview",
 		map[string]any{"evaluatorId": judge.EvaluatorID, "turnRef": r.ref}))
