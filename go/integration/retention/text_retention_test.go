@@ -23,6 +23,7 @@ func TestTextRetention(t *testing.T) {
 	t.Run("text retention: the text:sweep deletes expired text and leaves metrics and lineage intact", f.sweepKeepsMetrics)
 	t.Run("text settings, store-text and the text sweep (T1, T2, T3, T4)", f.textSettings)
 	t.Run("project settings: roles, other organization and invalid input (T1)", f.projectSettings)
+	t.Run("a shared text content goes only when no turn inside the retention uses it", f.sharedContents)
 }
 
 // textValue is a text of a turn as the text read shows it (AnalyticsTextValue).

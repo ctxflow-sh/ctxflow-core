@@ -45,6 +45,13 @@ func (f *suite) ingestText(t *testing.T, tenant harness.Tenant, spanID string) {
 	harness.IngestOK(t, f.s, tenant.Secret, harness.InputTextRequest("purge-it", harness.InputText{SpanID: spanID, Text: "text of " + spanID}))
 }
 
+// ingestMessage posts one span with a one-message input list, which is stored as a content.
+func (f *suite) ingestMessage(t *testing.T, tenant harness.Tenant, message string) {
+	t.Helper()
+	harness.IngestOK(t, f.s, tenant.Secret,
+		harness.RecentSpan("purge-message", harness.Attribute("gen_ai.input.messages", harness.MessageList(message))))
+}
+
 // catalogTotals is what the project-wide catalog counts (with environment empty): the retrievals of its documents and of
 // the chunks of the most retrieved source. A deleted environment must not add to either.
 type catalogTotals struct{ Documents, Chunks int }
@@ -130,10 +137,14 @@ func (f *suite) purgeAfterGrace(t *testing.T) {
 	harness.IngestFixtureInto(t, f.s, e2, "ctxobs", harness.IngestOptions{})
 	f.ingestText(t, e1, "00f067aa0ba902b7")
 	f.ingestText(t, e2, "00f067aa0ba902b8")
+	// Both environments also hold the same split message, so each has its own stored content.
+	message := harness.ChatMessage(t, "user", "a message both environments sent")
+	f.ingestMessage(t, e1, message)
+	f.ingestMessage(t, e2, message)
 	cookie := harness.SeedSession(t, e1)
 
 	e1Before, e2Before := rowsOf(t, e1.EnvironmentID), rowsOf(t, e2.EnvironmentID)
-	for _, table := range []string{"evidence_event", "evidence_chain_head", "api_key", "span", "span_document", "span_text"} {
+	for _, table := range []string{"evidence_event", "evidence_chain_head", "api_key", "span", "span_document", "span_text", "span_text_content"} {
 		if e1Before[table] <= 0 {
 			t.Errorf("%s has no rows for the environment before the delete", table)
 		}
@@ -183,6 +194,10 @@ func (f *suite) purgeAfterGrace(t *testing.T) {
 	}
 	harness.Equal(t, "month usage after the purge", f.monthSpans(t, cookie), usageBefore)
 	harness.Equal(t, "rows of E2", rowsOf(t, e2.EnvironmentID), e2Before)
+	// AC 3: no content of the purged environment is left, and E2 keeps its own, still referenced.
+	harness.Equal(t, "contents of E1", harness.StoredContents(t, e1.EnvironmentID), []string{})
+	harness.Equal(t, "contents of E2", harness.StoredContents(t, e2.EnvironmentID), []string{message})
+	harness.Equal(t, "contents of E2 that no row uses", harness.UnreferencedContents(t, e2.EnvironmentID), 0)
 	f.assertPurgeAudit(t, e1, e1Before["evidence_event"])
 
 	// The app role still cannot delete from the ledger.
