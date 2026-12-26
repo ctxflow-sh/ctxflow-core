@@ -43,7 +43,7 @@ func (q *Queries) DeleteEndedConversationScores(ctx context.Context, arg DeleteE
 }
 
 const deleteExpiredContents = `-- name: DeleteExpiredContents :one
-WITH picked AS (
+WITH old AS (
     SELECT c.environment_id, c.hash FROM span_text_content c
     WHERE c.tenant_id = $1 AND c.project_id = $2
       AND c.last_seen_at < now() - make_interval(days => $3::int) - interval '1 day'
@@ -51,6 +51,17 @@ WITH picked AS (
                        WHERE t.tenant_id = c.tenant_id AND t.project_id = c.project_id
                          AND t.environment_id = c.environment_id AND t.content_hash = c.hash AND t.expired_at IS NULL)
     LIMIT $4::int
+), sorted AS (
+    SELECT o.environment_id, o.hash FROM old o ORDER BY o.environment_id, o.hash
+), picked AS (
+    -- Locked in hash order, as every delete and touch of contents. LATERAL, so that each one is read by its key.
+    SELECT l.environment_id, l.hash FROM sorted s
+    CROSS JOIN LATERAL (
+        SELECT c.environment_id, c.hash FROM span_text_content c
+        WHERE c.tenant_id = $1 AND c.project_id = $2
+          AND c.environment_id = s.environment_id AND c.hash = s.hash
+        FOR UPDATE
+    ) l
 ), deleted AS (
     DELETE FROM span_text_content d USING picked k
     WHERE d.tenant_id = $1 AND d.project_id = $2
@@ -645,6 +656,33 @@ func (q *Queries) ListTrimmedTraces(ctx context.Context, arg ListTrimmedTracesPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockContents = `-- name: LockContents :exec
+SELECT c.hash FROM span_text_content c
+WHERE c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
+  AND c.hash = ANY($4::bytea[])
+ORDER BY c.hash
+FOR UPDATE
+`
+
+type LockContentsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Hashes        [][]byte
+}
+
+// Locks the contents of these hashes, in hash order, until the transaction ends. It runs before DeleteUnusedContents: of
+// two deletes of the rows of one content, the second waits here and then sees what the first committed.
+func (q *Queries) LockContents(ctx context.Context, arg LockContentsParams) error {
+	_, err := q.db.Exec(ctx, lockContents,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Hashes,
+	)
+	return err
 }
 
 const lockEnvironmentQueues = `-- name: LockEnvironmentQueues :exec

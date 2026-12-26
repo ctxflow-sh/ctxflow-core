@@ -1,9 +1,12 @@
 -- +goose Up
 -- +goose StatementBegin
--- The contents of the stored texts go when no row uses them. The two functions keep their previous text, plus:
+-- The contents of the stored texts go when no row uses them. The three functions keep their previous text, plus:
 -- ctxflow_erasure_step deletes, with the span_text rows of a step, the contents that no row points to any more (the
 -- generic loop over span_text and span becomes one statement each); ctxflow_purge_step has span_text_content in its
--- list of tables. No table, column, index or data.
+-- list of tables; ctxflow_erasure_finish records how many contents went. No table, column, index or data.
+
+-- The erasure locks the contents before it deletes them: SELECT ... FOR UPDATE needs UPDATE on one column at least.
+GRANT UPDATE (last_seen_at) ON TABLE public.span_text_content TO ctxflow_purger;
 
 -- Needed to replace each function as its owner; revoked at the end.
 GRANT CREATE ON SCHEMA public TO ctxflow_purger;
@@ -23,8 +26,7 @@ DECLARE
   v_authored bigint := 0;
   v_queued bigint := 0;
   v_items bigint := 0;
-  v_done bigint;
-  v_tbl text;
+  v_contents bigint := 0;
   v_left bigint;
   v_envs text[];
   v_hashes bytea[];
@@ -79,7 +81,16 @@ BEGIN
            array_agg(d.content_hash) FILTER (WHERE d.content_hash IS NOT NULL)
       INTO v_text, v_envs, v_hashes FROM done d;
     v_left := v_left - v_text;
-    -- The contents of the deleted parts that no other row points to, in the same step as the rows.
+    -- The contents of the deleted parts that no other row points to, in the same step as the rows. They do not count
+    -- against v_left: there is at most one per deleted row, so a step deletes at most twice the batch.
+    -- They are locked first, in hash order: of two deletes of the rows of one content, the second waits here and its
+    -- DELETE, a later statement, sees what the first committed.
+    PERFORM 1 FROM public.span_text_content c
+      JOIN (SELECT DISTINCT u.environment_id, u.hash FROM unnest(v_envs, v_hashes) AS u(environment_id, hash)) k
+        ON c.environment_id = k.environment_id AND c.hash = k.hash
+      WHERE c.tenant_id = v_x.tenant_id AND c.project_id = v_x.project_id
+      ORDER BY c.environment_id, c.hash
+      FOR UPDATE OF c;
     DELETE FROM public.span_text_content c
       USING (SELECT DISTINCT u.environment_id, u.hash FROM unnest(v_envs, v_hashes) AS u(environment_id, hash)) k
       WHERE c.tenant_id = v_x.tenant_id AND c.project_id = v_x.project_id
@@ -87,6 +98,7 @@ BEGIN
         AND NOT EXISTS (SELECT 1 FROM public.span_text s
                          WHERE s.tenant_id = c.tenant_id AND s.project_id = c.project_id
                            AND s.environment_id = c.environment_id AND s.content_hash = c.hash);
+    GET DIAGNOSTICS v_contents = ROW_COUNT;
   END IF;
   IF v_left > 0 THEN
     WITH picked AS (
@@ -162,6 +174,7 @@ BEGIN
     SET counts = x.counts
       || jsonb_build_object('tombstoned', coalesce((x.counts ->> 'tombstoned')::bigint, 0) + v_spans)
       || jsonb_build_object('text', coalesce((x.counts ->> 'text')::bigint, 0) + v_text)
+      || jsonb_build_object('contents', coalesce((x.counts ->> 'contents')::bigint, 0) + v_contents)
       || jsonb_build_object('scores', coalesce((x.counts ->> 'scores')::bigint, 0) + v_scores + v_authored)
     WHERE x.id = p_id;
   rows_done := v_spans + v_text + v_proj + v_scores + v_authored + v_queued + v_items;
@@ -331,6 +344,88 @@ BEGIN
   RETURN QUERY SELECT v_total, v_done;
 END
 $_$;
+
+CREATE OR REPLACE FUNCTION public.ctxflow_erasure_finish(p_id text, p_conversation_scores bigint) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_x public.end_user_erasure%ROWTYPE;
+  v_traces bigint;
+  v_counts jsonb;
+BEGIN
+  SELECT * INTO v_x FROM public.end_user_erasure x WHERE x.id = p_id FOR UPDATE;
+  IF NOT FOUND OR v_x.status <> 'pending' OR v_x.requested_at > clock_timestamp() - public.ctxflow_purge_grace() THEN
+    RAISE EXCEPTION 'erasure % is not pending and past its grace period', p_id;
+  END IF;
+  IF EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.evidence_event e
+         ON e.tenant_id = t.tenant_id AND e.project_id = t.project_id
+        AND e.environment_id = t.environment_id AND e.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.span_text s
+         ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+        AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.span s
+         ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+        AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.score s
+         ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+        AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.annotation_queue_item i
+         ON i.tenant_id = t.tenant_id AND i.project_id = t.project_id
+        AND i.environment_id = t.environment_id AND i.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.end_user_erasure_trace t
+       JOIN public.evaluator_run_item s
+         ON s.tenant_id = t.tenant_id AND s.project_id = t.project_id
+        AND s.environment_id = t.environment_id AND s.trace_id = t.trace_id
+       WHERE t.erasure_id = p_id)
+     OR EXISTS (
+       SELECT 1 FROM public.score s
+       WHERE s.tenant_id = v_x.tenant_id AND s.project_id = v_x.project_id
+         AND s.source IN ('end_user', 'api') AND s.author_key = v_x.user_ref) THEN
+    RETURN false;
+  END IF;
+  SELECT count(*) INTO v_traces FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id;
+  v_counts := jsonb_build_object(
+    'traces', v_traces,
+    'spans', coalesce((v_x.counts ->> 'tombstoned')::bigint, 0),
+    'text', coalesce((v_x.counts ->> 'text')::bigint, 0),
+    'contents', coalesce((v_x.counts ->> 'contents')::bigint, 0),
+    'scores', coalesce((v_x.counts ->> 'scores')::bigint, 0) + p_conversation_scores);
+  -- The lookup rows of the user and of every user named in the erased traces go too.
+  DELETE FROM public.end_user_trace u
+    WHERE u.tenant_id = v_x.tenant_id AND u.project_id = v_x.project_id AND u.user_ref = v_x.user_ref;
+  DELETE FROM public.end_user_trace u
+    USING public.end_user_erasure_trace t
+    WHERE t.erasure_id = p_id AND u.tenant_id = t.tenant_id AND u.project_id = t.project_id
+      AND u.environment_id = t.environment_id AND u.trace_id = t.trace_id;
+  DELETE FROM public.end_user_erasure_trace t WHERE t.erasure_id = p_id;
+  UPDATE public.end_user_erasure x
+    SET status = 'done', user_ref = NULL, done_at = now(), counts = v_counts
+    WHERE x.id = p_id;
+  INSERT INTO public.purge_audit
+    (id, event, scope, tenant_id, project_id, requested_by, requested_at, purged_at, row_counts, complete)
+  VALUES
+    (gen_random_uuid()::text, 'purged', 'end_user', v_x.tenant_id, v_x.project_id,
+     v_x.requested_by, v_x.requested_at, now(), v_counts, true);
+  RETURN true;
+END
+$$;
 
 RESET ROLE;
 

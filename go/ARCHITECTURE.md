@@ -314,6 +314,8 @@ stores its turns).
 - A change of one item locks only that item: it takes nothing that comes before it in the order.
 - The requests, cancellations and closings of the end-user erasures of one project take an advisory lock of the project
   before any row lock, so they go one after the other. It blocks neither the ingest nor the writers of scores.
+- The text contents (`span_text_content`) are locked in hash order by whoever deletes or touches them. A delete of the
+  contents that deleted rows leave unused locks them before it looks for other rows.
 
 ## Account flows (`internal/auth`, `/api/v1/auth/*` and `/api/auth/*`)
 

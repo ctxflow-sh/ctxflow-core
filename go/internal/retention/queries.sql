@@ -63,7 +63,7 @@ SELECT count(*)::bigint AS expired FROM expired;
 -- Deletes one batch of the project's contents that were last seen a day or more before the retention cutoff and that
 -- no live row uses. A content that an append touches meanwhile stays: the delete reads last_seen_at again. Returns how
 -- many.
-WITH picked AS (
+WITH old AS (
     SELECT c.environment_id, c.hash FROM span_text_content c
     WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id
       AND c.last_seen_at < now() - make_interval(days => @days::int) - interval '1 day'
@@ -71,6 +71,17 @@ WITH picked AS (
                        WHERE t.tenant_id = c.tenant_id AND t.project_id = c.project_id
                          AND t.environment_id = c.environment_id AND t.content_hash = c.hash AND t.expired_at IS NULL)
     LIMIT @batch::int
+), sorted AS (
+    SELECT o.environment_id, o.hash FROM old o ORDER BY o.environment_id, o.hash
+), picked AS (
+    -- Locked in hash order, as every delete and touch of contents. LATERAL, so that each one is read by its key.
+    SELECT l.environment_id, l.hash FROM sorted s
+    CROSS JOIN LATERAL (
+        SELECT c.environment_id, c.hash FROM span_text_content c
+        WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id
+          AND c.environment_id = s.environment_id AND c.hash = s.hash
+        FOR UPDATE
+    ) l
 ), deleted AS (
     DELETE FROM span_text_content d USING picked k
     WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id
@@ -144,6 +155,15 @@ WITH deleted AS (
 SELECT count(*)::bigint AS deleted,
        coalesce(array_agg(DISTINCT content_hash) FILTER (WHERE content_hash IS NOT NULL), '{}')::bytea[] AS hashes
 FROM deleted;
+
+-- name: LockContents :exec
+-- Locks the contents of these hashes, in hash order, until the transaction ends. It runs before DeleteUnusedContents: of
+-- two deletes of the rows of one content, the second waits here and then sees what the first committed.
+SELECT c.hash FROM span_text_content c
+WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+  AND c.hash = ANY(@hashes::bytea[])
+ORDER BY c.hash
+FOR UPDATE;
 
 -- name: DeleteUnusedContents :exec
 -- Of the contents of these hashes, deletes the ones that no row points to. It runs after the delete of the rows, in its

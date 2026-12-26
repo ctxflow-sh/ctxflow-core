@@ -33,6 +33,8 @@ type TextSweepResult struct {
 	Tenants  int   `json:"tenants"`
 	Projects int   `json:"projects"`
 	Expired  int64 `json:"expired"`
+	// Contents is the contents of split values deleted.
+	Contents int64 `json:"contents"`
 	// ExpiredScores is the scores that lost their text or comment.
 	ExpiredScores int64 `json:"expiredScores"`
 	Failed        int   `json:"failed"`
@@ -127,6 +129,7 @@ func (s *Service) sweepTenantText(ctx context.Context, tenantID string, res *Tex
 				return err
 			}
 			res.Expired += n.texts
+			res.Contents += n.contents
 			res.ExpiredScores += n.scores
 			if max(n.texts, n.contents, n.scores) < textBatch {
 				break

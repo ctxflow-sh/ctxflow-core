@@ -197,6 +197,12 @@ func deleteSpanTexts(ctx context.Context, q *Queries, tenantID string, c cut, li
 	if len(texts.Hashes) == 0 {
 		return texts.Deleted, nil
 	}
+	err = q.LockContents(ctx, LockContentsParams{
+		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, Hashes: texts.Hashes,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("lock unused contents: %w", err)
+	}
 	err = q.DeleteUnusedContents(ctx, DeleteUnusedContentsParams{
 		TenantID: tenantID, ProjectID: c.projectID, EnvironmentID: c.environmentID, Hashes: texts.Hashes,
 	})
