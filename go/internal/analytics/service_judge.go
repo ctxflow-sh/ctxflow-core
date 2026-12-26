@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 
@@ -179,15 +178,7 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	if err != nil {
 		return nil, err
 	}
-	fetched, read := map[int64]bool{}, map[int64]string{}
-	var rows []*textRow
-	for _, f := range texts {
-		live, ids := f.fetched()
-		maps.Copy(read, f.read)
-		rows = append(rows, live...)
-		maps.Copy(fetched, ids)
-	}
-	values, err := scope.valuesBeyond(ctx, tx, rows, fetched, read)
+	shown, err := scope.turnValues(ctx, tx, texts)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +188,7 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	}
 	out := make([]evals.TurnMaterial, len(views))
 	for i, w := range wants {
-		out[i] = materialOf(w, texts[i], items[i], shownTexts{values: values, fetched: fetched})
+		out[i] = materialOf(w, texts[i], items[i], shown[i])
 	}
 	return out, nil
 }

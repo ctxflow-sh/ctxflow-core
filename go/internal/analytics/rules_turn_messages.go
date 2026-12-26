@@ -277,7 +277,8 @@ func (s shownTexts) readPart(p textPart, speaker string, out *side, m *message) 
 		read := []message{callMessage(speaker, value)}
 		stamp(read, p.row)
 		return read
-	case p.kind == partCall:
+	// A list of calls left unread says no more than a call: its message made calls.
+	case p.kind == partCall || (p.kind == partCallList && !ok):
 		m.calls = true
 	case p.kind == partBare:
 	case p.kind == partOmitted || !ok:
@@ -299,8 +300,6 @@ func (s shownTexts) readPart(p textPart, speaker string, out *side, m *message) 
 	return nil
 }
 
-// partMessages reads the value of one part: the list of an attribute of messages that an event carries, or the content of
-// one message.
 // callMessage is a reply that only asks for the tools of a chat `tool_calls` list.
 func callMessage(speaker, value string) message {
 	v, _ := decodeStructured(value)
@@ -308,6 +307,8 @@ func callMessage(speaker, value string) message {
 	return message{role: speaker, calls: true, callLines: chatCallLines(list)}
 }
 
+// partMessages reads the value of one part: the list of an attribute of messages that an event carries, or the content of
+// one message.
 func (s shownTexts) partMessages(p textPart, value, speaker string, out *side) []message {
 	event := p.row.Location == ingest.LocationEvent
 	if event && speaker == "" && semconv.SourceOf(p.row.Key).Vocabulary == semconv.VocabularyMessages {

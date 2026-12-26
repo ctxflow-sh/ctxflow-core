@@ -2,7 +2,6 @@ package analytics
 
 import (
 	"context"
-	"maps"
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
@@ -147,12 +146,12 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	if original && f.need != nil {
 		f.prompt, f.need, f.read = f.stored, nil, nil
 	}
-	live, fetched := f.fetched()
-	values, err := scope.valuesBeyond(ctx, tx, live, fetched, f.read)
+	shown, err := scope.turnValues(ctx, tx, []turnFound{f})
 	if err != nil {
 		return TurnText{}, false, err
 	}
-	show := shownTexts{values: values, fetched: fetched, original: original}
+	show := shown[0]
+	show.original = original
 	out := TurnText{
 		StoreText: store, RetentionDays: days, Prompt: show.question(f.prompt), Answer: show.answer(f.answer),
 		Thinking: show.thinking(f.thinking), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,
@@ -260,23 +259,52 @@ func (s textScope) readSearches(ctx context.Context, tx db.TenantTx, searches ma
 	return shownTexts{values: values, fetched: ids}, err
 }
 
-// valuesBeyond is the values of the rows whose id is in ids, whole: those in have are taken from it, the others read.
-func (s textScope) valuesBeyond(ctx context.Context, tx db.TenantTx, rows []*textRow, ids map[int64]bool, have map[int64]string) (map[int64]string, error) {
-	missing := maps.Clone(ids)
-	maps.DeleteFunc(missing, func(id int64, _ bool) bool {
-		_, ok := have[id]
-		return ok
-	})
+// turnValues is what a response reads of each turn: the whole values of the rows its budget takes, those the search of
+// its input has read taken from that, the others read, all at once. A turn sees only its own values: a row can be read
+// further for one turn than for another.
+func (s textScope) turnValues(ctx context.Context, tx db.TenantTx, turns []turnFound) ([]shownTexts, error) {
+	out := make([]shownTexts, len(turns))
+	var rows []*textRow
+	missing := map[int64]bool{}
+	for i, f := range turns {
+		live, ids := f.fetched()
+		out[i] = shownTexts{fetched: ids}
+		rows = append(rows, live...)
+		for id := range ids {
+			if _, ok := f.read[id]; !ok {
+				missing[id] = true
+			}
+		}
+	}
 	values, _, err := s.values(ctx, tx, rows, missing, nil, false)
 	if err != nil {
 		return nil, err
 	}
-	for id := range ids {
-		if value, ok := have[id]; ok {
-			values[id] = value
+	for i, f := range turns {
+		out[i].values = map[int64]string{}
+		for id := range out[i].fetched {
+			if value, ok := f.read[id]; ok {
+				out[i].values[id] = value
+			} else if value, ok := values[id]; ok {
+				out[i].values[id] = value
+			}
 		}
 	}
-	return values, nil
+	return out, nil
+}
+
+// ownValues is the values of these rows.
+func ownValues(values map[int64]string, rows []*textRow) map[int64]string {
+	out := map[int64]string{}
+	for _, r := range rows {
+		if r == nil {
+			continue
+		}
+		if value, ok := values[r.ID]; ok {
+			out[r.ID] = value
+		}
+	}
+	return out
 }
 
 // ask keeps the text a search chose as the input of the turn. Of one that is more than a budget holds, the message of
@@ -287,7 +315,7 @@ func (f *turnFound) ask(s shownTexts, q search, budget int64) {
 	f.prompt, f.stored = chosen, chosen
 	read, _ := tailOf(chosen, q.tail)
 	if !overBudget(chosen, budget) {
-		f.read = s.values
+		f.read = ownValues(s.values, chosen.rows())
 		return
 	}
 	if marked(read) || !s.hasValue(read) {
@@ -301,7 +329,7 @@ func (f *turnFound) ask(s shownTexts, q search, budget int64) {
 	if len(read.parts) == 0 {
 		f.prompt = read
 	}
-	f.need, f.asked, f.read = liveRows(read.rows()), len(question.text), s.values
+	f.need, f.asked, f.read = liveRows(read.rows()), len(question.text), ownValues(s.values, read.rows())
 }
 
 // promptRows is the rows read for the question.
