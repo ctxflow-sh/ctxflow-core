@@ -36,11 +36,11 @@ func UnreferencedContents(t testing.TB, environmentID string) int {
 	t.Helper()
 	return One[int](t, `select count(*)::int from span_text_content c where c.environment_id = $1 and not exists (
 		select 1 from span_text s where s.tenant_id = c.tenant_id and s.project_id = c.project_id
-		and s.environment_id = c.environment_id and s.content_hash = c.hash)`, environmentID)
+		and s.environment_id = c.environment_id and s.content_hashes @> array[c.hash])`, environmentID)
 }
 
 // StoreAsOld rewrites the text rows of the key in an environment as the old ingest left them: per value one row with the
-// first keep bytes of the value sent inline (no value when keep is 0), no part and no content, the size received and the
+// first keep bytes of the value sent inline (no value when keep is 0), no content hashes, the size received and the
 // truncated mark when not all of it is kept. It returns the key of each row written. The API cannot create those rows.
 func StoreAsOld(t testing.TB, environmentID, key, sent string, keep int) []string {
 	t.Helper()

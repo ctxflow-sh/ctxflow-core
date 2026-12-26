@@ -20,7 +20,7 @@ type contentRetention struct {
 	tag    string
 }
 
-// ingestMessages posts a turn whose input is a message list, so every value is stored as parts.
+// ingestMessages posts a turn whose input is a message list, so it is stored as one row with a content per message.
 func (c contentRetention) ingestMessages(t *testing.T, traceID string, messages ...string) {
 	t.Helper()
 	harness.IngestOK(t, c.s, c.tenant.Secret,
@@ -40,12 +40,12 @@ func (c contentRetention) sweep(t *testing.T) {
 	harness.Equal(t, "failed", harness.RunTask[textSweepResult](t, c.s, harness.TaskTextSweep).Failed, 0)
 }
 
-// partState is what the rows of a trace say about expiry.
-type partState struct{ Rows, Expired, Values int }
+// rowState is what the rows of a trace say about expiry.
+type rowState struct{ Rows, Expired, Values int }
 
-func partsOf(t *testing.T, traceID string) partState {
+func rowsOf(t *testing.T, traceID string) rowState {
 	t.Helper()
-	return harness.One[partState](t, `select count(*)::int as rows, count(expired_at)::int as expired,
+	return harness.One[rowState](t, `select count(*)::int as rows, count(expired_at)::int as expired,
 		count(value)::int as "values" from span_text where trace_id = $1`, traceID)
 }
 
@@ -92,9 +92,9 @@ func (f *textSuite) sharedContents(t *testing.T) {
 
 	c.sweep(t)
 
-	harness.Equal(t, "AC 2 part rows of the expired turn", partsOf(t, expired), partState{Rows: 2, Expired: 2})
-	harness.Equal(t, "AC 2 part rows of the margin turn", partsOf(t, margin), partState{Rows: 1, Expired: 1})
-	harness.Equal(t, "part rows of the live turn", partsOf(t, kept), partState{Rows: 2})
+	harness.Equal(t, "AC 2 rows of the expired turn", rowsOf(t, expired), rowState{Rows: 1, Expired: 1})
+	harness.Equal(t, "AC 2 rows of the margin turn", rowsOf(t, margin), rowState{Rows: 1, Expired: 1})
+	harness.Equal(t, "rows of the live turn", rowsOf(t, kept), rowState{Rows: 1})
 	harness.Equal(t, "AC 2 contents: the one of expired turns only goes; the live and the recently used stay",
 		harness.StoredContents(t, env), harness.Sorted(shared, live, touched))
 	read := c.original(t, expired)
@@ -111,7 +111,7 @@ func (f *textSuite) sharedContents(t *testing.T) {
 	// The last turn that uses them expires: nothing is left.
 	ageText(t, kept)
 	c.sweep(t)
-	harness.Equal(t, "AC 2 part rows of the last turn", partsOf(t, kept), partState{Rows: 2, Expired: 2})
+	harness.Equal(t, "AC 2 rows of the last turn", rowsOf(t, kept), rowState{Rows: 1, Expired: 1})
 	harness.Equal(t, "AC 2 contents after the last turn expired", harness.StoredContents(t, env), []string{})
 
 	c.oldInlineRows(t)
@@ -131,7 +131,7 @@ func (c contentRetention) oldInlineRows(t *testing.T) {
 
 	c.sweep(t)
 
-	harness.Equal(t, "AC 4 old inline rows", partsOf(t, old), partState{Rows: 2, Expired: 2})
+	harness.Equal(t, "AC 4 old inline rows", rowsOf(t, old), rowState{Rows: 2, Expired: 2})
 	harness.Equal(t, "AC 4 recent inline rows", dbText(t, recent), recentBefore)
 	harness.Equal(t, "AC 4 state of the old turn", c.original(t, old).State, "expired")
 	harness.Equal(t, "AC 4 read of the recent cut row", c.original(t, recent), readBefore)

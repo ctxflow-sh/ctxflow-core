@@ -137,7 +137,8 @@ func watchTextDeletes(t *testing.T, tenantID string) func() []int {
 // contentsAcrossSteps is AC 1 for an erasure too big for one step: S and Q1 are referenced by so many rows of A that
 // the rows go in several steps, and the finished erasure still leaves no content that only A used.
 func (f *eraseSuite) contentsAcrossSteps(t *testing.T) {
-	const turns, repeats = 500, 4
+	const requests, turnsPerRequest, repeats = 5, 500, 4
+	const turns = requests * turnsPerRequest
 	tenant, cookie := harness.SeedOwnedTenant(t, "erase-contents-steps")
 	cred := harness.Credential{Cookie: cookie}
 	env := tenant.EnvironmentID
@@ -146,9 +147,12 @@ func (f *eraseSuite) contentsAcrossSteps(t *testing.T) {
 	q1 := harness.ChatMessage(t, "user", "Private question of A, sent many times "+f.suffix)
 	q2 := harness.ChatMessage(t, "user", "Question of B of the steps case "+f.suffix)
 
-	// A: 500 traces whose list holds S and Q1 four times each, so 4,000 rows that reference the two contents.
+	// A: 2,500 traces, one row each, whose list holds S and Q1 four times each: more rows than one step takes. They go
+	// in several requests, each below the limit of messages per request.
 	inputA := harness.MessageList(slices.Repeat([]string{system, q1}, repeats)...)
-	harness.IngestOK(t, f.s, tenant.Secret, f.bulkTurns(1000, turns, userA, inputA))
+	for i := range requests {
+		harness.IngestOK(t, f.s, tenant.Secret, f.bulkTurns(1000+i*turnsPerRequest, turnsPerRequest, userA, inputA))
+	}
 	// TraceOf pads with the hex digit a: this number is not one of the traces of A under another name.
 	const traceB = 100_000
 	harness.IngestOK(t, f.s, tenant.Secret,
@@ -157,7 +161,7 @@ func (f *eraseSuite) contentsAcrossSteps(t *testing.T) {
 		return harness.One[int](t, `select count(*)::int from span_text where environment_id = $1 and trace_id <> $2`,
 			env, harness.TraceOf(traceB))
 	}
-	harness.Equal(t, "rows of A before", rowsOfA(), turns*2*repeats)
+	harness.Equal(t, "rows of A before", rowsOfA(), turns)
 	harness.Equal(t, "contents before", harness.StoredContents(t, env), harness.Sorted(system, q1, q2))
 
 	textDeletes := watchTextDeletes(t, tenant.TenantID)
