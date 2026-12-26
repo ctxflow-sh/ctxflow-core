@@ -10,6 +10,7 @@ func TestEndUserErasure(t *testing.T) {
 	f := startEraseSuite(t)
 	t.Run("hides at once, cancels, then erases after the grace period and keeps the chain verifiable", f.hideCancelErase)
 	t.Run("keeps a shared text content until its last end user is erased", f.sharedContents)
+	t.Run("leaves no content of an end user whose erasure takes several steps", f.contentsAcrossSteps)
 	t.Run("erases a user named only by enduser.id and one named only on a child span", f.wherever)
 	t.Run("counts an agent under a tool under an agent as no turn of its own, and one conversation per trace", f.nestedTurns)
 	t.Run("shows a remaining user, never the erased one, and brings the label back on cancel", f.sharedLabel)
