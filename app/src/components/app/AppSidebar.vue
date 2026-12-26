@@ -408,6 +408,7 @@ async function signOut(): Promise<void> {
                 :data-testid="`nav-${item.id}`"
               >
                 <RouterLink
+                  v-if="item.href.startsWith('/')"
                   :to="item.href"
                   :aria-current="
                     item.id === shell.activeId.value ? 'page' : undefined
@@ -417,6 +418,14 @@ async function signOut(): Promise<void> {
                     v-if="item.id === shell.activeId.value"
                     class="ml-auto"
                 /></RouterLink>
+                <a
+                  v-else
+                  :href="item.href"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  ><component :is="item.icon" />{{ item.label
+                  }}<span class="sr-only">(opens in a new tab)</span></a
+                >
               </DropdownMenuItem>
               <DropdownMenuItem
                 data-testid="theme-menu-item"
