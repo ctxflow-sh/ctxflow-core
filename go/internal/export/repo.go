@@ -81,7 +81,7 @@ func readEvents(ctx context.Context, tx db.TenantTx, sc scope, environmentID str
 	return rows, nil
 }
 
-// readTexts is the next page of span_text rows of an environment after row id `after`, up to `cut`, from the retention floor.
+// readTexts is the next stored values of an environment after row id `after`, up to `cut`, from the retention floor.
 func readTexts(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, after, cut int64, from time.Time) ([]TextAfterRow, error) {
 	rows, err := New(db.Q(tx)).TextAfter(ctx, TextAfterParams{
 		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID,
@@ -91,4 +91,47 @@ func readTexts(ctx context.Context, tx db.TenantTx, sc scope, environmentID stri
 		return nil, fmt.Errorf("read texts: %w", err)
 	}
 	return rows, nil
+}
+
+// readValues are the values of these heads with the parts of the split ones, in the same order.
+func readValues(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, heads []TextAfterRow, from time.Time) ([]storedValue, error) {
+	params := TextPartsParams{TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID, ReceivedFrom: from}
+	for _, h := range heads {
+		if h.Part != nil {
+			params.TraceIds, params.SpanIds, params.Seqs = append(params.TraceIds, h.TraceID), append(params.SpanIds, h.SpanID), append(params.Seqs, h.Seq)
+		}
+	}
+	var split map[int64]splitValue
+	if len(params.Seqs) > 0 {
+		parts, err := New(db.Q(tx)).TextParts(ctx, params)
+		if err != nil {
+			return nil, fmt.Errorf("read text parts: %w", err)
+		}
+		split = splitValues(parts)
+	}
+	out := make([]storedValue, len(heads))
+	for i, h := range heads {
+		out[i] = storedValue{head: h, split: split[h.ID]}
+	}
+	return out, nil
+}
+
+// readPieces is the bytes of each of these parts by row id; a part whose content is gone is not in it.
+func readPieces(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, ids []int64) (map[int64]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := New(db.Q(tx)).TextPieces(ctx, TextPiecesParams{
+		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID, Ids: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read text pieces: %w", err)
+	}
+	out := make(map[int64]string, len(rows))
+	for _, r := range rows {
+		if r.Found {
+			out[r.ID] = r.Piece
+		}
+	}
+	return out, nil
 }

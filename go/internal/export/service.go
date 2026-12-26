@@ -2,6 +2,7 @@ package export
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -112,8 +113,8 @@ func (s *Service) Events(ctx context.Context, c tenant.Context, projectID, envir
 	return out, err
 }
 
-// Texts is the next page of span_text rows of an environment after row id `after`, up to the ledger cut, from the
-// retention floor. The text of a trace of a pending end-user erasure is left out.
+// Texts is the next page of stored values of an environment after row id `after`, up to the ledger cut, from the
+// retention floor; a split value is one line, rebuilt. The text of a trace of a pending end-user erasure is left out.
 func (s *Service) Texts(ctx context.Context, c tenant.Context, projectID, environmentID string, after, cut int64) (Page[TextLine, int64], error) {
 	var out Page[TextLine, int64]
 	err := s.page(ctx, c, projectID, environmentID, func(tx db.TenantTx, sc scope, env db.Environment) error {
@@ -125,16 +126,59 @@ func (s *Service) Texts(ctx context.Context, c tenant.Context, projectID, enviro
 		if err != nil {
 			return err
 		}
-		out = Page[TextLine, int64]{Lines: make([]TextLine, 0, len(rows)), Next: after, More: len(rows) == PageSize}
-		for _, r := range rows {
-			out.Next = r.ID
-			if _, gone := hidden[r.TraceID]; !gone {
-				out.Lines = append(out.Lines, textLine(r))
-			}
+		values, read, err := pageValues(ctx, tx, sc, environmentID, rows, hidden, env.ReceivedFrom())
+		if err != nil {
+			return err
 		}
-		return nil
+		out = Page[TextLine, int64]{Next: after, More: len(rows) == PageSize || read < len(rows)}
+		if read > 0 {
+			out.Next = rows[read-1].ID
+		}
+		out.Lines, err = textLines(ctx, tx, sc, environmentID, values)
+		return err
 	})
 	return out, err
+}
+
+// pageValues are the values of the page among rows, the hidden traces left out, and how many rows it took: it ends at
+// PageBytes of text. The parts are read for a few values at a time, so that little is read past the end.
+func pageValues(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, rows []TextAfterRow, hidden map[string]time.Time, from time.Time) ([]storedValue, int, error) {
+	var out []storedValue
+	read, size := 0, 0
+	for batch := range slices.Chunk(rows, partsBatch) {
+		values, err := readValues(ctx, tx, sc, environmentID, batch, from)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, v := range values {
+			read++
+			if _, gone := hidden[v.head.TraceID]; gone {
+				continue
+			}
+			out = append(out, v)
+			if size += v.size(); size >= PageBytes {
+				return out, read, nil
+			}
+		}
+	}
+	return out, read, nil
+}
+
+// textLines are the lines of these values, the split ones rebuilt.
+func textLines(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, values []storedValue) ([]TextLine, error) {
+	var ids []int64
+	for _, v := range values {
+		ids = append(ids, v.pieceIDs()...)
+	}
+	pieces, err := readPieces(ctx, tx, sc, environmentID, ids)
+	if err != nil {
+		return nil, err
+	}
+	lines := make([]TextLine, len(values))
+	for i, v := range values {
+		lines[i] = v.line(pieces)
+	}
+	return lines, nil
 }
 
 // eventLine maps a ledger row to its line; hidden says which traces show as erased.
@@ -154,19 +198,5 @@ func eventLine(r EventsAfterRow, hidden map[string]time.Time) EventLine {
 		return line
 	}
 	line.EventTime, line.TraceID, line.SpanID, line.Payload = wire.ISOPtr(r.EventTime), r.TraceID, r.SpanID, r.Payload
-	return line
-}
-
-// textLine maps a span_text row to its line. A value past the text retention reads as expired as of the read, before
-// the sweep deletes it.
-func textLine(r TextAfterRow) TextLine {
-	line := TextLine{
-		Type: "text", EnvironmentID: r.EnvironmentID, Seq: r.Seq, TraceID: r.TraceID, SpanID: r.SpanID, Location: r.Location,
-		Position: r.Position, Key: r.Key, Value: r.Value, Bytes: r.Bytes, Truncated: r.Truncated,
-		ReceivedAt: wire.ISO(r.ReceivedAt), ExpiredAt: wire.ISOPtr(r.ExpiredAt),
-	}
-	if r.Expiring {
-		line.Value, line.ExpiredAt = nil, wire.ISOPtr(&r.ReadAt.Time)
-	}
 	return line
 }

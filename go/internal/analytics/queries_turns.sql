@@ -348,7 +348,7 @@ ORDER BY turn, r.seq, r.id;
 
 -- name: ThinkingRows :many
 -- For each of some turns, the text rows of the outputs of its spans that hold reasoning or name it (a live value of
--- theirs is or names reasoning), first start first. The rows of one message (the parts of a split value, the rows of an
+-- theirs, rebuilt from its parts, is or names reasoning), first start first. The rows of one message (the parts of a split value, the rows of an
 -- indexed message) all come when one of them names it, and row_limit counts values. Each row is matched once. wanted is
 -- [{"turn", "trace_id", "span_ids"}].
 WITH found AS (
@@ -362,8 +362,9 @@ WITH found AS (
            x.part,
            coalesce(octet_length(coalesce(x.part_lead, '')) + octet_length(coalesce(c.value, x.value)) + octet_length(coalesce(x.part_tail, '')), 0)::int AS stored,
            bool_or(lower(x.key) = 'ai.response.reasoning'
-             OR coalesce(c.value, x.value) ILIKE ANY (ARRAY['%reasoning%', '%thinking%', '%thought%']))
-             OVER (PARTITION BY x.seq, x.position, regexp_replace(lower(x.key), '^((llm[.]output_messages|gen_ai[.]completion)[.][0-9]+)[.].*$', '\1')) AS named
+             OR (coalesce(x.part_lead, '') || coalesce(c.value, x.value) || coalesce(x.part_tail, ''))
+                ILIKE ANY (ARRAY['%reasoning%', '%thinking%', '%thought%']))
+             OVER (PARTITION BY x.seq, x.location, x.position, regexp_replace(lower(x.key), '^((llm[.]output_messages|gen_ai[.]completion)[.][0-9]+)[.].*$', '\1')) AS named
     FROM span_text x
     LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
       AND c.hash = x.content_hash

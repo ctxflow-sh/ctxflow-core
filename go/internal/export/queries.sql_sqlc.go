@@ -410,12 +410,13 @@ WITH retention AS (
   SELECT p.text_retention_days FROM project p WHERE p.tenant_id = $1 AND p.id = $2
 )
 SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."position", t.key, t.value, t.bytes,
-       t.truncated, t.received_at, t.expired_at,
-       coalesce(t.value IS NOT NULL AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
+       t.truncated, t.received_at, t.expired_at, t.part,
+       coalesce((t.value IS NOT NULL OR (t.content_hash IS NOT NULL AND t.expired_at IS NULL))
+                AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
        now()::timestamptz AS read_at
 FROM span_text t
 WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
-  AND t.id > $4 AND t.seq <= $5 AND t.received_at >= $6
+  AND t.id > $4 AND t.seq <= $5 AND t.received_at >= $6 AND coalesce(t.part, 0) = 0
 ORDER BY t.id
 LIMIT $7
 `
@@ -444,13 +445,15 @@ type TextAfterRow struct {
 	Truncated     bool
 	ReceivedAt    time.Time
 	ExpiredAt     *time.Time
+	Part          *int32
 	Expiring      bool
 	ReadAt        pgtype.Timestamptz
 }
 
-// The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the retention floor.
-// expiring marks a value past the text retention of its project (the sweep's rule, by the database clock): the
-// caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
+// The next stored values of an environment after a row id, up to the ledger cut, received at or after the retention
+// floor: one row per value, which is its own row or, for a split value (value NULL), its first part, so that no page
+// cuts a value. expiring marks a value past the text retention of its project (the sweep's rule, by the database clock):
+// the caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
 // the coalesce keeps the row and the scan from breaking.
 func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAfterRow, error) {
 	rows, err := q.db.Query(ctx, textAfter,
@@ -483,9 +486,131 @@ func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAft
 			&i.Truncated,
 			&i.ReceivedAt,
 			&i.ExpiredAt,
+			&i.Part,
 			&i.Expiring,
 			&i.ReadAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const textParts = `-- name: TextParts :many
+SELECT p.id, p.seq, p.location, p."position", p.key, p.part, p.bytes, p.expired_at, (p.part_tail IS NOT NULL)::bool AS last
+FROM span_text p
+WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
+  AND p.trace_id = ANY ($4::text[]) AND p.span_id = ANY ($5::text[]) AND p.seq = ANY ($6::bigint[])
+  AND p.part IS NOT NULL AND p.received_at >= $7
+ORDER BY p.id
+`
+
+type TextPartsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceIds      []string
+	SpanIds       []string
+	Seqs          []int64
+	ReceivedFrom  time.Time
+}
+
+type TextPartsRow struct {
+	ID        int64
+	Seq       int64
+	Location  string
+	Position  int32
+	Key       string
+	Part      *int32
+	Bytes     int32
+	ExpiredAt *time.Time
+	Last      bool
+}
+
+// The parts of the split values of some spans, without their content: what tells which rows each value is made of and
+// its size. last marks the part that closes its value.
+func (q *Queries) TextParts(ctx context.Context, arg TextPartsParams) ([]TextPartsRow, error) {
+	rows, err := q.db.Query(ctx, textParts,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceIds,
+		arg.SpanIds,
+		arg.Seqs,
+		arg.ReceivedFrom,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TextPartsRow
+	for rows.Next() {
+		var i TextPartsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.Location,
+			&i.Position,
+			&i.Key,
+			&i.Part,
+			&i.Bytes,
+			&i.ExpiredAt,
+			&i.Last,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const textPieces = `-- name: TextPieces :many
+SELECT p.id, (c.hash IS NOT NULL)::bool AS found,
+       (coalesce(p.part_lead, '') || coalesce(c.value, '') || coalesce(p.part_tail, ''))::text AS piece
+FROM span_text p
+LEFT JOIN span_text_content c ON c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
+  AND c.hash = p.content_hash
+WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
+  AND p.id = ANY ($4::bigint[])
+`
+
+type TextPiecesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Ids           []int64
+}
+
+type TextPiecesRow struct {
+	ID    int64
+	Found bool
+	Piece string
+}
+
+// The bytes of the value each of these parts covers: those before its content, the content and, on the last one, those
+// after it. found is false when the content is gone.
+func (q *Queries) TextPieces(ctx context.Context, arg TextPiecesParams) ([]TextPiecesRow, error) {
+	rows, err := q.db.Query(ctx, textPieces,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TextPiecesRow
+	for rows.Next() {
+		var i TextPiecesRow
+		if err := rows.Scan(&i.ID, &i.Found, &i.Piece); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

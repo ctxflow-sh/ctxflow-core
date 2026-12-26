@@ -31,22 +31,45 @@ ORDER BY seq
 LIMIT @row_limit;
 
 -- name: TextAfter :many
--- The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the retention floor.
--- expiring marks a value past the text retention of its project (the sweep's rule, by the database clock): the
--- caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
+-- The next stored values of an environment after a row id, up to the ledger cut, received at or after the retention
+-- floor: one row per value, which is its own row or, for a split value (value NULL), its first part, so that no page
+-- cuts a value. expiring marks a value past the text retention of its project (the sweep's rule, by the database clock):
+-- the caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
 -- the coalesce keeps the row and the scan from breaking.
 WITH retention AS (
   SELECT p.text_retention_days FROM project p WHERE p.tenant_id = @tenant_id AND p.id = @project_id
 )
 SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."position", t.key, t.value, t.bytes,
-       t.truncated, t.received_at, t.expired_at,
-       coalesce(t.value IS NOT NULL AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
+       t.truncated, t.received_at, t.expired_at, t.part,
+       coalesce((t.value IS NOT NULL OR (t.content_hash IS NOT NULL AND t.expired_at IS NULL))
+                AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
        now()::timestamptz AS read_at
 FROM span_text t
 WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
-  AND t.id > @after AND t.seq <= @cut AND t.received_at >= @received_from
+  AND t.id > @after AND t.seq <= @cut AND t.received_at >= @received_from AND coalesce(t.part, 0) = 0
 ORDER BY t.id
 LIMIT @row_limit;
+
+-- name: TextParts :many
+-- The parts of the split values of some spans, without their content: what tells which rows each value is made of and
+-- its size. last marks the part that closes its value.
+SELECT p.id, p.seq, p.location, p."position", p.key, p.part, p.bytes, p.expired_at, (p.part_tail IS NOT NULL)::bool AS last
+FROM span_text p
+WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_id = @environment_id
+  AND p.trace_id = ANY (@trace_ids::text[]) AND p.span_id = ANY (@span_ids::text[]) AND p.seq = ANY (@seqs::bigint[])
+  AND p.part IS NOT NULL AND p.received_at >= @received_from
+ORDER BY p.id;
+
+-- name: TextPieces :many
+-- The bytes of the value each of these parts covers: those before its content, the content and, on the last one, those
+-- after it. found is false when the content is gone.
+SELECT p.id, (c.hash IS NOT NULL)::bool AS found,
+       (coalesce(p.part_lead, '') || coalesce(c.value, '') || coalesce(p.part_tail, ''))::text AS piece
+FROM span_text p
+LEFT JOIN span_text_content c ON c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
+  AND c.hash = p.content_hash
+WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_id = @environment_id
+  AND p.id = ANY (@ids::bigint[]);
 
 -- name: DatabaseNow :one
 -- The clock of the database: the cut of the scores of the export.

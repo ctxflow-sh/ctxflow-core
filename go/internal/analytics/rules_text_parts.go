@@ -1,18 +1,24 @@
 package analytics
 
 import (
-	"maps"
 	"slices"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 )
 
-// The one place a split value is put back together. A value is stored either on one row or as one row per part (part 0,
-// 1, …), whose content is kept apart; a read gives the rows of a value one after the other, in part order. Pure.
+// The text rows of a read as values: spantext.ValueRows says which rows are of each value, and the queries give each
+// part's piece (the bytes before it, its content and the bytes after it). Pure.
 
 // storedRow is a text row: the columns every read returns, and what only some reads say of it.
 type storedRow struct {
 	TextRowsByPairRow
 	Structured, More bool
+}
+
+// ValueKey says which value the row is of, and which part of it.
+func (r storedRow) ValueKey() (spantext.ValueKey, *int32) {
+	return spantext.ValueKey{Seq: r.Seq, Location: r.Location, Key: r.Key, Position: r.Position}, r.Part
 }
 
 // storedOf is the rows of a text read, as stored rows.
@@ -39,45 +45,6 @@ func shapedOf[R TextRowsBySpanRow | TextSideRowsRow](rows []R) []storedRow {
 	return out
 }
 
-// valueIdentity is what the rows of one value share.
-type valueIdentity struct {
-	seq           int64
-	location, key string
-	position      int32
-}
-
-// valueRows are the places, among the rows of a read, of the rows of each value, in part order. A part goes to the
-// latest value of its identity that does not have it yet, so a key sent twice in a span gives two values.
-func valueRows(count int, row func(int) (valueIdentity, *int32)) [][]int {
-	var values [][]int
-	var parts []map[int32]int
-	latest := map[valueIdentity]int{}
-	for i := range count {
-		identity, part := row(i)
-		var place int32
-		if part != nil {
-			place = *part
-		}
-		at, ok := latest[identity]
-		if ok {
-			_, ok = parts[at][place]
-			ok = !ok && part != nil
-		}
-		if !ok {
-			at = len(values)
-			latest[identity] = at
-			values, parts = append(values, nil), append(parts, map[int32]int{})
-		}
-		parts[at][place] = i
-	}
-	for at, places := range parts {
-		for _, place := range slices.Sorted(maps.Keys(places)) {
-			values[at] = append(values[at], places[place])
-		}
-	}
-	return values
-}
-
 // joinValue is the text row of a value from its rows in part order: the id of the first, the size of all of them, live
 // when all of them are, and expired when one of them is.
 func joinValue(rows []storedRow) textRow {
@@ -99,10 +66,7 @@ func joinValue(rows []storedRow) textRow {
 
 // joinParts is one text row per value, and the places of its rows among rows.
 func joinParts(rows []storedRow) (values []textRow, places [][]int) {
-	places = valueRows(len(rows), func(i int) (valueIdentity, *int32) {
-		r := rows[i]
-		return valueIdentity{seq: r.Seq, location: r.Location, key: r.Key, position: r.Position}, r.Part
-	})
+	places = spantext.ValueRows(rows)
 	values = make([]textRow, len(places))
 	for i, mine := range places {
 		parts := make([]storedRow, len(mine))
