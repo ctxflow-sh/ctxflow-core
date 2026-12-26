@@ -82,13 +82,12 @@ func onlyStdin(_ *cobra.Command, args []string) error {
 // login signs in with the browser, or with the token of the standard input, and stores the credential. Nothing changes
 // when the server does not accept it, or in CI without a terminal, where nobody would use the browser.
 func (p Program) login(cmd *cobra.Command, basePath string, withToken, insecure bool) error {
+	if !withToken && !p.interactive && p.inCI() {
+		return p.noBrowserInCI(cmd, basePath)
+	}
 	to, files, err := p.serverAndStore(cmd, basePath, "there is no place to store the credential")
 	if err != nil {
 		return err
-	}
-	if !withToken && !p.interactive && p.inCI() {
-		return fmt.Errorf("login waits for an approval in a browser, and there is no terminal in CI: use \"%s\" or set %s",
-			to.login("--"+flagWithToken), accessVar)
 	}
 	// A file that cannot be used is reported before anything is asked of the server.
 	if _, err := files.load(); err != nil {
@@ -109,6 +108,18 @@ func (p Program) login(cmd *cobra.Command, basePath string, withToken, insecure 
 func (p Program) inCI() bool {
 	value := p.Getenv(ciVar)
 	return value != "" && value != "false" && value != "0"
+}
+
+// noBrowserInCI is the usage error of a browser login in CI. Nothing is stored, so a place to store is not needed, and
+// a credentials file that cannot be read does not stop the server from being named.
+func (p Program) noBrowserInCI(cmd *cobra.Command, basePath string) error {
+	p.storeOptional = true
+	to, err := p.server(cmd, basePath, false)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("login waits for an approval in a browser, and there is no terminal in CI: use \"%s\" or set %s",
+		to.login("--"+flagWithToken), accessVar)
 }
 
 // serverAndStore is the server that login and logout act on, and the store of the credentials; missing is what the

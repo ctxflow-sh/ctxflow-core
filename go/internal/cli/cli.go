@@ -52,6 +52,8 @@ type Program struct {
 	// secrets hides values from Stderr, and interactive says that there is a person to ask; Run sets both.
 	secrets     *redacting
 	interactive bool
+	// storeOptional is set to name a server even when the credentials file cannot be read: it then names none.
+	storeOptional bool
 }
 
 // Run runs args, the arguments of the program, as an API command (or one of the client: an account command, help,
