@@ -180,10 +180,13 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 		return nil, err
 	}
 	fetched := map[int64]bool{}
+	var rows []*textRow
 	for _, f := range texts {
-		maps.Copy(fetched, withinBudget(liveRows(f.rows())))
+		live := liveRows(f.rows())
+		rows = append(rows, live...)
+		maps.Copy(fetched, withinBudget(live))
 	}
-	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), nil, false)
+	values, _, err := scope.values(ctx, tx, rows, fetched, nil, false)
 	if err != nil {
 		return nil, err
 	}

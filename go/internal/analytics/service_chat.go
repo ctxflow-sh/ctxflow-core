@@ -199,11 +199,13 @@ func (s *Service) chatTurns(ctx context.Context, tx db.TenantTx, scope textScope
 	byPerson *string,
 ) ([]ChatTurnRow, error) {
 	fetched := map[int64]bool{}
+	var read []*textRow
 	for _, f := range page.found {
-		rows, _ := turnBudget(f, page.sizes)
-		maps.Copy(fetched, rows)
+		ids, _ := turnBudget(f, page.sizes)
+		maps.Copy(fetched, ids)
+		read = append(read, sentRows(f)...)
 	}
-	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), page.limits, false)
+	values, _, err := scope.values(ctx, tx, read, fetched, page.limits, false)
 	if err != nil {
 		return nil, err
 	}
@@ -338,12 +340,24 @@ func textsOfTurn(f turnFound) (texts []sentText, shown int) {
 	return texts, shown + len(f.items)
 }
 
+// sentRows is the rows of one turn whose values the chat reads.
+func sentRows(f turnFound) []*textRow {
+	texts, _ := textsOfTurn(f)
+	rows := make([]*textRow, len(texts))
+	for i, t := range texts {
+		rows[i] = t.row
+	}
+	return rows
+}
+
 // turnSizes counts in the database what each turn of the page sends, and keeps on the page how far each row is read.
 func (s textScope) turnSizes(ctx context.Context, tx db.TenantTx, page *chatPage) ([]int, error) {
 	page.limits = map[int64]int{}
 	ids := map[int64]bool{}
+	var read []*textRow
 	for _, f := range page.found {
 		texts, _ := textsOfTurn(f)
+		read = append(read, sentRows(f)...)
 		for _, t := range texts {
 			// The first use of a row decides how far it is read.
 			if !ids[t.row.ID] {
@@ -352,7 +366,7 @@ func (s textScope) turnSizes(ctx context.Context, tx db.TenantTx, page *chatPage
 		}
 	}
 	var err error
-	if _, page.sizes, err = s.values(ctx, tx, slices.Sorted(maps.Keys(ids)), page.limits, true); err != nil {
+	if _, page.sizes, err = s.values(ctx, tx, read, ids, page.limits, true); err != nil {
 		return nil, err
 	}
 	out := make([]int, len(page.found))

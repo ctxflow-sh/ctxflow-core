@@ -34,6 +34,10 @@ type spanTextTable struct {
 	OmittedKeys   postgres.ColumnStringArray
 	ReceivedAt    postgres.ColumnTimestampz
 	ExpiredAt     postgres.ColumnTimestampz
+	Part          postgres.ColumnInteger
+	ContentHash   postgres.ColumnBytea
+	PartLead      postgres.ColumnString
+	PartTail      postgres.ColumnString
 
 	AllColumns     postgres.ColumnList
 	MutableColumns postgres.ColumnList
@@ -92,8 +96,12 @@ func newSpanTextTableImpl(schemaName, tableName, alias string) spanTextTable {
 		OmittedKeysColumn   = postgres.StringArrayColumn("omitted_keys")
 		ReceivedAtColumn    = postgres.TimestampzColumn("received_at")
 		ExpiredAtColumn     = postgres.TimestampzColumn("expired_at")
-		allColumns          = postgres.ColumnList{IDColumn, TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SeqColumn, TraceIDColumn, SpanIDColumn, StartedAtColumn, LocationColumn, PositionColumn, KeyColumn, ValueColumn, BytesColumn, TruncatedColumn, OmittedKeysColumn, ReceivedAtColumn, ExpiredAtColumn}
-		mutableColumns      = postgres.ColumnList{TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SeqColumn, TraceIDColumn, SpanIDColumn, StartedAtColumn, LocationColumn, PositionColumn, KeyColumn, ValueColumn, BytesColumn, TruncatedColumn, OmittedKeysColumn, ReceivedAtColumn, ExpiredAtColumn}
+		PartColumn          = postgres.IntegerColumn("part")
+		ContentHashColumn   = postgres.ByteaColumn("content_hash")
+		PartLeadColumn      = postgres.StringColumn("part_lead")
+		PartTailColumn      = postgres.StringColumn("part_tail")
+		allColumns          = postgres.ColumnList{IDColumn, TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SeqColumn, TraceIDColumn, SpanIDColumn, StartedAtColumn, LocationColumn, PositionColumn, KeyColumn, ValueColumn, BytesColumn, TruncatedColumn, OmittedKeysColumn, ReceivedAtColumn, ExpiredAtColumn, PartColumn, ContentHashColumn, PartLeadColumn, PartTailColumn}
+		mutableColumns      = postgres.ColumnList{TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SeqColumn, TraceIDColumn, SpanIDColumn, StartedAtColumn, LocationColumn, PositionColumn, KeyColumn, ValueColumn, BytesColumn, TruncatedColumn, OmittedKeysColumn, ReceivedAtColumn, ExpiredAtColumn, PartColumn, ContentHashColumn, PartLeadColumn, PartTailColumn}
 		defaultColumns      = postgres.ColumnList{TruncatedColumn, ReceivedAtColumn}
 	)
 
@@ -118,6 +126,10 @@ func newSpanTextTableImpl(schemaName, tableName, alias string) spanTextTable {
 		OmittedKeys:   OmittedKeysColumn,
 		ReceivedAt:    ReceivedAtColumn,
 		ExpiredAt:     ExpiredAtColumn,
+		Part:          PartColumn,
+		ContentHash:   ContentHashColumn,
+		PartLead:      PartLeadColumn,
+		PartTail:      PartTailColumn,
 
 		AllColumns:     allColumns,
 		MutableColumns: mutableColumns,

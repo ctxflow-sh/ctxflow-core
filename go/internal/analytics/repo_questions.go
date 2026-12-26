@@ -40,8 +40,8 @@ func (s textScope) questionRows(ctx context.Context, tx db.TenantTx, spans []own
 		return nil, fmt.Errorf("question rows: %w", err)
 	}
 	out := map[string][]questionRow{}
-	for _, r := range rows {
-		out[r.TraceID] = append(out[r.TraceID], questionRow{textRow: textRowOf(TextFallbackRowsRow(r)), Value: r.Value})
+	for _, r := range joinQuestionRows(rows) {
+		out[r.TraceID] = append(out[r.TraceID], r)
 	}
 	return out, nil
 }
