@@ -36,6 +36,8 @@ func TestMessageTexts(t *testing.T) {
 	t.Run("a 200 KB message list is stored and shown whole", m.bigMessageListIsWhole)
 	t.Run("a 200 KB plain text is stored and shown whole", m.bigPlainTextIsWhole)
 	t.Run("a list of 300 messages keeps all of them", m.threeHundredMessagesAreKept)
+	t.Run("messages that differ only in form share one content", m.sameMessageInAnotherFormIsOneContent)
+	t.Run("messages the canonical form cannot keep apart stay apart", m.differentMessagesNeverShareAContent)
 }
 
 // message is one GenAI message in canonical form: sorted keys and no blanks.
@@ -421,4 +423,71 @@ func (m *messagesSuite) threeHundredMessagesAreKept(t *testing.T) {
 	harness.Equal(t, "AC 5 the list in Show original", harness.Deref(t, original.Prompt.Text, "question"), input)
 	detail := harness.OK[turnTexts](t, harness.Get(t, m.s, cred, textURL))
 	harness.Equal(t, "AC 5 the last message is the question", harness.Deref(t, detail.Prompt.Text, "question"), "Message 299 of the list")
+}
+
+// sendLists ingests one turn per message list into one environment, in order, and returns the Show original URL of each.
+func (m *messagesSuite) sendLists(t *testing.T, lists ...string) (harness.Tenant, harness.Credential, []string) {
+	t.Helper()
+	tenant, cookie := harness.SeedOwnedTenant(t, "canonical")
+	cred := harness.Credential{Cookie: cookie}
+	urls := make([]string, len(lists))
+	for i, list := range lists {
+		at := time.Now().UTC().Add(-time.Hour).Add(time.Duration(i) * time.Second).Format(time.RFC3339)
+		harness.IngestOK(t, m.s, tenant.Secret, exportOf(harness.WireSpan(harness.WireSpanOptions{
+			TraceID: harness.TraceOf(i + 1), SpanID: harness.SpanOf(i + 1), Name: "agent", Start: harness.Nano(at, 0), End: harness.Nano(at, 500),
+			Attributes: []harness.KeyValue{str("openinference.span.kind", "AGENT"), str("gen_ai.input.messages", list)},
+		})))
+	}
+	for i := range lists {
+		turn := harness.Only(t, harness.TraceTurns[harness.TurnDetail](t, m.s, cred, tenant, harness.TraceOf(i+1)), "turn")
+		urls[i] = tenant.API() + "/turns/" + turn.Ref + "/text?original=true"
+	}
+	return tenant, cred, urls
+}
+
+// assertLists checks that each turn gives the value wanted, in Show original and in the parts of its span.
+func (m *messagesSuite) assertLists(t *testing.T, tenant harness.Tenant, cred harness.Credential, urls, want []string) {
+	t.Helper()
+	parts := splitValues(t, tenant)
+	harness.Equal(t, "split values", len(parts), len(want))
+	for i, url := range urls {
+		original := harness.OK[turnTexts](t, harness.Get(t, m.s, cred, url))
+		harness.Equal(t, fmt.Sprintf("Show original of the turn %d", i+1), harness.Deref(t, original.Prompt.Text, "question"), want[i])
+		harness.Equal(t, fmt.Sprintf("rebuilt value of the turn %d", i+1), parts[i].Value, want[i])
+	}
+}
+
+// sameMessageInAnotherFormIsOneContent is the canonical hash: key order and blanks do not make another content, and the
+// stored bytes are those of the first to arrive.
+func (m *messagesSuite) sameMessageInAnotherFormIsOneContent(t *testing.T) {
+	const canonical = `{"parts":[{"content":"Same words","type":"text"}],"role":"user"}`
+	const otherForm = `{ "role": "user", "parts": [ { "type": "text", "content": "Same words" } ] }`
+	tenant, cred, urls := m.sendLists(t, messages(canonical), messages(otherForm))
+
+	harness.Equal(t, "content rows", contents(t, tenant), expectedContents(canonical))
+	m.assertLists(t, tenant, cred, urls, []string{messages(canonical), messages(canonical)})
+}
+
+// differentMessagesNeverShareAContent is the canonical hash for JSON that re-encoding would merge: a lone surrogate
+// escape and a duplicate key are hashed as their exact bytes.
+func (m *messagesSuite) differentMessagesNeverShareAContent(t *testing.T) {
+	const user = `"role":"user"}`
+	for _, tc := range []struct{ name, first, second string }{
+		{"two lone surrogates", `{"content":"a \ud800 b",` + user, `{"content":"a \udc00 b",` + user},
+		{"a lone surrogate and the replacement character", `{"content":"a \ud800 b",` + user, "{\"content\":\"a \ufffd b\"," + user},
+		{"a duplicate key", `{"content":"Same words",` + user, `{"content":"Hidden words","content":"Same words",` + user},
+		{"two duplicate keys", `{"content":"One","content":"Same words",` + user, `{"content":"Two","content":"Same words",` + user},
+		{
+			"a duplicate key in depth",
+			`{"parts":[{"content":"Same words","type":"text"}],` + user,
+			`{"parts":[{"content":"Hidden words","content":"Same words","type":"text"}],` + user,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tenant, cred, urls := m.sendLists(t, messages(tc.first), messages(tc.second))
+
+			harness.Equal(t, "content rows", contents(t, tenant), expectedContents(tc.first, tc.second))
+			m.assertLists(t, tenant, cred, urls, []string{messages(tc.first), messages(tc.second)})
+		})
+	}
 }
