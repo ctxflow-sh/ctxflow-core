@@ -37,7 +37,7 @@ func TestMessageTexts(t *testing.T) {
 	t.Run("a 200 KB message list is stored and shown whole", m.bigMessageListIsWhole)
 	t.Run("a 200 KB plain text is stored and shown whole", m.bigPlainTextIsWhole)
 	t.Run("a list of 300 messages keeps all of them", m.threeHundredMessagesAreKept)
-	t.Run("histories over the texts of a request: every turn keeps its question and its answer (RR-01)", m.historiesOverTheRequestLimit)
+	t.Run("histories of twenty thousand texts are stored whole: every turn keeps its question and its answer", m.longHistoriesAreStoredWhole)
 	t.Run("messages that differ only in form share one content", m.sameMessageInAnotherFormIsOneContent)
 	t.Run("messages the canonical form cannot keep apart stay apart", m.differentMessagesNeverShareAContent)
 }
@@ -551,7 +551,7 @@ func (m *messagesSuite) differentMessagesNeverShareAContent(t *testing.T) {
 }
 
 // flatHistory are the flat OpenInference rows of a model call: 101 messages that alternate person and model, the last
-// one the question of the turn, and one output message. Each message is two texts of the request: role and content.
+// one the question of the turn, and one output message. Each message is two texts: role and content.
 func flatHistory(turn int, question, answer string) []harness.KeyValue {
 	const size = 101
 	var attrs []harness.KeyValue
@@ -579,15 +579,14 @@ type historyTurn struct {
 	ownText bool
 }
 
-// historiesOverTheRequestLimit is RR-01: flat histories of about twice the texts a request keeps. Over the whole request
-// the own texts of every turn span come first, then the output and the newest person message of every model call, and the
-// rest of the histories last. So every turn keeps its question and answer, never an older message of a history.
-func (m *messagesSuite) historiesOverTheRequestLimit(t *testing.T) {
+// longHistoriesAreStoredWhole is the rule of bytes only: there is no limit on the texts of a span or of a request, so
+// flat histories of about twenty thousand texts in one request under the body limit are all stored.
+func (m *messagesSuite) longHistoriesAreStoredWhole(t *testing.T) {
 	var turns []historyTurn
 	for range 8 {
 		turns = append(turns, historyTurn{calls: 2, ownText: true})
 	}
-	// one agent turn whose model calls alone are over the limit of the request
+	// one agent turn of many model calls
 	long := len(turns)
 	turns = append(turns, historyTurn{calls: 60, ownText: true})
 	for i := range 12 {
@@ -626,16 +625,15 @@ func (m *messagesSuite) historiesOverTheRequestLimit(t *testing.T) {
 
 	tenant, cookie := harness.SeedOwnedTenant(t, "request-order")
 	cred := harness.Credential{Cookie: cookie}
-	response := harness.PostTraces(t, m.s, tenant.Secret, exportOf(spans...))
-	response.RequireStatus(t, http.StatusOK)
-	var body struct {
-		PartialSuccess struct{ ErrorMessage string }
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, m.s, tenant.Secret, exportOf(spans...)), harness.WireJSON)
+	calls := 0
+	for _, turn := range turns {
+		calls += turn.calls
 	}
-	harness.DecodeJSON(t, string(response.Body), &body)
-	t.Logf("partialSuccess: %q", body.PartialSuccess.ErrorMessage)
-	if !regexp.MustCompile(`[1-9][0-9]* texts? `).MatchString(body.PartialSuccess.ErrorMessage) {
-		t.Errorf("partialSuccess must say how many texts were left out: %s", response.Body)
-	}
+	// SQL on purpose: no read of the API lists the texts of a span. A model call has 101 input messages and one output.
+	harness.Equal(t, "text rows of the indexed messages, and omitted markers", harness.One[[]int](t, `select array[
+		count(*) filter (where key like 'llm.%'), count(*) filter (where key = 'ctxflow.text.omitted')]::int[]
+		from span_text where environment_id = $1`, tenant.EnvironmentID), []int{calls * 102 * 2, 0})
 
 	for k, turn := range turns {
 		name := fmt.Sprintf("turn %d, %d model calls, own text %t", k, turn.calls, turn.ownText)
@@ -653,12 +651,15 @@ func (m *messagesSuite) historiesOverTheRequestLimit(t *testing.T) {
 		}
 		assertTurn("Detail", detail.Prompt, detail.Answer)
 		assertTurn("the chat", shown.Question, shown.Answer)
+		original := harness.OK[struct{ Prompt shownText }](t,
+			harness.Get(t, m.s, cred, tenant.API()+"/turns/"+ref+"/text?original=true"))
+		harness.Equal(t, "state of the input in Show original of "+name, original.Prompt.State, "stored")
 		if k == long {
 			got := m.mcpTexts(t, cred, tenant, ref)
 			assertTurn("MCP getTurnText", got.Prompt, got.Answer)
 		}
 	}
-	m.toolLoopOverTheSpanLimit(t, tenant, cred, len(turns))
+	m.longToolLoopIsStoredWhole(t, tenant, cred, len(turns))
 }
 
 // mcpTexts is the question and the answer of a turn as the MCP tool getTurnText gives them to a viewer service key.
@@ -670,10 +671,9 @@ func (m *messagesSuite) mcpTexts(t *testing.T, cred harness.Credential, tenant h
 		map[string]string{"environmentId": tenant.EnvironmentID, "turnRef": ref}))
 }
 
-// toolLoopOverTheSpanLimit is RR-01 for one span over its texts: a history of the question and then tool calls and their
-// results, so every message lost comes after the question and none is from the person. The question is whole, so it is
-// stored; the input as Show original gives it has lost messages, so it is truncated.
-func (m *messagesSuite) toolLoopOverTheSpanLimit(t *testing.T, tenant harness.Tenant, cred harness.Credential, turn int) {
+// longToolLoopIsStoredWhole is a span of hundreds of texts: a history of the question and then tool calls and their
+// results. Every message is stored, so the question is shown and the input as Show original gives it is complete.
+func (m *messagesSuite) longToolLoopIsStoredWhole(t *testing.T, tenant harness.Tenant, cred harness.Credential, turn int) {
 	t.Helper()
 	const size, question, answer = 300, "Which orders are late?", "Two orders are late."
 	attrs := []harness.KeyValue{
@@ -695,7 +695,7 @@ func (m *messagesSuite) toolLoopOverTheSpanLimit(t *testing.T, tenant harness.Te
 	}
 	at := time.Now().UTC().Add(-30 * time.Minute).Format(time.RFC3339)
 	trace, root := harness.TraceOf(turn+1), harness.SpanOf(1000)
-	harness.IngestOK(t, m.s, tenant.Secret, exportOf(
+	response := harness.PostTraces(t, m.s, tenant.Secret, exportOf(
 		harness.WireSpan(harness.WireSpanOptions{
 			TraceID: trace, SpanID: harness.SpanOf(1001), ParentSpanID: root, Name: "chat",
 			Start: harness.Nano(at, 10), End: harness.Nano(at, 20), Attributes: attrs,
@@ -704,11 +704,18 @@ func (m *messagesSuite) toolLoopOverTheSpanLimit(t *testing.T, tenant harness.Te
 			TraceID: trace, SpanID: root, Name: "agent",
 			Start: harness.Nano(at, 0), End: harness.Nano(at, 500), Attributes: []harness.KeyValue{str("openinference.span.kind", "AGENT")},
 		})))
-	// SQL on purpose, to prove the premise: the question is kept and the messages after it are not all kept
-	harness.Equal(t, "rows of the question and of the message after it", harness.One[[]int](t, `select array[
-		count(*) filter (where key = 'llm.input_messages.0.message.content'),
-		count(*) filter (where key like 'llm.input_messages.1.message.%')]::int[]
-		from span_text where environment_id = $1 and span_id = $2`, tenant.EnvironmentID, harness.SpanOf(1001)), []int{1, 0})
+	response.RequireStatus(t, http.StatusOK)
+	// the limit of 128 attributes per list still leaves out attributes of the tool calls; it leaves out no text
+	if strings.Contains(string(response.Body), "texts left out") {
+		t.Errorf("no text of an accepted request is left out: %s", response.Body)
+	}
+	// SQL on purpose: no read of the API lists the texts of a span
+	harness.Equal(t, "contents of the input messages, and omitted markers", harness.One[[]int](t, `select array[
+		count(*) filter (where key like 'llm.input_messages.%.message.content'),
+		count(*) filter (where key = 'ctxflow.text.omitted')]::int[]
+		from span_text where environment_id = $1 and span_id = $2`, tenant.EnvironmentID, harness.SpanOf(1001)),
+		// the question and the result of each of the 149 tool calls
+		[]int{150, 0})
 
 	ref := harness.Only(t, harness.TraceTurns[harness.TurnDetail](t, m.s, cred, tenant, trace), "turn of the tool loop").Ref
 	detail := harness.OK[struct{ Prompt, Answer shownText }](t, harness.Get(t, m.s, cred, tenant.API()+"/turns/"+ref+"/text"))
@@ -724,5 +731,5 @@ func (m *messagesSuite) toolLoopOverTheSpanLimit(t *testing.T, tenant harness.Te
 			[3]string{got[0].State, got[0].textOrState(), got[1].textOrState()}, [3]string{"stored", question, answer})
 	}
 	original := harness.OK[struct{ Prompt shownText }](t, harness.Get(t, m.s, cred, tenant.API()+"/turns/"+ref+"/text?original=true"))
-	harness.Equal(t, "state of the input in Show original", original.Prompt.State, "truncated")
+	harness.Equal(t, "state of the input in Show original", original.Prompt.State, "stored")
 }
