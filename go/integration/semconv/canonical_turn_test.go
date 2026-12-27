@@ -314,11 +314,9 @@ func (f *dialectSuite) undocumentedReasoningIsNotRead(t *testing.T) {
 	}
 }
 
-// spanOverTheRowCapKeepsTheNewest is AC 7, decision 7 and QA-03: a span with more texts than the row cap keeps its output
-// and its newest input messages with their roles, and the oldest go. The question is the newest person message kept,
-// never the raw input.value.
-func (f *dialectSuite) spanOverTheRowCapKeepsTheNewest(t *testing.T) {
-	// one content and one role row each, plus input.value and output.value, are about twice the rows of a span
+// spanOfManyTextsIsStoredWhole is AC 7 and decision 7 under the rule of bytes only: a span of hundreds of texts keeps
+// every one, with its roles. The question is the last person message, never the raw input.value.
+func (f *dialectSuite) spanOfManyTextsIsStoredWhole(t *testing.T) {
 	const count = 253
 	const newest = "Indexed 252"
 	var attrs []harness.KeyValue
@@ -330,10 +328,11 @@ func (f *dialectSuite) spanOverTheRowCapKeepsTheNewest(t *testing.T) {
 	}
 	r := f.recentTurn(t, append(attrs, ioAttrs("RAWQUESTION", modelA)...), nil)
 	// SQL on purpose, to prove the premise: no read of the API says which rows a span has
-	harness.Equal(t, "role rows of the newest and of the oldest message", harness.One[[]int](t, `select array[
-		count(*) filter (where key = 'llm.input_messages.252.message.role'),
-		count(*) filter (where key = 'llm.input_messages.0.message.role')]::int[]
-		from span_text where environment_id = $1`, r.tenant.EnvironmentID), []int{1, 0})
+	harness.Equal(t, "content rows, role rows and omitted markers", harness.One[[]int](t, `select array[
+		count(*) filter (where key like 'llm.input_messages.%.message.content'),
+		count(*) filter (where key like 'llm.input_messages.%.message.role'),
+		count(*) filter (where key = 'ctxflow.text.omitted')]::int[]
+		from span_text where environment_id = $1`, r.tenant.EnvironmentID), []int{count, count, 0})
 	r.assertQuestionState(t, "stored")
 	r.assertTurnText(t, newest, modelA, "RAWQUESTION")
 }
@@ -567,7 +566,7 @@ func (f *dialectSuite) canonicalRules(t *testing.T) {
 	t.Run("canonical AC-8 thinking of every model call (decision 8)", f.thinkingOfEveryCall)
 	t.Run("canonical AC-8 thinking of the root too (decision 8)", f.thinkingOfTheRootToo)
 	t.Run("canonical rule 13 undocumented reasoning fields are not read", f.undocumentedReasoningIsNotRead)
-	t.Run("canonical AC-7 the row cap keeps the newest messages (QA-03)", f.spanOverTheRowCapKeepsTheNewest)
+	t.Run("canonical AC-7 a span of hundreds of texts is stored whole", f.spanOfManyTextsIsStoredWhole)
 	t.Run("canonical rule 17 the choice order moves no other event", f.choiceOrderMovesNoOtherEvent)
 	t.Run("canonical AC-9 QA-R3 a pending tool call keeps the question", f.pendingToolCall)
 	t.Run("canonical AC-9 Bedrock ContentBlock read whole", f.bedrockBlockIsReadWhole)
