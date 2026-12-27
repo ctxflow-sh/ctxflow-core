@@ -37,6 +37,7 @@ func TestMessageTexts(t *testing.T) {
 	t.Run("a 200 KB message list is stored and shown whole", m.bigMessageListIsWhole)
 	t.Run("a 200 KB plain text is stored and shown whole", m.bigPlainTextIsWhole)
 	t.Run("a list of 300 messages keeps all of them", m.threeHundredMessagesAreKept)
+	t.Run("histories over the texts of a request: every turn keeps its question and its answer (RR-01)", m.historiesOverTheRequestLimit)
 	t.Run("messages that differ only in form share one content", m.sameMessageInAnotherFormIsOneContent)
 	t.Run("messages the canonical form cannot keep apart stay apart", m.differentMessagesNeverShareAContent)
 }
@@ -252,6 +253,14 @@ func storedTextRows(t *testing.T, tenant harness.Tenant) []storedText {
 type shownText struct {
 	State string
 	Text  *string
+}
+
+// textOrState is the text shown, or the state in angle brackets when there is none.
+func (s shownText) textOrState() string {
+	if s.Text == nil {
+		return "<" + s.State + ">"
+	}
+	return *s.Text
 }
 
 // shownTurn is what every read shows of one turn: Detail, the chat, the questions list and the judge input. The questions
@@ -538,5 +547,118 @@ func (m *messagesSuite) differentMessagesNeverShareAContent(t *testing.T) {
 			harness.Equal(t, "content rows", contents(t, tenant), expectedContents(tc.first, tc.second))
 			m.assertLists(t, tenant, cred, urls, []string{messages(tc.first), messages(tc.second)})
 		})
+	}
+}
+
+// flatHistory are the flat OpenInference rows of a model call: 101 messages that alternate person and model, the last
+// one the question of the turn, and one output message. Each message is two texts of the request: role and content.
+func flatHistory(turn int, question, answer string) []harness.KeyValue {
+	const size = 101
+	var attrs []harness.KeyValue
+	message := func(key, role, content string) {
+		attrs = append(attrs, str(key+".message.role", role), str(key+".message.content", content))
+	}
+	for i := range size {
+		role, content := "user", fmt.Sprintf("Old message %d of turn %d", i, turn)
+		if i%2 == 1 {
+			role = "assistant"
+		}
+		if i == size-1 {
+			content = question
+		}
+		message(fmt.Sprintf("llm.input_messages.%d", i), role, content)
+	}
+	message("llm.output_messages.0", "assistant", answer)
+	return attrs
+}
+
+// historyTurn is a turn of the request: its model calls and then its agent span, as an SDK exports them. An agent span
+// without own text leaves the question and the answer to the model calls.
+type historyTurn struct {
+	calls   int
+	ownText bool
+}
+
+// historiesOverTheRequestLimit is RR-01: flat histories of about twice the texts a request keeps. Over the whole request
+// the own texts of every turn span come first, then the output and the newest person message of every model call, and the
+// rest of the histories last. So every turn keeps its question and answer, never an older message of a history.
+func (m *messagesSuite) historiesOverTheRequestLimit(t *testing.T) {
+	var turns []historyTurn
+	for range 8 {
+		turns = append(turns, historyTurn{calls: 2, ownText: true})
+	}
+	// one agent turn whose model calls alone are over the limit of the request
+	long := len(turns)
+	turns = append(turns, historyTurn{calls: 60, ownText: true})
+	for i := range 12 {
+		turns = append(turns, historyTurn{calls: 2, ownText: i%2 == 0})
+	}
+	question := func(k int) string { return fmt.Sprintf("The question of turn %d?", k) }
+	answer := func(k int) string { return fmt.Sprintf("The answer of turn %d.", k) }
+
+	var spans []harness.OTLPSpan
+	id := 0
+	for k, turn := range turns {
+		at := time.Now().UTC().Add(-time.Hour).Add(time.Duration(k) * time.Second).Format(time.RFC3339)
+		id++
+		root := harness.SpanOf(id)
+		for c := range turn.calls {
+			reply := answer(k)
+			if c < turn.calls-1 {
+				reply = fmt.Sprintf("Step %d of turn %d", c, k)
+			}
+			id++
+			spans = append(spans, harness.WireSpan(harness.WireSpanOptions{
+				TraceID: harness.TraceOf(k + 1), SpanID: harness.SpanOf(id), ParentSpanID: root, Name: "chat",
+				Start: harness.Nano(at, 10+c), End: harness.Nano(at, 11+c),
+				Attributes: append(flatHistory(k, question(k), reply), str("openinference.span.kind", "LLM")),
+			}))
+		}
+		attrs := []harness.KeyValue{str("openinference.span.kind", "AGENT")}
+		if turn.ownText {
+			attrs = append(attrs, str("input.value", question(k)), str("output.value", answer(k)))
+		}
+		spans = append(spans, harness.WireSpan(harness.WireSpanOptions{
+			TraceID: harness.TraceOf(k + 1), SpanID: root, Name: "agent",
+			Start: harness.Nano(at, 0), End: harness.Nano(at, 500), Attributes: attrs,
+		}))
+	}
+
+	tenant, cookie := harness.SeedOwnedTenant(t, "request-order")
+	cred := harness.Credential{Cookie: cookie}
+	response := harness.PostTraces(t, m.s, tenant.Secret, exportOf(spans...))
+	response.RequireStatus(t, http.StatusOK)
+	var body struct {
+		PartialSuccess struct{ ErrorMessage string }
+	}
+	harness.DecodeJSON(t, string(response.Body), &body)
+	t.Logf("partialSuccess: %q", body.PartialSuccess.ErrorMessage)
+	if !regexp.MustCompile(`[1-9][0-9]* texts? `).MatchString(body.PartialSuccess.ErrorMessage) {
+		t.Errorf("partialSuccess must say how many texts were left out: %s", response.Body)
+	}
+
+	for k, turn := range turns {
+		name := fmt.Sprintf("turn %d, %d model calls, own text %t", k, turn.calls, turn.ownText)
+		ref := harness.Only(t, harness.TraceTurns[harness.TurnDetail](t, m.s, cred, tenant, harness.TraceOf(k+1)), name).Ref
+		detail := harness.OK[struct{ Prompt, Answer shownText }](t, harness.Get(t, m.s, cred, tenant.API()+"/turns/"+ref+"/text"))
+		chat := harness.OK[struct {
+			Turns []struct{ Question, Answer shownText }
+		}](t, harness.Get(t, m.s, cred, tenant.API()+"/chat?traceId="+harness.TraceOf(k+1)))
+		shown := harness.Only(t, chat.Turns, "chat turn of "+name)
+		want := [2]string{question(k), answer(k)}
+		assertTurn := func(where string, q, a shownText) {
+			t.Helper()
+			harness.Equal(t, "question and answer of "+name+" in "+where,
+				[2]string{q.textOrState(), a.textOrState()}, want)
+		}
+		assertTurn("Detail", detail.Prompt, detail.Answer)
+		assertTurn("the chat", shown.Question, shown.Answer)
+		if k == long {
+			key := harness.OK[harness.MintedSecret](t, harness.API(t, m.s, cred, http.MethodPost, "/api/v1/organization/service-keys",
+				map[string]any{"name": "mcp-" + harness.RandomToken(8), "role": harness.RoleViewer}))
+			got := harness.ToolJSON[struct{ Prompt, Answer shownText }](t, harness.CallTool(t, m.s, key.Secret, "getTurnText",
+				map[string]string{"environmentId": tenant.EnvironmentID, "turnRef": ref}))
+			assertTurn("MCP getTurnText", got.Prompt, got.Answer)
+		}
 	}
 }
