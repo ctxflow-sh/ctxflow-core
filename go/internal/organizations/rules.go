@@ -87,6 +87,8 @@ var (
 	errLastOwner       = &FailureError{Status: statusConflict, Message: "The organization needs at least one owner: transfer ownership first."}
 	errOrgDeleted      = &FailureError{Status: statusForbidden, Message: "This organization was deleted."}
 	errBadOrgName      = &FailureError{Status: statusBadRequest, Message: "The organization name must be 1-80 characters, without control characters."}
+	errOneRole         = &FailureError{Status: statusBadRequest, Code: "VALIDATION_ERROR", Message: "[body.role] Invalid input: expected one role"}
+	errMemberCap       = refuseWith(statusForbidden, "ORGANIZATION_MEMBERSHIP_LIMIT_REACHED", "Organization membership limit reached")
 	errDeletionOff     = &FailureError{Status: statusNotFound, Code: "ORGANIZATION_DELETION_DISABLED", Message: "Organization deletion is disabled"}
 	errUnauthenticated = refuse(statusUnauthorized, "UNAUTHORIZED")
 	errOrgNotFound     = refuse(statusBadRequest, "ORGANIZATION_NOT_FOUND")
@@ -103,6 +105,8 @@ const (
 	invitationTTLSeconds = 172800
 	// invitationLimit is the pending invitations of an organization.
 	invitationLimit = 100
+	// memberCap is the most members of an organization: at the cap no invitation is sent or accepted.
+	memberCap = 100
 	// listLimit is the default page of the member list.
 	listLimit = 100
 	// creatorRole is the role of who creates an organization.

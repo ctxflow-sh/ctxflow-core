@@ -74,11 +74,14 @@ func (s *Service) invite(ctx context.Context, tx db.Handle, c Caller, in InviteI
 	if err != nil {
 		return invited{}, err
 	}
+	if err := assertUnderCap(ctx, tx, id); err != nil {
+		return invited{}, err
+	}
 	if len(existing) > 0 {
 		inv, err := s.resend(ctx, tx, inviter, existing[0])
 		return invited{inv: inv, org: org}, err
 	}
-	inv, err := s.createInvitation(ctx, tx, c.UserID, id, email, strings.Join(roles, ","))
+	inv, err := s.createInvitation(ctx, tx, c.UserID, id, email, roles[0])
 	return invited{inv: inv, org: org}, err
 }
 
@@ -87,6 +90,9 @@ func inviteRoles(inviter MemberUser, requested []string) ([]string, error) {
 	roles := ParseRoleList(requested...)
 	if len(roles) == 0 {
 		return nil, refuse(statusBadRequest, "ROLE_NOT_FOUND")
+	}
+	if len(roles) > 1 {
+		return nil, errOneRole
 	}
 	if unknown := unknownRoles(roles); len(unknown) > 0 {
 		return nil, roleNotFound(unknown)
@@ -212,7 +218,7 @@ func (s *Service) Accept(ctx context.Context, c Caller, invitationID string) (Ac
 		if err != nil {
 			return Accepted{}, err
 		}
-		accepted, err := lookup.Need[Invitation](errInvitationNotFound)(moveInvitation(ctx, tx, inv.ID, "accepted", "pending"))
+		accepted, err := movePending(ctx, tx, inv.ID, "accepted", errInvitationNotFound)
 		if err != nil {
 			return Accepted{}, err
 		}
@@ -223,17 +229,22 @@ func (s *Service) Accept(ctx context.Context, c Caller, invitationID string) (Ac
 
 // assertJoinable is the refusal of a new member: the organization exists and has room.
 func (s *Service) assertJoinable(ctx context.Context, tx db.Handle, organizationID string) error {
-	n, err := countMembersOf(ctx, tx, organizationID)
-	if err != nil {
-		return err
-	}
 	if _, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, organizationID)); err != nil {
 		return err
 	}
-	if n >= listLimit {
-		return refuseWith(statusForbidden, "ORGANIZATION_MEMBERSHIP_LIMIT_REACHED", "Organization membership limit reached")
+	if err := assertUnderCap(ctx, tx, organizationID); err != nil {
+		return err
 	}
 	return s.assertRoom(ctx, tx, organizationID, false)
+}
+
+// assertUnderCap is the refusal of one more member of an organization that is at the cap.
+func assertUnderCap(ctx context.Context, tx db.Handle, organizationID string) error {
+	n, err := countMembersOf(ctx, tx, organizationID)
+	if err == nil && n >= memberCap {
+		err = errMemberCap
+	}
+	return err
 }
 
 // joinAs adds the caller as a member with the role of the accepted invitation and makes the organization the active one.
@@ -257,9 +268,10 @@ func (s *Service) joinAs(ctx context.Context, tx db.Handle, c Caller, inv Invita
 // Reject declines an invitation sent to the caller's email.
 func (s *Service) Reject(ctx context.Context, c Caller, invitationID string) (Invitation, error) {
 	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Invitation, error) {
-		inv, err := lookup.Need[Invitation](refuseWith(statusBadRequest, "INVITATION_NOT_FOUND", "Invitation not found!"))(invitationByID(ctx, tx, invitationID))
+		gone := refuseWith(statusBadRequest, "INVITATION_NOT_FOUND", "Invitation not found!")
+		inv, err := lookup.Need[Invitation](gone)(invitationByID(ctx, tx, invitationID))
 		if err == nil && inv.Status != "pending" {
-			err = refuseWith(statusBadRequest, "INVITATION_NOT_FOUND", "Invitation not found!")
+			err = gone
 		}
 		if err == nil {
 			err = recipient(c, inv, unverifiedAnswer)
@@ -270,20 +282,11 @@ func (s *Service) Reject(ctx context.Context, c Caller, invitationID string) (In
 		if err != nil {
 			return Invitation{}, err
 		}
-		return s.setStatus(ctx, tx, inv, "rejected")
+		return movePending(ctx, tx, inv.ID, "rejected", gone)
 	})
 }
 
-// setStatus sets the status of an invitation, and answers the row as it is now.
-func (s *Service) setStatus(ctx context.Context, tx db.Handle, inv Invitation, status string) (Invitation, error) {
-	moved, ok, err := moveInvitation(ctx, tx, inv.ID, status, "")
-	if !ok {
-		return inv, err
-	}
-	return moved, err
-}
-
-// Cancel withdraws an invitation of an organization. Owners and admins only.
+// Cancel withdraws a pending invitation of an organization. Owners and admins only.
 func (s *Service) Cancel(ctx context.Context, c Caller, invitationID string) (Invitation, error) {
 	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Invitation, error) {
 		inv, err := lookup.Need[Invitation](errInvitationNotFound)(invitationByID(ctx, tx, invitationID))
@@ -300,7 +303,7 @@ func (s *Service) Cancel(ctx context.Context, c Caller, invitationID string) (In
 		if err != nil {
 			return inv, err
 		}
-		return s.setStatus(ctx, tx, inv, "canceled")
+		return movePending(ctx, tx, inv.ID, "canceled", errInvitationNotFound)
 	})
 }
 

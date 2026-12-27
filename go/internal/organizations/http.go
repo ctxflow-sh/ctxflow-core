@@ -249,10 +249,11 @@ func (rt *routes) create(c *call) (any, error) {
 	if err := c.decode(&b); err != nil {
 		return nil, err
 	}
-	for field, v := range map[string]*string{"name": b.Name, "slug": b.Slug} {
-		if v == nil {
-			return nil, missing(field)
-		}
+	if b.Name == nil {
+		return nil, missing("name")
+	}
+	if b.Slug == nil {
+		return nil, missing("slug")
 	}
 	caller, err := c.caller()
 	if err != nil {

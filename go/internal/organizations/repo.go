@@ -147,14 +147,11 @@ func addInvitation(ctx context.Context, tx db.Handle, p InsertInvitationParams) 
 	return i, db.Wrap(err, "insert invitation")
 }
 
-// moveInvitation sets the status; from, when not empty, is the status the invitation must have. False when no row changed.
-func moveInvitation(ctx context.Context, tx db.Handle, id, status, from string) (Invitation, bool, error) {
-	var f *string
-	if from != "" {
-		f = &from
-	}
-	i, err := New(db.Q(tx)).SetInvitationStatus(ctx, SetInvitationStatusParams{ID: id, Status: status, FromStatus: f})
-	return lookup.Found(i, err, "set invitation status")
+// movePending sets the status of a pending invitation; gone when it is not pending, so of two concurrent changes one
+// wins.
+func movePending(ctx context.Context, tx db.Handle, id, status string, gone error) (Invitation, error) {
+	i, err := New(db.Q(tx)).SetPendingInvitationStatus(ctx, SetPendingInvitationStatusParams{ID: id, Status: status})
+	return lookup.Need[Invitation](gone)(lookup.Found(i, err, "set invitation status"))
 }
 
 func prolongInvitation(ctx context.Context, tx db.Handle, id string, expiresAt time.Time) error {

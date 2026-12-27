@@ -97,10 +97,10 @@ INSERT INTO invitation (id, organization_id, email, role, status, expires_at, cr
 VALUES (@id, @organization_id, @email, @role, 'pending', @expires_at, @created_at, @inviter_id)
 RETURNING id, organization_id, email, role, status, expires_at, created_at, inviter_id;
 
--- name: SetInvitationStatus :one
--- Sets the status; with from_status it only changes an invitation that has it. No row when nothing changed.
+-- name: SetPendingInvitationStatus :one
+-- Sets the status of a pending invitation. No row when it is not pending.
 UPDATE invitation SET status = @status
-WHERE id = @id AND (sqlc.narg('from_status')::text IS NULL OR status = sqlc.narg('from_status')::text)
+WHERE id = @id AND status = 'pending'
 RETURNING id, organization_id, email, role, status, expires_at, created_at, inviter_id;
 
 -- name: ExtendInvitation :exec
