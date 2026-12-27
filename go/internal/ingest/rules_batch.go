@@ -366,6 +366,17 @@ func storableDrafts(drafts []spantext.Text, hashes *int) error {
 	return nil
 }
 
+// isModelCall is whether the attributes of a span say that it is a call of a model.
+func isModelCall(attributes []KeyValue) bool {
+	return semconv.IsModelCall(func(key string) (string, bool) {
+		i := slices.IndexFunc(attributes, func(a KeyValue) bool { return a.Key == key })
+		if i < 0 || attributes[i].Value == nil || attributes[i].Value.String == nil {
+			return "", false
+		}
+		return *attributes[i].Value.String, true
+	})
+}
+
 // startMillis is the start of a span from its startTimeUnixNano in milliseconds; 0 when it did not say.
 func startMillis(span Span) int64 {
 	n, _ := new(big.Int).SetString(span.StartTimeUnixNano, 10)
@@ -383,7 +394,7 @@ type batchBuilder struct {
 	tally     *Tally
 	hashes    int
 	// content is the texts of each span of out.Texts before the row caps, which are those of the request.
-	content [][]rawText
+	content []spanContent
 	out     Result
 	// scored is the position in out.Evaluations of each span and evaluation name.
 	scored map[evaluationKey]int
@@ -499,7 +510,7 @@ func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 	b.out.Batch.Spans = append(b.out.Batch.Spans, ledger.BatchSpan{Resource: resourceRef, Scope: scopeRef, Span: body})
 	b.evaluations(span)
 	if b.storeText && len(content) > 0 {
-		b.content = append(b.content, content)
+		b.content = append(b.content, spanContent{texts: content, modelCall: isModelCall(span.Attributes), started: startMillis(span)})
 		b.out.Texts = append(b.out.Texts, spantext.SpanTexts{
 			Span: len(b.out.Batch.Spans) - 1, TraceID: strings.ToLower(span.TraceID), SpanID: strings.ToLower(span.SpanID),
 			StartedMS: startMillis(span),

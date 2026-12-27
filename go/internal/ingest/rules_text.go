@@ -19,8 +19,8 @@ const (
 	// maxTextRowsPerSpan is the most texts per span (a split text counts once): past it, the remaining texts become one row with
 	// OmittedTextKey (their total size, no value).
 	maxTextRowsPerSpan = 256
-	// maxTextRowsPerRequest is the most texts per request (all spans, markers apart): past it, the texts left, those a
-	// turn shows last of all, are left out.
+	// maxTextRowsPerRequest is the most texts per request (all spans, markers apart): past it, the texts left are left
+	// out, in the order of the tiers below.
 	maxTextRowsPerRequest = 10_000
 
 	// OmittedTextKey is the key of the row that stands for the texts of a span left out by the row caps.
@@ -126,6 +126,19 @@ func textPriority(r rawText) int {
 	return priorityRest
 }
 
+// The order the request's rows are given in, the first tier first: the head of every span that is not a model call,
+// such as a turn span, then that of every model call, then the rest of the histories, item texts and the rest. The head
+// of a span is its status message, outputs, whole inputs and newest message of the person; its other input messages are
+// its history.
+const (
+	tierTurn = iota
+	tierCall
+	tierHistory
+	tierItem
+	tierRest
+	tiers // the number of tiers
+)
+
 // The order of the texts a turn shows within one span: the status message and the outputs, then whole inputs, then the
 // input messages, the newest first.
 const (
@@ -137,81 +150,147 @@ const (
 // rankedText is a text of a span with its place in the order the caps keep texts in.
 type rankedText struct {
 	// at is the place of the text in the span, and field the order of the fields of one indexed message.
-	at, priority, group, age, field int
+	at, tier, group, age, field int
 }
 
-func rankText(at int, r rawText) rankedText {
-	out := rankedText{at: at, priority: textPriority(r), group: groupOutput}
-	if out.priority != priorityTurn || r.location == LocationStatus {
+// inputMessage is where one message of an input is: its list (the first segments of its indexed keys, or the events)
+// and its place in it.
+type inputMessage struct {
+	list string
+	at   int
+}
+
+// eventList is the list the input messages kept as events are in.
+const eventList = "event"
+
+// inputMessageOf is the input message a text belongs to, and whether the text says that the person wrote it; ok is false
+// for any other text.
+func inputMessageOf(r rawText) (m inputMessage, person, ok bool) {
+	key := r.attribute.Key
+	if k, indexed := semconv.ParseIndexedMessageKey(key); indexed {
+		if k.Role != semconv.TextInput {
+			return m, false, false
+		}
+		segments := strings.SplitN(semconv.NormalizeKey(key), ".", 3)
+		person = k.Field == semconv.MessageRole && semconv.IsPersonRole(valueText(r.attribute.Value))
+		return inputMessage{list: segments[0] + "." + segments[1], at: k.Index}, person, true
+	}
+	// The event of one message: a later event is a newer message.
+	if r.location != LocationEvent || !semconv.IsEventTextKey(semconv.TextInput, key) || semconv.IsTextKey(key) {
+		return m, false, false
+	}
+	return inputMessage{list: eventList, at: r.position}, semconv.IsPersonRole(semconv.EventSpeaker(key)), true
+}
+
+// newestPersons is the place of the newest message of the person in each list of input messages.
+func newestPersons(texts []rawText) map[string]int {
+	out := map[string]int{}
+	for _, r := range texts {
+		if m, person, ok := inputMessageOf(r); ok && person {
+			out[m.list] = max(out[m.list], m.at)
+		}
+	}
+	return out
+}
+
+func rankText(at int, r rawText, newest map[string]int) rankedText {
+	switch textPriority(r) {
+	case priorityItem:
+		return rankedText{at: at, tier: tierItem}
+	case priorityRest:
+		return rankedText{at: at, tier: tierRest}
+	}
+	out := rankedText{at: at, tier: tierTurn, group: groupOutput}
+	if r.location == LocationStatus {
 		return out
 	}
 	key := r.attribute.Key
-	if k, ok := semconv.ParseIndexedMessageKey(key); ok {
-		if k.Role == semconv.TextInput {
-			out.group, out.age = groupInputMessage, -k.Index
-			// A message cut by a cap keeps who wrote it, and a part of reasoning is never kept without its mark.
-			switch k.Field {
-			case semconv.MessagePartType:
-			case semconv.MessageRole:
-				out.field = 1
-			default:
-				out.field = 2
-			}
+	if m, _, ok := inputMessageOf(r); ok {
+		out.group, out.age = groupInputMessage, -m.at
+		if person, has := newest[m.list]; !has || person != m.at {
+			out.tier = tierHistory
 		}
+		out.field = fieldOrder(key)
 		return out
 	}
 	event := r.location == LocationEvent
 	switch {
 	case event && semconv.IsEventTextKey(semconv.TextOutput, key):
 	case !event && slices.Contains(semconv.TextKeys(semconv.TextOutput), semconv.NormalizeKey(key)):
-	case event && !semconv.IsTextKey(key):
-		// The event of one message: a later event is a newer message.
-		out.group, out.age = groupInputMessage, -r.position
-	default:
+	case semconv.IsTextKey(key):
 		out.group = groupInput
 	}
 	return out
+}
+
+// fieldOrder is the order of the texts of one indexed message: a message cut by a cap keeps who wrote it, and a part of
+// reasoning is never kept without its mark.
+func fieldOrder(key string) int {
+	k, indexed := semconv.ParseIndexedMessageKey(key)
+	switch {
+	case !indexed || k.Field == semconv.MessagePartType:
+		return 0
+	case k.Field == semconv.MessageRole:
+		return 1
+	}
+	return 2
+}
+
+// spanContent is the texts of a span before the caps, with what the caps need to know of the span.
+type spanContent struct {
+	texts     []rawText
+	modelCall bool
+	started   int64
 }
 
 // spanCap is the texts of one span under the row caps: all of them in the order the caps keep them, and how many are.
 type spanCap struct {
 	texts  []rawText
 	ranked []rankedText
+	newest map[string]int
 	kept   int
 	// most is what the cap of a span lets it keep: one row less than the cap when some are left out, for the marker.
 	most int
 }
 
-func newSpanCap(texts []rawText) spanCap {
-	out := spanCap{texts: texts, ranked: make([]rankedText, len(texts)), most: len(texts)}
-	for i, r := range texts {
-		out.ranked[i] = rankText(i, r)
+func newSpanCap(span spanContent) spanCap {
+	out := spanCap{texts: span.texts, ranked: make([]rankedText, len(span.texts)), newest: newestPersons(span.texts), most: len(span.texts)}
+	for i, r := range span.texts {
+		out.ranked[i] = rankText(i, r, out.newest)
+		if span.modelCall && out.ranked[i].tier == tierTurn {
+			out.ranked[i].tier = tierCall
+		}
 	}
 	slices.SortStableFunc(out.ranked, func(a, b rankedText) int {
-		return cmp.Or(cmp.Compare(a.priority, b.priority), cmp.Compare(a.group, b.group), cmp.Compare(a.age, b.age),
-			cmp.Compare(a.field, b.field))
+		return cmp.Or(cmp.Compare(a.tier, b.tier), cmp.Compare(a.group, b.group), cmp.Compare(a.age, b.age), cmp.Compare(a.field, b.field))
 	})
-	if len(texts) > maxTextRowsPerSpan {
+	if len(span.texts) > maxTextRowsPerSpan {
 		out.most = maxTextRowsPerSpan - 1
 	}
 	return out
 }
 
 // capTexts applies the row caps to the texts of the spans of one request: at most maxTextRowsPerSpan texts per span and
-// maxTextRowsPerRequest per request. The request's rows go first to the texts a turn shows of every span, then to the
-// item texts, then to the rest. The texts of a span that are left out are folded into one OmittedTextKey row with their
-// total size and the keys among them that a turn shows. Every text that is kept is kept whole. What the caps leave out
-// is counted in tally.
-func capTexts(spans [][]rawText, tally *Tally) [][]spantext.Text {
+// maxTextRowsPerRequest per request, which go to the spans by tier; the histories of the later spans come first. The
+// texts of a span that are left out are folded into one OmittedTextKey row with their total size and the keys among them
+// that a turn shows. Every text that is kept is kept whole. What the caps leave out is counted in tally.
+func capTexts(spans []spanContent, tally *Tally) [][]spantext.Text {
 	caps := make([]spanCap, len(spans))
-	for i, texts := range spans {
-		caps[i] = newSpanCap(texts)
+	order := make([]int, len(spans))
+	for i, span := range spans {
+		caps[i], order[i] = newSpanCap(span), i
 	}
+	later := slices.Clone(order)
+	slices.SortStableFunc(later, func(a, b int) int { return cmp.Or(cmp.Compare(spans[b].started, spans[a].started), cmp.Compare(b, a)) })
 	rows := maxTextRowsPerRequest
-	for priority := range priorities {
-		for i := range caps {
+	for tier := range tiers {
+		spansOfTier := order
+		if tier == tierHistory {
+			spansOfTier = later
+		}
+		for _, i := range spansOfTier {
 			c := &caps[i]
-			for c.kept < c.most && rows > 0 && c.ranked[c.kept].priority == priority {
+			for c.kept < c.most && rows > 0 && c.ranked[c.kept].tier == tier {
 				c.kept++
 				rows--
 			}
@@ -232,9 +311,9 @@ func (c spanCap) drafts(tally *Tally) []spantext.Text {
 		case i < c.kept:
 			kept[r.at] = true
 		case i < c.most:
-			countLeftOut(c.texts[r.at], causeTextsPerRequest, tally)
+			tally.leave(causeTextsPerRequest, "", 1)
 		default:
-			countLeftOut(c.texts[r.at], causeTextsPerSpan, tally)
+			tally.leave(causeTextsPerSpan, "", 1)
 		}
 	}
 	drafts := make([]spantext.Text, 0, c.kept+1)
@@ -251,23 +330,9 @@ func (c spanCap) drafts(tally *Tally) []spantext.Text {
 		}
 	}
 	if len(rest) > 0 {
-		drafts = append(drafts, omittedRow(rest))
+		drafts = append(drafts, omittedRow(rest, c.newest))
 	}
 	return drafts
-}
-
-// countLeftOut counts a text that a row cap left out. A copy is not counted: its value stays on the span.
-func countLeftOut(r rawText, c cause, tally *Tally) {
-	if !isCopy(r) {
-		tally.leave(c, "", 1)
-	}
-}
-
-// isCopy is whether a text copies an attribute that stays where it was: the role of an indexed message (roleCopies) or
-// the type of a reasoning part (reasoningMarks).
-func isCopy(r rawText) bool {
-	k, ok := semconv.ParseIndexedMessageKey(r.attribute.Key)
-	return ok && (k.Field == semconv.MessageRole || k.Field == semconv.MessagePartType)
 }
 
 func draftOf(r rawText) spantext.Text {
@@ -277,17 +342,29 @@ func draftOf(r rawText) spantext.Text {
 
 // omittedRow stands for the texts left out. Its position is one more than the highest event index among the input
 // messages kept as events that are left out, so that a reader places them before the ones kept; 0 when there is none.
-func omittedRow(rest []rawText) spantext.Text {
+// It does not name the messages newer than the newest one of the person when that one is kept: none of them is the
+// person's, so a reader must not take the question for lost in them.
+func omittedRow(rest []rawText, newest map[string]int) spantext.Text {
+	lost := map[inputMessage]bool{}
+	for _, r := range rest {
+		if m, _, ok := inputMessageOf(r); ok {
+			lost[m] = true
+		}
+	}
 	keys := []string{}
 	total, position := 0, 0
 	for _, r := range rest {
-		if r.location == LocationEvent && rankText(0, r).group == groupInputMessage {
-			position = max(position, r.position+1)
+		total += len(valueText(r.attribute.Value))
+		m, _, message := inputMessageOf(r)
+		if person, has := newest[m.list]; message && has && m.at > person && !lost[inputMessage{list: m.list, at: person}] {
+			continue
+		}
+		if message && m.list == eventList {
+			position = max(position, m.at+1)
 		}
 		if textPriority(r) != priorityRest {
 			keys = append(keys, r.attribute.Key)
 		}
-		total += len(valueText(r.attribute.Value))
 	}
 	return spantext.Text{Location: LocationSpan, Position: position, Key: OmittedTextKey, Bytes: total, Truncated: true, OmittedKeys: keys}
 }

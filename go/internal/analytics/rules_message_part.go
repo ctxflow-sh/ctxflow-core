@@ -3,6 +3,8 @@ package analytics
 import (
 	"slices"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // The canonical message every vocabulary is read into, and the parts of its content. Pure.
@@ -42,7 +44,7 @@ type message struct {
 	lostRow *textRow
 }
 
-func (m message) isPerson() bool { return m.role == "user" || m.role == "human" }
+func (m message) isPerson() bool { return semconv.IsPersonRole(m.role) }
 
 func (m message) fromModel() bool {
 	return m.role == "assistant" || m.role == "model" || m.role == "ai"

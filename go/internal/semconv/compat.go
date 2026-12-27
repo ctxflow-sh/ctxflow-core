@@ -4,6 +4,7 @@ import (
 	_ "embed" // the compatibility table
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 )
 
@@ -85,3 +86,24 @@ var CompatTargets = sync.OnceValue(func() []CompatTarget {
 	}
 	return targets
 })
+
+// IsModelCall reports whether a span is a model call: it says so in LlmOperation, or a row of the compatibility table
+// gives that attribute from one of its own, each of which is an enum of one attribute. value is the text of an attribute
+// of the span.
+func IsModelCall(value func(key string) (string, bool)) bool {
+	if own, ok := value(LlmOperation); ok && own != "" {
+		return slices.Contains([]string{LlmOperationChat, LlmOperationTextCompletion, LlmOperationGenerateContent, LlmOperationLlm}, own)
+	}
+	for _, target := range CompatTargets() {
+		if target.Target != LlmOperation {
+			continue
+		}
+		for _, row := range target.Rows {
+			found, ok := value(row.Source)
+			if ok && row.Transform != nil && slices.ContainsFunc(row.Transform.Values, func(pair [2]string) bool { return pair[0] == found }) {
+				return true
+			}
+		}
+	}
+	return false
+}
