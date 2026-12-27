@@ -1,0 +1,360 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "n8n"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "2.50.20"
+            }
+          },
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "nodejs"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "2.12.1"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "n8n-workflow"
+          },
+          "spans": [
+            {
+              "traceId": "0f4735e3849d29b90668dd1b37e9856a",
+              "spanId": "a6e16b2ee5826ae9",
+              "parentSpanId": "a9ef3efa573b2983",
+              "name": "node.execute",
+              "kind": 1,
+              "startTimeUnixNano": "1798321787003000000",
+              "endTimeUnixNano": "1798321787004430034",
+              "attributes": [
+                {
+                  "key": "n8n.node.id",
+                  "value": {
+                    "stringValue": "webhook"
+                  }
+                },
+                {
+                  "key": "n8n.node.name",
+                  "value": {
+                    "stringValue": "Webhook"
+                  }
+                },
+                {
+                  "key": "n8n.node.type",
+                  "value": {
+                    "stringValue": "n8n-nodes-base.webhook"
+                  }
+                },
+                {
+                  "key": "n8n.node.type_version",
+                  "value": {
+                    "intValue": "2"
+                  }
+                },
+                {
+                  "key": "n8n.execution.id",
+                  "value": {
+                    "stringValue": "17"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.id",
+                  "value": {
+                    "stringValue": "wfsync"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.name",
+                  "value": {
+                    "stringValue": "Customer sync"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.input",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.output",
+                  "value": {
+                    "intValue": "1"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "0f4735e3849d29b90668dd1b37e9856a",
+              "spanId": "e7ae5949bde0af7f",
+              "parentSpanId": "a9ef3efa573b2983",
+              "name": "node.execute",
+              "kind": 1,
+              "startTimeUnixNano": "1798321787005000000",
+              "endTimeUnixNano": "1798321787006620997",
+              "attributes": [
+                {
+                  "key": "n8n.node.id",
+                  "value": {
+                    "stringValue": "prepare"
+                  }
+                },
+                {
+                  "key": "n8n.node.name",
+                  "value": {
+                    "stringValue": "Prepare"
+                  }
+                },
+                {
+                  "key": "n8n.node.type",
+                  "value": {
+                    "stringValue": "n8n-nodes-base.set"
+                  }
+                },
+                {
+                  "key": "n8n.node.type_version",
+                  "value": {
+                    "doubleValue": 3.4
+                  }
+                },
+                {
+                  "key": "n8n.execution.id",
+                  "value": {
+                    "stringValue": "17"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.id",
+                  "value": {
+                    "stringValue": "wfsync"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.name",
+                  "value": {
+                    "stringValue": "Customer sync"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.input",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.output",
+                  "value": {
+                    "intValue": "1"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "0f4735e3849d29b90668dd1b37e9856a",
+              "spanId": "8b5e65a20a175679",
+              "parentSpanId": "a9ef3efa573b2983",
+              "name": "node.execute",
+              "kind": 1,
+              "startTimeUnixNano": "1798321787007000000",
+              "endTimeUnixNano": "1798321787029653693",
+              "attributes": [
+                {
+                  "key": "n8n.node.id",
+                  "value": {
+                    "stringValue": "get-customer"
+                  }
+                },
+                {
+                  "key": "n8n.node.name",
+                  "value": {
+                    "stringValue": "Get customer"
+                  }
+                },
+                {
+                  "key": "n8n.node.type",
+                  "value": {
+                    "stringValue": "n8n-nodes-base.httpRequest"
+                  }
+                },
+                {
+                  "key": "n8n.node.type_version",
+                  "value": {
+                    "doubleValue": 4.2
+                  }
+                },
+                {
+                  "key": "n8n.execution.id",
+                  "value": {
+                    "stringValue": "17"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.id",
+                  "value": {
+                    "stringValue": "wfsync"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.name",
+                  "value": {
+                    "stringValue": "Customer sync"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.input",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "n8n.node.items.output",
+                  "value": {
+                    "intValue": "0"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2
+              },
+              "events": [
+                {
+                  "timeUnixNano": "1798321787029645384",
+                  "name": "exception",
+                  "attributes": [
+                    {
+                      "key": "exception.type",
+                      "value": {
+                        "stringValue": "NodeApiError"
+                      }
+                    },
+                    {
+                      "key": "exception.message",
+                      "value": {
+                        "stringValue": "The service refused the connection - perhaps it is offline"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "traceId": "0f4735e3849d29b90668dd1b37e9856a",
+              "spanId": "a9ef3efa573b2983",
+              "name": "workflow.execute",
+              "kind": 1,
+              "startTimeUnixNano": "1798321786995000000",
+              "endTimeUnixNano": "1798321787041342444",
+              "attributes": [
+                {
+                  "key": "n8n.workflow.name",
+                  "value": {
+                    "stringValue": "Customer sync"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.version_id",
+                  "value": {
+                    "stringValue": "8ba4884c-52b7-4f57-8f7e-f80df8d047d9"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.node_count",
+                  "value": {
+                    "intValue": "4"
+                  }
+                },
+                {
+                  "key": "n8n.execution.id",
+                  "value": {
+                    "stringValue": "17"
+                  }
+                },
+                {
+                  "key": "n8n.workflow.id",
+                  "value": {
+                    "stringValue": "wfsync"
+                  }
+                },
+                {
+                  "key": "n8n.execution.mode",
+                  "value": {
+                    "stringValue": "webhook"
+                  }
+                },
+                {
+                  "key": "n8n.execution.status",
+                  "value": {
+                    "stringValue": "error"
+                  }
+                },
+                {
+                  "key": "n8n.execution.is_retry",
+                  "value": {
+                    "boolValue": false
+                  }
+                },
+                {
+                  "key": "n8n.execution.error_type",
+                  "value": {
+                    "stringValue": "NodeApiError"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2
+              },
+              "events": [
+                {
+                  "timeUnixNano": "1798321787041304360",
+                  "name": "exception",
+                  "attributes": [
+                    {
+                      "key": "exception.type",
+                      "value": {
+                        "stringValue": "NodeApiError"
+                      }
+                    },
+                    {
+                      "key": "exception.message",
+                      "value": {
+                        "stringValue": "The service refused the connection - perhaps it is offline"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

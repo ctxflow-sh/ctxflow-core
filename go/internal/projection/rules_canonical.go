@@ -14,10 +14,10 @@ import (
 )
 
 // The compatibility step of the projection: a span in its own words (OTel GenAI, OpenInference, OpenLLMetry,
-// Langfuse, Vercel AI, MLflow, LiveKit, Google ADK, pydantic-ai, AgentCore, OTel core) becomes a span in ours
-// (`ctxflow.*`). Pure and per span: no other span, no state, no arrival order. For one `ctxflow.*` attribute of one span, in order: ours always wins (when the span carries the attribute
-// with a value no row runs), then the dialect order, then the row order inside a dialect; the first row that gives a
-// value wins.
+// Langfuse, Vercel AI, MLflow, LiveKit, Google ADK, pydantic-ai, AgentCore, n8n, OTel core) becomes a span in ours
+// (`ctxflow.*`). Pure and per span: no other span, no state, no arrival order. For one `ctxflow.*` attribute of one
+// span, in order: ours always wins (when the span carries the attribute with a value no row runs), then the dialect
+// order, then the row order inside a dialect; the first row that gives a value wins.
 
 // canonical is a span in the `ctxflow.*` namespace, and which dialect gave each attribute that a row added.
 type canonical struct {

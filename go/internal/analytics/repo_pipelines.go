@@ -44,6 +44,8 @@ type stepRow struct {
 	StepEmbedModel    *string `json:"step_embed_model"`
 	StepIDMode        *string `json:"step_id_mode"`
 	IsStep            bool    `json:"is_step"`
+	// Depth is the number of steps above this one by parent spans; the rules fill it.
+	Depth int `json:"-"`
 }
 
 func (r stepRow) lineage() lineageStep {

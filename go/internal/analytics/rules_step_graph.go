@@ -56,6 +56,7 @@ type graphStep struct {
 	TraceID, SpanID, Name string
 	ParentSpanID          *string
 	Seq                   int64 // ledger seq of the current version of the span
+	Depth                 int   // steps above by parent spans
 	Writer, Failed        bool
 	Superseded            bool
 	StartedText           *string
@@ -64,6 +65,10 @@ type graphStep struct {
 	ServiceName           *string
 	Inputs, Outputs       []versionRef
 	Pairs                 []mentionPair
+}
+
+func (s graphStep) timing() runTiming {
+	return runTiming{textOr(s.StartedText, noTime), s.Depth, s.Seq, textOr(s.EndedText, noTime), s.SpanID}
 }
 
 // RunGraphNode is a node of the step graph: one step name of the run.
@@ -258,8 +263,6 @@ func mostCommon(values []string) *string {
 	return best
 }
 
-type firstRun struct{ start, end string }
-
 func textOr(p *string, or string) string {
 	if p == nil {
 		return or
@@ -331,9 +334,7 @@ func groupByName(steps []graphStep) (map[string][]graphStep, []string) {
 	for i := range idx {
 		idx[i] = i
 	}
-	sort.SliceStable(idx, func(a, b int) bool {
-		return textOr(steps[idx[a]].StartedText, noTime) < textOr(steps[idx[b]].StartedText, noTime)
-	})
+	slices.SortStableFunc(idx, func(a, b int) int { return compareTimings(steps[a].timing(), steps[b].timing()) })
 	byName := map[string][]graphStep{}
 	var names []string
 	for _, i := range idx {
@@ -347,7 +348,7 @@ func groupByName(steps []graphStep) (map[string][]graphStep, []string) {
 }
 
 // buildNodes are the nodes (one per step name, writers left out), the parent of each and its figures.
-func buildNodes(all []graphStep) ([]RunGraphNode, map[string]firstRun) {
+func buildNodes(all []graphStep) ([]RunGraphNode, map[string]runTiming) {
 	var steps []graphStep
 	nameOfSpan := map[string]string{}
 	for _, s := range all {
@@ -358,10 +359,10 @@ func buildNodes(all []graphStep) ([]RunGraphNode, map[string]firstRun) {
 	}
 	byName, names := groupByName(steps)
 	nodes := make([]RunGraphNode, 0, len(names))
-	first := map[string]firstRun{}
+	first := map[string]runTiming{}
 	for _, name := range names {
 		list := byName[name]
-		first[name] = firstRun{textOr(list[0].StartedText, noTime), textOr(list[0].EndedText, noTime)}
+		first[name] = list[0].timing()
 		nodes = append(nodes, nodeOfFigures(name, len(list), figuresOf(list, name, nameOfSpan)))
 	}
 	return breakParentCycles(nodes), first
@@ -482,11 +483,12 @@ func buildDataEdges(items []*modelItem, nodeOf []string, containers map[string]b
 	return edges, edgeItems
 }
 
-func firstOr(first map[string]firstRun, n RunGraphNode, pick func(firstRun) string) string {
-	if f, ok := first[n.ID]; ok {
-		return pick(f)
+// timingOfNode is the timing of the first execution of a node.
+func timingOfNode(first map[string]runTiming, n RunGraphNode) runTiming {
+	if t, ok := first[n.ID]; ok {
+		return t
 	}
-	return noTime
+	return runTiming{start: noTime, end: noTime}
 }
 
 // siblingsOf groups the nodes by parent.
@@ -503,25 +505,16 @@ func siblingsOf(nodes []RunGraphNode) map[string][]RunGraphNode {
 }
 
 // buildOrderEdges are the order edges: each sibling to the next one (by first execution) when no data edge links them.
-func buildOrderEdges(nodes []RunGraphNode, data []RunGraphEdge, first map[string]firstRun) []RunGraphEdge {
+func buildOrderEdges(nodes []RunGraphNode, data []RunGraphEdge, first map[string]runTiming) []RunGraphEdge {
 	linked := map[string]bool{}
 	for _, e := range data {
 		linked[e.From+keySep+e.To] = true
 	}
-	startOf := func(n RunGraphNode) string { return firstOr(first, n, func(f firstRun) string { return f.start }) }
-	endOf := func(n RunGraphNode) string { return firstOr(first, n, func(f firstRun) string { return f.end }) }
 	out := []RunGraphEdge{}
 	for _, group := range siblingsOf(nodes) {
 		sorted := append([]RunGraphNode(nil), group...)
-		sort.SliceStable(sorted, func(i, j int) bool {
-			a, b := sorted[i], sorted[j]
-			if startOf(a) != startOf(b) {
-				return startOf(a) < startOf(b)
-			}
-			if endOf(a) != endOf(b) {
-				return endOf(a) < endOf(b)
-			}
-			return a.Name < b.Name
+		slices.SortStableFunc(sorted, func(a, b RunGraphNode) int {
+			return compareTimings(timingOfNode(first, a), timingOfNode(first, b))
 		})
 		for i := 0; i+1 < len(sorted); i++ {
 			a, b := sorted[i], sorted[i+1]
