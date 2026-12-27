@@ -26,15 +26,16 @@ type runSteps struct {
 	parents   map[string]*string
 }
 
-// runsAround is true when step ran inside x. Siblings (the same parent span) may have run one after the other within
-// one millisecond, so between two steps that share it x has to start in an earlier millisecond and end in a later one:
-// some clients truncate the start to the millisecond but not the end, which makes such neighbours overlap a little.
+// runsAround is true when step ran inside x. Siblings (the same parent span) may have run one after the other, so
+// between two steps that share it step has to start in a later millisecond than x and in an earlier one than x ends,
+// and x must not end before it. A step that ran after x never starts before x ends. Whole milliseconds, because some
+// clients truncate the start to the millisecond but not the end, which makes consecutive steps overlap a little.
 func runsAround(x, step stepRow) bool {
 	if x.SpanID == step.SpanID || x.StartedText == nil || x.EndedText == nil {
 		return false
 	}
 	if step.IsStep && x.ParentSpanID != nil && step.ParentSpanID != nil && *x.ParentSpanID == *step.ParentSpanID {
-		return *x.StartedISO < *step.StartedISO && *x.EndedISO > *step.EndedISO
+		return *x.StartedISO < *step.StartedISO && *step.StartedISO < *x.EndedISO && *x.EndedISO >= *step.EndedISO
 	}
 	return *x.StartedText <= *step.StartedText && *x.EndedText >= *step.EndedText
 }
