@@ -264,6 +264,16 @@ func IsPersonRole(role string) bool {
 	return strings.EqualFold(role, "user") || strings.EqualFold(role, "human")
 }
 
+// IsModelRole reports whether a message of this role is one of the model.
+func IsModelRole(role string) bool {
+	return strings.EqualFold(role, "assistant") || strings.EqualFold(role, "model") || strings.EqualFold(role, "ai")
+}
+
+// IsToolRole reports whether a message of this role holds what a tool gave.
+func IsToolRole(role string) bool {
+	return strings.EqualFold(role, "tool") || strings.EqualFold(role, "function")
+}
+
 // EventSpeaker is who wrote the text a store holds under the key of a span event; empty when the event does not say.
 func EventSpeaker(key string) string {
 	i := slices.IndexFunc(eventTexts, func(e EventText) bool { return e.Key == NormalizeKey(key) })

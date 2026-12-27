@@ -25,6 +25,11 @@ const (
 
 	// OmittedTextKey is the key of the row that stands for the texts of a span left out by the row caps.
 	OmittedTextKey = "ctxflow.text.omitted"
+	// LaterNotPersonMark is stated among the omitted keys of the row of the texts left out when the newest input message
+	// of the person is kept: none of the messages left out that are newer is the person's.
+	LaterNotPersonMark = OmittedTextKey + ".later_not_person"
+	// LaterAnsweredMark is stated with it when one of them is a reply of the model that answers that message.
+	LaterAnsweredMark = OmittedTextKey + ".later_answered"
 	// StatusMessageKey is the key of the status message in the text store.
 	StatusMessageKey = "status.message"
 )
@@ -330,7 +335,7 @@ func (c spanCap) drafts(tally *Tally) []spantext.Text {
 		}
 	}
 	if len(rest) > 0 {
-		drafts = append(drafts, omittedRow(rest, c.newest))
+		drafts = append(drafts, omittedRow(rest, c.texts, c.newest))
 	}
 	return drafts
 }
@@ -340,33 +345,116 @@ func draftOf(r rawText) spantext.Text {
 	return spantext.Text{Location: r.location, Position: r.position, Key: r.attribute.Key, Value: &value, Bytes: len(value)}
 }
 
-// omittedRow stands for the texts left out. Its position is one more than the highest event index among the input
-// messages kept as events that are left out, so that a reader places them before the ones kept; 0 when there is none.
-// It does not name the messages newer than the newest one of the person when that one is kept: none of them is the
-// person's, so a reader must not take the question for lost in them.
-func omittedRow(rest []rawText, newest map[string]int) spantext.Text {
+// omittedRow stands for the texts left out of the texts of a span, and names all those a turn shows. Its position is one
+// more than the highest event index among the input messages kept as events that are left out and that are not newer
+// than a kept message of the person, so that a reader places the lost ones before that message; 0 when there is none.
+// When that message is kept it also says what the newer lost ones are (see LaterNotPersonMark).
+func omittedRow(rest, texts []rawText, newest map[string]int) spantext.Text {
 	lost := map[inputMessage]bool{}
 	for _, r := range rest {
 		if m, _, ok := inputMessageOf(r); ok {
 			lost[m] = true
 		}
 	}
+	// later is whether a message is newer than the newest one of the person in its list, and that one is kept.
+	later := func(m inputMessage) bool {
+		person, has := newest[m.list]
+		return has && m.at > person && !lost[inputMessage{list: m.list, at: person}]
+	}
 	keys := []string{}
 	total, position := 0, 0
 	for _, r := range rest {
 		total += len(valueText(r.attribute.Value))
-		m, _, message := inputMessageOf(r)
-		if person, has := newest[m.list]; message && has && m.at > person && !lost[inputMessage{list: m.list, at: person}] {
-			continue
-		}
-		if message && m.list == eventList {
+		if m, _, ok := inputMessageOf(r); ok && m.list == eventList && !later(m) {
 			position = max(position, m.at+1)
 		}
 		if textPriority(r) != priorityRest {
 			keys = append(keys, r.attribute.Key)
 		}
 	}
+	keys = append(keys, laterMarks(texts, lost, newest, later)...)
 	return spantext.Text{Location: LocationSpan, Position: position, Key: OmittedTextKey, Bytes: total, Truncated: true, OmittedKeys: keys}
+}
+
+// laterMarks is the marks of a row of texts left out: none unless every list that lost a message keeps the newest one
+// of the person.
+func laterMarks(texts []rawText, lost map[inputMessage]bool, newest map[string]int, later func(inputMessage) bool) []string {
+	for m := range lost {
+		if person, has := newest[m.list]; !has || lost[inputMessage{list: m.list, at: person}] {
+			return nil
+		}
+	}
+	if len(lost) == 0 {
+		return nil
+	}
+	messages := inputMessages(texts)
+	for m := range lost {
+		if later(m) && answers(messages, m) {
+			return []string{LaterNotPersonMark, LaterAnsweredMark}
+		}
+	}
+	return []string{LaterNotPersonMark}
+}
+
+// messageSays is what the texts of one input message say of it.
+type messageSays struct {
+	role        string
+	text, calls bool
+}
+
+// inputMessages is what each input message of the texts of a span says.
+func inputMessages(texts []rawText) map[inputMessage]messageSays {
+	out := map[inputMessage]messageSays{}
+	for _, r := range texts {
+		key := r.attribute.Key
+		if call, ok := semconv.ParseCallKey(key); ok && call.Role == semconv.TextInput {
+			segments := strings.SplitN(semconv.NormalizeKey(key), ".", 3)
+			m := inputMessage{list: segments[0] + "." + segments[1], at: call.Index}
+			says := out[m]
+			says.calls = true
+			out[m] = says
+			continue
+		}
+		if r.location == LocationEvent && semconv.IsCallEventKey(semconv.TextInput, key) {
+			m := inputMessage{list: eventList, at: r.position}
+			says := out[m]
+			says.calls = true
+			out[m] = says
+			continue
+		}
+		m, _, ok := inputMessageOf(r)
+		if !ok {
+			continue
+		}
+		says := out[m]
+		k, indexed := semconv.ParseIndexedMessageKey(key)
+		switch {
+		case !indexed:
+			says.role, says.text = semconv.EventSpeaker(key), valueText(r.attribute.Value) != ""
+		case k.Field == semconv.MessageRole:
+			says.role = valueText(r.attribute.Value)
+		case k.Field == semconv.MessageContent:
+			says.text = says.text || valueText(r.attribute.Value) != ""
+		}
+		out[m] = says
+	}
+	return out
+}
+
+// answers is whether a message is a final reply of the model: one with a text that calls no tool, and that no tool
+// message or call follows.
+func answers(messages map[inputMessage]messageSays, m inputMessage) bool {
+	says := messages[m]
+	if !semconv.IsModelRole(says.role) || says.calls || !says.text {
+		return false
+	}
+	next, found := messageSays{}, -1
+	for other, s := range messages {
+		if other.list == m.list && other.at > m.at && (found < 0 || other.at < found) {
+			next, found = s, other.at
+		}
+	}
+	return !next.calls && !semconv.IsToolRole(next.role)
 }
 
 // storableText refuses a text the database cannot store: a string with U+0000 or a lone surrogate.

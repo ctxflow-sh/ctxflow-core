@@ -81,6 +81,13 @@ func (sd side) lostUnnamed(from int) bool {
 	return slices.ContainsFunc(sd.msgs[from:], func(m message) bool { return m.state == msgLost && m.role == "" })
 }
 
+// lostSays is whether a message lost from a place on was left out by a row that states this fact.
+func (sd side) lostSays(from int, mark string) bool {
+	return slices.ContainsFunc(sd.msgs[from:], func(m message) bool {
+		return m.state == msgLost && m.lostRow != nil && slices.Contains(m.lostRow.OmittedKeys, mark)
+	})
+}
+
 // lastPerson is the place of the message that decides the question, or -1.
 func (sd side) lastPerson() int {
 	for i, m := range slices.Backward(sd.msgs) {
@@ -102,12 +109,15 @@ func (sd side) question() reading {
 	}
 	asked := sd.msgs[at]
 	text := strings.TrimSpace(strings.Join(asked.written(), "\n"))
+	// What the ingest knew of the lost messages newer than the newest one of the person, when that is the one asked here.
+	newest := !slices.ContainsFunc(sd.msgs[at+1:], message.isPerson)
 	switch {
 	case asked.state == msgLost:
 		return reading{lost: asked.lostRow, decided: true}
-	case sd.kind == sideInput && answered(sd.msgs[at+1:]):
+	// A lost event is placed before the ones kept, wherever it was: the fact holds for the whole side.
+	case sd.kind == sideInput && (answered(sd.msgs[at+1:]) || (newest && sd.lostSays(0, ingest.LaterAnsweredMark))):
 		return reading{reason: reasonAnswered, decided: true}
-	case sd.open || sd.lostUnnamed(at+1):
+	case sd.open || (sd.lostUnnamed(at+1) && (!newest || !sd.lostSays(at+1, ingest.LaterNotPersonMark))):
 		return reading{reason: reasonCutAfter, decided: true}
 	// A message that was cut before anything the person wrote: what they asked is in what was lost.
 	case asked.state == msgCut && text == "":
